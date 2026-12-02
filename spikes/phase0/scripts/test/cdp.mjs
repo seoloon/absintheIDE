@@ -39,3 +39,12 @@ if (cmd === "eval") {
   console.log("enter");
 }
 ws.close();
+// key <Key> <windowsVirtualKeyCode> [modifiers: 2=Ctrl 8=Shift]
+if (cmd === "key") {
+  const ws2 = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => ws2.addEventListener("open", r));
+  let n = 0; const s2 = (method, params) => new Promise((r) => { const i = ++n; ws2.addEventListener("message", (e) => { const m = JSON.parse(e.data); if (m.id === i) r(m); }); ws2.send(JSON.stringify({ id: i, method, params })); });
+  const base = { key: args[0], code: args[0], windowsVirtualKeyCode: +args[1], modifiers: +(args[2] ?? 0) };
+  await s2("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+  await s2("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  ws2.close(); console.log("key", args[0]);
+}
