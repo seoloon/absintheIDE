@@ -2,6 +2,7 @@ mod chrome;
 mod documents;
 mod projects;
 mod state;
+mod terminals;
 mod watcher;
 mod windows;
 
@@ -25,12 +26,25 @@ pub(crate) fn close_check(app: &AppHandle, ws: WorkspaceId) -> (Vec<String>, Vec
         .filter(|d| d.is_dirty())
         .map(|d| d.path.strip_prefix(&w.root).unwrap_or(&d.path).display().to_string())
         .collect();
-    // shortcut: terminals (Task 9) extend this.
-    (dirty, Vec::new())
+    let terms = app.state::<absinthe_core::terminal::Terminals>();
+    let running = w
+        .registry
+        .panels()
+        .filter_map(|(p, _)| match p.kind {
+            PanelKind::Terminal { term_id } if terms.has_running_child(term_id) => Some(p.title.clone()),
+            _ => None,
+        })
+        .collect();
+    (dirty, running)
 }
 
 /// A panel left the project for good (tab closed or project closed): release what it owns.
 pub(crate) fn on_panel_closed(app: &AppHandle, ws: WorkspaceId, panel: PanelInfo) {
+    if let PanelKind::Terminal { term_id } = panel.kind {
+        // Killing the PTY can block (ClosePseudoConsole): never on the caller's thread.
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || app.state::<absinthe_core::terminal::Terminals>().kill(term_id));
+    }
     if let PanelKind::Editor { doc, .. } = panel.kind {
         let core = app.state::<Core>();
         let mut a = core.app.lock().unwrap();
@@ -51,8 +65,9 @@ pub(crate) async fn restore_editor(app: &AppHandle, ws: WorkspaceId, path: &Path
 }
 
 /// Re-creates a saved terminal panel with a fresh shell. Terminals arrive in Task 9.
-pub(crate) fn restore_terminal(_app: &AppHandle, _ws: WorkspaceId, _root: &Path) -> Option<PanelKind> {
-    None
+pub(crate) fn restore_terminal(app: &AppHandle, _ws: WorkspaceId, root: &Path) -> Option<PanelKind> {
+    let term_id = app.state::<absinthe_core::terminal::Terminals>().spawn(root, 80, 24).ok()?;
+    Some(PanelKind::Terminal { term_id })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -74,6 +89,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(chrome::TrafficLights::default())
         .manage(watcher::Watchers::default())
+        .manage(absinthe_core::terminal::Terminals::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(Core::new(app.handle().clone(), data_dir));
@@ -127,6 +143,12 @@ pub fn run() {
             documents::save_document,
             documents::resolve_conflict,
             documents::panel_close_risk,
+            terminals::open_terminal,
+            terminals::attach_terminal,
+            terminals::write_terminal,
+            terminals::resize_terminal,
+            terminals::ack_terminal,
+            terminals::terminal_bytes,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

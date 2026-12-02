@@ -7,6 +7,7 @@ import { bindWindow } from "../dock/sync";
 import { bindCrossWindowDnd } from "../dock/crossWindowDnd";
 import { FileTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
+import { TerminalPanel } from "../terminal/TerminalPanel";
 import { Toolbar } from "./Toolbar";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { confirmLoss } from "./openProject";
@@ -20,7 +21,7 @@ function Welcome(_: IDockviewPanelProps) {
   );
 }
 
-const components = { welcome: Welcome, files: FileTree, editor: EditorPanel };
+const components = { welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel };
 
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);

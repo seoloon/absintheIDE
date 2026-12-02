@@ -1,0 +1,58 @@
+//! Terminal commands: the core owns the PTYs; a window's channel receives raw output bytes.
+use absinthe_core::ids::{TermId, WindowId};
+use absinthe_core::registry::{PanelInfo, PanelKind};
+use absinthe_core::terminal::{TermOutput, Terminals};
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, State};
+
+use crate::state::Core;
+use crate::windows::{add_panel_to, schedule_save};
+
+/// Raw bytes (an `ArrayBuffer` in JS): a `Vec<u8>` would be serialized as a JSON number array.
+struct ChannelOutput(Channel<InvokeResponseBody>);
+
+impl TermOutput for ChannelOutput {
+    fn send(&self, bytes: Vec<u8>) -> bool {
+        self.0.send(InvokeResponseBody::Raw(bytes)).is_ok()
+    }
+}
+
+/// New terminal in the project root, shown in `window`.
+#[tauri::command]
+pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId) -> Result<PanelInfo, String> {
+    let (ws, root) = {
+        let a = core.app.lock().unwrap();
+        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
+        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?)
+    };
+    let term_id = terms.spawn(&root, 80, 24)?;
+    let info = add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
+    schedule_save(&app, ws);
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn attach_terminal(terms: State<'_, Terminals>, id: TermId, on_data: Channel<InvokeResponseBody>) -> Result<(), String> {
+    terms.attach(id, Box::new(ChannelOutput(on_data)))
+}
+
+#[tauri::command]
+pub async fn write_terminal(terms: State<'_, Terminals>, id: TermId, data: String) -> Result<(), String> {
+    terms.write(id, data.as_bytes())
+}
+
+#[tauri::command]
+pub async fn resize_terminal(terms: State<'_, Terminals>, id: TermId, cols: u16, rows: u16) -> Result<(), String> {
+    terms.resize(id, cols, rows)
+}
+
+/// The view rendered `bytes` more bytes (flow control).
+#[tauri::command]
+pub async fn ack_terminal(terms: State<'_, Terminals>, id: TermId, bytes: u64) -> Result<(), String> {
+    terms.ack(id, bytes)
+}
+
+#[tauri::command]
+pub async fn terminal_bytes(terms: State<'_, Terminals>, id: TermId) -> Result<u64, String> {
+    terms.bytes(id)
+}

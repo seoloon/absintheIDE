@@ -42,4 +42,5 @@ export const core = {
   deletePath: (workspace: number, path: string) => invoke<void>("delete_path", { workspace, path }),
   openFile: (window: string, path: string) => invoke<PanelInfo>("open_file", { window, path }),
   panelCloseRisk: (window: string, id: string) => invoke<boolean>("panel_close_risk", { window, id }),
+  openTerminal: (window: string) => invoke<PanelInfo>("open_terminal", { window }),
 };

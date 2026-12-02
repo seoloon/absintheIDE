@@ -1,4 +1,4 @@
-import { AppWindow, FolderOpen } from "lucide-react";
+import { AppWindow, FolderOpen, SquareTerminal } from "lucide-react";
 import { IconButton, useDialogs } from "@coresys/cscl-ui";
 import { TitleBar } from "@coresys/cscl-ui/tauri";
 import { core } from "../lib/core";
@@ -18,6 +18,9 @@ export function Toolbar() {
         <ThemeToggle />
         <IconButton aria-label="Ouvrir un dossier" onClick={async () => { await chooseAndOpenProject(windowLabel, true, dialogs); refocus(); }}>
           <FolderOpen size={16} />
+        </IconButton>
+        <IconButton aria-label="Nouveau terminal" onClick={async () => { const p = await core.openTerminal(windowLabel); dock?.getPanel(p.id)?.api.setActive(); }}>
+          <SquareTerminal size={16} />
         </IconButton>
         <IconButton aria-label="Nouvelle fenêtre" onClick={() => void core.newWindow(windowLabel)}>
           <AppWindow size={16} />
