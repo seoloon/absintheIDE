@@ -46,7 +46,7 @@ export const core = {
   renamePath: (workspace: number, from: string, to: string) => invoke<void>("rename_path", { workspace, from, to }),
   deletePath: (workspace: number, path: string) => invoke<void>("delete_path", { workspace, path }),
   openFile: (window: string, path: string) => invoke<PanelInfo>("open_file", { window, path }),
-  panelCloseRisk: (window: string, id: string) => invoke<boolean>("panel_close_risk", { window, id }),
+  panelCloseRisk: (window: string, id: string) => invoke<"unsaved" | "running" | null>("panel_close_risk", { window, id }),
   openTerminal: (window: string) => invoke<PanelInfo>("open_terminal", { window }),
   quitApp: () => invoke<void>("quit_app"),
 };

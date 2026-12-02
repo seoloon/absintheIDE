@@ -19,7 +19,7 @@ import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
-import { isMac, matchShortcut } from "./keymap";
+import { isMac, matchShortcut, terminalKeeps } from "./keymap";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -100,8 +100,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     const onKey = (e: KeyboardEvent) => {
       const id = matchShortcut(e, isMac);
       if (!id) return;
-      const inEditor = (e.target as HTMLElement | null)?.closest?.(".cm-editor");
-      if ((id === "save" || id === "find") && inEditor) return;
+      const target = e.target as HTMLElement | null;
+      if ((id === "save" || id === "find") && target?.closest?.(".cm-editor")) return;
+      if (target?.closest?.(".xterm") && terminalKeeps(id, isMac)) return;
       e.preventDefault();
       const active = api.activePanel;
       switch (id) {

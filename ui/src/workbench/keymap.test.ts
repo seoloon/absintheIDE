@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchShortcut } from "./keymap.ts";
+import { matchShortcut, terminalKeeps } from "./keymap.ts";
 
 const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }> = {}) => ({
   key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods,
@@ -39,4 +39,14 @@ test("mod_shift_v_opens_markdown_preview", () => {
 test("mod_comma_opens_settings", () => {
   assert.equal(matchShortcut(key(",", { ctrlKey: true }), false), "settings");
   assert.equal(matchShortcut(key(",", { metaKey: true }), true), "settings");
+});
+
+test("terminal_keeps_ctrl_keys_shells_use_off_mac", () => {
+  // Ctrl+W (delete word), Ctrl+O, Ctrl+S, Ctrl+F… belong to the shell; closing a tab must not kill it.
+  for (const id of ["closeTab", "openProject", "save", "find", "settings", "preview", "newWindow"] as const) {
+    assert.equal(terminalKeeps(id, false), true, id);
+  }
+  for (const id of ["nextTab", "prevTab", "newTerminal"] as const) assert.equal(terminalKeeps(id, false), false, id);
+  // On macOS the shortcuts use Cmd, which shells do not receive.
+  assert.equal(terminalKeeps("closeTab", true), false);
 });

@@ -6,6 +6,7 @@ use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
 use absinthe_core::project::is_within;
 use absinthe_core::registry::{PanelInfo, PanelKind};
+use absinthe_core::terminal::Terminals;
 use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
@@ -148,14 +149,24 @@ pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc
     Ok(())
 }
 
-/// Closing this tab would lose unsaved edits (no other editor shows the document).
+/// What closing this tab would lose: `"unsaved"` (last editor of a modified document) or `"running"`
+/// (terminal whose shell runs a command, which would be stopped).
 #[tauri::command]
-pub async fn panel_close_risk(core: State<'_, Core>, window: WindowId, id: absinthe_core::ids::PanelId) -> Result<bool, String> {
-    let a = core.app.lock().unwrap();
-    let Some(ws) = a.workspace_of(&window).and_then(|ws| a.workspace(ws)) else { return Ok(false) };
-    let Some(PanelKind::Editor { doc, .. }) = ws.registry.info(&id).map(|p| p.kind.clone()) else { return Ok(false) };
-    let others = ws.registry.panels().filter(|(p, _)| p.id != id && matches!(p.kind, PanelKind::Editor { doc: d, .. } if d == doc)).count();
-    Ok(others == 0 && ws.docs.get(doc).is_some_and(|d| d.is_dirty()))
+pub async fn panel_close_risk(app: AppHandle, core: State<'_, Core>, window: WindowId, id: absinthe_core::ids::PanelId) -> Result<Option<&'static str>, String> {
+    let term_id = {
+        let a = core.app.lock().unwrap();
+        let Some(ws) = a.workspace_of(&window).and_then(|ws| a.workspace(ws)) else { return Ok(None) };
+        match ws.registry.info(&id).map(|p| p.kind.clone()) {
+            Some(PanelKind::Editor { doc, .. }) => {
+                let others = ws.registry.panels().filter(|(p, _)| p.id != id && matches!(p.kind, PanelKind::Editor { doc: d, .. } if d == doc)).count();
+                return Ok((others == 0 && ws.docs.get(doc).is_some_and(|d| d.is_dirty())).then_some("unsaved"));
+            }
+            Some(PanelKind::Terminal { term_id }) => term_id,
+            _ => return Ok(None),
+        }
+    };
+    let running = tauri::async_runtime::spawn_blocking(move || app.state::<Terminals>().running_children(&[term_id])).await.map_err(|e| e.to_string())?;
+    Ok((!running.is_empty()).then_some("running"))
 }
 
 /// Disk changes reported by the watcher for paths of project `ws`.

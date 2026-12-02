@@ -32,3 +32,9 @@ export function matchShortcut(e: KeyLike, isMac: boolean): ShortcutId | null {
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+
+/** Shortcuts the app leaves to a focused terminal. Off macOS they use Ctrl, which shells need
+ * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching and new terminal stay global. */
+export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
+  return !isMac && id !== "nextTab" && id !== "prevTab" && id !== "newTerminal";
+}
