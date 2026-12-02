@@ -2,6 +2,8 @@
 //! windows only display it. Never depends on Tauri: it talks to the UI through traits.
 
 pub mod app;
+pub mod changeset;
+pub mod document;
 pub mod events;
 pub mod fs;
 pub mod geometry;
