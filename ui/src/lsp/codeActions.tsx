@@ -6,7 +6,8 @@ import { Facet, Prec, StateEffect, StateField, type EditorState, type Extension 
 import { EditorView, GutterMarker, closeHoverTooltips, gutter, hoverTooltip, keymap, showTooltip, type Command, type Tooltip } from "@codemirror/view";
 import { forEachDiagnostic, type Diagnostic } from "@codemirror/lint";
 import { LSPPlugin, type LSPClient } from "@codemirror/lsp-client";
-import { applyEdit } from "./rename";
+import { applyEdit } from "./applyEdit";
+import { isMac, shortcutLabel } from "../workbench/keymap";
 import { originOf, type LspDiagnostic } from "./diagnostics";
 
 // Code actions (jet-01 Main: the corrections under the diagnostic, a light bulb, `Alt ↵` on the first).
@@ -72,7 +73,7 @@ async function run(view: EditorView, action: Action) {
     let a = action;
     const resolvable = (client.serverCapabilities?.codeActionProvider as { resolveProvider?: boolean } | undefined)?.resolveProvider;
     if (!a.edit && !a.command && resolvable) a = await client.request<CodeAction, CodeAction>("codeAction/resolve", a);
-    if (a.edit) await applyEdit(a.edit);
+    if (a.edit) await applyEdit(view, a.edit);
     if (a.command) await execute(client, a.command);
   } catch (e) {
     plugin.reportError("Correction non appliquée", e);
@@ -167,9 +168,19 @@ const closePopup: Command = (view) => {
   return true;
 };
 
-/** Alt+Enter: the corrections for the selection (Enter or Alt+Enter again applies the highlighted one). */
+/** The corrections of the hover card open in each editor (its first one shows `Alt ↵`). */
+const hoverActions = new WeakMap<EditorView, Action[]>();
+
+/** Alt+Enter: applies the first correction of the open hover card (as the card shows), or the highlighted
+ * one of the list, or opens the list for the selection. */
 export const quickFix: Command = (view) => {
   if (popupOf(view)) return applySelected(view);
+  const shown = hoverActions.get(view);
+  if (shown?.length) {
+    view.dispatch({ effects: closeHoverTooltips });
+    apply(view, shown[0]);
+    return true;
+  }
   if (!LSPPlugin.get(view)) return false;
   const { from, to } = view.state.selection.main;
   const found = diagnosticsIn(view.state, from, to);
@@ -186,7 +197,7 @@ class BulbMarker extends GutterMarker {
   elementClass = "cm-lsp-bulb";
   toDOM(view: EditorView) {
     const el = document.createElement("span");
-    el.title = "Afficher les corrections";
+    el.title = `Afficher les corrections (${shortcutLabel("quickFix", isMac)})`;
     el.addEventListener("mousedown", (e) => { e.preventDefault(); quickFix(view); });
     return el;
   }
@@ -225,7 +236,15 @@ export function codeActions(server: string): Extension {
       const from = Math.min(...found.map((f) => f.from));
       const to = Math.max(...found.map((f) => f.to));
       const actions = await fetchActions(view, from, to, found.map((f) => f.lsp), false);
-      return actions.length ? { pos: from, end: to, create: (v) => reactTooltip("cm-lsp-actions-hover", <ActionList actions={actions} selected={0} apply={(a) => apply(v, a)} />) } : null;
+      if (!actions.length) return null;
+      return {
+        pos: from, end: to,
+        create: (v) => {
+          const t = reactTooltip("cm-lsp-actions-hover", <ActionList actions={actions} selected={0} apply={(a) => apply(v, a)} />);
+          hoverActions.set(v, actions);
+          return { ...t, destroy: () => { if (hoverActions.get(v) === actions) hoverActions.delete(v); t.destroy?.(); } };
+        },
+      };
     })),
   ];
 }

@@ -98,6 +98,9 @@ export function registerView(uri: string, view: EditorView): () => void {
   return () => { set.delete(view); if (!set.size) views.delete(u); };
 }
 
+/** The URIs this window has an editor for. */
+export const openUris = (): string[] => [...views.keys()];
+
 /** An editor of `uri` in this window, if there is one. */
 export const openView = (uri: string): EditorView | undefined => views.get(normalizeUri(uri))?.values().next().value;
 

@@ -229,31 +229,102 @@ pub async fn on_disk_changes(app: &AppHandle, ws: WorkspaceId, paths: Vec<PathBu
     emit_ws(&core, ws, CoreEvent::FsChanged { workspace: ws, paths });
 }
 
+fn shown(w: &Workspace, doc: DocId) -> bool {
+    w.registry.panels().any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } | PanelKind::MarkdownPreview { doc: d, .. } if d == doc))
+}
+
 /// Closes the document unless an editor (or preview) still shows it.
 pub fn release_doc(core: &Core, ws: WorkspaceId, doc: DocId) {
     let mut a = core.app.lock().unwrap();
     let Some(w) = a.workspace_mut(ws) else { return };
-    let shown = w.registry.panels().any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } | PanelKind::MarkdownPreview { doc: d, .. } if d == doc));
-    if !shown && let Some(path) = w.docs.get(doc).map(|d| d.path.clone()) {
+    if !shown(w, doc) && let Some(path) = w.docs.get(doc).map(|d| d.path.clone()) {
         w.docs.close(doc);
         crate::lsp::closed(core, ws, doc, &path);
     }
+}
+
+/// A document opened for an edit stays open while it is shown or holds unsaved changes (never lost silently).
+fn keep_open(w: &Workspace, doc: DocId) -> bool {
+    shown(w, doc) || w.docs.get(doc).is_some_and(|d| d.is_dirty())
 }
 
 fn doc_of(w: &Workspace, uri: &str) -> Option<DocId> {
     uri_to_path(uri).and_then(|p| w.docs.id_for(&p))
 }
 
+/// Changes for a document the requesting window shows: applied there, so that Ctrl+Z undoes them.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalEdit {
+    pub workspace: WorkspaceId,
+    pub doc: DocId,
+    pub uri: String,
+    /// The document version the change sets apply to.
+    pub version: u64,
+    /// Change sets (JSON), in order.
+    pub changes: Vec<Value>,
+}
+
 #[derive(Serialize, Debug)]
-pub struct EditSummary {
+pub struct EditOutcome {
     pub files: usize,
+    pub edits: usize,
+    pub local: Vec<LocalEdit>,
+    /// Files changed but not written (« chemin : raison »): left open, modified, in an editor.
+    pub unsaved: Vec<String>,
+}
+
+/// What `apply_edit_in` did: documents changed (with their version before), changes left to the window.
+#[derive(Debug)]
+pub struct Applied {
+    pub pushed: Vec<(DocId, u64)>,
+    pub local: Vec<LocalEdit>,
     pub edits: usize,
 }
 
+/// Validates the whole edit against the documents (versions, ranges, overlaps) on copies; only if every
+/// file is valid, applies it: documents whose URI is in `local` are returned instead (their window applies
+/// them), the others take the changes from the "lsp" client. Call it under the lock that accepts edits.
+pub fn apply_edit_in(w: &mut Workspace, edit: &Value, local: &[String]) -> Result<Applied, String> {
+    let plan = plan_workspace_edit(edit, |uri| doc_of(w, uri).and_then(|id| w.docs.get(id)).map(|d| d.version())).map_err(|e| e.to_string())?;
+    let mut texts: Vec<(DocId, Rope, Vec<Value>)> = Vec::new();
+    let mut edits = 0;
+    for (uri, list) in plan {
+        let id = doc_of(w, &uri).ok_or_else(|| format!("{uri} n'est pas ouvert"))?;
+        let i = texts.iter().position(|(d, ..)| *d == id).unwrap_or_else(|| {
+            texts.push((id, w.docs.get(id).map(|d| d.rope().clone()).unwrap_or_default(), Vec::new()));
+            texts.len() - 1
+        });
+        let name = || uri_to_path(&uri).map(|p| p.display().to_string()).unwrap_or_else(|| uri.clone());
+        let changes = text_edits_to_changeset(&texts[i].1, &list).map_err(|e| format!("{} : {e}", name()))?;
+        apply(&mut texts[i].1, &changes).map_err(|_| format!("{} : modification illisible", name()))?;
+        texts[i].2.push(changes);
+        edits += list.len();
+    }
+    let local: Vec<String> = local.iter().map(|u| absinthe_lsp::uri::normalize_uri(u)).collect();
+    let mut applied = Applied { pushed: Vec::new(), local: Vec::new(), edits };
+    for (id, _, sets) in texts {
+        let Some(d) = w.docs.get_mut(id) else { continue };
+        let uri = absinthe_lsp::uri::path_to_uri(&d.path);
+        if local.contains(&uri) {
+            applied.local.push(LocalEdit { workspace: w.id, doc: id, uri, version: d.version(), changes: sets });
+            continue;
+        }
+        let since = d.version();
+        let updates = sets.into_iter().map(|changes| Update { client_id: "lsp".into(), changes }).collect();
+        // Cannot fail: the same changes applied to the same text above.
+        d.push(since, updates).map_err(|_| "modification refusée".to_string())?;
+        applied.pushed.push((id, since));
+    }
+    Ok(applied)
+}
+
 /// Applies a `WorkspaceEdit` (rename, code action, server request) to project `ws`, whole or not at all.
-/// Open documents change as if typed (client "lsp"; the user saves them); files no editor has open are
-/// opened for the time of the edit, then saved (the user confirmed the preview) and closed.
-pub async fn apply_workspace_edit(core: &Core, ws: WorkspaceId, edit: &Value) -> Result<EditSummary, String> {
+/// Documents `window` shows (URIs in `local`) are returned for the window to apply (undoable there); other
+/// open documents change as if typed (client "lsp"; the user saves them); files no editor shows are
+/// opened for the time of the edit, then saved (the user confirmed the preview) and closed. A file that
+/// cannot be written stays open, modified, in an editor of `window` (or of the project).
+pub async fn apply_workspace_edit(core: &Core, ws: WorkspaceId, window: Option<&WindowId>, edit: &Value, local: &[String]) -> Result<EditOutcome, String> {
     let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
     // A first reading: which files, all in the project (a server writes nowhere else).
     let plan = {
@@ -285,59 +356,118 @@ pub async fn apply_workspace_edit(core: &Core, ws: WorkspaceId, edit: &Value) ->
         }
     }
     let result = match result {
-        Ok(()) => apply_to_documents(core, ws, edit, &opened).await,
+        Ok(()) => apply_to_documents(core, ws, window, edit, local).await,
         Err(e) => Err(e),
     };
-    for &doc in &opened {
-        release_doc(core, ws, doc);
+    for doc in opened {
+        let keep = core.app.lock().unwrap().workspace(ws).is_some_and(|w| keep_open(w, doc));
+        if !keep {
+            release_doc(core, ws, doc);
+        }
     }
     result
 }
 
-async fn apply_to_documents(core: &Core, ws: WorkspaceId, edit: &Value, opened: &[DocId]) -> Result<EditSummary, String> {
-    let mut changed: Vec<(DocId, Vec<Value>)> = Vec::new();
-    let mut edits = 0;
-    let versions = {
+async fn apply_to_documents(core: &Core, ws: WorkspaceId, window: Option<&WindowId>, edit: &Value, local: &[String]) -> Result<EditOutcome, String> {
+    let (applied, to_save) = {
         let mut a = core.app.lock().unwrap();
         let w = a.workspace_mut(ws).ok_or("projet fermé")?;
-        // Checked again under the lock that accepts edits: nothing can change in between.
-        let plan = plan_workspace_edit(edit, |uri| doc_of(w, uri).and_then(|id| w.docs.get(id)).map(|d| d.version())).map_err(|e| e.to_string())?;
-        // Every change set is computed on a copy of its text before any document changes.
-        let mut texts: Vec<(DocId, Rope)> = Vec::new();
-        for (uri, list) in plan {
-            let id = doc_of(w, &uri).ok_or_else(|| format!("{uri} n'est pas ouvert"))?;
-            let i = texts.iter().position(|(d, _)| *d == id).unwrap_or_else(|| {
-                texts.push((id, w.docs.get(id).map(|d| d.rope().clone()).unwrap_or_default()));
-                texts.len() - 1
-            });
-            let name = || uri_to_path(&uri).map(|p| p.display().to_string()).unwrap_or_else(|| uri.clone());
-            let changes = text_edits_to_changeset(&texts[i].1, &list).map_err(|e| format!("{} : {e}", name()))?;
-            apply(&mut texts[i].1, &changes).map_err(|_| format!("{} : modification illisible", name()))?;
-            match changed.iter_mut().find(|(d, _)| *d == id) {
-                Some((_, sets)) => sets.push(changes),
-                None => changed.push((id, vec![changes])),
+        let applied = apply_edit_in(w, edit, local)?;
+        for &(id, since) in &applied.pushed {
+            if let Some(d) = w.docs.get(id) {
+                crate::lsp::changed(core, ws, d, since);
             }
-            edits += list.len();
         }
-        // All valid: each document takes its changes like keystrokes of the "lsp" client.
-        let mut versions = Vec::new();
-        for (id, sets) in &changed {
-            let Some(d) = w.docs.get_mut(*id) else { continue };
-            let since = d.version();
-            let updates = sets.iter().map(|changes| Update { client_id: "lsp".into(), changes: changes.clone() }).collect();
-            // Cannot fail: the same changes applied to the same text above.
-            let version = d.push(since, updates).map_err(|_| "modification refusée".to_string())?;
-            crate::lsp::changed(core, ws, d, since);
-            versions.push((*id, version));
-        }
-        versions
+        // No editor shows them (opened for this edit, or by another edit meanwhile): written now.
+        let to_save: Vec<DocId> = applied.pushed.iter().map(|&(id, _)| id).filter(|&id| !shown(w, id)).collect();
+        (applied, to_save)
     };
-    for &(doc, version) in &versions {
-        emit_ws(core, ws, CoreEvent::DocChanged { doc, version });
+    for &(doc, _) in &applied.pushed {
+        let version = core.app.lock().unwrap().workspace(ws).and_then(|w| w.docs.get(doc)).map(|d| d.version());
+        if let Some(version) = version {
+            emit_ws(core, ws, CoreEvent::DocChanged { doc, version });
+        }
         status(core, ws, doc);
     }
-    for &doc in opened {
-        save_doc(core, ws, doc).await?;
+    // Every file is tried; one that cannot be written is shown, modified, rather than closed.
+    let mut unsaved = Vec::new();
+    for doc in to_save {
+        if let Err(e) = save_doc(core, ws, doc).await {
+            let path = core.app.lock().unwrap().workspace(ws).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone());
+            let Some(path) = path else { continue };
+            let target = window.cloned().or_else(|| core.app.lock().unwrap().windows_of(ws).into_iter().next());
+            if let Some(target) = target {
+                let _ = add_panel_to(core, ws, &target, None, PanelKind::Editor { doc, path: path.display().to_string() });
+            }
+            unsaved.push(format!("{} : {e}", path.display()));
+        }
     }
-    Ok(EditSummary { files: versions.len(), edits })
+    Ok(EditOutcome { files: applied.pushed.len() + applied.local.len(), edits: applied.edits, local: applied.local, unsaved })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use absinthe_core::app::App;
+    use serde_json::json;
+
+    fn edit(line: u64, from: u64, to: u64, text: &str) -> Value {
+        json!({ "range": { "start": { "line": line, "character": from }, "end": { "line": line, "character": to } }, "newText": text })
+    }
+
+    /// A project with two open documents, `a.rs` and `b.rs`.
+    fn project() -> (App, WorkspaceId, String, String) {
+        let root = std::env::temp_dir().join("absinthe-edit-test");
+        let mut app = App::new();
+        let ws = app.open_workspace(root.clone());
+        let w = app.workspace_mut(ws).unwrap();
+        w.docs.open(root.join("a.rs"), b"fn ancien() {}\n").unwrap();
+        w.docs.open(root.join("b.rs"), b"ancien();\n").unwrap();
+        let uri = |n: &str| absinthe_lsp::uri::path_to_uri(&root.join(n));
+        (app, ws, uri("a.rs"), uri("b.rs"))
+    }
+
+    fn text(app: &App, ws: WorkspaceId, uri: &str) -> String {
+        let w = app.workspace(ws).unwrap();
+        w.docs.get(doc_of(w, uri).unwrap()).unwrap().rope().to_string()
+    }
+
+    #[test]
+    fn invalid_file_leaves_every_document_untouched() {
+        let (mut app, ws, a, b) = project();
+        // File 1 is fine, file 2 has overlapping edits: nothing changes anywhere.
+        let bad = json!({ "changes": { a.clone(): [edit(0, 3, 9, "nouveau")], b.clone(): [edit(0, 0, 4, "x"), edit(0, 2, 6, "y")] } });
+        assert!(apply_edit_in(app.workspace_mut(ws).unwrap(), &bad, &[]).is_err());
+        assert_eq!(text(&app, ws, &a), "fn ancien() {}\n");
+        assert_eq!(text(&app, ws, &b), "ancien();\n");
+        // Valid: applied to both.
+        let good = json!({ "changes": { a.clone(): [edit(0, 3, 9, "nouveau")], b.clone(): [edit(0, 0, 6, "nouveau")] } });
+        let applied = apply_edit_in(app.workspace_mut(ws).unwrap(), &good, &[]).unwrap();
+        assert_eq!((applied.pushed.len(), applied.edits), (2, 2));
+        assert_eq!(text(&app, ws, &a), "fn nouveau() {}\n");
+        assert_eq!(text(&app, ws, &b), "nouveau();\n");
+    }
+
+    #[test]
+    fn documents_of_the_requesting_window_are_returned_not_applied() {
+        let (mut app, ws, a, b) = project();
+        let e = json!({ "changes": { a.clone(): [edit(0, 3, 9, "nouveau")], b.clone(): [edit(0, 0, 6, "nouveau")] } });
+        let applied = apply_edit_in(app.workspace_mut(ws).unwrap(), &e, std::slice::from_ref(&a)).unwrap();
+        let id = doc_of(app.workspace(ws).unwrap(), &a).unwrap();
+        assert_eq!(applied.local, vec![LocalEdit { workspace: ws, doc: id, uri: a.clone(), version: 0, changes: vec![json!([3, [6, "nouveau"], 6])] }]);
+        assert_eq!(text(&app, ws, &a), "fn ancien() {}\n", "the window applies it (undoable there)");
+        assert_eq!(text(&app, ws, &b), "nouveau();\n");
+    }
+
+    #[test]
+    fn unsaved_document_opened_for_an_edit_stays_open() {
+        let (mut app, ws, a, _) = project();
+        let e = json!({ "changes": { a.clone(): [edit(0, 3, 9, "nouveau")] } });
+        let w = app.workspace_mut(ws).unwrap();
+        let id = doc_of(w, &a).unwrap();
+        assert!(!keep_open(w, id), "clean and shown nowhere: closed after the edit");
+        apply_edit_in(w, &e, &[]).unwrap();
+        // Its save failed (or has not happened): closing it would lose the edit.
+        assert!(keep_open(w, id));
+    }
 }

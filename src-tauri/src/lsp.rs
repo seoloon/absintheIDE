@@ -54,7 +54,8 @@ impl EditHandler for ServerEdits {
                 a.workspaces().filter(|w| is_within(&w.root, &path)).max_by_key(|w| w.root.as_os_str().len()).map(|w| w.id)
             });
             match ws {
-                Some(ws) => crate::documents::apply_workspace_edit(&core, ws, &edit).await.is_ok(),
+                // The documents changed even if some file could not be written (it is left open, modified).
+                Some(ws) => crate::documents::apply_workspace_edit(&core, ws, None, &edit, &[]).await.is_ok(),
                 None => false,
             }
         })
@@ -166,9 +167,10 @@ pub async fn lsp_lines(core: State<'_, Core>, window: WindowId, path: PathBuf, l
     Ok(lines.iter().map(|&l| all.get(l).copied().unwrap_or_default().to_string()).collect())
 }
 
-/// Rename and code actions: `window`'s project takes the edit, whole or not at all.
+/// Rename and code actions: `window`'s project takes the edit, whole or not at all. `local`: URIs of the
+/// documents the window has an editor for; their changes come back for the window to apply (undoable).
 #[tauri::command]
-pub async fn lsp_apply_edit(core: State<'_, Core>, window: WindowId, edit: Value) -> Result<crate::documents::EditSummary, String> {
+pub async fn lsp_apply_edit(core: State<'_, Core>, window: WindowId, edit: Value, local: Vec<String>) -> Result<crate::documents::EditOutcome, String> {
     let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
-    crate::documents::apply_workspace_edit(&core, ws, &edit).await
+    crate::documents::apply_workspace_edit(&core, ws, Some(&window), &edit, &local).await
 }

@@ -1,46 +1,18 @@
 import { Facet } from "@codemirror/state";
 import type { Command, EditorView } from "@codemirror/view";
 import { LSPPlugin } from "@codemirror/lsp-client";
-import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { DialogsValue } from "@coresys/cscl-ui";
+import { applyEdit } from "./applyEdit";
+import { editSummary, type WorkspaceEdit } from "./editSummary";
 
 // The library's rename ignores `documentChanges` and files that are not open: ours asks the server, shows
 // how much will change, and lets the core apply the edit to every file (ADR 0007).
 
 interface Position { line: number; character: number }
 interface Range { start: Position; end: Position }
-interface WorkspaceEdit {
-  changes?: Record<string, unknown[]>;
-  documentChanges?: { textDocument?: { uri: string }; edits?: unknown[]; kind?: string; uri?: string }[];
-}
 
 /** The window's dialogs (cscl-ui), for commands that ask the user. */
 export const lspDialogs = Facet.define<DialogsValue, DialogsValue | null>({ combine: (v) => v[0] ?? null });
-
-/** Applies a `WorkspaceEdit` in this window's project, whole or not at all (rejects with the reason).
- * `invoke` rather than `lib/core`: this module stays importable by `node --test`. */
-export const applyEdit = (edit: unknown) => invoke<{ files: number; edits: number }>("lsp_apply_edit", { window: getCurrentWebviewWindow().label, edit });
-
-const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
-
-/** « 3 modifications dans 2 fichiers ». File creations or renames count as files (the core refuses them). */
-export function editSummary(edit: WorkspaceEdit): string {
-  const files = new Set<string>();
-  let edits = 0;
-  if (edit.documentChanges) {
-    for (const c of edit.documentChanges) {
-      files.add(c.textDocument?.uri ?? c.uri ?? "");
-      edits += c.edits?.length ?? 1;
-    }
-  } else {
-    for (const [uri, list] of Object.entries(edit.changes ?? {})) {
-      files.add(uri);
-      edits += list.length;
-    }
-  }
-  return `${plural(edits, "modification")} dans ${plural(files.size, "fichier")}`;
-}
 
 async function rename(view: EditorView, plugin: LSPPlugin, dialogs: DialogsValue) {
   const { client } = plugin;
@@ -68,7 +40,7 @@ async function rename(view: EditorView, plugin: LSPPlugin, dialogs: DialogsValue
     confirmLabel: "Renommer",
     destructive: false,
   });
-  if (ok === true) await applyEdit(edit);
+  if (ok === true) await applyEdit(view, edit);
 }
 
 const NOTHING = "Aucun symbole à renommer ici";
