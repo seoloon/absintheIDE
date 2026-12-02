@@ -38,7 +38,10 @@ pub fn run() {
             windows::add_panel,
             windows::close_panel,
             windows::move_panel,
-            windows::new_window
+            windows::new_window,
+            windows::begin_panel_drag,
+            windows::drop_panel_here,
+            windows::end_panel_drag_outside
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

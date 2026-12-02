@@ -6,6 +6,7 @@ import { TerminalPanel } from "../panels/TerminalPanel";
 import { Toolbar } from "./Toolbar";
 import { Tab } from "../dock/Tab";
 import { bindWindow } from "../dock/sync";
+import { bindCrossWindowDnd } from "../dock/crossWindowDnd";
 import type { PanelInfo } from "../dock/types";
 
 function Welcome(_: IDockviewPanelProps<{ info: PanelInfo }>) {
@@ -20,7 +21,11 @@ const components = { welcome: Welcome, editor: EditorPanel, terminal: TerminalPa
 
 export function Workbench({ windowLabel }: { windowLabel: string }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
-  useEffect(() => (api ? bindWindow(api, windowLabel) : undefined), [api, windowLabel]);
+  useEffect(() => {
+    if (!api) return;
+    const unbind = [bindWindow(api, windowLabel), bindCrossWindowDnd(api, windowLabel)];
+    return () => unbind.forEach((u) => u());
+  }, [api, windowLabel]);
 
   return (
     <DockContext.Provider value={api}>

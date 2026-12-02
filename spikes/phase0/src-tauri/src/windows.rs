@@ -146,3 +146,48 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
         _ => {}
     }
 }
+
+// ---- Cross-window drag and drop (approach A) -------------------------------------------------
+
+#[tauri::command]
+pub fn begin_panel_drag(core: State<'_, Core>, id: String) {
+    core.registry.lock().unwrap().begin_drag(&id);
+}
+
+/// Target window accepted a drop of the panel currently being dragged.
+#[tauri::command]
+pub fn drop_panel_here(app: AppHandle, window: String, drop: DropTarget) -> Result<(), String> {
+    let Some(id) = app.state::<Core>().registry.lock().unwrap().end_drag() else {
+        return Ok(());
+    };
+    do_move(&app, &id, &window, Some(drop))
+}
+
+/// True when the physical point is inside one of the app's windows.
+fn over_any_window(app: &AppHandle, x: f64, y: f64) -> bool {
+    app.webview_windows().values().any(|w| match (w.outer_position(), w.outer_size()) {
+        (Ok(p), Ok(s)) => {
+            let (l, t) = (p.x as f64, p.y as f64);
+            x >= l && y >= t && x < l + s.width as f64 && y < t + s.height as f64
+        }
+        _ => false,
+    })
+}
+
+/// Source window's `dragend`. Dropped outside every window → new window under the cursor.
+/// Over a window, the drag is left alone: that window's `drop_panel_here` may still be in flight.
+#[tauri::command]
+pub async fn end_panel_drag_outside(app: AppHandle, id: String) -> Result<Option<String>, String> {
+    let core = app.state::<Core>();
+    if core.registry.lock().unwrap().drag() != Some(id.as_str()) {
+        return Ok(None);
+    }
+    let cursor = app.cursor_position().map_err(|e| e.to_string())?;
+    if over_any_window(&app, cursor.x, cursor.y) {
+        return Ok(None);
+    }
+    core.registry.lock().unwrap().end_drag();
+    let label = create_window(&app, Some((cursor.x - 120.0, cursor.y - 20.0)))?;
+    do_move(&app, &id, &label, None)?;
+    Ok(Some(label))
+}
