@@ -45,10 +45,15 @@ export function bindWindow(api: DockviewApi, windowLabel: string): () => void {
 
     const panels = await invoke<PanelInfo[]>("list_panels", { window: windowLabel });
     panels.forEach((p) => place(api, p, null));
+    if (windowLabel === "main") requestAnimationFrame(() => requestAnimationFrame(() => void invoke("mark_interactive")));
     if (windowLabel === "main" && panels.length === 0) {
       await invoke("add_panel", { window: windowLabel, kind: { type: "welcome" } });
       for (const path of await invoke<string[]>("startup_files")) {
         await invoke("add_panel", { window: windowLabel, kind: { type: "editor", path } });
+      }
+      if (await invoke<boolean>("startup_terminal")) {
+        const termId = await invoke<number>("spawn_terminal", { cols: 80, rows: 24 });
+        await invoke("add_panel", { window: windowLabel, kind: { type: "terminal", termId } });
       }
     }
   })();

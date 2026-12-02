@@ -9,11 +9,20 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    metrics::START.get_or_init(std::time::Instant::now);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(window::TrafficLights::default())
         .manage(terminal::Terminals::default())
         .manage(windows::Core::default())
+        .setup(|app| {
+            // Measurement aid: SPIKE_EXTRA_WINDOWS=n opens n extra (empty) windows at startup.
+            let n: usize = std::env::var("SPIKE_EXTRA_WINDOWS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            for _ in 0..n {
+                windows::create_window(app.handle(), None)?;
+            }
+            Ok(())
+        })
         .on_window_event(|w, e| {
             windows::on_window_event(w, e);
             match e {
@@ -29,6 +38,8 @@ pub fn run() {
             window::position_traffic_lights,
             files::read_file,
             files::startup_files,
+            files::startup_terminal,
+            metrics::mark_interactive,
             metrics::report_metric,
             terminal::spawn_terminal,
             terminal::attach_terminal,
