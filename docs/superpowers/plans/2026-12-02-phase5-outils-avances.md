@@ -37,6 +37,7 @@
 ### Task 1: Docker (crate `absinthe-docker`)
 - [ ] Détection (socket/pipe, contexte `docker context`), conteneurs (liste, démarrer/arrêter/redémarrer/supprimer, journaux en direct, terminal `exec` dans un panneau), images, volumes, réseaux.
 - [ ] Compose : détection des fichiers `compose*.yml` du projet, `up`/`down`/`restart` par service, journaux agrégés.
+- [ ] Source d'autocomplétion du terminal (point d'extension de la Phase 3, Task 7) : conteneurs, images, volumes, réseaux et services Compose proposés après `docker …` / `docker compose …`.
 - [ ] Tests : clients simulés pour la logique ; tests d'intégration sur la CI uniquement là où Docker est disponible. `docker::log_stream_reconnects`.
 
 ### Task 2: Provisionnement de bases de test
