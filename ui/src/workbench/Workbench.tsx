@@ -10,7 +10,9 @@ import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
 import { Toolbar } from "./Toolbar";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
-import { confirmLoss } from "./openProject";
+import { chooseAndOpenProject, confirmLoss } from "./openProject";
+import { closePanelSafely } from "../dock/closePanel";
+import { isMac, matchShortcut } from "./keymap";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -42,6 +44,49 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     });
     return () => void off.then((f) => f());
   }, [dialogs, windowLabel]);
+
+  // Global shortcuts. Save and find inside an editor are CodeMirror's own.
+  useEffect(() => {
+    if (!api) return;
+    const onKey = (e: KeyboardEvent) => {
+      const id = matchShortcut(e, isMac);
+      if (!id) return;
+      const inEditor = (e.target as HTMLElement | null)?.closest?.(".cm-editor");
+      if ((id === "save" || id === "find") && inEditor) return;
+      e.preventDefault();
+      const panels = api.panels;
+      const active = api.activePanel;
+      switch (id) {
+        case "closeTab":
+          if (active) void closePanelSafely(windowLabel, { id: active.id, title: active.api.title, close: () => active.api.close() }, dialogs);
+          break;
+        case "nextTab":
+        case "prevTab": {
+          const group = active?.group;
+          const tabs = group?.panels ?? panels;
+          if (!tabs.length) break;
+          const i = active ? tabs.indexOf(active) : -1;
+          const next = tabs[(i + (id === "nextTab" ? 1 : -1) + tabs.length) % tabs.length];
+          next.api.setActive();
+          break;
+        }
+        case "newTerminal":
+          void core.openTerminal(windowLabel).then((p) => api.getPanel(p.id)?.api.setActive());
+          break;
+        case "newWindow":
+          void core.newWindow(windowLabel);
+          break;
+        case "openProject":
+          void chooseAndOpenProject(windowLabel, true, dialogs);
+          break;
+        case "save":
+        case "find":
+          break; // only meaningful inside an editor
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [api, dialogs, windowLabel]);
 
   const value = useMemo<WorkbenchValue>(
     () => ({

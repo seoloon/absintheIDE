@@ -2,6 +2,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { DockviewDefaultTab, type IDockviewPanelHeaderProps } from "dockview-react";
 import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
+import { closePanelSafely } from "./closePanel";
 
 /** Default dockview tab + right-click "Envoyer vers la fenêtre…" (always available, fallback B of ADR 0004). */
 export function Tab(props: IDockviewPanelHeaderProps) {
@@ -30,14 +31,7 @@ export function Tab(props: IDockviewPanelHeaderProps) {
     menu.open(pos, items);
   };
 
-  // Never lose unsaved edits silently: ask when this tab is the last editor of a modified document.
-  const closeTab = async () => {
-    if (await core.panelCloseRisk(self, id)) {
-      const ok = await dialogs.confirm({ title: `Fermer « ${props.api.title?.replace(/ ●$/, "")} » sans enregistrer ?`, body: "Les modifications non enregistrées seront perdues.", confirmLabel: "Fermer sans enregistrer" });
-      if (ok !== true) return;
-    }
-    props.api.close();
-  };
+  const closeTab = () => closePanelSafely(self, { id, title: props.api.title, close: () => props.api.close() }, dialogs);
 
   return (
     <>
