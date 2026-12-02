@@ -27,3 +27,13 @@ export function languageFor(path: string): Extension[] {
     default: return [];
   }
 }
+
+const NAMES: Record<string, string> = {
+  rs: "Rust", ts: "TypeScript", tsx: "TypeScript JSX", js: "JavaScript", mjs: "JavaScript", cjs: "JavaScript", jsx: "JavaScript JSX",
+  json: "JSON", css: "CSS", html: "HTML", htm: "HTML", md: "Markdown", markdown: "Markdown", yaml: "YAML", yml: "YAML", toml: "TOML", slint: "Slint",
+};
+
+/** Language name for the status bar. */
+export function languageName(path: string): string {
+  return NAMES[path.toLowerCase().split(".").pop() ?? ""] ?? "Texte brut";
+}

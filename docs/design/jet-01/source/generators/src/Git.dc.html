@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>AbsintheIDE — Git</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+@@HELMET@@
+<div class="{{themeClass}}" style="--accent: {{accent}}; --accent-m: {{accentMuted}}; --row: 26px; --code: 21px; --fs: 13px; width: 100%; height: 900px; overflow-x: auto; overflow-y: hidden">
+<div style="min-width: 1280px; height: 900px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 0">
+@@HEADER@@
+<div style="flex: 1; min-height: 0; display: flex; gap: 8px">
+@@RAIL@@
+
+  <!-- Changements -->
+  <section class="panel" style="width: 300px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Changements">
+    <div class="ph"><span style="flex: 1">Git</span>
+      <button class="ib" aria-label="Fetch"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+      <button class="ib" aria-label="Plus d'actions"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+    </div>
+    <div style="padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px">
+      <button class="btn btn-s" style="justify-content: flex-start; height: 34px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span style="flex: 1; text-align: left">feat/cross-window-dnd</span><span class="mono" style="color: var(--muted); font-size: 11px">origin</span><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+        <button class="btn btn-s" style="justify-content: center"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 12-7 7-7-7M12 5v14"/></svg>Pull</button>
+        <button class="btn btn-s" style="justify-content: center"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg>Push<span class="badge" style="height: 16px">1</span></button>
+        <button class="btn btn-s" style="justify-content: center">Stash</button>
+      </div>
+      <label for="commit-msg" style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500; margin-top: 6px">Message du commit</label>
+      <textarea id="commit-msg" rows="3" style="resize: none; background: var(--raised); border: 1px solid var(--accent); border-radius: 8px; color: var(--text); font: inherit; font-size: 12.5px; padding: 8px 10px; outline: 0">feat(core): replace les fenêtres orphelines sur l'écran principal</textarea>
+      <div style="display: flex; gap: 6px">
+        <button class="btn btn-p" style="flex: 1; justify-content: center; height: 32px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Commit (2 fichiers)</button>
+        <button class="btn btn-s" style="height: 32px">Commit et push</button>
+      </div>
+      <button class="btn btn-g" style="justify-content: flex-start; padding: 0 4px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/></svg>Rédiger le message avec un agent</button>
+    </div>
+    <div style="flex: 1; overflow: hidden; border-top: 1px solid var(--border); padding: 8px 6px">
+      <div class="row" style="padding-left: 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>Indexés<span class="badge" style="height: 16px">2</span><span style="flex: 1"></span><span style="text-transform: none; letter-spacing: 0">Tout retirer</span></div>
+      <div class="row" style="padding-left: 28px"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316; width: 14px">rs</span>monitor.rs<span style="color: var(--muted); font-size: 11px">crates/core/src</span><span style="flex: 1"></span><span class="mono" style="color: var(--accent); font-size: 11px">A</span></div>
+      <div class="row sel" style="padding-left: 28px"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316; width: 14px">rs</span>workspace.rs<span style="color: var(--muted); font-size: 11px">crates/core/src</span><span style="flex: 1"></span><span class="mono" style="color: var(--warn); font-size: 11px">M</span></div>
+      <div class="row" style="padding-left: 8px; margin-top: 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>Modifiés<span class="badge" style="height: 16px">2</span><span style="flex: 1"></span><span style="text-transform: none; letter-spacing: 0">Tout indexer</span></div>
+      <div class="row" style="padding-left: 28px"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316; width: 14px">rs</span>layout.rs<span style="color: var(--muted); font-size: 11px">crates/core/src</span><span style="flex: 1"></span><span class="mono" style="color: var(--warn); font-size: 11px">M</span></div>
+      <div class="row" style="padding-left: 28px"><span class="mono" style="font-size: 10px; font-weight: 600; color: var(--sx-t); width: 14px">tsx</span>Dock.tsx<span style="color: var(--muted); font-size: 11px">ui/src/workbench</span><span style="flex: 1"></span><span class="mono" style="color: var(--warn); font-size: 11px">M</span></div>
+      <div class="row" style="padding-left: 8px; margin-top: 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>Stash<span class="badge" style="height: 16px">1</span></div>
+      <div class="row" style="padding-left: 28px; color: var(--muted)"><span class="mono" style="font-size: 11px">stash@{0}</span>wip: aperçu de dépôt</div>
+      <div class="row" style="padding-left: 8px; margin-top: 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>Worktrees<span class="badge" style="height: 16px">2</span></div>
+      <div class="row" style="padding-left: 28px"><span style="width: 6px; height: 6px; border-radius: 99px; background: var(--accent)"></span>AbsintheIDE<span style="color: var(--muted); font-size: 11px">actuel</span></div>
+      <div class="row" style="padding-left: 28px"><span style="width: 6px; height: 6px; border-radius: 99px; background: var(--warn)"></span>agent/monitor-fallback<span style="flex: 1"></span><span class="badge b-warn" style="height: 16px; font-size: 9px">Claude Code</span></div>
+    </div>
+  </section>
+
+  <!-- Diff -->
+  <section class="panel" style="flex: 1; min-width: 0; display: flex; flex-direction: column" aria-label="Diff">
+    <div style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border)">
+      <span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316">rs</span>
+      <span style="font-weight: 500">workspace.rs</span>
+      <span class="mono" style="font-size: 11.5px; color: var(--muted)">HEAD ↔ index</span>
+      <span class="mono" style="color: var(--accent); font-size: 12px">+6</span><span class="mono" style="color: var(--danger); font-size: 12px">−4</span>
+      <span style="flex: 1"></span>
+      <div style="display: flex; gap: 4px; border: 1px solid var(--border); background: var(--raised); border-radius: 8px; padding: 3px" role="group" aria-label="Mode d'affichage">
+        <button class="btn" style="height: 24px; background: var(--hover); color: var(--text)">Côte à côte</button>
+        <button class="btn btn-g" style="height: 24px">Unifié</button>
+      </div>
+      <button class="ib" aria-label="Changement précédent"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
+      <button class="ib" aria-label="Changement suivant"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button class="btn btn-s">Retirer de l'index</button>
+    </div>
+    <div class="code selectable" style="flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; font-size: 12px">
+      <div style="border-right: 1px solid var(--border); padding: 6px 0; overflow: hidden">
+        <div class="ln"><span class="no">17</span><span><span class="k">impl</span> <span class="t">Workspace</span> {</span></div>
+        <div class="ln"><span class="no">18</span><span class="c">    /// Détache un panneau dans une nouvelle fenêtre.</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--danger) 10%, transparent)"><span class="no">19</span><span class="c">    /// TODO: gérer la fenêtre cible.</span></div>
+        <div class="ln"><span class="no">20</span><span>    <span class="k">pub fn</span> <span class="f">detach_panel</span>(</span></div>
+        <div class="ln"><span class="no">21</span><span>        &amp;<span class="k">mut self</span>,</span></div>
+        <div class="ln"><span class="no">22</span><span>        panel: <span class="t">PanelId</span>,</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--danger) 10%, transparent)"><span class="no">23</span><span>        target: <span style="background: color-mix(in srgb, var(--danger) 28%, transparent); border-radius: 3px"><span class="t">WindowId</span></span>,</span></div>
+        <div class="ln"><span class="no">24</span><span>    ) -&gt; <span class="t">Result</span>&lt;<span class="t">WindowId</span>, <span class="t">LayoutError</span>&gt; {</span></div>
+        <div class="ln"><span class="no">25</span><span>        <span class="k">let</span> from = <span class="k">self</span>.<span class="f">window_of</span>(panel)?;</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--text) 3%, transparent)"><span class="no"></span><span></span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--text) 3%, transparent)"><span class="no"></span><span></span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--danger) 10%, transparent)"><span class="no">26</span><span>        <span class="k">let</span> to = <span style="background: color-mix(in srgb, var(--danger) 28%, transparent); border-radius: 3px">target</span>;</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--text) 3%, transparent)"><span class="no"></span><span></span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--text) 3%, transparent)"><span class="no"></span><span></span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--danger) 10%, transparent)"><span class="no">27</span><span>        <span class="c">// la fenêtre doit exister</span></span></div>
+        <div class="ln"><span class="no">28</span><span>        <span class="k">self</span>.windows.<span class="f">get_mut</span>(&amp;from).<span class="f">unwrap</span>().layout.<span class="f">remove</span>(panel);</span></div>
+        <div class="ln"><span class="no">29</span><span>        <span class="k">self</span>.windows.<span class="f">get_mut</span>(&amp;to).<span class="f">unwrap</span>().layout.<span class="f">attach</span>(panel);</span></div>
+        <div class="ln"><span class="no">30</span><span>        <span class="t">Ok</span>(to)</span></div>
+        <div class="ln"><span class="no">31</span><span>    }</span></div>
+      </div>
+      <div style="padding: 6px 0; overflow: hidden">
+        <div class="ln"><span class="no">17</span><span><span class="k">impl</span> <span class="t">Workspace</span> {</span></div>
+        <div class="ln"><span class="no">18</span><span class="c">    /// Détache un panneau vers une fenêtre cible, ou une nouvelle fenêtre.</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--accent) 10%, transparent)"><span class="no">19</span><span class="c">    /// La ressource (document, terminal) ne bouge pas.</span></div>
+        <div class="ln"><span class="no">20</span><span>    <span class="k">pub fn</span> <span class="f">detach_panel</span>(</span></div>
+        <div class="ln"><span class="no">21</span><span>        &amp;<span class="k">mut self</span>,</span></div>
+        <div class="ln"><span class="no">22</span><span>        panel: <span class="t">PanelId</span>,</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--accent) 10%, transparent)"><span class="no">23</span><span>        target: <span style="background: color-mix(in srgb, var(--accent) 26%, transparent); border-radius: 3px"><span class="t">Option</span>&lt;<span class="t">WindowId</span>&gt;</span>,</span></div>
+        <div class="ln"><span class="no">24</span><span>    ) -&gt; <span class="t">Result</span>&lt;<span class="t">WindowId</span>, <span class="t">LayoutError</span>&gt; {</span></div>
+        <div class="ln"><span class="no">25</span><span>        <span class="k">let</span> from = <span class="k">self</span>.<span class="f">window_of</span>(panel)?;</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--accent) 10%, transparent)"><span class="no">26</span><span>        <span class="k">let</span> monitor = <span class="k">self</span>.windows[&amp;from].<span class="f">monitor</span>();</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--accent) 10%, transparent)"><span class="no">27</span><span>        <span class="k">let</span> to = <span class="k">match</span> target {</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--accent) 10%, transparent)"><span class="no">28</span><span>            <span class="t">Some</span>(id) =&gt; id,</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--accent) 10%, transparent)"><span class="no">29</span><span>            <span class="t">None</span> =&gt; <span class="k">self</span>.<span class="f">spawn_window</span>(monitor)?,</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--accent) 10%, transparent)"><span class="no">30</span><span>        };</span></div>
+        <div class="ln" style="background: color-mix(in srgb, var(--text) 3%, transparent)"><span class="no"></span><span></span></div>
+        <div class="ln"><span class="no">31</span><span>        <span class="k">self</span>.windows.<span class="f">get_mut</span>(&amp;from).<span class="f">unwrap</span>().layout.<span class="f">remove</span>(panel);</span></div>
+        <div class="ln"><span class="no">32</span><span>        <span class="k">self</span>.windows.<span class="f">get_mut</span>(&amp;to).<span class="f">unwrap</span>().layout.<span class="f">attach</span>(panel);</span></div>
+        <div class="ln"><span class="no">33</span><span>        <span class="t">Ok</span>(to)</span></div>
+        <div class="ln"><span class="no">34</span><span>    }</span></div>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted)">
+      <svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/></svg>
+      Changement proposé par Claude Code, session « Docking »
+      <span style="flex: 1"></span>
+      <button class="btn btn-g">Rejeter le bloc</button>
+      <button class="btn btn-s">Indexer le bloc</button>
+    </div>
+  </section>
+
+  <!-- Historique -->
+  <section class="panel" style="width: 360px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Historique">
+    <div class="ph"><span style="flex: 1">Historique</span><span class="chip" style="text-transform: none; letter-spacing: 0">Toutes les branches</span></div>
+    <div style="flex: 1; overflow: hidden; padding: 0 6px">
+      <div style="display: flex; gap: 6px; padding: 6px 8px; border-radius: 8px; background: var(--accent-m)">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M10 23V46" stroke="var(--accent)" stroke-width="2"/><circle cx="10" cy="23" r="5" fill="var(--accent)"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">feat(core): détacher vers une fenêtre existante</span><span style="display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted)"><span class="badge b-acc" style="height: 16px; font-size: 9px; text-transform: none; letter-spacing: 0">HEAD</span><span class="badge" style="height: 16px; font-size: 9px; text-transform: none; letter-spacing: 0">origin/feat/cross-window-dnd</span>2 h</span></div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 6px 8px">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M10 0V46" stroke="var(--accent)" stroke-width="2"/><circle cx="10" cy="23" r="4.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px">test(core): fichier de disposition corrompu</span><span style="font-size: 11px; color: var(--muted)">Antoine · 3 h · <span class="mono">a41f9c2</span></span></div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 6px 8px">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M10 0V46" stroke="var(--accent)" stroke-width="2"/><path d="M24 46V34c0-6-14-5-14-11" stroke="var(--sx-t)" stroke-width="2" fill="none"/><circle cx="10" cy="23" r="4.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px">Merge branch 'main' into feat/cross-window-dnd</span><span style="font-size: 11px; color: var(--muted)">Antoine · hier · <span class="mono">7be0d15</span></span></div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 6px 8px">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M10 0V46" stroke="var(--accent)" stroke-width="2"/><path d="M24 0V46" stroke="var(--sx-t)" stroke-width="2"/><circle cx="24" cy="23" r="4.5" fill="var(--surface)" stroke="var(--sx-t)" stroke-width="2"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px">docs(adr): 0004 dockview et glisser entre fenêtres</span><span style="display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted)"><span class="badge" style="height: 16px; font-size: 9px; text-transform: none; letter-spacing: 0; color: var(--sx-t)">main</span>hier</span></div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 6px 8px">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M10 0V46" stroke="var(--accent)" stroke-width="2"/><path d="M24 0V46" stroke="var(--sx-t)" stroke-width="2"/><circle cx="10" cy="23" r="4.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px">fix(ui): thème dockview sur les variables cscl-ui</span><span style="font-size: 11px; color: var(--muted)">Antoine · hier · <span class="mono">c9d2e01</span></span></div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 6px 8px">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M10 0V23c0 6 14 5 14 11V46" stroke="var(--accent)" stroke-width="2" fill="none"/><path d="M24 0V46" stroke="var(--sx-t)" stroke-width="2"/><circle cx="24" cy="23" r="4.5" fill="var(--surface)" stroke="var(--sx-t)" stroke-width="2"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px">feat(tauri): instance unique</span><span style="font-size: 11px; color: var(--muted)">Antoine · lun. · <span class="mono">5e1a7b3</span></span></div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 6px 8px">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M24 0V46" stroke="var(--sx-t)" stroke-width="2"/><circle cx="24" cy="23" r="4.5" fill="var(--surface)" stroke="var(--sx-t)" stroke-width="2"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px">docs(adr): 0006 budgets de performance</span><span style="font-size: 11px; color: var(--muted)">Antoine · lun. · <span class="mono">02bd4f8</span></span></div>
+      </div>
+      <div style="display: flex; gap: 6px; padding: 6px 8px">
+        <svg viewBox="0 0 32 46" aria-hidden="true" style="width: 32px; height: 46px; flex-shrink: 0; margin: -6px 0"><path d="M24 0V46" stroke="var(--sx-t)" stroke-width="2"/><circle cx="24" cy="23" r="4.5" fill="var(--surface)" stroke="var(--sx-t)" stroke-width="2"/></svg>
+        <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 12.5px">spike: glisser-déposer entre fenêtres (WebView2)</span><span style="font-size: 11px; color: var(--muted)">Antoine · lun. · <span class="mono">9f03c6a</span></span></div>
+      </div>
+    </div>
+    <div style="border-top: 1px solid var(--border); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 12px">
+      <div style="display: flex; align-items: center; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span style="flex: 1">Pull request</span><span class="badge b-acc">Brouillon #12</span></div>
+      <div style="color: var(--muted)">github.com/coresys-dev/AbsintheIDE · 2 vérifications passées</div>
+    </div>
+  </section>
+</div>
+@@FOOTER@@
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Sombre","Clair"],"default":"Sombre","section":"Apparence"},"accent":{"editor":"color","options":["#b4e061","#38d49b","#38bdf8","#f5f5f5"],"default":"#b4e061","section":"Apparence"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const light = (this.props.theme ?? 'Sombre') === 'Clair';
+    const a = this.props.accent ?? '#b4e061';
+    return {
+      themeClass: light ? 'ab ab-light' : 'ab ab-dark',
+      accent: light ? 'color-mix(in oklab, ' + a + ' 52%, #000)' : a,
+      accentMuted: light ? 'color-mix(in oklab, ' + a + ' 22%, #fff)' : 'color-mix(in oklab, ' + a + ' 16%, #0a0a0a)'
+    };
+  }
+}
+</script>
+</body>
+</html>

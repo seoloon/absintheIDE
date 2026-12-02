@@ -13,18 +13,40 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
     return;
   }
   const group = drop?.groupId ? api.getGroup(drop.groupId) : undefined;
-  api.addPanel({
-    id: panel.id,
-    component: panel.kind.type,
-    title: panel.title,
-    params: { info: panel },
-    ...(group && drop
-      ? { position: { referenceGroup: group.id, direction: direction[drop.position] } }
-      : drop && drop.position !== "center"
-        ? { position: { direction: direction[drop.position] } } // relative to the whole window
-        : {}),
-    ...(panel.kind.type === "files" ? { initialWidth: 260 } : {}),
-  });
+  const position = group && drop
+    ? { referenceGroup: group.id, direction: direction[drop.position] }
+    : drop && drop.position !== "center"
+      ? { direction: direction[drop.position] } // relative to the whole window
+      : defaultPosition(api, panel);
+  const before = new Set(api.groups.map((g) => g.id));
+  const added = api.addPanel({ id: panel.id, component: panel.kind.type, title: panel.title, params: { info: panel }, ...(position ? { position } : {}) });
+  // A new group gets the design's size (jet-01): project tree 256 px wide, terminals 248 px high.
+  if (!before.has(added.group.id)) {
+    if (panel.kind.type === "files") added.group.api.setSize({ width: 256 });
+    if (panel.kind.type === "terminal") added.group.api.setSize({ height: 248 });
+  }
+}
+
+const kindOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info?.kind.type;
+
+/** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, terminals below the editors. */
+function defaultPosition(api: DockviewApi, panel: PanelInfo) {
+  const groupWith = (...types: string[]) => api.groups.find((g) => g.panels.some((p) => types.includes(kindOf(p) ?? "")));
+  const same = (g: { id: string } | undefined) => (g ? { referenceGroup: g.id, direction: "within" as const } : undefined);
+  const center = groupWith("editor", "welcome");
+  switch (panel.kind.type) {
+    case "files":
+      return same(groupWith("files")) ?? (api.groups.length ? { direction: "left" as const } : undefined);
+    case "terminal":
+      return same(groupWith("terminal")) ?? (center ? { referenceGroup: center.id, direction: "below" as const } : undefined);
+    default: {
+      if (center) return same(center);
+      const files = groupWith("files");
+      const term = groupWith("terminal");
+      if (term) return { referenceGroup: term.id, direction: "above" as const };
+      return files ? { referenceGroup: files.id, direction: "right" as const } : undefined;
+    }
+  }
 }
 
 /** Mirrors the core registry into this window's dockview and reports layout changes. */
@@ -61,11 +83,13 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
       }
     }
     if (api.panels.length === 0) {
-      // No saved arrangement: project tree on the left, everything else on its right.
-      const files = panels.filter((p) => p.kind.type === "files");
-      const others = panels.filter((p) => p.kind.type !== "files");
-      files.forEach((p) => place(api, p, null));
-      others.forEach((p, i) => place(api, p, i === 0 && files.length ? { groupId: null, position: "right" } : null));
+      // No saved arrangement: tree, then editors, then terminals, each in its default place.
+      const order = ["files", "welcome", "editor", "terminal"];
+      [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
+      // Sizes only stick once the neighbours exist: apply the design's sizes after the whole layout is built.
+      const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));
+      groupOf("files")?.api.setSize({ width: 256 });
+      groupOf("terminal")?.api.setSize({ height: 248 });
     } else {
       panels.forEach((p) => place(api, p, null));
     }

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Absinthe — typographie</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:#b4e061}a:hover{color:#e3f1cf}
+.br{font-family:Sora,ui-sans-serif,system-ui,sans-serif;color:#f5f5f5;-webkit-font-smoothing:antialiased}
+.br *{box-sizing:border-box}
+.lbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8e8e93;font-weight:500}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.serif{font-family:'Instrument Serif',Georgia,serif;font-style:italic;font-weight:400}
+.wm{font-weight:600;letter-spacing:-.035em;line-height:1;white-space:nowrap}
+.wm-i{position:relative;display:inline-block}
+.wm-i::after{content:"";position:absolute;left:50%;top:.115em;width:.165em;height:.165em;border-radius:0 50% 50% 50%;background:var(--dot,#b4e061);transform:translateX(-50%) rotate(45deg)}
+.card{background:#0a0a0a;border:1px solid #1f1f1f;border-radius:14px}
+.muted{color:#8e8e93}
+</style>
+</head>
+<body>
+<div class="br" style="position: relative; width: 1440px; height: 1000px; overflow: hidden; background: #000">
+<div style="display: flex; align-items: center; gap: 16px; padding: 48px 72px 0"><span class="mono" style="font-size: 12px; color: #b4e061">04</span><span class="lbl">Typographie</span><span style="flex: 1; height: 1px; background: #1f1f1f"></span><span style="display: inline-flex; align-items: center; gap: 5px"><svg viewBox="0 0 64 64" style="width: 17px; height: 17px; flex-shrink: 0; " role="img" aria-label="Absinthe"><defs><mask id="k20"><rect width="64" height="64" fill="#fff"/><path d="M44.6 7h3.6l-2.6 10.6H42Z" fill="#000"/></mask></defs><rect x="6" y="11" width="52" height="28" rx="14" fill="none" stroke="#8e8e93" stroke-width="4" mask="url(#k20)"/><path d="M21.5 31.5 24.5 18.5M30.5 31.5 33.5 18.5M39.5 31.5 42.5 18.5" fill="none" stroke="#8e8e93" stroke-width="4" stroke-linecap="round"/><path d="M32 42.5c-3.4 4.4-6.2 7.6-6.2 10.6a6.2 6.2 0 0 0 12.4 0c0-3-2.8-6.2-6.2-10.6Z" fill="#8e8e93"/></svg><span class="wm" style="font-size: 14px; color: #8e8e93">abs<span class="wm-i" style="--dot: #8e8e93">ı</span>nthe</span></span></div>
+<div style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; padding: 40px 72px 0">
+  <div class="card" style="padding: 32px; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; align-items: baseline; gap: 12px"><span class="lbl" style="color: #b4e061">Principale</span><span style="font-weight: 600; font-size: 18px">Sora</span><span class="muted" style="font-size: 13px">Interface, titres, logotype · police CoreSys</span></div>
+    <div style="display: flex; align-items: flex-end; gap: 32px"><span style="font-size: 180px; font-weight: 600; line-height: .85; letter-spacing: -.04em">Aa</span>
+      <div style="display: flex; flex-direction: column; gap: 6px; font-size: 22px; padding-bottom: 8px"><span style="font-weight: 300">Light 300</span><span style="font-weight: 400">Regular 400</span><span style="font-weight: 500">Medium 500</span><span style="font-weight: 600">Semibold 600</span></div></div>
+    <div style="font-size: 15px; color: #8e8e93; line-height: 1.6">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz àâçéèêëîïôûù<br>0123456789 · ( ) [ ] { } → ⌘</div>
+  </div>
+  <div style="display: flex; flex-direction: column; gap: 16px">
+    <div class="card" style="padding: 28px; display: flex; flex-direction: column; gap: 14px; flex: 1">
+      <div style="display: flex; align-items: baseline; gap: 12px"><span class="lbl" style="color: #b4e061">Code</span><span class="mono" style="font-weight: 500; font-size: 17px">JetBrains Mono</span></div>
+      <div class="mono" style="font-size: 15px; line-height: 1.75; white-space: pre; color: #f5f5f5"><span style="color: #6e6e74; font-style: italic">/// Une goutte à la fois.</span>
+<span style="color: #c4a7ff">fn</span> <span style="color: #f5d77a">distill</span>(src: &amp;<span style="color: #7dd3fc">str</span>) -&gt; <span style="color: #7dd3fc">Result</span>&lt;<span style="color: #7dd3fc">Spirit</span>&gt; {
+    src.<span style="color: #f5d77a">lines</span>().<span style="color: #f5d77a">filter</span>(|l| l != <span style="color: #a7e08a">""</span>)…
+}</div>
+      <span class="muted" style="font-size: 12.5px">Éditeur, terminal, valeurs techniques, chemins. Ligatures activées dans l'éditeur.</span>
+    </div>
+    <div class="card" style="padding: 28px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: baseline; gap: 12px"><span class="lbl" style="color: #b4e061">Accroche</span><span class="serif" style="font-size: 22px">Instrument Serif Italic</span></div>
+      <span class="serif" style="font-size: 44px; line-height: 1; color: #e3f1cf">La fée verte du code.</span>
+      <span class="muted" style="font-size: 12.5px">La touche Belle Époque. Marketing et accroches seulement, une ligne à la fois, jamais dans l'interface.</span>
+    </div>
+  </div>
+</div>
+<div style="padding: 40px 72px 0; display: flex; flex-direction: column; gap: 4px">
+  <div class="lbl" style="margin-bottom: 10px">Hiérarchie</div>
+  <div style="display: flex; align-items: baseline; gap: 32px; padding: 12px 0; border-top: 1px solid #1f1f1f"><span class="mono muted" style="width: 180px; font-size: 12px">Display · 72 / 600</span><span style="font-size: 56px; font-weight: 600; letter-spacing: -.03em; line-height: 1.05">Code, distillé.</span></div>
+  <div style="display: flex; align-items: baseline; gap: 32px; padding: 12px 0; border-top: 1px solid #1f1f1f"><span class="mono muted" style="width: 180px; font-size: 12px">Titre · 24 / 600</span><span style="font-size: 24px; font-weight: 600">Détacher le terminal sur le second écran</span></div>
+  <div style="display: flex; align-items: baseline; gap: 32px; padding: 12px 0; border-top: 1px solid #1f1f1f"><span class="mono muted" style="width: 180px; font-size: 12px">Corps · 13 / 400</span><span style="font-size: 13px; color: #d4d4d8">Le panneau garde sa session : le processus continue pendant le déplacement.</span></div>
+  <div style="display: flex; align-items: baseline; gap: 32px; padding: 12px 0; border-top: 1px solid #1f1f1f"><span class="mono muted" style="width: 180px; font-size: 12px">Libellé · 11 / 500 caps</span><span class="lbl">Explorateur · Problèmes · Sessions</span></div>
+</div>
+
+</div>
+</body>
+</html>

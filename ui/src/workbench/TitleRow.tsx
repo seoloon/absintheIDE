@@ -1,0 +1,62 @@
+import { useEffect, useState } from "react";
+import { AppWindow, ChevronDown, Copy } from "lucide-react";
+import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { TitleBar } from "@coresys/cscl-ui/tauri";
+import { Mark } from "../brand/Mark";
+import { core, type RecentProject } from "../lib/core";
+import { useWorkbench } from "./context";
+import { chooseAndOpenProject } from "./openProject";
+
+const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2 shadow-float";
+
+/** Title bar (design jet-01): sign + project switcher, window count, native window controls. */
+export function TitleRow({ windowCount }: { windowCount: number }) {
+  const { windowLabel, workspace } = useWorkbench();
+  const dialogs = useDialogs();
+  const [recent, setRecent] = useState<RecentProject[]>([]);
+  useEffect(() => void core.recentProjects().then(setRecent), []);
+
+  const projectItems: MenuEntry[] = [
+    { type: "item", key: "open", label: "Ouvrir un dossier…", onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs) },
+    ...(recent.filter((r) => r.path !== workspace.root).length
+      ? [{ type: "separator", key: "s" } as MenuEntry, { type: "label", key: "rl", label: "Projets récents" } as MenuEntry]
+      : []),
+    ...recent
+      .filter((r) => r.path !== workspace.root)
+      .slice(0, 8)
+      .map((r): MenuEntry => ({ type: "item", key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
+  ];
+
+  return (
+    <div className="flex items-stretch">
+      <div data-tauri-drag-region className="m-3 mb-0 flex flex-1 items-center gap-2">
+        <div className={island}>
+          <Mark size={20} className="mx-1 text-text" />
+          <span className="mx-1 h-4 w-px bg-border" />
+          <DropdownMenu
+            items={projectItems}
+            trigger={(open) => (
+              <button type="button" onClick={open} title={workspace.root} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold hover:bg-surface-hover">
+                {workspace.name}
+                <ChevronDown size={14} strokeWidth={1.75} className="text-text-muted" />
+              </button>
+            )}
+          />
+        </div>
+        <div data-tauri-drag-region className="flex-1 self-stretch" />
+        <div className={island}>
+          <button
+            type="button"
+            title="Nouvelle fenêtre"
+            onClick={() => void core.newWindow(windowLabel)}
+            className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text"
+          >
+            {windowCount > 1 ? <Copy size={14} strokeWidth={1.75} /> : <AppWindow size={14} strokeWidth={1.75} />}
+            {windowCount > 1 ? `${windowCount} fenêtres` : "1 fenêtre"}
+          </button>
+        </div>
+      </div>
+      <TitleBar />
+    </div>
+  );
+}

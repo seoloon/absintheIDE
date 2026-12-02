@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>AbsintheIDE — Bases de données et Docker</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+@@HELMET@@
+<div class="{{themeClass}}" style="--accent: {{accent}}; --accent-m: {{accentMuted}}; --row: 26px; --code: 21px; --fs: 13px; width: 100%; height: 900px; overflow-x: auto; overflow-y: hidden">
+<div style="min-width: 1280px; height: 900px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 0">
+@@HEADER@@
+<div style="flex: 1; min-height: 0; display: flex; gap: 8px">
+@@RAIL@@
+
+  <!-- Connexions -->
+  <section class="panel" style="width: 260px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Connexions">
+    <div class="ph"><span style="flex: 1">Bases de données</span><button class="ib" aria-label="Nouvelle connexion"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>
+    <div style="flex: 1; overflow: hidden; padding: 0 6px">
+      <div class="row" style="padding-left: 6px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m6 9 6 6 6-6"/></svg><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--accent)"></span><span style="font-weight: 500">absinthe-dev</span><span style="flex: 1"></span><span class="badge" style="height: 16px; font-size: 9px">PG 17 · Docker</span></div>
+      <div class="row" style="padding-left: 26px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m6 9 6 6 6-6"/></svg>public</div>
+      <div class="row" style="padding-left: 46px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m6 9 6 6 6-6"/></svg>Tables<span style="color: var(--muted)">5</span></div>
+      <div class="row sel" style="padding-left: 66px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></svg>projects</div>
+      <div class="row" style="padding-left: 66px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></svg>windows</div>
+      <div class="row" style="padding-left: 66px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></svg>panels</div>
+      <div class="row" style="padding-left: 66px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></svg>agent_sessions</div>
+      <div class="row" style="padding-left: 66px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M12 3v18"/></svg>recent_files</div>
+      <div class="row" style="padding-left: 46px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m9 18 6-6-6-6"/></svg>Vues</div>
+      <div class="row" style="padding-left: 46px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m9 18 6-6-6-6"/></svg>Fonctions</div>
+      <div class="row" style="padding-left: 6px; margin-top: 4px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m9 18 6-6-6-6"/></svg><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--accent)"></span>cache<span style="flex: 1"></span><span class="badge" style="height: 16px; font-size: 9px">Redis</span></div>
+      <div class="row" style="padding-left: 6px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m9 18 6-6-6-6"/></svg><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--muted)"></span>settings.sqlite<span style="flex: 1"></span><span class="badge" style="height: 16px; font-size: 9px">SQLite</span></div>
+      <div class="row" style="padding-left: 6px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m9 18 6-6-6-6"/></svg><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--muted)"></span>core-prod<span style="flex: 1"></span><span class="badge b-warn" style="height: 16px; font-size: 9px">SSH · lecture</span></div>
+    </div>
+    <div style="border-top: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 8px">
+      <button class="btn btn-s" style="justify-content: center; height: 32px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7Z"/></svg>Créer une base de test</button>
+      <span style="font-size: 11.5px; color: var(--muted); line-height: 1.5">Conteneur Docker temporaire, port, identifiants et variables d'environnement configurés pour vous.</span>
+    </div>
+  </section>
+
+  <!-- SQL + résultats -->
+  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+    <section class="panel" style="height: 300px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Éditeur SQL">
+      <div style="display: flex; align-items: center; border-bottom: 1px solid var(--border); padding: 0 8px 0 4px">
+        <div role="tablist" aria-label="Requêtes" style="display: flex; flex: 1">
+          <button role="tab" aria-selected="true" class="tab on"><span class="mono" style="font-size: 10px; font-weight: 600; color: var(--sx-t)">sql</span>projets-récents.sql</button>
+          <button role="tab" aria-selected="false" class="tab"><span class="mono" style="font-size: 10px; font-weight: 600; color: var(--sx-t)">sql</span>console</button>
+        </div>
+        <span class="chip" style="margin-right: 6px"><span style="width: 6px; height: 6px; border-radius: 99px; background: var(--accent)"></span>absinthe-dev · public</span>
+        <button class="btn btn-p"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z" fill="currentColor"/></svg>Exécuter<span class="kbd" style="height: 18px; background: transparent; border-color: color-mix(in srgb, var(--bg) 30%, transparent); color: var(--bg)">Ctrl ↵</span></button>
+      </div>
+      <div class="code selectable" style="flex: 1; padding: 8px 0; overflow: hidden">
+        <div class="ln"><span class="no">1</span><span class="c">-- Projets ouverts cette semaine, avec leurs fenêtres</span></div>
+        <div class="ln"><span class="no">2</span><span><span class="k">select</span> p.name, p.root, <span class="f">count</span>(w.id) <span class="k">as</span> windows, <span class="f">max</span>(w.updated_at) <span class="k">as</span> last_seen</span></div>
+        <div class="ln"><span class="no">3</span><span><span class="k">from</span> projects p</span></div>
+        <div class="ln"><span class="no">4</span><span><span class="k">left join</span> windows w <span class="k">on</span> w.project_id = p.id</span></div>
+        <div class="ln cur"><span class="no">5</span><span><span class="k">where</span> p.opened_at &gt; <span class="f">now</span>() - <span class="k">interval</span> <span class="s">'7 days'</span></span></div>
+        <div class="ln"><span class="no">6</span><span><span class="k">group by</span> p.id</span></div>
+        <div class="ln"><span class="no">7</span><span><span class="k">order by</span> last_seen <span class="k">desc</span></span></div>
+        <div class="ln"><span class="no">8</span><span><span class="k">limit</span> <span class="n">50</span>;</span></div>
+      </div>
+    </section>
+    <section class="panel" style="flex: 1; display: flex; flex-direction: column" aria-label="Résultats">
+      <div style="display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted)">
+        <span style="color: var(--text); font-weight: 500">Résultats</span><span>5 lignes · 4 ms</span><span style="flex: 1"></span>
+        <button class="btn btn-g">Historique</button><button class="btn btn-g">Exporter CSV</button>
+      </div>
+      <div style="flex: 1; overflow: auto">
+        <table style="width: 100%; border-collapse: collapse; font-size: 12.5px">
+          <thead><tr style="text-align: left; color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase">
+            <th style="padding: 10px 16px; font-weight: 500; border-bottom: 1px solid var(--border)">name</th><th style="padding: 10px 16px; font-weight: 500; border-bottom: 1px solid var(--border)">root</th><th style="padding: 10px 16px; font-weight: 500; border-bottom: 1px solid var(--border); text-align: right">windows</th><th style="padding: 10px 16px; font-weight: 500; border-bottom: 1px solid var(--border)">last_seen</th>
+          </tr></thead>
+          <tbody class="mono" style="font-size: 12px">
+            <tr><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">AbsintheIDE</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); color: var(--muted)">D:\DEV\AbsintheIDE</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); text-align: right; color: var(--sx-n)">2</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">2026-12-02 14:31</td></tr>
+            <tr><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">core-website</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); color: var(--muted)">D:\DEV\CORE-TOOLS\core-website</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); text-align: right; color: var(--sx-n)">1</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">2026-12-02 11:08</td></tr>
+            <tr><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">SLDR</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); color: var(--muted)">D:\DEV\CORE-TOOLS\SLDR</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); text-align: right; color: var(--sx-n)">1</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">2026-12-01 22:47</td></tr>
+            <tr><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">cscl-ui</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); color: var(--muted)">D:\DEV\CORE-TOOLS\cscl-ui</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); text-align: right; color: var(--sx-n)">1</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">2026-11-30 18:20</td></tr>
+            <tr><td style="padding: 9px 16px; border-bottom: 1px solid var(--border)">DRIFT</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); color: var(--muted)">D:\DEV\CORE-TOOLS\DRIFT</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); text-align: right; color: var(--sx-c)">0</td><td style="padding: 9px 16px; border-bottom: 1px solid var(--border); color: var(--sx-c)">NULL</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- Docker -->
+  <aside class="panel" style="width: 360px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Docker">
+    <div class="ph"><span style="flex: 1">Docker</span><span class="badge b-acc" style="text-transform: none; letter-spacing: 0">Engine actif</span></div>
+    <div style="padding: 0 12px 10px; display: flex; gap: 4px">
+      <button class="btn" style="background: var(--accent-m); color: var(--accent); height: 26px">Conteneurs</button>
+      <button class="btn btn-g" style="height: 26px">Images</button>
+      <button class="btn btn-g" style="height: 26px">Volumes</button>
+      <button class="btn btn-g" style="height: 26px">Réseaux</button>
+    </div>
+    <div style="padding: 0 6px; display: flex; flex-direction: column; gap: 2px">
+      <div class="row" style="padding-left: 8px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>compose · absinthe-dev<span style="flex: 1"></span><span style="text-transform: none; letter-spacing: 0">2/3</span></div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 28px; border-radius: 8px; background: var(--accent-m)"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--accent)"></span><span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500">postgres</span><span class="mono" style="font-size: 11px; color: var(--muted)">postgres:17 · 5432 → 54320</span></span><span class="mono" style="font-size: 11px; color: var(--muted)">1,2 %</span><button class="ib" aria-label="Arrêter postgres"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button></div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 28px; border-radius: 8px"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--accent)"></span><span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500">redis</span><span class="mono" style="font-size: 11px; color: var(--muted)">redis:7 · 6379</span></span><span class="mono" style="font-size: 11px; color: var(--muted)">0,3 %</span><button class="ib" aria-label="Arrêter redis"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button></div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 28px; border-radius: 8px"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--muted)"></span><span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500; color: var(--muted)">mailpit</span><span class="mono" style="font-size: 11px; color: var(--muted)">arrêté depuis 2 h</span></span><button class="ib" aria-label="Démarrer mailpit"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z"/></svg></button></div>
+      <div class="row" style="padding-left: 8px; margin-top: 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>Autres</div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 28px; border-radius: 8px"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--accent)"></span><span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500">postgres-test</span><span class="mono" style="font-size: 11px; color: var(--muted)">temporaire · supprimé à la fermeture</span></span><span class="badge" style="height: 16px; font-size: 9px">Test</span></div>
+    </div>
+    <div style="flex: 1; min-height: 0; margin: 10px 12px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); display: flex; flex-direction: column; overflow: hidden">
+      <div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 17 6-6-6-6M12 19h7"/></svg>Logs · postgres<span style="flex: 1"></span><span>Suivre</span></div>
+      <div class="mono selectable" style="flex: 1; padding: 8px 10px; font-size: 11px; line-height: 18px; white-space: pre; overflow: hidden; color: var(--muted)">14:31:02 LOG:  checkpoint starting: time
+14:31:04 LOG:  checkpoint complete: wrote 12 buffers
+14:31:40 LOG:  connection authorized: user=absinthe
+<span style="color: var(--text)">14:31:41 LOG:  statement: select p.name, p.root…</span>
+14:32:10 LOG:  connection received: host=172.18.0.1
+<span style="color: var(--warn)">14:32:11 WARNING: there is no transaction in progress</span></div>
+    </div>
+  </aside>
+</div>
+@@FOOTER@@
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Sombre","Clair"],"default":"Sombre","section":"Apparence"},"accent":{"editor":"color","options":["#b4e061","#38d49b","#38bdf8","#f5f5f5"],"default":"#b4e061","section":"Apparence"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const light = (this.props.theme ?? 'Sombre') === 'Clair';
+    const a = this.props.accent ?? '#b4e061';
+    return {
+      themeClass: light ? 'ab ab-light' : 'ab ab-dark',
+      accent: light ? 'color-mix(in oklab, ' + a + ' 52%, #000)' : a,
+      accentMuted: light ? 'color-mix(in oklab, ' + a + ' 22%, #fff)' : 'color-mix(in oklab, ' + a + ' 16%, #0a0a0a)'
+    };
+  }
+}
+</script>
+</body>
+</html>

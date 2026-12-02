@@ -1,15 +1,28 @@
+import { useSyncExternalStore } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { DockviewDefaultTab, type IDockviewPanelHeaderProps } from "dockview-react";
+import type { IDockviewPanelHeaderProps } from "dockview-react";
+import { FolderTree, SquareTerminal, X } from "lucide-react";
 import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
+import { fileType } from "../lib/fileType";
+import { docStatus, subscribeDocStatus } from "../editor/docStatus";
+import type { PanelInfo } from "./types";
 import { closePanelSafely } from "./closePanel";
 
-/** Default dockview tab + right-click "Envoyer vers la fenêtre…" (always available, fallback B of ADR 0004). */
-export function Tab(props: IDockviewPanelHeaderProps) {
+/** Tab (design jet-01): file-type badge, title, unsaved dot (close button on hover).
+ * Right-click "Envoyer vers la fenêtre…" is always available (fallback B of ADR 0004). */
+export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
   const menu = useContextMenu();
   const dialogs = useDialogs();
   const id = props.api.id;
   const self = getCurrentWebviewWindow().label;
+  const info = props.params.info;
+  const doc = info?.kind.type === "editor" ? info.kind.doc : -1;
+  const dirty = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc)).dirty;
+  const title = info?.title ?? props.api.title ?? "";
+  const type = info?.kind.type === "editor" ? fileType(title) : null;
+
+  const closeTab = () => closePanelSafely(self, { id, title, close: () => props.api.close() }, dialogs);
 
   const onContextMenu = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -19,24 +32,40 @@ export function Tab(props: IDockviewPanelHeaderProps) {
       { type: "label", key: "l", label: "Envoyer vers la fenêtre…" },
       ...others.map((w): MenuEntry => ({ type: "item", key: w, label: w, onSelect: () => void core.movePanel(id, self, w, null) })),
       {
-        type: "item",
-        key: "new",
-        label: "Nouvelle fenêtre",
+        type: "item", key: "new", label: "Nouvelle fenêtre",
         onSelect: async () => {
-          const w = await core.newWindow(self);
+          const w = await core.newWindow(self, false);
           await core.movePanel(id, self, w, null);
         },
       },
+      { type: "separator", key: "s" },
+      { type: "item", key: "close", label: "Fermer", onSelect: () => void closeTab() },
     ];
     menu.open(pos, items);
   };
 
-  const closeTab = () => closePanelSafely(self, { id, title: props.api.title, close: () => props.api.close() }, dialogs);
-
   return (
-    <>
-      <DockviewDefaultTab {...props} onContextMenu={onContextMenu} closeActionOverride={() => void closeTab()} />
+    <div
+      className="group/tab flex h-full items-center gap-2 text-[12.5px]"
+      onContextMenu={onContextMenu}
+      onAuxClick={(e) => e.button === 1 && void closeTab()}
+      title={info?.kind.type === "editor" ? info.kind.path : title}
+    >
+      {type && <span className="w-[18px] shrink-0 text-center font-mono text-[10px] font-semibold" style={{ color: type.color }}>{type.label}</span>}
+      {info?.kind.type === "terminal" && <SquareTerminal size={14} strokeWidth={1.75} className="shrink-0" />}
+      {info?.kind.type === "files" && <FolderTree size={14} strokeWidth={1.75} className="shrink-0" />}
+      <span className="truncate">{title}</span>
+      <button
+        type="button"
+        aria-label={dirty ? `Fermer ${title} (non enregistré)` : `Fermer ${title}`}
+        className="relative flex size-4 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-hover hover:text-text"
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); void closeTab(); }}
+      >
+        {dirty && <span className="absolute size-2 rounded-full bg-text group-hover/tab:hidden" />}
+        <X size={12} strokeWidth={1.75} className={dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100"} />
+      </button>
       {menu.element}
-    </>
+    </div>
   );
 }

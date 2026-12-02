@@ -1,40 +1,63 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from "dockview-react";
 import { useDialogs } from "@coresys/cscl-ui";
 import { core, onCore, type WindowInfo, type WorkspaceInfo } from "../lib/core";
 import { Tab } from "../dock/Tab";
+import { GroupActions } from "../dock/GroupActions";
 import { bindWindow } from "../dock/sync";
 import { bindCrossWindowDnd } from "../dock/crossWindowDnd";
+import { closePanelSafely } from "../dock/closePanel";
 import { FileTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
-import { Toolbar } from "./Toolbar";
+import { Mark } from "../brand/Mark";
+import { ActivityBar } from "./ActivityBar";
+import { StatusBar, type WindowStatus } from "./StatusBar";
+import { TitleRow } from "./TitleRow";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
-import { closePanelSafely } from "../dock/closePanel";
 import { isMac, matchShortcut } from "./keymap";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
-    <div className="p-4 text-sm leading-relaxed text-text-muted">
-      Ouvrez un fichier depuis l’arborescence. Glissez un onglet vers une autre fenêtre ou sur le bureau pour le détacher ;
-      clic droit sur un onglet pour l’envoyer vers une autre fenêtre.
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <Mark size={40} className="text-text-muted" />
+      <p className="max-w-sm text-sm leading-relaxed text-text-muted">
+        Ouvrez un fichier depuis l’arborescence. Glissez un onglet vers une autre fenêtre ou sur le bureau pour le détacher ;
+        clic droit sur un onglet pour l’envoyer vers une autre fenêtre.
+      </p>
     </div>
   );
 }
 
 const components = { welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel };
 
+const isFiles = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "files";
+
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
+  const [filesShown, setFilesShown] = useState(false);
+  const [win, setWin] = useState<WindowStatus | null>(null);
   const dialogs = useDialogs();
   const windowLabel = info.label;
 
   useEffect(() => {
     if (!api) return;
     const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
-    return () => unbind.forEach((u) => u());
+    const track = () => setFilesShown(api.panels.some(isFiles));
+    const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track)];
+    track();
+    return () => { unbind.forEach((u) => u()); subs.forEach((s) => s.dispose()); };
   }, [api, windowLabel, info.dock]);
+
+  // Window position among the project's windows and on which screen (title bar + status bar).
+  useEffect(() => {
+    let alive = true;
+    const tick = () => void core.windowStatus(windowLabel).then((s) => alive && setWin(s), () => {});
+    tick();
+    const t = setInterval(tick, 2000);
+    return () => { alive = false; clearInterval(t); };
+  }, [windowLabel]);
 
   // The core asks before closing a project that would lose work.
   useEffect(() => {
@@ -45,6 +68,19 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     return () => void off.then((f) => f());
   }, [dialogs, windowLabel]);
 
+  const openTerminal = useCallback(() => {
+    void core.openTerminal(windowLabel).then((p) => api?.getPanel(p.id)?.api.setActive());
+  }, [api, windowLabel]);
+
+  // Activity bar: show the project tree, focus it, or hide it when it is already focused.
+  const toggleFiles = useCallback(() => {
+    if (!api) return;
+    const files = api.panels.find(isFiles);
+    if (!files) void core.addPanel(windowLabel, { type: "files" });
+    else if (api.activePanel?.id === files.id) files.api.close();
+    else files.api.setActive();
+  }, [api, windowLabel]);
+
   // Global shortcuts. Save and find inside an editor are CodeMirror's own.
   useEffect(() => {
     if (!api) return;
@@ -54,7 +90,6 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       const inEditor = (e.target as HTMLElement | null)?.closest?.(".cm-editor");
       if ((id === "save" || id === "find") && inEditor) return;
       e.preventDefault();
-      const panels = api.panels;
       const active = api.activePanel;
       switch (id) {
         case "closeTab":
@@ -62,16 +97,14 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           break;
         case "nextTab":
         case "prevTab": {
-          const group = active?.group;
-          const tabs = group?.panels ?? panels;
+          const tabs = active?.group?.panels ?? api.panels;
           if (!tabs.length) break;
           const i = active ? tabs.indexOf(active) : -1;
-          const next = tabs[(i + (id === "nextTab" ? 1 : -1) + tabs.length) % tabs.length];
-          next.api.setActive();
+          tabs[(i + (id === "nextTab" ? 1 : -1) + tabs.length) % tabs.length].api.setActive();
           break;
         }
         case "newTerminal":
-          void core.openTerminal(windowLabel).then((p) => api.getPanel(p.id)?.api.setActive());
+          openTerminal();
           break;
         case "newWindow":
           void core.newWindow(windowLabel);
@@ -86,7 +119,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [api, dialogs, windowLabel]);
+  }, [api, dialogs, openTerminal, windowLabel]);
 
   const value = useMemo<WorkbenchValue>(
     () => ({
@@ -105,18 +138,23 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   return (
     <WorkbenchContext.Provider value={value}>
-      <div className="flex h-full flex-col">
-        <Toolbar />
-        <div className="min-h-0 flex-1 p-3">
-          <DockviewReact
-            className="h-full"
-            theme={absintheTheme}
-            dndStrategy="html5"
-            components={components}
-            defaultTabComponent={Tab}
-            onReady={(e: DockviewReadyEvent) => setApi(e.api)}
-          />
+      <div className="flex h-full flex-col bg-bg">
+        <TitleRow windowCount={win?.windowCount ?? 1} />
+        <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
+          <ActivityBar filesActive={filesShown} onFiles={toggleFiles} onTerminal={openTerminal} />
+          <div className="min-w-0 flex-1">
+            <DockviewReact
+              className="h-full"
+              theme={absintheTheme}
+              dndStrategy="html5"
+              components={components}
+              defaultTabComponent={Tab}
+              rightHeaderActionsComponent={GroupActions}
+              onReady={(e: DockviewReadyEvent) => setApi(e.api)}
+            />
+          </div>
         </div>
+        <StatusBar win={win} />
       </div>
     </WorkbenchContext.Provider>
   );

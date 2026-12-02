@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>AbsintheIDE — Command Palette</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:var(--accent)}a:hover{color:var(--text)}
+.ab-dark{--bg:#000;--surface:#0a0a0a;--raised:#141414;--hover:#1a1a1a;--border:#1f1f1f;--text:#f5f5f5;--muted:#8e8e93;--warn:#fbbf24;--warn-m:#4a3510;--danger:#f87171;--danger-m:#3f1d1d;--sh:0 8px 16px -4px rgba(0,0,0,.55),0 24px 48px -12px rgba(0,0,0,.65);--sx-k:#c4a7ff;--sx-f:#f5d77a;--sx-t:#7dd3fc;--sx-s:#a7e08a;--sx-c:#6e6e74;--sx-n:#fdba74;--sx-m:#f9a8d4;--sx-h:#5c5c62}
+.ab-light{--bg:#f4f4f5;--surface:#fff;--raised:#f9fafb;--hover:#f3f4f6;--border:#e5e7eb;--text:#111;--muted:#6b7280;--warn:#b45309;--warn-m:#fef3c7;--danger:#dc2626;--danger-m:#fee2e2;--sh:0 8px 16px -4px rgba(0,0,0,.08),0 24px 48px -12px rgba(0,0,0,.12);--sx-k:#7c3aed;--sx-f:#a16207;--sx-t:#0369a1;--sx-s:#3f6212;--sx-c:#6b7280;--sx-n:#c2410c;--sx-m:#be185d;--sx-h:#9ca3af}
+.ab{font-family:Sora,ui-sans-serif,system-ui,sans-serif;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased;font-size:var(--fs)}
+.ab *{box-sizing:border-box}
+.ab :where(button){font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.i14{width:14px;height:14px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--sh);overflow:hidden;min-height:0}
+.ph{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px 0 14px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;flex-shrink:0}
+.ib{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;color:var(--muted)}
+.ib:hover{background:var(--hover);color:var(--text)}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:500;white-space:nowrap}
+.btn-p{background:var(--accent);color:var(--bg)}
+.btn-s{background:var(--raised);border:1px solid var(--border)!important;color:var(--text)}
+.btn-g{color:var(--muted)}.btn-g:hover{background:var(--hover);color:var(--text)}
+.kbd{display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:20px;padding:0 5px;border:1px solid var(--border);border-bottom-width:2px;border-radius:4px;background:var(--raised);font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted)}
+.badge{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border:1px solid var(--border);color:var(--muted)}
+.b-acc{border-color:color-mix(in srgb,var(--accent) 45%,transparent);color:var(--accent);background:var(--accent-m)}
+.b-warn{border-color:color-mix(in srgb,var(--warn) 45%,transparent);color:var(--warn);background:var(--warn-m)}
+.b-dan{border-color:color-mix(in srgb,var(--danger) 45%,transparent);color:var(--danger);background:var(--danger-m)}
+.tab{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;font-size:12.5px;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:var(--text);border-bottom-color:var(--accent)}
+.row{display:flex;align-items:center;gap:6px;height:var(--row);padding-right:10px;border-radius:6px;font-size:12.5px;white-space:nowrap;color:var(--text)}
+.row:hover{background:var(--hover)}
+.row.sel{background:var(--accent-m)}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.code{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12.5px}
+.ln{display:flex;height:var(--code);line-height:var(--code);white-space:pre;border-left:2px solid transparent}
+.ln .no{width:44px;text-align:right;padding-right:16px;color:var(--sx-h);flex-shrink:0}
+.ln.cur{background:color-mix(in srgb,var(--text) 4%,transparent)}
+.ln.cur .no{color:var(--text)}
+.g-add{border-left-color:var(--accent)}.g-mod{border-left-color:var(--warn)}
+.k{color:var(--sx-k)}.f{color:var(--sx-f)}.t{color:var(--sx-t)}.s{color:var(--sx-s)}.c{color:var(--sx-c);font-style:italic}.n{color:var(--sx-n)}.m{color:var(--sx-m)}
+.h{color:var(--sx-h);background:color-mix(in srgb,var(--text) 5%,transparent);border-radius:4px;padding:0 4px;font-size:11px;margin-left:2px}
+.sq-e{text-decoration:underline wavy var(--danger);text-underline-offset:4px;text-decoration-thickness:1px}
+.sq-w{text-decoration:underline wavy var(--warn);text-underline-offset:4px;text-decoration-thickness:1px;opacity:.75}
+.rail{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;width:48px}
+.rb{position:relative;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;color:var(--muted)}
+.rb:hover{background:var(--hover);color:var(--text)}
+.rb.on{background:var(--accent-m);color:var(--accent)}
+.dot{position:absolute;top:5px;right:5px;min-width:14px;height:14px;padding:0 3px;border-radius:999px;font-size:9px;font-weight:600;display:flex;align-items:center;justify-content:center;background:var(--accent);color:var(--bg)}
+.sb{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;color:var(--muted);font-size:11.5px;white-space:nowrap}
+.sb:hover{background:var(--hover);color:var(--text)}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;background:var(--raised);border:1px solid var(--border);font-size:11px;color:var(--muted);white-space:nowrap}
+.card{background:var(--raised);border:1px solid var(--border);border-radius:10px}
+.wm-i{position:relative;display:inline-block}
+.wm-i::after{content:"";position:absolute;left:50%;top:.115em;width:.165em;height:.165em;border-radius:0 50% 50% 50%;background:var(--accent);transform:translateX(-50%) rotate(45deg)}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="--accent: {{accent}}; --accent-m: {{accentMuted}}; --row: 26px; --code: 21px; --fs: 13px; position: relative; width: 100%; height: 900px; overflow: hidden">
+  <dc-import name="Main" theme="{{theme}}" accent="{{rawAccent}}" hint-size="100%,900px"></dc-import>
+  <div style="position: absolute; inset: 0; background: rgba(0,0,0,.62); display: flex; justify-content: center; align-items: flex-start; padding-top: 92px">
+    <div role="dialog" aria-modal="true" aria-labelledby="pal-input" class="panel" style="width: 100%; max-width: 680px; background: var(--surface); border-radius: 14px">
+      <div style="display: flex; align-items: center; gap: 10px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--border)">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg>
+        <label for="pal-input" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Rechercher ou lancer une commande</label>
+        <input id="pal-input" value="test" placeholder="Rechercher ou lancer une commande" style="flex: 1; height: 52px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 16px">
+        <span class="chip">AbsintheIDE</span>
+        <span class="kbd">Esc</span>
+      </div>
+      <div style="display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--border)">
+        <button class="btn" style="background: var(--accent-m); color: var(--accent); height: 26px">Tout</button>
+        <button class="btn btn-g" style="height: 26px">Fichiers</button>
+        <button class="btn btn-g" style="height: 26px">Commandes</button>
+        <button class="btn btn-g" style="height: 26px">Scripts</button>
+        <button class="btn btn-g" style="height: 26px">Symboles</button>
+        <button class="btn btn-g" style="height: 26px">Agents</button>
+        <button class="btn btn-g" style="height: 26px">Projets</button>
+      </div>
+      <div role="listbox" aria-label="Résultats" style="padding: 4px 6px 6px; font-size: 13.5px">
+        <p style="margin: 0; padding: 10px 10px 4px; font-size: 12px; color: var(--muted)">Scripts et tâches</p>
+        <div role="option" aria-selected="true" class="row sel" style="height: 38px; padding-left: 10px; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M7 4.5v15l12-7.5Z"/></svg><span style="flex: 1">cargo test <span style="color: var(--muted)">-p absinthe-core</span></span><span style="font-size: 12px; color: var(--muted)">Cargo · crates/core</span><span class="kbd">↵</span></div>
+        <div role="option" aria-selected="false" class="row" style="height: 38px; padding-left: 10px; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M7 4.5v15l12-7.5Z"/></svg><span style="flex: 1">pnpm test</span><span style="font-size: 12px; color: var(--muted)">pnpm · ui</span></div>
+        <div role="option" aria-selected="false" class="row" style="height: 38px; padding-left: 10px; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M7 4.5v15l12-7.5Z"/></svg><span style="flex: 1">cargo bench <span style="color: var(--muted)">layout</span></span><span style="font-size: 12px; color: var(--muted)">Cargo</span></div>
+        <p style="margin: 0; padding: 10px 10px 4px; font-size: 12px; color: var(--muted)">Commandes</p>
+        <div role="option" aria-selected="false" class="row" style="height: 38px; padding-left: 10px; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span style="flex: 1">Tests : relancer le dernier</span><span style="display: flex; gap: 3px"><span class="kbd">Ctrl</span><span class="kbd">;</span><span class="kbd">L</span></span></div>
+        <div role="option" aria-selected="false" class="row" style="height: 38px; padding-left: 10px; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m5 17 6-6-6-6M12 19h7"/></svg><span style="flex: 1">Tests : exécuter le test sous le curseur</span><span style="font-size: 12px; color: var(--muted)">detach_creates_window</span></div>
+        <p style="margin: 0; padding: 10px 10px 4px; font-size: 12px; color: var(--muted)">Fichiers</p>
+        <div role="option" aria-selected="false" class="row" style="height: 38px; padding-left: 10px; gap: 10px"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316; width: 16px">rs</span><span style="flex: 1">layout_<b style="color: var(--accent); font-weight: 600">test</b>s.rs</span><span class="mono" style="font-size: 11.5px; color: var(--muted)">crates/core/tests</span></div>
+        <p style="margin: 0; padding: 10px 10px 4px; font-size: 12px; color: var(--muted)">Agents</p>
+        <div role="option" aria-selected="false" class="row" style="height: 38px; padding-left: 10px; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/></svg><span style="flex: 1">Demander à Claude Code d'écrire les tests de <span class="mono" style="font-size: 12.5px">detach_panel</span></span><span class="badge">Nouvelle session</span></div>
+        <p style="margin: 0; padding: 10px 10px 4px; font-size: 12px; color: var(--muted)">Environnements</p>
+        <div role="option" aria-selected="false" class="row" style="height: 38px; padding-left: 10px; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/></svg><span style="flex: 1">Basculer vers l'environnement <b style="font-weight: 600">test</b></span><span class="badge b-acc">postgres-test · Docker</span></div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted)">
+        <span style="display: flex; align-items: center; gap: 5px"><span class="kbd">↑</span><span class="kbd">↓</span>naviguer</span>
+        <span style="display: flex; align-items: center; gap: 5px"><span class="kbd">↵</span>exécuter</span>
+        <span style="display: flex; align-items: center; gap: 5px"><span class="kbd">Tab</span>actions</span>
+        <span style="flex: 1"></span>
+        <span><span class="mono" style="color: var(--text)">&gt;</span> commandes · <span class="mono" style="color: var(--text)">@</span> symboles · <span class="mono" style="color: var(--text)">#</span> agents · <span class="mono" style="color: var(--text)">:</span> ligne</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Sombre","Clair"],"default":"Sombre","section":"Apparence"},"accent":{"editor":"color","options":["#b4e061","#38d49b","#38bdf8","#f5f5f5"],"default":"#b4e061","section":"Apparence"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'Sombre';
+    const light = theme === 'Clair';
+    const a = this.props.accent ?? '#b4e061';
+    return {
+      theme: theme,
+      rawAccent: a,
+      themeClass: light ? 'ab ab-light' : 'ab ab-dark',
+      accent: light ? 'color-mix(in oklab, ' + a + ' 52%, #000)' : a,
+      accentMuted: light ? 'color-mix(in oklab, ' + a + ' 22%, #fff)' : 'color-mix(in oklab, ' + a + ' 16%, #0a0a0a)'
+    };
+  }
+}
+</script>
+</body>
+</html>

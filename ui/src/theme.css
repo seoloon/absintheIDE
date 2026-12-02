@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "@coresys/cscl-ui/theme.css";
 @source "../node_modules/@coresys/cscl-ui/dist";
+/* Absinthe brand over cscl-ui (docs/design/jet-01/tokens): accent, fonts, syntax colours. */
+@import "./absinthe-theme.css";
 @import "dockview-react/dist/styles/dockview.css";
 @import "./workbench/dockview-theme.css";
 @import "@xterm/xterm/css/xterm.css";

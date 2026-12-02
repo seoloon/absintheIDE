@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Absinthe — concept et pistes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:#b4e061}a:hover{color:#e3f1cf}
+.br{font-family:Sora,ui-sans-serif,system-ui,sans-serif;color:#f5f5f5;-webkit-font-smoothing:antialiased}
+.br *{box-sizing:border-box}
+.lbl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8e8e93;font-weight:500}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.serif{font-family:'Instrument Serif',Georgia,serif;font-style:italic;font-weight:400}
+.wm{font-weight:600;letter-spacing:-.035em;line-height:1;white-space:nowrap}
+.wm-i{position:relative;display:inline-block}
+.wm-i::after{content:"";position:absolute;left:50%;top:.115em;width:.165em;height:.165em;border-radius:0 50% 50% 50%;background:var(--dot,#b4e061);transform:translateX(-50%) rotate(45deg)}
+.card{background:#0a0a0a;border:1px solid #1f1f1f;border-radius:14px}
+.muted{color:#8e8e93}
+</style>
+</head>
+<body>
+<div class="br" style="position: relative; width: 1440px; height: 1000px; overflow: hidden; background: #000">
+<div style="display: flex; align-items: center; gap: 16px; padding: 48px 72px 0"><span class="mono" style="font-size: 12px; color: #b4e061">01</span><span class="lbl">Concept</span><span style="flex: 1; height: 1px; background: #1f1f1f"></span><span style="display: inline-flex; align-items: center; gap: 5px"><svg viewBox="0 0 64 64" style="width: 17px; height: 17px; flex-shrink: 0; " role="img" aria-label="Absinthe"><defs><mask id="k3"><rect width="64" height="64" fill="#fff"/><path d="M44.6 7h3.6l-2.6 10.6H42Z" fill="#000"/></mask></defs><rect x="6" y="11" width="52" height="28" rx="14" fill="none" stroke="#8e8e93" stroke-width="4" mask="url(#k3)"/><path d="M21.5 31.5 24.5 18.5M30.5 31.5 33.5 18.5M39.5 31.5 42.5 18.5" fill="none" stroke="#8e8e93" stroke-width="4" stroke-linecap="round"/><path d="M32 42.5c-3.4 4.4-6.2 7.6-6.2 10.6a6.2 6.2 0 0 0 12.4 0c0-3-2.8-6.2-6.2-10.6Z" fill="#8e8e93"/></svg><span class="wm" style="font-size: 14px; color: #8e8e93">abs<span class="wm-i" style="--dot: #8e8e93">ı</span>nthe</span></span></div>
+<div style="display: flex; gap: 72px; padding: 48px 72px 0">
+  <div style="width: 440px; flex-shrink: 0; display: flex; flex-direction: column; gap: 22px">
+    <h1 style="margin: 0; font-size: 44px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em">Le rituel, <span class="serif" style="font-size: 52px; color: #e3f1cf">goutte à goutte.</span></h1>
+    <p style="margin: 0; font-size: 15px; line-height: 1.7; color: #b5b5ba">Une cuillère perforée posée sur le verre, un morceau de sucre, de l'eau versée lentement. Le vert se trouble peu à peu : c'est la louche. Rien n'est brusque, tout est précis.</p>
+    <p style="margin: 0; font-size: 15px; line-height: 1.7; color: #b5b5ba">Absinthe reprend ce geste. Un cadre net, des itérations courtes, et un résultat qui se révèle à mesure. Les perforations de la cuillère deviennent les <span class="mono" style="color: #f5f5f5">///</span> des commentaires de doc Rust.</p>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 8px">
+      <div class="card" style="padding: 14px 16px"><div class="lbl" style="color: #b4e061">Précis</div><div style="font-size: 13px; margin-top: 6px; color: #b5b5ba">Un outil exact, sans geste inutile.</div></div>
+      <div class="card" style="padding: 14px 16px"><div class="lbl" style="color: #b4e061">Sobre</div><div style="font-size: 13px; margin-top: 6px; color: #b5b5ba">Noir, une seule couleur, du calme.</div></div>
+      <div class="card" style="padding: 14px 16px"><div class="lbl" style="color: #b4e061">Itératif</div><div style="font-size: 13px; margin-top: 6px; color: #b5b5ba">Une goutte à la fois, mesurée.</div></div>
+      <div class="card" style="padding: 14px 16px"><div class="lbl" style="color: #b4e061">Un peu de caractère</div><div style="font-size: 13px; margin-top: 6px; color: #b5b5ba">Une pointe de Belle Époque, jamais de folklore.</div></div>
+    </div>
+  </div>
+  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+    <div class="lbl">Pistes explorées pour le signe</div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+      <div class="card" style="display: flex; flex-direction: column; overflow: hidden; border-color: #4f7a12"><div style="height: 240px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #1f1f1f; background: #000"><svg viewBox="0 0 64 64" style="width: 170px; height: 170px; flex-shrink: 0; " role="img" aria-label="Absinthe"><defs><mask id="k4"><rect width="64" height="64" fill="#fff"/><path d="M44.6 7h3.6l-2.6 10.6H42Z" fill="#000"/></mask></defs><rect x="6" y="11" width="52" height="28" rx="14" fill="none" stroke="#f5f5f5" stroke-width="4" mask="url(#k4)"/><path d="M21.5 31.5 24.5 18.5M30.5 31.5 33.5 18.5M39.5 31.5 42.5 18.5" fill="none" stroke="#f5f5f5" stroke-width="4" stroke-linecap="round"/><path d="M32 42.5c-3.4 4.4-6.2 7.6-6.2 10.6a6.2 6.2 0 0 0 12.4 0c0-3-2.8-6.2-6.2-10.6Z" fill="#b4e061"/></svg></div><div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 8px"><div style="display: flex; align-items: center; gap: 10px"><span class="mono" style="font-size: 12px; color: #8e8e93">A</span><span style="font-weight: 600; font-size: 16px; flex: 1">Cuillère ///</span><span style="font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #1e2e10; background: #b4e061; border-radius: 999px; padding: 3px 8px">Retenue</span></div><p style="margin: 0; font-size: 13px; line-height: 1.55; color: #8e8e93">La cuillère perforée vue de dessus, ses fentes en <span class="mono">///</span> et la goutte verte qui tombe. Coupure à 14° comme les signes CoreSys.</p></div></div>
+      <div class="card" style="display: flex; flex-direction: column; overflow: hidden; "><div style="height: 240px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #1f1f1f; background: #000"><svg viewBox="0 0 64 64" style="width: 150px; height: 150px" role="img" aria-label="Piste B, louche"><defs><clipPath id="lc"><circle cx="32" cy="32" r="22"/></clipPath></defs><g clip-path="url(#lc)"><path d="M6 36c4.3-3.4 8.7-3.4 13 0s8.7 3.4 13 0 8.7-3.4 13 0 8.7 3.4 13 0V60H6Z" fill="#b4e061"/></g><circle cx="32" cy="32" r="22" fill="none" stroke="#f5f5f5" stroke-width="4"/></svg></div><div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 8px"><div style="display: flex; align-items: center; gap: 10px"><span class="mono" style="font-size: 12px; color: #8e8e93">B</span><span style="font-weight: 600; font-size: 16px; flex: 1">Louche</span></div><p style="margin: 0; font-size: 13px; line-height: 1.55; color: #8e8e93">Le verre vu de dessus au moment où il se trouble. Simple, mais proche d'un logo de boisson.</p></div></div>
+      <div class="card" style="display: flex; flex-direction: column; overflow: hidden; "><div style="height: 240px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #1f1f1f; background: #000"><svg viewBox="0 0 64 64" style="width: 150px; height: 150px; fill: none; stroke: #f5f5f5; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round" role="img" aria-label="Piste C, verre à réservoir"><path d="M16 8 26 34M48 8 38 34"/><circle cx="32" cy="40" r="7" fill="#b4e061" stroke="none"/><path d="M32 47v9M22 57h20"/></svg></div><div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 8px"><div style="display: flex; align-items: center; gap: 10px"><span class="mono" style="font-size: 12px; color: #8e8e93">C</span><span style="font-weight: 600; font-size: 16px; flex: 1">Verre à réservoir</span></div><p style="margin: 0; font-size: 13px; line-height: 1.55; color: #8e8e93">La silhouette du verre Pontarlier, réservoir en vert. Lisible, très littéral.</p></div></div>
+      <div class="card" style="display: flex; flex-direction: column; overflow: hidden; "><div style="height: 240px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #1f1f1f; background: #000"><svg viewBox="0 0 64 64" style="width: 150px; height: 150px" role="img" aria-label="Piste D, goutte et sucre"><path d="M32 6C24 17 14 27 14 38a18 18 0 0 0 36 0C50 27 40 17 32 6Z" fill="none" stroke="#f5f5f5" stroke-width="4" stroke-linejoin="round"/><rect x="25" y="32" width="14" height="14" rx="2.5" fill="#b4e061" transform="rotate(14 32 39)"/></svg></div><div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 8px"><div style="display: flex; align-items: center; gap: 10px"><span class="mono" style="font-size: 12px; color: #8e8e93">D</span><span style="font-weight: 600; font-size: 16px; flex: 1">Goutte et sucre</span></div><p style="margin: 0; font-size: 13px; line-height: 1.55; color: #8e8e93">Le sucre qui fond dans la goutte. Doux, perd le lien avec le code.</p></div></div>
+    </div>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

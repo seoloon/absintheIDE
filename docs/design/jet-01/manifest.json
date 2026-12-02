@@ -1,0 +1,151 @@
+{
+  "jet": 1,
+  "date": "2026-12-02",
+  "canvas": "https://claude.ai/artifact/NegGynQeXog335XBCf5mXq",
+  "based_on": {
+    "cscl-ui": "v2.1.0",
+    "spec": "CAHIER_DES_CHARGES.md"
+  },
+  "replaces": [],
+  "screens": [
+    {
+      "id": "Main",
+      "title": "Workbench — éditeur, agents, terminal",
+      "phase": "1 (2, 3, 4 pour diagnostics, Git, agent)",
+      "png": "screens/Main.png",
+      "html": "screens/Main.html",
+      "html_light": "screens/Main.light.html",
+      "source": "source/Main.dc.html",
+      "size": [
+        1440,
+        900
+      ],
+      "png_light": "screens/Main.light.png"
+    },
+    {
+      "id": "Palette",
+      "title": "Command Palette (Ctrl/Cmd + K)",
+      "phase": "3",
+      "png": "screens/Palette.png",
+      "html": "screens/Palette.html",
+      "html_light": "screens/Palette.light.html",
+      "source": "source/Palette.dc.html",
+      "size": [
+        1440,
+        900
+      ]
+    },
+    {
+      "id": "Git",
+      "title": "Git — changements, diff, historique",
+      "phase": "3",
+      "png": "screens/Git.png",
+      "html": "screens/Git.html",
+      "html_light": "screens/Git.light.html",
+      "source": "source/Git.dc.html",
+      "size": [
+        1440,
+        900
+      ]
+    },
+    {
+      "id": "Agents",
+      "title": "Agents — sessions, permissions, MCP",
+      "phase": "4",
+      "png": "screens/Agents.png",
+      "html": "screens/Agents.html",
+      "html_light": "screens/Agents.light.html",
+      "source": "source/Agents.dc.html",
+      "size": [
+        1440,
+        900
+      ]
+    },
+    {
+      "id": "Data",
+      "title": "Bases de données & Docker",
+      "phase": "5",
+      "png": "screens/Data.png",
+      "html": "screens/Data.html",
+      "html_light": "screens/Data.light.html",
+      "source": "source/Data.dc.html",
+      "size": [
+        1440,
+        900
+      ]
+    },
+    {
+      "id": "Welcome",
+      "title": "Accueil — projets & détection",
+      "phase": "1 et 3",
+      "png": "screens/Welcome.png",
+      "html": "screens/Welcome.html",
+      "html_light": "screens/Welcome.light.html",
+      "source": "source/Welcome.dc.html",
+      "size": [
+        1440,
+        900
+      ]
+    }
+  ],
+  "brand": [
+    {
+      "id": "Brand-Cover",
+      "title": "Couverture",
+      "png": "brand/Brand-Cover.png",
+      "html": "brand/Brand-Cover.html",
+      "source": "source/Brand-Cover.dc.html"
+    },
+    {
+      "id": "Brand-Concept",
+      "title": "01 · Concept et pistes",
+      "png": "brand/Brand-Concept.png",
+      "html": "brand/Brand-Concept.html",
+      "source": "source/Brand-Concept.dc.html"
+    },
+    {
+      "id": "Brand-Logo",
+      "title": "02 · Logo",
+      "png": "brand/Brand-Logo.png",
+      "html": "brand/Brand-Logo.html",
+      "source": "source/Brand-Logo.dc.html"
+    },
+    {
+      "id": "Brand-Colors",
+      "title": "03 · Couleurs",
+      "png": "brand/Brand-Colors.png",
+      "html": "brand/Brand-Colors.html",
+      "source": "source/Brand-Colors.dc.html"
+    },
+    {
+      "id": "Brand-Type",
+      "title": "04 · Typographie",
+      "png": "brand/Brand-Type.png",
+      "html": "brand/Brand-Type.html",
+      "source": "source/Brand-Type.dc.html"
+    },
+    {
+      "id": "Brand-Graphic",
+      "title": "05 · Langage graphique",
+      "png": "brand/Brand-Graphic.png",
+      "html": "brand/Brand-Graphic.html",
+      "source": "source/Brand-Graphic.dc.html"
+    },
+    {
+      "id": "Brand-Apps",
+      "title": "06 · Applications",
+      "png": "brand/Brand-Apps.png",
+      "html": "brand/Brand-Apps.html",
+      "source": "source/Brand-Apps.dc.html"
+    }
+  ],
+  "tokens": [
+    "tokens/absinthe-theme.css",
+    "tokens/tokens.json"
+  ],
+  "assets": {
+    "app_icon_source": "assets/app-icon/app-icon-1024.png",
+    "ui_mark": "assets/logo/mark-currentcolor.svg",
+    "favicon": "assets/app-icon/favicon.svg"
+  }
+}

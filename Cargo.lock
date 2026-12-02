@@ -14,6 +14,7 @@ dependencies = [
  "objc2-foundation",
  "serde",
  "serde_json",
+ "sysinfo",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

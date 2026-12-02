@@ -1,0 +1,15 @@
+<footer style="display: flex; align-items: center; gap: 2px; height: 32px; flex-shrink: 0; padding: 0 2px 4px" aria-label="Barre d'état">
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg>feat/cross-window-dnd</button>
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg>1<svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 12-7 7-7-7M12 5v14"/></svg>0</button>
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--danger)"><circle cx="12" cy="12" r="9.5"/><path d="m15 9-6 6M9 9l6 6"/></svg>1<svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn)"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/></svg>2</button>
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>rust-analyzer</button>
+  <button class="sb"><span style="width: 6px; height: 6px; border-radius: 99px; background: var(--accent)"></span>tauri dev · :1420</button>
+  <span style="flex: 1"></span>
+  <button class="sb">Ln 27, Col 52</button>
+  <button class="sb">Espaces : 4</button>
+  <button class="sb">UTF-8</button>
+  <button class="sb">LF</button>
+  <button class="sb">Rust</button>
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Écran 1 · fenêtre 1/2</button>
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg>212 Mo</button>
+</footer>

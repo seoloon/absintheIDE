@@ -108,7 +108,7 @@ pub fn panel_title(kind: &PanelKind) -> String {
     match kind {
         PanelKind::Editor { path, .. } => Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
         PanelKind::Terminal { term_id } => format!("Terminal {term_id}"),
-        PanelKind::Files => "Fichiers".into(),
+        PanelKind::Files => "Explorateur".into(),
         PanelKind::Welcome => "Bienvenue".into(),
     }
 }
@@ -262,12 +262,14 @@ pub async fn move_panel(app: AppHandle, core: State<'_, Core>, id: PanelId, from
     do_move(&app, ws, &id, &to, drop)
 }
 
-/// New window of the same project, with a welcome panel.
+/// New window of the same project; with a welcome panel unless `welcome` is false (a panel is about to move in).
 #[tauri::command]
-pub async fn new_window(app: AppHandle, core: State<'_, Core>, window: WindowId) -> Result<WindowId, String> {
+pub async fn new_window(app: AppHandle, core: State<'_, Core>, window: WindowId, welcome: Option<bool>) -> Result<WindowId, String> {
     let ws = core.app.lock().unwrap().workspace_of(&window);
     let label = create_window(&app, NewWindow { workspace: ws, bounds: None, maximized: false, at: None })?;
-    if let Some(ws) = ws {
+    if let Some(ws) = ws
+        && welcome.unwrap_or(true)
+    {
         add_panel_to(&core, ws, &label, None, PanelKind::Welcome)?;
         schedule_save(&app, ws);
     }

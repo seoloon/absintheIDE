@@ -1,0 +1,53 @@
+/*
+ * AbsintheIDE — surcharge du thème cscl-ui (jet 01).
+ *
+ * À importer APRÈS cscl-ui, dans ui/src/theme.css :
+ *   @import "tailwindcss";
+ *   @import "@coresys/cscl-ui/theme.css";
+ *   @import "./absinthe-theme.css";   (copie de ce fichier)
+ *
+ * Règle cscl-ui : une app ne surcharge que la paire d'accent et --font-sans.
+ * --font-mono et les variables --absinthe-* sont propres à l'IDE (éditeur, terminal).
+ * Polices auto-hébergées : @fontsource/sora et @fontsource/jetbrains-mono (pas de CDN).
+ */
+
+@theme {
+  --color-accent: #b4e061;        /* Fée verte */
+  --color-accent-muted: #252c18;  /* Fée verte à 16 % sur surface */
+  --font-sans: "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  --color-accent: #4f7a12;        /* Fée verte 600 — 5,1:1 sur blanc */
+  --color-accent-muted: #e3f1cf;  /* Louche */
+}
+
+/* Coloration syntaxique : source unique pour CodeMirror et xterm.js. */
+:root {
+  --absinthe-syntax-keyword: #c4a7ff;
+  --absinthe-syntax-function: #f5d77a;
+  --absinthe-syntax-type: #7dd3fc;
+  --absinthe-syntax-string: #a7e08a;
+  --absinthe-syntax-number: #fdba74;
+  --absinthe-syntax-macro: #f9a8d4;
+  --absinthe-syntax-comment: #6e6e74;   /* italique */
+  --absinthe-inlay-hint: #5c5c62;       /* fond : texte à 5 % */
+  --absinthe-gutter-added: var(--color-accent);
+  --absinthe-gutter-modified: var(--color-accent-2);
+  --absinthe-gutter-deleted: var(--color-danger);
+  --absinthe-current-line: color-mix(in srgb, var(--color-text) 4%, transparent);
+  --absinthe-diff-added-bg: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  --absinthe-diff-removed-bg: color-mix(in srgb, var(--color-danger) 10%, transparent);
+}
+
+:root[data-theme="light"] {
+  --absinthe-syntax-keyword: #7c3aed;
+  --absinthe-syntax-function: #a16207;
+  --absinthe-syntax-type: #0369a1;
+  --absinthe-syntax-string: #3f6212;
+  --absinthe-syntax-number: #c2410c;
+  --absinthe-syntax-macro: #be185d;
+  --absinthe-syntax-comment: #6b7280;
+  --absinthe-inlay-hint: #9ca3af;
+}

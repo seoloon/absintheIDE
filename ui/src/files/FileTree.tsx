@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChevronRight, File, Folder } from "lucide-react";
-import { ListRow, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { ChevronRight, File, FilePlus, Folder, FolderPlus, ListCollapse } from "lucide-react";
+import { IconButton, ListRow, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, type DirEntry, type WorkspaceInfo } from "../lib/core";
 import { baseName, joinPath, parentPath } from "../lib/paths";
+import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
 
 interface DirState { entries: DirEntry[]; error?: string }
@@ -59,18 +60,20 @@ export function FileTree(_: IDockviewPanelProps) {
     await load(reload);
   };
 
-  const onRowMenu = (e: React.MouseEvent, path: string, isDir: boolean) => {
-    e.preventDefault();
-    setSelected(path);
-    const dir = isDir ? path : parentPath(path);
-    const create = (kind: "file" | "dir") => async () => {
+  const createIn = (dir: string, kind: "file" | "dir") => async () => {
       const name = await dialogs.prompt({ title: kind === "file" ? "Nouveau fichier" : "Nouveau dossier", label: "Nom", confirmLabel: "Créer" });
       if (!name) return;
       const target = joinPath(dir, name);
       await run(() => (kind === "file" ? core.createFile(workspace.id, target) : core.createDir(workspace.id, target)), dir);
       setExpanded((ex) => new Set(ex).add(dir));
       if (kind === "file") openFile(target);
-    };
+  };
+
+  const onRowMenu = (e: React.MouseEvent, path: string, isDir: boolean) => {
+    e.preventDefault();
+    setSelected(path);
+    const dir = isDir ? path : parentPath(path);
+    const create = (kind: "file" | "dir") => createIn(dir, kind);
     const items: MenuEntry[] = [
       { type: "item", key: "nf", label: "Nouveau fichier…", onSelect: create("file") },
       { type: "item", key: "nd", label: "Nouveau dossier…", onSelect: create("dir") },
@@ -115,11 +118,18 @@ export function FileTree(_: IDockviewPanelProps) {
             else openFile(path);
           }}
           onContextMenu={(ev) => onRowMenu(ev, path, e.isDir)}
-          style={{ paddingLeft: depth * 14 + 4 }}
+          className="h-[26px]"
+          style={{ paddingLeft: depth * 14 + 8 }}
         >
-          <span className={`flex min-w-0 items-center gap-1.5 text-xs ${e.name.startsWith(".") ? "opacity-50" : ""}`}>
-            {e.isDir ? <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} /> : <span className="w-3 shrink-0" />}
-            {e.isDir ? <Folder size={14} className="shrink-0 text-text-muted" /> : <File size={14} className="shrink-0 text-text-muted" />}
+          <span className={`flex min-w-0 items-center gap-1.5 text-[12.5px] ${e.name.startsWith(".") ? "opacity-50" : ""}`}>
+            {e.isDir ? <ChevronRight size={12} strokeWidth={1.75} className={`shrink-0 text-text-muted transition-transform ${open ? "rotate-90" : ""}`} /> : <span className="w-3 shrink-0" />}
+            {e.isDir ? (
+              <Folder size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
+            ) : fileType(e.name) ? (
+              <span className="w-[14px] shrink-0 text-center font-mono text-[10px] font-semibold" style={{ color: fileType(e.name)!.color }}>{fileType(e.name)!.label}</span>
+            ) : (
+              <File size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
+            )}
             <span className="truncate">{e.name}</span>
           </span>
         </ListRow>,
@@ -130,8 +140,16 @@ export function FileTree(_: IDockviewPanelProps) {
   walk(workspace.root, 0);
 
   return (
-    <div className="h-full overflow-auto py-1" onContextMenu={(e) => e.target === e.currentTarget && onRowMenu(e, workspace.root, true)}>
-      {rows}
+    <div className="flex h-full flex-col bg-surface">
+      <div className="flex h-9 shrink-0 items-center gap-1 pl-3.5 pr-2 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+        <span className="flex-1 truncate" title={workspace.root}>{workspace.name}</span>
+        <IconButton aria-label="Nouveau fichier" size="sm" variant="ghost" onClick={createIn(workspace.root, "file")}><FilePlus size={14} strokeWidth={1.75} /></IconButton>
+        <IconButton aria-label="Nouveau dossier" size="sm" variant="ghost" onClick={createIn(workspace.root, "dir")}><FolderPlus size={14} strokeWidth={1.75} /></IconButton>
+        <IconButton aria-label="Tout replier" size="sm" variant="ghost" onClick={() => setExpanded(new Set([workspace.root]))}><ListCollapse size={14} strokeWidth={1.75} /></IconButton>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-1.5 pb-2" onContextMenu={(e) => e.target === e.currentTarget && onRowMenu(e, workspace.root, true)}>
+        {rows}
+      </div>
       {menu.element}
     </div>
   );

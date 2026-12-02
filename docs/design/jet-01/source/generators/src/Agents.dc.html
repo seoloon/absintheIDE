@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>AbsintheIDE — Agents</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+@@HELMET@@
+<div class="{{themeClass}}" style="--accent: {{accent}}; --accent-m: {{accentMuted}}; --row: 26px; --code: 21px; --fs: 13px; width: 100%; height: 900px; overflow-x: auto; overflow-y: hidden">
+<div style="min-width: 1280px; height: 900px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 0">
+@@HEADER@@
+<div style="flex: 1; min-height: 0; display: flex; gap: 8px">
+@@RAIL@@
+
+  <!-- Sessions -->
+  <section class="panel" style="width: 300px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Sessions">
+    <div class="ph"><span style="flex: 1">Sessions</span><button class="btn btn-s" style="text-transform: none; letter-spacing: 0; height: 26px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Nouvelle</button></div>
+    <div style="padding: 0 12px 10px; display: flex; gap: 4px">
+      <button class="btn" style="background: var(--accent-m); color: var(--accent); height: 26px">Toutes 5</button>
+      <button class="btn btn-g" style="height: 26px">En attente 1</button>
+      <button class="btn btn-g" style="height: 26px">Actives 2</button>
+    </div>
+    <div style="flex: 1; overflow: hidden; padding: 0 6px; display: flex; flex-direction: column; gap: 2px">
+      <div style="padding: 8px 8px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">AbsintheIDE</div>
+      <button style="display: flex; gap: 10px; padding: 8px; border-radius: 8px; background: var(--accent-m); text-align: left; width: 100%">
+        <span style="width: 28px; height: 28px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex-shrink: 0">CC</span>
+        <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1"><span style="display: flex; gap: 6px; align-items: center"><span style="font-weight: 500">Docking</span><span style="flex: 1"></span><span class="badge b-warn" style="height: 16px; font-size: 9px">Permission</span></span><span style="font-size: 11.5px; color: var(--muted)">Claude Code · cargo test en attente</span></span>
+      </button>
+      <button style="display: flex; gap: 10px; padding: 8px; border-radius: 8px; text-align: left; width: 100%">
+        <span style="width: 28px; height: 28px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex-shrink: 0">CX</span>
+        <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1"><span style="display: flex; gap: 6px; align-items: center"><span style="font-weight: 500">Tests persistance</span><span style="flex: 1"></span><span class="badge b-acc" style="height: 16px; font-size: 9px">En cours</span></span><span style="font-size: 11.5px; color: var(--muted)">Codex · 3/5 étapes</span></span>
+      </button>
+      <div style="padding: 12px 8px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">core-website</div>
+      <button style="display: flex; gap: 10px; padding: 8px; border-radius: 8px; text-align: left; width: 100%">
+        <span style="width: 28px; height: 28px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex-shrink: 0">OC</span>
+        <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1"><span style="display: flex; gap: 6px; align-items: center"><span style="font-weight: 500">Page roadmap</span><span style="flex: 1"></span><span class="badge b-acc" style="height: 16px; font-size: 9px">En cours</span></span><span style="font-size: 11.5px; color: var(--muted)">OpenCode · autre fenêtre</span></span>
+      </button>
+      <button style="display: flex; gap: 10px; padding: 8px; border-radius: 8px; text-align: left; width: 100%">
+        <span style="width: 28px; height: 28px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex-shrink: 0">CC</span>
+        <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1"><span style="display: flex; gap: 6px; align-items: center"><span style="font-weight: 500">Widget Quackback</span><span style="flex: 1"></span><span class="badge" style="height: 16px; font-size: 9px">Terminée</span></span><span style="font-size: 11.5px; color: var(--muted)">Claude Code · 4 fichiers à relire</span></span>
+      </button>
+      <div style="padding: 12px 8px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">SLDR</div>
+      <button style="display: flex; gap: 10px; padding: 8px; border-radius: 8px; text-align: left; width: 100%">
+        <span style="width: 28px; height: 28px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; flex-shrink: 0">CX</span>
+        <span style="display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1"><span style="display: flex; gap: 6px; align-items: center"><span style="font-weight: 500">Presets d'export</span><span style="flex: 1"></span><span class="badge b-dan" style="height: 16px; font-size: 9px">Erreur</span></span><span style="font-size: 11.5px; color: var(--muted)">Codex · build échoué</span></span>
+      </button>
+    </div>
+    <div style="border-top: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px">
+      <div style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">Agents détectés</div>
+      <div style="display: flex; align-items: center; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>Claude Code<span style="flex: 1"></span><span style="color: var(--muted)">à jour</span></div>
+      <div style="display: flex; align-items: center; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>OpenAI Codex<span style="flex: 1"></span><span style="color: var(--muted)">à jour</span></div>
+      <div style="display: flex; align-items: center; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn)"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/></svg>OpenCode<span style="flex: 1"></span><button class="btn btn-s" style="height: 22px; font-size: 11px">Mettre à jour</button></div>
+    </div>
+  </section>
+
+  <!-- Conversation -->
+  <section class="panel" style="flex: 1; min-width: 0; display: flex; flex-direction: column" aria-label="Session Docking">
+    <div style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 10px 0 18px; border-bottom: 1px solid var(--border)">
+      <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 600; font-size: 14px">Docking — écrans débranchés</span><span style="font-size: 11.5px; color: var(--muted)">Claude Code · AbsintheIDE · worktree agent/monitor-fallback · affichée dans la fenêtre 1</span></div>
+      <button class="btn btn-s"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Détacher</button>
+      <button class="btn btn-s" style="color: var(--danger)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Arrêter</button>
+    </div>
+    <div style="flex: 1; min-height: 0; display: flex">
+      <div style="flex: 1; min-width: 0; overflow: hidden; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; line-height: 1.6">
+        <div style="align-self: flex-end; max-width: 75%; background: var(--raised); border: 1px solid var(--border); border-radius: 12px 12px 4px 12px; padding: 10px 14px">Quand un écran est débranché, replace les fenêtres orphelines sur l'écran principal. Ajoute les tests dans crates/core.</div>
+        <div>Je commence par lire la gestion des fenêtres et la persistance pour voir où l'écran est mémorisé.</div>
+        <div style="display: flex; flex-direction: column; gap: 4px; font-size: 12.5px">
+          <div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>Lecture<span class="mono" style="color: var(--text); font-size: 12px">layout.rs</span><span class="mono" style="color: var(--text); font-size: 12px">persistence.rs</span><span class="mono" style="color: var(--text); font-size: 12px">src-tauri/src/windows.rs</span></div>
+          <div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>MCP · <span style="color: var(--text)">tauri-docs</span> · « monitor_from_point »</div>
+          <div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>Création<span class="mono" style="color: var(--text); font-size: 12px">monitor.rs</span><span class="mono" style="color: var(--accent); font-size: 11.5px">+42</span></div>
+          <div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>Modification<span class="mono" style="color: var(--text); font-size: 12px">workspace.rs</span><span class="mono" style="color: var(--accent); font-size: 11.5px">+6</span><span class="mono" style="color: var(--danger); font-size: 11.5px">−4</span></div>
+        </div>
+        <div>La position est désormais rattachée à un <span class="mono" style="font-size: 12px">MonitorId</span>. Au démarrage, une fenêtre dont l'écran n'existe plus est recentrée sur l'écran principal en restant visible. Je veux lancer les tests du crate pour vérifier.</div>
+        <div class="card" style="border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-m); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; gap: 10px; align-items: flex-start">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn); margin-top: 2px"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-weight: 600">Claude Code veut exécuter une commande</span><span class="mono" style="font-size: 12px">cargo test -p absinthe-core monitor</span><span style="font-size: 12px; color: var(--muted)">Dans le worktree agent/monitor-fallback · lecture seule hors de ce dossier</span></div>
+          </div>
+          <div style="display: flex; gap: 6px">
+            <button class="btn btn-g" style="color: var(--text)">Refuser</button><span style="flex: 1"></span>
+            <button class="btn btn-s">Toujours pour ce projet</button>
+            <button class="btn" style="background: var(--warn); color: var(--bg)">Autoriser une fois</button>
+          </div>
+        </div>
+      </div>
+      <div style="width: 260px; flex-shrink: 0; border-left: 1px solid var(--border); padding: 16px; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px">
+        <div style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">Plan · 3/5</div>
+        <div style="display: flex; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent); margin-top: 2px"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span style="color: var(--muted); text-decoration: line-through">Lire layout et persistance</span></div>
+        <div style="display: flex; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent); margin-top: 2px"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span style="color: var(--muted); text-decoration: line-through">Ajouter MonitorId aux fenêtres</span></div>
+        <div style="display: flex; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent); margin-top: 2px"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span style="color: var(--muted); text-decoration: line-through">Recentrer les fenêtres orphelines</span></div>
+        <div style="display: flex; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn); margin-top: 2px"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Lancer les tests du crate</span></div>
+        <div style="display: flex; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted); margin-top: 2px"><circle cx="12" cy="12" r="9"/></svg><span style="color: var(--muted)">Proposer le diff</span></div>
+        <div style="height: 1px; background: var(--border); margin: 6px 0"></div>
+        <div style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">Modifications</div>
+        <div style="display: flex; align-items: center; gap: 6px"><span class="mono" style="font-size: 12px">monitor.rs</span><span style="flex: 1"></span><span class="mono" style="color: var(--accent); font-size: 11.5px">+42</span></div>
+        <div style="display: flex; align-items: center; gap: 6px"><span class="mono" style="font-size: 12px">workspace.rs</span><span style="flex: 1"></span><span class="mono" style="color: var(--accent); font-size: 11.5px">+6</span><span class="mono" style="color: var(--danger); font-size: 11.5px">−4</span></div>
+        <a href="Git.dc.html" class="btn btn-s" style="justify-content: center; text-decoration: none; margin-top: 4px">Relire le diff</a>
+      </div>
+    </div>
+    <div style="padding: 12px 16px; border-top: 1px solid var(--border)">
+      <div style="border: 1px solid var(--border); background: var(--raised); border-radius: 12px; padding: 10px 10px 10px 14px; display: flex; align-items: center; gap: 10px">
+        <label for="sess-input" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message</label>
+        <input id="sess-input" placeholder="Répondre à Claude Code…" style="flex: 1; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit">
+        <span class="chip">@ contexte</span>
+        <button class="ib" aria-label="Envoyer" style="background: var(--accent); color: var(--bg)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Réglages de session -->
+  <aside class="panel" style="width: 320px; flex-shrink: 0; display: flex; flex-direction: column; overflow: hidden" aria-label="Réglages de la session">
+    <div class="ph">Réglages de la session</div>
+    <div style="padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 16px; font-size: 12.5px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="color: var(--muted); font-size: 12px">Mode de permission</span>
+        <div role="radiogroup" aria-label="Mode de permission" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; border: 1px solid var(--border); background: var(--raised); border-radius: 8px; padding: 3px">
+          <button role="radio" aria-checked="true" class="btn" style="justify-content: center; height: 26px; background: var(--hover); color: var(--text)">Demander</button>
+          <button role="radio" aria-checked="false" class="btn btn-g" style="justify-content: center; height: 26px">Éditions</button>
+          <button role="radio" aria-checked="false" class="btn btn-g" style="justify-content: center; height: 26px">Plan seul</button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="color: var(--muted); font-size: 12px">Accès au projet</span>
+        <div style="display: flex; align-items: center; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>Lecture : tout le dépôt</div>
+        <div style="display: flex; align-items: center; gap: 8px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 6 9 17l-5-5"/></svg>Écriture : worktree de la session</div>
+        <div style="display: flex; align-items: center; gap: 8px; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>.env, clés et secrets exclus</div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <span style="color: var(--muted); font-size: 12px">Règles</span>
+        <div style="display: flex; align-items: center; gap: 8px"><span class="badge b-acc" style="height: 16px; font-size: 9px">Toujours</span><span class="mono" style="font-size: 11.5px">cargo check · cargo clippy</span></div>
+        <div style="display: flex; align-items: center; gap: 8px"><span class="badge b-warn" style="height: 16px; font-size: 9px">Demander</span><span class="mono" style="font-size: 11.5px">cargo test · pnpm *</span></div>
+        <div style="display: flex; align-items: center; gap: 8px"><span class="badge b-dan" style="height: 16px; font-size: 9px">Jamais</span><span class="mono" style="font-size: 11.5px">git push · rm -rf</span></div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span style="color: var(--muted); font-size: 12px; margin-bottom: 4px">Serveurs MCP</span>
+        <div style="display: flex; align-items: center; gap: 8px; height: 32px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span style="flex: 1">tauri-docs</span><span role="switch" aria-checked="true" aria-label="tauri-docs" style="width: 32px; height: 18px; border-radius: 99px; background: var(--accent); position: relative"><span style="position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 99px; background: var(--bg)"></span></span></div>
+        <div style="display: flex; align-items: center; gap: 8px; height: 32px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span style="flex: 1">github</span><span role="switch" aria-checked="true" aria-label="github" style="width: 32px; height: 18px; border-radius: 99px; background: var(--accent); position: relative"><span style="position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 99px; background: var(--bg)"></span></span></div>
+        <div style="display: flex; align-items: center; gap: 8px; height: 32px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span style="flex: 1">postgres-local</span><span role="switch" aria-checked="false" aria-label="postgres-local" style="width: 32px; height: 18px; border-radius: 99px; background: var(--hover); border: 1px solid var(--border); position: relative"><span style="position: absolute; left: 2px; top: 1px; width: 14px; height: 14px; border-radius: 99px; background: var(--muted)"></span></span></div>
+        <button class="btn btn-g" style="justify-content: flex-start; padding: 0 2px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Ajouter un serveur</button>
+      </div>
+    </div>
+  </aside>
+</div>
+@@FOOTER@@
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Sombre","Clair"],"default":"Sombre","section":"Apparence"},"accent":{"editor":"color","options":["#b4e061","#38d49b","#38bdf8","#f5f5f5"],"default":"#b4e061","section":"Apparence"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const light = (this.props.theme ?? 'Sombre') === 'Clair';
+    const a = this.props.accent ?? '#b4e061';
+    return {
+      themeClass: light ? 'ab ab-light' : 'ab ab-dark',
+      accent: light ? 'color-mix(in oklab, ' + a + ' 52%, #000)' : a,
+      accentMuted: light ? 'color-mix(in oklab, ' + a + ' 22%, #fff)' : 'color-mix(in oklab, ' + a + ' 16%, #0a0a0a)'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -36,6 +36,8 @@ pub struct DocSnapshot {
     pub version: u64,
     pub dirty: bool,
     pub conflict: bool,
+    /// "LF" or "CRLF": how the file is written back.
+    pub line_ending: &'static str,
 }
 
 #[derive(Debug, PartialEq)]
@@ -102,7 +104,10 @@ impl Document {
     }
 
     pub fn snapshot(&self) -> DocSnapshot {
-        DocSnapshot { id: self.id, text: self.rope.to_string(), version: self.version(), dirty: self.is_dirty(), conflict: self.conflict }
+        DocSnapshot { id: self.id, text: self.rope.to_string(), version: self.version(), dirty: self.is_dirty(), conflict: self.conflict, line_ending: match self.line_ending {
+            LineEnding::Lf => "LF",
+            LineEnding::CrLf => "CRLF",
+        } }
     }
 
     pub fn version(&self) -> u64 {

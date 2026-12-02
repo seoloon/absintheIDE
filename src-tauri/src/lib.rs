@@ -2,6 +2,7 @@ mod chrome;
 mod documents;
 mod projects;
 mod state;
+mod status;
 mod terminals;
 mod watcher;
 mod windows;
@@ -149,6 +150,9 @@ pub fn run() {
             terminals::resize_terminal,
             terminals::ack_terminal,
             terminals::terminal_bytes,
+            status::window_status,
+            status::app_memory,
+            status::perf_mode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
