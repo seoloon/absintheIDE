@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChevronRight, ChevronsDownUp, File, FilePlus, Folder } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, File, FilePlus, Folder, FolderPlus } from "lucide-react";
 import { IconButton, InlineRenameInput, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { Tooltip } from "../lib/Tooltip";
 import { core, onCore, type DirEntry } from "../lib/core";
 import { baseName, joinPath, parentPath } from "../lib/paths";
 import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
 
 interface DirState { entries: DirEntry[]; error?: string }
+type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
 
 /** Project explorer (design jet-01: « EXPLORATEUR » header, project root row, rounded selection).
  * Lazy: a folder is read only when it is expanded. */
@@ -20,6 +22,7 @@ export function FileTree(_: IDockviewPanelProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const menu = useContextMenu();
   const dialogs = useDialogs();
+  const tree = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -71,9 +74,14 @@ export function FileTree(_: IDockviewPanelProps) {
     if (kind === "file") openFile(target);
   };
 
-  const onRowMenu = (e: React.MouseEvent, path: string, isDir: boolean) => {
+  const trash = async (path: string, isDir: boolean) => {
+    const ok = await dialogs.confirm({ title: `Mettre « ${baseName(path)} » à la corbeille ?`, body: isDir ? "Le dossier et tout son contenu." : undefined, confirmLabel: "Mettre à la corbeille" });
+    if (ok === true) await run(() => core.deletePath(workspace.id, path), parentPath(path));
+  };
+
+  const onRowMenu = (e: MenuAnchor, path: string, isDir: boolean) => {
     e.preventDefault();
-    e.stopPropagation();
+    e.stopPropagation?.();
     setSelected(path);
     const dir = isDir ? path : parentPath(path);
     const items: MenuEntry[] = [
@@ -84,17 +92,16 @@ export function FileTree(_: IDockviewPanelProps) {
       items.push(
         { type: "separator", key: "s" },
         { type: "item", key: "rn", label: "Renommer", onSelect: () => setRenaming(path) },
-        {
-          type: "item", key: "rm", label: "Mettre à la corbeille", danger: true,
-          onSelect: async () => {
-            const ok = await dialogs.confirm({ title: `Mettre « ${baseName(path)} » à la corbeille ?`, body: isDir ? "Le dossier et tout son contenu." : undefined, confirmLabel: "Mettre à la corbeille" });
-            if (ok === true) await run(() => core.deletePath(workspace.id, path), parentPath(path));
-          },
-        },
+        { type: "item", key: "rm", label: "Mettre à la corbeille", danger: true, onSelect: () => void trash(path, isDir) },
       );
     }
     menu.open({ clientX: e.clientX, clientY: e.clientY, preventDefault() {} }, items);
   };
+
+  // Visible rows in display order, for keyboard navigation (roving tabindex: exactly one row is tabbable,
+  // the selected one if visible, else the root). Rows render after the walk, once `current` is known.
+  const visible: { path: string; isDir: boolean }[] = [];
+  let current = root;
 
   const row = (path: string, name: string, isDir: boolean, depth: number, bold = false) => {
     const open = isDir && expanded.has(path);
@@ -104,9 +111,11 @@ export function FileTree(_: IDockviewPanelProps) {
       <div
         key={path}
         role="treeitem"
+        data-path={path}
+        aria-level={depth + 1}
         aria-expanded={isDir ? open : undefined}
         aria-selected={on}
-        tabIndex={-1}
+        tabIndex={path === current ? 0 : -1}
         onClick={() => {
           setSelected(path);
           if (isDir) toggle(path);
@@ -133,9 +142,12 @@ export function FileTree(_: IDockviewPanelProps) {
             initialValue={name}
             onSubmit={(next) => {
               setRenaming(null);
-              if (next && next !== name) void run(() => core.renamePath(workspace.id, path, joinPath(parentPath(path), next)), parentPath(path));
+              if (next && next !== name) {
+                void run(() => core.renamePath(workspace.id, path, joinPath(parentPath(path), next)), parentPath(path));
+                refocus(parentPath(path)); // the renamed row comes back with the reload
+              } else refocus(path);
             }}
-            onCancel={() => setRenaming(null)}
+            onCancel={() => { setRenaming(null); refocus(path); }}
             className="min-w-0 flex-1"
           />
         ) : (
@@ -145,27 +157,90 @@ export function FileTree(_: IDockviewPanelProps) {
     );
   };
 
-  const rows: React.ReactNode[] = [row(root, workspace.name, true, 0, true)];
+  const rows: (() => React.ReactNode)[] = [];
+  const add = (path: string, name: string, isDir: boolean, depth: number, bold = false) => {
+    visible.push({ path, isDir });
+    rows.push(() => row(path, name, isDir, depth, bold));
+  };
+  add(root, workspace.name, true, 0, true);
   const walk = (dir: string, depth: number) => {
     const state = dirs[dir];
-    if (state?.error) rows.push(<div key={`${dir}!`} className="py-1 pr-2 text-xs text-danger" style={{ paddingLeft: depth * 14 + 8 }}>{state.error}</div>);
+    if (state?.error) rows.push(() => <div key={`${dir}!`} className="py-1 pr-2 text-xs text-danger" style={{ paddingLeft: depth * 14 + 8 }}>{state.error}</div>);
     for (const e of state?.entries ?? []) {
       const path = joinPath(dir, e.name);
-      rows.push(row(path, e.name, e.isDir, depth, false));
+      add(path, e.name, e.isDir, depth);
       if (e.isDir && expanded.has(path)) walk(path, depth + 1);
     }
   };
   if (expanded.has(root)) walk(root, 1);
+  if (selected && visible.some((r) => r.path === selected)) current = selected;
+
+  const focusRow = (path: string) => {
+    setSelected(path);
+    tree.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
+  };
+  // Keyboard users keep their place once the rename field is gone (after React removed it).
+  const refocus = (path: string) => requestAnimationFrame(() => focusRow(path));
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest("input")) return; // the rename field has its own keys
+    const i = Math.max(0, visible.findIndex((r) => r.path === current));
+    const at = visible[i];
+    if (!at) return;
+    const isOpen = at.isDir && expanded.has(at.path);
+    const handled = () => { e.preventDefault(); e.stopPropagation(); };
+    switch (e.key) {
+      case "ArrowDown": handled(); if (visible[i + 1]) focusRow(visible[i + 1].path); break;
+      case "ArrowUp": handled(); if (i > 0) focusRow(visible[i - 1].path); break;
+      case "Home": handled(); focusRow(visible[0].path); break;
+      case "End": handled(); focusRow(visible[visible.length - 1].path); break;
+      case "ArrowRight":
+        handled();
+        if (at.isDir && !isOpen) toggle(at.path);
+        else if (isOpen && visible[i + 1]) focusRow(visible[i + 1].path);
+        break;
+      case "ArrowLeft":
+        handled();
+        if (isOpen) toggle(at.path);
+        else if (at.path !== root) focusRow(parentPath(at.path));
+        break;
+      case "Enter": handled(); if (at.isDir) toggle(at.path); else openFile(at.path); break;
+      case "F2": if (at.path !== root) { handled(); setRenaming(at.path); } break;
+      case "Delete": if (at.path !== root) { handled(); void trash(at.path, at.isDir); } break;
+      case "ContextMenu":
+      case "F10": {
+        if (e.key === "F10" && !e.shiftKey) break;
+        handled();
+        const r = tree.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(at.path)}"]`)?.getBoundingClientRect();
+        if (r) onRowMenu({ clientX: r.left + 24, clientY: r.bottom, preventDefault() {} }, at.path, at.isDir);
+        break;
+      }
+    }
+  };
 
   return (
     <div className="flex h-full flex-col bg-surface">
       <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Explorateur</span>
-        <IconButton aria-label="Nouveau fichier" size="sm" variant="ghost" onClick={createIn(root, "file")}><FilePlus size={16} strokeWidth={1.75} /></IconButton>
-        <IconButton aria-label="Tout replier" size="sm" variant="ghost" onClick={() => setExpanded(new Set([root]))}><ChevronsDownUp size={16} strokeWidth={1.75} /></IconButton>
+        <Tooltip label="Nouveau fichier" side="bottom">
+          <IconButton aria-label="Nouveau fichier" size="sm" variant="ghost" onClick={createIn(root, "file")}><FilePlus size={16} strokeWidth={1.75} /></IconButton>
+        </Tooltip>
+        <Tooltip label="Nouveau dossier" side="bottom">
+          <IconButton aria-label="Nouveau dossier" size="sm" variant="ghost" onClick={createIn(root, "dir")}><FolderPlus size={16} strokeWidth={1.75} /></IconButton>
+        </Tooltip>
+        <Tooltip label="Tout replier" side="bottom">
+          <IconButton aria-label="Tout replier" size="sm" variant="ghost" onClick={() => setExpanded(new Set([root]))}><ChevronsDownUp size={16} strokeWidth={1.75} /></IconButton>
+        </Tooltip>
       </div>
-      <div role="tree" aria-label={`Fichiers de ${workspace.name}`} className="min-h-0 flex-1 overflow-auto px-2 pb-2" onContextMenu={(e) => e.target === e.currentTarget && onRowMenu(e, root, true)}>
-        {rows}
+      <div
+        ref={tree}
+        role="tree"
+        aria-label={`Fichiers de ${workspace.name}`}
+        className="min-h-0 flex-1 overflow-auto px-2 pb-2"
+        onKeyDown={onKeyDown}
+        onContextMenu={(e) => e.target === e.currentTarget && onRowMenu(e, root, true)}
+      >
+        {rows.map((r) => r())}
       </div>
       {menu.element}
     </div>

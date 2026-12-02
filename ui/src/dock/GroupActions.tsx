@@ -2,8 +2,11 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewHeaderActionsProps } from "dockview-react";
 import { ChevronDown, ChevronUp, Columns2, Ellipsis, Eye, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { DropdownMenu, IconButton, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { Tooltip } from "../lib/Tooltip";
 import { core } from "../lib/core";
 import { closePanelSafely } from "./closePanel";
+import { editorCommands } from "../editor/commands";
+import { useShortcutLabel } from "../workbench/shortcuts";
 import { isMarkdown, openPreview } from "../markdown/openPreview";
 import type { PanelInfo } from "./types";
 
@@ -12,6 +15,7 @@ const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | 
 /** Right side of each tab bar (design jet-01). Editors: split, detach, more. Terminals: new, detach, maximize. */
 export function GroupActions(props: IDockviewHeaderActionsProps) {
   const dialogs = useDialogs();
+  const label = useShortcutLabel();
   const active = props.activePanel;
   if (!active) return null;
   const self = getCurrentWebviewWindow().label;
@@ -24,9 +28,9 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
     if (panel && panel.group.id !== props.group.id) panel.api.moveTo({ group: props.group });
     panel?.api.setActive();
   };
-  // Split: the same document in a second editor on the right (both stay in sync), or the tab itself.
-  const split = async () => {
-    const group = props.containerApi.addGroup({ referenceGroup: props.group.id, direction: "right" });
+  // Split: the same document in a second editor beside it (both stay in sync), or the tab itself.
+  const split = async (direction: "right" | "below") => {
+    const group = props.containerApi.addGroup({ referenceGroup: props.group.id, direction });
     if (info?.kind.type === "editor") {
       const p = await core.addPanel(self, info.kind);
       props.containerApi.getPanel(p.id)?.api.moveTo({ group });
@@ -44,35 +48,52 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
       if (p) void closePanelSafely(self, { id, title: infoOf(p)?.title, close: () => p.api.close() }, dialogs);
     }
   };
+  const maximized = props.api.isMaximized();
+  const canSplit = info?.kind.type === "editor" || props.group.panels.length > 1;
+  const editor = info?.kind.type === "editor";
+  // shortcut: cscl-ui MenuEntry has no shortcut field yet; the shortcuts show in tooltips and « Réglages ».
   const more: MenuEntry[] = [
+    ...(editor
+      ? [
+          // Looked up on selection: the editor registers once its document is loaded.
+          { type: "item", key: "save", label: "Enregistrer", onSelect: () => editorCommands(active.id)?.save() } as MenuEntry,
+          { type: "item", key: "find", label: "Rechercher / remplacer", onSelect: () => editorCommands(active.id)?.find() } as MenuEntry,
+          { type: "separator", key: "s1" } as MenuEntry,
+        ]
+      : []),
+    { type: "item", key: "below", label: "Diviser vers le bas", disabled: !canSplit, onSelect: () => void split("below") },
+    { type: "separator", key: "s2" },
     { type: "item", key: "others", label: "Fermer les autres onglets", disabled: props.group.panels.length < 2, onSelect: () => close(props.group.panels.filter((p) => p.id !== active.id).map((p) => p.id)) },
     { type: "item", key: "all", label: "Fermer tous les onglets", onSelect: () => close(props.group.panels.map((p) => p.id)) },
   ];
-  const maximized = props.api.isMaximized();
-  const canSplit = info?.kind.type === "editor" || props.group.panels.length > 1;
+  const tip = (label: string, button: React.ReactElement<Record<string, unknown>>, shortcut?: string) => (
+    <Tooltip label={label} shortcut={shortcut} side="bottom">{button}</Tooltip>
+  );
 
   return (
     <div className="flex h-full items-center gap-0.5 pr-1.5">
       {terminals ? (
         <>
-          <IconButton aria-label="Nouveau terminal" size="sm" variant="ghost" onClick={() => void newTerminal()}><Plus size={16} strokeWidth={1.75} /></IconButton>
-          <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
-          <IconButton aria-label={maximized ? "Réduire le panneau" : "Agrandir le panneau"} size="sm" variant="ghost" onClick={() => (maximized ? props.api.exitMaximized() : props.api.maximize())}>
-            {maximized ? <ChevronDown size={16} strokeWidth={1.75} /> : <ChevronUp size={16} strokeWidth={1.75} />}
-          </IconButton>
+          {tip("Nouveau terminal", <IconButton aria-label="Nouveau terminal" size="sm" variant="ghost" onClick={() => void newTerminal()}><Plus size={16} strokeWidth={1.75} /></IconButton>, label("newTerminal"))}
+          {tip("Détacher dans une nouvelle fenêtre", <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>)}
+          {tip(maximized ? "Réduire le panneau" : "Agrandir le panneau", (
+            <IconButton aria-label={maximized ? "Réduire le panneau" : "Agrandir le panneau"} size="sm" variant="ghost" onClick={() => (maximized ? props.api.exitMaximized() : props.api.maximize())}>
+              {maximized ? <ChevronDown size={16} strokeWidth={1.75} /> : <ChevronUp size={16} strokeWidth={1.75} />}
+            </IconButton>
+          ))}
         </>
       ) : (
         <>
           {info?.kind.type === "editor" && isMarkdown(info.kind.path) && (
-            <IconButton aria-label="Ouvrir l’aperçu" size="sm" variant="ghost" onClick={() => void openPreview(props.containerApi, self, active)}><Eye size={16} strokeWidth={1.75} /></IconButton>
+            tip("Ouvrir l’aperçu", <IconButton aria-label="Ouvrir l’aperçu" size="sm" variant="ghost" onClick={() => void openPreview(props.containerApi, self, active)}><Eye size={16} strokeWidth={1.75} /></IconButton>, label("preview"))
           )}
-          <IconButton aria-label="Diviser à droite" size="sm" variant="ghost" disabled={!canSplit} onClick={() => void split()}><Columns2 size={16} strokeWidth={1.75} /></IconButton>
-          <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
+          {tip("Diviser à droite", <IconButton aria-label="Diviser à droite" size="sm" variant="ghost" disabled={!canSplit} onClick={() => void split("right")}><Columns2 size={16} strokeWidth={1.75} /></IconButton>)}
+          {tip("Détacher dans une nouvelle fenêtre", <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>)}
           <DropdownMenu
             items={more}
             align="end"
             trigger={(open) => (
-              <IconButton aria-label="Plus d’actions" size="sm" variant="ghost" onClick={open}><Ellipsis size={16} strokeWidth={1.75} /></IconButton>
+              tip("Plus d’actions", <IconButton aria-label="Plus d’actions" size="sm" variant="ghost" onClick={open}><Ellipsis size={16} strokeWidth={1.75} /></IconButton>)
             )}
           />
         </>
