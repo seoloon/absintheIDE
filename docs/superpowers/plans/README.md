@@ -1,0 +1,58 @@
+# Feuille de route — plans d'implémentation
+
+| Phase | Plan | Conception | Statut |
+|---|---|---|---|
+| 0 — Prototype mesuré | `2026-12-02-phase0-prototype.md` | `specs/2026-12-02-phase0-1-fondations-design.md` | prêt à exécuter |
+| 1 — Fondations | `2026-12-02-phase1-fondations.md` | idem | provisoire (dépend des ADR de la Phase 0) |
+| 2 — Intelligence (LSP, DAP) | `2026-12-02-phase2-intelligence.md` | aucune : décisions de l'assistant | provisoire |
+| 3 — Productivité (Git, palette, recherche, dépendances) | `2026-12-02-phase3-productivite.md` | aucune : décisions de l'assistant | provisoire |
+| 4 — Agents IA | `2026-12-02-phase4-agents.md` | aucune : décisions de l'assistant | provisoire |
+| 5 — Docker, bases de données, SSH | `2026-12-02-phase5-outils-avances.md` | aucune : décisions de l'assistant | provisoire |
+| 6 — Plugins, sécurité, distribution | `2026-12-02-phase6-extensibilite.md` | aucune : décisions de l'assistant | provisoire |
+
+## Règle de révision
+
+Les plans des phases 1 à 6 ont été écrits le 2026-12-02, avant toute mesure. Ils **peuvent et doivent changer** :
+
+1. **Avant de démarrer une phase**, relire son plan à la lumière des ADR (`docs/adr/`), des mesures (`docs/perf/`) et de ce qu'a appris la phase précédente. Mettre à jour les tâches, interfaces et tests, puis détailler les étapes (test qui échoue → code → test qui passe → commit) des tâches qui n'en ont pas encore.
+2. **Les décisions marquées « choix de l'assistant »** sont présentées à l'auteur au début de la phase concernée. Il peut les accepter ou les remplacer. Les phases 2 à 6 n'ont pas eu de séance de conception : un court document de conception (`docs/superpowers/specs/`) est validé avec l'auteur avant de les exécuter.
+3. **Tout changement de plan** fait l'objet d'un commit `plan(phaseN): <quoi> — <pourquoi>`. Si un changement remet en cause une décision déjà prise (ADR), un nouvel ADR remplace l'ancien au lieu de le réécrire.
+4. **Le cahier des charges et la conception priment** sur les plans. En cas de contradiction, c'est le plan qui est corrigé.
+
+## Architecture commune à toutes les phases
+
+Ces conventions évitent que chaque phase réinvente sa structure. Elles se changent par ADR.
+
+**Dépôt :**
+```
+crates/core/       absinthe-core : modèle App/Workspace/Window/Panel, registre, documents, Fs, persistance, terminaux, événements
+crates/lsp/        absinthe-lsp     (Phase 2)
+crates/dap/        absinthe-dap     (Phase 2)
+crates/git/        absinthe-git     (Phase 3)
+crates/project/    absinthe-project (Phase 3 : détection, dépendances, tâches)
+crates/search/     absinthe-search  (Phase 3)
+crates/agents/     absinthe-agents  (Phase 4)
+crates/docker/     absinthe-docker  (Phase 5)
+crates/db/         absinthe-db      (Phase 5)
+crates/remote/     absinthe-remote  (Phase 5)
+crates/plugins/    absinthe-plugins (Phase 6)
+src-tauri/         application Tauri : seul endroit qui dépend de Tauri, branche les crates
+ui/                React + Vite + Tailwind v4 + cscl-ui ; un dossier par domaine (workbench/, editor/, terminal/, files/, lsp/, git/, palette/, agents/, docker/, db/, remote/, plugins/)
+docs/adr/          décisions d'architecture
+docs/perf/         mesures par phase et par plateforme
+```
+
+**Règles :**
+- Les crates `crates/*` ne dépendent pas de Tauri. Elles parlent à l'interface via le trait `absinthe_core::events::EventSink` (Phase 1, Task 2), implémenté dans `src-tauri`. Elles se testent donc sans fenêtre.
+- Async : `tokio` (celui de Tauri). Aucun travail bloquant sur le thread principal ni dans une commande Tauri synchrone.
+- Tout accès fichier du cœur passe par le trait `absinthe_core::fs::Fs` (Phase 1). C'est ce qui permet le développement distant en Phase 5 sans réécriture.
+- Toute ressource longue (terminal, language server, session d'agent, connexion BDD/SSH) appartient au cœur, jamais à une fenêtre (architecture A de la conception).
+- Secrets : crate `keyring` (Trousseau macOS, Gestionnaire d'identification Windows), jamais en clair (cahier §9). Introduit en Phase 5, réutilisé ensuite.
+- Toute modification de fichiers du projet, d'un manifeste ou d'un lockfile, ou toute commande système, est montrée à l'utilisateur et confirmée avant exécution (cahier §7, §11).
+- Chaque phase se termine par : tests verts sur la CI Windows et macOS, mesures `docs/perf/` mises à jour, point de passage de l'auteur sur Mac.
+
+## Écarts relevés dans le cahier des charges (choix de l'assistant)
+
+- **Débogage (DAP)** : demandé (§2, §4.2) mais rattaché à aucune phase → placé à la fin de la **Phase 2**.
+- **Recherche dans tout le projet et comparaison de fichiers** (§4.1) : rattachées à aucune phase → **Phase 3** (avec Git pour la comparaison).
+- **Synchronisation des configurations** (§13, « à terme ») : hors de ces plans.
