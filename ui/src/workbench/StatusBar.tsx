@@ -32,7 +32,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
   }, [perf]);
 
   return (
-    <footer className="mx-3 flex h-8 shrink-0 items-center gap-1">
+    <footer className="mx-3 flex h-8 shrink-0 items-center gap-1 overflow-hidden">
       {perf && (
         <>
           <span className={item} title="Mode mesure (ABSINTHE_PERF=1) : latence frappe → affichage">
@@ -47,14 +47,14 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
       {ed && (
         <>
           <span className={item}>Ln {ed.line}, Col {ed.col}</span>
-          <span className={item}>{ed.indent}</span>
-          <span className={item}>UTF-8</span>
-          <span className={item}>{ed.lineEnding}</span>
+          <span className={`${item} max-[900px]:hidden`}>{ed.indent}</span>
+          <span className={`${item} max-[900px]:hidden`}>UTF-8</span>
+          <span className={`${item} max-[900px]:hidden`}>{ed.lineEnding}</span>
           <span className={item}>{ed.language}</span>
         </>
       )}
       {win && (
-        <span className={item}>
+        <span className={`${item} max-[1100px]:hidden`}>
           <Monitor size={14} strokeWidth={1.75} />
           {win.monitorIndex ? `Écran ${win.monitorIndex}` : "Écran"} · fenêtre {win.windowIndex}/{win.windowCount}
         </span>

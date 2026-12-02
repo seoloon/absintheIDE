@@ -59,18 +59,18 @@ export function Home({ windowLabel }: { windowLabel: string }) {
         <div data-tauri-drag-region className="m-3 mb-0 flex-1" />
         <TitleBar />
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-10">
-        <div className="flex max-h-full min-h-[min(600px,100%)] w-full max-w-[1040px] overflow-hidden rounded-[14px] border border-border bg-surface shadow-float">
+      <div className="flex min-h-0 flex-1 items-center justify-center p-10 max-[900px]:px-4 max-[900px]:pb-4 max-[900px]:pt-14">
+        <div className="flex max-h-full min-h-[min(600px,100%)] w-full max-w-[1040px] overflow-hidden rounded-[14px] border border-border bg-surface shadow-float max-[900px]:h-full max-[900px]:flex-col">
           {/* Left column */}
-          <section className="flex w-[388px] shrink-0 flex-col gap-7 border-r border-border px-9 py-10">
+          <section className="flex w-[388px] shrink-0 flex-col gap-7 border-r border-border px-9 py-10 max-[900px]:w-full max-[900px]:gap-4 max-[900px]:border-b max-[900px]:border-r-0 max-[900px]:px-6 max-[900px]:py-6">
             <div className="flex flex-col gap-3.5">
-              <Mark size={64} className="-m-1.5 self-start text-text" />
+              <Mark size={64} className="-m-1.5 self-start text-text max-[900px]:hidden" />
               <div className="flex items-end gap-2.5">
                 {/* Static SVG bundled with the app (brand wordmark), never user content. */}
                 <span aria-label="absinthe" role="img" className="block h-[38px] w-[118px] text-text" dangerouslySetInnerHTML={{ __html: wordmark }} />
                 <span className="mb-[5px] text-xs text-text-muted">version 0.1 · Phase 1</span>
               </div>
-              <span className="text-sm text-text-muted">Code, distillé.</span>
+              <span className="text-sm text-text-muted max-[900px]:hidden">Code, distillé.</span>
             </div>
             <div className="flex flex-col gap-1">
               <button
@@ -86,7 +86,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                 </span>
               </button>
             </div>
-            <div className="flex-1" />
+            <div className="flex-1 max-[900px]:hidden" />
             <div className="flex items-center gap-2 text-xs text-text-muted">
               <button type="button" onClick={() => setSettingsOpen(true)} className="flex h-7 items-center gap-1.5 rounded-[6px] px-2 hover:bg-surface-hover hover:text-text">
                 <Settings size={14} strokeWidth={1.75} /> Réglages
@@ -100,7 +100,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
           <section className="flex min-w-0 flex-1 flex-col gap-4 p-7">
             <div className="flex items-center gap-2.5">
               <h2 className="flex-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Projets récents</h2>
-              <label className="flex h-[30px] w-[220px] items-center gap-2 rounded-md border border-border bg-surface-raised px-2.5 text-xs text-text-muted focus-within:border-accent">
+              <label className="flex h-[30px] w-[220px] min-w-0 shrink items-center gap-2 rounded-md border border-border bg-surface-raised px-2.5 text-xs text-text-muted focus-within:border-accent">
                 <Search size={14} strokeWidth={1.75} className="shrink-0" />
                 <input
                   aria-label="Filtrer les projets"

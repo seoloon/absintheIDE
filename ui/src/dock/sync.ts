@@ -49,6 +49,36 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
   }
 }
 
+/** No saved arrangement: tree, then editors, then terminals, each in its default place, at the design's sizes. */
+function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
+  const order = ["files", "welcome", "editor", "terminal"];
+  [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
+  // Sizes only stick once the neighbours exist and the dock has its real size (a freshly loaded window lays out at 0 first).
+  const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));
+  let tries = 60;
+  const apply = () => {
+    if (api.width === 0 && tries-- > 0) return void requestAnimationFrame(apply);
+    groupOf("files")?.api.setSize({ width: 256 });
+    groupOf("terminal")?.api.setSize({ height: 248 });
+  };
+  requestAnimationFrame(apply);
+}
+
+/** Docks being rebuilt by resetLayout: their panels leave dockview but stay open in the core. */
+const resetting = new WeakSet<DockviewApi>();
+
+/** « Réinitialiser la disposition » (cahier §3.2): same panels, default arrangement. Terminals and documents keep running. */
+export async function resetLayout(api: DockviewApi, windowLabel: string) {
+  const panels = await core.listPanels(windowLabel);
+  resetting.add(api);
+  try {
+    api.clear();
+  } finally {
+    resetting.delete(api);
+  }
+  buildDefault(api, panels);
+}
+
 /** Mirrors the core registry into this window's dockview and reports layout changes. */
 export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unknown | null): () => void {
   // Panels removed because the core moved them elsewhere must not be closed in the core.
@@ -82,22 +112,11 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
         api.clear();
       }
     }
-    if (api.panels.length === 0) {
-      // No saved arrangement: tree, then editors, then terminals, each in its default place.
-      const order = ["files", "welcome", "editor", "terminal"];
-      [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
-      // Sizes only stick once the neighbours exist: apply the design's sizes after the whole layout is built.
-      const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));
-      requestAnimationFrame(() => {
-        groupOf("files")?.api.setSize({ width: 256 });
-        groupOf("terminal")?.api.setSize({ height: 248 });
-      });
-    } else {
-      panels.forEach((p) => place(api, p, null));
-    }
+    if (api.panels.length === 0) buildDefault(api, panels);
+    else panels.forEach((p) => place(api, p, null));
 
     const removed = api.onDidRemovePanel((p) => {
-      if (movedAway.delete(p.id)) return;
+      if (movedAway.delete(p.id) || resetting.has(api)) return;
       void core.closePanel(windowLabel, p.id);
     });
     // Design jet-01: the explorer is a side panel without a tab bar when it is alone in its group.
@@ -108,6 +127,9 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
       // shortcut: dockview only takes `priority` at creation; set its internal field until it exposes a setter.
       const terminals = g.panels.length > 0 && g.panels.every((p) => kindOf(p) === "terminal");
       (g as unknown as { _priority?: string })._priority = explorer || terminals ? "low" : undefined;
+      // Minimum sizes keep every group usable when the window shrinks (only set on change: it relayouts).
+      const minW = explorer ? 160 : 200;
+      if (g.minimumWidth !== minW || g.minimumHeight !== 100) g.api.setConstraints({ minimumWidth: minW, minimumHeight: 100 });
     });
     headers();
     const changed = api.onDidLayoutChange(() => {

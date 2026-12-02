@@ -6,12 +6,13 @@ import { Mark } from "../brand/Mark";
 import { core, type RecentProject } from "../lib/core";
 import { useWorkbench } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
+import { resetLayout } from "../dock/sync";
 
 const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2 shadow-float";
 
 /** Title bar (design jet-01): sign + project switcher, window count, native window controls. */
 export function TitleRow({ windowCount }: { windowCount: number }) {
-  const { windowLabel, workspace } = useWorkbench();
+  const { windowLabel, workspace, dock } = useWorkbench();
   const dialogs = useDialogs();
   const [recent, setRecent] = useState<RecentProject[]>([]);
   useEffect(() => void core.recentProjects().then(setRecent), []);
@@ -26,6 +27,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
       .slice(0, 8)
       .map((r): MenuEntry => ({ type: "item", key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
     { type: "separator", key: "s2" },
+    { type: "item", key: "reset", label: "Réinitialiser la disposition", disabled: !dock, onSelect: () => void (dock && resetLayout(dock, windowLabel)) },
     {
       type: "item", key: "close", label: "Fermer le projet",
       onSelect: async () => {
@@ -65,7 +67,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
             className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text"
           >
             {windowCount > 1 ? <Copy size={14} strokeWidth={1.75} /> : <AppWindow size={14} strokeWidth={1.75} />}
-            {windowCount > 1 ? `${windowCount} fenêtres` : "1 fenêtre"}
+            <span className="max-[720px]:hidden">{windowCount > 1 ? `${windowCount} fenêtres` : "1 fenêtre"}</span>
           </button>
         </div>
       </div>

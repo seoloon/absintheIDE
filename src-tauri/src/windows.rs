@@ -56,6 +56,9 @@ fn apply_bounds(w: &WebviewWindow, b: Bounds) {
     }
 }
 
+/// Smallest usable window (logical px); keep in sync with `minWidth`/`minHeight` of `home` in tauri.conf.json.
+pub const MIN_SIZE: (f64, f64) = (720.0, 480.0);
+
 pub struct NewWindow {
     pub workspace: Option<WorkspaceId>,
     pub bounds: Option<Bounds>,
@@ -76,6 +79,7 @@ pub fn create_window(app: &AppHandle, opts: NewWindow) -> Result<WindowId, Strin
     let b = WebviewWindowBuilder::new(app, &label.0, WebviewUrl::App("index.html".into()))
         .title(title)
         .inner_size(1100.0, 720.0)
+        .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
         .visible(false)
         .disable_drag_drop_handler();
     #[cfg(target_os = "macos")]
