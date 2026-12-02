@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Activity, Cpu, Monitor } from "lucide-react";
 import { core } from "../lib/core";
+import { Tooltip } from "../lib/Tooltip";
 import { editorStatus, subscribeEditorStatus } from "../editor/editorStatus";
 import { maxFrameGap, resetFrameGap } from "../lib/frameGap";
 
@@ -35,12 +36,16 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
     <footer className="mx-3 flex h-8 shrink-0 items-center gap-1 overflow-hidden">
       {perf && (
         <>
-          <span className={item} title="Mode mesure (ABSINTHE_PERF=1) : latence frappe → affichage">
-            frappe p50 {ed?.latency ? ed.latency.p50.toFixed(1) : "—"} · p95 {ed?.latency ? ed.latency.p95.toFixed(1) : "—"} ms (n={ed?.latency?.n ?? 0})
-          </span>
-          <button type="button" className={`${item} hover:bg-surface-hover hover:text-text`} title="Plus long gel d'image depuis la remise à zéro. Cliquer pour remettre à zéro." onClick={() => { resetFrameGap(); setGap(0); }}>
-            <Activity size={14} strokeWidth={1.75} /> gel max {Math.round(gap)} ms
-          </button>
+          <Tooltip label="Mode mesure (ABSINTHE_PERF=1) : latence frappe → affichage">
+            <span className={item}>
+              frappe p50 {ed?.latency ? ed.latency.p50.toFixed(1) : "—"} · p95 {ed?.latency ? ed.latency.p95.toFixed(1) : "—"} ms (n={ed?.latency?.n ?? 0})
+            </span>
+          </Tooltip>
+          <Tooltip label="Plus long gel d’image depuis la remise à zéro. Cliquer pour remettre à zéro.">
+            <button type="button" className={`${item} hover:bg-surface-hover hover:text-text`} onClick={() => { resetFrameGap(); setGap(0); }}>
+              <Activity size={14} strokeWidth={1.75} /> gel max {Math.round(gap)} ms
+            </button>
+          </Tooltip>
         </>
       )}
       <div className="flex-1" />
@@ -60,9 +65,11 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
         </span>
       )}
       {memory !== null && (
-        <span className={item} title="Mémoire de l'application et des processus qu'elle a lancés">
-          <Cpu size={14} strokeWidth={1.75} /> {memory} Mo
-        </span>
+        <Tooltip label="Mémoire de l’application et des processus qu’elle a lancés">
+          <span className={item}>
+            <Cpu size={14} strokeWidth={1.75} /> {memory} Mo
+          </span>
+        </Tooltip>
       )}
     </footer>
   );
