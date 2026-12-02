@@ -2,75 +2,250 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 >
-> **Statut : provisoire, sans séance de conception.** Avant exécution : courte conception validée par l'auteur (`docs/superpowers/specs/`), puis détail des étapes de chaque tâche. Les décisions marquées *(choix de l'assistant)* sont à confirmer.
+> **Révisé le 2026-12-02 par l'assistant pendant l'absence de l'auteur** (règle de révision, `README.md`). Conception :
+> `docs/superpowers/specs/2026-12-02-phase2-intelligence-design.md` (à valider par l'auteur) ; ADR 0007. Les décisions
+> marquées *(choix de l'assistant)* sont à confirmer. Découpage d'exécution proposé : 2a = Tasks 1–2 (cœur Rust pur),
+> 2b = Tasks 3–5 (branchement, édition, Problèmes/Sortie/installation), 2c = Tasks 6–8 (Rust/Cargo, web, Slint),
+> 2d = Tasks 9–11 (DAP, mesures).
 
-**Goal:** Diagnostics, autocomplétion, navigation, renommage, actions de code et formatage via les language servers officiels pour Rust, TypeScript/Next.js, Slint, HTML/CSS/Tailwind, ESLint ; intégration Cargo ; débogage Rust et Node via DAP.
+**Goal:** Diagnostics, autocomplétion, survol, signature, navigation, références, renommage, actions de code et formatage via les language servers officiels pour Rust, TypeScript/Next.js, Slint, HTML/CSS/Tailwind, JSON, TOML, ESLint ; intégration Cargo ; débogage Rust et Node via DAP ; tout autre langage déclarable dans `languages.toml`.
 
-**Architecture:** *(choix de l'assistant)* Le cœur Rust est **le seul client** de chaque language server (un serveur par projet et par langage, démarré à l'ouverture du premier fichier concerné). Il agit comme **multiplexeur LSP** : chaque fenêtre utilise `@codemirror/lsp-client` (interface prête à l'emploi : complétion, survol, diagnostics, renommage…) avec un transport Tauri vers le cœur. Le cœur réécrit les identifiants de requête, ignore les `didOpen`/`didChange`/`didClose` des fenêtres (c'est lui qui les envoie, puisqu'il détient les documents) et diffuse les notifications du serveur (diagnostics) à toutes les fenêtres.
-*Alternative écartée :* un client LSP par fenêtre. Plus simple, mais deux fenêtres sur le même fichier enverraient deux `didOpen` au même serveur, et la mémoire serait doublée, ce qui est inacceptable sur le Mac 8 Go.
+**Architecture:** (ADR 0007) Le crate `absinthe-lsp` (sans Tauri) est **le seul client** de chaque language server : un processus par (serveur, racine), démarré à l'ouverture du premier document concerné, supervisé (redémarrage borné, arrêt à l'inactivité, journal). Il **multiplexe** : chaque fenêtre a un `LSPClient` de `@codemirror/lsp-client` par canal, avec un transport Tauri (`lsp_send` → cœur, événement cœur `lspMessage` → fenêtre). Le cœur répond à `initialize` depuis le cache, renumérote les requêtes, ignore les `didOpen`/`didChange`/`didClose` des fenêtres et les envoie lui-même depuis ses documents (versions = versions collab, changements incrémentaux UTF-16 dérivés des `ChangeSet`), remplace une réponse périmée par `ContentModified`, répond aux requêtes du serveur, et applique lui-même les `WorkspaceEdit` (renommage, actions de code). Débogage : crate `absinthe-dap`, même modèle.
 
-**Tech Stack:** `lsp-types`, framing JSON-RPC maison (en-têtes `Content-Length`, ~100 lignes) ou `async-lsp` si l'ADR le préfère, `@codemirror/lsp-client`, `dap-types` (ou types maison), codelldb, js-debug.
+**Tech Stack:** Rust 1.100 · tokio (`process`, `io-util`, `time`) · `serde_json` (pas de `lsp-types` : le multiplexeur route du JSON) · `url` (déjà dans l'arbre via Tauri : chemins ↔ URI Windows) · `toml` (déjà dans l'arbre : `languages.toml`) · cadrage `Content-Length` écrit à la main · `@codemirror/lsp-client` 6.3, `@codemirror/lint`, `@codemirror/autocomplete` · serveurs : rust-analyzer, vtsls, vscode-langservers-extracted (HTML, CSS, JSON, ESLint), @tailwindcss/language-server, taplo, slint-lsp · DAP : codelldb, js-debug.
 
-**Spec:** cahier §4 (et §2 pour DAP) ; conception de phase à écrire.
+**Spec:** cahier §4 (et §2 pour DAP), §12, §15 ; `docs/superpowers/specs/2026-12-02-phase2-intelligence-design.md`.
 
 ## Global Constraints
 
-- Mémoire : sur le Mac 8 Go de référence, le total IDE + serveurs actifs avec un projet Tauri ouvert (rust-analyzer + serveur TypeScript + Tailwind) est mesuré et publié dans `docs/perf/phase2-*.md`. Les serveurs ne démarrent qu'à l'ouverture d'un fichier de leur langage ; un serveur sans document ouvert depuis 10 min est arrêté *(choix de l'assistant)*.
-- Aucun serveur n'est installé sans confirmation. L'IDE détecte, propose la commande exacte (ex. `rustup component add rust-analyzer`) et l'exécute dans un terminal visible après accord.
-- « Autres langages » (cahier §4.2) : tout serveur LSP se déclare dans `languages.toml` (utilisateur) sans recompiler.
-- Un serveur qui plante est redémarré (au plus 3 fois en 3 min), puis signalé avec un bouton « Redémarrer » et son journal.
+- Mémoire : sur le Mac 8 Go de référence, IDE + serveurs actifs avec un projet Tauri ouvert (rust-analyzer + vtsls + Tailwind) mesuré et publié dans `docs/perf/phase2-*.md` ; objectif proposé < 2,5 Go *(choix de l'assistant)*. Serveurs démarrés à l'ouverture d'un document de leur langage ; arrêtés après 10 min sans document ouvert *(choix de l'assistant)*.
+- Aucun serveur installé sans confirmation : l'IDE affiche la commande exacte, l'exécute dans un terminal visible après accord. Serveurs npm dans `<données>/servers` (`npm install --prefix`), jamais en global *(choix de l'assistant)*. Les agents n'installent rien en global ni par `cargo install` ; pour vérifier, `npm install --prefix <scratchpad>/servers …`.
+- « Autres langages » : tout serveur se déclare dans `languages.toml` utilisateur (`<config>/languages.toml`) sans recompiler ; pas de fichier par projet (sécurité).
+- Un serveur qui plante après son initialisation est relancé au plus 3 fois en 3 min, puis « En échec » avec un bouton « Redémarrer » et son journal ; un serveur qui ne démarre pas (absent, quitte avant `initialize`) n'est pas relancé.
+- Positions LSP en UTF-16 (seul encodage de `@codemirror/lsp-client`) ; URI `file:///D:/…` normalisées (lecteur en majuscule, `%3A` décodé).
+- Jamais de verrou `Core` tenu pendant un `await` ni pendant un appel d'API de fenêtre ; les méthodes de `absinthe_lsp::Lsp` sont synchrones et non bloquantes (elles postent un message à la tâche du serveur), sauf `shutdown_all`.
+- Commandes Tauri qui touchent disque, processus ou fenêtres : `async`.
+- **Interface** : chaque action a une entrée visible (bouton, menu, panneau) et son raccourci dans l'infobulle et dans la liste de « Réglages » (`BINDINGS` de `ui/src/workbench/keymap.ts` reste la source unique) ; raccourcis sûrs sur AZERTY : `KeyboardEvent.code` quand le caractère demande AltGr, ni `Ctrl+.` (Maj sur AZERTY) ni `Ctrl+Alt+…` (= AltGr sous Windows). Raccourcis : complétion `Ctrl+Espace`, correction rapide `Alt+Entrée`, définition `F12` / `Ctrl+clic`, références `Maj+F12`, renommer `F2`, formater `Maj+Alt+F`, signature `Ctrl+Maj+Espace`, build Cargo `Ctrl+F9`, débogage `F5`/`F9`/`F10`/`F11`/`Maj+F11`/`Maj+F5`.
+- **Fidélité jet-01** : `docs/design/jet-01/screens/Main.png` (et `.light`) — soulignés ondulés, info-bulle d'erreur (message, `code · source`, liste de corrections avec `Alt ↵`), onglets du bas *Problèmes* (pastilles erreurs/avertissements) / *Cargo* / *Sortie*, barre d'état `✗ n ⚠ m` et `✓ rust-analyzer`, compteurs dans l'explorateur. Méthode de comparaison : `HANDOFF.md` (« Fidélité au design »).
+- Hors phase : coloration sémantique (sauf `.slint`, sans grammaire Lezer), serveurs distants (Phase 5), gestion des dépendances (Phase 3), Linux.
 
 ## Review Focus
 
-1. **Serveur qui plante en boucle** → arrêt après 3 essais et message clair. → test `lsp::supervisor_gives_up_after_three_crashes` (Task 2).
-2. **Requête arrivée pendant que le document change** (complétion sur une version périmée) → réponse ignorée ou annulée (`$/cancelRequest`), pas de complétion au mauvais endroit. → test `lsp::stale_response_is_dropped` (Task 1).
-3. **Deux fenêtres demandent un survol en même temps** → chaque fenêtre reçoit sa propre réponse. → test `lsp::ids_are_remapped_per_client` (Task 1).
-4. **Fichier hors de tout projet ouvert** (ex. ouvert depuis un autre dossier) → pas de serveur démarré à la racine du disque. → test `lsp::root_detection_requires_marker` (Task 2).
-5. **Projet monorepo** (plusieurs `Cargo.toml` / `package.json`) → un serveur par racine détectée, pas un par fichier. → test `lsp::root_detection_picks_nearest_workspace_root` (Task 2).
+1. **Serveur qui plante en boucle** → arrêt après 3 relances et message clair. → test `supervisor::supervisor_gives_up_after_three_crashes` (Task 2).
+2. **Requête arrivée pendant que le document change** → la fenêtre reçoit `ContentModified`, pas de complétion au mauvais endroit. → test `mux::stale_response_is_dropped` (Task 1).
+3. **Deux fenêtres demandent un survol en même temps** → chacune reçoit sa propre réponse. → test `mux::ids_are_remapped_per_client` (Task 1).
+4. **Fichier hors de tout projet ou sans marqueur** → pas de serveur démarré à la racine du disque. → test `root::root_detection_requires_marker` (Task 2).
+5. **Monorepo** (plusieurs `Cargo.toml` / `package.json`) → un serveur par racine de workspace, pas un par crate. → test `root::root_detection_picks_nearest_workspace_root` (Task 2).
+6. **Renommage multi-fichiers** → tous les fichiers modifiés, ou aucun si une version ne correspond plus. → test `edit::workspace_edit_with_stale_version_is_refused` (Task 4).
+7. **Fenêtre fermée pendant une requête / débogage** → le serveur et la session survivent. → tests `mux::client_gone_cancels_its_requests` (Task 1), `dap::session_survives_window_close` (Task 9).
 
 ---
 
-### Task 1: Multiplexeur LSP (crate `absinthe-lsp`)
+### Task 1: Multiplexeur LSP (crate `absinthe-lsp`) — 2a
 
-**Interfaces :** `pub struct ServerHandle` ; `pub struct Mux { ... }` avec `client_message(client: ClientId, msg: Value) -> Option<Value>` (renvoie une réponse locale pour `initialize` : les capacités du serveur déjà initialisé), `server_message(msg: Value) -> Vec<(Target, Value)>` (`Target = Client(ClientId) | AllClients`), `doc_opened/changed/closed(doc: &Document)` qui produisent les notifications à envoyer au serveur.
-- [ ] Tests : `ids_are_remapped_per_client`, `client_didopen_is_swallowed`, `diagnostics_broadcast_to_all_clients`, `stale_response_is_dropped`, `initialize_answered_from_cache_for_second_client`.
+**Files:**
+- Create: `crates/lsp/{Cargo.toml,src/lib.rs,src/framing.rs,src/uri.rs,src/text.rs,src/mux.rs}`
+- Modify: `Cargo.toml` (membre `crates/lsp`), `crates/core/src/changeset.rs` (`apply_with`)
 
-### Task 2: Superviseur de serveurs et registre de langages
+**Interfaces:**
+- `absinthe_core::changeset::apply_with(rope: &mut Rope, changes: &Value, on_replace: impl FnMut(&Rope, usize, usize, &str)) -> Result<(), ChangeError>` : comme `apply`, appelle `on_replace(rope_avant, début_utf16, fin_utf16, texte)` avant chaque remplacement ; `apply` délègue.
+- `framing` : `read_message(&mut impl AsyncBufRead + Unpin) -> io::Result<Option<Value>>` (`None` = fin du flux entre deux messages), `write_message(&mut impl AsyncWrite + Unpin, &Value) -> io::Result<()>`, `MAX_MESSAGE = 64 Mio`.
+- `uri` : `path_to_uri(&Path) -> String`, `uri_to_path(&str) -> Option<PathBuf>`, `normalize_uri(&str) -> String`.
+- `text` : `content_changes(rope: &mut Rope, changes: &Value) -> Result<Vec<Value>, ChangeError>` (applique et renvoie les `TextDocumentContentChangeEvent` successifs, positions UTF-16).
+- `mux` :
+```rust
+pub type ClientId = absinthe_core::ids::WindowId;
+pub enum Route { Server(Value), Client(ClientId, Value), AllClients(Value), Log(String) }
+pub struct MuxConfig { pub root: PathBuf, pub init_options: Value, pub settings: Value }
+impl Mux {
+  pub fn new(cfg: MuxConfig) -> Self;
+  pub fn start(&mut self) -> Vec<Route>;        // (re)lancement : erreurs aux requêtes en cours + `initialize` du cœur
+  pub fn abort(&mut self) -> Vec<Route>;        // échec définitif : erreurs à tout ce qui attend
+  pub fn client_message(&mut self, client: &ClientId, msg: Value) -> Vec<Route>;
+  pub fn server_message(&mut self, msg: Value) -> Vec<Route>;
+  pub fn did_open(&mut self, uri: &str, language_id: &str, version: u64, text: Rope) -> Vec<Route>;
+  pub fn did_change(&mut self, uri: &str, version: u64, changes: &[Value], after: &Rope) -> Vec<Route>;
+  pub fn did_save(&mut self, uri: &str) -> Vec<Route>;
+  pub fn did_close(&mut self, uri: &str) -> Vec<Route>;
+  pub fn client_gone(&mut self, client: &ClientId) -> Vec<Route>;
+  pub fn is_initialized(&self) -> bool;
+  pub fn open_documents(&self) -> usize;
+}
+```
+  Règles : documents gardés (texte + version) et renvoyés en `didOpen` à chaque initialisation ; avant l'initialisation, aucun message de document n'est envoyé ; `initialize` d'une fenêtre attend la réponse du serveur puis reçoit les capacités en cache ; `initialized`, `shutdown` (répondu `null`), `exit`, `textDocument/did*`/`willSave*` des fenêtres ignorés ; `$/cancelRequest` renuméroté ; diagnostics de version antérieure écartés, sinon version retirée et URI normalisée, diffusés ; `window/logMessage` → `Log` ; requêtes du serveur répondues par le cœur (`workspace/configuration` depuis `settings` par section pointée, `window/workDoneProgress/create`, `client/(un)registerCapability`, `workspace/workspaceFolders`, `window/showMessageRequest` → `null`, `workspace/applyEdit` → `{applied:false}` jusqu'à la Task 4, autre → `MethodNotFound`). Capacités client annoncées par le cœur : celles de `@codemirror/lsp-client` + `publishDiagnostics.versionSupport`, `synchronization.didSave`, `codeAction` (littéraux, `resolveSupport.edit`), `inlayHint`, `workspace.{configuration, workspaceFolders, applyEdit, workspaceEdit.documentChanges}`, `window.workDoneProgress`, `general.positionEncodings = ["utf-16"]`, `experimental.serverStatusNotification`.
 
-**Interfaces :** `languages.toml` (défauts embarqués + fichier utilisateur) : `[[server]] id, command, args, languages = ["rust"], file_globs, root_markers = ["Cargo.toml"], init_options`. `pub fn find_root(file: &Path, markers: &[&str], workspace_root: &Path) -> Option<PathBuf>`. Superviseur : démarrage paresseux, redémarrage borné, arrêt après inactivité, journal stderr consultable (panneau « Sortie »).
-- [ ] Tests : `root_detection_requires_marker`, `root_detection_picks_nearest_workspace_root`, `supervisor_gives_up_after_three_crashes`, `idle_server_is_stopped`.
-- [ ] Défauts : rust-analyzer ; `typescript-language-server` (ou `vtsls`, à trancher dans la conception) ; `vscode-langservers-extracted` (HTML, CSS, JSON, ESLint) ; `@tailwindcss/language-server` ; `slint-lsp` ; `taplo` (TOML).
-- [ ] Détection de présence + proposition d'installation confirmée.
+- [ ] **Step 1 (core):** tests `changeset::apply_with_reports_each_replacement_on_the_current_text` → échoue ; écrire `apply_with`, `apply` délègue ; tous les tests `changeset::*` passent.
+- [ ] **Step 2 (framing):** tests `framing::roundtrip_several_messages`, `framing::header_case_and_content_type_are_accepted`, `framing::eof_between_messages_is_none`, `framing::missing_content_length_is_an_error`, `framing::oversized_message_is_refused` → échouent ; écrire le module ; passent.
+- [ ] **Step 3 (uri):** tests `uri::path_roundtrip_with_spaces_and_unicode`, `uri::lowercase_drive_and_encoded_colon_are_normalized` (Windows), `uri::non_file_uri_is_kept` → code → passent.
+- [ ] **Step 4 (text):** tests `text::insert_and_delete_become_lsp_ranges`, `text::positions_are_utf16`, `text::multi_section_changes_are_sequential` → code → passent.
+- [ ] **Step 5 (mux, Review Focus):** tests `mux::ids_are_remapped_per_client`, `mux::client_didopen_is_swallowed`, `mux::diagnostics_broadcast_to_all_clients`, `mux::stale_response_is_dropped`, `mux::initialize_answered_from_cache_for_second_client`, `mux::documents_are_replayed_after_initialize`, `mux::full_sync_server_gets_whole_text`, `mux::server_requests_are_answered_by_core`, `mux::client_gone_cancels_its_requests`, `mux::pending_requests_fail_when_server_restarts` → échouent ; écrire `Mux` ; passent.
+- [ ] **Step 6: Vérifier** `cargo test --workspace`, `cargo clippy --workspace -- -D warnings`, `pnpm -C ui typecheck`, `pnpm -C ui test`.
+- [ ] **Step 7: Commit** `feat(lsp): multiplexeur lsp (cadrage, uri, changements utf-16, routage)`
 
-### Task 3: Fonctions d'édition dans l'interface
+### Task 2: Registre de langages et superviseur de serveurs — 2a
 
-- [ ] Transport `@codemirror/lsp-client` → commandes Tauri `lsp_send(client, msg)` / événement `lsp-message`. Activer : diagnostics (soulignés + marges), complétion, survol (documentation), aide à la signature, aller à la définition / implémentation / type, rechercher les références (panneau « Références »), renommer, actions de code et corrections rapides, formatage (à la demande + à l'enregistrement, désactivable par langage), coloration sémantique, indices en ligne (rust-analyzer).
-- [ ] Panneau « Problèmes » (tous les diagnostics du projet, filtrables) ; barre d'état : état des serveurs.
-- [ ] **Vérifier** : projet Tauri réel (Rust + React) — chaque fonction sur un fichier `.rs` et un `.tsx`.
+**Files:**
+- Create: `crates/lsp/src/{config.rs,languages.toml,root.rs,process.rs,supervisor.rs}`, `crates/lsp/tests/rust_analyzer.rs`
+- Modify: `crates/core/src/events.rs` (`LspMessage`, `LspStatus`, `LspState`), `crates/lsp/src/lib.rs`
 
-### Task 4: Rust et Cargo
+**Interfaces:**
+- `config` : `Registry::load(user: Option<&str>) -> (Registry, Option<String>)` (défauts embarqués + fichier utilisateur ; même `id` remplace, `enabled = false` désactive ; erreur → défauts + message) ; `language_of(&Path) -> Option<&str>` ; `servers_for(&Path) -> Vec<&ServerConfig>` (ordre du fichier) ; `server(id)`. `ServerConfig { id, command, args, languages, root_markers: Vec<Marker>, workspace_markers: Vec<Marker>, install: Option<String>, init_options: Value, settings: Value, enabled }`, `Marker { file, contains: Option<String> }` (écrit `"Cargo.toml"` ou `{ file, contains }`).
+- `root` : `async fn find_root(fs: &dyn Fs, workspace: &Path, file: &Path, server: &ServerConfig) -> Option<PathBuf>` — jamais hors de `workspace` ; plus proche dossier avec un `root_markers` (liste vide → `workspace`) ; puis plus haut dossier entre celui-ci et `workspace` avec un `workspace_markers`. Lit par le trait `Fs`.
+- `process` : `Launcher` (`fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process>`), `Process { stdin, stdout, stderr, guard }` (fin = fin de `stdout` ; arrêt forcé = libérer `guard`), `LocalLauncher` (tokio, `kill_on_drop`, `CREATE_NO_WINDOW`).
+- `supervisor` :
+```rust
+pub struct ServerKey { pub server: String, pub root: PathBuf }   // Display/FromStr : "id@racine"
+pub struct Timings { pub idle: Duration /*10 min*/, pub restart_window: Duration /*3 min*/, pub max_restarts: u32 /*3*/, pub grace: Duration /*2 s*/ }
+impl Lsp {
+  pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>) -> Self;
+  pub async fn servers_for(&self, workspace: &Path, file: &Path) -> Vec<ServerKey>;
+  pub fn open(&self, key: &ServerKey, path: &Path, version: u64, text: Rope);   // démarre si besoin
+  pub fn change(&self, key: &ServerKey, path: &Path, version: u64, changes: Vec<Value>, after: Rope);
+  pub fn save(&self, key: &ServerKey, path: &Path);
+  pub fn close(&self, key: &ServerKey, path: &Path);
+  pub fn client_message(&self, key: &ServerKey, client: &WindowId, msg: Value);
+  pub fn client_gone(&self, client: &WindowId);
+  pub fn restart(&self, key: &ServerKey);
+  pub fn state(&self, key: &ServerKey) -> Option<LspState>;
+  pub fn log(&self, key: &ServerKey) -> String;     // tampon circulaire 256 Kio : stderr + logMessage
+  pub async fn shutdown_all(&self);
+}
+```
+  Événements : `CoreEvent::LspMessage { server: String, message: Value }` → `to_window(client)` ; `CoreEvent::LspStatus { server: String, state: LspState }` → `to_all` ; `LspState = Starting | Running | Restarting { attempt } | Failed { message, install } | Stopped` (`#[serde(tag = "kind")]`).
+- Défauts `languages.toml` : rust-analyzer ; vtsls (`--stdio`, `vtsls.autoUseWorkspaceTsdk = true`) ; ESLint (marqueurs : fichiers de configuration ESLint) ; HTML, CSS, JSON (`vscode-*-language-server --stdio`, racine = projet) ; Tailwind (`package.json` contenant `"tailwindcss"`) ; taplo (`lsp stdio`) ; slint-lsp. Langages : rust, typescript, typescriptreact, javascript, javascriptreact, json, css, scss, html, toml, slint.
 
-- [ ] Tâches Cargo (`build`, `run`, `test`, `bench`, `clippy`, `fmt`) lancées dans un terminal du cœur avec `--message-format=json-diagnostic-rendered-ansi` pour `build/clippy` : diagnostics remontés dans « Problèmes ». Clippy comme vérificateur de rust-analyzer (`check.command = "clippy"`, réglage).
-- [ ] « Exécuter / Tester » au-dessus des `fn main` et `#[test]` via `experimental/runnables` de rust-analyzer.
-- [ ] Test : `cargo_json::parses_compiler_message` (fixture réelle).
+- [ ] **Step 1 (config):** tests `config::defaults_parse_and_cover_priority_languages`, `config::user_file_overrides_and_adds_servers`, `config::invalid_user_file_keeps_defaults` → code + `languages.toml` → passent.
+- [ ] **Step 2 (root, Review Focus):** tests `root::root_detection_requires_marker`, `root::root_detection_picks_nearest_workspace_root`, `root::marker_content_is_checked`, `root::empty_markers_mean_project_root` → code → passent.
+- [ ] **Step 3 (events):** variantes `LspMessage`/`LspStatus` dans `CoreEvent` (sérialisation vérifiée par `events::lsp_status_serializes_with_kind`).
+- [ ] **Step 4 (supervisor, Review Focus):** lanceur factice en mémoire (`tokio::io::duplex`, serveur LSP minimal scriptable) ; tests `supervisor::client_messages_reach_server_and_back`, `supervisor::supervisor_gives_up_after_three_crashes`, `supervisor::restart_replays_open_documents`, `supervisor::idle_server_is_stopped`, `supervisor::missing_server_reports_install_command`, `supervisor::server_that_exits_before_initialize_is_not_restarted` (temps tokio en pause) → échouent ; écrire `process.rs` et `supervisor.rs` (une tâche tokio par serveur, canal de commandes non borné, tâche de lecture stdout, tâche stderr → journal) ; passent.
+- [ ] **Step 5 (serveur réel):** `tests/rust_analyzer.rs::rust_analyzer_publishes_diagnostics_and_answers_hover` (`#[ignore]`, binaire dans `ABSINTHE_TEST_RUST_ANALYZER`, défaut `rust-analyzer`) : petit projet Cargo temporaire avec une erreur de type, `open`, `initialize` d'une fenêtre, diagnostics reçus, survol répondu. Lancer : `ABSINTHE_TEST_RUST_ANALYZER=<binaire> cargo test -p absinthe-lsp --test rust_analyzer -- --ignored`.
+- [ ] **Step 6: Vérifier** (les 4 commandes) ; **Commit** `feat(lsp): registre languages.toml, racines et superviseur de serveurs`
 
-### Task 5: TypeScript, Next.js, Tailwind, ESLint, Prettier
+### Task 3: Branchement cœur ↔ Tauri ↔ éditeur (diagnostics, complétion, survol, signature, définition, références, formatage) — 2b
 
-- [ ] Résolution de la version de TypeScript du projet (`node_modules/typescript`) ; ESLint via son serveur ; Prettier via `prettier --stdin-filepath` du projet s'il est installé (formatage prioritaire sur celui du serveur TS quand une config Prettier existe) *(choix de l'assistant)*.
-- [ ] Next.js : navigation des routes — panneau listant les routes `app/` et `pages/` (détection par l'arborescence) ; ouverture du fichier de la route.
-- [ ] Test : `next_routes::lists_app_and_pages_routes` (fixture d'arborescence).
+**Files:**
+- Create: `src-tauri/src/lsp.rs`, `ui/src/lsp/{transport.ts,sendQueue.ts,sendQueue.test.ts,workspace.ts,clients.ts,diagnostics.ts,diagnostics.test.ts,extensions.ts}`
+- Modify: `src-tauri/Cargo.toml` (`absinthe-lsp`), `src-tauri/src/{state.rs,documents.rs,lib.rs,projects.rs,quit.rs,windows.rs}`, `crates/core/src/document.rs` (`rope()`), `crates/core/src/events.rs` (`Diagnostics`), `crates/lsp/src/supervisor.rs` (`stop_under`, magasin de diagnostics), `ui/package.json` (`@codemirror/lsp-client`, `@codemirror/lint`, `@codemirror/autocomplete`), `ui/src/editor/{EditorPanel.tsx,collab.ts}`, `ui/src/lib/core.ts`, `ui/src/workbench/keymap.ts`
 
-### Task 6: Slint
+**Interfaces:**
+- `Core.lsp: absinthe_lsp::Lsp` (registre : défauts + `<config>/languages.toml` lu par `Fs` ; erreur → `LspStatus`/Sortie) ; `Core.doc_servers: Mutex<HashMap<(WorkspaceId, DocId), Vec<ServerKey>>>`.
+- `open_document` renvoie `{ ...DocSnapshot, lsp: Option<String> }` (canal = premier serveur ; agrégé en Task 7).
+- Commande `lsp_send(window: WindowId, server: String, message: String)` (async).
+- Synchronisation : helper `lsp_sync(core, ws, doc, since)` = `Document::pull(since)` → `lsp.change(...)` ; appelé après `push_updates` accepté, rechargement disque, `resolve_conflict`, `save_document` (`Reloaded`) ; `lsp.save` après `mark_saved` ; `lsp.close` à la fermeture du document ; `lsp.client_gone(window)` à la destruction d'une fenêtre ; `lsp.stop_under(root)` à la fermeture d'un projet ; `lsp.shutdown_all().await` avant de quitter. Aucun verrou `Core` tenu pendant ces appels inutilement (ils ne bloquent pas, mais sortir les données avant).
+- Diagnostics : le superviseur intercepte `publishDiagnostics` (au lieu de le diffuser aux clients), garde la dernière liste par (serveur, URI) et émet `CoreEvent::Diagnostics { server, uri, diagnostics }` à toutes les fenêtres ; commande `lsp_diagnostics()` pour l'état initial. Test `supervisor::diagnostics_are_stored_and_emitted`.
+- UI : `transport.ts` (`Transport` sur `lsp_send` + `onCore("lspMessage")`) ; `sendQueue.ts` : envois sérialisés, chaque **requête** attend `flushAll()` des `coreCollab` de la fenêtre (ordre `didChange` → requête) ; `workspace.ts` `CoreWorkspace extends Workspace` : n'envoie ni `didOpen` ni `didClose`, plusieurs vues par URI (vue principale = la première), `syncFiles` comme `DefaultWorkspace` (les `didChange` produits sont ignorés par le cœur mais tiennent les correspondances de positions), `displayFile` → `open_file` ; `clients.ts` : un `LSPClient` par (fenêtre, canal), `rootUri` inutile (le cœur l'a), `timeout` 10 s ; `diagnostics.ts` : extension par vue alimentée par `Diagnostics` (pas `serverDiagnostics` de la bibliothèque, qui n'affiche qu'une vue par fichier), conversion `fromPositionChecked` UTF-16 bornée ; `extensions.ts` : `serverCompletion`, `hoverTooltips`, `signatureHelp`, définition/références/formatage avec les raccourcis de `BINDINGS`.
+- Raccourcis ajoutés à `BINDINGS` (portée éditeur) : `completion` Ctrl+Espace, `signature` Ctrl+Maj+Espace, `definition` F12, `references` Maj+F12, `format` Maj+Alt+F ; menu contextuel de l'éditeur **et** menu « … » du groupe : « Aller à la définition », « Rechercher les références », « Formater le document », chacun avec son raccourci affiché.
 
-- [ ] `slint-lsp` : diagnostics, complétion, coloration sémantique pour `.slint` ; navigation Rust → `.slint` (`slint::include_modules!` / `slint!{}`) via les liens du serveur ; aperçu en direct via la commande `slint/showPreview` (fenêtre d'aperçu du serveur) ; tâche « Valider » (`slint-compiler`).
-- [ ] **Vérifier** sur un projet Slint réel.
+- [ ] **Step 1:** test TS `sendQueue::requests_wait_for_flush_and_keep_order`, `diagnostics::positions_are_clamped_utf16` → échouent → code → passent.
+- [ ] **Step 2:** test Rust `supervisor::diagnostics_are_stored_and_emitted`, `supervisor::stop_under_root_stops_its_servers` → code → passent.
+- [ ] **Step 3:** glue `src-tauri` (commandes, hooks documents/fenêtres/projets/quitter), `open_document` avec canal.
+- [ ] **Step 4:** UI : transport, `CoreWorkspace`, clients, extensions, diagnostics, raccourcis, entrées de menu.
+- [ ] **Step 5: Vérifier** sur l'app réelle (pilote CDP, `HANDOFF.md`), avec `PATH` préfixé par le dossier `server` de l'extension VS Code rust-analyzer : projet AbsintheIDE ouvert, `crates/core/src/app.rs` → erreur volontaire soulignée (puis retirée), complétion après `self.`, survol avec documentation, F12 ouvre la définition dans un autre fichier, Maj+F12 liste les références, Maj+Alt+F formate ; même fichier dans deux fenêtres : un seul processus rust-analyzer (`Get-Process`), diagnostics dans les deux ; capture 1440×900 comparée à `Main.png` (souligné, info-bulle).
+- [ ] **Step 6:** les 4 commandes ; **Commit** `feat(lsp): branchement editeur (diagnostics, completion, survol, navigation, formatage)`
 
-### Task 7: Débogage (DAP, crate `absinthe-dap`)
+### Task 4: Modifications par le cœur : renommage, actions de code, `applyEdit`, indices en ligne — 2b
+
+**Files:**
+- Create: `crates/lsp/src/edit.rs`, `ui/src/lsp/{rename.ts,codeActions.tsx,inlayHints.ts}`
+- Modify: `crates/lsp/src/{mux.rs,supervisor.rs}` (`EditHandler`), `src-tauri/src/{lsp.rs,documents.rs}`, `ui/src/editor/EditorPanel.tsx`, `ui/src/workbench/keymap.ts`, `ui/src/settings/SettingsForm.tsx`
+
+**Interfaces:**
+- `edit::text_edits_to_changeset(rope: &Rope, edits: &[Value]) -> Result<Value, EditError>` (TextEdit UTF-16 → `ChangeSet` CodeMirror JSON, tri, chevauchement refusé) ; `edit::plan_workspace_edit(edit: &Value, versions: impl Fn(&str) -> Option<u64>) -> Result<Vec<(String uri, Vec<Value> edits)>, EditError>` (`changes` et `documentChanges` ; version différente → tout refusé ; créations/renommages de fichiers refusés : non annoncés).
+- `src-tauri` : `apply_workspace_edit(core, ws, edit) -> Result<Summary, String>` : documents ouverts → mise à jour collab du client `"lsp"` (diffusée comme une frappe, `DocChanged`) ; fichiers non ouverts → ouverts en document, modifiés, **enregistrés** (l'utilisateur a confirmé l'aperçu) ; tout ou rien (validation avant écriture).
+- `pub trait EditHandler: Send + Sync { fn apply(&self, edit: Value) -> BoxFuture<'static, bool> }` passé à `Lsp::new` ; le `Mux` renvoie `Route::ApplyEdit { id, edit }` pour `workspace/applyEdit`, le superviseur répond `{applied}`.
+- Commande `lsp_apply_edit(window, edit)` pour le renommage et les actions de code.
+- UI : renommer (`F2`, menu contextuel « Renommer… ») : `prepareRename` si annoncé, boîte de dialogue cscl-ui, puis **aperçu** « n modifications dans m fichiers » + confirmation, puis `lsp_apply_edit` ; actions de code (`Alt+Entrée`, ampoule dans l'info-bulle de diagnostic et dans la marge, menu contextuel « Afficher les corrections ») : `textDocument/codeAction` sur la sélection avec les diagnostics qui la couvrent, liste comme la maquette (icône ampoule, `Alt ↵` sur la première), `edit` → `lsp_apply_edit`, `command` → `workspace/executeCommand`, sinon `codeAction/resolve` ; indices en ligne (`textDocument/inlayHint` sur la zone visible, après 300 ms sans frappe, `workspace/inlayHint/refresh`), réglage « Indices en ligne » (Réglages, par défaut actif).
+
+- [ ] **Step 1:** tests `edit::text_edits_become_one_changeset`, `edit::overlapping_edits_are_refused`, `edit::workspace_edit_with_stale_version_is_refused`, `edit::changes_and_document_changes_are_both_read`, `mux::apply_edit_request_is_routed_to_core` → code → passent.
+- [ ] **Step 2:** glue `src-tauri` + test `supervisor::apply_edit_answer_reaches_server`.
+- [ ] **Step 3:** UI renommage, actions de code, indices en ligne, réglage, raccourcis (`rename` F2, `quickFix` Alt+Entrée) dans `BINDINGS`.
+- [ ] **Step 4: Vérifier** (app réelle, rust-analyzer) : renommer une fonction de `absinthe-core` utilisée dans `src-tauri` modifie les deux crates (fichiers non ouverts compris), `cargo check` passe ; « Importer `std::path::PathBuf` » par `Alt+Entrée` (scénario de la maquette) ; indices de type visibles ; comparaison avec `Main.png`.
+- [ ] **Step 5:** les 4 commandes ; **Commit** `feat(lsp): renommage, actions de code et indices en ligne appliques par le coeur`
+
+### Task 5: Problèmes, Sortie, état des serveurs, installation confirmée — 2b
+
+**Files:**
+- Create: `ui/src/lsp/{ProblemsPanel.tsx,OutputPanel.tsx,ServerStatus.tsx,problems.ts,problems.test.ts,InstallPrompt.tsx}`
+- Modify: `crates/lsp/src/supervisor.rs` (progression, `CoreEvent::LspLog`), `crates/core/src/{events.rs,registry.rs}` (types de panneau `problems`, `output`), `src-tauri/src/{lsp.rs,terminals.rs}`, `ui/src/workbench/{StatusBar.tsx,Workbench.tsx}`, `ui/src/files/FileTree.tsx`, `ui/src/workbench/keymap.ts`
+
+**Interfaces:**
+- Panneaux `problems` (liste par fichier, filtres Erreurs / Avertissements / Infos et texte, clic → ouvre à la position, compteurs dans l'onglet comme la maquette) et `output` (sélecteur de serveur, journal `lsp_log(server)` + `CoreEvent::LspLog { server, text }` regroupé toutes les 200 ms, bouton « Redémarrer »).
+- `LspState` gagne `busy: bool` pour `Running` (`$/progress` begin/end, `experimental/serverStatus.quiescent`) ; barre d'état : `✗ n ⚠ m` (bouton → Problèmes, raccourci `problems` Ctrl+Maj+M) et un élément par serveur actif (`✓ rust-analyzer`, indicateur d'activité, `✗` en échec → Sortie) ; explorateur : compteur d'erreurs par fichier et dossier (couleur maquette).
+- Installation : un serveur `Failed { install: Some(cmd) }` affiche une bannière dans l'éditeur concerné (« rust-analyzer n'est pas installé » + commande exacte + « Installer… ») ; `ConfirmDialog` répète la commande ; après accord, un panneau terminal s'ouvre à la racine du projet et la commande y est tapée (visible) ; `{servers}` remplacé par `<données>/servers` ; bouton « Réessayer » → `lsp.restart`. Commande `lsp_install(window, server)`.
+
+- [ ] **Step 1:** tests `problems::groups_and_filters_by_severity` (TS), `supervisor::progress_marks_server_busy`, `supervisor::log_events_are_batched` → code → passent.
+- [ ] **Step 2:** panneaux, barre d'état, explorateur, installation.
+- [ ] **Step 3: Vérifier** : Problèmes avec erreurs d'un fichier non ouvert (vérification `cargo check` de rust-analyzer) ; serveur absent (`languages.toml` utilisateur pointant vers une commande inexistante, dans un dossier de config de test) → bannière, confirmation, commande visible dans un terminal ; `rust-analyzer` arrêté de force 4 fois → « En échec » + Redémarrer ; capture comparée à `Main.png` (onglets du bas, barre d'état).
+- [ ] **Step 4:** les 4 commandes ; **Commit** `feat(lsp): problemes, sortie, etat des serveurs et installation confirmee`
+
+### Task 6: Rust et Cargo — 2c
+
+**Files:**
+- Create: `crates/lsp/src/cargo.rs`, `crates/lsp/tests/fixtures/cargo-check.jsonl`, `src-tauri/src/cargo.rs`, `ui/src/lsp/{CargoPanel.tsx,runnables.ts}`
+- Modify: `crates/lsp/src/supervisor.rs` (`set_settings` → `workspace/didChangeConfiguration`), `ui/src/settings/SettingsForm.tsx`, `ui/src/workbench/keymap.ts`
+
+**Interfaces:**
+- `cargo::parse_line(line: &str) -> Option<CargoMessage>` (`compiler-message` → diagnostics LSP par fichier ; `rendered` gardé pour l'affichage). **Attention :** `column_start` de rustc compte des caractères Unicode, pas des unités UTF-16 : convertir avec le texte du fichier (`Fs`).
+- `build`/`check`/`clippy` : processus du cœur (tubes, pas de PTY) avec `--message-format=json-diagnostic-rendered-ansi` ; `rendered` → panneau « Cargo » (xterm en lecture seule, comme la maquette) ; diagnostics → Problèmes (source `cargo`, remplacés à chaque exécution). `run`/`test`/`bench`/`fmt` : dans un terminal (PTY), sortie normale. Boutons de la barre du panneau Cargo (Build `Ctrl+F9`, Clippy, Test, Fmt, Arrêter) avec raccourcis dans les infobulles.
+- Clippy comme vérification de rust-analyzer : réglage « Vérifier avec Clippy » → `Lsp::set_settings("rust-analyzer", …check.command = "clippy")`.
+- « Exécuter / Tester » : `experimental/runnables` de rust-analyzer → icônes ▶ dans la marge des `fn main` et `#[test]` (menu : Exécuter, Tester, Déboguer en Task 10), commande lancée dans un terminal.
+
+- [ ] **Step 1:** capturer une sortie réelle (`cargo check --message-format=json` sur un projet temporaire avec une erreur et un caractère non ASCII avant l'erreur) dans la fixture ; tests `cargo::parses_compiler_message`, `cargo::columns_are_converted_to_utf16`, `supervisor::settings_change_notifies_server` → code → passent.
+- [ ] **Step 2:** panneau Cargo, tâches, runnables, réglage Clippy.
+- [ ] **Step 3: Vérifier** sur AbsintheIDE : Build → erreurs dans Problèmes et rendu coloré dans Cargo ; ▶ sur un `#[test]` du cœur → test lancé ; capture comparée à `Main.png`.
+- [ ] **Step 4:** les 4 commandes ; **Commit** `feat(cargo): taches cargo, diagnostics et runnables`
+
+### Task 7: TypeScript, Next.js, Tailwind, ESLint, Prettier ; canaux multi-serveurs — 2c
+
+**Files:**
+- Create: `crates/lsp/src/channel.rs`, `crates/core/src/next_routes.rs` (à déplacer vers `crates/project` en Phase 3), `ui/src/lsp/RoutesPanel.tsx`
+- Modify: `crates/lsp/src/{supervisor.rs,languages.toml}`, `src-tauri/src/{lsp.rs,documents.rs}`
+
+**Interfaces:**
+- **Canal** (une vue = un client, vérifié dans `@codemirror/lsp-client`) : `Channel` agrège les serveurs d'un fichier (ordre de `languages.toml`) : `initialize` = capacités fusionnées (fournisseurs OU, caractères déclencheurs unis) ; `completion` et `codeAction` envoyés à tous les serveurs capables, résultats concaténés (`isIncomplete` OU), éléments marqués de leur serveur d'origine (`data` enveloppé) pour `completionItem/resolve` et `codeAction/resolve` ; autres requêtes → premier serveur capable ; attente bornée à 2 s par serveur (résultats partiels). `open_document` renvoie l'identifiant du canal ; `lsp_send` route vers le canal.
+- vtsls : `vtsls.autoUseWorkspaceTsdk` (TypeScript du projet) ; ESLint : réglages complets attendus par `vscode-eslint-language-server` (`validate`, `workingDirectory`, `experimental.useFlatConfig`, `problems`, `codeActionOnSave`, `nodePath` — reprendre ceux de nvim-lspconfig) ; Prettier : si une configuration Prettier existe, « Formater » utilise `node <projet>/node_modules/prettier/bin/prettier.cjs --stdin-filepath <fichier>` (lancé par le cœur, résultat appliqué en diff collab) au lieu du serveur ; réglage « Formater à l'enregistrement » par langage.
+- Lancement des serveurs npm : `node <données>/servers/node_modules/<paquet>/<bin>` (lu dans `package.json` du paquet) — Windows ne lance pas les `.cmd`. Variable de développement `ABSINTHE_SERVERS_DIR` pour pointer un dossier de test.
+- Routes Next.js : `next_routes::list(paths: &[&str]) -> Vec<Route { url, file }>` (`app/**/page.tsx`, groupes `(x)`, segments `[id]`, `pages/**` hors `_app`/`_document`/`api`) ; panneau « Routes » (activité : bouton, clic → ouvre le fichier).
+
+- [ ] **Step 1:** tests `channel::completion_lists_are_merged`, `channel::resolve_goes_back_to_origin_server`, `channel::single_capable_server_gets_the_request`, `channel::slow_server_gives_partial_results`, `next_routes::lists_app_and_pages_routes` → code → passent.
+- [ ] **Step 2:** défauts `languages.toml`, Prettier, panneau Routes.
+- [ ] **Step 3: Vérifier** avec les serveurs installés dans le scratchpad (`npm install --prefix <scratchpad>/servers @vtsls/language-server vscode-langservers-extracted @tailwindcss/language-server @taplo/cli`, `ABSINTHE_SERVERS_DIR`) sur `ui/` : complétion TS + classes Tailwind dans un `.tsx`, diagnostic ESLint si configuré, formatage, survol ; mémoire des serveurs relevée.
+- [ ] **Step 4:** les 4 commandes ; **Commit** `feat(lsp): typescript, tailwind, eslint, prettier et canaux multi-serveurs`
+
+### Task 8: Slint — 2c
+
+**Files:**
+- Create: `ui/src/lsp/semanticTokens.ts`
+- Modify: `crates/lsp/src/languages.toml` (slint-lsp aussi pour `rust` si `Cargo.toml` contient `slint`), `ui/src/editor/languages.ts`
+
+- [ ] **Step 1:** test TS `semanticTokens::decodes_relative_positions` → code → passe ; coloration par jetons sémantiques **uniquement** pour `.slint` (pas de grammaire Lezer).
+- [ ] **Step 2:** diagnostics, complétion, survol pour `.slint` (par le canal) ; navigation Rust → `.slint` (`slint!{}` via le canal rust-analyzer + slint-lsp) ; « Aperçu Slint » (bouton du groupe d'éditeurs + menu, `workspace/executeCommand` `slint/showPreview`) ; tâche « Valider » = `cargo check` du projet.
+- [ ] **Step 3: Vérifier** : non vérifiable sur la machine de l'assistant (slint-lsp absent, installation interdite) → ligne dans `docs/checklists/phase2.md` pour l'auteur.
+- [ ] **Step 4:** les 4 commandes ; **Commit** `feat(slint): slint-lsp, coloration semantique et apercu`
+
+### Task 9: Débogage, cœur (crate `absinthe-dap`) — 2d
 
 *(choix de l'assistant : placé ici car le cahier ne le rattache à aucune phase.)*
-- [ ] Client DAP dans le cœur (sessions indépendantes des fenêtres) ; adaptateurs : **codelldb** (Rust, Windows et macOS), **js-debug** (Node/Next.js). Points d'arrêt dans la marge de l'éditeur (persistés par projet), panneaux Variables, Pile d'appels, Console de débogage, barre de contrôle (continuer, pas à pas, arrêter).
-- [ ] Configurations de lancement dans `.absinthe/launch.toml` (créées avec confirmation), génération automatique pour une cible Cargo.
-- [ ] Tests : `dap::breakpoints_survive_document_edit_shift` (le point d'arrêt suit la ligne quand on insère au-dessus), `dap::session_survives_window_close`.
 
-### Task 8: Mesures et point de passage
-- [ ] Mémoire et latence de complétion (p95 du clic à l'affichage) sur un projet Tauri de taille réelle, Windows + Mac 8 Go ; `docs/perf/phase2-*.md` ; liste de vérification `docs/checklists/phase2.md`.
+**Files:** Create: `crates/dap/{Cargo.toml,src/lib.rs,src/session.rs,src/breakpoints.rs,src/launch.rs}` ; Modify: `Cargo.toml`, `crates/core/src/events.rs`
+
+**Interfaces:**
+- Cadrage : `absinthe_lsp::framing` (identique) ; lancement : `absinthe_lsp::process::Launcher`.
+- `Session` (tâche tokio détenue par le cœur, indépendante des fenêtres) : `initialize` → `launch`/`attach` → `setBreakpoints` → `configurationDone` ; événements `stopped`/`continued`/`output`/`terminated` → `CoreEvent::Debug*` à toutes les fenêtres du projet ; requêtes `threads`, `stackTrace`, `scopes`, `variables`, `evaluate`, `continue`, `next`, `stepIn`, `stepOut`, `pause`, `disconnect`.
+- `Breakpoints` par projet (persistés dans l'état du projet) : `shift(path, changes)` applique les `ChangeSet` collab (un point d'arrêt suit sa ligne).
+- `launch.toml` (`.absinthe/launch.toml`) : configurations ; génération pour une cible Cargo (`cargo build --message-format=json` → chemin de l'exécutable) **créée avec confirmation** ; adaptateurs : codelldb (Rust), js-debug (Node/Next.js), installés selon la politique d'installation.
+- [ ] **Step 1:** tests `dap::breakpoints_survive_document_edit_shift`, `dap::session_survives_window_close`, `dap::launch_toml_roundtrip`, `dap::cargo_target_executable_is_found` (fixture JSON) → code (adaptateur factice en mémoire, comme Task 2) → passent.
+- [ ] **Step 2:** les 4 commandes ; **Commit** `feat(dap): sessions de debogage detenues par le coeur`
+
+### Task 10: Débogage, interface — 2d
+
+**Files:** Create: `src-tauri/src/debug.rs`, `ui/src/debug/{Breakpoints.ts,DebugToolbar.tsx,VariablesPanel.tsx,CallStackPanel.tsx,DebugConsole.tsx}` ; Modify: `ui/src/editor/EditorPanel.tsx`, `ui/src/workbench/{ActivityBar.tsx,keymap.ts}`
+
+- [ ] **Step 1:** points d'arrêt dans la marge (clic + `F9`), ligne courante surlignée ; barre de contrôle (Continuer `F5`, Pas à pas principal `F10`, Entrer `F11`, Sortir `Maj+F11`, Arrêter `Maj+F5`) avec infobulles ; panneaux Variables, Pile d'appels, Console de débogage ; bouton « Déboguer » de la barre de titre (maquette : icône insecte) et entrée « Déboguer » des runnables (Task 6).
+- [ ] **Step 2: Vérifier** : js-debug (fourni avec VS Code sur cette machine si présent, sinon `npm install --prefix` scratchpad) sur un script Node : arrêt, variables, pas à pas ; fermeture de la fenêtre pendant l'arrêt puis réouverture → session intacte. codelldb : vérification par l'auteur.
+- [ ] **Step 3:** les 4 commandes ; **Commit** `feat(dap): interface de debogage`
+
+### Task 11: Mesures et point de passage — 2d
+
+- [ ] Mémoire (IDE + chaque serveur) et latence de complétion (p95 de la frappe à l'affichage de la liste) sur le projet AbsintheIDE, Windows ; procédure Mac 8 Go ; `docs/perf/phase2-windows.md`, gabarit macOS ; `docs/checklists/phase2.md` (dont Slint, codelldb, macOS) ; mise à jour de `HANDOFF.md` et du statut dans `README.md`.
+- [ ] **Commit** `docs(phase2): mesures et liste de verification`
