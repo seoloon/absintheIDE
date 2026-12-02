@@ -12,3 +12,10 @@
 - CodeMirror 6 : thème entièrement en variables CSS cscl-ui (suit `data-theme` sans JS) ; coloration via `HighlightStyle` sur les couleurs `--color-swatch-*`.
 - Fichier de 100 000 lignes (2,1 Mo) : ouverture et affichage immédiats à l'œil (mesure chiffrée en Task 8).
 - Aide de mesure : `SPIKE_OPEN="chemin1;chemin2"` ouvre ces fichiers au démarrage (évite de piloter le dialogue natif).
+
+## Task 5 — terminal et « Envoyer vers la fenêtre… » (Windows)
+- Pilotage des tests sans souris ni focus système : WebView2 lancé avec `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, puis CDP (évaluation JS, clics, frappes, captures de la page). Aides de test `window.__spike` en mode dev uniquement (`src/devhooks.ts`).
+- Vérifié : `ping -t` lancé dans un terminal, envoyé dans une nouvelle fenêtre → historique réaffiché, sortie en direct continue. Fermeture de cette fenêtre → le panneau revient dans `main`, le ping tourne toujours (Review Focus 2). Déplacer le dernier panneau d'une fenêtre → la fenêtre se ferme (Review Focus 5). Déplacement interne à dockview (split) → le cœur garde le panneau, rien n'est tué.
+- Sortie terminal en octets bruts (`InvokeResponseBody::Raw` → `ArrayBuffer`).
+- Piège : un bouton resté focalisé reçoit les espaces tapés (a créé des terminaux en trop pendant le test) — en Phase 1, rendre le focus à l'éditeur/terminal après une action de barre d'outils.
+- Non vérifié ici : deux écrans physiques (la machine de dev en a-t-elle un second ? à faire en Task 8).

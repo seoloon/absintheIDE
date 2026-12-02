@@ -10,16 +10,18 @@ import { javascript } from "@codemirror/lang-javascript";
 import { Button } from "@coresys/cscl-ui";
 import { cmTheme } from "./cmTheme";
 import { latencyProbe, summarize } from "./latency";
+import type { PanelInfo } from "../dock/types";
 
 const languageFor = (path: string) =>
   path.endsWith(".rs") ? [rust()] : /\.[cm]?[jt]sx?$/.test(path) ? [javascript({ jsx: true, typescript: /tsx?$/.test(path) })] : [];
 
-export function EditorPanel(props: IDockviewPanelProps<{ path: string }>) {
+export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const host = useRef<HTMLDivElement>(null);
   const samples = useRef<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<string | null>(null);
-  const path = props.params.path;
+  const kind = props.params.info.kind;
+  const path = kind.type === "editor" ? kind.path : "";
 
   useEffect(() => {
     let view: EditorView | undefined;
