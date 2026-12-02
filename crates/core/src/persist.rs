@@ -76,14 +76,19 @@ pub(crate) fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = p.with_extension("tmp");
-    {
+    let tmp = crate::fs::temp_path(p)?;
+    let result = (|| {
         use std::io::Write;
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, p)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    std::fs::rename(&tmp, p)
+    result
 }
 
 /// Unreadable file: keep it aside as `<file>.bak` for diagnosis, then behave as if absent.

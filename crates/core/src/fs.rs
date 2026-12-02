@@ -2,7 +2,8 @@
 //! can plug in another implementation.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use serde::Serialize;
@@ -31,6 +32,16 @@ pub trait Fs: Send + Sync {
 
 pub struct LocalFs;
 
+/// A temporary file next to `p`, unique even for two saves of the same file at the same instant.
+pub(crate) fn temp_path(p: &Path) -> io::Result<PathBuf> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let dir = p.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "chemin sans dossier parent"))?;
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    Ok(dir.join(format!(".{name}.absinthe-{}-{nonce}-{n}.tmp", std::process::id())))
+}
+
 fn exists_error(p: &Path) -> io::Error {
     io::Error::new(io::ErrorKind::AlreadyExists, format!("{} existe déjà", p.display()))
 }
@@ -42,17 +53,22 @@ impl Fs for LocalFs {
     }
 
     async fn write_atomic(&self, p: &Path, data: &[u8]) -> io::Result<()> {
-        let dir = p.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "chemin sans dossier parent"))?;
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let tmp = dir.join(format!(".{name}.absinthe-{nonce}.tmp"));
+        // Renaming over a symlink would replace the link by a regular file: write its target instead.
+        let is_link = tokio::fs::symlink_metadata(p).await.is_ok_and(|m| m.file_type().is_symlink());
+        let p = if is_link { tokio::fs::canonicalize(p).await? } else { p.to_path_buf() };
+        let tmp = temp_path(&p)?;
         let result = async {
             use tokio::io::AsyncWriteExt;
             let mut f = tokio::fs::File::create(&tmp).await?;
             f.write_all(data).await?;
             f.sync_all().await?; // on disk before it replaces the original
             drop(f);
-            tokio::fs::rename(&tmp, p).await
+            // Keep the mode bits (executable scripts). Windows only has read-only, which refuses the rename anyway.
+            #[cfg(unix)]
+            if let Ok(m) = tokio::fs::metadata(&p).await {
+                tokio::fs::set_permissions(&tmp, m.permissions()).await?;
+            }
+            tokio::fs::rename(&tmp, &p).await
         }
         .await;
         if result.is_err() {
@@ -110,6 +126,36 @@ mod tests {
         LocalFs.write_atomic(&p, b"new").await.unwrap();
         assert_eq!(LocalFs.read(&p).await.unwrap(), b"new");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "no temp file left behind");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn write_atomic_keeps_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("run.sh");
+        std::fs::write(&p, "old").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        LocalFs.write_atomic(&p, b"new").await.unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o755);
+    }
+
+    #[tokio::test]
+    async fn write_atomic_writes_through_a_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let (target, link) = (dir.path().join("real.txt"), dir.path().join("link.txt"));
+        std::fs::write(&target, "old").unwrap();
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&target, &link);
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&target, &link);
+        if made.is_err() {
+            eprintln!("skipped: cannot create symlinks here (Windows without developer mode)");
+            return;
+        }
+        LocalFs.write_atomic(&link, b"new").await.unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays a link");
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
     }
 
     #[tokio::test]
