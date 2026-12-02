@@ -98,10 +98,13 @@ export function registerView(uri: string, view: EditorView): () => void {
   return () => { set.delete(view); if (!set.size) views.delete(u); };
 }
 
+/** An editor of `uri` in this window, if there is one. */
+export const openView = (uri: string): EditorView | undefined => views.get(normalizeUri(uri))?.values().next().value;
+
 /** The editor of `uri` once it exists (null after `ms`). */
 export function viewFor(uri: string, ms: number): Promise<EditorView | null> {
   const u = normalizeUri(uri);
-  const existing = views.get(u)?.values().next().value;
+  const existing = openView(u);
   if (existing) return Promise.resolve(existing);
   return new Promise((resolve) => {
     const done = (v: EditorView | null) => { clearTimeout(timer); resolve(v); };

@@ -193,6 +193,7 @@ pub fn run() {
             documents::panel_close_risk,
             lsp::lsp_send,
             lsp::lsp_diagnostics,
+            lsp::lsp_lines,
             terminals::open_terminal,
             terminals::attach_terminal,
             terminals::write_terminal,

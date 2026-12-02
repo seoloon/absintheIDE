@@ -3,6 +3,7 @@ import { core, onCore } from "../lib/core";
 import type { DiagnosticsFeed, FileDiagnostics, LspDiagnostic } from "./diagnostics";
 import { coreTransport } from "./transport";
 import { CoreWorkspace, uriToPath, viewFor } from "./workspace";
+import { sanitizeHTML } from "./sanitize";
 
 interface Channel { client: LSPClient; open: (path: string) => void }
 /** One LSP client per channel; this module lives as long as the window (one webview per window). */
@@ -17,6 +18,7 @@ export function lspClient(windowLabel: string, server: string, open: (path: stri
       open,
       client: new LSPClient({
         timeout: 10_000,
+        sanitizeHTML,
         workspace: (client) => new CoreWorkspace(client, (uri) => {
           channel.open(uriToPath(uri));
           return viewFor(uri, 10_000).then((v) => { v?.focus(); return v; });

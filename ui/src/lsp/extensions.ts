@@ -1,10 +1,8 @@
 import { Prec, type Extension } from "@codemirror/state";
 import { keymap, type Command } from "@codemirror/view";
 import { startCompletion } from "@codemirror/autocomplete";
-import {
-  closeReferencePanel, findReferences, formatDocument, hoverTooltips, jumpToDefinition, serverCompletion, showSignatureHelp, signatureHelp,
-  type LSPClient,
-} from "@codemirror/lsp-client";
+import { formatDocument, hoverTooltips, jumpToDefinition, serverCompletion, showSignatureHelp, signatureHelp, type LSPClient } from "@codemirror/lsp-client";
+import { closeReferences, findReferences, referencesPanel } from "./references";
 import { cmKey } from "../workbench/keymap";
 
 export type LspCommandId = "completion" | "signature" | "definition" | "references" | "format";
@@ -25,10 +23,11 @@ export function lspExtensions(client: LSPClient, uri: string): Extension {
     serverCompletion(),
     hoverTooltips(),
     signatureHelp({ keymap: false }),
+    referencesPanel,
     // Before the default keymaps (Ctrl+Space, Escape…).
     Prec.high(keymap.of([
       ...(Object.keys(lspCommands) as LspCommandId[]).map((id) => ({ key: cmKey(id), run: lspCommands[id], preventDefault: true })),
-      { key: "Escape", run: closeReferencePanel },
+      { key: "Escape", run: closeReferences },
     ])),
   ];
 }

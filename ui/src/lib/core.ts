@@ -53,5 +53,6 @@ export const core = {
   openTerminal: (window: string) => invoke<PanelInfo>("open_terminal", { window }),
   quitApp: () => invoke<void>("quit_app"),
   lspSend: (window: string, server: string, message: string) => invoke<void>("lsp_send", { window, server, message }),
+  lspLines: (window: string, path: string, lines: number[]) => invoke<string[]>("lsp_lines", { window, path, lines }),
   lspDiagnostics: () => invoke<{ server: string; uri: string; diagnostics: LspDiagnostic[] }[]>("lsp_diagnostics"),
 };

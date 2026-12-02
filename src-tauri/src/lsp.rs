@@ -116,3 +116,23 @@ pub struct Diagnostics {
 pub async fn lsp_diagnostics(core: State<'_, Core>) -> Result<Vec<Diagnostics>, String> {
     Ok(core.lsp.diagnostics().into_iter().map(|(server, uri, diagnostics)| Diagnostics { server, uri, diagnostics }).collect())
 }
+
+/// Lines (0-based) of a project file, for the references list: the core's text when the document is open
+/// (servers answer about it), the disk otherwise. A line past the end is empty.
+#[tauri::command]
+pub async fn lsp_lines(core: State<'_, Core>, window: WindowId, path: PathBuf, lines: Vec<usize>) -> Result<Vec<String>, String> {
+    let (root, open) = {
+        let a = core.app.lock().unwrap();
+        let w = a.workspace_of(&window).and_then(|ws| a.workspace(ws)).ok_or("fenêtre sans projet")?;
+        (w.root.clone(), w.docs.id_for(&path).and_then(|id| w.docs.get(id)).map(|d| d.rope().to_string()))
+    };
+    if !absinthe_core::project::is_within(&root, &path) {
+        return Err(format!("{} est hors du projet", path.display()));
+    }
+    let text = match open {
+        Some(text) => text,
+        None => String::from_utf8_lossy(&core.fs.read(&path).await.map_err(|e| format!("{} : {e}", path.display()))?).into_owned(),
+    };
+    let all: Vec<&str> = text.lines().collect();
+    Ok(lines.iter().map(|&l| all.get(l).copied().unwrap_or_default().to_string()).collect())
+}
