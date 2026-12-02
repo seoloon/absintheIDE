@@ -26,6 +26,7 @@ dependencies = [
  "async-trait",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "trash",

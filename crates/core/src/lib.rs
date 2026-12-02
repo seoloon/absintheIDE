@@ -4,6 +4,7 @@
 pub mod events;
 pub mod fs;
 pub mod ids;
+pub mod persist;
 pub mod registry;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

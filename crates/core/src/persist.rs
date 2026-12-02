@@ -1,0 +1,207 @@
+//! Layouts per project and recent projects, as JSON in the app data dir. A bad file never crashes:
+//! it is set aside as `.bak` and the default layout is used.
+//! Blocking I/O: call from a blocking task, never from the UI thread.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+pub const LAYOUT_VERSION: u32 = 1;
+const MAX_RECENT: usize = 20;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentProject {
+    pub path: String,
+    pub name: String,
+    pub opened_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum SavedPanelKind {
+    /// Path relative to the project root.
+    Editor { path: String },
+    Terminal,
+    Files,
+    Welcome,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedPanel {
+    pub id: String,
+    pub kind: SavedPanelKind,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowLayout {
+    pub bounds: Option<Bounds>,
+    pub maximized: bool,
+    /// dockview `toJSON()` of that window.
+    pub dock: serde_json::Value,
+    pub panels: Vec<SavedPanel>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceLayout {
+    pub version: u32,
+    pub windows: Vec<WindowLayout>,
+}
+
+/// Parses a layout file; refuses layouts written by a newer version.
+pub fn parse_layout(bytes: &[u8]) -> Option<WorkspaceLayout> {
+    serde_json::from_slice::<WorkspaceLayout>(bytes).ok().filter(|l| l.version <= LAYOUT_VERSION)
+}
+
+pub struct Store {
+    dir: PathBuf,
+}
+
+fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = p.with_extension("tmp");
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, p)
+}
+
+/// Unreadable file: keep it aside as `<file>.bak` for diagnosis, then behave as if absent.
+fn set_aside(p: &Path) {
+    let mut bak = p.as_os_str().to_owned();
+    bak.push(".bak");
+    let _ = std::fs::rename(p, PathBuf::from(bak));
+}
+
+impl Store {
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    pub fn layout_file(&self, root: &Path) -> PathBuf {
+        let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let key = canonical.to_string_lossy().replace('\\', "/");
+        let hash = Sha256::digest(key.as_bytes());
+        let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.join("layouts").join(format!("{hex}.json"))
+    }
+
+    pub fn load_layout(&self, root: &Path) -> Option<WorkspaceLayout> {
+        let file = self.layout_file(root);
+        let bytes = std::fs::read(&file).ok()?;
+        let parsed = parse_layout(&bytes);
+        if parsed.is_none() {
+            set_aside(&file);
+        }
+        parsed
+    }
+
+    pub fn save_layout(&self, root: &Path, l: &WorkspaceLayout) -> io::Result<()> {
+        write_atomic_sync(&self.layout_file(root), &serde_json::to_vec_pretty(l).map_err(io::Error::other)?)
+    }
+
+    fn recent_file(&self) -> PathBuf {
+        self.dir.join("recent.json")
+    }
+
+    pub fn load_recent(&self) -> Vec<RecentProject> {
+        let file = self.recent_file();
+        let Ok(bytes) = std::fs::read(&file) else { return Vec::new() };
+        serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+            set_aside(&file);
+            Vec::new()
+        })
+    }
+
+    /// Most recent first, one entry per path, at most 20.
+    pub fn push_recent(&self, p: RecentProject) -> io::Result<()> {
+        let mut v = self.load_recent();
+        v.retain(|r| r.path != p.path);
+        v.insert(0, p);
+        v.truncate(MAX_RECENT);
+        write_atomic_sync(&self.recent_file(), &serde_json::to_vec_pretty(&v).map_err(io::Error::other)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn layout() -> WorkspaceLayout {
+        WorkspaceLayout {
+            version: LAYOUT_VERSION,
+            windows: vec![WindowLayout {
+                bounds: Some(Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }),
+                maximized: false,
+                dock: json!({"grid": {}}),
+                panels: vec![SavedPanel { id: "p1".into(), kind: SavedPanelKind::Editor { path: "src/main.rs".into() } }],
+            }],
+        }
+    }
+
+    #[test]
+    fn layout_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        store.save_layout(Path::new("C:/proj"), &layout()).unwrap();
+        assert_eq!(store.load_layout(Path::new("C:/proj")), Some(layout()));
+    }
+
+    #[test]
+    fn corrupt_file_falls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let file = store.layout_file(Path::new("C:/proj"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{oops").unwrap();
+        assert_eq!(store.load_layout(Path::new("C:/proj")), None);
+        assert!(file.with_extension("json.bak").exists(), "corrupt file kept as .bak");
+    }
+
+    #[test]
+    fn future_version_falls_back() {
+        let mut v = serde_json::to_value(layout()).unwrap();
+        v["version"] = json!(LAYOUT_VERSION + 1);
+        assert_eq!(parse_layout(v.to_string().as_bytes()), None);
+    }
+
+    #[test]
+    fn recent_dedupes_and_caps_at_20() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        for i in 0..25 {
+            store.push_recent(RecentProject { path: format!("/p{i}"), name: format!("p{i}"), opened_at: i }).unwrap();
+        }
+        store.push_recent(RecentProject { path: "/p10".into(), name: "p10".into(), opened_at: 99 }).unwrap();
+        let r = store.load_recent();
+        assert_eq!(r.len(), 20);
+        assert_eq!(r[0].path, "/p10");
+        assert_eq!(r.iter().filter(|p| p.path == "/p10").count(), 1);
+    }
+
+    #[test]
+    fn layout_key_is_stable_for_same_root() {
+        let store = Store::new(PathBuf::from("/data"));
+        assert_eq!(store.layout_file(Path::new("C:/proj")), store.layout_file(Path::new("C:/proj")));
+        assert_ne!(store.layout_file(Path::new("C:/proj")), store.layout_file(Path::new("C:/other")));
+    }
+}
