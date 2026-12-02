@@ -34,13 +34,16 @@ pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
     // Ends when the watcher (and so the sender) is dropped by `unwatch`.
     tauri::async_runtime::spawn(async move {
         let mut d = Debouncer::new(Duration::from_millis(100));
+        // One timer for the whole loop: a sleep re-created each pass never fires under a steady stream of events.
+        let mut tick = tokio::time::interval(Duration::from_millis(25));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 p = rx.recv() => match p {
                     Some(p) => d.push(p, Instant::now()),
                     None => break,
                 },
-                _ = tokio::time::sleep(Duration::from_millis(25)) => {
+                _ = tick.tick() => {
                     if let Some(batch) = d.take_ready(Instant::now()) {
                         crate::documents::on_disk_changes(&app, ws, batch).await;
                     }

@@ -61,10 +61,16 @@ fn normalize(p: &Path) -> PathBuf {
     out
 }
 
-/// True when `p` (absolute) is `root` or inside it, after resolving `..`.
+/// `p` (absolute) with `.` and `..` resolved, when it is `root` or inside it.
 /// shortcut: lexical only — a symlink inside the project pointing outside is followed; canonicalize in Phase 6 hardening.
+pub fn confine(root: &Path, p: &Path) -> Option<PathBuf> {
+    let p = normalize(p);
+    (p.has_root() && p.starts_with(normalize(root))).then_some(p)
+}
+
+/// True when `p` (absolute) is `root` or inside it, after resolving `..`.
 pub fn is_within(root: &Path, p: &Path) -> bool {
-    p.has_root() && normalize(p).starts_with(normalize(root))
+    confine(root, p).is_some()
 }
 
 #[cfg(test)]
@@ -91,6 +97,14 @@ mod tests {
         assert!(!is_within(root, Path::new("/home/me/proj/../secret")));
         assert!(!is_within(root, Path::new("/home/me/project2/a.rs")));
         assert!(!is_within(root, Path::new("/etc/passwd")));
+    }
+
+    #[test]
+    fn confine_returns_the_normalized_path() {
+        let root = Path::new("/home/me/proj");
+        assert_eq!(confine(root, Path::new("/home/me/proj/sub/..")).as_deref(), Some(root), "`sub/..` is the root itself");
+        assert_eq!(confine(root, Path::new("/home/me/proj/./a/../b")).as_deref(), Some(Path::new("/home/me/proj/b")));
+        assert_eq!(confine(root, Path::new("/home/me/proj/../x")), None);
     }
 
     #[test]

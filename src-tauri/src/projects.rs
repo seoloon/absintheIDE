@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use absinthe_core::fs::DirEntry;
 use absinthe_core::ids::{PanelId, WindowId, WorkspaceId};
 use absinthe_core::persist::{RecentProject, SavedPanelKind};
-use absinthe_core::project::{is_within, sort_entries};
+use absinthe_core::project::{confine, sort_entries};
 use absinthe_core::registry::PanelKind;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
@@ -190,11 +190,26 @@ pub async fn close_workspace(app: AppHandle, workspace: WorkspaceId, force: bool
     Ok(CloseCheck::default())
 }
 
-/// Resolves a path sent by the UI and refuses anything outside the project root.
+/// Resolves a path sent by the UI (`.` and `..` included) and refuses anything outside the project root.
 fn confined(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> {
     let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
-    let p = PathBuf::from(path);
-    if is_within(&root, &p) { Ok(p) } else { Err(format!("{path} est hors du projet")) }
+    confine(&root, Path::new(path)).ok_or_else(|| format!("{path} est hors du projet"))
+}
+
+/// For rename and delete: never the project root, nor a file or folder with open documents (they would
+/// keep the old path, and their next save would re-create the old file).
+fn movable(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> {
+    let p = confined(core, ws, path)?;
+    let a = core.app.lock().unwrap();
+    let w = a.workspace(ws).ok_or("projet fermé")?;
+    if p == w.root {
+        return Err("impossible de renommer ou supprimer la racine du projet".into());
+    }
+    if w.docs.iter().any(|d| d.path.starts_with(&p)) {
+        let name = p.file_name().map_or(path.into(), |n| n.to_string_lossy().into_owned());
+        return Err(format!("Fermez d'abord les fichiers ouverts de « {name} »."));
+    }
+    Ok(p)
 }
 
 #[tauri::command]
@@ -219,17 +234,13 @@ pub async fn create_dir(core: State<'_, Core>, workspace: WorkspaceId, path: Str
 
 #[tauri::command]
 pub async fn rename_path(core: State<'_, Core>, workspace: WorkspaceId, from: String, to: String) -> Result<(), String> {
-    let (a, b) = (confined(&core, workspace, &from)?, confined(&core, workspace, &to)?);
+    let (a, b) = (movable(&core, workspace, &from)?, movable(&core, workspace, &to)?);
     core.fs.rename(&a, &b).await.map_err(|e| format!("{to} : {e}"))
 }
 
 /// Moves to the system trash (recoverable); the UI confirms first.
 #[tauri::command]
 pub async fn delete_path(core: State<'_, Core>, workspace: WorkspaceId, path: String) -> Result<(), String> {
-    let p = confined(&core, workspace, &path)?;
-    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone());
-    if root.as_deref() == Some(Path::new(&p)) {
-        return Err("impossible de supprimer la racine du projet".into());
-    }
+    let p = movable(&core, workspace, &path)?;
     core.fs.remove_to_trash(&p).await.map_err(|e| format!("{path} : {e}"))
 }

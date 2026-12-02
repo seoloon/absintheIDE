@@ -3,7 +3,7 @@ use absinthe_core::ids::{TermId, WindowId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::{TermOutput, Terminals};
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
 use crate::windows::{add_panel_to, schedule_save};
@@ -36,9 +36,10 @@ pub async fn attach_terminal(terms: State<'_, Terminals>, id: TermId, on_data: C
     terms.attach(id, Box::new(ChannelOutput(on_data)))
 }
 
+/// The PTY write blocks while the shell does not read (full pipe): never on an async worker.
 #[tauri::command]
-pub async fn write_terminal(terms: State<'_, Terminals>, id: TermId, data: String) -> Result<(), String> {
-    terms.write(id, data.as_bytes())
+pub async fn write_terminal(app: AppHandle, id: TermId, data: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Terminals>().write(id, data.as_bytes())).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

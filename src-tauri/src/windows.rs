@@ -46,13 +46,15 @@ fn monitors(app: &AppHandle) -> (Vec<Bounds>, usize) {
     (all.iter().map(to_bounds).collect(), idx)
 }
 
+/// Position first: the window then sits on its target monitor, so the size is taken at that monitor's scale
+/// (sizing first on another monitor's DPI distorts it).
 fn apply_bounds(w: &WebviewWindow, b: Bounds) {
     if LOGICAL_SPACE {
-        let _ = w.set_size(LogicalSize::new(b.w, b.h));
         let _ = w.set_position(LogicalPosition::new(b.x, b.y));
+        let _ = w.set_size(LogicalSize::new(b.w, b.h));
     } else {
-        let _ = w.set_size(PhysicalSize::new(b.w as u32, b.h as u32));
         let _ = w.set_position(PhysicalPosition::new(b.x as i32, b.y as i32));
+        let _ = w.set_size(PhysicalSize::new(b.w as u32, b.h as u32));
     }
 }
 

@@ -14,7 +14,7 @@ import { useWorkbench } from "../workbench/context";
 import { cmTheme } from "./cmTheme";
 import { coreCollab } from "./collab";
 import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
-import { setEditorStatus } from "./editorStatus";
+import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { languageFor, languageName } from "./languages";
 import { latencyProbe, summarize } from "./latency";
 
@@ -52,9 +52,11 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     const samples: number[] = [];
+    const me = {};
     let lineEnding = "LF";
     let sync: ReturnType<typeof coreCollab> | undefined;
     const report = (v: EditorView) => {
+      if (!props.api.isActive) return; // e.g. a change typed in another window
       const head = v.state.selection.main.head;
       const line = v.state.doc.lineAt(head);
       const unit = v.state.facet(indentUnit);
@@ -63,7 +65,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         indent: unit === "\t" ? "Tabulations" : `Espaces : ${unit.length}`,
         lineEnding, language: languageName(path),
         latency: samples.length ? summarize(samples) : undefined,
-      });
+      }, me);
     };
     // Local edits not yet pushed would otherwise be missing from the file (and wrongly marked saved).
     const save = () => {
@@ -107,8 +109,11 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       })
       .catch((e) => setError(String(e)));
     // The status bar follows the active panel of this window.
-    const active = props.api.onDidActiveChange((e) => { if (e.isActive && view) report(view); });
-    return () => { cancelled = true; active.dispose(); unlisten?.(); view?.destroy(); };
+    const active = props.api.onDidActiveChange((e) => {
+      if (!e.isActive) clearEditorStatus(me);
+      else if (view) report(view);
+    });
+    return () => { cancelled = true; active.dispose(); unlisten?.(); view?.destroy(); clearEditorStatus(me); };
   }, [doc, path, windowLabel, workspace.id, props.api, epoch]);
 
   const resolve = (keepMine: boolean) => invoke("resolve_conflict", { workspace: workspace.id, doc, keepMine }).then(() => setError(null), (e) => setError(String(e)));

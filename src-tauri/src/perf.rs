@@ -16,8 +16,9 @@ pub fn enabled() -> bool {
 }
 
 /// First painted frame of the first window; appended once to `<app_data>/metrics.csv`.
+/// Async: a sync command would do this disk I/O on the main thread.
 #[tauri::command]
-pub fn mark_interactive(app: AppHandle) -> Result<(), String> {
+pub async fn mark_interactive(app: AppHandle) -> Result<(), String> {
     if !enabled() || INTERACTIVE_SENT.swap(true, Ordering::Relaxed) {
         return Ok(());
     }
