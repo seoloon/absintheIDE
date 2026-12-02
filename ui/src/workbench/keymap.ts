@@ -1,12 +1,14 @@
 /** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere.
  * Single source of truth: matching, tooltips, menus and the list in « Réglages » all read `BINDINGS`. */
-export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview";
+export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview"
+  | "completion" | "signature" | "definition" | "references" | "format";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
 /** `key`: the character (follows the keyboard layout). `code`: the physical key, for keys whose character
- * needs AltGr on some layouts. `display`: how the key is written when it is not its own label. */
-export interface Binding { id: ShortcutId; label: string; key: string; code?: string; display?: string; mod?: boolean; ctrl?: boolean; shift?: boolean }
+ * needs AltGr on some layouts. `display`: how the key is written when it is not its own label.
+ * `editor`: handled by the focused code editor's keymap (`cmKey`), not by the window. */
+export interface Binding { id: ShortcutId; label: string; key: string; code?: string; display?: string; mod?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean; editor?: boolean }
 
 export const BINDINGS: Binding[] = [
   { id: "save", label: "Enregistrer", key: "s", mod: true },
@@ -20,16 +22,22 @@ export const BINDINGS: Binding[] = [
   { id: "openProject", label: "Ouvrir un dossier", key: "o", mod: true },
   { id: "preview", label: "Aperçu Markdown", key: "v", mod: true, shift: true },
   { id: "settings", label: "Réglages", key: ",", mod: true },
+  // Language servers. Ctrl (not Cmd) for the Space ones: Cmd+Space is Spotlight on macOS. Shift+Alt is not AltGr.
+  { id: "completion", label: "Suggestions de complétion", key: " ", display: "Espace", ctrl: true, editor: true },
+  { id: "signature", label: "Signature de la fonction", key: " ", display: "Espace", ctrl: true, shift: true, editor: true },
+  { id: "definition", label: "Aller à la définition", key: "F12", editor: true },
+  { id: "references", label: "Rechercher les références", key: "F12", shift: true, editor: true },
+  { id: "format", label: "Formater le document", key: "f", shift: true, alt: true, editor: true },
 ];
 
 export function matchShortcut(e: KeyLike, isMac: boolean): ShortcutId | null {
   const key = e.key.toLowerCase();
   for (const b of BINDINGS) {
-    if (b.code ? e.code !== b.code : b.key !== key) continue;
+    if (b.editor || (b.code ? e.code !== b.code : b.key !== key)) continue;
     // Ctrl is the "mod" key off macOS: a binding uses either `mod` or `ctrl`, never both.
     const wantCtrl = Boolean(b.ctrl || (b.mod && !isMac));
     const wantMeta = Boolean(b.mod && isMac);
-    if (e.ctrlKey === wantCtrl && e.metaKey === wantMeta && e.shiftKey === Boolean(b.shift) && !e.altKey) return b.id;
+    if (e.ctrlKey === wantCtrl && e.metaKey === wantMeta && e.shiftKey === Boolean(b.shift) && e.altKey === Boolean(b.alt)) return b.id;
   }
   return null;
 }
@@ -40,8 +48,14 @@ export function shortcutLabel(id: ShortcutId, isMac: boolean, layout?: ReadonlyM
   if (!b) return "";
   const key = (b.code && layout?.get(b.code)) || b.display || b.key.toUpperCase();
   const ctrl = Boolean(b.ctrl || (b.mod && !isMac));
-  if (isMac) return `${ctrl ? "⌃" : ""}${b.shift ? "⇧" : ""}${b.mod ? "⌘" : ""}${key}`;
-  return [ctrl && "Ctrl", b.shift && "Maj", key].filter(Boolean).join("+");
+  if (isMac) return `${ctrl ? "⌃" : ""}${b.alt ? "⌥" : ""}${b.shift ? "⇧" : ""}${b.mod ? "⌘" : ""}${key}`;
+  return [ctrl && "Ctrl", b.shift && "Maj", b.alt && "Alt", key].filter(Boolean).join("+");
+}
+
+/** The CodeMirror key name of an editor binding ("Alt-Shift-f", "Ctrl-Space"). */
+export function cmKey(id: ShortcutId): string {
+  const b = BINDINGS.find((x) => x.id === id)!;
+  return [b.ctrl && "Ctrl", b.mod && "Mod", b.alt && "Alt", b.shift && "Shift", b.key === " " ? "Space" : b.key].filter(Boolean).join("-");
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);

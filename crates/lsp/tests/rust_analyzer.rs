@@ -63,13 +63,15 @@ async fn rust_analyzer_publishes_diagnostics_and_answers_hover() {
     assert!(init["result"]["capabilities"]["hoverProvider"].as_bool().unwrap_or(false) || init["result"]["capabilities"]["hoverProvider"].is_object(), "{init}");
 
     let uri = path_to_uri(&main);
-    let diags = wait_for(&sink, "des diagnostics pour main.rs", Duration::from_secs(240), |m| {
-        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri.as_str() && m["params"]["diagnostics"].as_array().is_some_and(|d| !d.is_empty())
-    })
-    .await;
-    let first = &diags["params"]["diagnostics"][0];
-    eprintln!("diagnostic : {} ({})", first["message"], first["source"]);
-    assert!(diags["params"].get("version").is_none(), "the core removes the version");
+    let start = Instant::now();
+    let diags = loop {
+        if let Some((_, _, d)) = lsp.diagnostics().into_iter().find(|(_, u, d)| *u == uri && d.as_array().is_some_and(|d| !d.is_empty())) {
+            break d;
+        }
+        assert!(start.elapsed() < Duration::from_secs(240), "rust-analyzer : jamais reçu de diagnostics pour main.rs");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    eprintln!("diagnostic : {} ({})", diags[0]["message"], diags[0]["source"]);
 
     // Hover on `x` (line 1, character 8); null while rust-analyzer is still loading: ask again.
     let start = Instant::now();

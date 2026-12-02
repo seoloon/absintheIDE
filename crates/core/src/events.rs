@@ -28,6 +28,8 @@ pub enum CoreEvent {
     LspMessage { server: String, message: serde_json::Value },
     /// A language server changed state (status bar, « Sortie »).
     LspStatus { server: String, state: LspState },
+    /// The latest diagnostics of `server` for the file `uri` (LSP `Diagnostic[]`, UTF-16 positions); empty clears them.
+    Diagnostics { server: String, uri: String, diagnostics: serde_json::Value },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

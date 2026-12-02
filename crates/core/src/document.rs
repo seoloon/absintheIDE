@@ -130,6 +130,11 @@ impl Document {
         self.base + self.updates.len() as u64
     }
 
+    /// The current text (cheap to clone: ropes share their chunks).
+    pub fn rope(&self) -> &Rope {
+        &self.rope
+    }
+
     fn log(&mut self, updates: impl IntoIterator<Item = Update>) {
         self.updates.extend(updates);
         if let Some(excess) = self.updates.len().checked_sub(MAX_LOG).filter(|n| *n > 0) {

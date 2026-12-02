@@ -1,5 +1,6 @@
 mod chrome;
 mod documents;
+mod lsp;
 mod perf;
 mod projects;
 mod quit;
@@ -67,8 +68,9 @@ pub(crate) fn on_panel_closed(app: &AppHandle, ws: WorkspaceId, panel: PanelInfo
                 .registry
                 .panels()
                 .any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } | PanelKind::MarkdownPreview { doc: d, .. } if d == doc));
-            if !still_shown {
+            if !still_shown && let Some(path) = w.docs.get(doc).map(|d| d.path.clone()) {
                 w.docs.close(doc);
+                lsp::closed(&core, ws, doc, &path);
             }
         }
     }
@@ -126,9 +128,17 @@ pub fn run() {
     let app = builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            app.manage(Core::new(app.handle().clone(), data_dir));
+            let config_dir = lsp::config_dir(app.path().app_config_dir()?);
+            app.manage(Core::new(app.handle().clone(), data_dir, &config_dir));
             let core = app.state::<Core>();
             core.app.lock().unwrap().register_window(WindowId("home".into()), None);
+            // shortcut: a dialog until the « Sortie » panel exists (Phase 2, Task 5), which will show it there.
+            if let Some(error) = &core.lsp_config_error {
+                use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                let text = format!("{} est ignoré (réglages par défaut utilisés) :
+{error}", config_dir.join("languages.toml").display());
+                app.dialog().message(text).title("Serveurs de langage").kind(MessageDialogKind::Warning).show(|_| {});
+            }
             // `absinthe <dossier>` opens that project at startup.
             if let Some(path) = std::env::args().nth(1) {
                 let handle = app.handle().clone();
@@ -181,6 +191,8 @@ pub fn run() {
             documents::save_document,
             documents::resolve_conflict,
             documents::panel_close_risk,
+            lsp::lsp_send,
+            lsp::lsp_diagnostics,
             terminals::open_terminal,
             terminals::attach_terminal,
             terminals::write_terminal,
@@ -200,7 +212,17 @@ pub fn run() {
 
     app.run(|app, event| match event {
         // Closing the last window: Windows quits, macOS keeps running (Dock icon reopens a window).
-        tauri::RunEvent::ExitRequested { code: None, api, .. } if !quits_when_no_window(Platform::current()) => api.prevent_exit(),
+        tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+            api.prevent_exit();
+            // Windows: the last window closed. Language servers are stopped first (they would outlive the app).
+            if quits_when_no_window(Platform::current()) {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    app.state::<Core>().lsp.shutdown_all().await;
+                    app.exit(0);
+                });
+            }
+        }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => {
             let _ = windows::create_window(app, windows::NewWindow { workspace: None, bounds: None, maximized: false, at: None });

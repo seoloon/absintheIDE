@@ -1,7 +1,7 @@
 //! Editor documents: opening files, collab push/pull, saving, conflicts with the disk.
 use std::path::PathBuf;
 
-use absinthe_core::document::{DiskChange, DocSnapshot, Update};
+use absinthe_core::document::{DiskChange, Update};
 use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
 use absinthe_core::project::is_within;
@@ -38,9 +38,13 @@ pub async fn open_doc(core: &Core, ws: WorkspaceId, path: &std::path::Path) -> R
         return Ok(id);
     }
     let bytes = core.fs.read(path).await.map_err(|e| format!("{} : {e}", path.display()))?;
-    let mut a = core.app.lock().unwrap();
-    let w = a.workspace_mut(ws).ok_or("projet fermé")?;
-    w.docs.open(path.to_path_buf(), &bytes).map_err(|_| format!("{} n'est pas un fichier texte UTF-8", path.display()))
+    let id = {
+        let mut a = core.app.lock().unwrap();
+        let w = a.workspace_mut(ws).ok_or("projet fermé")?;
+        w.docs.open(path.to_path_buf(), &bytes).map_err(|_| format!("{} n'est pas un fichier texte UTF-8", path.display()))?
+    };
+    crate::lsp::attach(core, ws, id).await;
+    Ok(id)
 }
 
 /// Opens `path` in an editor panel of `window`, or returns the editor already showing it there.
@@ -64,9 +68,9 @@ pub async fn open_file(app: AppHandle, core: State<'_, Core>, window: WindowId, 
 }
 
 #[tauri::command]
-pub async fn open_document(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId) -> Result<DocSnapshot, String> {
-    let a = core.app.lock().unwrap();
-    a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.snapshot()).ok_or_else(|| "document fermé".into())
+pub async fn open_document(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId) -> Result<crate::lsp::OpenedDoc, String> {
+    let (snap, path) = core.app.lock().unwrap().workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| (d.snapshot(), d.path.clone())).ok_or("document fermé")?;
+    Ok(crate::lsp::opened(&core, workspace, snap, &path))
 }
 
 /// `false` = refused (not on the current version): the view pulls, rebases and pushes again.
@@ -76,7 +80,11 @@ pub async fn push_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: Do
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
         let was_dirty = d.is_dirty();
-        d.push(version, updates).map(|v| (v, was_dirty != d.is_dirty()))
+        let result = d.push(version, updates).map(|v| (v, was_dirty != d.is_dirty()));
+        if result.is_ok() {
+            crate::lsp::changed(&core, workspace, d, version);
+        }
+        result
     };
     match result {
         Ok((version, dirty_changed)) => {
@@ -108,7 +116,12 @@ pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: D
     let prepared = {
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
-        d.prepare_save(disk.as_deref()).map_err(|change| (change, d.version()))
+        let since = d.version();
+        let prepared = d.prepare_save(disk.as_deref()).map_err(|change| (change, d.version()));
+        if matches!(prepared, Err((DiskChange::Reloaded, _))) {
+            crate::lsp::changed(&core, workspace, d, since);
+        }
+        prepared
     };
     let snap = match prepared {
         Ok(snap) => snap,
@@ -127,6 +140,7 @@ pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: D
     if let Some(d) = core.app.lock().unwrap().workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)) {
         d.mark_saved(&snap);
     }
+    crate::lsp::saved(&core, workspace, doc, &path);
     status(&core, workspace, doc);
     Ok(())
 }
@@ -141,7 +155,9 @@ pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc
     let version = {
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
+        let since = d.version();
         d.resolve_conflict(keep_mine, &disk).map_err(|_| format!("{} n'est plus un fichier texte UTF-8 : rechargement impossible", path.display()))?;
+        crate::lsp::changed(&core, workspace, d, since);
         d.version()
     };
     emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });
@@ -183,7 +199,12 @@ pub async fn on_disk_changes(app: &AppHandle, ws: WorkspaceId, paths: Vec<PathBu
         let change = {
             let mut a = core.app.lock().unwrap();
             let Some(d) = a.workspace_mut(ws).and_then(|w| w.docs.get_mut(doc)) else { continue };
-            (d.on_disk(&bytes), d.version())
+            let since = d.version();
+            let change = d.on_disk(&bytes);
+            if change == DiskChange::Reloaded {
+                crate::lsp::changed(&core, ws, d, since);
+            }
+            (change, d.version())
         };
         match change {
             (DiskChange::Unchanged, _) => {}

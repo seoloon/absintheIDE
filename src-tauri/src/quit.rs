@@ -70,6 +70,7 @@ async fn quit_now(app: &AppHandle) {
         }
     })
     .await;
+    app.state::<Core>().lsp.shutdown_all().await;
     app.exit(0);
 }
 

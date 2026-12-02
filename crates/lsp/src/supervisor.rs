@@ -65,6 +65,8 @@ enum Cmd {
     ClientGone(WindowId),
     Restart,
     Shutdown(oneshot::Sender<()>),
+    /// Project closed: stop unless a document (of another project) is still open.
+    StopIfIdle,
     // From the process readers; `launch_no` tells a relaunched process from the previous one.
     FromServer { launch_no: u64, msg: Value },
     Exited { launch_no: u64, error: Option<String> },
@@ -82,6 +84,8 @@ struct Shared {
     sink: Arc<dyn EventSink>,
     launcher: Arc<dyn Launcher>,
     servers: Mutex<HashMap<ServerKey, Handle>>,
+    /// Latest `publishDiagnostics` per server key (`id@root`) and URI: windows read them when they open.
+    diagnostics: Mutex<HashMap<String, HashMap<String, Value>>>,
 }
 
 #[derive(Clone)]
@@ -101,7 +105,7 @@ fn push_log(log: &Mutex<String>, text: &str) {
 
 impl Lsp {
     pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>) -> Self {
-        Lsp(Arc::new(Shared { registry, fs, sink, launcher, servers: Mutex::new(HashMap::new()) }))
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, servers: Mutex::default(), diagnostics: Mutex::default() }))
     }
 
     pub fn registry(&self) -> &Registry {
@@ -184,6 +188,22 @@ impl Lsp {
         self.0.servers.lock().unwrap().get(key).map(|h| h.log.lock().unwrap().clone()).unwrap_or_default()
     }
 
+    /// Every server's latest diagnostics: (server key, URI, `Diagnostic[]`).
+    pub fn diagnostics(&self) -> Vec<(String, String, Value)> {
+        let all = self.0.diagnostics.lock().unwrap();
+        all.iter().flat_map(|(server, by_uri)| by_uri.iter().map(|(uri, d)| (server.clone(), uri.clone(), d.clone()))).collect()
+    }
+
+    /// A project closed: its servers (roots under `root`) stop, except one another project still has a
+    /// document open in.
+    pub fn stop_under(&self, root: &Path) {
+        for (key, h) in self.0.servers.lock().unwrap().iter() {
+            if key.root.starts_with(root) {
+                let _ = h.tx.send(Cmd::StopIfIdle);
+            }
+        }
+    }
+
     /// Asks every server to shut down (`shutdown` + `exit`), killing those that do not within 2 s.
     pub async fn shutdown_all(&self) {
         let handles: Vec<Handle> = self.0.servers.lock().unwrap().drain().map(|(_, h)| h).collect();
@@ -251,8 +271,36 @@ impl Actor {
     }
 
     fn set_state(&self, s: LspState) {
+        if matches!(s, LspState::Stopped | LspState::Failed { .. }) {
+            self.clear_diagnostics();
+        }
         *self.state.lock().unwrap() = s.clone();
         self.shared.sink.to_all(CoreEvent::LspStatus { server: self.key.to_string(), state: s });
+    }
+
+    /// Kept for windows that open later, and sent to every window (not through the LSP clients: the
+    /// library shows one view per file, and the Problems panel needs them all).
+    fn store_diagnostics(&self, message: &Value) {
+        let (Some(uri), Some(diagnostics)) = (message.pointer("/params/uri").and_then(Value::as_str), message.pointer("/params/diagnostics")) else { return };
+        let server = self.key.to_string();
+        let mut all = self.shared.diagnostics.lock().unwrap();
+        let by_uri = all.entry(server.clone()).or_default();
+        if diagnostics.as_array().is_none_or(Vec::is_empty) {
+            by_uri.remove(uri);
+        } else {
+            by_uri.insert(uri.to_string(), diagnostics.clone());
+        }
+        drop(all);
+        self.shared.sink.to_all(CoreEvent::Diagnostics { server, uri: uri.to_string(), diagnostics: diagnostics.clone() });
+    }
+
+    /// A stopped or failed server's diagnostics are stale: cleared everywhere.
+    fn clear_diagnostics(&self) {
+        let server = self.key.to_string();
+        let gone = self.shared.diagnostics.lock().unwrap().remove(&server).unwrap_or_default();
+        for uri in gone.into_keys() {
+            self.shared.sink.to_all(CoreEvent::Diagnostics { server: server.clone(), uri, diagnostics: json!([]) });
+        }
     }
 
     fn failed(&self) -> bool {
@@ -269,6 +317,7 @@ impl Actor {
                     }
                 }
                 Route::Client(c, message) => self.shared.sink.to_window(&c, CoreEvent::LspMessage { server: self.key.to_string(), message }),
+                Route::AllClients(message) if message["method"] == "textDocument/publishDiagnostics" => self.store_diagnostics(&message),
                 Route::AllClients(message) => {
                     for c in &self.clients {
                         self.shared.sink.to_window(c, CoreEvent::LspMessage { server: self.key.to_string(), message: message.clone() });
@@ -476,6 +525,13 @@ impl Actor {
                     self.stop_process().await;
                     self.launch().await;
                 }
+                Cmd::StopIfIdle => {
+                    if self.mux.open_documents() == 0 && self.retire() {
+                        self.stop_process().await;
+                        self.set_state(LspState::Stopped);
+                        return;
+                    }
+                }
                 Cmd::Shutdown(ack) => {
                     self.stop_process().await;
                     self.set_state(LspState::Stopped);
@@ -573,6 +629,12 @@ mod tests {
                     };
                     if let Some(result) = answer {
                         let _ = write_message(&mut w, &json!({ "jsonrpc": "2.0", "id": msg["id"], "result": result })).await;
+                    }
+                    if msg["method"] == "textDocument/didOpen" {
+                        let uri = msg["params"]["textDocument"]["uri"].clone();
+                        let d = json!({ "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } }, "message": "erreur", "severity": 1 });
+                        let publish = json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": uri, "diagnostics": [d] } });
+                        let _ = write_message(&mut w, &publish).await;
                     }
                     if matches!(behavior, Behavior::CrashAfterInit(k) if n <= k) && msg["method"] == "initialize" {
                         return;
@@ -718,6 +780,49 @@ mod tests {
         assert!(message.contains("Unknown binary"), "stderr explains why: {message}");
         assert_eq!(install.as_deref(), Some("rustup component add rust-analyzer"));
         assert!(lsp.log(&key()).contains("Unknown binary"));
+    }
+
+    fn diagnostics_events(sink: &RecordingSink) -> Vec<(Option<WindowId>, String, Value)> {
+        sink.0.lock().unwrap().iter().filter_map(|(w, e)| if let CoreEvent::Diagnostics { uri, diagnostics, .. } = e { Some((w.clone(), uri.clone(), diagnostics.clone())) } else { None }).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn diagnostics_are_stored_and_emitted() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        let w1 = WindowId::from("w1");
+        lsp.client_message(&key(), &w1, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("diagnostics", || !diagnostics_events(&sink).is_empty()).await;
+        let (to, uri, d) = diagnostics_events(&sink).remove(0);
+        assert_eq!((to, uri.as_str()), (None, path_to_uri(&file()).as_str()), "to every window");
+        assert_eq!(d[0]["message"], "erreur");
+        assert_eq!(lsp.diagnostics(), [(key().to_string(), uri.clone(), d)], "kept for windows that open later");
+        assert!(messages_to(&sink, "w1").iter().all(|m| m["method"] != "textDocument/publishDiagnostics"), "not through the LSP client");
+        // A stopped server's diagnostics are cleared.
+        lsp.close(&key(), &file());
+        lsp.stop_under(&key().root);
+        until("arrêté", || lsp.state(&key()).is_none()).await;
+        assert!(lsp.diagnostics().is_empty());
+        assert_eq!(diagnostics_events(&sink).last().map(|(_, _, d)| d.clone()), Some(json!([])));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stop_under_root_stops_its_servers() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        let other = ServerKey { server: "rust-analyzer".into(), root: std::env::temp_dir().join("q") };
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        lsp.open(&other, &other.root.join("a.rs"), 1, Rope::from_str("x"));
+        until("prêts", || lsp.state(&key()) == Some(LspState::Running) && lsp.state(&other) == Some(LspState::Running)).await;
+        // Still used by an open document (another project with a nested root): kept.
+        lsp.stop_under(&key().root);
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(lsp.state(&key()), Some(LspState::Running));
+        lsp.close(&key(), &file());
+        lsp.stop_under(&key().root);
+        until("arrêté", || lsp.state(&key()).is_none()).await;
+        assert_eq!(lsp.state(&other), Some(LspState::Running), "another root is left alone");
     }
 
     #[test]

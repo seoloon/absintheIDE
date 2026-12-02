@@ -7,6 +7,7 @@ name = "absinthe"
 version = "0.1.0"
 dependencies = [
  "absinthe-core",
+ "absinthe-lsp",
  "dunce",
  "notify",
  "objc2",

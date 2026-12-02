@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { DropTarget, PanelInfo, PanelKind } from "../dock/types";
+import type { LspDiagnostic } from "../lsp/diagnostics";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
@@ -15,7 +16,9 @@ export type CoreEvent =
   | { type: "docChanged"; doc: number; version: number }
   | { type: "docStatus"; doc: number; dirty: boolean; conflict: boolean }
   | { type: "fsChanged"; workspace: number; paths: string[] }
-  | { type: "confirmClose"; workspace: number | null; dirty: string[]; running: string[] };
+  | { type: "confirmClose"; workspace: number | null; dirty: string[]; running: string[] }
+  | { type: "lspMessage"; server: string; message: unknown }
+  | { type: "diagnostics"; server: string; uri: string; diagnostics: LspDiagnostic[] };
 
 export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
   listen<CoreEvent>("core", (e) => handler(e.payload), { target: window });
@@ -49,4 +52,6 @@ export const core = {
   panelCloseRisk: (window: string, id: string) => invoke<"unsaved" | "running" | null>("panel_close_risk", { window, id }),
   openTerminal: (window: string) => invoke<PanelInfo>("open_terminal", { window }),
   quitApp: () => invoke<void>("quit_app"),
+  lspSend: (window: string, server: string, message: string) => invoke<void>("lsp_send", { window, server, message }),
+  lspDiagnostics: () => invoke<{ server: string; uri: string; diagnostics: LspDiagnostic[] }[]>("lsp_diagnostics"),
 };

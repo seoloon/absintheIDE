@@ -18,17 +18,28 @@ pub struct Core {
     pub docks: Mutex<HashMap<WindowId, serde_json::Value>>,
     /// Projects with a layout save already scheduled (coalesces bursts of changes).
     pub save_pending: Mutex<HashSet<WorkspaceId>>,
+    pub lsp: absinthe_lsp::Lsp,
+    /// Lock order: `app`, then `doc_servers`.
+    pub doc_servers: Mutex<crate::lsp::DocServers>,
+    /// Why the user's `languages.toml` was ignored, if it was.
+    pub lsp_config_error: Option<String>,
 }
 
 impl Core {
-    pub fn new(app: AppHandle, data_dir: std::path::PathBuf) -> Self {
+    pub fn new(app: AppHandle, data_dir: std::path::PathBuf, config_dir: &std::path::Path) -> Self {
+        let fs: Arc<dyn Fs> = Arc::new(LocalFs);
+        let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app));
+        let (lsp, lsp_config_error) = crate::lsp::create(config_dir, fs.clone(), sink.clone());
         Self {
             app: Mutex::new(App::new()),
             store: Arc::new(Store::new(data_dir)),
-            fs: Arc::new(LocalFs),
-            sink: Arc::new(TauriSink(app)),
+            fs,
+            sink,
             docks: Mutex::new(HashMap::new()),
             save_pending: Mutex::new(HashSet::new()),
+            lsp,
+            doc_servers: Mutex::default(),
+            lsp_config_error,
         }
     }
 }

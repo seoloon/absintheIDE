@@ -7,7 +7,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
 import { ChevronRight } from "lucide-react";
-import { Button, InlineBanner } from "@coresys/cscl-ui";
+import { Button, InlineBanner, useContextMenu } from "@coresys/cscl-ui";
 import { onCore } from "../lib/core";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
@@ -18,8 +18,14 @@ import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { languageFor, languageName } from "./languages";
 import { latencyProbe, summarize } from "./latency";
+import { diagnosticsExtension } from "../lsp/diagnostics";
+import { diagnosticsFeed, lspClient } from "../lsp/clients";
+import { lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
+import { registerView } from "../lsp/workspace";
+import { useShortcutLabel } from "../workbench/shortcuts";
 
-interface Snapshot { id: number; text: string; version: number; dirty: boolean; conflict: boolean; lineEnding: string }
+/** `lsp`: the language server channel of this file, if any; `uri`: how servers name it. */
+interface Snapshot { id: number; text: string; version: number; dirty: boolean; conflict: boolean; lineEnding: string; lsp: string | null; uri: string }
 
 /** Path segments under the project root, shown above the code. */
 function PathCrumbs({ root, path }: { root: string; path: string }) {
@@ -38,11 +44,16 @@ function PathCrumbs({ root, path }: { root: string; path: string }) {
 }
 
 export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
-  const { workspace, windowLabel } = useWorkbench();
+  const { workspace, windowLabel, openFile } = useWorkbench();
   const kind = props.params.info.kind;
   const doc = kind.type === "editor" ? kind.doc : -1;
   const path = kind.type === "editor" ? kind.path : "";
   const host = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const openRef = useRef(openFile);
+  openRef.current = openFile;
+  const menu = useContextMenu();
+  const shortcut = useShortcutLabel();
   const [error, setError] = useState<string | null>(null);
   // Bumped when the core no longer has the updates this view misses: the view is rebuilt from the snapshot.
   const [epoch, setEpoch] = useState(0);
@@ -53,6 +64,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     let unregister: (() => void) | undefined;
+    let unregisterView: (() => void) | undefined;
     const samples: number[] = [];
     const me = {};
     let lineEnding = "LF";
@@ -94,13 +106,20 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
               keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
+              diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel)),
+              snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri) : [],
               EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
             ],
           }),
         });
         const v = view;
+        viewRef.current = v;
         report(v);
-        unregister = registerEditor(props.api.id, { save, find: () => { v.focus(); openSearchPanel(v); } });
+        unregisterView = registerView(snap.uri, v);
+        unregister = registerEditor(props.api.id, {
+          save, find: () => { v.focus(); openSearchPanel(v); },
+          lsp: (id) => { v.focus(); lspCommands[id](v); },
+        });
         void onCore(windowLabel, (e) => {
           if (e.type === "docChanged" && e.doc === doc) collab.pull(v);
         }).then((off) => {
@@ -116,8 +135,19 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       if (!e.isActive) clearEditorStatus(me);
       else if (view) report(view);
     });
-    return () => { cancelled = true; active.dispose(); unlisten?.(); unregister?.(); view?.destroy(); clearEditorStatus(me); };
+    return () => { cancelled = true; active.dispose(); unlisten?.(); unregister?.(); unregisterView?.(); view?.destroy(); viewRef.current = null; clearEditorStatus(me); };
   }, [doc, path, windowLabel, workspace.id, props.api, epoch]);
+
+  // Right-click: the language server actions, at the clicked symbol (unless it is inside the selection).
+  const onContextMenu = (e: React.MouseEvent) => {
+    const v = viewRef.current;
+    if (!v) return;
+    const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+    const sel = v.state.selection.main;
+    if (pos != null && (pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
+    const item = (id: LspCommandId, label: string) => ({ type: "item" as const, key: id, label: `${label} (${shortcut(id)})`, onSelect: () => { v.focus(); lspCommands[id](v); } });
+    menu.open(e, [item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document")]);
+  };
 
   const resolve = (keepMine: boolean) => invoke("resolve_conflict", { workspace: workspace.id, doc, keepMine }).then(() => setError(null), (e) => setError(String(e)));
 
@@ -138,7 +168,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       )}
       {error && <div className="px-4 py-1 text-xs text-danger">{error}</div>}
       <PathCrumbs root={workspace.root} path={path} />
-      <div ref={host} className="selectable min-h-0 flex-1" />
+      <div ref={host} className="selectable min-h-0 flex-1" onContextMenu={onContextMenu} />
+      {menu.element}
     </div>
   );
 }

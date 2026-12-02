@@ -491,6 +491,7 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
             }
         }
         WindowEvent::Destroyed => {
+            core.lsp.client_gone(&label);
             core.app.lock().unwrap().forget_window(&label);
             core.docks.lock().unwrap().remove(&label);
         }

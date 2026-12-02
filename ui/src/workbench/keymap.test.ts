@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BINDINGS, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
+import { BINDINGS, cmKey, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
 
 const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({
   key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods,
@@ -74,4 +74,19 @@ test("labels_follow_platform_and_layout", () => {
 
 test("every_binding_has_a_label_for_the_settings_list", () => {
   for (const b of BINDINGS) assert.ok(b.label.length > 0, b.id);
+});
+
+test("language_server_shortcuts_belong_to_the_editor", () => {
+  // Handled by CodeMirror's keymap: the window must not swallow them.
+  assert.equal(matchShortcut(key("F12"), false), null);
+  assert.equal(matchShortcut(key(" ", { ctrlKey: true }), false), null);
+  assert.equal(cmKey("completion"), "Ctrl-Space");
+  assert.equal(cmKey("signature"), "Ctrl-Shift-Space");
+  assert.equal(cmKey("definition"), "F12");
+  assert.equal(cmKey("references"), "Shift-F12");
+  assert.equal(cmKey("format"), "Alt-Shift-f");
+  assert.equal(shortcutLabel("format", false), "Maj+Alt+F");
+  assert.equal(shortcutLabel("references", false), "Maj+F12");
+  assert.equal(shortcutLabel("completion", false), "Ctrl+Espace");
+  assert.equal(shortcutLabel("signature", false), "Ctrl+Maj+Espace");
 });

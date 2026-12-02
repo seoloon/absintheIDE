@@ -141,9 +141,14 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
     let windows = core.app.lock().unwrap().windows_of(ws);
     let closed = core.app.lock().unwrap().close_workspace(ws);
     if let Some(closed) = closed {
+        // The documents left with the workspace: their servers are told here.
+        for d in closed.docs.iter() {
+            crate::lsp::closed(&core, ws, d.id, &d.path);
+        }
         for (p, _) in closed.registry.panels() {
             crate::on_panel_closed(app, ws, p.clone());
         }
+        core.lsp.stop_under(&closed.root);
     }
     for w in windows {
         core.docks.lock().unwrap().remove(&w);

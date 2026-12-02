@@ -1,5 +1,7 @@
+import type { LspCommandId } from "../lsp/extensions";
+
 /** Commands of each open editor, by panel id: menus and window shortcuts reach the editor of a tab. */
-export interface EditorCommands { save: () => void; find: () => void }
+export interface EditorCommands { save: () => void; find: () => void; lsp: (id: LspCommandId) => void }
 
 const editors = new Map<string, EditorCommands>();
 

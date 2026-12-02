@@ -17,6 +17,41 @@ const base = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--color-surface-raised)", color: "var(--color-text)", borderColor: "var(--color-border)" },
   ".cm-searchMatch": { backgroundColor: "color-mix(in srgb, var(--color-accent-2) 30%, transparent)" },
   ".cm-matchingBracket": { backgroundColor: "color-mix(in srgb, var(--color-accent) 18%, transparent)", outline: "none" },
+  // Language servers (jet-01 Main): wavy underlines and the diagnostic card.
+  ".cm-lintRange": { backgroundImage: "none", textDecoration: "underline wavy", textUnderlineOffset: "4px", textDecorationThickness: "1px" },
+  ".cm-lintRange-error": { textDecorationColor: "var(--color-danger)" },
+  ".cm-lintRange-warning": { textDecorationColor: "color-mix(in srgb, var(--color-accent-2) 75%, transparent)" },
+  ".cm-lintRange-info, .cm-lintRange-hint": { textDecorationColor: "var(--color-text-muted)" },
+  ".cm-lintRange-active": { backgroundColor: "transparent" },
+  ".cm-tooltip": {
+    backgroundColor: "var(--color-surface-raised)", color: "var(--color-text)", border: "1px solid var(--color-border)",
+    borderRadius: "10px", boxShadow: "var(--shadow-float)", fontFamily: "var(--font-sans)", fontSize: "12.5px", overflow: "hidden",
+  },
+  ".cm-tooltip-section:not(:first-child)": { borderTop: "1px solid var(--color-border)" },
+  ".cm-tooltip-lint": { width: "440px", maxWidth: "80vw" },
+  ".cm-diagnostic": {
+    display: "grid", gridTemplateColumns: "16px 1fr", columnGap: "10px", rowGap: "4px", padding: "12px 14px",
+    border: "none", borderBottom: "1px solid var(--color-border)", whiteSpace: "pre-wrap",
+  },
+  ".cm-diagnostic:last-child": { borderBottom: "none" },
+  ".cm-diagnostic::before": {
+    content: '""', gridRow: "span 2", width: "16px", height: "16px", marginTop: "1px", backgroundColor: "currentColor",
+    // lucide « circle-x »
+    mask: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E") center / contain no-repeat`,
+  },
+  ".cm-diagnostic-error::before": { color: "var(--color-danger)" },
+  ".cm-diagnostic-warning::before": { color: "var(--color-accent-2)" },
+  ".cm-diagnostic-info::before, .cm-diagnostic-hint::before": { color: "var(--color-text-muted)" },
+  ".cm-diagnosticText code": { fontFamily: "var(--font-mono)", color: "var(--absinthe-syntax-type)" },
+  ".cm-diagnosticSource": { gridColumn: "2", fontFamily: "var(--font-mono)", fontSize: "11px", color: "var(--color-text-muted)", opacity: "1" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-mono)", padding: "4px" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { borderRadius: "6px", padding: "2px 8px" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--color-accent-muted)", color: "var(--color-text)" },
+  ".cm-lsp-documentation": { padding: "8px 12px", maxWidth: "560px", maxHeight: "320px", overflow: "auto" },
+  ".cm-lsp-documentation pre, .cm-lsp-documentation code": { fontFamily: "var(--font-mono)" },
+  ".cm-lsp-documentation hr": { border: "none", borderTop: "1px solid var(--color-border)", margin: "6px 0" },
+  ".cm-lsp-reference-panel": { fontFamily: "var(--font-mono)" },
+  ".cm-lsp-reference-panel .cm-lsp-reference[aria-selected]": { backgroundColor: "var(--color-accent-muted)" },
 });
 
 const highlight = HighlightStyle.define([
