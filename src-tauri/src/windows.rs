@@ -146,47 +146,59 @@ fn ws_of(core: &Core, window: &WindowId) -> Result<WorkspaceId, String> {
 // ---- Layout saving -----------------------------------------------------------------------------
 
 /// In-memory snapshot of a project's windows (cheap: no disk I/O).
+/// Native window getters run only after the Core locks are released: off the main thread they wait for
+/// the event loop, whose window events take `core.app` (deadlock otherwise).
 pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::PathBuf, WorkspaceLayout)> {
     let core = app.state::<Core>();
-    let a = core.app.lock().unwrap();
-    let w = a.workspace(ws)?;
-    let docks = core.docks.lock().unwrap();
-    let windows = a
-        .windows_of(ws)
+    let (root, windows) = {
+        let a = core.app.lock().unwrap();
+        let w = a.workspace(ws)?;
+        let docks = core.docks.lock().unwrap();
+        let windows: Vec<(WindowId, Vec<SavedPanel>, serde_json::Value)> = a
+            .windows_of(ws)
+            .into_iter()
+            .map(|label| {
+                let panels = w
+                    .registry
+                    .panels_in(&label)
+                    .into_iter()
+                    .filter_map(|p| {
+                        let kind = match p.kind {
+                            PanelKind::Editor { path, .. } => {
+                                let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
+                                SavedPanelKind::Editor { path: rel }
+                            }
+                            PanelKind::Terminal { .. } => SavedPanelKind::Terminal,
+                            PanelKind::Files => SavedPanelKind::Files,
+                            PanelKind::Welcome => SavedPanelKind::Welcome,
+                            PanelKind::Settings => SavedPanelKind::Settings,
+                            PanelKind::MarkdownPreview { path, .. } => {
+                                let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
+                                SavedPanelKind::MarkdownPreview { path: rel }
+                            }
+                        };
+                        Some(SavedPanel { id: p.id.0, kind })
+                    })
+                    .collect();
+                let dock = docks.get(&label).cloned().unwrap_or(serde_json::Value::Null);
+                (label, panels, dock)
+            })
+            .collect();
+        (w.root.clone(), windows)
+    };
+    let windows = windows
         .into_iter()
-        .map(|label| {
+        .map(|(label, panels, dock)| {
             let native = app.get_webview_window(&label.0);
-            let panels = w
-                .registry
-                .panels_in(&label)
-                .into_iter()
-                .filter_map(|p| {
-                    let kind = match p.kind {
-                        PanelKind::Editor { path, .. } => {
-                            let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
-                            SavedPanelKind::Editor { path: rel }
-                        }
-                        PanelKind::Terminal { .. } => SavedPanelKind::Terminal,
-                        PanelKind::Files => SavedPanelKind::Files,
-                        PanelKind::Welcome => SavedPanelKind::Welcome,
-                        PanelKind::Settings => SavedPanelKind::Settings,
-                        PanelKind::MarkdownPreview { path, .. } => {
-                            let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
-                            SavedPanelKind::MarkdownPreview { path: rel }
-                        }
-                    };
-                    Some(SavedPanel { id: p.id.0, kind })
-                })
-                .collect();
             WindowLayout {
                 bounds: native.as_ref().and_then(window_bounds),
                 maximized: native.as_ref().and_then(|n| n.is_maximized().ok()).unwrap_or(false),
-                dock: docks.get(&label).cloned().unwrap_or(serde_json::Value::Null),
+                dock,
                 panels,
             }
         })
         .collect();
-    Some((w.root.clone(), WorkspaceLayout { version: LAYOUT_VERSION, windows }))
+    Some((root, WorkspaceLayout { version: LAYOUT_VERSION, windows }))
 }
 
 fn write_layout(app: &AppHandle, ws: WorkspaceId) {
@@ -314,7 +326,8 @@ pub async fn sibling_windows(core: State<'_, Core>, window: WindowId) -> Result<
 #[tauri::command]
 pub async fn save_window_dock(app: AppHandle, core: State<'_, Core>, window: WindowId, dock: serde_json::Value) -> Result<(), String> {
     core.docks.lock().unwrap().insert(window.clone(), dock);
-    if let Some(ws) = core.app.lock().unwrap().workspace_of(&window) {
+    let ws = core.app.lock().unwrap().workspace_of(&window);
+    if let Some(ws) = ws {
         schedule_save(&app, ws);
     }
     Ok(())
@@ -436,7 +449,8 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
     match e {
         WindowEvent::Focused(true) => core.app.lock().unwrap().focus(&label),
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            if let Some(ws) = core.app.lock().unwrap().workspace_of(&label) {
+            let ws = core.app.lock().unwrap().workspace_of(&label);
+            if let Some(ws) = ws {
                 schedule_save(app, ws);
             }
         }
