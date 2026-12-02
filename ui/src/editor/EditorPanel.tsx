@@ -4,7 +4,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { EditorState } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
 import { ChevronRight } from "lucide-react";
 import { Button, InlineBanner } from "@coresys/cscl-ui";
@@ -13,6 +13,7 @@ import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { cmTheme } from "./cmTheme";
 import { coreCollab } from "./collab";
+import { registerEditor } from "./commands";
 import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { languageFor, languageName } from "./languages";
@@ -51,6 +52,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     let view: EditorView | undefined;
     let cancelled = false;
     let unlisten: (() => void) | undefined;
+    let unregister: (() => void) | undefined;
     const samples: number[] = [];
     const me = {};
     let lineEnding = "LF";
@@ -98,6 +100,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         });
         const v = view;
         report(v);
+        unregister = registerEditor(props.api.id, { save, find: () => { v.focus(); openSearchPanel(v); } });
         void onCore(windowLabel, (e) => {
           if (e.type === "docChanged" && e.doc === doc) collab.pull(v);
         }).then((off) => {
@@ -113,7 +116,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       if (!e.isActive) clearEditorStatus(me);
       else if (view) report(view);
     });
-    return () => { cancelled = true; active.dispose(); unlisten?.(); view?.destroy(); clearEditorStatus(me); };
+    return () => { cancelled = true; active.dispose(); unlisten?.(); unregister?.(); view?.destroy(); clearEditorStatus(me); };
   }, [doc, path, windowLabel, workspace.id, props.api, epoch]);
 
   const resolve = (keepMine: boolean) => invoke("resolve_conflict", { workspace: workspace.id, doc, keepMine }).then(() => setError(null), (e) => setError(String(e)));

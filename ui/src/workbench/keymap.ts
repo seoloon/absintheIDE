@@ -1,34 +1,47 @@
-/** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere. */
+/** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere.
+ * Single source of truth: matching, tooltips, menus and the list in « Réglages » all read `BINDINGS`. */
 export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview";
 
-export interface KeyLike { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
+export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
-interface Binding { id: ShortcutId; key: string; mod?: boolean; ctrl?: boolean; shift?: boolean }
+/** `key`: the character (follows the keyboard layout). `code`: the physical key, for keys whose character
+ * needs AltGr on some layouts. `display`: how the key is written when it is not its own label. */
+export interface Binding { id: ShortcutId; label: string; key: string; code?: string; display?: string; mod?: boolean; ctrl?: boolean; shift?: boolean }
 
-const BINDINGS: Binding[] = [
-  { id: "save", key: "s", mod: true },
-  { id: "closeTab", key: "w", mod: true },
-  { id: "find", key: "f", mod: true },
-  { id: "openProject", key: "o", mod: true },
-  { id: "settings", key: ",", mod: true },
-  { id: "preview", key: "v", mod: true, shift: true },
-  { id: "newWindow", key: "n", mod: true, shift: true },
-  { id: "newTerminal", key: "`", ctrl: true },
-  // Ctrl+Tab on every platform, as in browsers and JetBrains IDEs.
-  { id: "nextTab", key: "tab", ctrl: true },
-  { id: "prevTab", key: "tab", ctrl: true, shift: true },
+export const BINDINGS: Binding[] = [
+  { id: "save", label: "Enregistrer", key: "s", mod: true },
+  { id: "find", label: "Rechercher / remplacer dans le fichier", key: "f", mod: true },
+  { id: "closeTab", label: "Fermer l’onglet", key: "w", mod: true },
+  { id: "nextTab", label: "Onglet suivant", key: "tab", display: "Tab", ctrl: true },
+  { id: "prevTab", label: "Onglet précédent", key: "tab", display: "Tab", ctrl: true, shift: true },
+  // The key left of 1 (« ` » on QWERTY, « ² » on AZERTY, where « ` » needs AltGr), as in VS Code.
+  { id: "newTerminal", label: "Nouveau terminal", key: "`", code: "Backquote", ctrl: true },
+  { id: "newWindow", label: "Nouvelle fenêtre", key: "n", mod: true, shift: true },
+  { id: "openProject", label: "Ouvrir un dossier", key: "o", mod: true },
+  { id: "preview", label: "Aperçu Markdown", key: "v", mod: true, shift: true },
+  { id: "settings", label: "Réglages", key: ",", mod: true },
 ];
 
 export function matchShortcut(e: KeyLike, isMac: boolean): ShortcutId | null {
   const key = e.key.toLowerCase();
   for (const b of BINDINGS) {
-    if (b.key !== key) continue;
+    if (b.code ? e.code !== b.code : b.key !== key) continue;
     // Ctrl is the "mod" key off macOS: a binding uses either `mod` or `ctrl`, never both.
     const wantCtrl = Boolean(b.ctrl || (b.mod && !isMac));
     const wantMeta = Boolean(b.mod && isMac);
     if (e.ctrlKey === wantCtrl && e.metaKey === wantMeta && e.shiftKey === Boolean(b.shift) && !e.altKey) return b.id;
   }
   return null;
+}
+
+/** "Ctrl+Maj+N" / "⇧⌘N". `layout`: physical key → character (`navigator.keyboard.getLayoutMap()`). */
+export function shortcutLabel(id: ShortcutId, isMac: boolean, layout?: ReadonlyMap<string, string>): string {
+  const b = BINDINGS.find((x) => x.id === id);
+  if (!b) return "";
+  const key = (b.code && layout?.get(b.code)) || b.display || b.key.toUpperCase();
+  const ctrl = Boolean(b.ctrl || (b.mod && !isMac));
+  if (isMac) return `${ctrl ? "⌃" : ""}${b.shift ? "⇧" : ""}${b.mod ? "⌘" : ""}${key}`;
+  return [ctrl && "Ctrl", b.shift && "Maj", key].filter(Boolean).join("+");
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);

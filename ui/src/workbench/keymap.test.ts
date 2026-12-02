@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchShortcut, terminalKeeps } from "./keymap.ts";
+import { BINDINGS, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
 
-const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }> = {}) => ({
+const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({
   key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods,
 });
 
@@ -49,4 +49,29 @@ test("terminal_keeps_ctrl_keys_shells_use_off_mac", () => {
   for (const id of ["nextTab", "prevTab", "newTerminal"] as const) assert.equal(terminalKeeps(id, false), false, id);
   // On macOS the shortcuts use Cmd, which shells do not receive.
   assert.equal(terminalKeeps("closeTab", true), false);
+});
+
+test("new_terminal_follows_the_physical_key_left_of_1", () => {
+  // AZERTY: the key left of 1 is « ² » (code Backquote); the backtick itself needs AltGr.
+  assert.equal(matchShortcut(key("²", { ctrlKey: true, code: "Backquote" }), false), "newTerminal");
+  assert.equal(matchShortcut(key("`", { ctrlKey: true, code: "Backquote" }), false), "newTerminal", "QWERTY");
+  assert.equal(matchShortcut(key("`", { ctrlKey: true, code: "Backquote" }), true), "newTerminal", "macOS: Ctrl, not Cmd");
+  // AltGr+è (AZERTY 7) types a backtick with Ctrl+Alt: not the shortcut.
+  assert.equal(matchShortcut(key("`", { ctrlKey: true, altKey: true, code: "Digit7" }), false), null);
+});
+
+test("labels_follow_platform_and_layout", () => {
+  assert.equal(shortcutLabel("save", false), "Ctrl+S");
+  assert.equal(shortcutLabel("save", true), "⌘S");
+  assert.equal(shortcutLabel("newWindow", false), "Ctrl+Maj+N");
+  assert.equal(shortcutLabel("newWindow", true), "⇧⌘N");
+  assert.equal(shortcutLabel("nextTab", false), "Ctrl+Tab");
+  assert.equal(shortcutLabel("newTerminal", false), "Ctrl+`");
+  assert.equal(shortcutLabel("newTerminal", false, new Map([["Backquote", "²"]])), "Ctrl+²");
+  assert.equal(shortcutLabel("newTerminal", true), "⌃`");
+  assert.equal(shortcutLabel("settings", false), "Ctrl+,");
+});
+
+test("every_binding_has_a_label_for_the_settings_list", () => {
+  for (const b of BINDINGS) assert.ok(b.label.length > 0, b.id);
 });

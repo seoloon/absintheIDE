@@ -19,7 +19,9 @@ import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
-import { isMac, matchShortcut, terminalKeeps } from "./keymap";
+import { isMac, terminalKeeps } from "./keymap";
+import { bindShortcuts } from "./shortcuts";
+import { editorCommands } from "../editor/commands";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -94,12 +96,10 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     else void core.addPanel(windowLabel, { type: "settings" }).then((p) => api.getPanel(p.id)?.api.setActive());
   }, [api, windowLabel]);
 
-  // Global shortcuts. Save and find inside an editor are CodeMirror's own.
+  // Window shortcuts. Save and find inside an editor are CodeMirror's own.
   useEffect(() => {
     if (!api) return;
-    const onKey = (e: KeyboardEvent) => {
-      const id = matchShortcut(e, isMac);
-      if (!id) return;
+    return bindShortcuts((id, e) => {
       const target = e.target as HTMLElement | null;
       if ((id === "save" || id === "find") && target?.closest?.(".cm-editor")) return;
       if (target?.closest?.(".xterm") && terminalKeeps(id, isMac)) return;
@@ -133,12 +133,13 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           if (active) void openPreview(api, windowLabel, active);
           break;
         case "save":
+          editorCommands(active?.id)?.save();
+          break;
         case "find":
-          break; // only meaningful inside an editor
+          editorCommands(active?.id)?.find();
+          break;
       }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    });
   }, [api, dialogs, openSettings, openTerminal, windowLabel]);
 
   const value = useMemo<WorkbenchValue>(

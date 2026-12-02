@@ -8,7 +8,8 @@ import wordmark from "../brand/wordmark.svg?raw";
 import { core, type RecentProject } from "../lib/core";
 import { SettingsForm } from "../settings/SettingsForm";
 import { isMac } from "./keymap";
-import { chooseAndOpenProject } from "./openProject";
+import { bindShortcuts } from "./shortcuts";
+import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 
 const initials = (name: string) => {
   const words = name.split(/[\s._-]+/).filter(Boolean);
@@ -50,6 +51,19 @@ export function Home({ windowLabel }: { windowLabel: string }) {
       await dialogs.confirm({ title: "Impossible d'ouvrir le projet", body: String(e), confirmLabel: "Fermer", destructive: false });
     }
   };
+  // « Ouvrir un dossier » follows the « Cette fenêtre / Nouvelle fenêtre » choice, like the recent projects.
+  const openFolder = async () => {
+    const folder = await pickFolder({ directory: true, multiple: false });
+    if (folder) await open(folder);
+  };
+
+  useEffect(() => bindShortcuts((id, e) => {
+    if (id !== "openProject" && id !== "settings" && id !== "newWindow") return;
+    e.preventDefault();
+    if (id === "openProject") void openFolder();
+    else if (id === "settings") setSettingsOpen(true);
+    else void core.newWindow(windowLabel);
+  }));
 
   return (
     <div className="relative isolate flex h-full flex-col bg-bg">
@@ -75,7 +89,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
             <div className="flex flex-col gap-1">
               <button
                 type="button"
-                onClick={() => void chooseAndOpenProject(windowLabel, false, dialogs)}
+                onClick={() => void openFolder()}
                 className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover"
               >
                 <FolderOpen size={16} strokeWidth={1.75} className="text-accent" />
@@ -153,7 +167,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
       </div>
       {settingsOpen && (
         <Modal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title">
-          <div className="w-[520px] max-w-full p-6">
+          <div className="max-h-[80vh] w-[520px] max-w-full overflow-auto p-6">
             <h1 id="home-settings-title" className="pb-4 text-base font-semibold">Réglages</h1>
             <SettingsForm />
           </div>

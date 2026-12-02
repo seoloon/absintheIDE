@@ -83,6 +83,9 @@ pub fn create_window(app: &AppHandle, opts: NewWindow) -> Result<WindowId, Strin
         .inner_size(1100.0, 720.0)
         .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
         .visible(false)
+        // WebView2's browser keys (F5/Ctrl+R reload, Ctrl+P print, find bar…) would otherwise act where the
+        // page does not take the key, e.g. reloading the whole UI. Editing keys (copy, paste…) stay.
+        .browser_accelerator_keys(false)
         .disable_drag_drop_handler();
     #[cfg(target_os = "macos")]
     let b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
