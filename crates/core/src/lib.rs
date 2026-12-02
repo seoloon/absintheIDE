@@ -3,6 +3,7 @@
 
 pub mod events;
 pub mod fs;
+pub mod geometry;
 pub mod ids;
 pub mod persist;
 pub mod registry;
