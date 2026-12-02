@@ -2,7 +2,13 @@
 //! multiplexes it to every window's `@codemirror/lsp-client`. No Tauri dependency: the UI is reached
 //! through `absinthe_core::events::EventSink`.
 
+pub mod config;
 pub mod framing;
 pub mod mux;
+pub mod process;
+pub mod root;
+pub mod supervisor;
 pub mod text;
 pub mod uri;
+
+pub use supervisor::{Lsp, ServerKey};

@@ -1,0 +1,728 @@
+//! Server processes owned by the core: one tokio task per (server, root) runs the process, its `Mux`, and
+//! its life — lazy start, relaunch at most 3 times in 3 minutes, stop after 10 minutes without an open
+//! document, stderr kept for « Sortie ». `Lsp` methods only post to that task: they never block.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use absinthe_core::changeset::Rope;
+use absinthe_core::events::{CoreEvent, EventSink, LspState};
+use absinthe_core::fs::Fs;
+use absinthe_core::ids::WindowId;
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWrite, BufReader};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+
+use crate::config::{Registry, ServerConfig};
+use crate::framing::{read_message, write_message};
+use crate::mux::{Mux, MuxConfig, Route};
+use crate::process::Launcher;
+use crate::root::find_root;
+use crate::uri::path_to_uri;
+
+pub const IDLE: Duration = Duration::from_secs(10 * 60);
+pub const RESTART_WINDOW: Duration = Duration::from_secs(3 * 60);
+pub const MAX_RESTARTS: usize = 3;
+const BACKOFF: Duration = Duration::from_secs(1);
+const GRACE: Duration = Duration::from_secs(2);
+const LOG_CAP: usize = 256 * 1024;
+const SHUTDOWN_ID: &str = "absinthe-shutdown";
+
+/// One server process: which server, at which root. Written `id@root` for the UI.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ServerKey {
+    pub server: String,
+    pub root: PathBuf,
+}
+
+impl fmt::Display for ServerKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}@{}", self.server, self.root.display())
+    }
+}
+
+impl FromStr for ServerKey {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        let (server, root) = s.split_once('@').ok_or(())?;
+        Ok(ServerKey { server: server.into(), root: root.into() })
+    }
+}
+
+enum Cmd {
+    Open { uri: String, language_id: String, version: u64, text: Rope },
+    Change { uri: String, version: u64, changes: Vec<Value>, after: Rope },
+    Save { uri: String },
+    Close { uri: String },
+    Client { client: WindowId, msg: Value },
+    ClientGone(WindowId),
+    Restart,
+    Shutdown(oneshot::Sender<()>),
+    // From the process readers; `launch_no` tells a relaunched process from the previous one.
+    FromServer { launch_no: u64, msg: Value },
+    Exited { launch_no: u64, error: Option<String> },
+}
+
+struct Handle {
+    tx: mpsc::UnboundedSender<Cmd>,
+    state: Arc<Mutex<LspState>>,
+    log: Arc<Mutex<String>>,
+}
+
+struct Shared {
+    registry: Registry,
+    fs: Arc<dyn Fs>,
+    sink: Arc<dyn EventSink>,
+    launcher: Arc<dyn Launcher>,
+    servers: Mutex<HashMap<ServerKey, Handle>>,
+}
+
+#[derive(Clone)]
+pub struct Lsp(Arc<Shared>);
+
+fn push_log(log: &Mutex<String>, text: &str) {
+    let mut log = log.lock().unwrap();
+    log.push_str(text);
+    if log.len() > LOG_CAP {
+        let mut cut = log.len() - LOG_CAP;
+        while !log.is_char_boundary(cut) {
+            cut += 1;
+        }
+        log.drain(..cut);
+    }
+}
+
+impl Lsp {
+    pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>) -> Self {
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, servers: Mutex::new(HashMap::new()) }))
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.0.registry
+    }
+
+    /// The servers for `file` of project `workspace`, in priority order (none outside the project or
+    /// without a root marker). Reads marker files: call it when a document opens, not per keystroke.
+    pub async fn servers_for(&self, workspace: &Path, file: &Path) -> Vec<ServerKey> {
+        let mut keys = Vec::new();
+        for s in self.0.registry.servers_for(file) {
+            if let Some(root) = find_root(self.0.fs.as_ref(), workspace, file, s).await {
+                keys.push(ServerKey { server: s.id.clone(), root });
+            }
+        }
+        keys
+    }
+
+    /// Posts to the server's task; `start`: launch it first if it is not running.
+    /// Starting needs a tokio runtime (Tauri commands have one).
+    fn post(&self, key: &ServerKey, cmd: Cmd, start: bool) -> bool {
+        let mut servers = self.0.servers.lock().unwrap();
+        if !servers.contains_key(key) {
+            let Some(cfg) = start.then(|| self.0.registry.server(&key.server)).flatten() else { return false };
+            let handle = Actor::spawn(self.0.clone(), key.clone(), cfg.clone());
+            servers.insert(key.clone(), handle);
+        }
+        servers[key].tx.send(cmd).is_ok()
+    }
+
+    /// A document of this server's language opened in the core; starts the server if needed.
+    pub fn open(&self, key: &ServerKey, path: &Path, version: u64, text: Rope) {
+        let language_id = self.0.registry.language_of(path).unwrap_or("plaintext").to_string();
+        self.post(key, Cmd::Open { uri: path_to_uri(path), language_id, version, text }, true);
+    }
+
+    /// The document accepted `changes` (collab change sets, in order) and is now `after` at `version`.
+    pub fn change(&self, key: &ServerKey, path: &Path, version: u64, changes: Vec<Value>, after: Rope) {
+        self.post(key, Cmd::Change { uri: path_to_uri(path), version, changes, after }, false);
+    }
+
+    pub fn save(&self, key: &ServerKey, path: &Path) {
+        self.post(key, Cmd::Save { uri: path_to_uri(path) }, false);
+    }
+
+    pub fn close(&self, key: &ServerKey, path: &Path) {
+        self.post(key, Cmd::Close { uri: path_to_uri(path) }, false);
+    }
+
+    /// A message from `client`'s `@codemirror/lsp-client`. A request to a stopped server fails at once.
+    pub fn client_message(&self, key: &ServerKey, client: &WindowId, msg: Value) {
+        let id = msg.get("method").and(msg.get("id")).cloned();
+        if !self.post(key, Cmd::Client { client: client.clone(), msg }, false)
+            && let Some(id) = id
+        {
+            let message = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": "le serveur est arrêté" } });
+            self.0.sink.to_window(client, CoreEvent::LspMessage { server: key.to_string(), message });
+        }
+    }
+
+    /// The window closed or reloaded: its pending requests are cancelled.
+    pub fn client_gone(&self, client: &WindowId) {
+        for h in self.0.servers.lock().unwrap().values() {
+            let _ = h.tx.send(Cmd::ClientGone(client.clone()));
+        }
+    }
+
+    /// Relaunch now, whatever the state (« Redémarrer » button).
+    pub fn restart(&self, key: &ServerKey) {
+        self.post(key, Cmd::Restart, false);
+    }
+
+    /// `None`: not running (never started, or stopped after idling).
+    pub fn state(&self, key: &ServerKey) -> Option<LspState> {
+        self.0.servers.lock().unwrap().get(key).map(|h| h.state.lock().unwrap().clone())
+    }
+
+    /// The server's stderr and log messages (last 256 KiB).
+    pub fn log(&self, key: &ServerKey) -> String {
+        self.0.servers.lock().unwrap().get(key).map(|h| h.log.lock().unwrap().clone()).unwrap_or_default()
+    }
+
+    /// Asks every server to shut down (`shutdown` + `exit`), killing those that do not within 2 s.
+    pub async fn shutdown_all(&self) {
+        let handles: Vec<Handle> = self.0.servers.lock().unwrap().drain().map(|(_, h)| h).collect();
+        let mut acks = Vec::new();
+        for h in handles {
+            let (tx, rx) = oneshot::channel();
+            if h.tx.send(Cmd::Shutdown(tx)).is_ok() {
+                acks.push(rx);
+            }
+        }
+        for rx in acks {
+            let _ = tokio::time::timeout(GRACE * 2, rx).await;
+        }
+    }
+}
+
+struct Actor {
+    shared: Arc<Shared>,
+    key: ServerKey,
+    cfg: ServerConfig,
+    tx: mpsc::UnboundedSender<Cmd>,
+    rx: mpsc::UnboundedReceiver<Cmd>,
+    state: Arc<Mutex<LspState>>,
+    log: Arc<Mutex<String>>,
+    mux: Mux,
+    clients: HashSet<WindowId>,
+    launch_no: u64,
+    stdin: Option<Box<dyn AsyncWrite + Send + Unpin>>,
+    guard: Option<Box<dyn Send>>,
+    stderr_task: Option<JoinHandle<()>>,
+    /// Initialized at least once since the last launch: a later exit is a crash.
+    ran: bool,
+    crashes: VecDeque<Instant>,
+    restart_at: Option<Instant>,
+    idle_since: Option<Instant>,
+}
+
+impl Actor {
+    fn spawn(shared: Arc<Shared>, key: ServerKey, cfg: ServerConfig) -> Handle {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let state = Arc::new(Mutex::new(LspState::Starting));
+        let log = Arc::new(Mutex::new(String::new()));
+        let mux = Mux::new(MuxConfig { root: key.root.clone(), init_options: cfg.init_options.clone(), settings: cfg.settings.clone() });
+        let actor = Actor {
+            shared,
+            key,
+            cfg,
+            tx: tx.clone(),
+            rx,
+            state: state.clone(),
+            log: log.clone(),
+            mux,
+            clients: HashSet::new(),
+            launch_no: 0,
+            stdin: None,
+            guard: None,
+            stderr_task: None,
+            ran: false,
+            crashes: VecDeque::new(),
+            restart_at: None,
+            idle_since: None,
+        };
+        tokio::spawn(actor.run());
+        Handle { tx, state, log }
+    }
+
+    fn set_state(&self, s: LspState) {
+        *self.state.lock().unwrap() = s.clone();
+        self.shared.sink.to_all(CoreEvent::LspStatus { server: self.key.to_string(), state: s });
+    }
+
+    fn failed(&self) -> bool {
+        matches!(*self.state.lock().unwrap(), LspState::Failed { .. })
+    }
+
+    async fn route(&mut self, routes: Vec<Route>) {
+        for r in routes {
+            match r {
+                Route::Server(msg) => {
+                    // A write error means the process is gone: its reader reports the exit.
+                    if let Some(stdin) = self.stdin.as_mut() {
+                        let _ = write_message(stdin, &msg).await;
+                    }
+                }
+                Route::Client(c, message) => self.shared.sink.to_window(&c, CoreEvent::LspMessage { server: self.key.to_string(), message }),
+                Route::AllClients(message) => {
+                    for c in &self.clients {
+                        self.shared.sink.to_window(c, CoreEvent::LspMessage { server: self.key.to_string(), message: message.clone() });
+                    }
+                }
+                Route::Log(text) => push_log(&self.log, &format!("{text}\n")),
+            }
+        }
+    }
+
+    async fn launch(&mut self) {
+        self.restart_at = None;
+        self.ran = false;
+        self.set_state(LspState::Starting);
+        let p = match self.shared.launcher.launch(&self.cfg.command, &self.cfg.args, &self.key.root) {
+            Ok(p) => p,
+            Err(e) => {
+                let message = if e.kind() == io::ErrorKind::NotFound {
+                    format!("« {} » est introuvable : le serveur {} n'est pas installé.", self.cfg.command, self.cfg.id)
+                } else {
+                    format!("« {} » n'a pas pu démarrer : {e}", self.cfg.command)
+                };
+                push_log(&self.log, &format!("{message}\n"));
+                self.give_up(message, self.cfg.install.clone()).await;
+                return;
+            }
+        };
+        self.launch_no += 1;
+        let (launch_no, tx) = (self.launch_no, self.tx.clone());
+        tokio::spawn(async move {
+            let mut out = BufReader::new(p.stdout);
+            let error = loop {
+                match read_message(&mut out).await {
+                    Ok(Some(msg)) => {
+                        if tx.send(Cmd::FromServer { launch_no, msg }).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(None) => break None,
+                    Err(e) => break Some(e.to_string()),
+                }
+            };
+            let _ = tx.send(Cmd::Exited { launch_no, error });
+        });
+        let log = self.log.clone();
+        let mut err = p.stderr;
+        self.stderr_task = Some(tokio::spawn(async move {
+            let mut buf = vec![0; 8192];
+            while let Ok(n) = err.read(&mut buf).await {
+                if n == 0 {
+                    break;
+                }
+                push_log(&log, &String::from_utf8_lossy(&buf[..n]));
+            }
+        }));
+        self.stdin = Some(p.stdin);
+        self.guard = Some(p.guard);
+        let routes = self.mux.start();
+        self.route(routes).await;
+    }
+
+    async fn give_up(&mut self, message: String, install: Option<String>) {
+        self.kill();
+        let routes = self.mux.abort();
+        self.route(routes).await;
+        self.set_state(LspState::Failed { message, install });
+    }
+
+    fn kill(&mut self) {
+        self.stdin = None;
+        self.guard = None;
+    }
+
+    async fn on_exit(&mut self, error: Option<String>) {
+        self.kill();
+        if let Some(task) = self.stderr_task.take() {
+            // The pipe closes with the process: its last words explain the exit.
+            let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
+        }
+        if let Some(e) = &error {
+            push_log(&self.log, &format!("flux du serveur illisible : {e}\n"));
+        }
+        if !self.ran {
+            let log = self.log.lock().unwrap().clone();
+            let tail: String = log.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect();
+            let message = format!("« {} » s'est arrêté avant d'être prêt.\n{}", self.cfg.command, tail.trim());
+            self.give_up(message, self.cfg.install.clone()).await;
+            return;
+        }
+        let now = Instant::now();
+        while self.crashes.front().is_some_and(|t| now.duration_since(*t) > RESTART_WINDOW) {
+            self.crashes.pop_front();
+        }
+        self.crashes.push_back(now);
+        if self.crashes.len() > MAX_RESTARTS {
+            let message = format!("{} s'est arrêté {} fois en {} min : il n'est plus relancé.", self.cfg.id, self.crashes.len(), RESTART_WINDOW.as_secs() / 60);
+            push_log(&self.log, &format!("{message}\n"));
+            self.give_up(message, None).await;
+            return;
+        }
+        let routes = self.mux.abort();
+        self.route(routes).await;
+        self.set_state(LspState::Restarting { attempt: self.crashes.len() as u32 });
+        self.restart_at = Some(now + BACKOFF);
+    }
+
+    /// `shutdown`, then `exit`, then kill: at most 2 × 2 s.
+    async fn stop_process(&mut self) {
+        if self.stdin.is_some() && self.mux.is_initialized() {
+            let shutdown = json!({ "jsonrpc": "2.0", "id": SHUTDOWN_ID, "method": "shutdown" });
+            let exit = json!({ "jsonrpc": "2.0", "method": "exit" });
+            self.route(vec![Route::Server(shutdown)]).await;
+            let launch_no = self.launch_no;
+            let _ = tokio::time::timeout(GRACE, async {
+                while let Some(cmd) = self.rx.recv().await {
+                    match cmd {
+                        Cmd::FromServer { launch_no: g, msg } if g == launch_no && msg.get("id") == Some(&json!(SHUTDOWN_ID)) => return,
+                        Cmd::Exited { launch_no: g, .. } if g == launch_no => return,
+                        _ => {}
+                    }
+                }
+            })
+            .await;
+            self.route(vec![Route::Server(exit)]).await;
+            let _ = tokio::time::timeout(GRACE, async {
+                while let Some(cmd) = self.rx.recv().await {
+                    if matches!(cmd, Cmd::Exited { launch_no: g, .. } if g == launch_no) {
+                        return;
+                    }
+                }
+            })
+            .await;
+        }
+        self.kill();
+        let routes = self.mux.abort();
+        self.route(routes).await;
+    }
+
+    /// Idle for long enough: leave the map (unless a command is already on its way) and stop.
+    fn retire(&mut self) -> bool {
+        let mut servers = self.shared.servers.lock().unwrap();
+        if !self.rx.is_empty() {
+            return false;
+        }
+        servers.remove(&self.key);
+        true
+    }
+
+    async fn run(mut self) {
+        self.launch().await;
+        loop {
+            let idle_at = self.idle_since.filter(|_| self.mux.open_documents() == 0).map(|t| t + IDLE);
+            let cmd = tokio::select! {
+                cmd = self.rx.recv() => cmd,
+                _ = tokio::time::sleep_until(idle_at.unwrap_or_else(Instant::now)), if idle_at.is_some() => {
+                    if self.retire() {
+                        self.stop_process().await;
+                        self.set_state(LspState::Stopped);
+                        return;
+                    }
+                    continue;
+                }
+                _ = tokio::time::sleep_until(self.restart_at.unwrap_or_else(Instant::now)), if self.restart_at.is_some() => {
+                    self.launch().await;
+                    continue;
+                }
+            };
+            let Some(cmd) = cmd else { return };
+            match cmd {
+                Cmd::Open { uri, language_id, version, text } => {
+                    self.idle_since = None;
+                    let routes = self.mux.did_open(&uri, &language_id, version, text);
+                    self.route(routes).await;
+                }
+                Cmd::Change { uri, version, changes, after } => {
+                    let routes = self.mux.did_change(&uri, version, &changes, &after);
+                    self.route(routes).await;
+                }
+                Cmd::Save { uri } => {
+                    let routes = self.mux.did_save(&uri);
+                    self.route(routes).await;
+                }
+                Cmd::Close { uri } => {
+                    let routes = self.mux.did_close(&uri);
+                    self.route(routes).await;
+                    if self.mux.open_documents() == 0 {
+                        self.idle_since = Some(Instant::now());
+                    }
+                }
+                Cmd::Client { client, msg } => {
+                    self.clients.insert(client.clone());
+                    let mut routes = self.mux.client_message(&client, msg);
+                    if self.failed() {
+                        routes.extend(self.mux.abort());
+                    }
+                    self.route(routes).await;
+                }
+                Cmd::ClientGone(client) => {
+                    self.clients.remove(&client);
+                    let routes = self.mux.client_gone(&client);
+                    self.route(routes).await;
+                }
+                Cmd::Restart => {
+                    self.crashes.clear();
+                    self.stop_process().await;
+                    self.launch().await;
+                }
+                Cmd::Shutdown(ack) => {
+                    self.stop_process().await;
+                    self.set_state(LspState::Stopped);
+                    let _ = ack.send(());
+                    return;
+                }
+                Cmd::FromServer { launch_no, msg } if launch_no == self.launch_no => {
+                    let was = self.mux.is_initialized();
+                    let routes = self.mux.server_message(msg);
+                    self.route(routes).await;
+                    if !was && self.mux.is_initialized() {
+                        self.ran = true;
+                        self.set_state(LspState::Running);
+                    } else if !was && !self.mux.is_initializing() && self.stdin.is_some() {
+                        let message = format!("{} a refusé l'initialisation (voir Sortie).", self.cfg.id);
+                        self.give_up(message, None).await;
+                    }
+                }
+                Cmd::Exited { launch_no, error } if launch_no == self.launch_no && self.stdin.is_some() => self.on_exit(error).await,
+                Cmd::FromServer { .. } | Cmd::Exited { .. } => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::process::Process;
+    use absinthe_core::events::RecordingSink;
+    use absinthe_core::fs::LocalFs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncWriteExt, duplex, split};
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Behavior {
+        Normal,
+        /// Crashes right after answering `initialize`, on the first `n` launches.
+        CrashAfterInit(usize),
+        /// Prints an error and exits at once (rustup's proxy without the component).
+        ExitAtOnce,
+        Missing,
+    }
+
+    struct Fake {
+        behavior: Behavior,
+        launches: AtomicUsize,
+        /// (launch number, message received)
+        received: Arc<Mutex<Vec<(usize, Value)>>>,
+    }
+
+    impl Fake {
+        fn new(behavior: Behavior) -> Arc<Self> {
+            Arc::new(Fake { behavior, launches: AtomicUsize::new(0), received: Arc::default() })
+        }
+        fn launches(&self) -> usize {
+            self.launches.load(Ordering::SeqCst)
+        }
+        fn received(&self, launch: usize) -> Vec<Value> {
+            self.received.lock().unwrap().iter().filter(|(n, _)| *n == launch).map(|(_, v)| v.clone()).collect()
+        }
+    }
+
+    impl Launcher for Fake {
+        fn launch(&self, _command: &str, _args: &[String], _cwd: &Path) -> io::Result<Process> {
+            let n = self.launches.fetch_add(1, Ordering::SeqCst) + 1;
+            if self.behavior == Behavior::Missing {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            let (core, server) = duplex(1 << 20);
+            let (core_err, mut server_err) = duplex(4096);
+            let (core_out, core_in) = split(core);
+            let (kill_tx, mut kill_rx) = oneshot::channel::<()>();
+            let (behavior, received) = (self.behavior, self.received.clone());
+            tokio::spawn(async move {
+                if behavior == Behavior::ExitAtOnce {
+                    let _ = server_err.write_all(b"error: Unknown binary 'rust-analyzer.exe' in official toolchain").await;
+                    return;
+                }
+                let (r, mut w) = split(server);
+                let mut r = BufReader::new(r);
+                loop {
+                    let msg = tokio::select! {
+                        m = read_message(&mut r) => m,
+                        _ = &mut kill_rx => return,
+                    };
+                    let Ok(Some(msg)) = msg else { return };
+                    received.lock().unwrap().push((n, msg.clone()));
+                    let answer = match msg["method"].as_str() {
+                        Some("initialize") => Some(json!({ "capabilities": { "textDocumentSync": 2, "hoverProvider": true } })),
+                        Some("shutdown") => Some(Value::Null),
+                        Some("textDocument/hover") => Some(json!({ "contents": "doc" })),
+                        Some("exit") => return,
+                        _ => None,
+                    };
+                    if let Some(result) = answer {
+                        let _ = write_message(&mut w, &json!({ "jsonrpc": "2.0", "id": msg["id"], "result": result })).await;
+                    }
+                    if matches!(behavior, Behavior::CrashAfterInit(k) if n <= k) && msg["method"] == "initialize" {
+                        return;
+                    }
+                }
+            });
+            Ok(Process { stdin: Box::new(core_in), stdout: Box::new(core_out), stderr: Box::new(core_err), guard: Box::new(kill_tx) })
+        }
+    }
+
+    fn key() -> ServerKey {
+        ServerKey { server: "rust-analyzer".into(), root: std::env::temp_dir().join("p") }
+    }
+
+    fn file() -> PathBuf {
+        key().root.join("src").join("main.rs")
+    }
+
+    fn lsp(fake: &Arc<Fake>) -> (Lsp, Arc<RecordingSink>) {
+        let sink = Arc::new(RecordingSink::default());
+        let (registry, _) = Registry::load(None);
+        (Lsp::new(registry, Arc::new(LocalFs), sink.clone(), fake.clone()), sink)
+    }
+
+    fn states(sink: &RecordingSink) -> Vec<LspState> {
+        sink.0.lock().unwrap().iter().filter_map(|(_, e)| if let CoreEvent::LspStatus { state, .. } = e { Some(state.clone()) } else { None }).collect()
+    }
+
+    fn messages_to(sink: &RecordingSink, window: &str) -> Vec<Value> {
+        sink.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(w, e)| match e {
+                CoreEvent::LspMessage { message, .. } if w.as_ref().is_some_and(|w| w.0 == window) => Some(message.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Waits (in paused tokio time) until `cond` holds.
+    async fn until(what: &str, mut cond: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(3600);
+        while !cond() {
+            assert!(Instant::now() < deadline, "jamais : {what}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn client_messages_reach_server_and_back() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
+        let w1 = WindowId::from("w1");
+        lsp.client_message(&key(), &w1, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
+        until("initialize répondu", || !messages_to(&sink, "w1").is_empty()).await;
+        assert_eq!(messages_to(&sink, "w1")[0]["result"]["capabilities"]["hoverProvider"], true);
+        let hover = json!({ "jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": { "textDocument": { "uri": path_to_uri(&file()) }, "position": { "line": 0, "character": 3 } } });
+        lsp.client_message(&key(), &w1, hover);
+        until("survol répondu", || messages_to(&sink, "w1").len() == 2).await;
+        assert_eq!(messages_to(&sink, "w1")[1], json!({ "jsonrpc": "2.0", "id": 2, "result": { "contents": "doc" } }));
+        assert_eq!(lsp.state(&key()), Some(LspState::Running));
+        let methods: Vec<Value> = fake.received(1).iter().map(|m| m["method"].clone()).collect();
+        assert_eq!(methods, [json!("initialize"), json!("initialized"), json!("textDocument/didOpen"), json!("textDocument/hover")], "one initialize: the window's is answered by the core");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn supervisor_gives_up_after_three_crashes() {
+        let fake = Fake::new(Behavior::CrashAfterInit(usize::MAX));
+        let (lsp, sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
+        until("en échec", || matches!(lsp.state(&key()), Some(LspState::Failed { .. }))).await;
+        assert_eq!(fake.launches(), 4, "the first launch and 3 relaunches");
+        let restarts: Vec<LspState> = states(&sink).into_iter().filter(|s| matches!(s, LspState::Restarting { .. })).collect();
+        assert_eq!(restarts, [LspState::Restarting { attempt: 1 }, LspState::Restarting { attempt: 2 }, LspState::Restarting { attempt: 3 }]);
+        let Some(LspState::Failed { message, install }) = lsp.state(&key()) else { unreachable!() };
+        assert!(message.contains("4 fois en 3 min"), "{message}");
+        assert_eq!(install, None, "installed: nothing to propose");
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(fake.launches(), 4, "no more relaunches");
+        // « Redémarrer » tries again.
+        lsp.restart(&key());
+        until("relancé", || fake.launches() == 5).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restart_replays_open_documents() {
+        let fake = Fake::new(Behavior::CrashAfterInit(1));
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
+        lsp.change(&key(), &file(), 2, vec![json!([12, [0, "\n"]])], Rope::from_str("fn main() {}\n"));
+        until("relancé et prêt", || lsp.state(&key()) == Some(LspState::Running)).await;
+        assert_eq!(fake.launches(), 2);
+        until("didOpen renvoyé", || fake.received(2).iter().any(|m| m["method"] == "textDocument/didOpen")).await;
+        let open = fake.received(2).into_iter().find(|m| m["method"] == "textDocument/didOpen").unwrap();
+        assert_eq!(open["params"]["textDocument"]["text"], "fn main() {}\n");
+        assert_eq!(open["params"]["textDocument"]["version"], 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_server_is_stopped() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running)).await;
+        lsp.close(&key(), &file());
+        tokio::time::sleep(IDLE - Duration::from_secs(5)).await;
+        assert_eq!(lsp.state(&key()), Some(LspState::Running), "not before 10 minutes");
+        until("arrêté", || lsp.state(&key()).is_none()).await;
+        let methods: Vec<Value> = fake.received(1).iter().map(|m| m["method"].clone()).collect();
+        assert!(methods.ends_with(&[json!("textDocument/didClose"), json!("shutdown"), json!("exit")]), "{methods:?}");
+        // The next document starts it again.
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("relancé", || lsp.state(&key()) == Some(LspState::Running)).await;
+        assert_eq!(fake.launches(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn missing_server_reports_install_command() {
+        let fake = Fake::new(Behavior::Missing);
+        let (lsp, sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("en échec", || matches!(lsp.state(&key()), Some(LspState::Failed { .. }))).await;
+        let Some(LspState::Failed { message, install }) = lsp.state(&key()) else { unreachable!() };
+        assert!(message.contains("introuvable"), "{message}");
+        assert_eq!(install.as_deref(), Some("rustup component add rust-analyzer"));
+        // A window asking meanwhile gets an answer, not a timeout.
+        lsp.client_message(&key(), &WindowId::from("w1"), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
+        until("réponse", || !messages_to(&sink, "w1").is_empty()).await;
+        assert!(messages_to(&sink, "w1")[0].get("error").is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn server_that_exits_before_initialize_is_not_restarted() {
+        let fake = Fake::new(Behavior::ExitAtOnce);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("en échec", || matches!(lsp.state(&key()), Some(LspState::Failed { .. }))).await;
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(fake.launches(), 1);
+        let Some(LspState::Failed { message, install }) = lsp.state(&key()) else { unreachable!() };
+        assert!(message.contains("Unknown binary"), "stderr explains why: {message}");
+        assert_eq!(install.as_deref(), Some("rustup component add rust-analyzer"));
+        assert!(lsp.log(&key()).contains("Unknown binary"));
+    }
+
+    #[test]
+    fn server_key_roundtrips_as_text() {
+        let k = ServerKey { server: "vtsls".into(), root: PathBuf::from("/p/a@b") };
+        assert_eq!(k.to_string().parse::<ServerKey>(), Ok(k));
+    }
+}

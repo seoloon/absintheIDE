@@ -24,6 +24,23 @@ pub enum CoreEvent {
     ConfirmClose { workspace: Option<WorkspaceId>, dirty: Vec<String>, running: Vec<String> },
     /// Settings changed (in any window): every window applies them.
     SettingsChanged { settings: Settings },
+    /// A language server message for this window's LSP client of `server` (`absinthe_lsp::ServerKey`).
+    LspMessage { server: String, message: serde_json::Value },
+    /// A language server changed state (status bar, « Sortie »).
+    LspStatus { server: String, state: LspState },
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum LspState {
+    Starting,
+    Running,
+    /// Crashed after it ran; relaunched (attempt 1..=3).
+    Restarting { attempt: u32 },
+    /// Will not be relaunched by itself: `install` is the command to propose when it is missing.
+    Failed { message: String, install: Option<String> },
+    /// Stopped after staying idle; starts again with the next document.
+    Stopped,
 }
 
 /// Test double: records every event with its target window (`None` = all windows).
@@ -36,5 +53,19 @@ impl EventSink for RecordingSink {
     }
     fn to_all(&self, ev: CoreEvent) {
         self.0.lock().unwrap().push((None, ev));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lsp_status_serializes_with_kind() {
+        let ev = CoreEvent::LspStatus { server: "rust-analyzer@/p".into(), state: LspState::Failed { message: "absent".into(), install: Some("rustup component add rust-analyzer".into()) } };
+        assert_eq!(
+            serde_json::to_value(ev).unwrap(),
+            serde_json::json!({ "type": "lspStatus", "server": "rust-analyzer@/p", "state": { "kind": "failed", "message": "absent", "install": "rustup component add rust-analyzer" } })
+        );
     }
 }

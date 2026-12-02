@@ -95,9 +95,10 @@ impl Mux {
 - `supervisor` :
 ```rust
 pub struct ServerKey { pub server: String, pub root: PathBuf }   // Display/FromStr : "id@racine"
-pub struct Timings { pub idle: Duration /*10 min*/, pub restart_window: Duration /*3 min*/, pub max_restarts: u32 /*3*/, pub grace: Duration /*2 s*/ }
+pub const IDLE: Duration /*10 min*/; pub const RESTART_WINDOW: Duration /*3 min*/; pub const MAX_RESTARTS: usize /*3*/;  // + BACKOFF 1 s, GRACE 2 s
 impl Lsp {
   pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>) -> Self;
+  pub fn registry(&self) -> &Registry;
   pub async fn servers_for(&self, workspace: &Path, file: &Path) -> Vec<ServerKey>;
   pub fn open(&self, key: &ServerKey, path: &Path, version: u64, text: Rope);   // démarre si besoin
   pub fn change(&self, key: &ServerKey, path: &Path, version: u64, changes: Vec<Value>, after: Rope);
@@ -120,6 +121,14 @@ impl Lsp {
 - [ ] **Step 4 (supervisor, Review Focus):** lanceur factice en mémoire (`tokio::io::duplex`, serveur LSP minimal scriptable) ; tests `supervisor::client_messages_reach_server_and_back`, `supervisor::supervisor_gives_up_after_three_crashes`, `supervisor::restart_replays_open_documents`, `supervisor::idle_server_is_stopped`, `supervisor::missing_server_reports_install_command`, `supervisor::server_that_exits_before_initialize_is_not_restarted` (temps tokio en pause) → échouent ; écrire `process.rs` et `supervisor.rs` (une tâche tokio par serveur, canal de commandes non borné, tâche de lecture stdout, tâche stderr → journal) ; passent.
 - [ ] **Step 5 (serveur réel):** `tests/rust_analyzer.rs::rust_analyzer_publishes_diagnostics_and_answers_hover` (`#[ignore]`, binaire dans `ABSINTHE_TEST_RUST_ANALYZER`, défaut `rust-analyzer`) : petit projet Cargo temporaire avec une erreur de type, `open`, `initialize` d'une fenêtre, diagnostics reçus, survol répondu. Lancer : `ABSINTHE_TEST_RUST_ANALYZER=<binaire> cargo test -p absinthe-lsp --test rust_analyzer -- --ignored`.
 - [ ] **Step 6: Vérifier** (les 4 commandes) ; **Commit** `feat(lsp): registre languages.toml, racines et superviseur de serveurs`
+
+> **Fait en 2a (à savoir pour la suite) :** `Lsp::open` démarre la tâche du serveur avec `tokio::spawn` : l'appeler
+> depuis une commande Tauri `async` ou une tâche tokio (pas depuis `setup` ni un gestionnaire d'événement de fenêtre) ;
+> les autres méthodes ne font que poster et s'appellent de partout. `Mux::is_initializing()` existe (échec d'`initialize`).
+> Le `rust-analyzer` du `PATH` de la machine de l'assistant est le proxy rustup sans composant : il échoue au démarrage
+> (« Unknown binary ») → état `Failed` avec la commande d'installation, comme prévu ; le vrai binaire est celui de
+> l'extension VS Code (`~/.vscode/extensions/rust-lang.rust-analyzer-*/server/rust-analyzer.exe`). Test réel :
+> diagnostic `rustc` « mismatched types » et survol `let x: i32` reçus en 18 s.
 
 ### Task 3: Branchement cœur ↔ Tauri ↔ éditeur (diagnostics, complétion, survol, signature, définition, références, formatage) — 2b
 

@@ -1,0 +1,191 @@
+//! `languages.toml`: languages (LSP id ↔ file extensions) and the servers that handle them. Defaults are
+//! embedded; the user's file replaces entries by `id`, disables them, or adds new ones, without recompiling.
+
+use std::path::Path;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+const DEFAULTS: &str = include_str!("languages.toml");
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct LanguageConfig {
+    pub id: String,
+    pub extensions: Vec<String>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+/// A file that marks a root, optionally only when it contains `contains`. Written `"Cargo.toml"` or
+/// `{ file = "Cargo.toml", contains = "[workspace]" }`.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(from = "MarkerRepr")]
+pub struct Marker {
+    pub file: String,
+    pub contains: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MarkerRepr {
+    File(String),
+    Full { file: String, contains: Option<String> },
+}
+
+impl From<MarkerRepr> for Marker {
+    fn from(m: MarkerRepr) -> Self {
+        match m {
+            MarkerRepr::File(file) => Marker { file, contains: None },
+            MarkerRepr::Full { file, contains } => Marker { file, contains },
+        }
+    }
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct ServerConfig {
+    pub id: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    pub languages: Vec<String>,
+    #[serde(default)]
+    pub root_markers: Vec<Marker>,
+    #[serde(default)]
+    pub workspace_markers: Vec<Marker>,
+    pub install: Option<String>,
+    #[serde(default)]
+    pub init_options: Value,
+    #[serde(default)]
+    pub settings: Value,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Deserialize, Default)]
+struct File {
+    #[serde(default)]
+    language: Vec<LanguageConfig>,
+    #[serde(default)]
+    server: Vec<ServerConfig>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Registry {
+    languages: Vec<LanguageConfig>,
+    servers: Vec<ServerConfig>,
+}
+
+/// Same `id`: the user's entry replaces the default in place; new ids are appended.
+fn merge<T>(base: &mut Vec<T>, user: Vec<T>, id: impl Fn(&T) -> &str) {
+    for u in user {
+        match base.iter().position(|b| id(b) == id(&u)) {
+            Some(i) => base[i] = u,
+            None => base.push(u),
+        }
+    }
+}
+
+impl Registry {
+    /// The defaults merged with the user's file; an invalid user file is reported and ignored.
+    pub fn load(user: Option<&str>) -> (Registry, Option<String>) {
+        let defaults: File = toml::from_str(DEFAULTS).expect("languages.toml embarqué invalide");
+        let mut reg = Registry { languages: defaults.language, servers: defaults.server };
+        let error = match user.map(toml::from_str::<File>) {
+            Some(Ok(u)) => {
+                merge(&mut reg.languages, u.language, |l| &l.id);
+                merge(&mut reg.servers, u.server, |s| &s.id);
+                None
+            }
+            Some(Err(e)) => Some(format!("languages.toml ignoré : {e}")),
+            None => None,
+        };
+        reg.languages.retain(|l| l.enabled);
+        reg.servers.retain(|s| s.enabled);
+        (reg, error)
+    }
+
+    /// LSP language id of a file, from its extension.
+    pub fn language_of(&self, path: &Path) -> Option<&str> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        self.languages.iter().find(|l| l.extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext))).map(|l| l.id.as_str())
+    }
+
+    /// Servers for a file, in priority order.
+    pub fn servers_for(&self, path: &Path) -> Vec<&ServerConfig> {
+        let Some(lang) = self.language_of(path) else { return Vec::new() };
+        self.servers.iter().filter(|s| s.languages.iter().any(|l| l == lang)).collect()
+    }
+
+    pub fn server(&self, id: &str) -> Option<&ServerConfig> {
+        self.servers.iter().find(|s| s.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(reg: &Registry, file: &str) -> Vec<String> {
+        reg.servers_for(Path::new(file)).into_iter().map(|s| s.id.clone()).collect()
+    }
+
+    #[test]
+    fn defaults_parse_and_cover_priority_languages() {
+        let (reg, err) = Registry::load(None);
+        assert_eq!(err, None);
+        assert_eq!(ids(&reg, "src/main.rs"), ["rust-analyzer"]);
+        assert_eq!(ids(&reg, "app/page.tsx"), ["vtsls", "eslint", "tailwindcss"], "TypeScript first: it answers most requests");
+        for f in ["a.ts", "a.js", "a.css", "a.html", "a.json", "Cargo.toml", "ui/app.slint"] {
+            assert!(!ids(&reg, f).is_empty(), "{f}");
+        }
+        assert_eq!(reg.language_of(Path::new("A.TSX")), Some("typescriptreact"));
+        assert!(ids(&reg, "README.md").is_empty());
+        let ra = reg.server("rust-analyzer").unwrap();
+        assert_eq!(ra.install.as_deref(), Some("rustup component add rust-analyzer"));
+        assert_eq!(ra.workspace_markers, [Marker { file: "Cargo.toml".into(), contains: Some("[workspace]".into()) }]);
+        assert_eq!(reg.server("vtsls").unwrap().settings["vtsls"]["autoUseWorkspaceTsdk"], true);
+    }
+
+    #[test]
+    fn user_file_overrides_and_adds_servers() {
+        let user = r#"
+            [[language]]
+            id = "python"
+            extensions = ["py"]
+
+            [[server]]
+            id = "rust-analyzer"
+            command = "C:/outils/rust-analyzer.exe"
+            languages = ["rust"]
+            root_markers = ["Cargo.toml"]
+
+            [[server]]
+            id = "pyright"
+            command = "pyright-langserver"
+            args = ["--stdio"]
+            languages = ["python"]
+
+            [[server]]
+            id = "eslint"
+            command = "x"
+            languages = []
+            enabled = false
+        "#;
+        let (reg, err) = Registry::load(Some(user));
+        assert_eq!(err, None);
+        assert_eq!(reg.server("rust-analyzer").unwrap().command, "C:/outils/rust-analyzer.exe");
+        assert_eq!(ids(&reg, "main.py"), ["pyright"]);
+        assert_eq!(ids(&reg, "a.tsx"), ["vtsls", "tailwindcss"], "eslint disabled");
+    }
+
+    #[test]
+    fn invalid_user_file_keeps_defaults() {
+        let (reg, err) = Registry::load(Some("[[server]]\nid = 3"));
+        assert!(err.unwrap().starts_with("languages.toml ignoré"));
+        assert_eq!(ids(&reg, "main.rs"), ["rust-analyzer"]);
+    }
+}

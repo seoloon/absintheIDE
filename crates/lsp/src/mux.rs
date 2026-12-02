@@ -135,6 +135,11 @@ impl Mux {
         self.init_result.is_some()
     }
 
+    /// The core's `initialize` is in flight.
+    pub fn is_initializing(&self) -> bool {
+        self.init_id.is_some()
+    }
+
     pub fn open_documents(&self) -> usize {
         self.docs.len()
     }

@@ -1,0 +1,127 @@
+# Langages et language servers par défaut d'AbsintheIDE.
+# Le fichier utilisateur (<config>/languages.toml) a le même format : un [[language]] ou [[server]] de même `id`
+# remplace celui-ci, `enabled = false` le désactive, un nouvel `id` ajoute un langage ou un serveur.
+#
+# Serveur :
+#   command, args          programme lancé à la racine trouvée (stdin/stdout = LSP)
+#   languages              identifiants LSP des documents qu'il reçoit (ordre des [[server]] = priorité)
+#   root_markers           fichier qui marque une racine (le plus proche du fichier ouvert) ; { file, contains }
+#                          exige aussi un contenu. Aucun marqueur trouvé : pas de serveur. Liste vide : racine du projet.
+#   workspace_markers      le plus haut dossier (jusqu'à la racine du projet) qui en contient un devient la racine
+#   install                commande proposée (et exécutée après confirmation) si le serveur manque ;
+#                          {servers} = dossier des serveurs npm géré par l'IDE
+#   init_options, settings initializationOptions, et réponses à workspace/configuration (clé = section)
+
+[[language]]
+id = "rust"
+extensions = ["rs"]
+
+[[language]]
+id = "typescript"
+extensions = ["ts", "mts", "cts"]
+
+[[language]]
+id = "typescriptreact"
+extensions = ["tsx"]
+
+[[language]]
+id = "javascript"
+extensions = ["js", "mjs", "cjs"]
+
+[[language]]
+id = "javascriptreact"
+extensions = ["jsx"]
+
+[[language]]
+id = "json"
+extensions = ["json", "jsonc"]
+
+[[language]]
+id = "css"
+extensions = ["css"]
+
+[[language]]
+id = "scss"
+extensions = ["scss"]
+
+[[language]]
+id = "html"
+extensions = ["html", "htm"]
+
+[[language]]
+id = "toml"
+extensions = ["toml"]
+
+[[language]]
+id = "slint"
+extensions = ["slint"]
+
+[[server]]
+id = "rust-analyzer"
+command = "rust-analyzer"
+languages = ["rust"]
+root_markers = ["Cargo.toml"]
+workspace_markers = [{ file = "Cargo.toml", contains = "[workspace]" }]
+install = "rustup component add rust-analyzer"
+
+[[server]]
+id = "vtsls"
+command = "vtsls"
+args = ["--stdio"]
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+root_markers = ["tsconfig.json", "jsconfig.json", "package.json"]
+workspace_markers = ["pnpm-workspace.yaml", { file = "package.json", contains = "\"workspaces\"" }]
+install = "npm install --prefix {servers} @vtsls/language-server"
+[server.settings.vtsls]
+autoUseWorkspaceTsdk = true
+
+[[server]]
+id = "eslint"
+command = "vscode-eslint-language-server"
+args = ["--stdio"]
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+root_markers = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml"]
+install = "npm install --prefix {servers} vscode-langservers-extracted"
+
+[[server]]
+id = "tailwindcss"
+command = "tailwindcss-language-server"
+args = ["--stdio"]
+languages = ["html", "css", "scss", "typescriptreact", "javascriptreact"]
+root_markers = [{ file = "package.json", contains = "tailwindcss" }]
+workspace_markers = ["pnpm-workspace.yaml"]
+install = "npm install --prefix {servers} @tailwindcss/language-server"
+
+[[server]]
+id = "css"
+command = "vscode-css-language-server"
+args = ["--stdio"]
+languages = ["css", "scss"]
+install = "npm install --prefix {servers} vscode-langservers-extracted"
+
+[[server]]
+id = "html"
+command = "vscode-html-language-server"
+args = ["--stdio"]
+languages = ["html"]
+install = "npm install --prefix {servers} vscode-langservers-extracted"
+
+[[server]]
+id = "json"
+command = "vscode-json-language-server"
+args = ["--stdio"]
+languages = ["json"]
+install = "npm install --prefix {servers} vscode-langservers-extracted"
+
+[[server]]
+id = "taplo"
+command = "taplo"
+args = ["lsp", "stdio"]
+languages = ["toml"]
+install = "npm install --prefix {servers} @taplo/cli"
+
+[[server]]
+id = "slint-lsp"
+command = "slint-lsp"
+languages = ["slint"]
+install = "cargo install slint-lsp"
