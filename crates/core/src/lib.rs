@@ -11,6 +11,7 @@ pub mod ids;
 pub mod persist;
 pub mod project;
 pub mod registry;
+pub mod watch;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

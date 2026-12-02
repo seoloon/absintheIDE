@@ -34,6 +34,8 @@ pub struct DocSnapshot {
     pub id: DocId,
     pub text: String,
     pub version: u64,
+    pub dirty: bool,
+    pub conflict: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -100,7 +102,7 @@ impl Document {
     }
 
     pub fn snapshot(&self) -> DocSnapshot {
-        DocSnapshot { id: self.id, text: self.rope.to_string(), version: self.version() }
+        DocSnapshot { id: self.id, text: self.rope.to_string(), version: self.version(), dirty: self.is_dirty(), conflict: self.conflict }
     }
 
     pub fn version(&self) -> u64 {

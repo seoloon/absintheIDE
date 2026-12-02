@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use crate::document::Documents;
 use crate::geometry::pick_fallback;
 use crate::ids::{PanelId, WindowId, WorkspaceId};
 use crate::registry::Registry;
@@ -12,6 +13,8 @@ pub struct Workspace {
     pub root: PathBuf,
     pub name: String,
     pub registry: Registry,
+    /// Open documents of this project, shared by all its windows.
+    pub docs: Documents,
 }
 
 #[derive(Debug, PartialEq)]
@@ -111,7 +114,7 @@ impl App {
         self.next_ws += 1;
         let id = WorkspaceId(self.next_ws);
         let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
-        self.workspaces.insert(id, Workspace { id, root, name, registry: Registry::default() });
+        self.workspaces.insert(id, Workspace { id, root, name, registry: Registry::default(), docs: Documents::default() });
         id
     }
 

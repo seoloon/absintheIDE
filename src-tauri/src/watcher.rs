@@ -1,0 +1,55 @@
+//! One recursive file watcher per open project; bursts are grouped (100 ms) before being handled.
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use absinthe_core::ids::WorkspaceId;
+use absinthe_core::watch::{is_noise, Debouncer, Instant};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use tauri::{AppHandle, Manager};
+
+#[derive(Default)]
+pub struct Watchers(Mutex<HashMap<WorkspaceId, RecommendedWatcher>>);
+
+pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
+    let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        if let Ok(ev) = res {
+            for p in ev.paths.into_iter().filter(|p| !is_noise(p)) {
+                let _ = tx.send(p);
+            }
+        }
+    });
+    let mut watcher = match watcher {
+        Ok(w) => w,
+        Err(e) => return eprintln!("watcher unavailable for {}: {e}", root.display()),
+    };
+    if let Err(e) = watcher.watch(&root, RecursiveMode::Recursive) {
+        return eprintln!("cannot watch {}: {e}", root.display());
+    }
+    app.state::<Watchers>().0.lock().unwrap().insert(ws, watcher);
+
+    let app = app.clone();
+    // Ends when the watcher (and so the sender) is dropped by `unwatch`.
+    tauri::async_runtime::spawn(async move {
+        let mut d = Debouncer::new(Duration::from_millis(100));
+        loop {
+            tokio::select! {
+                p = rx.recv() => match p {
+                    Some(p) => d.push(p, Instant::now()),
+                    None => break,
+                },
+                _ = tokio::time::sleep(Duration::from_millis(25)) => {
+                    if let Some(batch) = d.take_ready(Instant::now()) {
+                        crate::documents::on_disk_changes(&app, ws, batch).await;
+                    }
+                }
+            }
+        }
+    });
+}
+
+pub fn unwatch(app: &AppHandle, ws: WorkspaceId) {
+    app.state::<Watchers>().0.lock().unwrap().remove(&ws);
+}

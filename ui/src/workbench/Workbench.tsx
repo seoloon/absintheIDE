@@ -6,6 +6,7 @@ import { Tab } from "../dock/Tab";
 import { bindWindow } from "../dock/sync";
 import { bindCrossWindowDnd } from "../dock/crossWindowDnd";
 import { FileTree } from "../files/FileTree";
+import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { Toolbar } from "./Toolbar";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { confirmLoss } from "./openProject";
@@ -19,7 +20,7 @@ function Welcome(_: IDockviewPanelProps) {
   );
 }
 
-const components = { welcome: Welcome, files: FileTree };
+const components = { welcome: Welcome, files: FileTree, editor: EditorPanel };
 
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
@@ -28,7 +29,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   useEffect(() => {
     if (!api) return;
-    const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel)];
+    const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
     return () => unbind.forEach((u) => u());
   }, [api, windowLabel, info.dock]);
 
@@ -46,10 +47,14 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       windowLabel,
       workspace,
       dock: api,
-      // shortcut: editors arrive in Task 8; until then a click only selects the file.
-      openFile: () => {},
+      openFile: (path) => {
+        core.openFile(windowLabel, path).then(
+          (p) => api?.getPanel(p.id)?.api.setActive(),
+          (e) => void dialogs.confirm({ title: "Impossible d'ouvrir le fichier", body: String(e), confirmLabel: "Fermer", destructive: false }),
+        );
+      },
     }),
-    [api, windowLabel, workspace],
+    [api, dialogs, windowLabel, workspace],
   );
 
   return (

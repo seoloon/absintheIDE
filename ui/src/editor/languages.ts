@@ -1,0 +1,29 @@
+import type { Extension } from "@codemirror/state";
+import { StreamLanguage } from "@codemirror/language";
+import { rust } from "@codemirror/lang-rust";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import { css } from "@codemirror/lang-css";
+import { html } from "@codemirror/lang-html";
+import { markdown } from "@codemirror/lang-markdown";
+import { yaml } from "@codemirror/lang-yaml";
+import { toml } from "@codemirror/legacy-modes/mode/toml";
+
+/** Syntax highlighting by file extension (no LSP in Phase 1). `.slint` stays plain text until slint-lsp (Phase 2). */
+export function languageFor(path: string): Extension[] {
+  const ext = path.toLowerCase().split(".").pop() ?? "";
+  switch (ext) {
+    case "rs": return [rust()];
+    case "ts": return [javascript({ typescript: true })];
+    case "tsx": return [javascript({ typescript: true, jsx: true })];
+    case "js": case "mjs": case "cjs": return [javascript()];
+    case "jsx": return [javascript({ jsx: true })];
+    case "json": return [json()];
+    case "css": return [css()];
+    case "html": case "htm": return [html()];
+    case "md": case "markdown": return [markdown()];
+    case "yaml": case "yml": return [yaml()];
+    case "toml": return [StreamLanguage.define(toml)];
+    default: return [];
+  }
+}

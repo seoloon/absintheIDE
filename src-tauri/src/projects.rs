@@ -59,6 +59,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
     };
 
     let ws = core.app.lock().unwrap().open_workspace(root.clone());
+    crate::watcher::watch(&app, ws, root.clone());
     let name = core.app.lock().unwrap().workspace(ws).map(|w| w.name.clone()).unwrap_or_default();
     let store = core.store.clone();
     let (recent_root, recent_name) = (root.display().to_string(), name.clone());
@@ -134,6 +135,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
         let store = core.store.clone();
         tauri::async_runtime::spawn_blocking(move || store.save_layout(&root, &layout));
     }
+    crate::watcher::unwatch(app, ws);
     let windows = core.app.lock().unwrap().windows_of(ws);
     let closed = core.app.lock().unwrap().close_workspace(ws);
     if let Some(closed) = closed {
