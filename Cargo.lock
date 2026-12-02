@@ -41,6 +41,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "absinthe-lsp"
+version = "0.1.0"
+dependencies = [
+ "absinthe-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4056,6 +4067,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

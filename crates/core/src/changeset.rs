@@ -15,6 +15,12 @@ pub enum ChangeError {
 /// Applies the change set in place. On error the rope may be partly modified: apply to a clone
 /// when the original must survive.
 pub fn apply(rope: &mut Rope, changes: &Value) -> Result<(), ChangeError> {
+    apply_with(rope, changes, |_, _, _, _| {})
+}
+
+/// Like `apply`, calling `on_replace(text_before, from, to, inserted)` before each replacement, with
+/// `from..to` in UTF-16 units of the text as modified so far (what LSP incremental changes need).
+pub fn apply_with(rope: &mut Rope, changes: &Value, mut on_replace: impl FnMut(&Rope, usize, usize, &str)) -> Result<(), ChangeError> {
     let sections = changes.as_array().ok_or(ChangeError::Malformed)?;
     let mut pos = 0usize; // UTF-16 units in the rope as modified so far
     for s in sections {
@@ -33,6 +39,7 @@ pub fn apply(rope: &mut Rope, changes: &Value) -> Result<(), ChangeError> {
         match insert {
             None => pos += len,
             Some(text) => {
+                on_replace(rope, pos, pos + len, &text);
                 let start = rope.utf16_cu_to_char(pos);
                 let end = rope.utf16_cu_to_char(pos + len);
                 rope.remove(start..end);
@@ -109,6 +116,16 @@ mod tests {
     fn malformed_is_error() {
         assert!(run("abc", json!({"oops": 1})).is_err());
         assert!(run("abc", json!([["x"]])).is_err());
+    }
+
+    #[test]
+    fn apply_with_reports_each_replacement_on_the_current_text() {
+        let mut r = Rope::from_str("ab\ncd");
+        let mut seen = Vec::new();
+        // Replace "a" by "X", keep "b\nc", delete "d".
+        apply_with(&mut r, &json!([[1, "X"], 3, [1, ""]]), |rope, from, to, text| seen.push((rope.to_string(), from, to, text.to_string()))).unwrap();
+        assert_eq!(r.to_string(), "Xb\nc");
+        assert_eq!(seen, vec![("ab\ncd".to_string(), 0, 1, "X".to_string()), ("Xb\ncd".to_string(), 4, 5, String::new())]);
     }
 
     #[test]

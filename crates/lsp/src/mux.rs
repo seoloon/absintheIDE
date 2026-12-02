@@ -1,0 +1,568 @@
+//! The core is the only client of a language server; every window's `@codemirror/lsp-client` talks to it
+//! through the core (ADR 0007). `Mux` is the pure routing state of one server process: no I/O, every
+//! method returns the messages to deliver.
+//!
+//! - Windows' requests get a fresh server id; the response goes back to that window with its own id.
+//! - Windows' `initialize` is answered with the capabilities the server gave the core.
+//! - Windows' document notifications are ignored: the core sends them from its own documents.
+//! - A response about a document that changed while the server worked becomes `ContentModified`.
+//! - Server requests are answered by the core; notifications go to every window.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use absinthe_core::changeset::{ChangeError, Rope};
+use absinthe_core::ids::WindowId;
+use serde_json::{json, Value};
+
+use crate::text::content_changes;
+use crate::uri::{normalize_uri, path_to_uri};
+
+pub type ClientId = WindowId;
+
+const CONTENT_MODIFIED: i64 = -32801;
+const REQUEST_FAILED: i64 = -32803;
+const SERVER_NOT_INITIALIZED: i64 = -32002;
+const METHOD_NOT_FOUND: i64 = -32601;
+
+#[derive(Debug, PartialEq)]
+pub enum Route {
+    Server(Value),
+    Client(ClientId, Value),
+    AllClients(Value),
+    /// For the server's log (« Sortie »).
+    Log(String),
+}
+
+pub struct MuxConfig {
+    pub root: PathBuf,
+    pub init_options: Value,
+    /// Answers `workspace/configuration`: the item's `section` is a dotted path in this object.
+    pub settings: Value,
+}
+
+struct Doc {
+    language_id: String,
+    version: u64,
+    text: Rope,
+}
+
+struct Pending {
+    client: ClientId,
+    id: Value,
+    /// Document the request is about, and its version when it was sent.
+    doc: Option<(String, u64)>,
+}
+
+pub struct Mux {
+    cfg: MuxConfig,
+    next_id: i64,
+    /// Id of the core's `initialize` while it is in flight.
+    init_id: Option<i64>,
+    /// The server's `InitializeResult` once initialized.
+    init_result: Option<Value>,
+    waiting_init: Vec<(ClientId, Value)>,
+    pending: HashMap<i64, Pending>,
+    docs: HashMap<String, Doc>,
+}
+
+fn reply(id: &Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn error(id: &Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+fn notification(method: &str, params: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "method": method, "params": params })
+}
+
+/// What the core supports: `@codemirror/lsp-client`'s capabilities plus what the core itself handles.
+fn client_capabilities() -> Value {
+    json!({
+        "general": { "positionEncodings": ["utf-16"], "markdown": { "parser": "marked" } },
+        "textDocument": {
+            "synchronization": { "didSave": true, "dynamicRegistration": false },
+            "completion": {
+                "completionItem": { "snippetSupport": true, "documentationFormat": ["markdown", "plaintext"], "insertReplaceSupport": false },
+                "completionList": { "itemDefaults": ["commitCharacters", "editRange", "insertTextFormat"] },
+                "contextSupport": true
+            },
+            "hover": { "contentFormat": ["markdown", "plaintext"] },
+            "signatureHelp": {
+                "contextSupport": true,
+                "signatureInformation": {
+                    "documentationFormat": ["markdown", "plaintext"],
+                    "parameterInformation": { "labelOffsetSupport": true },
+                    "activeParameterSupport": true
+                }
+            },
+            "definition": {}, "declaration": {}, "implementation": {}, "typeDefinition": {}, "references": {},
+            "formatting": {}, "rangeFormatting": {},
+            "rename": { "prepareSupport": true },
+            "codeAction": {
+                "codeActionLiteralSupport": { "codeActionKind": { "valueSet": ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll"] } },
+                "resolveSupport": { "properties": ["edit"] },
+                "dataSupport": true
+            },
+            "inlayHint": {},
+            "publishDiagnostics": { "versionSupport": true, "relatedInformation": true }
+        },
+        "workspace": {
+            "configuration": true,
+            "workspaceFolders": true,
+            "applyEdit": true,
+            "workspaceEdit": { "documentChanges": true }
+        },
+        "window": { "workDoneProgress": true, "showMessage": {} },
+        "experimental": { "serverStatusNotification": true }
+    })
+}
+
+/// `section` ("a.b.c") inside `settings`; no section = everything.
+fn setting(settings: &Value, section: Option<&str>) -> Value {
+    let Some(section) = section.filter(|s| !s.is_empty()) else { return settings.clone() };
+    section.split('.').try_fold(settings, |v, key| v.get(key)).cloned().unwrap_or(Value::Null)
+}
+
+impl Mux {
+    pub fn new(cfg: MuxConfig) -> Self {
+        Self { cfg, next_id: 0, init_id: None, init_result: None, waiting_init: Vec::new(), pending: HashMap::new(), docs: HashMap::new() }
+    }
+
+    pub fn is_initialized(&self) -> bool {
+        self.init_result.is_some()
+    }
+
+    pub fn open_documents(&self) -> usize {
+        self.docs.len()
+    }
+
+    fn id(&mut self) -> i64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    fn root_uri(&self) -> String {
+        path_to_uri(&self.cfg.root)
+    }
+
+    fn workspace_folders(&self) -> Value {
+        let name = self.cfg.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        json!([{ "uri": self.root_uri(), "name": name }])
+    }
+
+    /// 0 none, 1 full text, 2 incremental (`TextDocumentSyncKind`).
+    fn sync_kind(&self) -> u64 {
+        let sync = self.init_result.as_ref().and_then(|r| r.pointer("/capabilities/textDocumentSync"));
+        match sync {
+            Some(Value::Number(n)) => n.as_u64().unwrap_or(0),
+            Some(o) => o.get("change").and_then(Value::as_u64).unwrap_or(0),
+            None => 0,
+        }
+    }
+
+    fn wants_save(&self) -> bool {
+        self.init_result.as_ref().and_then(|r| r.pointer("/capabilities/textDocumentSync/save")).is_some_and(|s| s != &Value::Bool(false))
+    }
+
+    fn did_open_msg(uri: &str, d: &Doc) -> Value {
+        notification("textDocument/didOpen", json!({ "textDocument": { "uri": uri, "languageId": d.language_id, "version": d.version, "text": d.text.to_string() } }))
+    }
+
+    /// Errors for every window request in flight (the process they were sent to is gone).
+    fn fail_pending(&mut self, message: &str) -> Vec<Route> {
+        self.pending.drain().map(|(_, p)| Route::Client(p.client, error(&p.id, REQUEST_FAILED, message))).collect()
+    }
+
+    /// A (re)launched process: fails what the previous one left unanswered, then the core's `initialize`.
+    pub fn start(&mut self) -> Vec<Route> {
+        let mut routes = self.fail_pending("le serveur a redémarré");
+        self.init_result = None;
+        let id = self.id();
+        self.init_id = Some(id);
+        let params = json!({
+            "processId": std::process::id(),
+            "clientInfo": { "name": "AbsintheIDE", "version": absinthe_core::VERSION },
+            "rootUri": self.root_uri(),
+            "rootPath": self.cfg.root.display().to_string(),
+            "workspaceFolders": self.workspace_folders(),
+            "initializationOptions": self.cfg.init_options,
+            "capabilities": client_capabilities(),
+        });
+        routes.push(Route::Server(json!({ "jsonrpc": "2.0", "id": id, "method": "initialize", "params": params })));
+        routes
+    }
+
+    /// The server will not come back: everything waiting gets an error.
+    pub fn abort(&mut self) -> Vec<Route> {
+        let mut routes = self.fail_pending("le serveur est arrêté");
+        routes.extend(self.waiting_init.drain(..).map(|(c, id)| Route::Client(c, error(&id, REQUEST_FAILED, "le serveur est arrêté"))));
+        self.init_id = None;
+        self.init_result = None;
+        routes
+    }
+
+    pub fn client_message(&mut self, client: &ClientId, msg: Value) -> Vec<Route> {
+        let method = msg.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
+        let Some(id) = msg.get("id").cloned() else {
+            return self.client_notification(client, &method, msg);
+        };
+        if method.is_empty() {
+            return Vec::new(); // a window answering a server request: the core answers those itself
+        }
+        match method.as_str() {
+            "initialize" => match &self.init_result {
+                Some(result) => vec![Route::Client(client.clone(), reply(&id, result.clone()))],
+                None => {
+                    self.waiting_init.push((client.clone(), id));
+                    Vec::new()
+                }
+            },
+            // The server's life is the core's business.
+            "shutdown" => vec![Route::Client(client.clone(), reply(&id, Value::Null))],
+            _ if !self.is_initialized() => vec![Route::Client(client.clone(), error(&id, SERVER_NOT_INITIALIZED, "le serveur démarre"))],
+            _ => {
+                let doc = msg.pointer("/params/textDocument/uri").and_then(Value::as_str).map(normalize_uri).and_then(|uri| {
+                    let v = self.docs.get(&uri)?.version;
+                    Some((uri, v))
+                });
+                let sid = self.id();
+                self.pending.insert(sid, Pending { client: client.clone(), id, doc });
+                let mut msg = msg;
+                msg["id"] = json!(sid);
+                vec![Route::Server(msg)]
+            }
+        }
+    }
+
+    fn client_notification(&mut self, client: &ClientId, method: &str, msg: Value) -> Vec<Route> {
+        match method {
+            "initialized" | "exit" | "textDocument/willSave" => Vec::new(),
+            m if m.starts_with("textDocument/did") => Vec::new(),
+            "$/cancelRequest" => {
+                let theirs = msg.pointer("/params/id");
+                let sid = self.pending.iter().find(|(_, p)| &p.client == client && Some(&p.id) == theirs).map(|(s, _)| *s);
+                sid.map(|sid| vec![Route::Server(notification("$/cancelRequest", json!({ "id": sid })))]).unwrap_or_default()
+            }
+            _ if self.is_initialized() => vec![Route::Server(msg)],
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn server_message(&mut self, msg: Value) -> Vec<Route> {
+        let method = msg.get("method").and_then(Value::as_str).map(str::to_string);
+        match (msg.get("id").cloned(), method) {
+            (Some(id), None) => self.server_response(&id, msg),
+            (Some(id), Some(method)) => vec![Route::Server(self.answer_server_request(&id, &method, &msg))],
+            (None, Some(method)) => self.server_notification(&method, msg),
+            (None, None) => Vec::new(),
+        }
+    }
+
+    fn server_response(&mut self, id: &Value, msg: Value) -> Vec<Route> {
+        let Some(sid) = id.as_i64() else { return Vec::new() };
+        if self.init_id == Some(sid) {
+            self.init_id = None;
+            let Some(result) = msg.get("result").cloned() else {
+                let mut routes = vec![Route::Log(format!("initialize a échoué : {}", msg.get("error").unwrap_or(&Value::Null)))];
+                routes.extend(self.abort());
+                return routes;
+            };
+            self.init_result = Some(result.clone());
+            let mut routes = vec![Route::Server(notification("initialized", json!({})))];
+            routes.extend(self.docs.iter().map(|(uri, d)| Route::Server(Self::did_open_msg(uri, d))));
+            routes.extend(self.waiting_init.drain(..).map(|(c, id)| Route::Client(c, reply(&id, result.clone()))));
+            return routes;
+        }
+        let Some(p) = self.pending.remove(&sid) else { return Vec::new() };
+        let changed = p.doc.is_some_and(|(uri, v)| self.docs.get(&uri).map(|d| d.version) != Some(v));
+        let out = if changed {
+            error(&p.id, CONTENT_MODIFIED, "le document a changé pendant la requête")
+        } else {
+            let mut msg = msg;
+            msg["id"] = p.id;
+            msg
+        };
+        vec![Route::Client(p.client, out)]
+    }
+
+    fn answer_server_request(&self, id: &Value, method: &str, msg: &Value) -> Value {
+        match method {
+            "workspace/configuration" => {
+                let items = msg.pointer("/params/items").and_then(Value::as_array).cloned().unwrap_or_default();
+                reply(id, items.iter().map(|i| setting(&self.cfg.settings, i.get("section").and_then(Value::as_str))).collect())
+            }
+            "workspace/workspaceFolders" => reply(id, self.workspace_folders()),
+            "window/workDoneProgress/create"
+            | "client/registerCapability"
+            | "client/unregisterCapability"
+            | "window/showMessageRequest"
+            | "workspace/inlayHint/refresh"
+            | "workspace/semanticTokens/refresh"
+            | "workspace/codeLens/refresh"
+            | "workspace/diagnostic/refresh" => reply(id, Value::Null),
+            // Task 4: the core applies edits to its documents.
+            "workspace/applyEdit" => reply(id, json!({ "applied": false, "failureReason": "pas encore pris en charge" })),
+            _ => error(id, METHOD_NOT_FOUND, "méthode non prise en charge"),
+        }
+    }
+
+    fn server_notification(&mut self, method: &str, mut msg: Value) -> Vec<Route> {
+        match method {
+            "window/logMessage" => vec![Route::Log(msg.pointer("/params/message").and_then(Value::as_str).unwrap_or_default().to_string())],
+            "textDocument/publishDiagnostics" => {
+                let Some(params) = msg.get_mut("params").and_then(Value::as_object_mut) else { return Vec::new() };
+                let uri = normalize_uri(params.get("uri").and_then(Value::as_str).unwrap_or_default());
+                let version = params.remove("version").and_then(|v| v.as_u64());
+                // Older than the text: the server publishes again for the newer version.
+                if version.zip(self.docs.get(&uri)).is_some_and(|(v, d)| v < d.version) {
+                    return Vec::new();
+                }
+                params.insert("uri".into(), json!(uri));
+                vec![Route::AllClients(msg)]
+            }
+            _ => vec![Route::AllClients(msg)],
+        }
+    }
+
+    /// A document of this server's language was opened in the core (any window).
+    pub fn did_open(&mut self, uri: &str, language_id: &str, version: u64, text: Rope) -> Vec<Route> {
+        if self.docs.contains_key(uri) {
+            return Vec::new();
+        }
+        let d = Doc { language_id: language_id.to_string(), version, text };
+        let routes = if self.is_initialized() { vec![Route::Server(Self::did_open_msg(uri, &d))] } else { Vec::new() };
+        self.docs.insert(uri.to_string(), d);
+        routes
+    }
+
+    /// The core accepted `changes` (collab change sets, in order) and the document is now `after`.
+    pub fn did_change(&mut self, uri: &str, version: u64, changes: &[Value], after: &Rope) -> Vec<Route> {
+        let kind = self.sync_kind();
+        let initialized = self.is_initialized();
+        let Some(d) = self.docs.get_mut(uri) else { return Vec::new() };
+        let events = if !initialized || kind == 0 {
+            None
+        } else if kind == 1 {
+            Some(vec![json!({ "text": after.to_string() })])
+        } else {
+            let mut text = d.text.clone();
+            let incremental: Result<Vec<Value>, ChangeError> = changes.iter().try_fold(Vec::new(), |mut acc, c| {
+                acc.extend(content_changes(&mut text, c)?);
+                Ok(acc)
+            });
+            // Our copy disagreeing with the document would be a bug: resend the whole text rather than corrupt the server's.
+            Some(incremental.ok().filter(|_| text == *after).unwrap_or_else(|| vec![json!({ "text": after.to_string() })]))
+        };
+        d.version = version;
+        d.text = after.clone();
+        events
+            .map(|e| vec![Route::Server(notification("textDocument/didChange", json!({ "textDocument": { "uri": uri, "version": version }, "contentChanges": e })))])
+            .unwrap_or_default()
+    }
+
+    pub fn did_save(&mut self, uri: &str) -> Vec<Route> {
+        if !self.is_initialized() || !self.wants_save() || !self.docs.contains_key(uri) {
+            return Vec::new();
+        }
+        vec![Route::Server(notification("textDocument/didSave", json!({ "textDocument": { "uri": uri } })))]
+    }
+
+    pub fn did_close(&mut self, uri: &str) -> Vec<Route> {
+        if self.docs.remove(uri).is_none() || !self.is_initialized() {
+            return Vec::new();
+        }
+        vec![Route::Server(notification("textDocument/didClose", json!({ "textDocument": { "uri": uri } })))]
+    }
+
+    /// A window closed (or reloaded): its requests are cancelled, their answers dropped.
+    pub fn client_gone(&mut self, client: &ClientId) -> Vec<Route> {
+        self.waiting_init.retain(|(c, _)| c != client);
+        let gone: Vec<i64> = self.pending.iter().filter(|(_, p)| &p.client == client).map(|(s, _)| *s).collect();
+        gone.into_iter()
+            .map(|sid| {
+                self.pending.remove(&sid);
+                Route::Server(notification("$/cancelRequest", json!({ "id": sid })))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(s: &str) -> ClientId {
+        s.into()
+    }
+
+    fn uri() -> String {
+        path_to_uri(&std::env::temp_dir().join("p").join("a.rs"))
+    }
+
+    fn mux() -> Mux {
+        Mux::new(MuxConfig {
+            root: std::env::temp_dir().join("p"),
+            init_options: Value::Null,
+            settings: json!({ "rust-analyzer": { "check": { "command": "clippy" } } }),
+        })
+    }
+
+    fn sent(routes: &[Route]) -> Vec<&Value> {
+        routes.iter().filter_map(|r| if let Route::Server(v) = r { Some(v) } else { None }).collect()
+    }
+
+    /// Starts the mux and answers its `initialize` with `sync` as `textDocumentSync`.
+    fn initialized(sync: Value) -> (Mux, Vec<Route>) {
+        let mut m = mux();
+        let start = m.start();
+        let init = sent(&start)[0].clone();
+        assert_eq!(init["method"], "initialize");
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": init["id"], "result": { "capabilities": { "textDocumentSync": sync, "hoverProvider": true } } }));
+        assert!(m.is_initialized());
+        (m, routes)
+    }
+
+    fn hover(id: i64) -> Value {
+        json!({ "jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": { "textDocument": { "uri": uri() }, "position": { "line": 0, "character": 1 } } })
+    }
+
+    #[test]
+    fn ids_are_remapped_per_client() {
+        let (mut m, _) = initialized(json!(2));
+        let a = m.client_message(&w("w1"), hover(1));
+        let b = m.client_message(&w("w2"), hover(1));
+        let (sa, sb) = (sent(&a)[0]["id"].clone(), sent(&b)[0]["id"].clone());
+        assert_ne!(sa, sb, "two windows' request 1 are two server requests");
+        // Answered in the other order: each window gets its own answer under its own id.
+        let rb = m.server_message(json!({ "jsonrpc": "2.0", "id": sb, "result": "pour w2" }));
+        let ra = m.server_message(json!({ "jsonrpc": "2.0", "id": sa, "result": "pour w1" }));
+        assert_eq!(rb, vec![Route::Client(w("w2"), json!({ "jsonrpc": "2.0", "id": 1, "result": "pour w2" }))]);
+        assert_eq!(ra, vec![Route::Client(w("w1"), json!({ "jsonrpc": "2.0", "id": 1, "result": "pour w1" }))]);
+        // A window's cancellation targets its own request.
+        let c = m.client_message(&w("w2"), hover(7));
+        let sc = sent(&c)[0]["id"].clone();
+        let cancel = m.client_message(&w("w2"), json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": 7 } }));
+        assert_eq!(sent(&cancel), vec![&json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": sc } })]);
+        assert!(m.client_message(&w("w1"), json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": 7 } })).is_empty());
+    }
+
+    #[test]
+    fn client_didopen_is_swallowed() {
+        let (mut m, _) = initialized(json!(2));
+        for method in ["textDocument/didOpen", "textDocument/didChange", "textDocument/didClose", "textDocument/didSave", "initialized", "exit"] {
+            let msg = json!({ "jsonrpc": "2.0", "method": method, "params": { "textDocument": { "uri": uri(), "version": 9, "text": "x" } } });
+            assert!(m.client_message(&w("w1"), msg).is_empty(), "{method}");
+        }
+        let shutdown = m.client_message(&w("w1"), json!({ "jsonrpc": "2.0", "id": 3, "method": "shutdown" }));
+        assert_eq!(shutdown, vec![Route::Client(w("w1"), json!({ "jsonrpc": "2.0", "id": 3, "result": null }))]);
+        // Other notifications reach the server.
+        let other = m.client_message(&w("w1"), json!({ "jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": {} }));
+        assert_eq!(sent(&other).len(), 1);
+    }
+
+    #[test]
+    fn diagnostics_broadcast_to_all_clients() {
+        let (mut m, _) = initialized(json!(2));
+        m.did_open(&uri(), "rust", 3, Rope::from_str("x"));
+        // Servers spell Windows URIs their own way (`file:///d%3A/…`).
+        let ours = uri();
+        let theirs = if cfg!(windows) { format!("file:///{}%3A{}", ours[8..9].to_lowercase(), &ours[10..]) } else { ours };
+        let publish = |v: u64| json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": theirs, "version": v, "diagnostics": [{ "message": "E0412" }] } });
+        let routes = m.server_message(publish(3));
+        let expected = json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": uri(), "diagnostics": [{ "message": "E0412" }] } });
+        assert_eq!(routes, vec![Route::AllClients(expected)], "version removed, URI in the core's spelling");
+        assert!(m.server_message(publish(2)).is_empty(), "diagnostics of an older version are dropped");
+        let log = m.server_message(json!({ "jsonrpc": "2.0", "method": "window/logMessage", "params": { "type": 3, "message": "indexation" } }));
+        assert_eq!(log, vec![Route::Log("indexation".into())]);
+    }
+
+    #[test]
+    fn stale_response_is_dropped() {
+        let (mut m, _) = initialized(json!(2));
+        m.did_open(&uri(), "rust", 1, Rope::from_str("ab"));
+        let r = m.client_message(&w("w1"), hover(5));
+        let sid = sent(&r)[0]["id"].clone();
+        // The user types while the server computes.
+        let changes = m.did_change(&uri(), 2, &[json!([2, [0, "c"]])], &Rope::from_str("abc"));
+        assert_eq!(sent(&changes)[0]["method"], "textDocument/didChange");
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": sid, "result": { "contents": "périmé" } }));
+        assert_eq!(routes, vec![Route::Client(w("w1"), error(&json!(5), CONTENT_MODIFIED, "le document a changé pendant la requête"))]);
+    }
+
+    #[test]
+    fn initialize_answered_from_cache_for_second_client() {
+        let mut m = mux();
+        let start = m.start();
+        let init_id = sent(&start)[0]["id"].clone();
+        let ask = |id: i64| json!({ "jsonrpc": "2.0", "id": id, "method": "initialize", "params": { "capabilities": {} } });
+        assert!(m.client_message(&w("w1"), ask(0)).is_empty(), "waits for the server");
+        let result = json!({ "capabilities": { "hoverProvider": true } });
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": init_id, "result": result }));
+        assert!(routes.contains(&Route::Server(notification("initialized", json!({})))));
+        assert!(routes.contains(&Route::Client(w("w1"), reply(&json!(0), result.clone()))));
+        // A second window (or a reloaded one) never reaches the server.
+        assert_eq!(m.client_message(&w("w2"), ask(0)), vec![Route::Client(w("w2"), reply(&json!(0), result))]);
+    }
+
+    #[test]
+    fn documents_are_replayed_after_initialize() {
+        let mut m = mux();
+        assert!(m.did_open(&uri(), "rust", 4, Rope::from_str("fn main() {}")).is_empty(), "nothing before initialize");
+        assert!(m.did_change(&uri(), 5, &[json!([12, [0, "\n"]])], &Rope::from_str("fn main() {}\n")).is_empty());
+        let start = m.start();
+        let init_id = sent(&start)[0]["id"].clone();
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": init_id, "result": { "capabilities": {} } }));
+        let open = sent(&routes).into_iter().find(|v| v["method"] == "textDocument/didOpen").unwrap().clone();
+        assert_eq!(open["params"]["textDocument"], json!({ "uri": uri(), "languageId": "rust", "version": 5, "text": "fn main() {}\n" }));
+    }
+
+    #[test]
+    fn full_sync_server_gets_whole_text() {
+        let (mut m, _) = initialized(json!({ "openClose": true, "change": 1 }));
+        m.did_open(&uri(), "toml", 1, Rope::from_str("a = 1"));
+        let routes = m.did_change(&uri(), 2, &[json!([5, [0, "0"]])], &Rope::from_str("a = 10"));
+        assert_eq!(sent(&routes)[0]["params"], json!({ "textDocument": { "uri": uri(), "version": 2 }, "contentChanges": [{ "text": "a = 10" }] }));
+        assert!(m.did_save(&uri()).is_empty(), "the server did not ask for didSave");
+        assert_eq!(sent(&m.did_close(&uri()))[0]["method"], "textDocument/didClose");
+        assert_eq!(m.open_documents(), 0);
+    }
+
+    #[test]
+    fn server_requests_are_answered_by_core() {
+        let (mut m, _) = initialized(json!(2));
+        let config = json!({ "jsonrpc": "2.0", "id": 40, "method": "workspace/configuration", "params": { "items": [{ "section": "rust-analyzer" }, { "section": "rust-analyzer.check.command" }, { "section": "autre" }] } });
+        assert_eq!(m.server_message(config), vec![Route::Server(reply(&json!(40), json!([{ "check": { "command": "clippy" } }, "clippy", null])))]);
+        let progress = json!({ "jsonrpc": "2.0", "id": "p1", "method": "window/workDoneProgress/create", "params": { "token": "t" } });
+        assert_eq!(m.server_message(progress), vec![Route::Server(reply(&json!("p1"), Value::Null))]);
+        let unknown = json!({ "jsonrpc": "2.0", "id": 41, "method": "custom/thing" });
+        assert_eq!(m.server_message(unknown), vec![Route::Server(error(&json!(41), METHOD_NOT_FOUND, "méthode non prise en charge"))]);
+    }
+
+    #[test]
+    fn client_gone_cancels_its_requests() {
+        let (mut m, _) = initialized(json!(2));
+        let r = m.client_message(&w("w1"), hover(1));
+        let sid = sent(&r)[0]["id"].clone();
+        m.client_message(&w("w2"), hover(1));
+        assert_eq!(m.client_gone(&w("w1")), vec![Route::Server(notification("$/cancelRequest", json!({ "id": sid })))]);
+        assert!(m.server_message(json!({ "jsonrpc": "2.0", "id": sid, "result": null })).is_empty(), "nobody to answer");
+    }
+
+    #[test]
+    fn pending_requests_fail_when_server_restarts() {
+        let (mut m, _) = initialized(json!(2));
+        m.did_open(&uri(), "rust", 1, Rope::from_str("x"));
+        m.client_message(&w("w1"), hover(9));
+        let restart = m.start();
+        assert!(restart.contains(&Route::Client(w("w1"), error(&json!(9), REQUEST_FAILED, "le serveur a redémarré"))));
+        assert!(!m.is_initialized());
+        assert_eq!(sent(&restart)[0]["method"], "initialize");
+        assert_eq!(m.client_message(&w("w1"), hover(10)), vec![Route::Client(w("w1"), error(&json!(10), SERVER_NOT_INITIALIZED, "le serveur démarre"))]);
+        // Everything waiting fails when the server is given up.
+        m.client_message(&w("w2"), json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {} }));
+        assert_eq!(m.abort(), vec![Route::Client(w("w2"), error(&json!(0), REQUEST_FAILED, "le serveur est arrêté"))]);
+    }
+}
