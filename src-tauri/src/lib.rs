@@ -2,6 +2,7 @@ mod chrome;
 mod documents;
 mod perf;
 mod projects;
+mod quit;
 mod settings;
 mod state;
 mod status;
@@ -94,7 +95,7 @@ pub(crate) fn restore_terminal(app: &AppHandle, _ws: WorkspaceId, root: &Path) -
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     perf::START.get_or_init(std::time::Instant::now);
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Must be registered first: a second launch forwards its arguments here, then exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             if let Some(path) = argv.get(1).cloned() {
@@ -113,6 +114,16 @@ pub fn run() {
         .manage(chrome::TrafficLights::default())
         .manage(watcher::Watchers::default())
         .manage(absinthe_core::terminal::Terminals::default())
+        // Fires only for the macOS app menu (no menu elsewhere).
+        .on_menu_event(|app, e| {
+            if e.id() == quit::QUIT_ID {
+                quit::request_quit(app);
+            }
+        });
+    // Replaces Tauri's default macOS menu, whose Quit (`terminate:`) skips every unsaved-work check.
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(quit::app_menu);
+    let app = builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(Core::new(app.handle().clone(), data_dir));
@@ -182,6 +193,7 @@ pub fn run() {
             perf::mark_interactive,
             settings::get_settings,
             settings::set_settings,
+            quit::quit_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

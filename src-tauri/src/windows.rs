@@ -478,7 +478,7 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
                         if dirty.is_empty() && running.is_empty() {
                             crate::projects::close_workspace_now(&app, ws, None);
                         } else {
-                            app.state::<Core>().sink.to_window(&label, CoreEvent::ConfirmClose { workspace: ws, dirty, running });
+                            app.state::<Core>().sink.to_window(&label, CoreEvent::ConfirmClose { workspace: Some(ws), dirty, running });
                         }
                     });
                 }

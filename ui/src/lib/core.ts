@@ -15,7 +15,7 @@ export type CoreEvent =
   | { type: "docChanged"; doc: number; version: number }
   | { type: "docStatus"; doc: number; dirty: boolean; conflict: boolean }
   | { type: "fsChanged"; workspace: number; paths: string[] }
-  | { type: "confirmClose"; workspace: number; dirty: string[]; running: string[] };
+  | { type: "confirmClose"; workspace: number | null; dirty: string[]; running: string[] };
 
 export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
   listen<CoreEvent>("core", (e) => handler(e.payload), { target: window });
@@ -48,4 +48,5 @@ export const core = {
   openFile: (window: string, path: string) => invoke<PanelInfo>("open_file", { window, path }),
   panelCloseRisk: (window: string, id: string) => invoke<boolean>("panel_close_risk", { window, id }),
   openTerminal: (window: string) => invoke<PanelInfo>("open_terminal", { window }),
+  quitApp: () => invoke<void>("quit_app"),
 };

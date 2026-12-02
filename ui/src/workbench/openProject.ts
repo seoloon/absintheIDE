@@ -33,11 +33,11 @@ export async function chooseAndOpenProject(windowLabel: string, hasProject: bool
   }
 }
 
-export async function confirmLoss(dialogs: DialogsValue, dirty: string[], running: string[]): Promise<boolean> {
+export async function confirmLoss(dialogs: DialogsValue, dirty: string[], running: string[], title = "Fermer le projet quand même ?"): Promise<boolean> {
   const lines = [
     ...dirty.map((d) => `Non enregistré : ${d}`),
     ...running.map((r) => `Processus en cours : ${r}`),
   ];
-  const ok = await dialogs.confirm({ title: "Fermer le projet quand même ?", body: lines.join("\n"), confirmLabel: "Fermer sans enregistrer" });
+  const ok = await dialogs.confirm({ title, body: lines.join("\n"), confirmLabel: "Fermer sans enregistrer" });
   return ok === true;
 }

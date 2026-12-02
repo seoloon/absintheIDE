@@ -94,6 +94,12 @@ impl App {
         self.focus.insert(0, w.clone());
     }
 
+    /// Where to ask the user about the whole app: the most recently focused window showing a project.
+    pub fn last_focused_project_window(&self) -> Option<WindowId> {
+        let focused = self.focus.iter().find(|w| self.workspace_of(w).is_some()).cloned();
+        focused.or_else(|| self.windows().into_iter().find(|w| self.workspace_of(w).is_some()))
+    }
+
     pub fn windows(&self) -> Vec<WindowId> {
         let mut v: Vec<WindowId> = self.window_ws.keys().cloned().collect();
         v.sort();
@@ -216,6 +222,20 @@ mod tests {
         app.register_window(w("w2"), Some(a));
         app.forget_window(&w("w2"));
         assert_eq!(app.on_window_close(&w("w1")), CloseOutcome::CloseWorkspace(a));
+    }
+
+    #[test]
+    fn last_focused_project_window_skips_home_windows() {
+        let mut app = App::new();
+        assert_eq!(app.last_focused_project_window(), None);
+        let a = app.open_workspace(PathBuf::from("/p/a"));
+        app.register_window(w("w1"), Some(a));
+        app.register_window(w("w2"), Some(a));
+        app.register_window(w("home"), None);
+        assert_eq!(app.last_focused_project_window(), Some(w("w1")), "never focused: any project window");
+        app.focus(&w("w2"));
+        app.focus(&w("home"));
+        assert_eq!(app.last_focused_project_window(), Some(w("w2")));
     }
 
     #[test]

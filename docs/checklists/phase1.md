@@ -48,7 +48,8 @@ Colonne **Windows (assistant)** : vérifié par l'assistant en pilotant l'app vi
 | Fermer une fenêtre qui a une sœur du même projet → ses panneaux passent dans la sœur | OK (Task 6) | | |
 | Fermer la dernière fenêtre d'un projet avec un document modifié ou un processus en cours → confirmation | OK (Task 9) | | |
 | Dernière fenêtre fermée : Windows quitte ; macOS reste actif, clic sur l'icône du Dock → accueil | Windows OK | | |
-| macOS : `Cmd+Q` avec un document modifié → confirmation (ne pas perdre le travail) | — | — | **à vérifier en priorité** |
+| macOS : `Cmd+Q` (menu Absinthe › « Quitter Absinthe », élément ordinaire et non plus `terminate:`) avec un document modifié ou un `ping` en cours dans un terminal → la dernière fenêtre de projet active passe au premier plan et demande « Quitter Absinthe quand même ? » ; Annuler → rien ne se ferme ; confirmer → l'app quitte et les dispositions sont enregistrées (relancer : fenêtres restaurées). Sans rien à perdre → quitte tout de suite | — | — | **à vérifier en priorité** |
+| macOS : menus Édition (annuler, couper, copier, coller, tout sélectionner), Présentation (plein écran), Fenêtre (réduire, zoom), À propos / Masquer / Masquer les autres / Tout afficher ; `Cmd+W` ferme l'onglet actif (plus la fenêtre) | — | — | à vérifier |
 
 ## Terminal
 | Vérification | Windows (assistant) | Windows souris | Mac |

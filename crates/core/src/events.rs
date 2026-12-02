@@ -20,8 +20,8 @@ pub enum CoreEvent {
     DocChanged { doc: DocId, version: u64 },
     DocStatus { doc: DocId, dirty: bool, conflict: bool },
     FsChanged { workspace: WorkspaceId, paths: Vec<String> },
-    /// Closing this project would lose unsaved work or stop running processes: ask the user.
-    ConfirmClose { workspace: WorkspaceId, dirty: Vec<String>, running: Vec<String> },
+    /// Closing this project (`None`: quitting the app) would lose unsaved work or stop running processes: ask the user.
+    ConfirmClose { workspace: Option<WorkspaceId>, dirty: Vec<String>, running: Vec<String> },
     /// Settings changed (in any window): every window applies them.
     SettingsChanged { settings: Settings },
 }

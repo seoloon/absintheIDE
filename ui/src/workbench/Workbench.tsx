@@ -62,11 +62,13 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     return () => { alive = false; clearInterval(t); };
   }, [windowLabel]);
 
-  // The core asks before closing a project that would lose work.
+  // The core asks before closing a project (or quitting the app: no workspace) that would lose work.
   useEffect(() => {
     const off = onCore(windowLabel, async (e) => {
       if (e.type !== "confirmClose") return;
-      if (await confirmLoss(dialogs, e.dirty, e.running)) await core.closeWorkspace(e.workspace, true);
+      const quitting = e.workspace === null;
+      if (!(await confirmLoss(dialogs, e.dirty, e.running, quitting ? "Quitter Absinthe quand même ?" : undefined))) return;
+      await (e.workspace === null ? core.quitApp() : core.closeWorkspace(e.workspace, true));
     });
     return () => void off.then((f) => f());
   }, [dialogs, windowLabel]);
