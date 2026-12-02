@@ -162,7 +162,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       <div className="flex h-full flex-col bg-bg">
         <TitleRow windowCount={win?.windowCount ?? 1} />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
-          <ActivityBar filesActive={filesShown} onFiles={toggleFiles} onSettings={openSettings} />
+          <ActivityBar filesActive={filesShown} onFiles={toggleFiles} onTerminal={openTerminal} onSettings={openSettings} />
           <div className="min-w-0 flex-1">
             <DockviewReact
               className="h-full"
