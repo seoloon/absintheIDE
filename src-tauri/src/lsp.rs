@@ -10,9 +10,12 @@ use absinthe_core::fs::Fs;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
 use absinthe_lsp::config::Registry;
 use absinthe_lsp::process::LocalLauncher;
-use absinthe_lsp::{Lsp, ServerKey};
+use absinthe_core::project::is_within;
+use absinthe_lsp::uri::uri_to_path;
+use absinthe_lsp::{BoxFuture, EditHandler, Lsp, ServerKey};
 use serde::Serialize;
-use tauri::State;
+use serde_json::Value;
+use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
 
@@ -26,10 +29,36 @@ pub fn config_dir(app_config: PathBuf) -> PathBuf {
 
 /// The defaults plus `<config>/languages.toml`; an invalid file keeps the defaults and returns why.
 /// Read once at startup (small file, before any window).
-pub fn create(config: &Path, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>) -> (Lsp, Option<String>) {
+pub fn create(app: AppHandle, config: &Path, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>) -> (Lsp, Option<String>) {
     let user = std::fs::read_to_string(config.join("languages.toml")).ok();
     let (registry, error) = Registry::load(user.as_deref());
-    (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher)), error)
+    (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher), Arc::new(ServerEdits(app))), error)
+}
+
+/// `workspace/applyEdit` from a server: applied in the project holding its files (the innermost one).
+struct ServerEdits(AppHandle);
+
+impl EditHandler for ServerEdits {
+    fn apply(&self, edit: Value) -> BoxFuture<'static, bool> {
+        let app = self.0.clone();
+        Box::pin(async move {
+            let core = app.state::<Core>();
+            let first = edit
+                .pointer("/documentChanges/0/textDocument/uri")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| edit.get("changes")?.as_object()?.keys().next().cloned())
+                .and_then(|uri| uri_to_path(&uri));
+            let ws = first.and_then(|path| {
+                let a = core.app.lock().unwrap();
+                a.workspaces().filter(|w| is_within(&w.root, &path)).max_by_key(|w| w.root.as_os_str().len()).map(|w| w.id)
+            });
+            match ws {
+                Some(ws) => crate::documents::apply_workspace_edit(&core, ws, &edit).await.is_ok(),
+                None => false,
+            }
+        })
+    }
 }
 
 /// A document was just opened in the core: finds its servers and opens it in each (starting them).
@@ -135,4 +164,11 @@ pub async fn lsp_lines(core: State<'_, Core>, window: WindowId, path: PathBuf, l
     };
     let all: Vec<&str> = text.lines().collect();
     Ok(lines.iter().map(|&l| all.get(l).copied().unwrap_or_default().to_string()).collect())
+}
+
+/// Rename and code actions: `window`'s project takes the edit, whole or not at all.
+#[tauri::command]
+pub async fn lsp_apply_edit(core: State<'_, Core>, window: WindowId, edit: Value) -> Result<crate::documents::EditSummary, String> {
+    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    crate::documents::apply_workspace_edit(&core, ws, &edit).await
 }

@@ -28,8 +28,8 @@ pub struct Core {
 impl Core {
     pub fn new(app: AppHandle, data_dir: std::path::PathBuf, config_dir: &std::path::Path) -> Self {
         let fs: Arc<dyn Fs> = Arc::new(LocalFs);
-        let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app));
-        let (lsp, lsp_config_error) = crate::lsp::create(config_dir, fs.clone(), sink.clone());
+        let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.clone()));
+        let (lsp, lsp_config_error) = crate::lsp::create(app, config_dir, fs.clone(), sink.clone());
         Self {
             app: Mutex::new(App::new()),
             store: Arc::new(Store::new(data_dir)),

@@ -1,7 +1,7 @@
 /** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere.
  * Single source of truth: matching, tooltips, menus and the list in « Réglages » all read `BINDINGS`. */
 export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview"
-  | "completion" | "signature" | "definition" | "references" | "format";
+  | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -28,6 +28,8 @@ export const BINDINGS: Binding[] = [
   { id: "definition", label: "Aller à la définition", key: "F12", editor: true },
   { id: "references", label: "Rechercher les références", key: "F12", shift: true, editor: true },
   { id: "format", label: "Formater le document", key: "f", shift: true, alt: true, editor: true },
+  { id: "rename", label: "Renommer le symbole", key: "F2", editor: true },
+  { id: "quickFix", label: "Afficher les corrections", key: "Enter", display: "Entrée", alt: true, editor: true },
 ];
 
 export function matchShortcut(e: KeyLike, isMac: boolean): ShortcutId | null {

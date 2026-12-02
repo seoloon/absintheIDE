@@ -1,0 +1,231 @@
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { Lightbulb } from "lucide-react";
+import { Kbd } from "@coresys/cscl-ui";
+import { Facet, Prec, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
+import { EditorView, GutterMarker, closeHoverTooltips, gutter, hoverTooltip, keymap, showTooltip, type Command, type Tooltip } from "@codemirror/view";
+import { forEachDiagnostic, type Diagnostic } from "@codemirror/lint";
+import { LSPPlugin, type LSPClient } from "@codemirror/lsp-client";
+import { applyEdit } from "./rename";
+import { originOf, type LspDiagnostic } from "./diagnostics";
+
+// Code actions (jet-01 Main: the corrections under the diagnostic, a light bulb, `Alt ↵` on the first).
+// The library has none: the list is ours and edits are applied by the core (`lsp_apply_edit`).
+
+interface LspCommand { title: string; command: string; arguments?: unknown[] }
+interface CodeAction { title: string; kind?: string; isPreferred?: boolean; disabled?: { reason: string }; edit?: unknown; command?: LspCommand; data?: unknown }
+/** What `textDocument/codeAction` returns: code actions, or bare commands (`command` is then a string). */
+type Action = CodeAction | LspCommand;
+
+/** The server key (`id@root`) of the editor's channel: only its diagnostics are sent back to it. */
+export const channelServer = Facet.define<string, string>({ combine: (v) => v[0] ?? "" });
+
+interface Found { from: number; to: number; diagnostic: Diagnostic; lsp: LspDiagnostic }
+
+/** The channel's diagnostics touching `from..to`. */
+function diagnosticsIn(state: EditorState, from: number, to: number): Found[] {
+  const server = state.facet(channelServer);
+  const found: Found[] = [];
+  forEachDiagnostic(state, (diagnostic, f, t) => {
+    const origin = originOf(diagnostic);
+    if (origin?.server === server && f <= to && t >= from) found.push({ from: f, to: t, diagnostic, lsp: origin.diagnostic });
+  });
+  return found;
+}
+
+const isCommand = (a: Action): a is LspCommand => typeof a.command === "string";
+const rank = (a: Action) => (isCommand(a) ? 2 : a.isPreferred ? 0 : a.kind?.startsWith("quickfix") ? 1 : 2);
+
+/** `textDocument/codeAction` on `from..to` with the diagnostics covering it; quick fixes first. */
+async function fetchActions(view: EditorView, from: number, to: number, diagnostics: LspDiagnostic[], invoked: boolean): Promise<Action[]> {
+  const plugin = LSPPlugin.get(view);
+  if (!plugin?.client.serverCapabilities?.codeActionProvider) return [];
+  plugin.client.sync();
+  const params = {
+    textDocument: { uri: plugin.uri },
+    range: { start: plugin.toPosition(from), end: plugin.toPosition(to) },
+    context: { diagnostics, triggerKind: invoked ? 1 : 2 },
+  };
+  try {
+    const actions = await plugin.client.request<typeof params, Action[] | null>("textDocument/codeAction", params);
+    return (actions ?? []).filter((a) => isCommand(a) || !a.disabled).sort((a, b) => rank(a) - rank(b));
+  } catch (e) {
+    // ContentModified (-32801): the text changed meanwhile. A hover stays quiet.
+    if (invoked && (e as { code?: number })?.code !== -32801) plugin.reportError("Corrections indisponibles", e);
+    return [];
+  }
+}
+
+async function execute(client: LSPClient, c: LspCommand) {
+  // Commands the server does not announce are the client's (« rust-analyzer.* »): none are implemented.
+  const commands = (client.serverCapabilities?.executeCommandProvider as { commands?: string[] } | undefined)?.commands;
+  if (commands?.includes(c.command)) await client.request("workspace/executeCommand", { command: c.command, arguments: c.arguments });
+}
+
+/** An edit is applied by the core, a command by the server (which may send `workspace/applyEdit`). */
+async function run(view: EditorView, action: Action) {
+  const plugin = LSPPlugin.get(view);
+  if (!plugin) return;
+  const { client } = plugin;
+  try {
+    if (isCommand(action)) return await execute(client, action);
+    let a = action;
+    const resolvable = (client.serverCapabilities?.codeActionProvider as { resolveProvider?: boolean } | undefined)?.resolveProvider;
+    if (!a.edit && !a.command && resolvable) a = await client.request<CodeAction, CodeAction>("codeAction/resolve", a);
+    if (a.edit) await applyEdit(a.edit);
+    if (a.command) await execute(client, a.command);
+  } catch (e) {
+    plugin.reportError("Correction non appliquée", e);
+  }
+}
+
+/** A server title with its backquoted identifiers in mono (« Import `std::path::PathBuf` »). */
+function Title({ text }: { text: string }) {
+  return <span className="cm-lsp-action-title">{text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</span>;
+}
+
+function ActionList({ actions, selected, apply }: { actions: Action[]; selected: number; apply: (a: Action) => void }) {
+  return (
+    <div className="cm-lsp-actions" role="listbox" aria-label="Corrections">
+      {!actions.length && <div className="cm-lsp-action">Aucune correction disponible</div>}
+      {actions.map((a, i) => (
+        // mousedown: the editor keeps the focus (and the hover tooltip stays until applied).
+        <div key={i} role="option" aria-selected={i === selected} className="cm-lsp-action" onMouseDown={(e) => { e.preventDefault(); apply(a); }}>
+          {i === 0 ? <Lightbulb size={14} strokeWidth={1.75} className="cm-lsp-action-bulb" /> : <span className="cm-lsp-action-bulb" />}
+          <Title text={a.title} />
+          {i === 0 && <span className="cm-lsp-action-keys"><Kbd keys={["Alt"]} /><Kbd keys={["↵"]} /></span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** React inside a CodeMirror tooltip: rendered at once, so the tooltip is measured with its content. */
+function reactTooltip(className: string, content: React.ReactNode): ReturnType<Tooltip["create"]> {
+  const dom = document.createElement("div");
+  dom.className = className;
+  const root = createRoot(dom);
+  flushSync(() => root.render(content));
+  return { dom, destroy: () => queueMicrotask(() => root.unmount()) };
+}
+
+// The list opened by Alt+Enter, the menu or the gutter's light bulb, at the selection.
+interface Popup { pos: number; actions: Action[]; diagnostics: Diagnostic[]; selected: number }
+const setPopup = StateEffect.define<Popup | null>();
+
+const popupField = StateField.define<Popup | null>({
+  create: () => null,
+  update: (value, tr) => {
+    for (const e of tr.effects) if (e.is(setPopup)) return e.value;
+    return tr.docChanged || tr.selection ? null : value;
+  },
+  provide: (f) => showTooltip.from(f, (p): Tooltip | null => p && {
+    pos: p.pos,
+    create: (view) => reactTooltip("cm-tooltip-lint cm-lsp-actions-popup", (
+      <>
+        {p.diagnostics.length > 0 && (
+          <ul>
+            {p.diagnostics.map((d, i) => (
+              <li key={i} className={`cm-diagnostic cm-diagnostic-${d.severity}`}>
+                <span className="cm-diagnosticText"><Title text={d.message} /></span>
+                {d.source && <div className="cm-diagnosticSource">{d.source}</div>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <ActionList actions={p.actions} selected={p.selected} apply={(a) => apply(view, a)} />
+      </>
+    )),
+  }),
+});
+
+function apply(view: EditorView, action: Action) {
+  view.dispatch({ effects: setPopup.of(null) });
+  void run(view, action);
+}
+
+const popupOf = (view: EditorView) => view.state.field(popupField, false) ?? null;
+
+const move = (by: number): Command => (view) => {
+  const p = popupOf(view);
+  if (!p?.actions.length) return false;
+  view.dispatch({ effects: setPopup.of({ ...p, selected: (p.selected + by + p.actions.length) % p.actions.length }) });
+  return true;
+};
+
+const applySelected: Command = (view) => {
+  const p = popupOf(view);
+  if (!p) return false;
+  if (p.actions[p.selected]) apply(view, p.actions[p.selected]);
+  else view.dispatch({ effects: setPopup.of(null) });
+  return true;
+};
+
+const closePopup: Command = (view) => {
+  if (!popupOf(view)) return false;
+  view.dispatch({ effects: setPopup.of(null) });
+  return true;
+};
+
+/** Alt+Enter: the corrections for the selection (Enter or Alt+Enter again applies the highlighted one). */
+export const quickFix: Command = (view) => {
+  if (popupOf(view)) return applySelected(view);
+  if (!LSPPlugin.get(view)) return false;
+  const { from, to } = view.state.selection.main;
+  const found = diagnosticsIn(view.state, from, to);
+  const doc = view.state.doc;
+  void fetchActions(view, from, to, found.map((f) => f.lsp), true).then((actions) => {
+    if (view.state.doc !== doc) return; // typed meanwhile: these actions describe another text
+    // The list replaces a hover card showing the same diagnostic.
+    view.dispatch({ effects: [setPopup.of({ pos: from, actions, diagnostics: found.map((f) => f.diagnostic), selected: 0 }), closeHoverTooltips] });
+  });
+  return true;
+};
+
+class BulbMarker extends GutterMarker {
+  elementClass = "cm-lsp-bulb";
+  toDOM(view: EditorView) {
+    const el = document.createElement("span");
+    el.title = "Afficher les corrections";
+    el.addEventListener("mousedown", (e) => { e.preventDefault(); quickFix(view); });
+    return el;
+  }
+}
+const bulb = new BulbMarker();
+
+/** Corrections in the diagnostic's hover card, the Alt+Enter list, and a light bulb in the gutter on the
+ * cursor's line when it has a diagnostic. */
+export function codeActions(server: string): Extension {
+  return [
+    channelServer.of(server),
+    popupField,
+    Prec.highest(keymap.of([
+      { key: "ArrowDown", run: move(1) },
+      { key: "ArrowUp", run: move(-1) },
+      { key: "Enter", run: applySelected },
+      { key: "Escape", run: closePopup },
+    ])),
+    EditorView.domEventHandlers({ blur: (_, view) => { closePopup(view); } }),
+    // The bulb's column takes the line numbers' right padding: the code stays where it is without a server.
+    Prec.highest(EditorView.theme({ ".cm-lineNumbers .cm-gutterElement": { paddingRight: "0" } })),
+    gutter({
+      class: "cm-lsp-bulb-gutter",
+      lineMarker: (view, line) => {
+        const head = view.state.selection.main.head;
+        return head >= line.from && head <= line.to && diagnosticsIn(view.state, line.from, line.to).length ? bulb : null;
+      },
+      lineMarkerChange: (u) => u.selectionSet || u.docChanged || u.transactions.some((t) => t.effects.length > 0),
+      // Same width with or without the bulb: the code never moves.
+      initialSpacer: () => bulb,
+    }),
+    // After the diagnostic's own section (the lint hover is added later, at the default precedence).
+    Prec.lowest(hoverTooltip(async (view, pos) => {
+      const found = diagnosticsIn(view.state, pos, pos);
+      if (!found.length) return null;
+      const from = Math.min(...found.map((f) => f.from));
+      const to = Math.max(...found.map((f) => f.to));
+      const actions = await fetchActions(view, from, to, found.map((f) => f.lsp), false);
+      return actions.length ? { pos: from, end: to, create: (v) => reactTooltip("cm-lsp-actions-hover", <ActionList actions={actions} selected={0} apply={(a) => apply(v, a)} />) } : null;
+    })),
+  ];
+}

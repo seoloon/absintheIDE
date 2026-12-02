@@ -6,7 +6,8 @@
 //! - Windows' `initialize` is answered with the capabilities the server gave the core.
 //! - Windows' document notifications are ignored: the core sends them from its own documents.
 //! - A response about a document that changed while the server worked becomes `ContentModified`.
-//! - Server requests are answered by the core; notifications go to every window.
+//! - Server requests are answered by the core (`workspace/applyEdit` once the core applied the edit);
+//!   notifications go to every window.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,6 +33,8 @@ pub enum Route {
     AllClients(Value),
     /// For the server's log (« Sortie »).
     Log(String),
+    /// `workspace/applyEdit`: the core applies `edit` to its documents, then answers `{ applied }` to `id`.
+    ApplyEdit { id: Value, edit: Value },
 }
 
 pub struct MuxConfig {
@@ -260,7 +263,7 @@ impl Mux {
         let method = msg.get("method").and_then(Value::as_str).map(str::to_string);
         match (msg.get("id").cloned(), method) {
             (Some(id), None) => self.server_response(&id, msg),
-            (Some(id), Some(method)) => vec![Route::Server(self.answer_server_request(&id, &method, &msg))],
+            (Some(id), Some(method)) => self.server_request(id, &method, msg),
             (None, Some(method)) => self.server_notification(&method, msg),
             (None, None) => Vec::new(),
         }
@@ -293,6 +296,18 @@ impl Mux {
         vec![Route::Client(p.client, out)]
     }
 
+    fn server_request(&self, id: Value, method: &str, mut msg: Value) -> Vec<Route> {
+        match method {
+            "workspace/applyEdit" => {
+                let edit = msg.pointer_mut("/params/edit").map(Value::take).unwrap_or(Value::Null);
+                vec![Route::ApplyEdit { id, edit }]
+            }
+            // Windows ask their visible lines again.
+            "workspace/inlayHint/refresh" => vec![Route::Server(reply(&id, Value::Null)), Route::AllClients(notification(method, Value::Null))],
+            _ => vec![Route::Server(self.answer_server_request(&id, method, &msg))],
+        }
+    }
+
     fn answer_server_request(&self, id: &Value, method: &str, msg: &Value) -> Value {
         match method {
             "workspace/configuration" => {
@@ -304,12 +319,9 @@ impl Mux {
             | "client/registerCapability"
             | "client/unregisterCapability"
             | "window/showMessageRequest"
-            | "workspace/inlayHint/refresh"
             | "workspace/semanticTokens/refresh"
             | "workspace/codeLens/refresh"
             | "workspace/diagnostic/refresh" => reply(id, Value::Null),
-            // Task 4: the core applies edits to its documents.
-            "workspace/applyEdit" => reply(id, json!({ "applied": false, "failureReason": "pas encore pris en charge" })),
             _ => error(id, METHOD_NOT_FOUND, "méthode non prise en charge"),
         }
     }
@@ -544,6 +556,17 @@ mod tests {
         assert_eq!(m.server_message(progress), vec![Route::Server(reply(&json!("p1"), Value::Null))]);
         let unknown = json!({ "jsonrpc": "2.0", "id": 41, "method": "custom/thing" });
         assert_eq!(m.server_message(unknown), vec![Route::Server(error(&json!(41), METHOD_NOT_FOUND, "méthode non prise en charge"))]);
+    }
+
+    #[test]
+    fn apply_edit_request_is_routed_to_core() {
+        let (mut m, _) = initialized(json!(2));
+        let edit = json!({ "changes": { uri(): [{ "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } }, "newText": "x" }] } });
+        let request = json!({ "jsonrpc": "2.0", "id": 12, "method": "workspace/applyEdit", "params": { "label": "Importer", "edit": edit } });
+        assert_eq!(m.server_message(request), vec![Route::ApplyEdit { id: json!(12), edit }], "the core answers once applied");
+        // Inlay hints to recompute: the server is answered, every window is told.
+        let refresh = m.server_message(json!({ "jsonrpc": "2.0", "id": 13, "method": "workspace/inlayHint/refresh" }));
+        assert_eq!(refresh, vec![Route::Server(reply(&json!(13), Value::Null)), Route::AllClients(notification("workspace/inlayHint/refresh", Value::Null))]);
     }
 
     #[test]

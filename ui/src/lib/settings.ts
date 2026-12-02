@@ -4,9 +4,9 @@ import { listen } from "@tauri-apps/api/event";
 /** User settings: stored by the core (settings.json), shared by every window. */
 export type Theme = "dark" | "light" | "system";
 export type Density = "comfortable" | "compact";
-export interface Settings { theme: Theme; density: Density }
+export interface Settings { theme: Theme; density: Density; inlayHints: boolean }
 
-let current: Settings = { theme: "dark", density: "comfortable" };
+let current: Settings = { theme: "dark", density: "comfortable", inlayHints: true };
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: light)");
 

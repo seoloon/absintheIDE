@@ -25,17 +25,19 @@ export function offsetOf(doc: Text, pos: Position): number {
 
 const SEVERITY = ["error", "error", "warning", "info", "hint"] as const;
 
-/** `code` spans of the message (servers quote identifiers in backticks), as in the jet-01 tooltip. */
-function renderMessage(message: string): () => Node {
-  return () => {
-    const el = document.createElement("span");
-    message.split("`").forEach((part, i) => {
-      if (i % 2) el.appendChild(document.createElement("code")).textContent = part;
-      else el.append(part);
-    });
-    return el;
-  };
+/** `code` spans of a server text (servers quote identifiers in backticks), as in the jet-01 tooltip. */
+export function codeSpans(text: string): HTMLElement {
+  const el = document.createElement("span");
+  text.split("`").forEach((part, i) => {
+    if (i % 2) el.appendChild(document.createElement("code")).textContent = part;
+    else el.append(part);
+  });
+  return el;
 }
+
+/** The server diagnostic behind each editor diagnostic: code actions send it back to its server. */
+const origins = new WeakMap<Diagnostic, { server: string; diagnostic: LspDiagnostic }>();
+export const originOf = (d: Diagnostic) => origins.get(d);
 
 function toDiagnostics(doc: Text, byServer: FileDiagnostics): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -44,14 +46,16 @@ function toDiagnostics(doc: Text, byServer: FileDiagnostics): Diagnostic[] {
     for (const d of list) {
       const from = offsetOf(doc, d.range.start);
       const origin = [d.source, d.code].filter((x) => x != null && x !== "").join(" ");
-      out.push({
+      const diagnostic: Diagnostic = {
         from, to: Math.max(from, offsetOf(doc, d.range.end)),
         severity: SEVERITY[d.severity ?? 1] ?? "error",
         message: d.message,
-        renderMessage: renderMessage(d.message),
+        renderMessage: () => codeSpans(d.message),
         // « rustc E0412 · rust-analyzer »; the server's name once when it is the source itself.
         source: d.source === name ? origin : [origin, name].filter(Boolean).join(" · "),
-      });
+      };
+      origins.set(diagnostic, { server, diagnostic: d });
+      out.push(diagnostic);
     }
   }
   return out.sort((a, b) => a.from - b.from);

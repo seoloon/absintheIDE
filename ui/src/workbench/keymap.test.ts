@@ -89,4 +89,11 @@ test("language_server_shortcuts_belong_to_the_editor", () => {
   assert.equal(shortcutLabel("references", false), "Maj+F12");
   assert.equal(shortcutLabel("completion", false), "Ctrl+Espace");
   assert.equal(shortcutLabel("signature", false), "Ctrl+Maj+Espace");
+  // Rename and quick fix: F2 and Alt+Enter (neither AltGr nor Shift on AZERTY).
+  assert.equal(matchShortcut(key("F2"), false), null);
+  assert.equal(matchShortcut(key("Enter", { altKey: true }), false), null);
+  assert.equal(cmKey("rename"), "F2");
+  assert.equal(cmKey("quickFix"), "Alt-Enter");
+  assert.equal(shortcutLabel("rename", false), "F2");
+  assert.equal(shortcutLabel("quickFix", false), "Alt+Entrée");
 });

@@ -59,7 +59,7 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           { type: "item", key: "save", label: "Enregistrer", onSelect: () => editorCommands(active.id)?.save() } as MenuEntry,
           { type: "item", key: "find", label: "Rechercher / remplacer", onSelect: () => editorCommands(active.id)?.find() } as MenuEntry,
           { type: "separator", key: "s0" } as MenuEntry,
-          ...([["definition", "Aller à la définition"], ["references", "Rechercher les références"], ["format", "Formater le document"]] as const).map(
+          ...([["quickFix", "Afficher les corrections"], ["rename", "Renommer…"], ["definition", "Aller à la définition"], ["references", "Rechercher les références"], ["format", "Formater le document"]] as const).map(
             ([id, text]): MenuEntry => ({ type: "item", key: id, label: `${text} (${label(id)})`, onSelect: () => editorCommands(active.id)?.lsp(id) }),
           ),
           { type: "separator", key: "s1" } as MenuEntry,

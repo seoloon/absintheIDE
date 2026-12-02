@@ -3,6 +3,7 @@
 //! through `absinthe_core::events::EventSink`.
 
 pub mod config;
+pub mod edit;
 pub mod framing;
 pub mod mux;
 pub mod process;
@@ -11,4 +12,4 @@ pub mod supervisor;
 pub mod text;
 pub mod uri;
 
-pub use supervisor::{Lsp, ServerKey};
+pub use supervisor::{BoxFuture, EditHandler, Lsp, ServerKey};

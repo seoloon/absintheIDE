@@ -1,12 +1,18 @@
 //! Editor documents: opening files, collab push/pull, saving, conflicts with the disk.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use absinthe_core::app::Workspace;
+use absinthe_core::changeset::{apply, Rope};
 use absinthe_core::document::{DiskChange, Update};
 use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
 use absinthe_core::project::is_within;
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
+use absinthe_lsp::edit::{plan_workspace_edit, text_edits_to_changeset};
+use absinthe_lsp::uri::uri_to_path;
+use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
@@ -28,7 +34,7 @@ fn status(core: &Core, ws: WorkspaceId, doc: DocId) {
 }
 
 /// Opens (or reuses) the document for `path` in project `ws`; refuses binary / non-UTF-8 files.
-pub async fn open_doc(core: &Core, ws: WorkspaceId, path: &std::path::Path) -> Result<DocId, String> {
+pub async fn open_doc(core: &Core, ws: WorkspaceId, path: &Path) -> Result<DocId, String> {
     let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
     if !is_within(&root, path) {
         return Err(format!("{} est hors du projet", path.display()));
@@ -107,6 +113,10 @@ pub async fn pull_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: Do
 
 #[tauri::command]
 pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId) -> Result<(), String> {
+    save_doc(&core, workspace, doc).await
+}
+
+pub async fn save_doc(core: &Core, workspace: WorkspaceId, doc: DocId) -> Result<(), String> {
     let path = {
         let a = core.app.lock().unwrap();
         a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or("document fermé")?
@@ -119,7 +129,7 @@ pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: D
         let since = d.version();
         let prepared = d.prepare_save(disk.as_deref()).map_err(|change| (change, d.version()));
         if matches!(prepared, Err((DiskChange::Reloaded, _))) {
-            crate::lsp::changed(&core, workspace, d, since);
+            crate::lsp::changed(core, workspace, d, since);
         }
         prepared
     };
@@ -127,12 +137,12 @@ pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: D
         Ok(snap) => snap,
         // The document was clean: it now shows the disk version, nothing to write.
         Err((DiskChange::Reloaded, version)) => {
-            emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });
-            status(&core, workspace, doc);
+            emit_ws(core, workspace, CoreEvent::DocChanged { doc, version });
+            status(core, workspace, doc);
             return Ok(());
         }
         Err(_) => {
-            status(&core, workspace, doc);
+            status(core, workspace, doc);
             return Err("Le fichier a été modifié sur le disque : choisissez une version avant d'enregistrer.".into());
         }
     };
@@ -140,8 +150,8 @@ pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: D
     if let Some(d) = core.app.lock().unwrap().workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)) {
         d.mark_saved(&snap);
     }
-    crate::lsp::saved(&core, workspace, doc, &path);
-    status(&core, workspace, doc);
+    crate::lsp::saved(core, workspace, doc, &path);
+    status(core, workspace, doc);
     Ok(())
 }
 
@@ -217,4 +227,117 @@ pub async fn on_disk_changes(app: &AppHandle, ws: WorkspaceId, paths: Vec<PathBu
     }
     let paths = paths.iter().map(|p| p.display().to_string()).collect();
     emit_ws(&core, ws, CoreEvent::FsChanged { workspace: ws, paths });
+}
+
+/// Closes the document unless an editor (or preview) still shows it.
+pub fn release_doc(core: &Core, ws: WorkspaceId, doc: DocId) {
+    let mut a = core.app.lock().unwrap();
+    let Some(w) = a.workspace_mut(ws) else { return };
+    let shown = w.registry.panels().any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } | PanelKind::MarkdownPreview { doc: d, .. } if d == doc));
+    if !shown && let Some(path) = w.docs.get(doc).map(|d| d.path.clone()) {
+        w.docs.close(doc);
+        crate::lsp::closed(core, ws, doc, &path);
+    }
+}
+
+fn doc_of(w: &Workspace, uri: &str) -> Option<DocId> {
+    uri_to_path(uri).and_then(|p| w.docs.id_for(&p))
+}
+
+#[derive(Serialize, Debug)]
+pub struct EditSummary {
+    pub files: usize,
+    pub edits: usize,
+}
+
+/// Applies a `WorkspaceEdit` (rename, code action, server request) to project `ws`, whole or not at all.
+/// Open documents change as if typed (client "lsp"; the user saves them); files no editor has open are
+/// opened for the time of the edit, then saved (the user confirmed the preview) and closed.
+pub async fn apply_workspace_edit(core: &Core, ws: WorkspaceId, edit: &Value) -> Result<EditSummary, String> {
+    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    // A first reading: which files, all in the project (a server writes nowhere else).
+    let plan = {
+        let a = core.app.lock().unwrap();
+        let w = a.workspace(ws).ok_or("projet fermé")?;
+        plan_workspace_edit(edit, |uri| doc_of(w, uri).and_then(|id| w.docs.get(id)).map(|d| d.version())).map_err(|e| e.to_string())?
+    };
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for (uri, _) in plan {
+        let path = uri_to_path(&uri).ok_or_else(|| format!("{uri} n'est pas un fichier"))?;
+        if !is_within(&root, &path) {
+            return Err(format!("{} est hors du projet", path.display()));
+        }
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    let mut opened = Vec::new();
+    let mut result = Ok(());
+    for p in &paths {
+        if core.app.lock().unwrap().workspace(ws).and_then(|w| w.docs.id_for(p)).is_none() {
+            match open_doc(core, ws, p).await {
+                Ok(id) => opened.push(id),
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        }
+    }
+    let result = match result {
+        Ok(()) => apply_to_documents(core, ws, edit, &opened).await,
+        Err(e) => Err(e),
+    };
+    for &doc in &opened {
+        release_doc(core, ws, doc);
+    }
+    result
+}
+
+async fn apply_to_documents(core: &Core, ws: WorkspaceId, edit: &Value, opened: &[DocId]) -> Result<EditSummary, String> {
+    let mut changed: Vec<(DocId, Vec<Value>)> = Vec::new();
+    let mut edits = 0;
+    let versions = {
+        let mut a = core.app.lock().unwrap();
+        let w = a.workspace_mut(ws).ok_or("projet fermé")?;
+        // Checked again under the lock that accepts edits: nothing can change in between.
+        let plan = plan_workspace_edit(edit, |uri| doc_of(w, uri).and_then(|id| w.docs.get(id)).map(|d| d.version())).map_err(|e| e.to_string())?;
+        // Every change set is computed on a copy of its text before any document changes.
+        let mut texts: Vec<(DocId, Rope)> = Vec::new();
+        for (uri, list) in plan {
+            let id = doc_of(w, &uri).ok_or_else(|| format!("{uri} n'est pas ouvert"))?;
+            let i = texts.iter().position(|(d, _)| *d == id).unwrap_or_else(|| {
+                texts.push((id, w.docs.get(id).map(|d| d.rope().clone()).unwrap_or_default()));
+                texts.len() - 1
+            });
+            let name = || uri_to_path(&uri).map(|p| p.display().to_string()).unwrap_or_else(|| uri.clone());
+            let changes = text_edits_to_changeset(&texts[i].1, &list).map_err(|e| format!("{} : {e}", name()))?;
+            apply(&mut texts[i].1, &changes).map_err(|_| format!("{} : modification illisible", name()))?;
+            match changed.iter_mut().find(|(d, _)| *d == id) {
+                Some((_, sets)) => sets.push(changes),
+                None => changed.push((id, vec![changes])),
+            }
+            edits += list.len();
+        }
+        // All valid: each document takes its changes like keystrokes of the "lsp" client.
+        let mut versions = Vec::new();
+        for (id, sets) in &changed {
+            let Some(d) = w.docs.get_mut(*id) else { continue };
+            let since = d.version();
+            let updates = sets.iter().map(|changes| Update { client_id: "lsp".into(), changes: changes.clone() }).collect();
+            // Cannot fail: the same changes applied to the same text above.
+            let version = d.push(since, updates).map_err(|_| "modification refusée".to_string())?;
+            crate::lsp::changed(core, ws, d, since);
+            versions.push((*id, version));
+        }
+        versions
+    };
+    for &(doc, version) in &versions {
+        emit_ws(core, ws, CoreEvent::DocChanged { doc, version });
+        status(core, ws, doc);
+    }
+    for &doc in opened {
+        save_doc(core, ws, doc).await?;
+    }
+    Ok(EditSummary { files: versions.len(), edits })
 }

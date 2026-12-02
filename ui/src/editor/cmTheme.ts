@@ -50,6 +50,23 @@ const base = EditorView.theme({
   ".cm-lsp-documentation": { padding: "8px 12px", maxWidth: "560px", maxHeight: "320px", overflow: "auto" },
   ".cm-lsp-documentation pre, .cm-lsp-documentation code": { fontFamily: "var(--font-mono)" },
   ".cm-lsp-documentation hr": { border: "none", borderTop: "1px solid var(--color-border)", margin: "6px 0" },
+  // Code actions (jet-01 Main: rows of 30 px, light bulb and `Alt ↵` on the first, the first highlighted).
+  ".cm-lsp-actions": { padding: "6px" },
+  ".cm-lsp-action": { display: "flex", alignItems: "center", gap: "8px", height: "30px", padding: "0 10px 0 8px", borderRadius: "6px", whiteSpace: "nowrap", cursor: "pointer" },
+  ".cm-lsp-action:hover": { backgroundColor: "var(--color-surface-hover)" },
+  ".cm-lsp-action[aria-selected=true]": { backgroundColor: "var(--color-accent-muted)" },
+  ".cm-lsp-action-bulb": { width: "14px", flexShrink: "0", color: "var(--color-accent-2)" },
+  ".cm-lsp-action-title": { flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis" },
+  ".cm-lsp-action-title code": { fontFamily: "var(--font-mono)", fontSize: "12px" },
+  ".cm-lsp-action-keys": { display: "flex", gap: "4px" },
+  ".cm-lsp-actions-popup > ul": { margin: "0", padding: "0", listStyle: "none", borderBottom: "1px solid var(--color-border)" },
+  ".cm-lsp-bulb-gutter .cm-gutterElement": { width: "16px", display: "flex", alignItems: "center", justifyContent: "flex-end" },
+  ".cm-lsp-bulb-gutter .cm-gutterElement span": {
+    width: "12px", height: "12px", backgroundColor: "var(--color-accent-2)", cursor: "pointer",
+    // lucide « lightbulb », as in the corrections list
+    mask: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/%3E%3Cpath d='M9 18h6M10 22h4'/%3E%3C/svg%3E") center / contain no-repeat`,
+  },
+  ".cm-lsp-inlay-hint": { color: "var(--absinthe-inlay-hint)" },
   ".cm-lsp-reference-panel": { fontFamily: "var(--font-mono)" },
   ".cm-lsp-reference-panel .cm-lsp-reference[aria-selected]": { backgroundColor: "var(--color-accent-muted)" },
 });

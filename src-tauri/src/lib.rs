@@ -60,19 +60,8 @@ pub(crate) fn on_panel_closed(app: &AppHandle, ws: WorkspaceId, panel: PanelInfo
         tauri::async_runtime::spawn_blocking(move || app.state::<absinthe_core::terminal::Terminals>().kill(term_id));
     }
     if let PanelKind::Editor { doc, .. } | PanelKind::MarkdownPreview { doc, .. } = panel.kind {
-        let core = app.state::<Core>();
-        let mut a = core.app.lock().unwrap();
-        if let Some(w) = a.workspace_mut(ws) {
-            // The document lives as long as one editor shows it.
-            let still_shown = w
-                .registry
-                .panels()
-                .any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } | PanelKind::MarkdownPreview { doc: d, .. } if d == doc));
-            if !still_shown && let Some(path) = w.docs.get(doc).map(|d| d.path.clone()) {
-                w.docs.close(doc);
-                lsp::closed(&core, ws, doc, &path);
-            }
-        }
+        // The document lives as long as one editor shows it.
+        documents::release_doc(&app.state::<Core>(), ws, doc);
     }
 }
 
@@ -194,6 +183,7 @@ pub fn run() {
             lsp::lsp_send,
             lsp::lsp_diagnostics,
             lsp::lsp_lines,
+            lsp::lsp_apply_edit,
             terminals::open_terminal,
             terminals::attach_terminal,
             terminals::write_terminal,

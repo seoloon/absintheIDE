@@ -1,9 +1,44 @@
-import { LSPClient } from "@codemirror/lsp-client";
+import { Facet } from "@codemirror/state";
+import { LSPClient, LSPPlugin } from "@codemirror/lsp-client";
 import { core, onCore } from "../lib/core";
 import type { DiagnosticsFeed, FileDiagnostics, LspDiagnostic } from "./diagnostics";
 import { coreTransport } from "./transport";
 import { CoreWorkspace, uriToPath, viewFor } from "./workspace";
 import { sanitizeHTML } from "./sanitize";
+import { refreshInlayHints } from "./inlayHints";
+
+/** How an editor shows what its language server could not do (an app banner, not CodeMirror's bare dialog). */
+export interface LspReport { variant: "error" | "warning" | "info"; title: string; detail?: string }
+export const lspReport = Facet.define<(r: LspReport) => void, ((r: LspReport) => void) | null>({ combine: (v) => v[0] ?? null });
+
+// The library's own commands (definition, formatting, signature) report in English.
+const TITLES: Record<string, string> = {
+  "Formatting request failed": "Formatage impossible",
+  "Find definition failed": "Définition introuvable",
+  "Signature request failed": "Signature indisponible",
+  "Finding references failed": "Recherche des références impossible",
+  "Rename request failed": "Renommage impossible",
+};
+
+// shortcut: replaces the library's `reportError` (a CodeMirror dialog without our design) for every editor;
+// to revisit if @codemirror/lsp-client gains an error hook.
+LSPPlugin.prototype.reportError = function (this: LSPPlugin, message: string, err: unknown) {
+  const detail = (err as { message?: string })?.message ?? String(err);
+  const report = this.view.state.facet(lspReport);
+  if (report) report({ variant: "error", title: TITLES[message] ?? message, detail });
+  else console.error(message, err);
+};
+
+/** `window/showMessage`: shown in the first editor of the client (types 1–3: error, warning, info). */
+function showMessage(client: LSPClient, params: { type: number; message: string }): boolean {
+  const view = client.workspace.files.map((f) => f.getView()).find((v) => v);
+  const report = view?.state.facet(lspReport);
+  if (report && params.type <= 3) {
+    const variant = params.type === 1 ? "error" : params.type === 2 ? "warning" : "info";
+    report({ variant, title: variant === "error" ? "Erreur du serveur de langage" : "Message du serveur de langage", detail: params.message });
+  }
+  return true;
+}
 
 interface Channel { client: LSPClient; open: (path: string) => void }
 /** One LSP client per channel; this module lives as long as the window (one webview per window). */
@@ -19,6 +54,11 @@ export function lspClient(windowLabel: string, server: string, open: (path: stri
       client: new LSPClient({
         timeout: 10_000,
         sanitizeHTML,
+        // Forwarded by the core, which answered the server's request.
+        notificationHandlers: {
+          "workspace/inlayHint/refresh": (client) => { refreshInlayHints(client); return true; },
+          "window/showMessage": showMessage,
+        },
         workspace: (client) => new CoreWorkspace(client, (uri) => {
           channel.open(uriToPath(uri));
           return viewFor(uri, 10_000).then((v) => { v?.focus(); return v; });

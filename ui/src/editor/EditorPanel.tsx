@@ -7,7 +7,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
 import { ChevronRight } from "lucide-react";
-import { Button, InlineBanner, useContextMenu } from "@coresys/cscl-ui";
+import { Button, InlineBanner, useContextMenu, useDialogs } from "@coresys/cscl-ui";
 import { onCore } from "../lib/core";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
@@ -21,6 +21,7 @@ import { latencyProbe, summarize } from "./latency";
 import { diagnosticsExtension } from "../lsp/diagnostics";
 import { diagnosticsFeed, lspClient } from "../lsp/clients";
 import { lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
+import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
 import { useShortcutLabel } from "../workbench/shortcuts";
 
@@ -53,8 +54,12 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const openRef = useRef(openFile);
   openRef.current = openFile;
   const menu = useContextMenu();
+  const dialogs = useDialogs();
+  const dialogsRef = useRef(dialogs);
+  dialogsRef.current = dialogs;
   const shortcut = useShortcutLabel();
   const [error, setError] = useState<string | null>(null);
+  const [lspError, setLspError] = useState<LspReport | null>(null);
   // Bumped when the core no longer has the updates this view misses: the view is rebuilt from the snapshot.
   const [epoch, setEpoch] = useState(0);
   const status = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc));
@@ -107,7 +112,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel)),
-              snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri) : [],
+              snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.lsp, dialogsRef.current, setLspError) : [],
               EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
             ],
           }),
@@ -146,7 +151,10 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const sel = v.state.selection.main;
     if (pos != null && (pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
     const item = (id: LspCommandId, label: string) => ({ type: "item" as const, key: id, label: `${label} (${shortcut(id)})`, onSelect: () => { v.focus(); lspCommands[id](v); } });
-    menu.open(e, [item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document")]);
+    menu.open(e, [
+      item("quickFix", "Afficher les corrections"), item("rename", "Renommer…"),
+      item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document"),
+    ]);
   };
 
   const resolve = (keepMine: boolean) => invoke("resolve_conflict", { workspace: workspace.id, doc, keepMine }).then(() => setError(null), (e) => setError(String(e)));
@@ -167,6 +175,14 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         />
       )}
       {error && <div className="px-4 py-1 text-xs text-danger">{error}</div>}
+      {lspError && (
+        <InlineBanner
+          variant={lspError.variant}
+          className="m-2"
+          message={<span>{lspError.title}{lspError.detail && <span className="text-text-muted"> · {lspError.detail}</span>}</span>}
+          action={<Button size="sm" variant="secondary" onClick={() => { setLspError(null); viewRef.current?.focus(); }}>Fermer</Button>}
+        />
+      )}
       <PathCrumbs root={workspace.root} path={path} />
       <div ref={host} className="selectable min-h-0 flex-1" onContextMenu={onContextMenu} />
       {menu.element}

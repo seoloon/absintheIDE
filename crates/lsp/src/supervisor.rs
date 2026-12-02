@@ -4,8 +4,10 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,6 +36,13 @@ const BACKOFF: Duration = Duration::from_secs(1);
 const GRACE: Duration = Duration::from_secs(2);
 const LOG_CAP: usize = 256 * 1024;
 const SHUTDOWN_ID: &str = "absinthe-shutdown";
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Applies a server's `workspace/applyEdit` to the core's documents; resolves to whether it was applied.
+pub trait EditHandler: Send + Sync {
+    fn apply(&self, edit: Value) -> BoxFuture<'static, bool>;
+}
 
 /// One server process: which server, at which root. Written `id@root` for the UI.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -70,6 +79,8 @@ enum Cmd {
     // From the process readers; `launch_no` tells a relaunched process from the previous one.
     FromServer { launch_no: u64, msg: Value },
     Exited { launch_no: u64, error: Option<String> },
+    /// The core's answer to a request of the process `launch_no` (after the changes it caused).
+    Answer { launch_no: u64, msg: Value },
 }
 
 struct Handle {
@@ -83,6 +94,7 @@ struct Shared {
     fs: Arc<dyn Fs>,
     sink: Arc<dyn EventSink>,
     launcher: Arc<dyn Launcher>,
+    edits: Arc<dyn EditHandler>,
     servers: Mutex<HashMap<ServerKey, Handle>>,
     /// Latest `publishDiagnostics` per server key (`id@root`) and URI: windows read them when they open.
     diagnostics: Mutex<HashMap<String, HashMap<String, Value>>>,
@@ -104,8 +116,8 @@ fn push_log(log: &Mutex<String>, text: &str) {
 }
 
 impl Lsp {
-    pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>) -> Self {
-        Lsp(Arc::new(Shared { registry, fs, sink, launcher, servers: Mutex::default(), diagnostics: Mutex::default() }))
+    pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>, edits: Arc<dyn EditHandler>) -> Self {
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default() }))
     }
 
     pub fn registry(&self) -> &Registry {
@@ -324,6 +336,14 @@ impl Actor {
                     }
                 }
                 Route::Log(text) => push_log(&self.log, &format!("{text}\n")),
+                Route::ApplyEdit { id, edit } => {
+                    // Applying takes the core's locks and posts the documents' changes to this task: not awaited here.
+                    let (applying, tx, launch_no) = (self.shared.edits.apply(edit), self.tx.clone(), self.launch_no);
+                    tokio::spawn(async move {
+                        let applied = applying.await;
+                        let _ = tx.send(Cmd::Answer { launch_no, msg: json!({ "jsonrpc": "2.0", "id": id, "result": { "applied": applied } }) });
+                    });
+                }
             }
         }
     }
@@ -551,7 +571,8 @@ impl Actor {
                     }
                 }
                 Cmd::Exited { launch_no, error } if launch_no == self.launch_no && self.stdin.is_some() => self.on_exit(error).await,
-                Cmd::FromServer { .. } | Cmd::Exited { .. } => {}
+                Cmd::Answer { launch_no, msg } if launch_no == self.launch_no => self.route(vec![Route::Server(msg)]).await,
+                Cmd::FromServer { .. } | Cmd::Exited { .. } | Cmd::Answer { .. } => {}
             }
         }
     }
@@ -630,6 +651,10 @@ mod tests {
                     if let Some(result) = answer {
                         let _ = write_message(&mut w, &json!({ "jsonrpc": "2.0", "id": msg["id"], "result": result })).await;
                     }
+                    if msg["method"] == "workspace/executeCommand" {
+                        let edit = json!({ "jsonrpc": "2.0", "id": "edit-1", "method": "workspace/applyEdit", "params": { "edit": { "changes": {} } } });
+                        let _ = write_message(&mut w, &edit).await;
+                    }
                     if msg["method"] == "textDocument/didOpen" {
                         let uri = msg["params"]["textDocument"]["uri"].clone();
                         let d = json!({ "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } }, "message": "erreur", "severity": 1 });
@@ -653,10 +678,40 @@ mod tests {
         key().root.join("src").join("main.rs")
     }
 
+    /// Records the edits it is asked to apply, and says they were applied.
+    #[derive(Default)]
+    struct Edits(Mutex<Vec<Value>>);
+
+    impl EditHandler for Edits {
+        fn apply(&self, edit: Value) -> BoxFuture<'static, bool> {
+            self.0.lock().unwrap().push(edit);
+            Box::pin(async { true })
+        }
+    }
+
     fn lsp(fake: &Arc<Fake>) -> (Lsp, Arc<RecordingSink>) {
+        lsp_with(fake, Arc::new(Edits::default()))
+    }
+
+    fn lsp_with(fake: &Arc<Fake>, edits: Arc<Edits>) -> (Lsp, Arc<RecordingSink>) {
         let sink = Arc::new(RecordingSink::default());
         let (registry, _) = Registry::load(None);
-        (Lsp::new(registry, Arc::new(LocalFs), sink.clone(), fake.clone()), sink)
+        (Lsp::new(registry, Arc::new(LocalFs), sink.clone(), fake.clone(), edits), sink)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn apply_edit_answer_reaches_server() {
+        let fake = Fake::new(Behavior::Normal);
+        let edits = Arc::new(Edits::default());
+        let (lsp, _sink) = lsp_with(&fake, edits.clone());
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running)).await;
+        // A code action's command: the server asks the core to apply its edit.
+        lsp.client_message(&key(), &WindowId::from("w1"), json!({ "jsonrpc": "2.0", "id": 1, "method": "workspace/executeCommand", "params": { "command": "importer" } }));
+        until("réponse au serveur", || fake.received(1).iter().any(|m| m["id"] == "edit-1")).await;
+        assert_eq!(*edits.0.lock().unwrap(), [json!({ "changes": {} })]);
+        let answer = fake.received(1).into_iter().find(|m| m["id"] == "edit-1").unwrap();
+        assert_eq!(answer, json!({ "jsonrpc": "2.0", "id": "edit-1", "result": { "applied": true } }));
     }
 
     fn states(sink: &RecordingSink) -> Vec<LspState> {
