@@ -53,3 +53,38 @@ Fermer Safari et Mail (leurs processus WebKit seraient comptés), puis `scripts/
 ### 7. Glisser-déposer entre fenêtres (deux écrans branchés)
 Mêmes cinq scénarios que la partie A (avec `ping 127.0.0.1` au lieu de `ping -t`). Préciser l'échelle de chaque écran (Réglages Système > Moniteurs) : un écran Retina + un écran externe non Retina est le cas le plus piégeux.
 Vérifier aussi que les boutons rouge/orange/vert sont bien dans l'îlot en haut à droite de **chaque** fenêtre.
+
+---
+
+# Procédure de vérification — Phase 1
+
+Résultats dans `docs/perf/phase1-macos.md` ; cases « souris » et « Mac » de `docs/checklists/phase1.md`.
+
+## 1. Récupérer le dépôt
+Comme en Phase 0 (`git bundle create absinthe.bundle --all` sur le PC, puis `git clone absinthe.bundle AbsintheIDE` sur le Mac), branche `main`.
+
+## 2. Compiler
+```
+pnpm install
+pnpm tauri build --no-bundle
+node scripts/perf/gen-big-file.mjs ~/big.rs 100000
+node scripts/perf/gen-50mb.mjs ~/big50.txt
+chmod +x scripts/perf/measure-macos.sh
+```
+Binaire : `target/release/absinthe`. Si la compilation échoue, copier l'erreur dans le rapport et s'arrêter là.
+
+## 3. Démarrage et mémoire
+Fermer Safari et Mail, puis `scripts/perf/measure-macos.sh ~/big.rs`. Recopier « Médiane » et les deux « Total ». Si « ERREUR : footprint… », relancer avec `sudo`.
+
+## 4. Latence de frappe
+1. `mkdir -p ~/perf-proj && cp ~/big.rs ~/perf-proj/ && ABSINTHE_PERF=1 ABSINTHE_PERF_FILE=~/perf-proj/big.rs ./target/release/absinthe ~/perf-proj`
+2. Cliquer dans l'éditeur, `Cmd+↓`, taper ~200 caractères. Ne pas changer de fenêtre pendant la mesure.
+3. Lire « frappe p50 · p95 » à gauche de la barre d'état. Refaire la même chose dans un petit fichier (créé depuis l'arborescence) pour le plancher d'affichage : noter aussi la fréquence de l'écran.
+
+## 5. Terminal
+1. Même lancement, ouvrir un terminal (`Ctrl+\``).
+2. Cliquer « gel max » dans la barre d'état pour remettre à zéro, recliquer dans le terminal.
+3. `time cat ~/big50.txt; echo FINI` ; ne pas changer de fenêtre. Vérifier que la dernière ligne (`00655359 abcdef…`) précède `FINI`. Recopier « gel max » et `real`.
+
+## 6. Liste de vérification
+Dérouler `docs/checklists/phase1.md`, colonne Mac, avec deux écrans branchés (préciser l'échelle de chacun). **En priorité : `Cmd+Q` avec un document modifié** — l'assistant n'a pas pu vérifier si `Cmd+Q` demande confirmation, quitte sans rien demander, ou ne fait rien.

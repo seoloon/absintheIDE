@@ -17,7 +17,12 @@ $Exe = (Resolve-Path $Exe).Path
 $BigFile = (Resolve-Path $BigFile).Path
 $csv = Join-Path $env:APPDATA "dev.coresys.absinthe/metrics.csv"
 
-function Stop-App { Get-Process absinthe -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 800 }
+# Wait until the process is really gone: a launch while it lingers is forwarded to it (single instance) and exits at once.
+function Stop-App {
+  Get-Process absinthe -ErrorAction SilentlyContinue | Stop-Process -Force
+  while (Get-Process absinthe -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 100 }
+  Start-Sleep -Milliseconds 800
+}
 
 function Get-TreePids([int]$root) {
   $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId
