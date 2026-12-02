@@ -20,6 +20,11 @@ id!(WorkspaceId, u64);
 id!(DocId, u64);
 id!(TermId, u32);
 
+// Numeric ids are cheap to copy.
+impl Copy for WorkspaceId {}
+impl Copy for DocId {}
+impl Copy for TermId {}
+
 impl From<&str> for WindowId {
     fn from(s: &str) -> Self {
         Self(s.to_string())
