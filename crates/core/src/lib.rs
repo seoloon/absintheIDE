@@ -7,6 +7,7 @@ pub mod fs;
 pub mod geometry;
 pub mod ids;
 pub mod persist;
+pub mod project;
 pub mod registry;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

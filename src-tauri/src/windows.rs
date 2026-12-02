@@ -1,0 +1,445 @@
+//! Native windows: creation and placement, panels, cross-window moves, lifecycle, layout saving.
+use std::path::Path;
+use std::time::Duration;
+
+use absinthe_core::app::CloseOutcome;
+use absinthe_core::events::CoreEvent;
+use absinthe_core::geometry::{clamp_to_monitors, cursor_over, drag_end, Bounds, DragEnd, WinRect};
+use absinthe_core::ids::{PanelId, WindowId, WorkspaceId};
+use absinthe_core::persist::{SavedPanel, SavedPanelKind, WindowLayout, WorkspaceLayout, LAYOUT_VERSION};
+use absinthe_core::registry::{DropTarget, PanelInfo, PanelKind};
+use serde::Serialize;
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+};
+
+use crate::state::Core;
+
+/// macOS compares and places windows in global logical points, Windows in physical pixels (ADR 0004).
+const LOGICAL_SPACE: bool = cfg!(target_os = "macos");
+
+pub fn window_bounds(w: &WebviewWindow) -> Option<Bounds> {
+    let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
+    if LOGICAL_SPACE {
+        let scale = w.scale_factor().ok()?;
+        let (p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
+        Some(Bounds { x: p.x, y: p.y, w: s.width, h: s.height })
+    } else {
+        Some(Bounds { x: p.x as f64, y: p.y as f64, w: s.width as f64, h: s.height as f64 })
+    }
+}
+
+fn monitors(app: &AppHandle) -> (Vec<Bounds>, usize) {
+    let all = app.available_monitors().unwrap_or_default();
+    let primary = app.primary_monitor().ok().flatten();
+    let to_bounds = |m: &tauri::Monitor| {
+        let (p, s) = (m.position(), m.size());
+        if LOGICAL_SPACE {
+            let (p, s) = (p.to_logical::<f64>(m.scale_factor()), s.to_logical::<f64>(m.scale_factor()));
+            Bounds { x: p.x, y: p.y, w: s.width, h: s.height }
+        } else {
+            Bounds { x: p.x as f64, y: p.y as f64, w: s.width as f64, h: s.height as f64 }
+        }
+    };
+    let idx = primary.and_then(|pm| all.iter().position(|m| m.position() == pm.position())).unwrap_or(0);
+    (all.iter().map(to_bounds).collect(), idx)
+}
+
+fn apply_bounds(w: &WebviewWindow, b: Bounds) {
+    if LOGICAL_SPACE {
+        let _ = w.set_size(LogicalSize::new(b.w, b.h));
+        let _ = w.set_position(LogicalPosition::new(b.x, b.y));
+    } else {
+        let _ = w.set_size(PhysicalSize::new(b.w as u32, b.h as u32));
+        let _ = w.set_position(PhysicalPosition::new(b.x as i32, b.y as i32));
+    }
+}
+
+pub struct NewWindow {
+    pub workspace: Option<WorkspaceId>,
+    pub bounds: Option<Bounds>,
+    pub maximized: bool,
+    pub at: Option<Position>,
+}
+
+/// Creates a window hidden, places it (restored bounds clamped to present monitors, or `at`), then shows it.
+pub fn create_window(app: &AppHandle, opts: NewWindow) -> Result<WindowId, String> {
+    let core = app.state::<Core>();
+    let (label, title) = {
+        let mut a = core.app.lock().unwrap();
+        let label = a.new_window_id();
+        a.register_window(label.clone(), opts.workspace);
+        let name = opts.workspace.and_then(|ws| a.workspace(ws).map(|w| w.name.clone()));
+        (label, name.map_or("Absinthe".to_string(), |n| format!("{n} — Absinthe")))
+    };
+    let b = WebviewWindowBuilder::new(app, &label.0, WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(1100.0, 720.0)
+        .visible(false)
+        .disable_drag_drop_handler();
+    #[cfg(target_os = "macos")]
+    let b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    #[cfg(not(target_os = "macos"))]
+    let b = b.decorations(false);
+    let w = match b.build() {
+        Ok(w) => w,
+        Err(e) => {
+            core.app.lock().unwrap().forget_window(&label);
+            return Err(e.to_string());
+        }
+    };
+    if let Some(bounds) = opts.bounds {
+        let (mons, primary) = monitors(app);
+        apply_bounds(&w, clamp_to_monitors(bounds, &mons, primary));
+    }
+    if let Some(at) = opts.at {
+        let _ = w.set_position(at);
+    }
+    if opts.maximized {
+        let _ = w.maximize();
+    }
+    let _ = w.show();
+    let _ = w.set_focus();
+    Ok(label)
+}
+
+pub fn panel_title(kind: &PanelKind) -> String {
+    match kind {
+        PanelKind::Editor { path, .. } => Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
+        PanelKind::Terminal { term_id } => format!("Terminal {term_id}"),
+        PanelKind::Files => "Fichiers".into(),
+        PanelKind::Welcome => "Bienvenue".into(),
+    }
+}
+
+/// Registers a panel in `window` (of `ws`) and tells that window to show it.
+pub fn add_panel_to(core: &Core, ws: WorkspaceId, window: &WindowId, id: Option<PanelId>, kind: PanelKind) -> Result<PanelInfo, String> {
+    add_panel_at(core, ws, window, id, kind, None)
+}
+
+/// Same, with a placement hint (`group_id: None` = relative to the whole window).
+pub fn add_panel_at(core: &Core, ws: WorkspaceId, window: &WindowId, id: Option<PanelId>, kind: PanelKind, drop: Option<DropTarget>) -> Result<PanelInfo, String> {
+    let info = {
+        let mut a = core.app.lock().unwrap();
+        let id = id.unwrap_or_else(|| a.new_panel_id());
+        let info = PanelInfo { id, title: panel_title(&kind), kind };
+        a.workspace_mut(ws).ok_or("projet fermé")?.registry.add(info.clone(), window);
+        info
+    };
+    core.sink.to_window(window, CoreEvent::PanelAdded { panel: info.clone(), drop });
+    Ok(info)
+}
+
+fn ws_of(core: &Core, window: &WindowId) -> Result<WorkspaceId, String> {
+    core.app.lock().unwrap().workspace_of(window).ok_or_else(|| format!("la fenêtre {window} n'a pas de projet"))
+}
+
+// ---- Layout saving -----------------------------------------------------------------------------
+
+/// In-memory snapshot of a project's windows (cheap: no disk I/O).
+pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::PathBuf, WorkspaceLayout)> {
+    let core = app.state::<Core>();
+    let a = core.app.lock().unwrap();
+    let w = a.workspace(ws)?;
+    let docks = core.docks.lock().unwrap();
+    let windows = a
+        .windows_of(ws)
+        .into_iter()
+        .map(|label| {
+            let native = app.get_webview_window(&label.0);
+            let panels = w
+                .registry
+                .panels_in(&label)
+                .into_iter()
+                .filter_map(|p| {
+                    let kind = match p.kind {
+                        PanelKind::Editor { path, .. } => {
+                            let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
+                            SavedPanelKind::Editor { path: rel }
+                        }
+                        PanelKind::Terminal { .. } => SavedPanelKind::Terminal,
+                        PanelKind::Files => SavedPanelKind::Files,
+                        PanelKind::Welcome => SavedPanelKind::Welcome,
+                    };
+                    Some(SavedPanel { id: p.id.0, kind })
+                })
+                .collect();
+            WindowLayout {
+                bounds: native.as_ref().and_then(window_bounds),
+                maximized: native.as_ref().and_then(|n| n.is_maximized().ok()).unwrap_or(false),
+                dock: docks.get(&label).cloned().unwrap_or(serde_json::Value::Null),
+                panels,
+            }
+        })
+        .collect();
+    Some((w.root.clone(), WorkspaceLayout { version: LAYOUT_VERSION, windows }))
+}
+
+fn write_layout(app: &AppHandle, ws: WorkspaceId) {
+    let Some((root, layout)) = snapshot_layout(app, ws) else { return };
+    let store = app.state::<Core>().store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = store.save_layout(&root, &layout) {
+            eprintln!("layout not saved for {}: {e}", root.display());
+        }
+    });
+}
+
+/// Saves the project's layout ~0.8 s after the last change.
+pub fn schedule_save(app: &AppHandle, ws: WorkspaceId) {
+    let core = app.state::<Core>();
+    if !core.save_pending.lock().unwrap().insert(ws) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        app.state::<Core>().save_pending.lock().unwrap().remove(&ws);
+        write_layout(&app, ws);
+    });
+}
+
+// ---- Commands ------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn list_panels(core: State<'_, Core>, window: WindowId) -> Result<Vec<PanelInfo>, String> {
+    let ws = ws_of(&core, &window)?;
+    let a = core.app.lock().unwrap();
+    Ok(a.workspace(ws).map(|w| w.registry.panels_in(&window)).unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn add_panel(app: AppHandle, core: State<'_, Core>, window: WindowId, kind: PanelKind) -> Result<PanelInfo, String> {
+    let ws = ws_of(&core, &window)?;
+    let info = add_panel_to(&core, ws, &window, None, kind)?;
+    schedule_save(&app, ws);
+    Ok(info)
+}
+
+/// The user closed the tab. Resources owned by the panel are released by `on_panel_closed`.
+#[tauri::command]
+pub async fn close_panel(app: AppHandle, core: State<'_, Core>, window: WindowId, id: PanelId) -> Result<(), String> {
+    let ws = ws_of(&core, &window)?;
+    let removed = core.app.lock().unwrap().workspace_mut(ws).and_then(|w| w.registry.remove(&id));
+    if let Some(p) = removed {
+        crate::on_panel_closed(&app, ws, p);
+    }
+    schedule_save(&app, ws);
+    Ok(())
+}
+
+pub fn do_move(app: &AppHandle, ws: WorkspaceId, id: &PanelId, to: &WindowId, drop: Option<DropTarget>) -> Result<(), String> {
+    let core = app.state::<Core>();
+    let (moved, info, siblings) = {
+        let mut a = core.app.lock().unwrap();
+        if a.workspace_of(to) != Some(ws) {
+            return Err("ce panneau appartient à un autre projet".into());
+        }
+        let siblings = a.windows_of(ws).len();
+        let w = a.workspace_mut(ws).ok_or("projet fermé")?;
+        let moved = w.registry.move_to(id, to)?;
+        (moved, w.registry.info(id).cloned().ok_or("panneau disparu")?, siblings)
+    };
+    if moved.from == *to {
+        return Ok(());
+    }
+    core.sink.to_window(&moved.from, CoreEvent::PanelRemoved { id: id.clone() });
+    core.sink.to_window(to, CoreEvent::PanelAdded { panel: info, drop });
+    if moved.source_now_empty
+        && siblings > 1
+        && let Some(w) = app.get_webview_window(&moved.from.0)
+    {
+        let _ = w.destroy();
+    }
+    schedule_save(app, ws);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn move_panel(app: AppHandle, core: State<'_, Core>, id: PanelId, from: WindowId, to: WindowId, drop: Option<DropTarget>) -> Result<(), String> {
+    let ws = ws_of(&core, &from)?;
+    do_move(&app, ws, &id, &to, drop)
+}
+
+/// New window of the same project, with a welcome panel.
+#[tauri::command]
+pub async fn new_window(app: AppHandle, core: State<'_, Core>, window: WindowId) -> Result<WindowId, String> {
+    let ws = core.app.lock().unwrap().workspace_of(&window);
+    let label = create_window(&app, NewWindow { workspace: ws, bounds: None, maximized: false, at: None })?;
+    if let Some(ws) = ws {
+        add_panel_to(&core, ws, &label, None, PanelKind::Welcome)?;
+        schedule_save(&app, ws);
+    }
+    Ok(label)
+}
+
+/// Other windows of the same project (targets of "Envoyer vers la fenêtre…").
+#[tauri::command]
+pub async fn sibling_windows(core: State<'_, Core>, window: WindowId) -> Result<Vec<WindowId>, String> {
+    let ws = ws_of(&core, &window)?;
+    Ok(core.app.lock().unwrap().windows_of(ws).into_iter().filter(|w| *w != window).collect())
+}
+
+#[tauri::command]
+pub async fn save_window_dock(app: AppHandle, core: State<'_, Core>, window: WindowId, dock: serde_json::Value) -> Result<(), String> {
+    core.docks.lock().unwrap().insert(window.clone(), dock);
+    if let Some(ws) = core.app.lock().unwrap().workspace_of(&window) {
+        schedule_save(&app, ws);
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceInfo {
+    id: WorkspaceId,
+    name: String,
+    root: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowInfo {
+    label: WindowId,
+    workspace: Option<WorkspaceInfo>,
+    /// Saved dockview layout to restore, when its panels still exist.
+    dock: Option<serde_json::Value>,
+}
+
+#[tauri::command]
+pub async fn window_info(core: State<'_, Core>, window: WindowId) -> Result<WindowInfo, String> {
+    let a = core.app.lock().unwrap();
+    let workspace = a.workspace_of(&window).and_then(|id| a.workspace(id)).map(|w| WorkspaceInfo {
+        id: w.id,
+        name: w.name.clone(),
+        root: w.root.display().to_string(),
+    });
+    let dock = core.docks.lock().unwrap().get(&window).cloned().filter(|d| !d.is_null());
+    Ok(WindowInfo { label: window, workspace, dock })
+}
+
+// ---- Cross-window drag and drop (approach A, ADR 0004) -----------------------------------------
+
+#[tauri::command]
+pub async fn begin_panel_drag(core: State<'_, Core>, window: WindowId, id: PanelId) -> Result<(), String> {
+    let ws = ws_of(&core, &window)?;
+    if let Some(w) = core.app.lock().unwrap().workspace_mut(ws) {
+        w.registry.begin_drag(&id);
+    }
+    Ok(())
+}
+
+/// Target window accepted a drop. A panel of another project is never taken (its drag is left alone).
+#[tauri::command]
+pub async fn drop_panel_here(app: AppHandle, core: State<'_, Core>, window: WindowId, drop: DropTarget) -> Result<(), String> {
+    let ws = ws_of(&core, &window)?;
+    let id = core.app.lock().unwrap().workspace_mut(ws).and_then(|w| w.registry.end_drag());
+    match id {
+        Some(id) => do_move(&app, ws, &id, &window, Some(drop)),
+        None => Ok(()),
+    }
+}
+
+#[cfg(windows)]
+fn left_button_down() -> bool {
+    // SAFETY: plain Win32 query, no pointers.
+    unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x01) as u16 & 0x8000 != 0 }
+}
+
+#[cfg(target_os = "macos")]
+fn left_button_down() -> bool {
+    objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn left_button_down() -> bool {
+    false // shortcut: Linux not validated yet.
+}
+
+/// Source window's `dragend` (fires alike for a drop, a drop on the desktop and Esc).
+#[tauri::command]
+pub async fn end_panel_drag_outside(app: AppHandle, core: State<'_, Core>, window: WindowId, id: PanelId) -> Result<Option<WindowId>, String> {
+    let ws = ws_of(&core, &window)?;
+    let cursor = app.cursor_position().map_err(|e| e.to_string())?;
+    let primary_scale = app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor());
+    let wins: Vec<WinRect> = app
+        .webview_windows()
+        .values()
+        .filter_map(|w| {
+            let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
+            Some(WinRect { x: p.x as f64, y: p.y as f64, w: s.width as f64, h: s.height as f64, scale: w.scale_factor().ok()? })
+        })
+        .collect();
+    let over = cursor_over((cursor.x, cursor.y), primary_scale, &wins, LOGICAL_SPACE);
+    {
+        // Decide and consume under one lock, so a concurrent drop_panel_here can't move it twice.
+        let mut a = core.app.lock().unwrap();
+        let Some(reg) = a.workspace_mut(ws).map(|w| &mut w.registry) else { return Ok(None) };
+        match drag_end(reg.drag() == Some(&id), over, left_button_down()) {
+            DragEnd::Ignore | DragEnd::LeaveForDrop => return Ok(None),
+            DragEnd::Cancel => {
+                reg.end_drag();
+                return Ok(None);
+            }
+            DragEnd::Detach => {
+                reg.end_drag();
+            }
+        }
+    }
+    let at = if LOGICAL_SPACE {
+        Position::Logical(LogicalPosition::new(cursor.x / primary_scale - 120.0, cursor.y / primary_scale - 20.0))
+    } else {
+        Position::Physical(PhysicalPosition::new(cursor.x as i32 - 120, cursor.y as i32 - 20))
+    };
+    let label = create_window(&app, NewWindow { workspace: Some(ws), bounds: None, maximized: false, at: Some(at) })?;
+    do_move(&app, ws, &id, &label, None)?;
+    Ok(Some(label))
+}
+
+// ---- Lifecycle -------------------------------------------------------------------------------------
+
+pub fn on_window_event(w: &Window, e: &WindowEvent) {
+    let app = w.app_handle();
+    let core = app.state::<Core>();
+    let label = WindowId(w.label().to_string());
+    match e {
+        WindowEvent::Focused(true) => core.app.lock().unwrap().focus(&label),
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if let Some(ws) = core.app.lock().unwrap().workspace_of(&label) {
+                schedule_save(app, ws);
+            }
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+            let outcome = core.app.lock().unwrap().on_window_close(&label);
+            match outcome {
+                CloseOutcome::MovePanelsTo(to) => {
+                    let ws = core.app.lock().unwrap().workspace_of(&label);
+                    if let Some(ws) = ws {
+                        let moved = core.app.lock().unwrap().workspace_mut(ws).map(|x| x.registry.close_window(&label, &to)).unwrap_or_default();
+                        for p in moved {
+                            core.sink.to_window(&to, CoreEvent::PanelAdded { panel: p, drop: None });
+                        }
+                        core.docks.lock().unwrap().remove(&label);
+                        schedule_save(app, ws);
+                    }
+                }
+                CloseOutcome::CloseWorkspace(ws) => {
+                    let (dirty, running) = crate::close_check(app, ws);
+                    if dirty.is_empty() && running.is_empty() {
+                        crate::projects::close_workspace_now(app, ws, None);
+                    } else {
+                        api.prevent_close();
+                        core.sink.to_window(&label, CoreEvent::ConfirmClose { workspace: ws, dirty, running });
+                    }
+                }
+                CloseOutcome::CloseWindowOnly => {}
+            }
+        }
+        WindowEvent::Destroyed => {
+            core.app.lock().unwrap().forget_window(&label);
+            core.docks.lock().unwrap().remove(&label);
+        }
+        _ => {}
+    }
+}

@@ -26,5 +26,8 @@
     {
       "path": "./tsconfig.node.json"
     }
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
   ]
 }

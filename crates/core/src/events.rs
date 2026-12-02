@@ -19,6 +19,8 @@ pub enum CoreEvent {
     DocChanged { doc: DocId, version: u64 },
     DocStatus { doc: DocId, dirty: bool, conflict: bool },
     FsChanged { workspace: WorkspaceId, paths: Vec<String> },
+    /// Closing this project would lose unsaved work or stop running processes: ask the user.
+    ConfirmClose { workspace: WorkspaceId, dirty: Vec<String>, running: Vec<String> },
 }
 
 /// Test double: records every event with its target window (`None` = all windows).

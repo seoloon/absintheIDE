@@ -1,0 +1,21 @@
+import { createContext, useContext } from "react";
+import type { DockviewApi } from "dockview-react";
+import type { WorkspaceInfo } from "../lib/core";
+
+export interface WorkbenchValue {
+  windowLabel: string;
+  workspace: WorkspaceInfo;
+  dock: DockviewApi | null;
+  /** Opens (or focuses) an editor on that file. */
+  openFile: (path: string) => void;
+}
+
+export const WorkbenchContext = createContext<WorkbenchValue | null>(null);
+
+export function useWorkbench(): WorkbenchValue {
+  const v = useContext(WorkbenchContext);
+  if (!v) throw new Error("useWorkbench outside <Workbench>");
+  return v;
+}
+
+export const absintheTheme = { name: "absinthe", className: "dockview-theme-absinthe", gap: 4 };

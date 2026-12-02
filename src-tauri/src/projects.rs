@@ -1,0 +1,214 @@
+//! Opening and closing projects, recent projects, and file operations inside a project.
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use absinthe_core::fs::DirEntry;
+use absinthe_core::ids::{PanelId, WindowId, WorkspaceId};
+use absinthe_core::persist::{RecentProject, SavedPanelKind};
+use absinthe_core::project::{is_within, sort_entries};
+use absinthe_core::registry::PanelKind;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
+
+use crate::state::Core;
+use absinthe_core::registry::{DropPosition, DropTarget};
+
+use crate::windows::{add_panel_at, add_panel_to, create_window, snapshot_layout, NewWindow};
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub enum Target {
+    ThisWindow,
+    NewWindow,
+}
+
+#[tauri::command]
+pub async fn recent_projects(core: State<'_, Core>) -> Result<Vec<RecentProject>, String> {
+    let store = core.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.load_recent()).await.map_err(|e| e.to_string())
+}
+
+/// Opens `path` as a project. Already open → focuses it. `ThisWindow` replaces the window's project
+/// (the UI asked for confirmation first); a window without project is reused.
+#[tauri::command]
+pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>, target: Target) -> Result<WindowId, String> {
+    let root = dunce::canonicalize(&path).map_err(|e| format!("{path} : {e}"))?;
+    if !root.is_dir() {
+        return Err(format!("{} n'est pas un dossier", root.display()));
+    }
+    let core = app.state::<Core>();
+    let existing = core.app.lock().unwrap().workspace_by_root(&root);
+    if let Some(ws) = existing {
+        let first = core.app.lock().unwrap().windows_of(ws).into_iter().next();
+        if let Some(w) = first.as_ref().and_then(|w| app.get_webview_window(&w.0)) {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        return first.ok_or_else(|| "projet sans fenêtre".to_string());
+    }
+
+    let reuse = match (target, &window) {
+        (Target::ThisWindow, Some(w)) => {
+            let old = core.app.lock().unwrap().workspace_of(w);
+            if let Some(old) = old {
+                close_workspace_now(&app, old, Some(w.clone()));
+            }
+            Some(w.clone())
+        }
+        _ => None,
+    };
+
+    let ws = core.app.lock().unwrap().open_workspace(root.clone());
+    let name = core.app.lock().unwrap().workspace(ws).map(|w| w.name.clone()).unwrap_or_default();
+    let store = core.store.clone();
+    let (recent_root, recent_name) = (root.display().to_string(), name.clone());
+    let layout_root = root.clone();
+    let layout = tauri::async_runtime::spawn_blocking(move || {
+        let opened_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let _ = store.push_recent(RecentProject { path: recent_root, name: recent_name, opened_at });
+        store.load_layout(&layout_root)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let saved_windows = layout.map(|l| l.windows).filter(|w| !w.is_empty());
+    let mut first: Option<WindowId> = None;
+    match saved_windows {
+        Some(windows) => {
+            for (i, wl) in windows.into_iter().enumerate() {
+                let label = match (i, &reuse) {
+                    (0, Some(w)) => {
+                        core.app.lock().unwrap().register_window(w.clone(), Some(ws));
+                        w.clone()
+                    }
+                    _ => create_window(&app, NewWindow { workspace: Some(ws), bounds: wl.bounds, maximized: wl.maximized, at: None })?,
+                };
+                let mut restored = 0;
+                for p in wl.panels {
+                    let kind = match p.kind {
+                        SavedPanelKind::Files => Some(PanelKind::Files),
+                        SavedPanelKind::Welcome => Some(PanelKind::Welcome),
+                        SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
+                        SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),
+                    };
+                    if let Some(kind) = kind {
+                        add_panel_to(&core, ws, &label, Some(PanelId(p.id)), kind)?;
+                        restored += 1;
+                    }
+                }
+                if restored == 0 {
+                    add_panel_to(&core, ws, &label, None, PanelKind::Files)?;
+                } else if !wl.dock.is_null() {
+                    core.docks.lock().unwrap().insert(label.clone(), wl.dock);
+                }
+                first.get_or_insert(label);
+            }
+        }
+        None => {
+            let label = match &reuse {
+                Some(w) => {
+                    core.app.lock().unwrap().register_window(w.clone(), Some(ws));
+                    w.clone()
+                }
+                None => create_window(&app, NewWindow { workspace: Some(ws), bounds: None, maximized: false, at: None })?,
+            };
+            // Default layout: project tree on the left, welcome on the right.
+            add_panel_to(&core, ws, &label, None, PanelKind::Files)?;
+            let right = DropTarget { group_id: None, position: DropPosition::Right };
+            add_panel_at(&core, ws, &label, None, PanelKind::Welcome, Some(right))?;
+            first = Some(label);
+        }
+    }
+    if let Some(w) = reuse.and_then(|w| app.get_webview_window(&w.0)) {
+        let _ = w.set_title(&format!("{name} — Absinthe"));
+        // The window switches from home (or another project) to this project: rebuild its UI.
+        let _ = w.eval("location.reload()");
+    }
+    first.ok_or_else(|| "aucune fenêtre".to_string())
+}
+
+/// Saves the layout, releases the project's resources and closes its windows (except `keep`).
+pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<WindowId>) {
+    let core = app.state::<Core>();
+    if let Some((root, layout)) = snapshot_layout(app, ws) {
+        let store = core.store.clone();
+        tauri::async_runtime::spawn_blocking(move || store.save_layout(&root, &layout));
+    }
+    let windows = core.app.lock().unwrap().windows_of(ws);
+    let closed = core.app.lock().unwrap().close_workspace(ws);
+    if let Some(closed) = closed {
+        for (p, _) in closed.registry.panels() {
+            crate::on_panel_closed(app, ws, p.clone());
+        }
+    }
+    for w in windows {
+        core.docks.lock().unwrap().remove(&w);
+        if Some(&w) == keep.as_ref() {
+            core.app.lock().unwrap().register_window(w, None);
+        } else if let Some(native) = app.get_webview_window(&w.0) {
+            let _ = native.destroy();
+        }
+    }
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseCheck {
+    dirty: Vec<String>,
+    running: Vec<String>,
+}
+
+/// `force: false` → returns what would be lost (nothing closes if non-empty); `force: true` closes.
+#[tauri::command]
+pub async fn close_workspace(app: AppHandle, workspace: WorkspaceId, force: bool) -> Result<CloseCheck, String> {
+    let (dirty, running) = crate::close_check(&app, workspace);
+    if !force && !(dirty.is_empty() && running.is_empty()) {
+        return Ok(CloseCheck { dirty, running });
+    }
+    close_workspace_now(&app, workspace, None);
+    Ok(CloseCheck::default())
+}
+
+/// Resolves a path sent by the UI and refuses anything outside the project root.
+fn confined(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> {
+    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    let p = PathBuf::from(path);
+    if is_within(&root, &p) { Ok(p) } else { Err(format!("{path} est hors du projet")) }
+}
+
+#[tauri::command]
+pub async fn list_dir(core: State<'_, Core>, workspace: WorkspaceId, path: String) -> Result<Vec<DirEntry>, String> {
+    let p = confined(&core, workspace, &path)?;
+    let mut v = core.fs.read_dir(&p).await.map_err(|e| format!("{path} : {e}"))?;
+    sort_entries(&mut v);
+    Ok(v)
+}
+
+#[tauri::command]
+pub async fn create_file(core: State<'_, Core>, workspace: WorkspaceId, path: String) -> Result<(), String> {
+    let p = confined(&core, workspace, &path)?;
+    core.fs.create_file(&p).await.map_err(|e| format!("{path} : {e}"))
+}
+
+#[tauri::command]
+pub async fn create_dir(core: State<'_, Core>, workspace: WorkspaceId, path: String) -> Result<(), String> {
+    let p = confined(&core, workspace, &path)?;
+    core.fs.create_dir(&p).await.map_err(|e| format!("{path} : {e}"))
+}
+
+#[tauri::command]
+pub async fn rename_path(core: State<'_, Core>, workspace: WorkspaceId, from: String, to: String) -> Result<(), String> {
+    let (a, b) = (confined(&core, workspace, &from)?, confined(&core, workspace, &to)?);
+    core.fs.rename(&a, &b).await.map_err(|e| format!("{to} : {e}"))
+}
+
+/// Moves to the system trash (recoverable); the UI confirms first.
+#[tauri::command]
+pub async fn delete_path(core: State<'_, Core>, workspace: WorkspaceId, path: String) -> Result<(), String> {
+    let p = confined(&core, workspace, &path)?;
+    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone());
+    if root.as_deref() == Some(Path::new(&p)) {
+        return Err("impossible de supprimer la racine du projet".into());
+    }
+    core.fs.remove_to_trash(&p).await.map_err(|e| format!("{path} : {e}"))
+}

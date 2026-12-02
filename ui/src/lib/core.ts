@@ -1,0 +1,43 @@
+// Typed access to the Rust core: commands and the single "core" event.
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { DropTarget, PanelInfo, PanelKind } from "../dock/types";
+
+export interface WorkspaceInfo { id: number; name: string; root: string }
+export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
+export interface RecentProject { path: string; name: string; openedAt: number }
+export interface DirEntry { name: string; isDir: boolean; isSymlink: boolean }
+export interface CloseCheck { dirty: string[]; running: string[] }
+
+export type CoreEvent =
+  | { type: "panelAdded"; panel: PanelInfo; drop: DropTarget | null }
+  | { type: "panelRemoved"; id: string }
+  | { type: "docChanged"; doc: number; version: number }
+  | { type: "docStatus"; doc: number; dirty: boolean; conflict: boolean }
+  | { type: "fsChanged"; workspace: number; paths: string[] }
+  | { type: "confirmClose"; workspace: number; dirty: string[]; running: string[] };
+
+export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
+  listen<CoreEvent>("core", (e) => handler(e.payload), { target: window });
+
+export const core = {
+  windowInfo: (window: string) => invoke<WindowInfo>("window_info", { window }),
+  listPanels: (window: string) => invoke<PanelInfo[]>("list_panels", { window }),
+  addPanel: (window: string, kind: PanelKind) => invoke<PanelInfo>("add_panel", { window, kind }),
+  closePanel: (window: string, id: string) => invoke<void>("close_panel", { window, id }),
+  movePanel: (id: string, from: string, to: string, drop: DropTarget | null) => invoke<void>("move_panel", { id, from, to, drop }),
+  newWindow: (window: string) => invoke<string>("new_window", { window }),
+  siblingWindows: (window: string) => invoke<string[]>("sibling_windows", { window }),
+  saveWindowDock: (window: string, dock: unknown) => invoke<void>("save_window_dock", { window, dock }),
+  beginPanelDrag: (window: string, id: string) => invoke<void>("begin_panel_drag", { window, id }),
+  dropPanelHere: (window: string, drop: DropTarget) => invoke<void>("drop_panel_here", { window, drop }),
+  endPanelDragOutside: (window: string, id: string) => invoke<string | null>("end_panel_drag_outside", { window, id }),
+  recentProjects: () => invoke<RecentProject[]>("recent_projects"),
+  openProject: (path: string, window: string | null, target: "thisWindow" | "newWindow") => invoke<string>("open_project", { path, window, target }),
+  closeWorkspace: (workspace: number, force: boolean) => invoke<CloseCheck>("close_workspace", { workspace, force }),
+  listDir: (workspace: number, path: string) => invoke<DirEntry[]>("list_dir", { workspace, path }),
+  createFile: (workspace: number, path: string) => invoke<void>("create_file", { workspace, path }),
+  createDir: (workspace: number, path: string) => invoke<void>("create_dir", { workspace, path }),
+  renamePath: (workspace: number, from: string, to: string) => invoke<void>("rename_path", { workspace, from, to }),
+  deletePath: (workspace: number, path: string) => invoke<void>("delete_path", { workspace, path }),
+};

@@ -7,6 +7,7 @@ name = "absinthe"
 version = "0.1.0"
 dependencies = [
  "absinthe-core",
+ "dunce",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -16,6 +17,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-single-instance",
+ "tokio",
  "windows-sys 0.59.0",
 ]
 

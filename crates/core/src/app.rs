@@ -57,11 +57,14 @@ pub struct App {
     next_ws: u64,
     next_window: u64,
     next_panel: u64,
+    /// Per-process nonce in panel ids, so ids restored from a saved layout never collide with new ones.
+    nonce: u32,
 }
 
 impl App {
     pub fn new() -> Self {
-        Self::default()
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() ^ d.as_secs() as u32).unwrap_or(0);
+        Self { nonce, ..Self::default() }
     }
 
     pub fn new_window_id(&mut self) -> WindowId {
@@ -71,7 +74,7 @@ impl App {
 
     pub fn new_panel_id(&mut self) -> PanelId {
         self.next_panel += 1;
-        PanelId(format!("p{}", self.next_panel))
+        PanelId(format!("p{:x}-{}", self.nonce, self.next_panel))
     }
 
     pub fn register_window(&mut self, w: WindowId, ws: Option<WorkspaceId>) {
