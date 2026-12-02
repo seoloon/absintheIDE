@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "@coresys/cscl-ui/theme.css";
+@source "../node_modules/@coresys/cscl-ui/dist";
+@import "dockview-react/dist/styles/dockview.css";
+@import "./workbench/dockview-theme.css";
+@import "@xterm/xterm/css/xterm.css";

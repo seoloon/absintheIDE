@@ -1,0 +1,8 @@
+[package]
+name = "absinthe-core"
+description = "AbsintheIDE core: state, documents, terminals, persistence. No Tauri dependency."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]

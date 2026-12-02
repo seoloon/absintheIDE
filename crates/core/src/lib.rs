@@ -1,0 +1,12 @@
+//! AbsintheIDE core. Owns all state (projects, windows, panels, documents, terminals);
+//! windows only display it. Never depends on Tauri: it talks to the UI through traits.
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn version_is_the_crate_version() {
+        assert_eq!(super::VERSION, "0.1.0");
+    }
+}
