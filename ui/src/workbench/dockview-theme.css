@@ -49,3 +49,9 @@
 .dockview-theme-absinthe .dv-groupview:not(.dv-active-group) .dv-tab.dv-active-tab {
   border-bottom-color: var(--color-border);
 }
+
+/* The space between panels shows the window background (dockview paints its grid with the group colour). */
+.dockview-theme-absinthe .dv-dockview,
+.dockview-theme-absinthe .dv-grid-view {
+  background-color: var(--color-bg);
+}

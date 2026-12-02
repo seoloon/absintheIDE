@@ -36,6 +36,7 @@ pub enum SavedPanelKind {
     Files,
     Welcome,
     Settings,
+    MarkdownPreview { path: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

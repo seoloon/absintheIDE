@@ -38,16 +38,21 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
   return (
     <div className="flex items-stretch">
       <div data-tauri-drag-region className="m-3 mb-0 flex flex-1 items-center gap-2">
-        <div className={island}>
-          <Mark size={20} className="mx-1 text-text" />
-          <span className="mx-1 h-4 w-px bg-border" />
+        <div className={`${island} min-w-0`}>
+          {/* The sign opens the home window (project picker, as at launch); the name opens the project menu. */}
+          <button type="button" onClick={() => void core.openHomeWindow()} aria-label="Ouvrir l’accueil" title="Ouvrir l’accueil" className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-hover">
+            <Mark size={20} className="text-text" />
+          </button>
+          <span className="mx-1 h-4 w-px shrink-0 bg-border" />
           <DropdownMenu
             items={projectItems}
             trigger={(open) => (
-              <button type="button" onClick={open} title={workspace.root} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold hover:bg-surface-hover">
-                {workspace.name}
-                <ChevronDown size={14} strokeWidth={1.75} className="text-text-muted" />
-              </button>
+              <span className="flex min-w-0 items-center">
+                <button type="button" onClick={open} title={workspace.root} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold hover:bg-surface-hover">
+                  <span className="truncate">{workspace.name}</span>
+                  <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
+                </button>
+              </span>
             )}
           />
         </div>

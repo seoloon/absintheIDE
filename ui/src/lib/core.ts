@@ -29,6 +29,7 @@ export const core = {
   newWindow: (window: string, welcome = true) => invoke<string>("new_window", { window, welcome }),
   windowStatus: (window: string) => invoke<{ windowIndex: number; windowCount: number; monitorIndex: number | null; monitorCount: number }>("window_status", { window }),
   appMemory: () => invoke<number>("app_memory"),
+  openHomeWindow: () => invoke<string>("open_home_window"),
   perfMode: () => invoke<boolean>("perf_mode"),
   siblingWindows: (window: string) => invoke<string[]>("sibling_windows", { window }),
   saveWindowDock: (window: string, dock: unknown) => invoke<void>("save_window_dock", { window, dock }),

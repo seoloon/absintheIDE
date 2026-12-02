@@ -11,6 +11,8 @@ pub enum PanelKind {
     Files,
     Welcome,
     Settings,
+    /// Rendered view of a Markdown document (follows its edits live).
+    MarkdownPreview { doc: DocId, path: String },
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]

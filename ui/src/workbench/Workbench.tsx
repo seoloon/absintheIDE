@@ -11,6 +11,8 @@ import { FileTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
 import { SettingsPanel } from "../settings/SettingsPanel";
+import { MarkdownPreview } from "../markdown/MarkdownPreview";
+import { openPreview } from "../markdown/openPreview";
 import { Mark } from "../brand/Mark";
 import { ActivityBar } from "./ActivityBar";
 import { StatusBar, type WindowStatus } from "./StatusBar";
@@ -31,7 +33,7 @@ function Welcome(_: IDockviewPanelProps) {
   );
 }
 
-const components = { welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel };
+const components = { welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview };
 
 const isFiles = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "files";
 
@@ -123,6 +125,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           break;
         case "settings":
           openSettings();
+          break;
+        case "preview":
+          if (active) void openPreview(api, windowLabel, active);
           break;
         case "save":
         case "find":

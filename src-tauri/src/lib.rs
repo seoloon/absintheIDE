@@ -48,12 +48,15 @@ pub(crate) fn on_panel_closed(app: &AppHandle, ws: WorkspaceId, panel: PanelInfo
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || app.state::<absinthe_core::terminal::Terminals>().kill(term_id));
     }
-    if let PanelKind::Editor { doc, .. } = panel.kind {
+    if let PanelKind::Editor { doc, .. } | PanelKind::MarkdownPreview { doc, .. } = panel.kind {
         let core = app.state::<Core>();
         let mut a = core.app.lock().unwrap();
         if let Some(w) = a.workspace_mut(ws) {
             // The document lives as long as one editor shows it.
-            let still_shown = w.registry.panels().any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } if d == doc));
+            let still_shown = w
+                .registry
+                .panels()
+                .any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } | PanelKind::MarkdownPreview { doc: d, .. } if d == doc));
             if !still_shown {
                 w.docs.close(doc);
             }
@@ -65,6 +68,12 @@ pub(crate) fn on_panel_closed(app: &AppHandle, ws: WorkspaceId, panel: PanelInfo
 pub(crate) async fn restore_editor(app: &AppHandle, ws: WorkspaceId, path: &Path) -> Option<PanelKind> {
     let doc = documents::open_doc(&app.state::<Core>(), ws, path).await.ok()?;
     Some(PanelKind::Editor { doc, path: path.display().to_string() })
+}
+
+/// Re-opens a saved Markdown preview.
+pub(crate) async fn restore_preview(app: &AppHandle, ws: WorkspaceId, path: &Path) -> Option<PanelKind> {
+    let doc = documents::open_doc(&app.state::<Core>(), ws, path).await.ok()?;
+    Some(PanelKind::MarkdownPreview { doc, path: path.display().to_string() })
 }
 
 /// Re-creates a saved terminal panel with a fresh shell. Terminals arrive in Task 9.
@@ -91,6 +100,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(chrome::TrafficLights::default())
         .manage(watcher::Watchers::default())
         .manage(absinthe_core::terminal::Terminals::default())
@@ -128,6 +138,7 @@ pub fn run() {
             windows::close_panel,
             windows::move_panel,
             windows::new_window,
+            windows::open_home_window,
             windows::sibling_windows,
             windows::save_window_dock,
             windows::window_info,

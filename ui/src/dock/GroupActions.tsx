@@ -1,9 +1,10 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewHeaderActionsProps } from "dockview-react";
-import { ChevronDown, ChevronUp, Columns2, Ellipsis, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { ChevronDown, ChevronUp, Columns2, Ellipsis, Eye, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { DropdownMenu, IconButton, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { closePanelSafely } from "./closePanel";
+import { isMarkdown, openPreview } from "../markdown/openPreview";
 import type { PanelInfo } from "./types";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
@@ -62,6 +63,9 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
         </>
       ) : (
         <>
+          {info?.kind.type === "editor" && isMarkdown(info.kind.path) && (
+            <IconButton aria-label="Ouvrir l’aperçu" size="sm" variant="ghost" onClick={() => void openPreview(props.containerApi, self, active)}><Eye size={16} strokeWidth={1.75} /></IconButton>
+          )}
           <IconButton aria-label="Diviser à droite" size="sm" variant="ghost" disabled={!canSplit} onClick={() => void split()}><Columns2 size={16} strokeWidth={1.75} /></IconButton>
           <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
           <DropdownMenu

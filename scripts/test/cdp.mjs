@@ -48,3 +48,26 @@ if (cmd === "key") {
   await s2("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   ws2.close(); console.log("key", args[0]);
 }
+// shotat <out.png> [w=1440] [h=900]: render at the mockups' size (device scale 2) without resizing the window.
+if (cmd === "shotat") {
+  const ws3 = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => ws3.addEventListener("open", r));
+  let k = 0; const s3 = (method, params = {}) => new Promise((r) => { const i = ++k; ws3.addEventListener("message", (e) => { const m = JSON.parse(e.data); if (m.id === i) r(m); }); ws3.send(JSON.stringify({ id: i, method, params })); });
+  const w = +(args[1] ?? 1440), h = +(args[2] ?? 900);
+  await s3("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: false });
+  await new Promise((r) => setTimeout(r, 800));
+  const r = await s3("Page.captureScreenshot", { format: "png" });
+  (await import("node:fs")).writeFileSync(args[0], Buffer.from(r.result.data, "base64"));
+  await s3("Emulation.clearDeviceMetricsOverride");
+  ws3.close(); console.log("saved", args[0]);
+}
+// evalat <w> <h> <@file|js>: evaluate under an emulated viewport (to test resize behaviour).
+if (cmd === "evalat") {
+  const ws4 = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => ws4.addEventListener("open", r));
+  let k = 0; const s4 = (method, params = {}) => new Promise((r) => { const i = ++k; ws4.addEventListener("message", (e) => { const m = JSON.parse(e.data); if (m.id === i) r(m); }); ws4.send(JSON.stringify({ id: i, method, params })); });
+  await s4("Emulation.setDeviceMetricsOverride", { width: +args[0], height: +args[1], deviceScaleFactor: 1, mobile: false });
+  await new Promise((r) => setTimeout(r, 600));
+  const expr = args[2].startsWith("@") ? (await import("node:fs")).readFileSync(args[2].slice(1), "utf8") : args[2];
+  const r = await s4("Runtime.evaluate", { expression: expr, returnByValue: true });
+  console.log(JSON.stringify(r.result?.result?.value));
+  await s4("Emulation.clearDeviceMetricsOverride"); ws4.close();
+}

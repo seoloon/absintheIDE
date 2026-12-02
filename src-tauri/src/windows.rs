@@ -111,6 +111,9 @@ pub fn panel_title(kind: &PanelKind) -> String {
         PanelKind::Files => "Explorateur".into(),
         PanelKind::Welcome => "Bienvenue".into(),
         PanelKind::Settings => "Réglages".into(),
+        PanelKind::MarkdownPreview { path, .. } => {
+            format!("Aperçu · {}", Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()))
+        }
     }
 }
 
@@ -163,6 +166,10 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
                         PanelKind::Files => SavedPanelKind::Files,
                         PanelKind::Welcome => SavedPanelKind::Welcome,
                         PanelKind::Settings => SavedPanelKind::Settings,
+                        PanelKind::MarkdownPreview { path, .. } => {
+                            let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
+                            SavedPanelKind::MarkdownPreview { path: rel }
+                        }
                     };
                     Some(SavedPanel { id: p.id.0, kind })
                 })
@@ -276,6 +283,21 @@ pub async fn new_window(app: AppHandle, core: State<'_, Core>, window: WindowId,
         schedule_save(&app, ws);
     }
     Ok(label)
+}
+
+/// The home window (project picker, as at launch): focuses an open window without project, else creates one.
+#[tauri::command]
+pub async fn open_home_window(app: AppHandle, core: State<'_, Core>) -> Result<WindowId, String> {
+    let existing = {
+        let a = core.app.lock().unwrap();
+        a.windows().into_iter().find(|w| a.workspace_of(w).is_none())
+    };
+    if let Some(w) = existing.as_ref().and_then(|w| app.get_webview_window(&w.0)) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(existing.unwrap());
+    }
+    create_window(&app, NewWindow { workspace: None, bounds: None, maximized: false, at: None })
 }
 
 /// Other windows of the same project (targets of "Envoyer vers la fenêtre…").

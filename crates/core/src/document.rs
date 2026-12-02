@@ -63,7 +63,8 @@ pub struct Document {
     pub path: PathBuf,
     rope: Rope,
     updates: Vec<Update>,
-    saved_version: u64,
+    /// Text as last loaded or saved. Cheap to keep: ropes share their chunks.
+    saved: Rope,
     line_ending: LineEnding,
     bom: bool,
     /// Hash of what is known to be on disk (last load or save).
@@ -90,12 +91,13 @@ fn decode(bytes: &[u8]) -> Result<(String, LineEnding, bool), DocError> {
 impl Document {
     pub fn from_bytes(id: DocId, path: PathBuf, bytes: &[u8]) -> Result<Self, DocError> {
         let (text, line_ending, bom) = decode(bytes)?;
+        let rope = Rope::from_str(&text);
         Ok(Self {
             id,
             path,
-            rope: Rope::from_str(&text),
+            saved: rope.clone(),
+            rope,
             updates: Vec::new(),
-            saved_version: 0,
             line_ending,
             bom,
             disk_hash: hash(bytes),
@@ -132,8 +134,10 @@ impl Document {
         self.updates.get(since as usize..).map(<[Update]>::to_vec).unwrap_or_default()
     }
 
+    /// Differs from the saved text (typing then undoing back to it is clean, as in JetBrains IDEs).
+    /// Rope equality checks the length first, so most keystrokes cost nothing more.
     pub fn is_dirty(&self) -> bool {
-        self.version() != self.saved_version
+        self.rope != self.saved
     }
 
     pub fn has_conflict(&self) -> bool {
@@ -156,7 +160,7 @@ impl Document {
 
     /// `written` reached the disk: the document is clean and our own write is not an external change.
     pub fn mark_saved(&mut self, written: &[u8]) {
-        self.saved_version = self.version();
+        self.saved = self.rope.clone();
         self.disk_hash = hash(written);
         self.conflict = false;
     }
@@ -170,7 +174,7 @@ impl Document {
             self.line_ending = line_ending;
             self.bom = bom;
         }
-        self.saved_version = self.version();
+        self.saved = self.rope.clone();
         self.disk_hash = hash(bytes);
         self.conflict = false;
     }
@@ -303,6 +307,26 @@ mod tests {
         assert!(d.is_dirty());
         let bytes = d.bytes_for_save();
         d.mark_saved(&bytes);
+        assert!(!d.is_dirty());
+    }
+
+    #[test]
+    fn typing_then_undoing_is_clean() {
+        let mut d = doc(b"abc");
+        d.push(0, vec![up("A", json!([3, [0, "f"]]))]).unwrap();
+        assert!(d.is_dirty());
+        d.push(1, vec![up("A", json!([3, [1, ""]]))]).unwrap();
+        assert!(!d.is_dirty(), "back to the saved text: nothing to save");
+    }
+
+    #[test]
+    fn back_to_text_saved_later_is_clean() {
+        let mut d = doc(b"abc");
+        d.push(0, vec![up("A", json!([3, [0, "X"]]))]).unwrap();
+        let bytes = d.bytes_for_save();
+        d.mark_saved(&bytes);
+        d.push(1, vec![up("A", json!([4, [0, "Y"]]))]).unwrap();
+        d.push(2, vec![up("A", json!([4, [1, ""]]))]).unwrap();
         assert!(!d.is_dirty());
     }
 
