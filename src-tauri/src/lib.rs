@@ -12,33 +12,42 @@ mod windows;
 use std::path::Path;
 
 use absinthe_core::app::{quits_when_no_window, Platform};
-use absinthe_core::ids::{WindowId, WorkspaceId};
+use absinthe_core::ids::{TermId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
+use absinthe_core::terminal::Terminals;
 use tauri::{AppHandle, Manager};
 
 use state::Core;
 
-/// What closing a project would lose: (modified documents, terminals with a running process).
-pub(crate) fn close_check(app: &AppHandle, ws: WorkspaceId) -> (Vec<String>, Vec<String>) {
+/// What closing projects `wss` would lose: (modified documents, terminals with a running process).
+/// Names are prefixed with the project when there are several. The process table is read once, in a
+/// blocking task, with no Core lock held.
+pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<String>, Vec<String>) {
     let core = app.state::<Core>();
-    let a = core.app.lock().unwrap();
-    let Some(w) = a.workspace(ws) else { return (Vec::new(), Vec::new()) };
-    let dirty = w
-        .docs
-        .iter()
-        .filter(|d| d.is_dirty())
-        .map(|d| d.path.strip_prefix(&w.root).unwrap_or(&d.path).display().to_string())
-        .collect();
-    let terms = app.state::<absinthe_core::terminal::Terminals>();
-    let running = w
-        .registry
-        .panels()
-        .filter_map(|(p, _)| match p.kind {
-            PanelKind::Terminal { term_id } if terms.has_running_child(term_id) => Some(p.title.clone()),
-            _ => None,
-        })
-        .collect();
-    (dirty, running)
+    let (dirty, terms) = {
+        let a = core.app.lock().unwrap();
+        let (mut dirty, mut terms) = (Vec::new(), Vec::new());
+        for w in wss.iter().filter_map(|ws| a.workspace(*ws)) {
+            let prefix = if wss.len() > 1 { format!("{} : ", w.name) } else { String::new() };
+            dirty.extend(
+                w.docs
+                    .iter()
+                    .filter(|d| d.is_dirty())
+                    .map(|d| format!("{prefix}{}", d.path.strip_prefix(&w.root).unwrap_or(&d.path).display())),
+            );
+            terms.extend(w.registry.panels().filter_map(|(p, _)| match p.kind {
+                PanelKind::Terminal { term_id } => Some((term_id, format!("{prefix}{}", p.title))),
+                _ => None,
+            }));
+        }
+        (dirty, terms)
+    };
+    if terms.is_empty() {
+        return (dirty, Vec::new());
+    }
+    let (handle, ids): (AppHandle, Vec<TermId>) = (app.clone(), terms.iter().map(|(id, _)| *id).collect());
+    let busy = tauri::async_runtime::spawn_blocking(move || handle.state::<Terminals>().running_children(&ids)).await.unwrap_or_default();
+    (dirty, terms.into_iter().filter(|(id, _)| busy.contains(id)).map(|(_, t)| t).collect())
 }
 
 /// A panel left the project for good (tab closed or project closed): release what it owns.

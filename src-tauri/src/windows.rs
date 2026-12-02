@@ -469,13 +469,18 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
                     }
                 }
                 CloseOutcome::CloseWorkspace(ws) => {
-                    let (dirty, running) = crate::close_check(app, ws);
-                    if dirty.is_empty() && running.is_empty() {
-                        crate::projects::close_workspace_now(app, ws, None);
-                    } else {
-                        api.prevent_close();
-                        core.sink.to_window(&label, CoreEvent::ConfirmClose { workspace: ws, dirty, running });
-                    }
+                    // The check reads the process table: never on the main thread. The window closes
+                    // (with the project) once it is known to lose nothing, or after the user confirms.
+                    api.prevent_close();
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let (dirty, running) = crate::close_check(&app, &[ws]).await;
+                        if dirty.is_empty() && running.is_empty() {
+                            crate::projects::close_workspace_now(&app, ws, None);
+                        } else {
+                            app.state::<Core>().sink.to_window(&label, CoreEvent::ConfirmClose { workspace: ws, dirty, running });
+                        }
+                    });
                 }
                 CloseOutcome::CloseWindowOnly => {}
             }

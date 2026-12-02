@@ -160,7 +160,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
 #[tauri::command]
 pub async fn close_project(app: AppHandle, window: WindowId, force: bool) -> Result<CloseCheck, String> {
     let ws = app.state::<Core>().app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
-    let (dirty, running) = crate::close_check(&app, ws);
+    let (dirty, running) = crate::close_check(&app, &[ws]).await;
     if !force && !(dirty.is_empty() && running.is_empty()) {
         return Ok(CloseCheck { dirty, running });
     }
@@ -182,7 +182,7 @@ pub struct CloseCheck {
 /// `force: false` → returns what would be lost (nothing closes if non-empty); `force: true` closes.
 #[tauri::command]
 pub async fn close_workspace(app: AppHandle, workspace: WorkspaceId, force: bool) -> Result<CloseCheck, String> {
-    let (dirty, running) = crate::close_check(&app, workspace);
+    let (dirty, running) = crate::close_check(&app, &[workspace]).await;
     if !force && !(dirty.is_empty() && running.is_empty()) {
         return Ok(CloseCheck { dirty, running });
     }

@@ -168,14 +168,19 @@ impl Terminals {
         Ok(self.get(id)?.shared.0.lock().unwrap().total)
     }
 
-    /// The shell is running a command (it has a child process): closing would stop it.
-    pub fn has_running_child(&self, id: TermId) -> bool {
-        let Ok(term) = self.get(id) else { return false };
-        let Some(pid) = term.child.lock().unwrap().process_id() else { return false };
-        let Ok(mut sys) = sysinfo::System::new() else { return false };
+    /// Those of `ids` whose shell is running a command (has a child process): closing would stop it.
+    /// One process-table refresh for all of them. Blocking (tens of ms): call from a blocking task.
+    pub fn running_children(&self, ids: &[TermId]) -> Vec<TermId> {
+        let shells: Vec<(TermId, sysinfo::Pid)> = ids
+            .iter()
+            .filter_map(|id| Some((*id, sysinfo::Pid::from_u32(self.get(*id).ok()?.child.lock().unwrap().process_id()?))))
+            .collect();
+        if shells.is_empty() {
+            return Vec::new();
+        }
+        let Ok(mut sys) = sysinfo::System::new() else { return Vec::new() };
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-        let shell = sysinfo::Pid::from_u32(pid);
-        sys.processes().values().any(|p| p.parent() == Some(shell))
+        shells.into_iter().filter(|(_, shell)| sys.processes().values().any(|p| p.parent() == Some(*shell))).map(|(id, _)| id).collect()
     }
 }
 
