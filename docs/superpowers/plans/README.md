@@ -2,8 +2,8 @@
 
 | Phase | Plan | Conception | Statut |
 |---|---|---|---|
-| 0 — Prototype mesuré | `2026-12-02-phase0-prototype.md` | `specs/2026-12-02-phase0-1-fondations-design.md` | prêt à exécuter |
-| 1 — Fondations | `2026-12-02-phase1-fondations.md` | idem | provisoire (dépend des ADR de la Phase 0) |
+| 0 — Prototype mesuré | `2026-12-02-phase0-prototype.md` | `specs/2026-12-02-phase0-1-fondations-design.md` | fait sous Windows ; vérification souris + macOS en attente (auteur) |
+| 1 — Fondations | `2026-12-02-phase1-fondations.md` | idem | révisé après la Phase 0, en cours |
 | 2 — Intelligence (LSP, DAP) | `2026-12-02-phase2-intelligence.md` | aucune : décisions de l'assistant | provisoire |
 | 3 — Productivité (Git, palette, recherche, dépendances) | `2026-12-02-phase3-productivite.md` | aucune : décisions de l'assistant | provisoire |
 | 4 — Agents IA | `2026-12-02-phase4-agents.md` | aucune : décisions de l'assistant | provisoire |
