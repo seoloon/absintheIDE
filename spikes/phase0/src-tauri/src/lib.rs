@@ -45,6 +45,7 @@ pub fn run() {
             terminal::attach_terminal,
             terminal::write_terminal,
             terminal::resize_terminal,
+            terminal::terminal_bytes,
             windows::list_panels,
             windows::add_panel,
             windows::close_panel,

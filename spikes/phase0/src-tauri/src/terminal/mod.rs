@@ -15,6 +15,8 @@ const SCROLLBACK_BYTES: usize = 1 << 20;
 
 struct Output {
     history: Scrollback,
+    /// Bytes read from the PTY since spawn (what the shell side actually delivered).
+    total: u64,
     /// Window currently displaying this terminal; `None` while no panel is attached.
     channel: Option<Channel<InvokeResponseBody>>,
 }
@@ -66,7 +68,7 @@ pub async fn spawn_terminal(state: State<'_, Terminals>, cols: u16, rows: u16) -
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    let output = Arc::new(Mutex::new(Output { history: Scrollback::new(SCROLLBACK_BYTES), channel: None }));
+    let output = Arc::new(Mutex::new(Output { history: Scrollback::new(SCROLLBACK_BYTES), total: 0, channel: None }));
 
     // The reader never blocks on the UI: with no window attached it only fills the history.
     let out = output.clone();
@@ -79,6 +81,7 @@ pub async fn spawn_terminal(state: State<'_, Terminals>, cols: u16, rows: u16) -
             };
             let mut o = out.lock().unwrap();
             o.history.push(&buf[..n]);
+            o.total += n as u64;
             if let Some(ch) = &o.channel {
                 if ch.send(InvokeResponseBody::Raw(buf[..n].to_vec())).is_err() {
                     o.channel = None;
@@ -121,4 +124,10 @@ pub async fn resize_terminal(state: State<'_, Terminals>, id: u32, cols: u16, ro
     let term = state.get(id)?;
     let m = term.master.lock().unwrap();
     m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())
+}
+
+/// Bytes received from the PTY since the terminal started (measurement aid).
+#[tauri::command]
+pub async fn terminal_bytes(state: State<'_, Terminals>, id: u32) -> Result<u64, String> {
+    Ok(state.get(id)?.output.lock().unwrap().total)
 }

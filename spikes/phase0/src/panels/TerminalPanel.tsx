@@ -6,6 +6,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import type { PanelInfo } from "../dock/types";
 import { xtermTheme } from "./xtermTheme";
+import { serialWriter } from "../lib/serialWriter";
 
 export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const host = useRef<HTMLDivElement>(null);
@@ -22,9 +23,14 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     fit.fit();
 
     const channel = new Channel<ArrayBuffer>();
-    channel.onmessage = (buf) => term.write(new Uint8Array(buf));
+    channel.onmessage = (buf) => {
+      // xterm throws once ~50 MB are pending; an exception here would wedge Tauri's Channel forever.
+      // shortcut: excess output is dropped; Phase 1 needs real flow control (xterm ack -> PTY pause).
+      try { term.write(new Uint8Array(buf)); } catch (e) { console.error("terminal output dropped", e); }
+    };
     void invoke("attach_terminal", { id: termId, onData: channel });
-    const input = term.onData((data) => void invoke("write_terminal", { id: termId, data }));
+    const write = serialWriter((data) => invoke("write_terminal", { id: termId, data }));
+    const input = term.onData(write);
 
     const resize = () => {
       fit.fit();
