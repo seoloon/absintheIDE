@@ -1,5 +1,6 @@
 mod files;
 mod metrics;
+mod terminal;
 mod window;
 
 use tauri::Manager;
@@ -9,6 +10,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(window::TrafficLights::default())
+        .manage(terminal::Terminals::default())
         .on_window_event(|w, e| match e {
             tauri::WindowEvent::Resized(_)
             | tauri::WindowEvent::ScaleFactorChanged { .. }
@@ -21,7 +23,11 @@ pub fn run() {
             window::position_traffic_lights,
             files::read_file,
             files::startup_files,
-            metrics::report_metric
+            metrics::report_metric,
+            terminal::spawn_terminal,
+            terminal::attach_terminal,
+            terminal::write_terminal,
+            terminal::resize_terminal
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
