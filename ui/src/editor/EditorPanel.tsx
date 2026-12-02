@@ -43,6 +43,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const path = kind.type === "editor" ? kind.path : "";
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  // Bumped when the core no longer has the updates this view misses: the view is rebuilt from the snapshot.
+  const [epoch, setEpoch] = useState(0);
   const status = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc));
 
   useEffect(() => {
@@ -51,6 +53,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     let unlisten: (() => void) | undefined;
     const samples: number[] = [];
     let lineEnding = "LF";
+    let sync: ReturnType<typeof coreCollab> | undefined;
     const report = (v: EditorView) => {
       const head = v.state.selection.main.head;
       const line = v.state.doc.lineAt(head);
@@ -62,8 +65,13 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         latency: samples.length ? summarize(samples) : undefined,
       });
     };
+    // Local edits not yet pushed would otherwise be missing from the file (and wrongly marked saved).
     const save = () => {
-      invoke("save_document", { workspace: workspace.id, doc }).catch((e) => setError(String(e)));
+      if (view && sync) {
+        void sync.flush(view)
+          .then(() => invoke("save_document", { workspace: workspace.id, doc }))
+          .then(() => setError(null), (e) => setError(String(e)));
+      }
       return true;
     };
     invoke<Snapshot>("open_document", { workspace: workspace.id, doc })
@@ -71,7 +79,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         if (cancelled || !host.current) return;
         lineEnding = snap.lineEnding;
         setDocStatus(doc, { dirty: snap.dirty, conflict: snap.conflict });
-        const sync = coreCollab(workspace.id, doc, snap.version);
+        sync = coreCollab(workspace.id, doc, snap.version, () => { if (!cancelled) setEpoch((n) => n + 1); });
+        const collab = sync;
         view = new EditorView({
           parent: host.current,
           state: EditorState.create({
@@ -80,7 +89,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
               keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
-              ...languageFor(path), cmTheme, sync.extension, latencyProbe(samples),
+              ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
             ],
           }),
@@ -88,16 +97,21 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         const v = view;
         report(v);
         void onCore(windowLabel, (e) => {
-          if (e.type === "docChanged" && e.doc === doc) sync.pull(v);
-        }).then((off) => (cancelled ? off() : (unlisten = off)));
+          if (e.type === "docChanged" && e.doc === doc) collab.pull(v);
+        }).then((off) => {
+          if (cancelled) return off();
+          unlisten = off;
+          // Changes made between the snapshot and this subscription were not announced to us.
+          collab.pull(v);
+        });
       })
       .catch((e) => setError(String(e)));
     // The status bar follows the active panel of this window.
     const active = props.api.onDidActiveChange((e) => { if (e.isActive && view) report(view); });
     return () => { cancelled = true; active.dispose(); unlisten?.(); view?.destroy(); };
-  }, [doc, path, windowLabel, workspace.id, props.api]);
+  }, [doc, path, windowLabel, workspace.id, props.api, epoch]);
 
-  const resolve = (keepMine: boolean) => invoke("resolve_conflict", { workspace: workspace.id, doc, keepMine }).catch((e) => setError(String(e)));
+  const resolve = (keepMine: boolean) => invoke("resolve_conflict", { workspace: workspace.id, doc, keepMine }).then(() => setError(null), (e) => setError(String(e)));
 
   return (
     <div className="flex h-full flex-col bg-surface">

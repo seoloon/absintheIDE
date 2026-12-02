@@ -9,10 +9,14 @@ use ropey::Rope;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::changeset::{apply, replace_all};
+use crate::changeset::{apply, diff};
 pub use crate::ids::DocId;
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// Updates kept for views that are behind; an older view reopens the snapshot (`pull` → `None`).
+/// Views pull as soon as they are told of a change, so only a stalled view falls this far behind.
+pub const MAX_LOG: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LineEnding {
@@ -58,13 +62,22 @@ pub enum DiskChange {
     Conflict,
 }
 
+/// What a save writes, and the text it makes clean once written.
+pub struct SaveSnapshot {
+    pub bytes: Vec<u8>,
+    text: Rope,
+}
+
 pub struct Document {
     pub id: DocId,
     pub path: PathBuf,
     rope: Rope,
+    /// The last updates; `updates[0]` was made on version `base`.
     updates: Vec<Update>,
-    /// Text as last loaded or saved. Cheap to keep: ropes share their chunks.
-    saved: Rope,
+    base: u64,
+    /// Text known to be on disk (last load or save). Cheap to keep: ropes share their chunks.
+    /// `None`: the disk holds something that is not text, so the document is always dirty.
+    saved: Option<Rope>,
     line_ending: LineEnding,
     bom: bool,
     /// Hash of what is known to be on disk (last load or save).
@@ -95,9 +108,10 @@ impl Document {
         Ok(Self {
             id,
             path,
-            saved: rope.clone(),
+            saved: Some(rope.clone()),
             rope,
             updates: Vec::new(),
+            base: 0,
             line_ending,
             bom,
             disk_hash: hash(bytes),
@@ -113,7 +127,15 @@ impl Document {
     }
 
     pub fn version(&self) -> u64 {
-        self.updates.len() as u64
+        self.base + self.updates.len() as u64
+    }
+
+    fn log(&mut self, updates: impl IntoIterator<Item = Update>) {
+        self.updates.extend(updates);
+        if let Some(excess) = self.updates.len().checked_sub(MAX_LOG).filter(|n| *n > 0) {
+            self.updates.drain(..excess);
+            self.base += excess as u64;
+        }
     }
 
     /// Accepts the updates only if they were made on the current version; all or nothing.
@@ -126,25 +148,44 @@ impl Document {
             apply(&mut rope, &u.changes).map_err(|_| Stale)?;
         }
         self.rope = rope;
-        self.updates.extend(updates);
+        self.log(updates);
         Ok(self.version())
     }
 
-    pub fn pull(&self, since: u64) -> Vec<Update> {
-        self.updates.get(since as usize..).map(<[Update]>::to_vec).unwrap_or_default()
+    /// Updates made since version `since`; `None` when they are no longer kept (reopen the snapshot).
+    pub fn pull(&self, since: u64) -> Option<Vec<Update>> {
+        let from = usize::try_from(since.checked_sub(self.base)?).ok()?;
+        Some(self.updates.get(from..).map(<[Update]>::to_vec).unwrap_or_default())
     }
 
     /// Differs from the saved text (typing then undoing back to it is clean, as in JetBrains IDEs).
     /// Rope equality checks the length first, so most keystrokes cost nothing more.
     pub fn is_dirty(&self) -> bool {
-        self.rope != self.saved
+        self.saved.as_ref() != Some(&self.rope)
     }
 
     pub fn has_conflict(&self) -> bool {
         self.conflict
     }
 
-    pub fn bytes_for_save(&self) -> Vec<u8> {
+    /// Checks the file's current content (`None`: it no longer exists) just before writing it: a save
+    /// never overwrites an external change, even one the watcher has not reported yet.
+    /// shortcut: the file could still change between this read and the write (a few ms).
+    pub fn prepare_save(&mut self, disk: Option<&[u8]>) -> Result<SaveSnapshot, DiskChange> {
+        if self.conflict {
+            return Err(DiskChange::Conflict);
+        }
+        match disk.map(|d| self.on_disk(d)) {
+            None | Some(DiskChange::Unchanged) => Ok(self.bytes_for_save()),
+            Some(change) => Err(change),
+        }
+    }
+
+    pub fn bytes_for_save(&self) -> SaveSnapshot {
+        SaveSnapshot { bytes: self.encode(), text: self.rope.clone() }
+    }
+
+    fn encode(&self) -> Vec<u8> {
         let text = self.rope.to_string();
         let text = match self.line_ending {
             LineEnding::Lf => text,
@@ -158,48 +199,52 @@ impl Document {
         out
     }
 
-    /// `written` reached the disk: the document is clean and our own write is not an external change.
-    pub fn mark_saved(&mut self, written: &[u8]) {
-        self.saved = self.rope.clone();
-        self.disk_hash = hash(written);
+    /// `saved` reached the disk: its text is clean (not edits accepted during the write), and our own
+    /// write is not an external change.
+    pub fn mark_saved(&mut self, saved: &SaveSnapshot) {
+        self.saved = Some(saved.text.clone());
+        self.disk_hash = hash(&saved.bytes);
         self.conflict = false;
     }
 
-    /// Replaces the whole text by `text` as an update from the "disk" client.
-    fn take_disk(&mut self, bytes: &[u8]) {
-        if let Ok((text, line_ending, bom)) = decode(bytes) {
-            let changes = replace_all(&self.rope, &text);
-            self.rope = Rope::from_str(&text);
-            self.updates.push(Update { client_id: "disk".into(), changes });
-            self.line_ending = line_ending;
-            self.bom = bom;
-        }
-        self.saved = self.rope.clone();
+    /// Takes the disk content, sent to views as one minimal update from the "disk" client.
+    /// Not text: nothing changes and the error is returned.
+    fn take_disk(&mut self, bytes: &[u8]) -> Result<(), DocError> {
+        let (text, line_ending, bom) = decode(bytes)?;
+        let changes = diff(&self.rope.to_string(), &text);
+        self.rope = Rope::from_str(&text);
+        self.log([Update { client_id: "disk".into(), changes }]);
+        self.line_ending = line_ending;
+        self.bom = bom;
+        self.saved = Some(self.rope.clone());
         self.disk_hash = hash(bytes);
         self.conflict = false;
+        Ok(())
     }
 
-    /// The file changed on disk (watcher).
+    /// The file changed on disk (watcher). Content that is no longer text is never taken silently.
     pub fn on_disk(&mut self, bytes: &[u8]) -> DiskChange {
         if hash(bytes) == self.disk_hash {
             return DiskChange::Unchanged;
         }
-        if self.is_dirty() {
+        if self.is_dirty() || self.take_disk(bytes).is_err() {
             self.conflict = true;
             return DiskChange::Conflict;
         }
-        self.take_disk(bytes);
         DiskChange::Reloaded
     }
 
-    /// `keep_mine`: keep the edits (the next save overwrites the disk); otherwise take the disk version.
-    pub fn resolve_conflict(&mut self, keep_mine: bool, disk: &[u8]) {
-        if keep_mine {
-            self.disk_hash = hash(disk);
-            self.conflict = false;
-        } else {
-            self.take_disk(disk);
+    /// `keep_mine`: keep the edits (the next save overwrites the disk); otherwise take the disk version,
+    /// which fails if it is not text (the conflict stays).
+    pub fn resolve_conflict(&mut self, keep_mine: bool, disk: &[u8]) -> Result<(), DocError> {
+        if !keep_mine {
+            return self.take_disk(disk);
         }
+        // Dirty from now on unless the edits equal what the disk holds.
+        self.saved = decode(disk).ok().map(|(text, ..)| Rope::from_str(&text));
+        self.disk_hash = hash(disk);
+        self.conflict = false;
+        Ok(())
     }
 }
 
@@ -275,12 +320,12 @@ mod tests {
         d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
         // B typed "Y" at the end on version 0: refused, pulls A's update, rebases (end is now 4).
         assert!(d.push(0, vec![up("B", json!([3, [0, "Y"]]))]).is_err());
-        let missed = d.pull(0);
+        let missed = d.pull(0).unwrap();
         assert_eq!(missed.len(), 1);
         assert_eq!(missed[0].client_id, "A");
         assert_eq!(d.push(1, vec![up("B", json!([4, [0, "Y"]]))]), Ok(2));
         assert_eq!(d.snapshot().text, "XabcY");
-        assert_eq!(d.pull(1).len(), 1);
+        assert_eq!(d.pull(1).unwrap().len(), 1);
     }
 
     #[test]
@@ -296,7 +341,7 @@ mod tests {
         let mut d = doc(b"\xEF\xBB\xBFa\r\nb\r\n");
         assert_eq!(d.snapshot().text, "a\nb\n");
         d.push(0, vec![up("A", json!([4, [0, "c"]]))]).unwrap();
-        assert_eq!(d.bytes_for_save(), b"\xEF\xBB\xBFa\r\nb\r\nc");
+        assert_eq!(d.bytes_for_save().bytes, b"\xEF\xBB\xBFa\r\nb\r\nc");
     }
 
     #[test]
@@ -338,7 +383,7 @@ mod tests {
         assert!(!d.is_dirty());
         // Views get the reload as an ordinary update.
         let mut view = Rope::from_str("abc");
-        for u in d.pull(0) {
+        for u in d.pull(0).unwrap() {
             crate::changeset::apply(&mut view, &u.changes).unwrap();
         }
         assert_eq!(view.to_string(), "xyz");
@@ -358,7 +403,7 @@ mod tests {
         let mut d = doc(b"abc");
         d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
         d.on_disk(b"disk");
-        d.resolve_conflict(false, b"disk");
+        d.resolve_conflict(false, b"disk").unwrap();
         assert_eq!(d.snapshot().text, "disk");
         assert!(!d.has_conflict() && !d.is_dirty());
     }
@@ -368,7 +413,7 @@ mod tests {
         let mut d = doc(b"abc");
         d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
         d.on_disk(b"disk");
-        d.resolve_conflict(true, b"disk");
+        d.resolve_conflict(true, b"disk").unwrap();
         assert_eq!(d.snapshot().text, "Xabc");
         assert!(!d.has_conflict() && d.is_dirty());
         assert_eq!(d.on_disk(b"disk"), DiskChange::Unchanged, "the disk version is now known");
@@ -380,7 +425,86 @@ mod tests {
         d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
         let bytes = d.bytes_for_save();
         d.mark_saved(&bytes);
-        assert_eq!(d.on_disk(&bytes), DiskChange::Unchanged);
+        assert_eq!(d.on_disk(&bytes.bytes), DiskChange::Unchanged);
+    }
+
+    #[test]
+    fn save_marks_only_the_saved_text_clean() {
+        let mut d = doc(b"abc");
+        d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
+        let snap = d.bytes_for_save();
+        // A keystroke accepted while the file is being written.
+        d.push(1, vec![up("A", json!([4, [0, "Y"]]))]).unwrap();
+        d.mark_saved(&snap);
+        assert!(d.is_dirty(), "the keystroke typed during the write is not saved");
+        assert_eq!(d.on_disk(&snap.bytes), DiskChange::Unchanged);
+    }
+
+    #[test]
+    fn save_is_refused_while_in_conflict() {
+        let mut d = doc(b"abc");
+        d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
+        d.on_disk(b"disk");
+        assert_eq!(d.prepare_save(Some(b"disk")).err(), Some(DiskChange::Conflict));
+    }
+
+    #[test]
+    fn save_sees_an_external_change_the_watcher_missed() {
+        let mut d = doc(b"abc");
+        d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
+        assert_eq!(d.prepare_save(Some(b"other")).err(), Some(DiskChange::Conflict));
+        assert!(d.has_conflict());
+        assert_eq!(d.snapshot().text, "Xabc", "nothing written, nothing lost");
+
+        let mut clean = doc(b"abc");
+        assert_eq!(clean.prepare_save(Some(b"other")).err(), Some(DiskChange::Reloaded));
+        assert_eq!(clean.snapshot().text, "other");
+
+        let mut d = doc(b"abc");
+        d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
+        assert_eq!(d.prepare_save(Some(b"abc")).unwrap().bytes, b"Xabc");
+        assert_eq!(d.prepare_save(None).unwrap().bytes, b"Xabc", "deleted file: saving re-creates it");
+    }
+
+    #[test]
+    fn reload_sends_only_what_changed() {
+        let mut d = doc(b"a\nb");
+        assert_eq!(d.on_disk(b"a\nb\nc"), DiskChange::Reloaded);
+        let ups = d.pull(0).unwrap();
+        assert_eq!(ups[0].changes, json!([3, [0, "", "c"]]), "an append keeps the rest of the text (cursor, scroll)");
+        let mut view = Rope::from_str("a\nb");
+        crate::changeset::apply(&mut view, &ups[0].changes).unwrap();
+        assert_eq!(view.to_string(), "a\nb\nc");
+    }
+
+    #[test]
+    fn update_log_is_bounded_and_too_old_views_are_told() {
+        let mut d = doc(b"");
+        let n = MAX_LOG as u64 + 10;
+        for v in 0..n {
+            d.push(v, vec![up("A", json!([[0, "x"], v]))]).unwrap();
+        }
+        assert_eq!(d.version(), n);
+        assert_eq!(d.pull(n - 1).unwrap().len(), 1);
+        assert_eq!(d.pull(0), None, "too old: the view must reopen the snapshot");
+        assert!(d.push(0, vec![up("B", json!([[0, "y"], n]))]).is_err());
+    }
+
+    #[test]
+    fn undecodable_disk_never_marks_edits_clean() {
+        let binary = b"PNG\0\0data";
+        let mut d = doc(b"abc");
+        d.push(0, vec![up("A", json!([[0, "X"], 3]))]).unwrap();
+        assert_eq!(d.on_disk(binary), DiskChange::Conflict);
+        assert!(d.resolve_conflict(false, binary).is_err(), "cannot reload a binary file");
+        assert!(d.is_dirty() && d.has_conflict());
+        d.resolve_conflict(true, binary).unwrap();
+        assert!(d.is_dirty() && !d.has_conflict(), "the disk does not hold this text");
+
+        let mut clean = doc(b"abc");
+        assert_eq!(clean.on_disk(binary), DiskChange::Conflict, "the user chooses; the text is not silently kept as clean");
+        clean.resolve_conflict(true, binary).unwrap();
+        assert!(clean.is_dirty());
     }
 
     #[test]

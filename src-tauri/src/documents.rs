@@ -89,22 +89,42 @@ pub async fn push_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: Do
     }
 }
 
+/// `None`: the view is too far behind and reopens the snapshot.
 #[tauri::command]
-pub async fn pull_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId, version: u64) -> Result<Vec<Update>, String> {
+pub async fn pull_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId, version: u64) -> Result<Option<Vec<Update>>, String> {
     let a = core.app.lock().unwrap();
     a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.pull(version)).ok_or_else(|| "document fermé".into())
 }
 
 #[tauri::command]
 pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId) -> Result<(), String> {
-    let (path, bytes) = {
+    let path = {
         let a = core.app.lock().unwrap();
-        let d = a.workspace(workspace).and_then(|w| w.docs.get(doc)).ok_or("document fermé")?;
-        (d.path.clone(), d.bytes_for_save())
+        a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or("document fermé")?
     };
-    core.fs.write_atomic(&path, &bytes).await.map_err(|e| format!("{} : {e}", path.display()))?;
+    // Read back just before writing: an external change the watcher has not reported yet is not overwritten.
+    let disk = core.fs.read(&path).await.ok();
+    let prepared = {
+        let mut a = core.app.lock().unwrap();
+        let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
+        d.prepare_save(disk.as_deref()).map_err(|change| (change, d.version()))
+    };
+    let snap = match prepared {
+        Ok(snap) => snap,
+        // The document was clean: it now shows the disk version, nothing to write.
+        Err((DiskChange::Reloaded, version)) => {
+            emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });
+            status(&core, workspace, doc);
+            return Ok(());
+        }
+        Err(_) => {
+            status(&core, workspace, doc);
+            return Err("Le fichier a été modifié sur le disque : choisissez une version avant d'enregistrer.".into());
+        }
+    };
+    core.fs.write_atomic(&path, &snap.bytes).await.map_err(|e| format!("{} : {e}", path.display()))?;
     if let Some(d) = core.app.lock().unwrap().workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)) {
-        d.mark_saved(&bytes);
+        d.mark_saved(&snap);
     }
     status(&core, workspace, doc);
     Ok(())
@@ -120,7 +140,7 @@ pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc
     let version = {
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
-        d.resolve_conflict(keep_mine, &disk);
+        d.resolve_conflict(keep_mine, &disk).map_err(|_| format!("{} n'est plus un fichier texte UTF-8 : rechargement impossible", path.display()))?;
         d.version()
     };
     emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });

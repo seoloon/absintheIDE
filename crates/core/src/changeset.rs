@@ -47,11 +47,27 @@ pub fn apply(rope: &mut Rope, changes: &Value) -> Result<(), ChangeError> {
     Ok(())
 }
 
-/// A change set replacing the whole document by `text`.
-pub fn replace_all(rope: &Rope, text: &str) -> Value {
-    let mut section = vec![Value::from(rope.len_utf16_cu())];
-    section.extend(text.split('\n').map(Value::from));
-    Value::Array(vec![Value::Array(section)])
+/// The smallest change set turning `old` into `new` that keeps their common start and end: a reload
+/// that appends a line leaves the rest of the text (and the views' cursors and scroll) untouched.
+pub fn diff(old: &str, new: &str) -> Value {
+    let prefix: usize = old.chars().zip(new.chars()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum();
+    let (old_rest, new_rest) = (&old[prefix..], &new[prefix..]);
+    let suffix: usize = old_rest.chars().rev().zip(new_rest.chars().rev()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum();
+    let (removed, inserted) = (&old_rest[..old_rest.len() - suffix], &new_rest[..new_rest.len() - suffix]);
+    let utf16 = |s: &str| Value::from(s.encode_utf16().count());
+    let mut sections = Vec::new();
+    if prefix > 0 {
+        sections.push(utf16(&old[..prefix]));
+    }
+    if !removed.is_empty() || !inserted.is_empty() {
+        let mut replace = vec![utf16(removed)];
+        replace.extend(inserted.split('\n').map(Value::from));
+        sections.push(Value::Array(replace));
+    }
+    if suffix > 0 {
+        sections.push(utf16(&old_rest[old_rest.len() - suffix..]));
+    }
+    Value::Array(sections)
 }
 
 #[cfg(test)]
@@ -96,9 +112,12 @@ mod tests {
     }
 
     #[test]
-    fn replace_all_roundtrip() {
-        let r = Rope::from_str("a😀\nb");
-        let changes = replace_all(&r, "xyz");
-        assert_eq!(run("a😀\nb", changes).unwrap(), "xyz");
+    fn diff_roundtrip_keeps_common_ends() {
+        for (a, b) in [("a😀\nb", "xyz"), ("abc", "abc"), ("", "new"), ("old", ""), ("a😀b", "a😀Xb"), ("aaa", "aa"), ("x\ny", "x\nz\ny")] {
+            assert_eq!(run(a, diff(a, b)).unwrap(), b, "{a:?} -> {b:?}");
+        }
+        // UTF-16 units: the emoji counts for 2.
+        assert_eq!(diff("a😀b", "a😀Xb"), json!([3, [0, "X"], 1]));
+        assert_eq!(diff("abc", "abc"), json!([3]));
     }
 }
