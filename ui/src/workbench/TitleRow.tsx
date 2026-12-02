@@ -5,7 +5,7 @@ import { TitleBar } from "@coresys/cscl-ui/tauri";
 import { Mark } from "../brand/Mark";
 import { core, type RecentProject } from "../lib/core";
 import { useWorkbench } from "./context";
-import { chooseAndOpenProject } from "./openProject";
+import { chooseAndOpenProject, confirmLoss } from "./openProject";
 
 const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2 shadow-float";
 
@@ -25,6 +25,14 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
       .filter((r) => r.path !== workspace.root)
       .slice(0, 8)
       .map((r): MenuEntry => ({ type: "item", key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
+    { type: "separator", key: "s2" },
+    {
+      type: "item", key: "close", label: "Fermer le projet",
+      onSelect: async () => {
+        const check = await core.closeProject(windowLabel, false);
+        if ((check.dirty.length || check.running.length) && (await confirmLoss(dialogs, check.dirty, check.running))) await core.closeProject(windowLabel, true);
+      },
+    },
   ];
 
   return (

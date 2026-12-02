@@ -1,5 +1,5 @@
 /** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere. */
-export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find";
+export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings";
 
 export interface KeyLike { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -10,6 +10,7 @@ const BINDINGS: Binding[] = [
   { id: "closeTab", key: "w", mod: true },
   { id: "find", key: "f", mod: true },
   { id: "openProject", key: "o", mod: true },
+  { id: "settings", key: ",", mod: true },
   { id: "newWindow", key: "n", mod: true, shift: true },
   { id: "newTerminal", key: "`", ctrl: true },
   // Ctrl+Tab on every platform, as in browsers and JetBrains IDEs.

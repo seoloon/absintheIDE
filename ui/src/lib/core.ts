@@ -38,6 +38,7 @@ export const core = {
   recentProjects: () => invoke<RecentProject[]>("recent_projects"),
   openProject: (path: string, window: string | null, target: "thisWindow" | "newWindow") => invoke<string>("open_project", { path, window, target }),
   closeWorkspace: (workspace: number, force: boolean) => invoke<CloseCheck>("close_workspace", { workspace, force }),
+  closeProject: (window: string, force: boolean) => invoke<CloseCheck>("close_project", { window, force }),
   listDir: (workspace: number, path: string) => invoke<DirEntry[]>("list_dir", { workspace, path }),
   createFile: (workspace: number, path: string) => invoke<void>("create_file", { workspace, path }),
   createDir: (workspace: number, path: string) => invoke<void>("create_dir", { workspace, path }),

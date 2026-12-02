@@ -2,7 +2,8 @@ export type PanelKind =
   | { type: "editor"; doc: number; path: string }
   | { type: "terminal"; termId: number }
   | { type: "files" }
-  | { type: "welcome" };
+  | { type: "welcome" }
+  | { type: "settings" };
 export interface PanelInfo { id: string; title: string; kind: PanelKind }
 export type DropPosition = "left" | "right" | "top" | "bottom" | "center";
 export interface DropTarget { groupId: string | null; position: DropPosition }

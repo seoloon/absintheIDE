@@ -89,6 +89,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                     let kind = match p.kind {
                         SavedPanelKind::Files => Some(PanelKind::Files),
                         SavedPanelKind::Welcome => Some(PanelKind::Welcome),
+                        SavedPanelKind::Settings => Some(PanelKind::Settings),
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),
                     };
@@ -151,6 +152,23 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
             let _ = native.destroy();
         }
     }
+}
+
+/// « Fermer le projet » from a window: the project closes (all its windows but this one), and this
+/// window goes back to the home screen. `force: false` first reports what would be lost.
+#[tauri::command]
+pub async fn close_project(app: AppHandle, window: WindowId, force: bool) -> Result<CloseCheck, String> {
+    let ws = app.state::<Core>().app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let (dirty, running) = crate::close_check(&app, ws);
+    if !force && !(dirty.is_empty() && running.is_empty()) {
+        return Ok(CloseCheck { dirty, running });
+    }
+    close_workspace_now(&app, ws, Some(window.clone()));
+    if let Some(w) = app.get_webview_window(&window.0) {
+        let _ = w.set_title("Absinthe");
+        let _ = w.eval("location.reload()");
+    }
+    Ok(CloseCheck::default())
 }
 
 #[derive(Serialize, Default)]

@@ -61,5 +61,5 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     return () => { ro.disconnect(); mo.disconnect(); input.dispose(); channel.onmessage = () => {}; term.dispose(); };
   }, [termId]);
 
-  return <div ref={host} className="h-full w-full bg-surface p-1" />;
+  return <div ref={host} className="h-full w-full bg-surface py-2 pl-3.5 pr-2" />;
 }

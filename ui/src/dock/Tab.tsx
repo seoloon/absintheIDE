@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
-import { FolderTree, SquareTerminal, X } from "lucide-react";
+import { FolderTree, Settings2, Terminal, X } from "lucide-react";
 import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
@@ -52,7 +52,8 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       title={info?.kind.type === "editor" ? info.kind.path : title}
     >
       {type && <span className="w-[18px] shrink-0 text-center font-mono text-[10px] font-semibold" style={{ color: type.color }}>{type.label}</span>}
-      {info?.kind.type === "terminal" && <SquareTerminal size={14} strokeWidth={1.75} className="shrink-0" />}
+      {info?.kind.type === "terminal" && <Terminal size={14} strokeWidth={1.75} className="shrink-0" />}
+      {info?.kind.type === "settings" && <Settings2 size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "files" && <FolderTree size={14} strokeWidth={1.75} className="shrink-0" />}
       <span className="truncate">{title}</span>
       <button

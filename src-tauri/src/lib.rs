@@ -1,6 +1,8 @@
 mod chrome;
 mod documents;
+mod perf;
 mod projects;
+mod settings;
 mod state;
 mod status;
 mod terminals;
@@ -73,6 +75,7 @@ pub(crate) fn restore_terminal(app: &AppHandle, _ws: WorkspaceId, root: &Path) -
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    perf::START.get_or_init(std::time::Instant::now);
     let app = tauri::Builder::default()
         // Must be registered first: a second launch forwards its arguments here, then exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -100,7 +103,9 @@ pub fn run() {
             if let Some(path) = std::env::args().nth(1) {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = projects::open_project(handle, path, Some(WindowId("home".into())), projects::Target::ThisWindow).await;
+                    if let Ok(w) = projects::open_project(handle.clone(), path, Some(WindowId("home".into())), projects::Target::ThisWindow).await {
+                        perf::scenario(handle, w).await;
+                    }
                 });
             }
             Ok(())
@@ -132,6 +137,7 @@ pub fn run() {
             projects::recent_projects,
             projects::open_project,
             projects::close_workspace,
+            projects::close_project,
             projects::list_dir,
             projects::create_file,
             projects::create_dir,
@@ -153,6 +159,9 @@ pub fn run() {
             status::window_status,
             status::app_memory,
             status::perf_mode,
+            perf::mark_interactive,
+            settings::get_settings,
+            settings::set_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

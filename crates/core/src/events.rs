@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::ids::{DocId, PanelId, WindowId, WorkspaceId};
 use crate::registry::{DropTarget, PanelInfo};
+use crate::settings::Settings;
 
 pub trait EventSink: Send + Sync {
     fn to_window(&self, window: &WindowId, ev: CoreEvent);
@@ -21,6 +22,8 @@ pub enum CoreEvent {
     FsChanged { workspace: WorkspaceId, paths: Vec<String> },
     /// Closing this project would lose unsaved work or stop running processes: ask the user.
     ConfirmClose { workspace: WorkspaceId, dirty: Vec<String>, running: Vec<String> },
+    /// Settings changed (in any window): every window applies them.
+    SettingsChanged { settings: Settings },
 }
 
 /// Test double: records every event with its target window (`None` = all windows).

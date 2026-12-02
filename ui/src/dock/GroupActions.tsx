@@ -1,34 +1,78 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewHeaderActionsProps } from "dockview-react";
-import { Columns2, SquareArrowOutUpRight } from "lucide-react";
-import { IconButton } from "@coresys/cscl-ui";
+import { ChevronDown, ChevronUp, Columns2, Ellipsis, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { DropdownMenu, IconButton, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
+import { closePanelSafely } from "./closePanel";
+import type { PanelInfo } from "./types";
 
-/** Right side of each tab bar: split the active tab to the right, or detach it into its own window. */
+const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
+
+/** Right side of each tab bar (design jet-01). Editors: split, detach, more. Terminals: new, detach, maximize. */
 export function GroupActions(props: IDockviewHeaderActionsProps) {
+  const dialogs = useDialogs();
   const active = props.activePanel;
   if (!active) return null;
   const self = getCurrentWebviewWindow().label;
+  const terminals = props.group.panels.some((p) => infoOf(p)?.kind.type === "terminal");
+  const info = infoOf(active);
 
-  const split = () => {
+  const newTerminal = async () => {
+    const p = await core.openTerminal(self);
+    const panel = props.containerApi.getPanel(p.id);
+    if (panel && panel.group.id !== props.group.id) panel.api.moveTo({ group: props.group });
+    panel?.api.setActive();
+  };
+  // Split: the same document in a second editor on the right (both stay in sync), or the tab itself.
+  const split = async () => {
     const group = props.containerApi.addGroup({ referenceGroup: props.group.id, direction: "right" });
-    active.api.moveTo({ group });
+    if (info?.kind.type === "editor") {
+      const p = await core.addPanel(self, info.kind);
+      props.containerApi.getPanel(p.id)?.api.moveTo({ group });
+    } else {
+      active.api.moveTo({ group });
+    }
   };
   const detach = async () => {
     const w = await core.newWindow(self, false);
     await core.movePanel(active.id, self, w, null);
   };
+  const close = (ids: string[]) => {
+    for (const id of ids) {
+      const p = props.containerApi.getPanel(id);
+      if (p) void closePanelSafely(self, { id, title: infoOf(p)?.title, close: () => p.api.close() }, dialogs);
+    }
+  };
+  const more: MenuEntry[] = [
+    { type: "item", key: "others", label: "Fermer les autres onglets", disabled: props.group.panels.length < 2, onSelect: () => close(props.group.panels.filter((p) => p.id !== active.id).map((p) => p.id)) },
+    { type: "item", key: "all", label: "Fermer tous les onglets", onSelect: () => close(props.group.panels.map((p) => p.id)) },
+  ];
+  const maximized = props.api.isMaximized();
+  const canSplit = info?.kind.type === "editor" || props.group.panels.length > 1;
 
   return (
     <div className="flex h-full items-center gap-0.5 pr-1.5">
-      {props.group.panels.length > 1 && (
-        <IconButton aria-label="Diviser à droite" size="sm" variant="ghost" onClick={split}>
-          <Columns2 size={16} strokeWidth={1.75} />
-        </IconButton>
+      {terminals ? (
+        <>
+          <IconButton aria-label="Nouveau terminal" size="sm" variant="ghost" onClick={() => void newTerminal()}><Plus size={16} strokeWidth={1.75} /></IconButton>
+          <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
+          <IconButton aria-label={maximized ? "Réduire le panneau" : "Agrandir le panneau"} size="sm" variant="ghost" onClick={() => (maximized ? props.api.exitMaximized() : props.api.maximize())}>
+            {maximized ? <ChevronDown size={16} strokeWidth={1.75} /> : <ChevronUp size={16} strokeWidth={1.75} />}
+          </IconButton>
+        </>
+      ) : (
+        <>
+          <IconButton aria-label="Diviser à droite" size="sm" variant="ghost" disabled={!canSplit} onClick={() => void split()}><Columns2 size={16} strokeWidth={1.75} /></IconButton>
+          <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
+          <DropdownMenu
+            items={more}
+            align="end"
+            trigger={(open) => (
+              <IconButton aria-label="Plus d’actions" size="sm" variant="ghost" onClick={open}><Ellipsis size={16} strokeWidth={1.75} /></IconButton>
+            )}
+          />
+        </>
       )}
-      <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}>
-        <SquareArrowOutUpRight size={16} strokeWidth={1.75} />
-      </IconButton>
     </div>
   );
 }

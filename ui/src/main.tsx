@@ -6,10 +6,10 @@ import "@fontsource/sora/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "./theme.css";
-import { installTheme } from "./lib/theme";
+import { installSettings } from "./lib/settings";
 import App from "./App";
 
-installTheme();
+void installSettings();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

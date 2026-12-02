@@ -88,8 +88,10 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
       [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
       // Sizes only stick once the neighbours exist: apply the design's sizes after the whole layout is built.
       const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));
-      groupOf("files")?.api.setSize({ width: 256 });
-      groupOf("terminal")?.api.setSize({ height: 248 });
+      requestAnimationFrame(() => {
+        groupOf("files")?.api.setSize({ width: 256 });
+        groupOf("terminal")?.api.setSize({ height: 248 });
+      });
     } else {
       panels.forEach((p) => place(api, p, null));
     }
@@ -98,7 +100,18 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
       if (movedAway.delete(p.id)) return;
       void core.closePanel(windowLabel, p.id);
     });
+    // Design jet-01: the explorer is a side panel without a tab bar when it is alone in its group.
+    const headers = () => api.groups.forEach((g) => {
+      const explorer = g.panels.length === 1 && kindOf(g.panels[0]) === "files";
+      g.header.hidden = explorer;
+      // Side and bottom panels keep their size when the window grows: low layout priority (as in VS Code / JetBrains).
+      // shortcut: dockview only takes `priority` at creation; set its internal field until it exposes a setter.
+      const terminals = g.panels.length > 0 && g.panels.every((p) => kindOf(p) === "terminal");
+      (g as unknown as { _priority?: string })._priority = explorer || terminals ? "low" : undefined;
+    });
+    headers();
     const changed = api.onDidLayoutChange(() => {
+      headers();
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => void core.saveWindowDock(windowLabel, api.toJSON()), 500);
     });

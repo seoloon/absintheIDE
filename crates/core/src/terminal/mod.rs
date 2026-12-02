@@ -53,6 +53,12 @@ pub fn default_shell() -> CommandBuilder {
     }
 }
 
+/// Name shown on terminal tabs: the shell's program name ("powershell", "zsh").
+pub fn default_shell_name() -> String {
+    let prog = default_shell().get_argv().first().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
+    std::path::Path::new(&prog).file_stem().map_or(prog.clone(), |s| s.to_string_lossy().into_owned())
+}
+
 fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Condvar)>) {
     let (lock, cvar) = &*shared;
     let mut buf = [0u8; 16 * 1024];

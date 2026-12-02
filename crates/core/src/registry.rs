@@ -10,6 +10,7 @@ pub enum PanelKind {
     Terminal { term_id: TermId },
     Files,
     Welcome,
+    Settings,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]

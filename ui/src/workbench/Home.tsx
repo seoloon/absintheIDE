@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { FolderOpen, Search } from "lucide-react";
-import { Backdrop, Button, Kbd, ListRow, SegmentedControl, TextField, useDialogs } from "@coresys/cscl-ui";
+import { useEffect, useMemo, useState } from "react";
+import { FolderOpen, Search, Settings } from "lucide-react";
+import { Backdrop, Button, Kbd, Modal, useDialogs } from "@coresys/cscl-ui";
+import { Segmented } from "../lib/Segmented";
 import { TitleBar } from "@coresys/cscl-ui/tauri";
 import { Mark } from "../brand/Mark";
 import wordmark from "../brand/wordmark.svg?raw";
 import { core, type RecentProject } from "../lib/core";
-import { setThemePref, subscribeTheme, themePref, type ThemePref } from "../lib/theme";
+import { SettingsForm } from "../settings/SettingsForm";
 import { isMac } from "./keymap";
 import { chooseAndOpenProject } from "./openProject";
 
@@ -15,21 +16,25 @@ const initials = (name: string) => {
 };
 
 function when(openedAt: number): string {
-  const days = Math.floor((Date.now() / 1000 - openedAt) / 86400);
-  if (days <= 0) return "aujourd’hui";
+  const opened = new Date(openedAt * 1000);
+  const now = new Date();
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(opened)) / 86400000);
+  if (days <= 0) return opened.getHours() < 12 ? "ce matin" : "aujourd’hui";
   if (days === 1) return "hier";
-  if (days < 7) return `il y a ${days} jours`;
-  return new Date(openedAt * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (days < 7) return opened.toLocaleDateString("fr-FR", { weekday: "short" });
+  return opened.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
 
-/** Window without a project (design jet-01, « Accueil »). Phase 1: open a folder or a recent project,
- * in this window or a new one; theme. Cloning, templates, SSH and project detection come later. */
+/** Window without a project — design jet-01 « Accueil », values from screens/Welcome.html.
+ * Phase 1: open a folder or a recent project, in this window or a new one. Cloning, templates, SSH and
+ * project detection come with later phases; the theme lives in « Réglages ». */
 export function Home({ windowLabel }: { windowLabel: string }) {
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<"thisWindow" | "newWindow">("thisWindow");
-  const theme = useSyncExternalStore(subscribeTheme, themePref);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const dialogs = useDialogs();
   useEffect(() => void core.recentProjects().then((r) => { setRecent(r); setSelected(r[0]?.path ?? null); }), []);
 
@@ -48,77 +53,112 @@ export function Home({ windowLabel }: { windowLabel: string }) {
 
   return (
     <div className="relative isolate flex h-full flex-col bg-bg">
-      <Backdrop variant="dots" tone="neutral" fade="center" animated={false} />
-      <div className="flex items-stretch">
+      <Backdrop variant="dots" tone="neutral" fade="none" animated={false} />
+      {/* Window controls float over the page, as in the mockup: the card stays centred in the window. */}
+      <div className="absolute inset-x-0 top-0 z-10 flex items-stretch">
         <div data-tauri-drag-region className="m-3 mb-0 flex-1" />
         <TitleBar />
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <div className="grid h-full max-h-[540px] w-full max-w-[880px] grid-cols-[minmax(0,5fr)_minmax(0,8fr)] overflow-hidden rounded-lg border border-border bg-surface shadow-float">
-          <section className="flex flex-col gap-6 border-r border-border p-8">
-            <div className="flex flex-col gap-3">
-              <Mark size={44} className="text-text" />
-              <div className="flex items-baseline gap-2.5">
+      <div className="flex min-h-0 flex-1 items-center justify-center p-10">
+        <div className="flex max-h-full min-h-[min(600px,100%)] w-full max-w-[1040px] overflow-hidden rounded-[14px] border border-border bg-surface shadow-float">
+          {/* Left column */}
+          <section className="flex w-[388px] shrink-0 flex-col gap-7 border-r border-border px-9 py-10">
+            <div className="flex flex-col gap-3.5">
+              <Mark size={64} className="-m-1.5 self-start text-text" />
+              <div className="flex items-end gap-2.5">
                 {/* Static SVG bundled with the app (brand wordmark), never user content. */}
-                <span className="block h-8 w-[100px] text-text" dangerouslySetInnerHTML={{ __html: wordmark }} />
-                <span className="text-xs text-text-muted">version 0.1 · Phase 1</span>
+                <span aria-label="absinthe" role="img" className="block h-[38px] w-[118px] text-text" dangerouslySetInnerHTML={{ __html: wordmark }} />
+                <span className="mb-[5px] text-xs text-text-muted">version 0.1 · Phase 1</span>
               </div>
-              <p className="text-sm text-text-muted">Code, distillé.</p>
+              <span className="text-sm text-text-muted">Code, distillé.</span>
             </div>
-            <button
-              type="button"
-              onClick={() => void chooseAndOpenProject(windowLabel, false, dialogs)}
-              className="flex h-9 items-center gap-3 rounded-md px-2 text-sm hover:bg-surface-hover"
-            >
-              <FolderOpen size={16} strokeWidth={1.75} className="text-accent" />
-              <span className="flex-1 text-left">Ouvrir un dossier</span>
-              <Kbd keys={[isMac ? "⌘" : "Ctrl", "O"]} />
-            </button>
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                onClick={() => void chooseAndOpenProject(windowLabel, false, dialogs)}
+                className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover"
+              >
+                <FolderOpen size={16} strokeWidth={1.75} className="text-accent" />
+                <span className="flex-1 text-left">Ouvrir un dossier</span>
+                <span className="flex gap-[3px]">
+                  <Kbd keys={[isMac ? "⌘" : "Ctrl"]} />
+                  <Kbd keys={["O"]} />
+                </span>
+              </button>
+            </div>
             <div className="flex-1" />
-            <div className="flex items-center gap-3 text-xs text-text-muted">
-              Thème
-              <SegmentedControl<ThemePref>
-                ariaLabel="Thème"
-                value={theme}
-                onChange={setThemePref}
-                options={[{ value: "dark", label: "Sombre" }, { value: "light", label: "Clair" }, { value: "system", label: "Système" }]}
-              />
+            <div className="flex items-center gap-2 text-xs text-text-muted">
+              <button type="button" onClick={() => setSettingsOpen(true)} className="flex h-7 items-center gap-1.5 rounded-[6px] px-2 hover:bg-surface-hover hover:text-text">
+                <Settings size={14} strokeWidth={1.75} /> Réglages
+              </button>
+              <span className="flex-1" />
+              <span>by coresys</span>
             </div>
           </section>
-          <section className="flex min-h-0 flex-col gap-3 p-6">
-            <div className="flex items-center gap-3">
+
+          {/* Right column */}
+          <section className="flex min-w-0 flex-1 flex-col gap-4 p-7">
+            <div className="flex items-center gap-2.5">
               <h2 className="flex-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Projets récents</h2>
-              <div className="w-56">
-                <TextField aria-label="Filtrer les projets" placeholder="Filtrer" leadingIcon={Search} value={filter} onChange={(e) => setFilter(e.target.value)} />
-              </div>
+              <label className="flex h-[30px] w-[220px] items-center gap-2 rounded-md border border-border bg-surface-raised px-2.5 text-xs text-text-muted focus-within:border-accent">
+                <Search size={14} strokeWidth={1.75} className="shrink-0" />
+                <input
+                  aria-label="Filtrer les projets"
+                  placeholder="Filtrer"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  className="selectable min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-muted"
+                />
+              </label>
             </div>
-            <div className="min-h-0 flex-1 overflow-auto">
-              {shown.length === 0 && <p className="p-4 text-sm text-text-muted">{recent.length ? "Aucun projet ne correspond." : "Aucun projet récent. Ouvrez un dossier pour commencer."}</p>}
-              {shown.map((r) => (
-                <ListRow key={r.path} selected={selected === r.path} onClick={() => setSelected(r.path)} className="h-auto py-2">
-                  <span className="flex min-w-0 flex-1 items-center gap-3" onDoubleClick={() => void open(r.path)}>
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-raised text-xs font-semibold">{initials(r.name)}</span>
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-sm">{r.name}</span>
-                      <span className="truncate font-mono text-xs text-text-muted">{r.path}</span>
+            <div role="listbox" aria-label="Projets récents" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto">
+              {shown.length === 0 && (
+                <p className="p-3 text-[13px] text-text-muted">{recent.length ? "Aucun projet ne correspond." : "Aucun projet récent. Ouvrez un dossier pour commencer."}</p>
+              )}
+              {shown.map((r) => {
+                const on = selected === r.path;
+                return (
+                  <button
+                    key={r.path}
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    onClick={() => setSelected(r.path)}
+                    onDoubleClick={() => void open(r.path)}
+                    className={`flex shrink-0 items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13px] ${
+                      on ? "bg-accent-muted outline outline-1 -outline-offset-1 outline-[color-mix(in_srgb,var(--color-accent)_35%,transparent)]" : "hover:bg-surface-hover"
+                    }`}
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-raised text-xs font-semibold">{initials(r.name)}</span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+                      <span className="truncate font-medium">{r.name}</span>
+                      <span className="truncate font-mono text-[11px] text-text-muted">{r.path}</span>
                     </span>
-                    <span className="shrink-0 pr-2 text-xs text-text-muted">{when(r.openedAt)}</span>
-                  </span>
-                </ListRow>
-              ))}
+                    <span className="min-w-[72px] shrink-0 whitespace-nowrap text-right text-xs text-text-muted">{when(r.openedAt)}</span>
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex items-center justify-end gap-3 border-t border-border pt-4">
-              <SegmentedControl<"thisWindow" | "newWindow">
+            <div className="flex items-center justify-end gap-3">
+              <Segmented<"thisWindow" | "newWindow">
                 ariaLabel="Où ouvrir le projet"
                 value={target}
                 onChange={setTarget}
                 options={[{ value: "thisWindow", label: "Cette fenêtre" }, { value: "newWindow", label: "Nouvelle fenêtre" }]}
               />
-              <Button variant="primary" disabled={!selected} onClick={() => selected && void open(selected)}>Ouvrir le projet</Button>
+              <Button variant="primary" size="sm" disabled={!selected} onClick={() => selected && void open(selected)}>Ouvrir le projet</Button>
             </div>
           </section>
         </div>
       </div>
+      {settingsOpen && (
+        <Modal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title">
+          <div className="w-[520px] max-w-full p-6">
+            <h1 id="home-settings-title" className="pb-4 text-base font-semibold">Réglages</h1>
+            <SettingsForm />
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

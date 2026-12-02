@@ -35,6 +35,7 @@ pub enum SavedPanelKind {
     Terminal,
     Files,
     Welcome,
+    Settings,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -70,7 +71,7 @@ pub struct Store {
     dir: PathBuf,
 }
 
-fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -85,7 +86,7 @@ fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 /// Unreadable file: keep it aside as `<file>.bak` for diagnosis, then behave as if absent.
-fn set_aside(p: &Path) {
+pub(crate) fn set_aside(p: &Path) {
     let mut bak = p.as_os_str().to_owned();
     bak.push(".bak");
     let _ = std::fs::rename(p, PathBuf::from(bak));
@@ -116,6 +117,10 @@ impl Store {
 
     pub fn save_layout(&self, root: &Path, l: &WorkspaceLayout) -> io::Result<()> {
         write_atomic_sync(&self.layout_file(root), &serde_json::to_vec_pretty(l).map_err(io::Error::other)?)
+    }
+
+    pub fn settings_file(&self) -> PathBuf {
+        self.dir.join("settings.json")
     }
 
     fn recent_file(&self) -> PathBuf {

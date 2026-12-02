@@ -107,9 +107,10 @@ pub fn create_window(app: &AppHandle, opts: NewWindow) -> Result<WindowId, Strin
 pub fn panel_title(kind: &PanelKind) -> String {
     match kind {
         PanelKind::Editor { path, .. } => Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
-        PanelKind::Terminal { term_id } => format!("Terminal {term_id}"),
+        PanelKind::Terminal { .. } => absinthe_core::terminal::default_shell_name(),
         PanelKind::Files => "Explorateur".into(),
         PanelKind::Welcome => "Bienvenue".into(),
+        PanelKind::Settings => "Réglages".into(),
     }
 }
 
@@ -161,6 +162,7 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
                         PanelKind::Terminal { .. } => SavedPanelKind::Terminal,
                         PanelKind::Files => SavedPanelKind::Files,
                         PanelKind::Welcome => SavedPanelKind::Welcome,
+                        PanelKind::Settings => SavedPanelKind::Settings,
                     };
                     Some(SavedPanel { id: p.id.0, kind })
                 })

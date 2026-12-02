@@ -30,3 +30,8 @@ test("unknown_combination_is_null", () => {
   assert.equal(matchShortcut(key("q", { ctrlKey: true, altKey: true }), false), null);
   assert.equal(matchShortcut(key("s"), false), null);
 });
+
+test("mod_comma_opens_settings", () => {
+  assert.equal(matchShortcut(key(",", { ctrlKey: true }), false), "settings");
+  assert.equal(matchShortcut(key(",", { metaKey: true }), true), "settings");
+});

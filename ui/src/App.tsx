@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { DialogsProvider } from "@coresys/cscl-ui";
 import { core, type WindowInfo } from "./lib/core";
@@ -12,6 +13,10 @@ document.title = `Absinthe — ${windowLabel}`;
 export default function App() {
   const [info, setInfo] = useState<WindowInfo | null>(null);
   useEffect(() => void core.windowInfo(windowLabel).then(setInfo), []);
+  // Measurement mode only (ABSINTHE_PERF=1): the core records the first painted frame once.
+  useEffect(() => {
+    if (info) requestAnimationFrame(() => requestAnimationFrame(() => void invoke("mark_interactive")));
+  }, [info]);
 
   return (
     <DialogsProvider cancelLabel="Annuler">

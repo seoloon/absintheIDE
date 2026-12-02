@@ -10,6 +10,7 @@ import { closePanelSafely } from "../dock/closePanel";
 import { FileTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
+import { SettingsPanel } from "../settings/SettingsPanel";
 import { Mark } from "../brand/Mark";
 import { ActivityBar } from "./ActivityBar";
 import { StatusBar, type WindowStatus } from "./StatusBar";
@@ -30,7 +31,7 @@ function Welcome(_: IDockviewPanelProps) {
   );
 }
 
-const components = { welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel };
+const components = { welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel };
 
 const isFiles = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "files";
 
@@ -81,6 +82,14 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     else files.api.setActive();
   }, [api, windowLabel]);
 
+  // One « Réglages » panel per window: focus it, or open it in the editor area.
+  const openSettings = useCallback(() => {
+    if (!api) return;
+    const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "settings");
+    if (existing) existing.api.setActive();
+    else void core.addPanel(windowLabel, { type: "settings" }).then((p) => api.getPanel(p.id)?.api.setActive());
+  }, [api, windowLabel]);
+
   // Global shortcuts. Save and find inside an editor are CodeMirror's own.
   useEffect(() => {
     if (!api) return;
@@ -112,6 +121,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         case "openProject":
           void chooseAndOpenProject(windowLabel, true, dialogs);
           break;
+        case "settings":
+          openSettings();
+          break;
         case "save":
         case "find":
           break; // only meaningful inside an editor
@@ -119,7 +131,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [api, dialogs, openTerminal, windowLabel]);
+  }, [api, dialogs, openSettings, openTerminal, windowLabel]);
 
   const value = useMemo<WorkbenchValue>(
     () => ({
@@ -141,12 +153,14 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       <div className="flex h-full flex-col bg-bg">
         <TitleRow windowCount={win?.windowCount ?? 1} />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
-          <ActivityBar filesActive={filesShown} onFiles={toggleFiles} onTerminal={openTerminal} />
+          <ActivityBar filesActive={filesShown} onFiles={toggleFiles} onSettings={openSettings} />
           <div className="min-w-0 flex-1">
             <DockviewReact
               className="h-full"
               theme={absintheTheme}
               dndStrategy="html5"
+              // Resizing the window grows the editors, not the side panels (explorer has a low priority).
+              proportionalLayout={false}
               components={components}
               defaultTabComponent={Tab}
               rightHeaderActionsComponent={GroupActions}

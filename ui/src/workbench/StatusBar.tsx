@@ -4,7 +4,7 @@ import { core } from "../lib/core";
 import { editorStatus, subscribeEditorStatus } from "../editor/editorStatus";
 import { maxFrameGap, resetFrameGap } from "../lib/frameGap";
 
-const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[11.5px] text-text-muted";
+const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
 /** Status bar (design jet-01). Phase 1: cursor, indentation, encoding, line ending, language, screen and
  * window, memory. Branch, diagnostics and language servers arrive with phases 2–3. */

@@ -6,3 +6,7 @@
 @import "dockview-react/dist/styles/dockview.css";
 @import "./workbench/dockview-theme.css";
 @import "@xterm/xterm/css/xterm.css";
+
+/* Density setting (design jet-01): comfortable 26 / 21 px, compact 22 / 19 px (list row / code line). */
+:root { --absinthe-row: 26px; --absinthe-code-line: 21px; }
+:root[data-density="compact"] { --absinthe-row: 22px; --absinthe-code-line: 19px; }

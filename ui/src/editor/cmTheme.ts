@@ -5,7 +5,7 @@ import { tags as t } from "@lezer/highlight";
 // Colours come from cscl-ui and --absinthe-* variables (design jet-01), so the editor follows data-theme with no JS.
 const base = EditorView.theme({
   "&": { height: "100%", backgroundColor: "var(--color-surface)", color: "var(--color-text)", fontSize: "12.5px" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "21px" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "var(--absinthe-code-line)" },
   ".cm-gutters": { backgroundColor: "var(--color-surface)", color: "var(--absinthe-inlay-hint)", border: "none" },
   ".cm-lineNumbers .cm-gutterElement": { padding: "0 16px 0 12px", minWidth: "44px" },
   ".cm-activeLine": { backgroundColor: "var(--absinthe-current-line)" },
