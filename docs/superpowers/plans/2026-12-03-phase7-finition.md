@@ -27,6 +27,11 @@ registres des phases (`.superpowers/sdd/*/progress.md`, lignes `minor (deferred)
 ## Task 1: Audit de fidélité et corrections
 - [ ] Captures comparées de tous les écrans (jet-01 : Main, Agents, Data, Git, Palette, Welcome, clair/sombre) → liste
   d'écarts par écran dans `docs/checklists/phase7-fidelite.md`, corrigés un à un.
+- [ ] Inventaire et refonte de **tous les éléments de bibliothèques encore bruts** (signalé par l'auteur le 2026-12-03 :
+  panneau Rechercher / Remplacer de CodeMirror sur `Ctrl/Cmd+F`, boutons et cases non stylés) : recherche et
+  remplacement, aller à la ligne, listes de complétion, info-bulles, panneaux et boîtes de CodeMirror, menus et
+  barres de dockview, éléments de xterm — chacun redessiné avec cscl-ui (textes en français, raccourcis en touches,
+  clair et sombre), maquetté d'abord si aucun jet ne le couvre.
 - [ ] Composants locaux qui contournent cscl-ui (ex. `ui/src/lib/Segmented.tsx`, patch `shortcut` des menus) : reportés
   dans cscl-ui (dépôt de l'auteur, avec son accord) puis retirés d'ici.
 
