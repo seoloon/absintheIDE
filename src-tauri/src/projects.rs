@@ -198,7 +198,7 @@ pub async fn close_workspace(app: AppHandle, workspace: WorkspaceId, force: bool
 }
 
 /// Resolves a path sent by the UI (`.` and `..` included) and refuses anything outside the project root.
-fn confined(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn confined(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> {
     let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
     confine(&root, Path::new(path)).ok_or_else(|| format!("{path} est hors du projet"))
 }
@@ -250,4 +250,14 @@ pub async fn rename_path(core: State<'_, Core>, workspace: WorkspaceId, from: St
 pub async fn delete_path(core: State<'_, Core>, workspace: WorkspaceId, path: String) -> Result<(), String> {
     let p = movable(&core, workspace, &path)?;
     core.fs.remove_to_trash(&p).await.map_err(|e| format!("{path} : {e}"))
+}
+
+/// « Afficher dans l'Explorateur Windows / le Finder »: a path of the project only (a window's input is untrusted).
+#[tauri::command]
+pub async fn reveal_path(core: State<'_, Core>, workspace: WorkspaceId, path: String) -> Result<(), String> {
+    let p = confined(&core, workspace, &path)?;
+    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::reveal_item_in_dir(p))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{path} : {e}"))
 }

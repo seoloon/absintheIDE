@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Check, CircleX, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { useContextMenu } from "@coresys/cscl-ui";
 import { core, onCore, type LspState } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
 import { useWorkbench } from "../workbench/context";
@@ -95,25 +96,35 @@ export function ServerStatus() {
   const v = useDiagnosticsVersion(windowLabel);
   const counts = useMemo(() => countProblems(diagnosticsStore, workspace.root), [v, workspace.root]);
   const output = (entry: string) => { selectOutput(entry); showPanel("output"); };
+  const menu = useContextMenu();
+  const problems = { type: "item", key: "problems", label: `Afficher les problèmes (${shortcut("problems")})`, onSelect: () => showPanel("problems") } as const;
 
   return (
     <>
       <Tooltip label="Problèmes" shortcut={shortcut("problems")}>
-        <button type="button" className={item} aria-label={`Problèmes : ${counts.error} erreurs, ${counts.warning} avertissements`} onClick={() => showPanel("problems")}>
+        <button type="button" className={item} aria-label={`Problèmes : ${counts.error} erreurs, ${counts.warning} avertissements`} onClick={() => showPanel("problems")} onContextMenu={(e) => menu.open(e, [problems])}>
           <CircleX size={14} strokeWidth={1.75} className="text-danger" />{counts.error}
           <TriangleAlert size={14} strokeWidth={1.75} className="text-accent-2" />{counts.warning}
         </button>
       </Tooltip>
       {servers.configError && (
         <Tooltip label="languages.toml ignoré : voir la sortie">
-          <button type="button" className={item} onClick={() => output(CONFIG)}>
+          <button type="button" className={item} onClick={() => output(CONFIG)} onContextMenu={(e) => menu.open(e, [{ type: "item", key: "out", label: "Afficher la sortie", onSelect: () => output(CONFIG) }])}>
             <X size={14} strokeWidth={1.75} className="text-danger" />languages.toml
           </button>
         </Tooltip>
       )}
       {projectServers(servers, workspace.root).map(([key, state]) => (
         <Tooltip key={key} label={`${serverId(key)} : ${failure(state) ?? stateLabel(state)} · afficher la sortie`}>
-          <button type="button" className={item} onClick={() => output(key)}>
+          <button
+            type="button"
+            className={item}
+            onClick={() => output(key)}
+            onContextMenu={(e) => menu.open(e, [
+              { type: "item", key: "restart", label: "Redémarrer", onSelect: () => void core.lspRestart(key) },
+              { type: "item", key: "out", label: "Afficher la sortie", onSelect: () => output(key) },
+            ])}
+          >
             {state.kind === "failed" ? (
               <X size={14} strokeWidth={1.75} className="text-danger" />
             ) : state.kind === "running" && !state.busy ? (
@@ -125,6 +136,7 @@ export function ServerStatus() {
           </button>
         </Tooltip>
       ))}
+      {menu.element}
     </>
   );
 }

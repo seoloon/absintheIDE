@@ -7,7 +7,7 @@ import { GroupActions } from "../dock/GroupActions";
 import { bindWindow } from "../dock/sync";
 import { bindCrossWindowDnd } from "../dock/crossWindowDnd";
 import { closePanelSafely } from "../dock/closePanel";
-import { FileTree } from "../files/FileTree";
+import { FileTree, revealInTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
 import { SettingsPanel } from "../settings/SettingsPanel";
@@ -157,6 +157,12 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       workspace,
       dock: api,
       showPanel,
+      revealFile: (path) => {
+        revealInTree(path);
+        const files = api?.panels.find(isFiles);
+        if (files) files.api.setActive();
+        else void core.addPanel(windowLabel, { type: "files" }); // the new tree takes the request when it mounts
+      },
       openFile: (path) => {
         core.openFile(windowLabel, path).then(
           (p) => api?.getPanel(p.id)?.api.setActive(),

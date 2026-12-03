@@ -8,7 +8,7 @@ import { forEachDiagnostic, type Diagnostic } from "@codemirror/lint";
 import { LSPPlugin, type LSPClient } from "@codemirror/lsp-client";
 import { applyEdit } from "./applyEdit";
 import { isMac, shortcutLabel } from "../workbench/keymap";
-import { originOf, type LspDiagnostic } from "./diagnostics";
+import { copyButton, originOf, type LspDiagnostic } from "./diagnostics";
 
 // Code actions (jet-01 Main: the corrections under the diagnostic, a light bulb, `Alt ↵` on the first).
 // The library has none: the list is ours and edits are applied by the core (`lsp_apply_edit`).
@@ -85,6 +85,12 @@ function Title({ text }: { text: string }) {
   return <span className="cm-lsp-action-title">{text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</span>;
 }
 
+/** The error card's « Copier » button, also on the diagnostics of the corrections list. */
+function CopyButton({ d }: { d: Diagnostic }) {
+  const o = originOf(d);
+  return o ? <span ref={(el) => { el?.replaceChildren(copyButton({ path: o.path, diagnostic: o.diagnostic }, o.root)); }} /> : null;
+}
+
 function ActionList({ actions, selected, apply }: { actions: Action[]; selected: number; apply: (a: Action) => void }) {
   return (
     <div className="cm-lsp-actions" role="listbox" aria-label="Corrections">
@@ -128,7 +134,7 @@ const popupField = StateField.define<Popup | null>({
           <ul>
             {p.diagnostics.map((d, i) => (
               <li key={i} className={`cm-diagnostic cm-diagnostic-${d.severity}`}>
-                <span className="cm-diagnosticText"><Title text={d.message} /></span>
+                <span className="cm-diagnosticText"><Title text={d.message} /><CopyButton d={d} /></span>
                 {d.source && <div className="cm-diagnosticSource">{d.source}</div>}
               </li>
             ))}

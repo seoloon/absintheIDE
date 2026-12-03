@@ -5,10 +5,12 @@ import { Eye, FolderTree, Settings2, Terminal, X } from "lucide-react";
 import { Badge, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
+import { withRootSeparator } from "../lib/paths";
 import { docStatus, subscribeDocStatus } from "../editor/docStatus";
 import type { PanelInfo } from "./types";
 import { closePanelSafely } from "./closePanel";
 import { useWorkbench } from "../workbench/context";
+import { useShortcutLabel } from "../workbench/shortcuts";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { countProblems } from "../lsp/problems";
 
@@ -32,6 +34,8 @@ function ProblemCounts() {
 export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
   const menu = useContextMenu();
   const dialogs = useDialogs();
+  const { revealFile, workspace } = useWorkbench();
+  const shortcut = useShortcutLabel();
   const id = props.api.id;
   const self = getCurrentWebviewWindow().label;
   const info = props.params.info;
@@ -41,11 +45,24 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
   const type = info?.kind.type === "editor" ? fileType(title) : null;
 
   const closeTab = () => closePanelSafely(self, { id, title, close: () => props.api.close() }, dialogs);
+  // Fermer les autres / à droite / tout: one at a time, each asking before losing work (as « Fermer » does).
+  const closeTabs = async (which: "others" | "right" | "all") => {
+    const tabs = props.api.group.panels;
+    const at = tabs.findIndex((p) => p.id === id);
+    const chosen = tabs.filter((p, i) => (which === "all" ? true : which === "others" ? p.id !== id : i > at));
+    for (const p of chosen) await closePanelSafely(self, { id: p.id, title: p.title, close: () => p.api.close() }, dialogs);
+  };
 
   const onContextMenu = async (e: React.MouseEvent) => {
     e.preventDefault();
     const pos = { clientX: e.clientX, clientY: e.clientY, preventDefault() {} };
     const others = await core.siblingWindows(self);
+    const tabs = props.api.group.panels;
+    const editorItems = (path: string): MenuEntry[] => [
+      { type: "separator", key: "s-path" },
+      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void navigator.clipboard.writeText(path) },
+      { type: "item", key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(path) },
+    ];
     const items: MenuEntry[] = [
       { type: "label", key: "l", label: "Envoyer vers la fenêtre…" },
       ...others.map((w): MenuEntry => ({ type: "item", key: w, label: w, onSelect: () => void core.movePanel(id, self, w, null) })),
@@ -56,8 +73,12 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
           await core.movePanel(id, self, w, null);
         },
       },
+      ...(info?.kind.type === "editor" ? editorItems(withRootSeparator(info.kind.path, workspace.root)) : []),
       { type: "separator", key: "s" },
-      { type: "item", key: "close", label: "Fermer", onSelect: () => void closeTab() },
+      { type: "item", key: "close", label: `Fermer (${shortcut("closeTab")})`, onSelect: () => void closeTab() },
+      { type: "item", key: "others", label: "Fermer les autres", disabled: tabs.length < 2, onSelect: () => void closeTabs("others") },
+      { type: "item", key: "right", label: "Fermer les onglets à droite", disabled: tabs[tabs.length - 1]?.id === id, onSelect: () => void closeTabs("right") },
+      { type: "item", key: "all", label: "Tout fermer", onSelect: () => void closeTabs("all") },
     ];
     menu.open(pos, items);
   };

@@ -1,11 +1,16 @@
 import { useMemo, useState } from "react";
 import { CircleX, Info, Search, TriangleAlert } from "lucide-react";
+import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
 import { baseName, parentPath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { diagnosticsStore, useDiagnosticsVersion } from "./clients";
 import { offsetOf } from "./diagnostics";
-import { countProblems, groupProblems, type Problem, type ProblemFilter, type Severity } from "./problems";
+import { diagnosticText, type LocatedDiagnostic } from "./diagnosticText";
+import { lspCommands } from "./extensions";
+import { useShortcutLabel } from "../workbench/shortcuts";
+import { countProblems, groupProblems, type Problem, type ProblemFile, type ProblemFilter, type Severity } from "./problems";
 import { viewFor } from "./workspace";
 
 const ICONS: Record<Severity, { Icon: typeof CircleX; color: string; label: string }> = {
@@ -26,13 +31,45 @@ export function ProblemsPanel() {
   const root = workspace.root;
   const counts = useMemo(() => countProblems(diagnosticsStore, root), [version, root]);
   const files = useMemo(() => groupProblems(diagnosticsStore, root, filter), [version, root, filter]);
+  const menu = useContextMenu();
+  const shortcut = useShortcutLabel();
 
   const go = async (uri: string, path: string, p: Problem) => {
     openFile(path);
     const view = await viewFor(uri, 10_000);
-    if (!view) return;
+    if (!view) return null;
     view.focus();
     view.dispatch({ selection: { anchor: offsetOf(view.state.doc, p.diagnostic.range.start) }, scrollIntoView: true });
+    return view;
+  };
+
+  // Copies use the one format of `diagnosticText`, on what the panel shows (filters applied).
+  const copy = (text: string) => void navigator.clipboard.writeText(text);
+  const located = (f: ProblemFile): LocatedDiagnostic[] => f.problems.map((p) => ({ path: f.path, diagnostic: p.diagnostic }));
+  const fileItems = (f: ProblemFile): MenuEntry[] => [
+    { type: "item", key: "file", label: "Copier les problèmes du fichier", onSelect: () => copy(diagnosticText(located(f), root)) },
+    { type: "item", key: "all", label: "Copier tous les problèmes affichés", onSelect: () => copy(diagnosticText(files.flatMap(located), root)) },
+  ];
+  const onFileMenu = (e: React.MouseEvent, f: ProblemFile) => menu.open(e, [
+    { type: "item", key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) },
+    { type: "separator", key: "s" },
+    ...fileItems(f),
+  ]);
+  const onProblemMenu = (e: React.MouseEvent, f: ProblemFile, p: Problem) => {
+    const item = { path: f.path, diagnostic: p.diagnostic };
+    menu.open(e, [
+      { type: "item", key: "go", label: "Aller à", onSelect: () => void go(f.uri, f.path, p) },
+      { type: "item", key: "fix", label: `Afficher les corrections (${shortcut("quickFix")})`, onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
+      { type: "separator", key: "s1" },
+      { type: "item", key: "msg", label: "Copier le message", onSelect: () => copy(p.diagnostic.message) },
+      { type: "item", key: "loc", label: "Copier avec l’emplacement", onSelect: () => copy(diagnosticText(item, root)) },
+      {
+        type: "item", key: "code", label: "Copier avec la ligne de code",
+        onSelect: () => void core.lspLines(windowLabel, f.path, [p.diagnostic.range.start.line]).then(([line]) => copy(diagnosticText({ ...item, line }, root))),
+      },
+      { type: "separator", key: "s2" },
+      ...fileItems(f),
+    ]);
   };
 
   return (
@@ -77,7 +114,7 @@ export function ProblemsPanel() {
           const dir = parentPath(f.path).slice(root.length).replace(/^[\\/]/, "");
           return (
             <div key={f.uri} role="listitem">
-              <div className="flex h-[var(--absinthe-row)] items-center gap-1.5 whitespace-nowrap px-2 text-[12.5px]">
+              <div className="flex h-[var(--absinthe-row)] items-center gap-1.5 whitespace-nowrap px-2 text-[12.5px]" onContextMenu={(e) => onFileMenu(e, f)}>
                 <span className="w-3.5 shrink-0 text-center font-mono text-[10px] font-semibold" style={{ color: type?.color }}>{type?.label}</span>
                 <span>{name}</span>
                 <span className="min-w-0 truncate text-[11.5px] text-text-muted">{dir}</span>
@@ -93,6 +130,7 @@ export function ProblemsPanel() {
                     type="button"
                     title={d.message}
                     onClick={() => void go(f.uri, f.path, p)}
+                    onContextMenu={(e) => onProblemMenu(e, f, p)}
                     className="flex h-[var(--absinthe-row)] w-full items-center gap-1.5 whitespace-nowrap rounded-[6px] pl-7 pr-2 text-left text-[12.5px] hover:bg-surface-hover"
                   >
                     <Icon size={14} strokeWidth={1.75} className={`shrink-0 ${color}`} />
@@ -106,6 +144,7 @@ export function ProblemsPanel() {
           );
         })}
       </div>
+      {menu.element}
     </div>
   );
 }

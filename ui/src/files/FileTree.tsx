@@ -3,20 +3,28 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { ChevronRight, ChevronsDownUp, File, FilePlus, Folder, FolderPlus } from "lucide-react";
 import { IconButton, InlineRenameInput, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
-import { core, onCore, type DirEntry } from "../lib/core";
-import { baseName, joinPath, parentPath } from "../lib/paths";
+import { core, onCore, revealLabel, type DirEntry } from "../lib/core";
+import { baseName, joinPath, parentPath, relativePath } from "../lib/paths";
 import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
-import { errorCounts } from "../lsp/problems";
+import { errorCounts, isUnder } from "../lsp/problems";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
 
+// « Afficher dans l'explorateur de l'IDE » (editor, tab): the file the tree must open down to and select.
+let revealRequest: string | null = null;
+const revealWatchers = new Set<() => void>();
+export function revealInTree(path: string) {
+  revealRequest = path;
+  for (const w of revealWatchers) w();
+}
+
 /** Project explorer (design jet-01: « EXPLORATEUR » header, project root row, rounded selection).
  * Lazy: a folder is read only when it is expanded. */
 export function FileTree(_: IDockviewPanelProps) {
-  const { workspace, windowLabel, openFile } = useWorkbench();
+  const { workspace, windowLabel, openFile, dock } = useWorkbench();
   const root = workspace.root;
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([root]));
@@ -38,6 +46,34 @@ export function FileTree(_: IDockviewPanelProps) {
   }, [workspace.id]);
 
   useEffect(() => void load(root), [load, root]);
+
+  // A reveal request: its folders are read and opened, then the row is selected and scrolled to (below).
+  const [revealed, setRevealed] = useState<string | null>(null);
+  useEffect(() => {
+    const take = () => {
+      const path = revealRequest;
+      if (!path || !isUnder(path, root)) return;
+      revealRequest = null;
+      const folders: string[] = [];
+      for (let d = parentPath(path); d.length > root.length; d = parentPath(d)) folders.push(d);
+      void Promise.all(folders.map(load)).then(() => {
+        setExpanded((ex) => new Set([...ex, root, ...folders]));
+        setSelected(path);
+        setRevealed(path);
+      });
+    };
+    revealWatchers.add(take);
+    take();
+    return () => void revealWatchers.delete(take);
+  }, [load, root]);
+  useEffect(() => {
+    if (!revealed) return;
+    const el = tree.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(revealed)}"]`);
+    if (!el) return; // its folder's entries are not rendered yet
+    el.scrollIntoView({ block: "nearest" });
+    el.focus();
+    setRevealed(null);
+  });
 
   // External changes (watcher): reload the expanded folders that contain changed paths.
   useEffect(() => {
@@ -64,8 +100,9 @@ export function FileTree(_: IDockviewPanelProps) {
     });
   };
 
+  const fail = (e: unknown) => dialogs.confirm({ title: "Opération impossible", body: String(e), confirmLabel: "Fermer", destructive: false });
   const run = async (op: () => Promise<void>, reload: string) => {
-    try { await op(); } catch (e) { await dialogs.confirm({ title: "Opération impossible", body: String(e), confirmLabel: "Fermer", destructive: false }); }
+    try { await op(); } catch (e) { await fail(e); }
     await load(reload);
   };
 
@@ -92,6 +129,18 @@ export function FileTree(_: IDockviewPanelProps) {
       { type: "item", key: "nf", label: "Nouveau fichier…", onSelect: createIn(dir, "file") },
       { type: "item", key: "nd", label: "Nouveau dossier…", onSelect: createIn(dir, "dir") },
     ];
+    items.push(
+      { type: "separator", key: "s0" },
+      { type: "item", key: "cp", label: "Copier le chemin", onSelect: () => void navigator.clipboard.writeText(path) },
+    );
+    if (path !== root) items.push({ type: "item", key: "cr", label: "Copier le chemin relatif", onSelect: () => void navigator.clipboard.writeText(relativePath(path, root)) });
+    items.push(
+      { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, path).catch(fail) },
+      {
+        type: "item", key: "term", label: "Ouvrir un terminal ici",
+        onSelect: () => void core.openTerminal(windowLabel, dir).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail),
+      },
+    );
     if (path !== root) {
       items.push(
         { type: "separator", key: "s" },

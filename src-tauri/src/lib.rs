@@ -119,6 +119,9 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let config_dir = lsp::config_dir(app.path().app_config_dir()?);
             app.manage(Core::new(app.handle().clone(), data_dir, &config_dir));
+            // Built here rather than by tauri.conf.json (`create: false`): « Coller » in the menus reads the clipboard.
+            let home = app.config().app.windows.iter().find(|w| w.label == "home").cloned().ok_or("fenêtre home absente de la configuration")?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &home)?.enable_clipboard_access().build()?;
             let core = app.state::<Core>();
             core.app.lock().unwrap().register_window(WindowId("home".into()), None);
             // `absinthe <dossier>` opens that project at startup.
@@ -166,6 +169,7 @@ pub fn run() {
             projects::create_dir,
             projects::rename_path,
             projects::delete_path,
+            projects::reveal_path,
             documents::open_file,
             documents::open_document,
             documents::push_updates,
@@ -184,6 +188,7 @@ pub fn run() {
             lsp::lsp_modules,
             lsp::lsp_update_module,
             lsp::lsp_reset_module,
+            lsp::lsp_open_module_dir,
             terminals::open_terminal,
             terminals::attach_terminal,
             terminals::write_terminal,

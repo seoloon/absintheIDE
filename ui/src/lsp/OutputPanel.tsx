@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ChevronDown } from "lucide-react";
-import { Button, DropdownMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { Button, DropdownMenu, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore } from "../lib/core";
 import { baseName } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
@@ -16,8 +16,8 @@ function appendNew(log: string, text: string): string {
   return log + text;
 }
 
-/** One server's log as it grows: `lsp_log`, then the `lspLog` events. */
-function useServerLog(windowLabel: string, server: string | null): string {
+/** One server's log as it grows: `lsp_log`, then the `lspLog` events; `clear` empties the view (not the core's log). */
+function useServerLog(windowLabel: string, server: string | null): [string, () => void] {
   const [text, setText] = useState("");
   useEffect(() => {
     setText("");
@@ -36,7 +36,7 @@ function useServerLog(windowLabel: string, server: string | null): string {
     }, () => {});
     return () => { alive = false; void off.then((f) => f()); };
   }, [windowLabel, server]);
-  return text;
+  return [text, () => setText("")];
 }
 
 /** « Sortie » (bottom panel, jet-01): a language server's log, chosen in the header, and « Redémarrer ». */
@@ -47,7 +47,8 @@ export function OutputPanel(props: IDockviewPanelProps) {
   const keys = projectServers(servers, workspace.root).map(([k]) => k);
   const entries = servers.configError ? [CONFIG, ...keys] : keys;
   const entry = chosen && entries.includes(chosen) ? chosen : entries[0] ?? null;
-  const log = useServerLog(windowLabel, entry);
+  const [log, clearLog] = useServerLog(windowLabel, entry);
+  const menu = useContextMenu();
   const text = entry === CONFIG ? servers.configError ?? "" : log;
   const state = entry && entry !== CONFIG ? servers.states.get(entry) : undefined;
 
@@ -64,6 +65,20 @@ export function OutputPanel(props: IDockviewPanelProps) {
     const d = props.api.onDidVisibilityChange((e) => e.isVisible && requestAnimationFrame(follow));
     return () => d.dispose();
   }, [props.api]);
+
+  const onLogMenu = (e: React.MouseEvent) => {
+    const sel = window.getSelection();
+    const selected = sel && body.current?.contains(sel.anchorNode) ? sel.toString() : "";
+    menu.open(e, [
+      { type: "item", key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void navigator.clipboard.writeText(selected) },
+      { type: "item", key: "all", label: "Copier tout le journal", disabled: !text, onSelect: () => void navigator.clipboard.writeText(text) },
+      ...(state ? [
+        { type: "item", key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const,
+        { type: "separator", key: "s" } as const,
+        { type: "item", key: "restart", label: "Redémarrer le serveur", onSelect: () => void core.lspRestart(entry!) } as const,
+      ] : []),
+    ]);
+  };
 
   return (
     <div className="flex h-full flex-col bg-surface">
@@ -86,11 +101,13 @@ export function OutputPanel(props: IDockviewPanelProps) {
       </div>
       <pre
         ref={body}
+        onContextMenu={onLogMenu}
         onScroll={(e) => { const el = e.currentTarget; if (el.clientHeight) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4; }}
         className="selectable min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-4 pb-2.5 font-mono text-[12px] leading-[19px] text-text"
       >
         {entry ? text || <span className="text-text-muted">Aucune sortie pour l’instant.</span> : <span className="text-text-muted">Aucun serveur de langage n’a démarré dans ce projet.</span>}
       </pre>
+      {menu.element}
     </div>
   );
 }

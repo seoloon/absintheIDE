@@ -86,7 +86,9 @@ pub fn create_window(app: &AppHandle, opts: NewWindow) -> Result<WindowId, Strin
         // WebView2's browser keys (F5/Ctrl+R reload, Ctrl+P print, find bar…) would otherwise act where the
         // page does not take the key, e.g. reloading the whole UI. Editing keys (copy, paste…) stay.
         .browser_accelerator_keys(false)
-        .disable_drag_drop_handler();
+        .disable_drag_drop_handler()
+        // « Coller » in the menus reads the clipboard (no permission prompt).
+        .enable_clipboard_access();
     #[cfg(target_os = "macos")]
     let b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
     #[cfg(not(target_os = "macos"))]

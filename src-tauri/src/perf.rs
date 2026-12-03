@@ -39,7 +39,7 @@ pub async fn scenario(app: AppHandle, window: WindowId) {
         let _ = crate::documents::open_file(app.clone(), app.state(), window.clone(), path).await;
     }
     if std::env::var("ABSINTHE_PERF_TERMINAL").is_ok_and(|v| v == "1") {
-        let _ = crate::terminals::open_terminal(app.clone(), app.state(), app.state(), window.clone()).await;
+        let _ = crate::terminals::open_terminal(app.clone(), app.state(), app.state(), window.clone(), None).await;
     }
     let extra: usize = std::env::var("ABSINTHE_PERF_EXTRA_WINDOWS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     for _ in 0..extra {

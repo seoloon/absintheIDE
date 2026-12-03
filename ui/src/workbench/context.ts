@@ -10,6 +10,8 @@ export interface WorkbenchValue {
   openFile: (path: string) => void;
   /** Focuses the window's « Problèmes » or « Sortie » panel, opening it (at the bottom) if needed. */
   showPanel: (type: "problems" | "output") => void;
+  /** « Afficher dans l'explorateur de l'IDE »: shows the project tree, opened down to that file and selecting it. */
+  revealFile: (path: string) => void;
 }
 
 export const WorkbenchContext = createContext<WorkbenchValue | null>(null);

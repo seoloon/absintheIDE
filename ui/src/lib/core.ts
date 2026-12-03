@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { DropTarget, PanelInfo, PanelKind } from "../dock/types";
 import type { LspDiagnostic } from "../lsp/diagnostics";
+import { isMac } from "../workbench/keymap";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
@@ -39,6 +40,9 @@ export interface LspModule {
   size: number;
 }
 
+/** The entry that shows a file in the system's file manager (`core.revealPath`). */
+export const revealLabel = isMac ? "Afficher dans le Finder" : "Afficher dans l’Explorateur Windows";
+
 export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
   listen<CoreEvent>("core", (e) => handler(e.payload), { target: window });
 
@@ -69,7 +73,9 @@ export const core = {
   deletePath: (workspace: number, path: string) => invoke<void>("delete_path", { workspace, path }),
   openFile: (window: string, path: string) => invoke<PanelInfo>("open_file", { window, path }),
   panelCloseRisk: (window: string, id: string) => invoke<"unsaved" | "running" | null>("panel_close_risk", { window, id }),
-  openTerminal: (window: string) => invoke<PanelInfo>("open_terminal", { window }),
+  /** `cwd`: a folder of the project (default: its root). */
+  openTerminal: (window: string, cwd?: string) => invoke<PanelInfo>("open_terminal", { window, cwd: cwd ?? null }),
+  revealPath: (workspace: number, path: string) => invoke<void>("reveal_path", { workspace, path }),
   quitApp: () => invoke<void>("quit_app"),
   lspSend: (window: string, server: string, message: string) => invoke<void>("lsp_send", { window, server, message }),
   lspLines: (window: string, path: string, lines: number[]) => invoke<string[]>("lsp_lines", { window, path, lines }),
@@ -81,4 +87,5 @@ export const core = {
   lspModules: () => invoke<LspModule[]>("lsp_modules"),
   lspUpdateModule: (id: string) => invoke<void>("lsp_update_module", { id }),
   lspResetModule: (id: string) => invoke<void>("lsp_reset_module", { id }),
+  lspOpenModuleDir: (id: string) => invoke<void>("lsp_open_module_dir", { id }),
 };

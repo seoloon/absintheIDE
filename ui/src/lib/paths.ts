@@ -22,3 +22,12 @@ export function uriToPath(uri: string): string {
   const path = decodeURIComponent(normalizeUri(uri).replace(/^file:\/\//, ""));
   return /^\/[A-Z]:/.test(path) ? path.slice(1).replace(/\//g, "\\") : path;
 }
+
+/** `path` from `root` (« src\main.rs »), or `path` itself when it is not inside `root`. */
+export function relativePath(path: string, root: string): string {
+  const base = /[\\/]$/.test(root) ? root : root + (root.includes("\\") ? "\\" : "/");
+  return path.startsWith(base) ? path.slice(base.length) : path;
+}
+
+/** `path` written with `root`'s separator (a path can arrive as `D:\p\crates/core/a.rs`). */
+export const withRootSeparator = (path: string, root: string): string => (root.includes("\\") ? path.replace(/\//g, "\\") : path);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
-import { Button, useDialogs } from "@coresys/cscl-ui";
+import { Button, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type LspModule } from "../lib/core";
 import { serverId, stateLabel, useServers } from "../lsp/ServerStatus";
 import { useWorkbench } from "../workbench/context";
@@ -22,6 +22,7 @@ export function ModulesPanel() {
   const { states } = useServers(windowLabel);
   const [modules, setModules] = useState<LspModule[] | null>(null);
   const [busy, setBusy] = useState<{ id: string; label: string } | null>(null);
+  const menu = useContextMenu();
   const refresh = useCallback(() => core.lspModules().then(setModules, () => setModules([])), []);
   useEffect(() => void refresh(), [refresh]);
 
@@ -39,6 +40,21 @@ export function ModulesPanel() {
     }
     setBusy(null);
     await refresh();
+  };
+
+  const update = (m: LspModule) => void change(m.id, "Mise à jour…", core.lspUpdateModule, `Mise à jour de ${m.id} impossible`);
+  const reset = (m: LspModule) => void change(m.id, "Retour à la version livrée…", core.lspResetModule, "Retour à la version livrée impossible");
+  const onRowMenu = (e: React.MouseEvent, m: LspModule) => {
+    const items: MenuEntry[] = [{ type: "item", key: "update", label: "Mettre à jour", disabled: busy !== null, onSelect: () => update(m) }];
+    if (m.source === "updated") items.push({ type: "item", key: "reset", label: "Revenir à la version livrée", disabled: busy !== null, onSelect: () => reset(m) });
+    // Installed in a folder of the IDE (shipped or updated): a module found on the PATH has none.
+    if (m.size > 0) {
+      items.push({
+        type: "item", key: "dir", label: "Ouvrir le dossier du module",
+        onSelect: () => void core.lspOpenModuleDir(m.id).catch((err) => dialogs.confirm({ title: "Ouverture du dossier impossible", body: String(err), confirmLabel: "Fermer", destructive: false })),
+      });
+    }
+    menu.open(e, items);
   };
 
   // The running servers of a module, with their state.
@@ -60,7 +76,7 @@ export function ModulesPanel() {
       ) : (
         <div className="divide-y divide-border">
           {modules.map((m) => (
-            <div key={m.id} className="flex items-center gap-6 py-3">
+            <div key={m.id} className="flex items-center gap-6 py-3" onContextMenu={(e) => onRowMenu(e, m)}>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px]">
                   {m.id} <span className="font-mono text-[12px] text-text-muted">{m.version ?? "introuvable"}</span>
@@ -75,11 +91,11 @@ export function ModulesPanel() {
               ) : (
                 <span className="flex shrink-0 gap-2">
                   {m.source === "updated" && (
-                    <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void change(m.id, "Retour à la version livrée…", core.lspResetModule, "Retour à la version livrée impossible")}>
+                    <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => reset(m)}>
                       Revenir à la version livrée
                     </Button>
                   )}
-                  <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void change(m.id, "Mise à jour…", core.lspUpdateModule, `Mise à jour de ${m.id} impossible`)}>
+                  <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => update(m)}>
                     Mettre à jour
                   </Button>
                 </span>
@@ -88,6 +104,7 @@ export function ModulesPanel() {
           ))}
         </div>
       )}
+      {menu.element}
     </div>
   );
 }

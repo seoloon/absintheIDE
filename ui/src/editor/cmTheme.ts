@@ -34,6 +34,23 @@ const base = EditorView.theme({
     border: "none", borderBottom: "1px solid var(--color-border)", whiteSpace: "pre-wrap",
   },
   ".cm-diagnostic:last-child": { borderBottom: "none" },
+  // « Copier » (icon button, top right), styled like the card's corrections: 6 px radius, hover background.
+  ".cm-diagnostic:has(.cm-diagnostic-copy)": { position: "relative", paddingRight: "44px" },
+  ".cm-diagnostic-copy": {
+    position: "absolute", top: "9px", right: "10px", width: "24px", height: "24px", padding: "0", border: "none",
+    borderRadius: "6px", background: "transparent", color: "var(--color-text-muted)", cursor: "pointer",
+  },
+  ".cm-diagnostic-copy:hover": { backgroundColor: "var(--color-surface-hover)", color: "var(--color-text)" },
+  ".cm-diagnostic-copy::before": {
+    content: '""', position: "absolute", inset: "5px", backgroundColor: "currentColor",
+    // lucide « copy »
+    mask: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='14' height='14' x='8' y='8' rx='2' ry='2'/%3E%3Cpath d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/%3E%3C/svg%3E") center / contain no-repeat`,
+  },
+  // lucide « check » once copied
+  ".cm-diagnostic-copy.cm-diagnostic-copied": { color: "var(--color-accent)" },
+  ".cm-diagnostic-copied::before": {
+    mask: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat`,
+  },
   ".cm-diagnostic::before": {
     content: '""', gridRow: "span 2", width: "16px", height: "16px", marginTop: "1px", backgroundColor: "currentColor",
     // lucide « circle-x »

@@ -224,7 +224,7 @@ pub async fn lsp_restart(core: State<'_, Core>, server: String) -> Result<(), St
 pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, server: String) -> Result<PanelInfo, String> {
     let id = key(&server)?.server;
     let command = core.lsp.registry().server(&id).and_then(|s| s.install.clone()).ok_or_else(|| format!("{id} n'a pas de commande d'installation"))?;
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window).await?;
+    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, None).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
             eprintln!("installation de {id} : commande non tapée : {e}");
@@ -290,6 +290,20 @@ pub async fn lsp_modules(core: State<'_, Core>) -> Result<Vec<Module>, String> {
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// « Ouvrir le dossier du module »: the folder is found here from the id (a path sent by a window is not trusted).
+#[tauri::command]
+pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<(), String> {
+    let (cfg, dirs) = (module_servers(&id)?.remove(0), core.servers.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _, _) = resolve::installed(&cfg, &dirs).ok_or_else(|| format!("{id} n'est pas installé dans un dossier de l'IDE"))?;
+        // The shipped npm servers share one prefix: the package's own folder.
+        let dir = cfg.package.as_ref().map_or(dir.clone(), |p| dir.join("node_modules").join(p));
+        tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// « Mettre à jour » (the user's click is the consent): the shipped Node runs the shipped `fetch-servers.mjs`,

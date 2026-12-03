@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { EditorState } from "@codemirror/state";
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { EditorView, closeHoverTooltips, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll, toggleComment } from "@codemirror/commands";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
 import { ChevronRight } from "lucide-react";
-import { Button, InlineBanner, useContextMenu, useDialogs } from "@coresys/cscl-ui";
-import { onCore } from "../lib/core";
+import { Button, InlineBanner, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { core, onCore, revealLabel } from "../lib/core";
+import { relativePath, withRootSeparator } from "../lib/paths";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { cmTheme } from "./cmTheme";
@@ -18,13 +19,15 @@ import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { languageFor, languageName } from "./languages";
 import { latencyProbe, summarize } from "./latency";
-import { diagnosticsExtension } from "../lsp/diagnostics";
+import { cardDiagnostic, diagnosticsExtension } from "../lsp/diagnostics";
+import { diagnosticText } from "../lsp/diagnosticText";
 import { diagnosticsFeed, lspClient } from "../lsp/clients";
 import { lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
 import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
 import { InstallPrompt } from "../lsp/InstallPrompt";
 import { useShortcutLabel } from "../workbench/shortcuts";
+import type { ShortcutId } from "../workbench/keymap";
 
 /** `lsp`: the language server channel of this file, if any; `uri`: how servers name it. */
 interface Snapshot { id: number; text: string; version: number; dirty: boolean; conflict: boolean; lineEnding: string; lsp: string | null; uri: string }
@@ -46,10 +49,11 @@ function PathCrumbs({ root, path }: { root: string; path: string }) {
 }
 
 export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
-  const { workspace, windowLabel, openFile } = useWorkbench();
+  const { workspace, windowLabel, openFile, revealFile } = useWorkbench();
   const kind = props.params.info.kind;
   const doc = kind.type === "editor" ? kind.doc : -1;
   const path = kind.type === "editor" ? kind.path : "";
+  const filePath = withRootSeparator(path, workspace.root); // for the menu's copies and reveals
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const openRef = useRef(openFile);
@@ -114,7 +118,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
               keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
-              diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel)),
+              diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root),
               snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.lsp, dialogsRef.current, setLspError) : [],
               EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
             ],
@@ -146,17 +150,48 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     return () => { cancelled = true; active.dispose(); unlisten?.(); unregister?.(); unregisterView?.(); view?.destroy(); viewRef.current = null; clearEditorStatus(me); };
   }, [doc, path, windowLabel, workspace.id, props.api, epoch]);
 
-  // Right-click: the language server actions, at the clicked symbol (unless it is inside the selection).
+  // Right-click: editing, the language server actions at the clicked symbol (unless it is inside the selection),
+  // the file's path; on an error card, its diagnostic.
   const onContextMenu = (e: React.MouseEvent) => {
     const v = viewRef.current;
     if (!v) return;
+    const card = cardDiagnostic(e.target as Element);
+    v.dispatch({ effects: closeHoverTooltips }); // the hover card would cover the menu (CodeMirror tooltips are above it)
+    if (card) {
+      const copy = (text: string) => () => void navigator.clipboard.writeText(text);
+      return menu.open(e, [
+        { type: "item", key: "msg", label: "Copier le message", onSelect: copy(card.item.diagnostic.message) },
+        { type: "item", key: "loc", label: "Copier avec l’emplacement", onSelect: copy(diagnosticText(card.item, card.root)) },
+      ]);
+    }
     const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
     const sel = v.state.selection.main;
     if (pos != null && (pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
-    const item = (id: LspCommandId, label: string) => ({ type: "item" as const, key: id, label: `${label} (${shortcut(id)})`, onSelect: () => { v.focus(); lspCommands[id](v); } });
+    const label = (text: string, id: ShortcutId) => `${text} (${shortcut(id)})`;
+    const item = (id: LspCommandId, text: string): MenuEntry => ({ type: "item", key: id, label: label(text, id), onSelect: () => { v.focus(); lspCommands[id](v); } });
+    const selected = v.state.selection.ranges.filter((r) => !r.empty).map((r) => v.state.sliceDoc(r.from, r.to)).join(v.state.lineBreak);
+    const copy = (text: string) => void navigator.clipboard.writeText(text);
+    const replace = (text: string, userEvent: string) => { v.focus(); v.dispatch({ ...v.state.replaceSelection(text), userEvent, scrollIntoView: true }); };
+    const line = v.state.doc.lineAt(v.state.selection.main.head).number;
+    const rel = relativePath(filePath, workspace.root);
     menu.open(e, [
-      item("quickFix", "Afficher les corrections"), item("rename", "Renommer…"),
-      item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document"),
+      { type: "item", key: "cut", label: label("Couper", "cut"), disabled: !selected, onSelect: () => void navigator.clipboard.writeText(selected).then(() => replace("", "delete.cut")) },
+      { type: "item", key: "copy", label: label("Copier", "copy"), disabled: !selected, onSelect: () => copy(selected) },
+      { type: "item", key: "paste", label: label("Coller", "paste"), onSelect: () => void navigator.clipboard.readText().then((t) => replace(t, "input.paste")) },
+      { type: "item", key: "all", label: label("Tout sélectionner", "selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
+      { type: "item", key: "comment", label: label("Commenter la ligne", "toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
+      ...(server ? [
+        { type: "separator", key: "s-lsp" } as const,
+        item("quickFix", "Afficher les corrections"), item("rename", "Renommer…"),
+        item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document"),
+      ] : []),
+      { type: "separator", key: "s-path" },
+      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => copy(filePath) },
+      { type: "item", key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(rel) },
+      { type: "item", key: "line", label: "Copier chemin:ligne", onSelect: () => copy(`${rel}:${line}`) },
+      { type: "separator", key: "s-reveal" },
+      { type: "item", key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(filePath) },
+      { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, filePath).catch((err) => setError(String(err))) },
     ]);
   };
 

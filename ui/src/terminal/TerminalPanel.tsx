@@ -1,10 +1,15 @@
 import { useEffect, useRef } from "react";
+import { useContextMenu, useDialogs } from "@coresys/cscl-ui";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { PanelInfo } from "../dock/types";
+import { closePanelSafely } from "../dock/closePanel";
+import { core } from "../lib/core";
 import { serialWriter } from "../lib/serialWriter";
+import { useWorkbench } from "../workbench/context";
+import { useShortcutLabel } from "../workbench/shortcuts";
 import { xtermTheme } from "./xtermTheme";
 
 /** Rendered bytes are acknowledged to the core in batches (flow control, ADR 0005). */
@@ -14,6 +19,11 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const host = useRef<HTMLDivElement>(null);
   const kind = props.params.info.kind;
   const termId = kind.type === "terminal" ? kind.termId : -1;
+  const termRef = useRef<Terminal | null>(null);
+  const { windowLabel, dock } = useWorkbench();
+  const menu = useContextMenu();
+  const dialogs = useDialogs();
+  const shortcut = useShortcutLabel();
 
   useEffect(() => {
     if (!host.current) return;
@@ -23,6 +33,7 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     term.loadAddon(fit);
     term.open(host.current);
     fit.fit();
+    termRef.current = term;
 
     let unacked = 0;
     const ack = (n: number) => {
@@ -58,8 +69,29 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const mo = new MutationObserver(() => { term.options.theme = xtermTheme(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
-    return () => { ro.disconnect(); mo.disconnect(); input.dispose(); channel.onmessage = () => {}; term.dispose(); };
+    return () => { ro.disconnect(); mo.disconnect(); input.dispose(); channel.onmessage = () => {}; term.dispose(); termRef.current = null; };
   }, [termId]);
 
-  return <div ref={host} className="h-full w-full bg-surface py-2 pl-3.5 pr-2" />;
+  // Ctrl+C, Ctrl+V and Ctrl+W belong to the shell here: no shortcut shown for them.
+  const onContextMenu = (e: React.MouseEvent) => {
+    const term = termRef.current;
+    if (!term) return;
+    const selected = term.getSelection();
+    menu.open(e, [
+      { type: "item", key: "copy", label: "Copier", disabled: !selected, onSelect: () => void navigator.clipboard.writeText(selected) },
+      { type: "item", key: "paste", label: "Coller", onSelect: () => void navigator.clipboard.readText().then((t) => { term.focus(); term.paste(t); }) },
+      { type: "item", key: "all", label: "Tout sélectionner", onSelect: () => term.selectAll() },
+      { type: "item", key: "clear", label: "Effacer", onSelect: () => term.clear() },
+      { type: "separator", key: "s" },
+      { type: "item", key: "new", label: `Nouveau terminal (${shortcut("newTerminal")})`, onSelect: () => void core.openTerminal(windowLabel).then((p) => dock?.getPanel(p.id)?.api.setActive()) },
+      { type: "item", key: "close", label: "Fermer", onSelect: () => void closePanelSafely(windowLabel, { id: props.api.id, title: props.api.title, close: () => props.api.close() }, dialogs) },
+    ]);
+  };
+
+  return (
+    <>
+      <div ref={host} className="h-full w-full bg-surface py-2 pl-3.5 pr-2" onContextMenu={onContextMenu} />
+      {menu.element}
+    </>
+  );
 }

@@ -18,15 +18,19 @@ impl TermOutput for ChannelOutput {
     }
 }
 
-/// New terminal in the project root, shown in `window`.
+/// New terminal in the project root, or in `cwd` (« Ouvrir un terminal ici »: a folder of the project), shown in `window`.
 #[tauri::command]
-pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId) -> Result<PanelInfo, String> {
+pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, cwd: Option<String>) -> Result<PanelInfo, String> {
     let (ws, root) = {
         let a = core.app.lock().unwrap();
         let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
         (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?)
     };
-    let term_id = terms.spawn(&root, 80, 24)?;
+    let dir = match cwd {
+        Some(c) => crate::projects::confined(&core, ws, &c)?,
+        None => root,
+    };
+    let term_id = terms.spawn(&dir, 80, 24)?;
     let info = add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
     schedule_save(&app, ws);
     Ok(info)

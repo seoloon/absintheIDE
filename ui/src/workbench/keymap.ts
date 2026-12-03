@@ -1,13 +1,14 @@
 /** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere.
  * Single source of truth: matching, tooltips, menus and the list in « Réglages » all read `BINDINGS`. */
 export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems"
-  | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix";
+  | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
+  | "cut" | "copy" | "paste" | "selectAll" | "toggleComment";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
 /** `key`: the character (follows the keyboard layout). `code`: the physical key, for keys whose character
  * needs AltGr on some layouts. `display`: how the key is written when it is not its own label.
- * `editor`: handled by the focused code editor's keymap (`cmKey`), not by the window. */
+ * `editor`: handled by the focused code editor's keymap (`cmKey`) or field, not by the window. */
 export interface Binding { id: ShortcutId; label: string; key: string; code?: string; display?: string; mod?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean; editor?: boolean }
 
 export const BINDINGS: Binding[] = [
@@ -32,6 +33,13 @@ export const BINDINGS: Binding[] = [
   { id: "format", label: "Formater le document", key: "f", shift: true, alt: true, editor: true },
   { id: "rename", label: "Renommer le symbole", key: "F2", editor: true },
   { id: "quickFix", label: "Afficher les corrections", key: "Enter", display: "Entrée", alt: true, editor: true },
+  // Editing: the platform's and CodeMirror's own keys, listed for the menus and « Réglages ».
+  { id: "cut", label: "Couper", key: "x", mod: true, editor: true },
+  { id: "copy", label: "Copier", key: "c", mod: true, editor: true },
+  { id: "paste", label: "Coller", key: "v", mod: true, editor: true },
+  { id: "selectAll", label: "Tout sélectionner", key: "a", mod: true, editor: true },
+  // CodeMirror's Mod-/ (on AZERTY « / » is Maj+:, so Ctrl+Maj+: types it).
+  { id: "toggleComment", label: "Commenter la ligne", key: "/", mod: true, editor: true },
 ];
 
 export function matchShortcut(e: KeyLike, isMac: boolean): ShortcutId | null {
