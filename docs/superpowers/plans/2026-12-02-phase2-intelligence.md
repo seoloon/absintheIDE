@@ -19,7 +19,7 @@
 ## Global Constraints
 
 - Mémoire : sur le Mac 8 Go de référence, IDE + serveurs actifs avec un projet Tauri ouvert (rust-analyzer + vtsls + Tailwind) mesuré et publié dans `docs/perf/phase2-*.md` ; objectif proposé < 2,5 Go *(choix de l'assistant)*. Serveurs démarrés à l'ouverture d'un document de leur langage ; arrêtés après 10 min sans document ouvert *(choix de l'assistant)*.
-- Aucun serveur installé sans confirmation : l'IDE affiche la commande exacte, l'exécute dans un terminal visible après accord. Serveurs npm dans `<données>/servers` (`npm install --prefix`), jamais en global *(choix de l'assistant)*. Les agents n'installent rien en global ni par `cargo install` ; pour vérifier, `npm install --prefix <scratchpad>/servers …`.
+- **IDE « clé en main »** (décision de l'auteur, 2026-12-03, conception §7) : les serveurs officiels sont livrés dans l'installateur en versions figées (Node + serveurs npm depuis un lockfile, binaires rust-analyzer / taplo / slint-lsp vérifiés par SHA-256) ; onglet « Modules » des Réglages pour les mettre à jour (dans `<données>/servers`, prioritaire) ou revenir à la version livrée. Ce qui touche le système (chaîne Rust, `rust-src`, serveurs déclarés par l'utilisateur) n'est jamais installé sans confirmation : commande exacte affichée, exécutée dans un terminal visible après accord. Les agents n'installent rien en global ni par `cargo install` ; le script de build télécharge dans un dossier ignoré par git.
 - « Autres langages » : tout serveur se déclare dans `languages.toml` utilisateur (`<config>/languages.toml`) sans recompiler ; pas de fichier par projet (sécurité).
 - Un serveur qui plante après son initialisation est relancé au plus 3 fois en 3 min, puis « En échec » avec un bouton « Redémarrer » et son journal ; un serveur qui ne démarre pas (absent, quitte avant `initialize`) n'est pas relancé.
 - Positions LSP en UTF-16 (seul encodage de `@codemirror/lsp-client`) ; URI `file:///D:/…` normalisées (lecteur en majuscule, `%3A` décodé).
@@ -186,6 +186,25 @@ impl Lsp {
 - [ ] **Step 2:** panneaux, barre d'état, explorateur, installation.
 - [ ] **Step 3: Vérifier** : Problèmes avec erreurs d'un fichier non ouvert (vérification `cargo check` de rust-analyzer) ; serveur absent (`languages.toml` utilisateur pointant vers une commande inexistante, dans un dossier de config de test) → bannière, confirmation, commande visible dans un terminal ; `rust-analyzer` arrêté de force 4 fois → « En échec » + Redémarrer ; capture comparée à `Main.png` (onglets du bas, barre d'état).
 - [ ] **Step 4:** les 4 commandes ; **Commit** `feat(lsp): problemes, sortie, etat des serveurs et installation confirmee`
+
+### Task 5b: Serveurs livrés avec l'IDE et onglet « Modules » — 2b
+
+Ajoutée le 2026-12-03 (décision de l'auteur : IDE clé en main ; conception §7).
+
+**Files:**
+- Create: `servers/package.json` + `servers/package-lock.json` (serveurs npm figés), `servers/manifest.toml` (Node et binaires : version, URL par plateforme, SHA-256, licence), `scripts/fetch-servers.mjs` (télécharge, vérifie, installe dans `src-tauri/resources/servers/<plateforme>/`, ignoré par git ; lancé par `beforeDevCommand`/`beforeBuildCommand` s'il manque quelque chose), `crates/lsp/src/resolve.rs`, `ui/src/settings/ModulesPanel.tsx`, `THIRD_PARTY_LICENSES.md` (généré)
+- Modify: `crates/lsp/src/{languages.toml,config.rs,supervisor.rs}`, `src-tauri/{tauri.conf.json,src/lsp.rs}`, `ui/src/settings/SettingsPanel.tsx`, `.gitignore`
+
+**Interfaces:**
+- `resolve::command(server, cfg, dirs) -> Resolved { program, args, source: Source }` avec `Source = User | Updated | Bundled | System` ; ordre : `languages.toml` utilisateur → `<données>/servers` → ressources de l'app → `PATH`. Les serveurs npm se lancent avec le Node livré (`node <entrée du paquet>`), jamais celui du système.
+- Défauts de `languages.toml` : plus de commande `install` pour les serveurs livrés ; `rust-analyzer` garde un contrôle de la chaîne Rust : `cargo`/`rustc` absents → bannière « La chaîne Rust n'est pas installée » (commande rustup-init officielle, confirmation, terminal visible) ; sysroot sans `lib/rustlib/src` → bannière `rustup component add rust-src`.
+- Onglet « Modules » des Réglages : une ligne par serveur (nom, version, provenance, état du superviseur, taille), boutons « Mettre à jour » (dernière version : npm via le Node livré dans `<données>/servers` ; binaires depuis la page de publication officielle, empreinte vérifiée quand l'éditeur en publie une) et « Revenir à la version livrée » ; commande `lsp_modules()` / `lsp_update_module(id)` / `lsp_reset_module(id)` ; relance du serveur après changement.
+- Tasks 7 et 8 utilisent ces serveurs livrés (plus de `ABSINTHE_SERVERS_DIR` scratchpad) ; slint-lsp devient vérifiable sur cette machine.
+
+- [ ] **Step 1:** tests `resolve::user_config_wins`, `resolve::updated_beats_bundled`, `resolve::falls_back_to_path`, `resolve::npm_server_runs_with_bundled_node` ; test du script : empreinte fausse → échec sans rien installer → code → passent.
+- [ ] **Step 2:** manifeste + lockfile (versions actuelles), script de téléchargement, ressources Tauri, onglet Modules, bannières chaîne Rust / `rust-src`.
+- [ ] **Step 3: Vérifier** : `pnpm tauri build --no-bundle` puis le bundle NSIS → taille de l'installateur relevée dans `docs/perf/` (objectif ≈ +55 Mo) ; sur une session sans Node ni rust-analyzer dans le `PATH`, ouvrir un `.json`, un `.rs`, un `.toml` → diagnostics et survol ; « Mettre à jour » puis « Revenir à la version livrée » sur vscode-langservers-extracted ; capture de l'onglet Modules (clair, sombre).
+- [ ] **Step 4:** les 4 commandes ; **Commit** `feat(lsp): serveurs livres avec l'ide et onglet modules`
 
 ### Task 6: Rust et Cargo — 2c
 

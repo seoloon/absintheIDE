@@ -15,12 +15,12 @@ Cargo (build, run, test, bench, clippy, fmt) avec diagnostics dans « Problèmes
 aperçu Slint ; débogage Rust et Node (DAP) ; tout autre langage par simple déclaration dans `languages.toml`.
 
 **Non-objectifs** : coloration sémantique (les grammaires Lezer suffisent ; *choix de l'assistant*) ; compatibilité
-avec les extensions VS Code ; installation automatique silencieuse ; gestion des crates/dépendances (Phase 3) ;
+avec les extensions VS Code ; installation silencieuse d'un outil système (chaîne Rust, etc.) ; gestion des crates/dépendances (Phase 3) ;
 serveurs LSP distants (Phase 5 : l'architecture le permet, voir §2) ; Linux.
 
 **Anti-objectifs** (échec même si « ça marche ») : un serveur lancé par fenêtre (mémoire doublée) ; un serveur démarré
 à la racine du disque ou hors du projet ; une complétion ou une modification appliquée au mauvais endroit après une
-frappe (réponse périmée) ; un renommage qui ne modifie qu'une partie des fichiers ; un serveur installé sans accord ;
+frappe (réponse périmée) ; un renommage qui ne modifie qu'une partie des fichiers ; un outil système installé sans accord ;
 un serveur qui plante en boucle sans fin ; un appel bloquant ou un verrou du cœur tenu pendant une attente.
 
 ## 2. Architecture : le cœur est le seul client LSP (ADR 0007)
@@ -132,7 +132,18 @@ settings = {}          # renvoyé à workspace/configuration (clé = section, ex
 
 ## 7. Installation des serveurs
 
-Jamais silencieuse. Un serveur absent passe en « En échec » avec sa commande `install` ; l'interface affiche la
+**Révisé le 2026-12-03 (décision de l'auteur : IDE « clé en main »).** Les serveurs officiels sont **livrés avec
+l'IDE** : l'installateur contient un Node figé, les serveurs npm (vtsls, vscode-langservers-extracted,
+@tailwindcss/language-server) installés depuis un lockfile, et les binaires rust-analyzer, taplo et slint-lsp
+téléchargés en version figée (empreinte SHA-256 vérifiée au build). Surcoût mesuré : ~55 Mo compressés. Ordre de
+résolution d'une commande : `languages.toml` utilisateur → version mise à jour dans `<données>/servers` → version
+livrée (ressources de l'app) → `PATH`. Un onglet « Modules » des Réglages liste chaque serveur (version, provenance :
+livré / mis à jour / système / personnalisé, état) et permet de le **mettre à jour** au-delà de la version figée
+(téléchargé dans `<données>/servers`, prioritaire sur la version livrée) ou de revenir à la version livrée, pour ne
+jamais être bloqué. Ce qui ne peut pas être livré (chaîne Rust, composant `rust-src`, serveurs déclarés par
+l'utilisateur) suit la règle ci-dessous.
+
+Jamais silencieuse pour ce qui touche le système. Un serveur absent passe en « En échec » avec sa commande `install` ; l'interface affiche la
 commande exacte et un bouton « Installer… » qui, **après confirmation**, l'exécute dans un **terminal visible** du
 cœur, à la racine du projet (donc avec la chaîne Rust du projet pour rustup). Les serveurs npm s'installent dans un
 dossier géré par l'IDE, `<données>/servers` (`npm install --prefix {servers} <paquet>`), pas en global : versions
@@ -180,7 +191,6 @@ Fidélité à jet-01 (`docs/design/jet-01/screens/Main.png`) : soulignés ondul�
 - rust-analyzer réel : le binaire de l'extension VS Code
   (`~/.vscode/extensions/rust-lang.rust-analyzer-*/server/rust-analyzer.exe`) ; le `rust-analyzer` du `PATH` est le
   proxy rustup **sans composant installé**. Test d'intégration ignoré par défaut, variable `ABSINTHE_TEST_RUST_ANALYZER`.
-- Serveurs npm (vtsls, vscode-langservers-extracted, @tailwindcss/language-server, @taplo/cli) : installables par les
-  agents suivants **dans un dossier jetable** du scratchpad avec `npm install --prefix`, jamais en global.
-- Non vérifiables ici : slint-lsp et codelldb (installation par `cargo install` / GitHub interdite à l'assistant),
-  macOS et la mémoire sur le Mac 8 Go → point de passage de l'auteur.
+- Serveurs livrés (§7) : le script de build les télécharge en versions figées (empreintes vérifiées) dans un dossier
+  ignoré par git ; rien n'est installé en global ni par `cargo install`.
+- Non vérifiables ici : codelldb (adaptateur DAP, livraison décidée en Task 9), macOS et la mémoire sur le Mac 8 Go → point de passage de l'auteur.
