@@ -36,13 +36,34 @@ Contenu installé (`servers/windows-x64/`, 310 Mo décompressés) :
 ## Pourquoi plus que +55 Mo
 
 - **TypeScript deux fois** : vscode-langservers-extracted dépend de `typescript@^4` (64 Mo décompressés, dans son
-  propre `node_modules`), vtsls de `typescript@5.9.3` (23 Mo). Le premier ne sert qu'au serveur ESLint de ce paquet.
+  propre `node_modules`), vtsls de `typescript@5.9.3` (23 Mo). Le premier ne sert qu'au JavaScript des `<script>`
+  du serveur HTML de ce paquet (le serveur ESLint utilise l'ESLint du projet). → **corrigé en Task 7**, ci-dessous.
 - **Node 26** pèse 41 Mo compressé en zip (`node.exe` 96 Mo), plus que les ~28 Mo de l'estimation.
 - taplo (natif, 5 Mo) et slint-lsp (18 Mo) n'étaient pas dans l'estimation.
 
-Pistes (non appliquées, décision de l'auteur) : forcer une seule version de TypeScript (`overrides` npm, à vérifier
-avec le serveur ESLint), retirer de Node ce qui ne sert pas à l'IDE (`CHANGELOG.md`, `corepack`, `include/` sur
-macOS).
+Piste restante : retirer de Node ce qui ne sert pas à l'IDE (`CHANGELOG.md`, `corepack`, `include/` sur macOS).
+
+## Task 7 (2026-12-03) : un seul TypeScript
+
+`servers/package.json` force `typescript@5.9.3` (celui de vtsls) pour vscode-langservers-extracted (`overrides`) :
+npm n'installe plus le `typescript@4.9.5` imbriqué. Vérifié dans l'app : le serveur HTML répond dans un `<script>`
+(complétion, survol, erreurs de syntaxe) comme avant ; CSS, JSON et ESLint inchangés.
+
+Même méthode, même binaire release (8,1 Mo, après la Task 7), seul le dossier `npm/` change :
+
+| Installateur NSIS | Taille |
+|---|---|
+| Sans les serveurs | 3,10 Mo (3 096 635 octets) |
+| Avec les serveurs, deux TypeScript (avant) | 71,48 Mo (71 483 437 octets) |
+| Avec les serveurs, un TypeScript (après) | **64,20 Mo** (64 196 981 octets) |
+| **Gain** | **−7,29 Mo** (surcoût des serveurs : +68,4 → **+61,1 Mo**) |
+
+Serveurs npm décompressés : 118,7 Mo → 51,9 Mo (5 712 → 5 598 fichiers).
+
+Constaté au passage (avant comme après, non corrigé : code du paquet) : le serveur HTML cherche les `lib.*.d.ts` de
+TypeScript dans `npm/node_modules/node_modules/typescript/lib` (chemin calculé depuis `lib/`, journal « Unable to load
+library ») : dans un `<script>`, la complétion ne connaît pas les types du DOM (`document.`) et ne propose que les mots
+du script.
 
 ## Réserves
 

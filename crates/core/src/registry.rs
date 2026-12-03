@@ -19,6 +19,8 @@ pub enum PanelKind {
     Output,
     /// Cargo's build, check and clippy runs (« Cargo »).
     Cargo,
+    /// The pages of the project's Next.js apps (« Routes »).
+    Routes,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]

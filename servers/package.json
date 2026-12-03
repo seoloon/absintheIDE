@@ -6,5 +6,10 @@
     "@tailwindcss/language-server": "0.16.0",
     "@vtsls/language-server": "0.3.0",
     "vscode-langservers-extracted": "4.10.0"
+  },
+  "overrides": {
+    "vscode-langservers-extracted": {
+      "typescript": "5.9.3"
+    }
   }
 }

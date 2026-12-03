@@ -23,7 +23,8 @@ import { latencyProbe, summarize } from "./latency";
 import { cardDiagnostic, diagnosticsExtension } from "../lsp/diagnostics";
 import { diagnosticText } from "../lsp/diagnosticText";
 import { diagnosticsFeed, lspClient } from "../lsp/clients";
-import { lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
+import { formatBeforeSave, lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
+import { formatsOnSave } from "../lib/settings";
 import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
 import { runnableCommand, runnables, runnableVerb, type Runnable } from "../lsp/runnables";
@@ -34,8 +35,9 @@ import { isMac, matchShortcut } from "../workbench/keymap";
 /** CodeMirror's keys, minus its Mod-/ comment: ours is bound in BINDINGS (AZERTY-safe). */
 const editorKeymap = defaultKeymap.filter((k) => k.key !== "Mod-/");
 
-/** `lsp`: the language server channel of this file, if any; `uri`: how servers name it. */
-interface Snapshot { id: number; text: string; version: number; dirty: boolean; conflict: boolean; lineEnding: string; lsp: string | null; uri: string }
+/** `lsp`: the language server channel of this file, if any (opaque); `servers`: the servers behind it (`id@root`);
+ * `uri`: how servers name it. */
+interface Snapshot { id: number; text: string; version: number; dirty: boolean; conflict: boolean; lineEnding: string; lsp: string | null; servers: string[]; uri: string }
 
 /** Path segments under the project root, shown above the code. */
 function PathCrumbs({ root, path }: { root: string; path: string }) {
@@ -88,7 +90,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   runMenuRef.current = runMenu;
   const [error, setError] = useState<string | null>(null);
   const [lspError, setLspError] = useState<LspReport | null>(null);
-  const [server, setServer] = useState<string | null>(null);
+  const [servers, setServers] = useState<string[]>([]);
   // Bumped when the core no longer has the updates this view misses: the view is rebuilt from the snapshot.
   const [epoch, setEpoch] = useState(0);
   const status = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc));
@@ -118,7 +120,9 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     // Local edits not yet pushed would otherwise be missing from the file (and wrongly marked saved).
     const save = () => {
       if (view && sync) {
-        void sync.flush(view)
+        const [v, s] = [view, sync];
+        void (formatsOnSave(path) ? formatBeforeSave(v) : Promise.resolve())
+          .then(() => s.flush(v))
           .then(() => invoke("save_document", { workspace: workspace.id, doc }))
           .then(() => setError(null), (e) => setError(String(e)));
       }
@@ -128,7 +132,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       .then((snap) => {
         if (cancelled || !host.current) return;
         lineEnding = snap.lineEnding;
-        setServer(snap.lsp);
+        setServers(snap.servers);
         setDocStatus(doc, { dirty: snap.dirty, conflict: snap.conflict });
         sync = coreCollab(workspace.id, doc, snap.version, () => { if (!cancelled) setEpoch((n) => n + 1); });
         const collab = sync;
@@ -144,8 +148,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               EditorView.domEventHandlers({ keydown: (e, v) => matchShortcut(e, isMac, true) === "toggleComment" && (e.preventDefault(), toggleComment(v)) }),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
-              snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.lsp, dialogsRef.current, setLspError) : [],
-              snap.lsp?.startsWith("rust-analyzer@") ? runnables((e, list) => runMenuRef.current(e, list)) : [],
+              snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.servers, dialogsRef.current, setLspError) : [],
+              snap.servers.some((s) => s.startsWith("rust-analyzer@")) ? runnables((e, list) => runMenuRef.current(e, list)) : [],
               EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
             ],
           }),
@@ -205,7 +209,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "item", key: "paste", label: "Coller", shortcut: shortcut("paste"), onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
       { type: "item", key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
       { type: "item", key: "comment", label: "Commenter la ligne", shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
-      ...(server ? [
+      ...(servers.length ? [
         { type: "separator", key: "s-lsp" } as const,
         item("quickFix", "Afficher les corrections"), item("rename", "Renommer…"),
         item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document"),
@@ -246,7 +250,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           action={<Button size="sm" variant="secondary" onClick={() => { setLspError(null); viewRef.current?.focus(); }}>Fermer</Button>}
         />
       )}
-      {server && <InstallPrompt server={server} />}
+      {servers.map((s) => <InstallPrompt key={s} server={s} />)}
       <PathCrumbs root={workspace.root} path={path} />
       <div ref={host} className="selectable min-h-0 flex-1" onContextMenu={onContextMenu} />
       {menu.element}

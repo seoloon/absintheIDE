@@ -45,6 +45,11 @@ export interface LspModule {
   size: number;
 }
 
+/** A page of a Next.js app (« Routes »): `/blog/[slug]` and its file (absolute). */
+export interface NextRoute { url: string; file: string }
+/** A Next.js app of the project: the folder of its `next.config.*`, and its pages by URL. */
+export interface NextApp { dir: string; routes: NextRoute[] }
+
 /** The entry that shows a file in the system's file manager (`core.revealPath`). */
 export const revealLabel = isMac ? "Afficher dans le Finder" : "Afficher dans l’Explorateur Windows";
 
@@ -72,6 +77,7 @@ export const core = {
   closeWorkspace: (workspace: number, force: boolean) => invoke<CloseCheck>("close_workspace", { workspace, force }),
   closeProject: (window: string, force: boolean) => invoke<CloseCheck>("close_project", { window, force }),
   listDir: (workspace: number, path: string) => invoke<DirEntry[]>("list_dir", { workspace, path }),
+  nextRoutes: (window: string) => invoke<NextApp[]>("next_routes", { window }),
   createFile: (workspace: number, path: string) => invoke<void>("create_file", { workspace, path }),
   createDir: (workspace: number, path: string) => invoke<void>("create_dir", { workspace, path }),
   renamePath: (workspace: number, from: string, to: string) => invoke<void>("rename_path", { workspace, from, to }),
@@ -82,6 +88,7 @@ export const core = {
   openTerminal: (window: string, cwd?: string) => invoke<PanelInfo>("open_terminal", { window, cwd: cwd ?? null }),
   revealPath: (workspace: number, path: string) => invoke<void>("reveal_path", { workspace, path }),
   quitApp: () => invoke<void>("quit_app"),
+  /** `server`: the editor's channel (`lsp` of `open_document`). */
   lspSend: (window: string, server: string, message: string) => invoke<void>("lsp_send", { window, server, message }),
   lspLines: (window: string, path: string, lines: number[]) => invoke<string[]>("lsp_lines", { window, path, lines }),
   lspDiagnostics: () => invoke<{ server: string; uri: string; diagnostics: LspDiagnostic[] }[]>("lsp_diagnostics"),

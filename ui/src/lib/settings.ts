@@ -4,9 +4,28 @@ import { listen } from "@tauri-apps/api/event";
 /** User settings: stored by the core (settings.json), shared by every window. */
 export type Theme = "dark" | "light" | "system";
 export type Density = "comfortable" | "compact";
-export interface Settings { theme: Theme; density: Density; inlayHints: boolean; clippyCheck: boolean }
+/** `formatOnSave`: the `FORMAT_LANGUAGES` formatted before saving. */
+export interface Settings { theme: Theme; density: Density; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[] }
 
-let current: Settings = { theme: "dark", density: "comfortable", inlayHints: true, clippyCheck: false };
+let current: Settings = { theme: "dark", density: "comfortable", inlayHints: true, clippyCheck: false, formatOnSave: [] };
+
+/** « Formater à l'enregistrement », by language: the files of each. */
+export const FORMAT_LANGUAGES = [
+  { id: "rust", label: "Rust", extensions: ["rs"] },
+  { id: "typescript", label: "TypeScript et JavaScript", extensions: ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] },
+  { id: "css", label: "CSS et SCSS", extensions: ["css", "scss"] },
+  { id: "html", label: "HTML", extensions: ["html", "htm"] },
+  { id: "json", label: "JSON", extensions: ["json", "jsonc"] },
+  { id: "toml", label: "TOML", extensions: ["toml"] },
+  { id: "slint", label: "Slint", extensions: ["slint"] },
+];
+
+/** Whether `path` is formatted before it is saved. */
+export function formatsOnSave(path: string): boolean {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  const lang = FORMAT_LANGUAGES.find((l) => l.extensions.includes(ext));
+  return !!lang && current.formatOnSave.includes(lang.id);
+}
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: light)");
 

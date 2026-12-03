@@ -3,10 +3,12 @@
 //! through `absinthe_core::events::EventSink`.
 
 pub mod cargo;
+pub mod channel;
 pub mod config;
 pub mod edit;
 pub mod framing;
 pub mod mux;
+pub mod prettier;
 pub mod process;
 pub mod resolve;
 pub mod root;

@@ -1,0 +1,496 @@
+//! A view talks to one LSP client (`@codemirror/lsp-client` keeps one per view), but a `.tsx` has three
+//! servers (vtsls, ESLint, Tailwind). A `Channel` is that client's view of all the servers of a file, in
+//! `languages.toml` order. Pure routing state, like `Mux`: every method returns the messages to deliver.
+//!
+//! - `initialize`: the servers' capabilities merged (providers OR'ed, trigger characters united).
+//! - `textDocument/completion` and `textDocument/codeAction`: sent to every capable server, results
+//!   concatenated (`isIncomplete` OR'ed), each item's `data` wrapped with its server so that
+//!   `completionItem/resolve` and `codeAction/resolve` go back to it. Partial results after `WAIT`.
+//! - Anything else: the first capable server.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tokio::time::Instant;
+
+/// How long a merged request waits for each server (the others' results are shown without it).
+pub const WAIT: Duration = Duration::from_secs(2);
+/// `initialize` waits longer: servers start together when the first file opens.
+pub const INIT_WAIT: Duration = Duration::from_secs(8);
+/// Our request ids start with this, then the channel's number: a server's answer finds its channel.
+const ID_PREFIX: &str = "absinthe-ch:";
+/// The server a tagged item or diagnostic came from (index in a completion's or code action's `data`,
+/// server key in a diagnostic of a code action's context).
+const SERVER: &str = "absintheServer";
+const DATA: &str = "absintheData";
+
+#[derive(Debug, PartialEq)]
+pub enum Out {
+    /// To the server at this index of the channel.
+    Server(usize, Value),
+    Client(Value),
+    /// Call `expire` at this instant.
+    Wake(Instant),
+}
+
+struct Fanout {
+    client_id: Value,
+    method: String,
+    waiting: Vec<usize>,
+    answers: Vec<(usize, Value)>,
+    deadline: Option<Instant>,
+}
+
+pub struct Channel {
+    no: u64,
+    /// Server keys (`id@root`), in priority order.
+    servers: Vec<String>,
+    /// Each server's capabilities, once it answered `initialize`.
+    caps: Vec<Option<Value>>,
+    next: u64,
+    init_id: Option<String>,
+    pending: HashMap<String, Fanout>,
+}
+
+fn truthy(v: Option<&Value>) -> bool {
+    !matches!(v, None | Some(Value::Null | Value::Bool(false)))
+}
+
+/// `b`'s capabilities added to `a`'s: a missing or false provider takes `b`'s, objects merge, lists unite.
+fn unite(a: &mut Value, b: &Value) {
+    match (a, b) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (k, v) in b {
+                match a.get_mut(k) {
+                    Some(x) if truthy(Some(x)) => unite(x, v),
+                    _ => {
+                        a.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            for v in b {
+                if !a.contains(v) {
+                    a.push(v.clone());
+                }
+            }
+        }
+        // `true` says less than an object (`resolveProvider`, `codeActionKinds`…).
+        (a @ Value::Bool(true), b @ Value::Object(_)) => *a = b.clone(),
+        _ => {}
+    }
+}
+
+/// The capability that says a server answers `method`.
+fn capability(method: &str) -> Option<&'static str> {
+    Some(match method {
+        "textDocument/completion" | "completionItem/resolve" => "completionProvider",
+        "textDocument/codeAction" | "codeAction/resolve" => "codeActionProvider",
+        "textDocument/hover" => "hoverProvider",
+        "textDocument/signatureHelp" => "signatureHelpProvider",
+        "textDocument/definition" => "definitionProvider",
+        "textDocument/declaration" => "declarationProvider",
+        "textDocument/typeDefinition" => "typeDefinitionProvider",
+        "textDocument/implementation" => "implementationProvider",
+        "textDocument/references" => "referencesProvider",
+        "textDocument/documentHighlight" => "documentHighlightProvider",
+        "textDocument/documentSymbol" => "documentSymbolProvider",
+        "textDocument/formatting" => "documentFormattingProvider",
+        "textDocument/rangeFormatting" => "documentRangeFormattingProvider",
+        "textDocument/rename" | "textDocument/prepareRename" => "renameProvider",
+        "textDocument/inlayHint" | "inlayHint/resolve" => "inlayHintProvider",
+        "workspace/executeCommand" => "executeCommandProvider",
+        _ => return None,
+    })
+}
+
+/// `data` wrapped with the server it came from.
+fn tag(item: &mut Value, server: usize) {
+    let Some(o) = item.as_object_mut() else { return };
+    let mut wrapped = json!({ SERVER: server });
+    if let Some(data) = o.remove("data") {
+        wrapped[DATA] = data;
+    }
+    o.insert("data".into(), wrapped);
+}
+
+/// The server of a tagged item, and the item as that server gave it.
+fn untag(item: &mut Value) -> Option<usize> {
+    let data = item.get_mut("data")?;
+    let server = data.get(SERVER)?.as_u64()? as usize;
+    match data.get_mut(DATA).map(Value::take) {
+        Some(d) => *data = d,
+        None => {
+            item.as_object_mut()?.remove("data");
+        }
+    }
+    Some(server)
+}
+
+fn items_of(result: &Value) -> Vec<Value> {
+    match result {
+        Value::Array(a) => a.clone(),
+        _ => result.get("items").and_then(Value::as_array).cloned().unwrap_or_default(),
+    }
+}
+
+/// A completion list's `itemDefaults` written into its items: lists from several servers are concatenated.
+fn with_defaults(mut item: Value, defaults: Option<&Value>) -> Value {
+    let (Some(d), Some(o)) = (defaults.and_then(Value::as_object), item.as_object_mut()) else { return item };
+    for k in ["commitCharacters", "insertTextFormat", "insertTextMode", "data"] {
+        if let (Some(v), false) = (d.get(k), o.contains_key(k)) {
+            o.insert(k.into(), v.clone());
+        }
+    }
+    if let (Some(range), false) = (d.get("editRange"), o.contains_key("textEdit")) {
+        let new_text = o.get("textEditText").or(o.get("label")).cloned().unwrap_or_default();
+        let mut edit = if range.get("insert").is_some() { range.clone() } else { json!({ "range": range }) };
+        edit["newText"] = new_text;
+        o.insert("textEdit".into(), edit);
+    }
+    item
+}
+
+impl Channel {
+    pub fn new(no: u64, servers: Vec<String>) -> Self {
+        let caps = vec![None; servers.len()];
+        Channel { no, servers, caps, next: 0, init_id: None, pending: HashMap::new() }
+    }
+
+    /// The channel number of one of our request ids (a server's answer to a channel).
+    pub fn number_of(id: &Value) -> Option<u64> {
+        id.as_str()?.strip_prefix(ID_PREFIX)?.split(':').next()?.parse().ok()
+    }
+
+    pub fn number(&self) -> u64 {
+        self.no
+    }
+
+    pub fn servers(&self) -> &[String] {
+        &self.servers
+    }
+
+    fn capable(&self, method: &str) -> Vec<usize> {
+        let Some(cap) = capability(method) else { return vec![0] };
+        (0..self.servers.len()).filter(|&i| truthy(self.caps[i].as_ref().and_then(|c| c.get(cap)))).collect()
+    }
+
+    pub fn client_message(&mut self, msg: Value, now: Instant) -> Vec<Out> {
+        let method = msg.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
+        let Some(id) = msg.get("id").cloned() else {
+            return self.client_notification(&method, msg);
+        };
+        if method.is_empty() {
+            return Vec::new(); // the core answers servers' requests itself
+        }
+        let (targets, merged): (Vec<usize>, bool) = match method.as_str() {
+            "initialize" => ((0..self.servers.len()).collect(), true),
+            "shutdown" => return vec![Out::Client(json!({ "jsonrpc": "2.0", "id": id, "result": null }))],
+            "textDocument/completion" | "textDocument/codeAction" => (self.capable(&method), true),
+            "completionItem/resolve" | "codeAction/resolve" => {
+                let mut msg = msg;
+                match msg.get_mut("params").and_then(untag) {
+                    Some(server) if server < self.servers.len() => return self.send(id, &method, msg, vec![server], None),
+                    _ => return self.first_capable(id, &method, msg),
+                }
+            }
+            "workspace/executeCommand" => {
+                let command = msg.pointer("/params/command").cloned().unwrap_or_default();
+                let owner = (0..self.servers.len()).find(|&i| self.caps[i].as_ref().and_then(|c| c.pointer("/executeCommandProvider/commands")).and_then(Value::as_array).is_some_and(|c| c.contains(&command)));
+                match owner {
+                    Some(i) => return self.send(id, &method, msg, vec![i], None),
+                    None => return self.first_capable(id, &method, msg),
+                }
+            }
+            _ => return self.first_capable(id, &method, msg),
+        };
+        if targets.is_empty() {
+            return vec![Out::Client(json!({ "jsonrpc": "2.0", "id": id, "result": null }))];
+        }
+        let wait = if method == "initialize" { INIT_WAIT } else { WAIT };
+        let deadline = (merged && targets.len() > 1 || method == "initialize").then_some(now + wait);
+        self.send(id, &method, msg, targets, deadline)
+    }
+
+    fn first_capable(&mut self, id: Value, method: &str, msg: Value) -> Vec<Out> {
+        match self.capable(method).first() {
+            Some(&i) => self.send(id, method, msg, vec![i], None),
+            None => vec![Out::Client(json!({ "jsonrpc": "2.0", "id": id, "result": null }))],
+        }
+    }
+
+    /// `msg` to each target under one of our ids; answered once they all answered (or at `deadline`).
+    fn send(&mut self, client_id: Value, method: &str, msg: Value, targets: Vec<usize>, deadline: Option<Instant>) -> Vec<Out> {
+        self.next += 1;
+        let ours = format!("{ID_PREFIX}{}:{}", self.no, self.next);
+        if method == "initialize" {
+            self.init_id = Some(ours.clone());
+        }
+        let mut out: Vec<Out> = targets
+            .iter()
+            .map(|&i| {
+                let mut m = msg.clone();
+                m["id"] = json!(ours);
+                if method == "textDocument/codeAction" {
+                    self.own_diagnostics(&mut m, i);
+                }
+                Out::Server(i, m)
+            })
+            .collect();
+        out.extend(deadline.map(Out::Wake));
+        self.pending.insert(ours, Fanout { client_id, method: method.to_string(), waiting: targets, answers: Vec::new(), deadline });
+        out
+    }
+
+    /// A code action's context keeps the server's own diagnostics (the window tags each with its server key).
+    fn own_diagnostics(&self, msg: &mut Value, server: usize) {
+        let Some(list) = msg.pointer_mut("/params/context/diagnostics").and_then(Value::as_array_mut) else { return };
+        list.retain_mut(|d| match d.as_object_mut().and_then(|o| o.remove(SERVER)) {
+            Some(key) => key.as_str() == Some(self.servers[server].as_str()),
+            None => true,
+        });
+    }
+
+    fn client_notification(&mut self, method: &str, msg: Value) -> Vec<Out> {
+        if method == "$/cancelRequest" {
+            let theirs = msg.pointer("/params/id");
+            let Some((ours, f)) = self.pending.iter().find(|(_, f)| Some(&f.client_id) == theirs) else { return Vec::new() };
+            return f.waiting.iter().map(|&i| Out::Server(i, json!({ "jsonrpc": "2.0", "method": method, "params": { "id": ours } }))).collect();
+        }
+        (0..self.servers.len()).map(|i| Out::Server(i, msg.clone())).collect()
+    }
+
+    /// The answer of the server at index `server` to one of our requests.
+    pub fn server_message(&mut self, server: usize, msg: Value) -> Vec<Out> {
+        let Some(ours) = msg.get("id").and_then(Value::as_str).map(str::to_string) else { return Vec::new() };
+        // Even after `initialize` was answered without it: later requests may go to it.
+        if self.init_id.as_deref() == Some(&ours)
+            && let Some(caps) = msg.pointer("/result/capabilities")
+        {
+            self.caps[server] = Some(caps.clone());
+        }
+        let Some(f) = self.pending.get_mut(&ours) else { return Vec::new() };
+        if !f.waiting.contains(&server) {
+            return Vec::new();
+        }
+        f.waiting.retain(|&i| i != server);
+        f.answers.push((server, msg));
+        if !f.waiting.is_empty() {
+            return Vec::new();
+        }
+        let f = self.pending.remove(&ours).expect("pending");
+        vec![Out::Client(Self::finish(f))]
+    }
+
+    /// Answers the requests whose wait is over with the results received so far.
+    pub fn expire(&mut self, now: Instant) -> Vec<Out> {
+        let due: Vec<String> = self.pending.iter().filter(|(_, f)| f.deadline.is_some_and(|d| d <= now)).map(|(k, _)| k.clone()).collect();
+        due.into_iter().filter_map(|k| self.pending.remove(&k)).map(|f| Out::Client(Self::finish(f))).collect()
+    }
+
+    fn finish(mut f: Fanout) -> Value {
+        f.answers.sort_by_key(|(i, _)| *i);
+        let reply = |result: Value| json!({ "jsonrpc": "2.0", "id": f.client_id, "result": result });
+        let ok: Vec<(usize, &Value)> = f.answers.iter().filter_map(|(i, m)| Some((*i, m.get("result")?))).collect();
+        if ok.is_empty() {
+            return match f.answers.first() {
+                Some((_, m)) => json!({ "jsonrpc": "2.0", "id": f.client_id, "error": m.get("error").cloned().unwrap_or_default() }),
+                None if f.method == "initialize" => json!({ "jsonrpc": "2.0", "id": f.client_id, "error": { "code": -32803, "message": "aucun serveur n'a répondu" } }),
+                None => reply(Value::Null),
+            };
+        }
+        match f.method.as_str() {
+            "initialize" => {
+                let mut caps = json!({});
+                for (_, r) in &ok {
+                    unite(&mut caps, r.get("capabilities").unwrap_or(&Value::Null));
+                }
+                reply(json!({ "capabilities": caps, "serverInfo": ok[0].1.get("serverInfo") }))
+            }
+            "textDocument/completion" => {
+                let (mut items, mut incomplete) = (Vec::new(), false);
+                // A label an earlier server already gave is left out (the CSS server and Tailwind both complete CSS).
+                let mut earlier: HashSet<Value> = HashSet::new();
+                for (i, r) in ok {
+                    let mine: HashSet<Value> = items_of(r).iter().filter_map(|item| item.get("label").cloned()).collect();
+                    let (list, defaults) = match r {
+                        Value::Array(a) => (a.clone(), None),
+                        _ => {
+                            incomplete |= r.get("isIncomplete").and_then(Value::as_bool).unwrap_or(false);
+                            (r.get("items").and_then(Value::as_array).cloned().unwrap_or_default(), r.get("itemDefaults"))
+                        }
+                    };
+                    items.extend(list.into_iter().filter(|item| item.get("label").is_none_or(|l| !earlier.contains(l))).map(|item| {
+                        let mut item = with_defaults(item, defaults);
+                        tag(&mut item, i);
+                        item
+                    }));
+                    earlier.extend(mine);
+                }
+                reply(json!({ "isIncomplete": incomplete, "items": items }))
+            }
+            "textDocument/codeAction" => {
+                let mut actions = Vec::new();
+                for (i, r) in ok {
+                    for mut a in r.as_array().cloned().unwrap_or_default() {
+                        // A bare command (`command` is its name) runs through executeCommand, routed by name.
+                        if !a.get("command").is_some_and(Value::is_string) {
+                            tag(&mut a, i);
+                        }
+                        actions.push(a);
+                    }
+                }
+                reply(Value::Array(actions))
+            }
+            "completionItem/resolve" | "codeAction/resolve" => {
+                let (i, r) = ok[0];
+                let mut r = r.clone();
+                tag(&mut r, i);
+                reply(r)
+            }
+            _ => reply(ok[0].1.clone()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEYS: [&str; 2] = ["vtsls@D:/p", "tailwindcss@D:/p"];
+
+    fn request(id: u64, method: &str, params: Value) -> Value {
+        json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+    }
+
+    fn answer(to: &Value, result: Value) -> Value {
+        json!({ "jsonrpc": "2.0", "id": to["id"], "result": result })
+    }
+
+    /// What `outs` sends to the servers: (index, message).
+    fn to_servers(outs: &[Out]) -> Vec<(usize, Value)> {
+        outs.iter().filter_map(|o| if let Out::Server(i, m) = o { Some((*i, m.clone())) } else { None }).collect()
+    }
+
+    fn to_client(outs: &[Out]) -> Vec<Value> {
+        outs.iter().filter_map(|o| if let Out::Client(m) = o { Some(m.clone()) } else { None }).collect()
+    }
+
+    /// A channel whose servers answered `initialize` with these capabilities; returns the merged ones.
+    fn initialized(caps: [Value; 2]) -> (Channel, Value) {
+        let mut ch = Channel::new(7, KEYS.map(String::from).to_vec());
+        let sent = to_servers(&ch.client_message(request(1, "initialize", json!({})), Instant::now()));
+        assert_eq!(sent.len(), 2, "every server is asked");
+        let mut outs = Vec::new();
+        for (i, m) in sent {
+            outs.extend(ch.server_message(i, answer(&m, json!({ "capabilities": caps[i] }))));
+        }
+        let client = to_client(&outs);
+        assert_eq!(client.len(), 1);
+        assert_eq!(client[0]["id"], 1);
+        (ch, client[0]["result"]["capabilities"].clone())
+    }
+
+    fn completion_caps() -> [Value; 2] {
+        [
+            json!({ "completionProvider": { "triggerCharacters": ["."], "resolveProvider": true }, "hoverProvider": true }),
+            json!({ "completionProvider": { "triggerCharacters": [" ", ":"] }, "codeActionProvider": true }),
+        ]
+    }
+
+    fn completion(ch: &mut Channel, now: Instant) -> Vec<(usize, Value)> {
+        to_servers(&ch.client_message(request(2, "textDocument/completion", json!({ "textDocument": { "uri": "file:///D:/p/a.tsx" } })), now))
+    }
+
+    #[test]
+    fn completion_lists_are_merged() {
+        let (mut ch, caps) = initialized(completion_caps());
+        assert_eq!(caps["completionProvider"]["triggerCharacters"], json!([".", " ", ":"]), "trigger characters united");
+        assert_eq!(caps["completionProvider"]["resolveProvider"], true);
+        assert_eq!((caps["hoverProvider"].clone(), caps["codeActionProvider"].clone()), (json!(true), json!(true)), "providers OR'ed");
+
+        let sent = completion(&mut ch, Instant::now());
+        assert_eq!(sent.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 1]);
+        assert!(Channel::number_of(&sent[0].1["id"]) == Some(7), "our id names the channel");
+        let range = json!({ "start": { "line": 0, "character": 10 }, "end": { "line": 0, "character": 13 } });
+        // Tailwind answers first, with list defaults; vtsls with a bare array.
+        let outs = ch.server_message(1, answer(&sent[1].1, json!({ "isIncomplete": true, "itemDefaults": { "editRange": range }, "items": [{ "label": "flex" }, { "label": "grid" }] })));
+        assert!(outs.is_empty(), "waits for vtsls");
+        let outs = ch.server_message(0, answer(&sent[0].1, json!([{ "label": "useState", "data": { "file": "react" } }, { "label": "grid" }, { "label": "grid" }])));
+        let reply = to_client(&outs);
+        assert_eq!(reply.len(), 1);
+        assert_eq!(reply[0]["id"], 2, "the client's own id");
+        assert_eq!(reply[0]["result"]["isIncomplete"], true);
+        let items = reply[0]["result"]["items"].as_array().unwrap();
+        assert_eq!(items[0]["label"], "useState", "languages.toml order");
+        assert_eq!(items[0]["data"], json!({ SERVER: 0, DATA: { "file": "react" } }));
+        let labels: Vec<&str> = items.iter().map(|i| i["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["useState", "grid", "grid", "flex"], "a server's own duplicates stay; Tailwind's « grid » repeats vtsls's: left out");
+        assert_eq!(items[3]["textEdit"], json!({ "range": range, "newText": "flex" }), "the list's default range kept with its item");
+        assert_eq!(items[3]["data"], json!({ SERVER: 1 }));
+    }
+
+    #[test]
+    fn resolve_goes_back_to_origin_server() {
+        let (mut ch, _) = initialized(completion_caps());
+        let item = json!({ "label": "flex", "data": { SERVER: 1, DATA: 42 } });
+        let sent = to_servers(&ch.client_message(request(3, "completionItem/resolve", item), Instant::now()));
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, 1, "to Tailwind, which gave the item");
+        assert_eq!(sent[0].1["params"], json!({ "label": "flex", "data": 42 }), "with its own data");
+        let reply = to_client(&ch.server_message(1, answer(&sent[0].1, json!({ "label": "flex", "detail": "display: flex", "data": 42 }))));
+        assert_eq!(reply[0]["id"], 3);
+        assert_eq!(reply[0]["result"]["data"], json!({ SERVER: 1, DATA: 42 }), "still resolvable");
+
+        // Code actions: each server gets its own diagnostics, and resolving goes back to the action's server.
+        let mine = |server: &str| json!({ "message": "m", SERVER: server });
+        let params = json!({ "textDocument": { "uri": "file:///D:/p/a.tsx" }, "context": { "diagnostics": [mine(KEYS[0]), mine(KEYS[1])] } });
+        let mut caps = completion_caps();
+        caps[0]["codeActionProvider"] = json!({ "resolveProvider": true });
+        let (mut ch, merged) = initialized(caps);
+        assert_eq!(merged["codeActionProvider"]["resolveProvider"], true, "an object says more than `true`");
+        let sent = to_servers(&ch.client_message(request(4, "textDocument/codeAction", params), Instant::now()));
+        assert_eq!(sent[1].1["params"]["context"]["diagnostics"], json!([{ "message": "m" }]), "Tailwind's own, untagged");
+        ch.server_message(0, answer(&sent[0].1, json!([{ "title": "Importer" }])));
+        let reply = to_client(&ch.server_message(1, answer(&sent[1].1, json!([{ "title": "Trier les classes", "command": "tw.sort" }]))));
+        let actions = reply[0]["result"].as_array().unwrap();
+        assert_eq!(actions[0]["data"], json!({ SERVER: 0 }));
+        assert!(actions[1].get("data").is_none(), "a bare command is routed by its name");
+        let sent = to_servers(&ch.client_message(request(5, "codeAction/resolve", actions[0].clone()), Instant::now()));
+        assert_eq!((sent[0].0, sent[0].1["params"].clone()), (0, json!({ "title": "Importer" })));
+    }
+
+    #[test]
+    fn single_capable_server_gets_the_request() {
+        let (mut ch, _) = initialized(completion_caps());
+        let outs = ch.client_message(request(4, "textDocument/hover", json!({})), Instant::now());
+        let sent = to_servers(&outs);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, 0, "only vtsls hovers");
+        assert!(!outs.iter().any(|o| matches!(o, Out::Wake(_))), "no time limit on a single server");
+        let reply = to_client(&ch.server_message(0, answer(&sent[0].1, json!({ "contents": "doc" }))));
+        assert_eq!(reply, [json!({ "jsonrpc": "2.0", "id": 4, "result": { "contents": "doc" } })]);
+        // First capable in order: Tailwind for code actions here; nobody → null at once.
+        let sent = to_servers(&ch.client_message(request(5, "textDocument/codeAction", json!({})), Instant::now()));
+        assert_eq!(sent.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1]);
+        let reply = to_client(&ch.client_message(request(6, "textDocument/references", json!({})), Instant::now()));
+        assert_eq!(reply, [json!({ "jsonrpc": "2.0", "id": 6, "result": null })]);
+    }
+
+    #[test]
+    fn slow_server_gives_partial_results() {
+        let (mut ch, _) = initialized(completion_caps());
+        let t0 = Instant::now();
+        let outs = ch.client_message(request(2, "textDocument/completion", json!({})), t0);
+        assert!(outs.contains(&Out::Wake(t0 + WAIT)));
+        let sent = to_servers(&outs);
+        assert!(ch.server_message(0, answer(&sent[0].1, json!([{ "label": "a" }]))).is_empty());
+        assert!(ch.expire(t0 + WAIT / 2).is_empty(), "Tailwind still has time");
+        let reply = to_client(&ch.expire(t0 + WAIT));
+        assert_eq!(reply.len(), 1);
+        assert_eq!(reply[0]["result"]["items"].as_array().unwrap().len(), 1, "vtsls's items without Tailwind's");
+        assert!(ch.server_message(1, answer(&sent[1].1, json!([{ "label": "b" }]))).is_empty(), "too late: dropped");
+    }
+}

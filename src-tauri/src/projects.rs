@@ -93,6 +93,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::Problems => Some(PanelKind::Problems),
                         SavedPanelKind::Output => Some(PanelKind::Output),
                         SavedPanelKind::Cargo => Some(PanelKind::Cargo),
+                        SavedPanelKind::Routes => Some(PanelKind::Routes),
                         SavedPanelKind::MarkdownPreview { path } => crate::restore_preview(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),
@@ -219,6 +220,16 @@ fn movable(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> 
         return Err(format!("Fermez d'abord les fichiers ouverts de « {name} »."));
     }
     Ok(p)
+}
+
+/// « Routes »: the pages of the window's project's Next.js apps (folders with a `next.config.*`).
+#[tauri::command]
+pub async fn next_routes(core: State<'_, Core>, window: WindowId) -> Result<Vec<absinthe_core::next_routes::App>, String> {
+    let root = {
+        let a = core.app.lock().unwrap();
+        a.workspace_of(&window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or("fenêtre sans projet")?
+    };
+    tauri::async_runtime::spawn_blocking(move || absinthe_core::next_routes::scan(&root)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

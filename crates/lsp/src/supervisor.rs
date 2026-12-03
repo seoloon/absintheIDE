@@ -23,6 +23,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::cargo::CARGO;
+use crate::channel::{Channel, Out};
 use crate::config::{Registry, ServerConfig};
 use crate::framing::{read_message, write_message};
 use crate::mux::{Mux, MuxConfig, Route};
@@ -138,6 +139,17 @@ struct Shared {
     diagnostics: Mutex<HashMap<String, HashMap<String, Value>>>,
     /// `Lsp::set_settings` by server id: merged over `languages.toml`'s settings, also for servers started later.
     overrides: Mutex<HashMap<String, Value>>,
+    channels: Mutex<Channels>,
+}
+
+/// Files with several servers (a `.tsx`: vtsls, ESLint, Tailwind) talk to them through one channel per window.
+#[derive(Default)]
+struct Channels {
+    /// The servers of each multi-server channel, by name, in priority order.
+    names: HashMap<String, Vec<ServerKey>>,
+    /// Each window's state of each channel it uses.
+    open: HashMap<(WindowId, String), Channel>,
+    count: u64,
 }
 
 impl Shared {
@@ -201,6 +213,16 @@ fn merge(base: &Value, patch: &Value) -> Value {
     }
 }
 
+/// `{root}` and `{root_uri}` in the strings of `v`: the server's root (ESLint's `workspaceFolder`).
+fn with_root(v: &Value, root: &Path) -> Value {
+    match v {
+        Value::String(s) => Value::String(s.replace("{root_uri}", &path_to_uri(root)).replace("{root}", &root.display().to_string())),
+        Value::Array(a) => a.iter().map(|x| with_root(x, root)).collect(),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), with_root(x, root))).collect()),
+        x => x.clone(),
+    }
+}
+
 #[derive(Clone)]
 pub struct Lsp(Arc<Shared>);
 
@@ -217,7 +239,7 @@ fn push_capped(log: &mut String, text: &str) {
 
 impl Lsp {
     pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>, edits: Arc<dyn EditHandler>) -> Self {
-        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default() }))
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default(), channels: Mutex::default() }))
     }
 
     pub fn registry(&self) -> &Registry {
@@ -274,12 +296,100 @@ impl Lsp {
             && let Some(id) = id
         {
             let message = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": "le serveur est arrêté" } });
-            self.0.sink.to_window(client, CoreEvent::LspMessage { server: key.to_string(), message });
+            self.answer(client, key, message);
         }
+    }
+
+    /// The channel an editor of a file with these servers talks to (`None`: no server). One server: its key;
+    /// several: a name for all of them (opaque for windows).
+    pub fn channel(&self, keys: &[ServerKey]) -> Option<String> {
+        match keys {
+            [] => None,
+            [key] => Some(key.to_string()),
+            _ => {
+                let name = keys.iter().map(ToString::to_string).collect::<Vec<_>>().join(" + ");
+                self.0.channels.lock().unwrap().names.insert(name.clone(), keys.to_vec());
+                Some(name)
+            }
+        }
+    }
+
+    /// A message from `client`'s LSP client of `channel` (`Lsp::channel`).
+    pub fn channel_message(&self, channel: &str, client: &WindowId, msg: Value) -> Result<(), String> {
+        let (keys, outs) = {
+            let mut c = self.0.channels.lock().unwrap();
+            let Some(keys) = c.names.get(channel).cloned() else {
+                drop(c);
+                let key: ServerKey = channel.parse().map_err(|_| format!("serveur inconnu : {channel}"))?;
+                self.client_message(&key, client, msg);
+                return Ok(());
+            };
+            let id = (client.clone(), channel.to_string());
+            if !c.open.contains_key(&id) {
+                c.count += 1;
+                let ch = Channel::new(c.count, keys.iter().map(ToString::to_string).collect());
+                c.open.insert(id.clone(), ch);
+            }
+            (keys, c.open.get_mut(&id).expect("just inserted").client_message(msg, Instant::now()))
+        };
+        self.run(client, channel, &keys, outs);
+        Ok(())
+    }
+
+    /// Delivers what a channel decided. Called without the channels' lock: sending may answer at once.
+    fn run(&self, client: &WindowId, channel: &str, keys: &[ServerKey], outs: Vec<Out>) {
+        for out in outs {
+            match out {
+                Out::Server(i, msg) => self.client_message(&keys[i], client, msg),
+                Out::Client(message) => self.0.sink.to_window(client, CoreEvent::LspMessage { server: channel.to_string(), message }),
+                Out::Wake(at) => {
+                    let (lsp, client, channel) = (self.clone(), client.clone(), channel.to_string());
+                    tokio::spawn(async move {
+                        tokio::time::sleep_until(at).await;
+                        let found = {
+                            let mut c = lsp.0.channels.lock().unwrap();
+                            let keys = c.names.get(&channel).cloned().unwrap_or_default();
+                            c.open.get_mut(&(client.clone(), channel.clone())).map(|ch| (keys, ch.expire(Instant::now())))
+                        };
+                        if let Some((keys, outs)) = found {
+                            lsp.run(&client, &channel, &keys, outs);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    /// A server's answer to `client`: to the channel that asked (its own request ids), else to the client of `key`.
+    fn answer(&self, client: &WindowId, key: &ServerKey, message: Value) {
+        let Some(no) = message.get("id").and_then(Channel::number_of) else {
+            return self.0.sink.to_window(client, CoreEvent::LspMessage { server: key.to_string(), message });
+        };
+        let found = {
+            let mut c = self.0.channels.lock().unwrap();
+            let Channels { names, open, .. } = &mut *c;
+            let key = key.to_string();
+            open.iter_mut().find(|((w, _), ch)| w == client && ch.number() == no).and_then(|((_, name), ch)| {
+                let i = ch.servers().iter().position(|s| *s == key)?;
+                Some((name.clone(), names.get(name).cloned().unwrap_or_default(), ch.server_message(i, message)))
+            })
+        };
+        // None: the window closed meanwhile.
+        if let Some((name, keys, outs)) = found {
+            self.run(client, &name, &keys, outs);
+        }
+    }
+
+    /// The names under which `client` hears `key`'s notifications: its key, and the channels it uses that have it.
+    fn names_for(&self, client: &WindowId, key: &ServerKey) -> Vec<String> {
+        let c = self.0.channels.lock().unwrap();
+        let channels = c.open.keys().filter(|(w, name)| w == client && c.names.get(name).is_some_and(|k| k.contains(key))).map(|(_, name)| name.clone());
+        std::iter::once(key.to_string()).chain(channels).collect()
     }
 
     /// The window closed or reloaded: its pending requests are cancelled.
     pub fn client_gone(&self, client: &WindowId) {
+        self.0.channels.lock().unwrap().open.retain(|(w, _), _| w != client);
         for h in self.0.servers.lock().unwrap().values() {
             let _ = h.tx.send(Cmd::ClientGone(client.clone()));
         }
@@ -390,7 +500,8 @@ struct Actor {
 }
 
 impl Actor {
-    fn spawn(shared: Arc<Shared>, key: ServerKey, cfg: ServerConfig) -> Handle {
+    fn spawn(shared: Arc<Shared>, key: ServerKey, mut cfg: ServerConfig) -> Handle {
+        cfg.settings = with_root(&cfg.settings, &key.root);
         let (tx, rx) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(LspState::Starting));
         let log = Arc::new(Log { server: key.to_string(), sink: shared.sink.clone(), text: Mutex::default() });
@@ -478,11 +589,14 @@ impl Actor {
                         let _ = write_message(stdin, &msg).await;
                     }
                 }
-                Route::Client(c, message) => self.shared.sink.to_window(&c, CoreEvent::LspMessage { server: self.key.to_string(), message }),
+                Route::Client(c, message) => Lsp(self.shared.clone()).answer(&c, &self.key, message),
                 Route::AllClients(message) if message["method"] == "textDocument/publishDiagnostics" => self.store_diagnostics(&message),
                 Route::AllClients(message) => {
+                    let lsp = Lsp(self.shared.clone());
                     for c in &self.clients {
-                        self.shared.sink.to_window(c, CoreEvent::LspMessage { server: self.key.to_string(), message: message.clone() });
+                        for server in lsp.names_for(c, &self.key) {
+                            self.shared.sink.to_window(c, CoreEvent::LspMessage { server, message: message.clone() });
+                        }
                     }
                 }
                 Route::Log(text) => self.log.push(&format!("{text}\n")),
@@ -826,7 +940,8 @@ mod tests {
                     let Ok(Some(msg)) = msg else { return };
                     received.lock().unwrap().push((n, msg.clone()));
                     let answer = match msg["method"].as_str() {
-                        Some("initialize") => Some(json!({ "capabilities": { "textDocumentSync": 2, "hoverProvider": true } })),
+                        Some("initialize") => Some(json!({ "capabilities": { "textDocumentSync": 2, "hoverProvider": true, "completionProvider": {} } })),
+                        Some("textDocument/completion") => Some(json!([{ "label": format!("item{n}") }])),
                         Some("shutdown") => Some(Value::Null),
                         Some("textDocument/hover") => Some(json!({ "contents": "doc" })),
                         Some("exit") => return,
@@ -952,6 +1067,35 @@ mod tests {
         assert_eq!(lsp.state(&key()), Some(LspState::Running { busy: false }));
         let methods: Vec<Value> = fake.received(1).iter().map(|m| m["method"].clone()).collect();
         assert_eq!(methods, [json!("initialize"), json!("initialized"), json!("textDocument/didOpen"), json!("textDocument/hover")], "one initialize: the window's is answered by the core");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn channel_merges_the_servers_of_a_file() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        let keys = [key(), ServerKey { server: "rust-analyzer".into(), root: std::env::temp_dir().join("q") }];
+        for k in &keys {
+            lsp.open(k, &file(), 1, Rope::from_str("fn main() {}"));
+        }
+        let name = lsp.channel(&keys).unwrap();
+        assert_eq!(lsp.channel(&keys[..1]).unwrap(), keys[0].to_string(), "one server: its own key");
+        let w1 = WindowId::from("w1");
+        let on_channel = || -> Vec<Value> {
+            sink.0.lock().unwrap().iter().filter_map(|(_, e)| match e {
+                CoreEvent::LspMessage { server, message } if *server == name => Some(message.clone()),
+                _ => None,
+            }).collect()
+        };
+        lsp.channel_message(&name, &w1, json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} })).unwrap();
+        until("initialize répondu", || !on_channel().is_empty()).await;
+        assert_eq!(on_channel()[0]["result"]["capabilities"]["hoverProvider"], true);
+        let completion = json!({ "jsonrpc": "2.0", "id": 2, "method": "textDocument/completion", "params": { "textDocument": { "uri": path_to_uri(&file()) }, "position": { "line": 0, "character": 3 } } });
+        lsp.channel_message(&name, &w1, completion).unwrap();
+        until("complétion répondue", || on_channel().len() == 2).await;
+        let labels: Vec<Value> = on_channel()[1]["result"]["items"].as_array().unwrap().iter().map(|i| i["label"].clone()).collect();
+        assert_eq!(labels.len(), 2, "one item from each server: {labels:?}");
+        assert_eq!(on_channel()[1]["id"], 2);
+        assert!(lsp.channel_message("inconnu", &w1, json!({})).is_err());
     }
 
     #[tokio::test(start_paused = true)]
@@ -1221,6 +1365,13 @@ mod tests {
         lsp.publish_diagnostics("cargo@/p", "file:///p/other.rs", json!([cargo_diagnostic("E0308", 3)]));
         lsp.forget_cargo_diagnostics(&file());
         assert_eq!(lsp.diagnostics().into_iter().map(|(_, u, _)| u).collect::<Vec<_>>(), ["file:///p/other.rs"]);
+    }
+
+    #[test]
+    fn settings_know_the_root() {
+        let root = std::env::temp_dir().join("p");
+        let v = with_root(&json!({ "workspaceFolder": { "uri": "{root_uri}", "name": "{root}" }, "n": [1, "x"] }), &root);
+        assert_eq!(v, json!({ "workspaceFolder": { "uri": path_to_uri(&root), "name": root.display().to_string() }, "n": [1, "x"] }));
     }
 
     #[test]

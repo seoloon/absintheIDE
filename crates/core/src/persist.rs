@@ -40,6 +40,7 @@ pub enum SavedPanelKind {
     Problems,
     Output,
     Cargo,
+    Routes,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

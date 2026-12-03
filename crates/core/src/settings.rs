@@ -35,11 +35,13 @@ pub struct Settings {
     pub inlay_hints: bool,
     /// rust-analyzer checks with `cargo clippy` instead of `cargo check`.
     pub clippy_check: bool,
+    /// « Formater à l'enregistrement », by language (the editor's groups: `rust`, `typescript`, `css`…).
+    pub format_on_save: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: Theme::default(), density: Density::default(), inlay_hints: true, clippy_check: false }
+        Settings { theme: Theme::default(), density: Density::default(), inlay_hints: true, clippy_check: false, format_on_save: Vec::new() }
     }
 }
 
@@ -67,7 +69,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true };
+        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()] };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }
@@ -83,7 +85,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
         std::fs::write(store.settings_file(), r#"{"theme":"light","futureOption":42}"#).unwrap();
-        assert_eq!(store.load_settings(), Settings { theme: Theme::Light, density: Density::Comfortable, inlay_hints: true, clippy_check: false });
+        assert_eq!(store.load_settings(), Settings { theme: Theme::Light, ..Settings::default() });
     }
 
     #[test]

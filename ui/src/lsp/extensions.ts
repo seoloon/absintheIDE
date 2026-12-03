@@ -1,7 +1,8 @@
 import { Prec, type Extension } from "@codemirror/state";
-import { keymap, type Command } from "@codemirror/view";
+import { keymap, type Command, type EditorView } from "@codemirror/view";
+import { getIndentUnit, indentUnit } from "@codemirror/language";
 import { startCompletion } from "@codemirror/autocomplete";
-import { formatDocument, hoverTooltips, jumpToDefinition, serverCompletion, showSignatureHelp, signatureHelp, type LSPClient } from "@codemirror/lsp-client";
+import { formatDocument, hoverTooltips, jumpToDefinition, LSPPlugin, serverCompletion, showSignatureHelp, signatureHelp, type LSPClient } from "@codemirror/lsp-client";
 import type { DialogsValue } from "@coresys/cscl-ui";
 import { closeReferences, findReferences, referencesPanel } from "./references";
 import { lspDialogs, renameSymbol } from "./rename";
@@ -23,17 +24,38 @@ export const lspCommands: Record<LspCommandId, Command> = {
   quickFix,
 };
 
-/** What an editor gets from its language server `server` (`id@root`): completion, hover, signature,
- * navigation, formatting, rename, code actions, inlay hints. `dialogs`: where rename asks the user;
- * `report`: where failures are shown. */
-export function lspExtensions(client: LSPClient, uri: string, server: string, dialogs: DialogsValue, report: (r: LspReport) => void): Extension {
+/** What an editor gets from its language servers `servers` (`id@root`, behind the client's channel): completion,
+ * hover, signature, navigation, formatting, rename, code actions, inlay hints. `dialogs`: where rename asks the
+ * user; `report`: where failures are shown. */
+interface TextEdit { range: { start: { line: number; character: number }; end: { line: number; character: number } }; newText: string }
+
+/** « Formater à l'enregistrement »: the document formatted (by its server, or the project's Prettier) before it is
+ * saved. Resolves once done; a failure is reported and the text is saved as it is. */
+export async function formatBeforeSave(view: EditorView): Promise<void> {
+  const plugin = LSPPlugin.get(view);
+  if (!plugin?.client.serverCapabilities?.documentFormattingProvider) return;
+  plugin.client.sync();
+  const doc = view.state.doc;
+  const options = { tabSize: getIndentUnit(view.state), insertSpaces: view.state.facet(indentUnit).indexOf("\t") < 0 };
+  try {
+    const edits = await plugin.client.request<unknown, TextEdit[] | null>("textDocument/formatting", { textDocument: { uri: plugin.uri }, options });
+    if (!edits?.length || view.state.doc !== doc) return; // typed meanwhile: saved as typed
+    const changes = edits.map((e) => ({ from: plugin.fromPosition(e.range.start, doc), to: plugin.fromPosition(e.range.end, doc), insert: e.newText }));
+    view.dispatch({ changes, userEvent: "format" });
+  } catch (e) {
+    plugin.reportError("Formatting request failed", e);
+  }
+}
+
+export function lspExtensions(client: LSPClient, uri: string, servers: string[], dialogs: DialogsValue, report: (r: LspReport) => void): Extension {
   return [
     client.plugin(uri),
     lspDialogs.of(dialogs),
     lspReport.of(report),
-    codeActions(server),
+    codeActions(servers),
     inlayHints,
-    serverCompletion(),
+    // The server's completions replace the language's own (CSS properties were listed twice).
+    serverCompletion({ override: true }),
     hoverTooltips(),
     signatureHelp({ keymap: false }),
     referencesPanel,

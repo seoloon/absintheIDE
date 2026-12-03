@@ -177,6 +177,7 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn ids(reg: &Registry, file: &str) -> Vec<String> {
         reg.servers_for(Path::new(file)).into_iter().map(|s| s.id.clone()).collect()
@@ -188,6 +189,7 @@ mod tests {
         assert_eq!(err, None);
         assert_eq!(ids(&reg, "src/main.rs"), ["rust-analyzer"]);
         assert_eq!(ids(&reg, "app/page.tsx"), ["vtsls", "eslint", "tailwindcss"], "TypeScript first: it answers most requests");
+        assert_eq!(ids(&reg, "app/globals.css"), ["css", "tailwindcss"], "the language's own server first");
         for f in ["a.ts", "a.js", "a.css", "a.html", "a.json", "Cargo.toml", "ui/app.slint"] {
             assert!(!ids(&reg, f).is_empty(), "{f}");
         }
@@ -199,6 +201,8 @@ mod tests {
         assert!(reg.servers().iter().all(|s| s.module.is_some() && !s.user), "every default server is shipped");
         assert_eq!(ra.workspace_markers, [Marker { file: "Cargo.toml".into(), contains: Some("[workspace]".into()) }]);
         assert_eq!(reg.server("vtsls").unwrap().settings["vtsls"]["autoUseWorkspaceTsdk"], true);
+        let eslint = &reg.server("eslint").unwrap().settings;
+        assert_eq!((eslint["experimental"]["useFlatConfig"].clone(), eslint["workspaceFolder"]["uri"].clone()), (json!(false), json!("{root_uri}")), "read by the server");
     }
 
     #[test]

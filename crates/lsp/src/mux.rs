@@ -67,6 +67,8 @@ pub struct Mux {
     waiting_init: Vec<(ClientId, Value)>,
     pending: HashMap<i64, Pending>,
     docs: HashMap<String, Doc>,
+    /// `textDocument/diagnostic` asked by the core (servers that do not publish: ESLint): our id → (URI, version).
+    pulls: HashMap<String, (String, u64)>,
 }
 
 fn reply(id: &Value, result: Value) -> Value {
@@ -131,7 +133,7 @@ fn setting(settings: &Value, section: Option<&str>) -> Value {
 
 impl Mux {
     pub fn new(cfg: MuxConfig) -> Self {
-        Self { cfg, next_id: 0, init_id: None, init_result: None, waiting_init: Vec::new(), pending: HashMap::new(), docs: HashMap::new() }
+        Self { cfg, next_id: 0, init_id: None, init_result: None, waiting_init: Vec::new(), pending: HashMap::new(), docs: HashMap::new(), pulls: HashMap::new() }
     }
 
     pub fn is_initialized(&self) -> bool {
@@ -180,6 +182,22 @@ impl Mux {
         self.init_result.as_ref().and_then(|r| r.pointer("/capabilities/textDocumentSync/save")).is_some_and(|s| s != &Value::Bool(false))
     }
 
+    /// The server answers `textDocument/diagnostic` instead of publishing (ESLint's server does only that).
+    fn pulls_diagnostics(&self) -> bool {
+        self.init_result.as_ref().and_then(|r| r.pointer("/capabilities/diagnosticProvider")).is_some_and(|p| !p.is_null() && p != &Value::Bool(false))
+    }
+
+    /// Asks the server for `uri`'s diagnostics (answered in `server_response`); a question about older text is cancelled.
+    fn pull(&mut self, uri: &str) -> Vec<Route> {
+        let Some(version) = self.docs.get(uri).map(|d| d.version).filter(|_| self.is_initialized() && self.pulls_diagnostics()) else { return Vec::new() };
+        let mut routes: Vec<Route> = self.pulls.iter().filter(|(_, (u, _))| u == uri).map(|(id, _)| Route::Server(notification("$/cancelRequest", json!({ "id": id })))).collect();
+        self.pulls.retain(|_, (u, _)| u != uri);
+        let id = format!("absinthe-pull:{}", self.id());
+        routes.push(Route::Server(json!({ "jsonrpc": "2.0", "id": id, "method": "textDocument/diagnostic", "params": { "textDocument": { "uri": uri } } })));
+        self.pulls.insert(id, (uri.to_string(), version));
+        routes
+    }
+
     fn did_open_msg(uri: &str, d: &Doc) -> Value {
         notification("textDocument/didOpen", json!({ "textDocument": { "uri": uri, "languageId": d.language_id, "version": d.version, "text": d.text.to_string() } }))
     }
@@ -192,6 +210,7 @@ impl Mux {
     /// A (re)launched process: fails what the previous one left unanswered, then the core's `initialize`.
     pub fn start(&mut self) -> Vec<Route> {
         let mut routes = self.fail_pending("le serveur a redémarré");
+        self.pulls.clear();
         self.init_result = None;
         let id = self.id();
         self.init_id = Some(id);
@@ -211,6 +230,7 @@ impl Mux {
     /// The server will not come back: everything waiting gets an error.
     pub fn abort(&mut self) -> Vec<Route> {
         let mut routes = self.fail_pending("le serveur est arrêté");
+        self.pulls.clear();
         routes.extend(self.waiting_init.drain(..).map(|(c, id)| Route::Client(c, error(&id, REQUEST_FAILED, "le serveur est arrêté"))));
         self.init_id = None;
         self.init_result = None;
@@ -275,6 +295,12 @@ impl Mux {
     }
 
     fn server_response(&mut self, id: &Value, msg: Value) -> Vec<Route> {
+        if let Some((uri, version)) = id.as_str().and_then(|id| self.pulls.remove(id)) {
+            // Older text, an error or `unchanged` (we never send a previous result id): nothing to publish.
+            let current = self.docs.get(&uri).is_some_and(|d| d.version == version);
+            let Some(items) = msg.pointer("/result/items").filter(|_| current) else { return Vec::new() };
+            return vec![Route::AllClients(notification("textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": items })))];
+        }
         let Some(sid) = id.as_i64() else { return Vec::new() };
         if self.init_id == Some(sid) {
             self.init_id = None;
@@ -287,6 +313,8 @@ impl Mux {
             let mut routes = vec![Route::Server(notification("initialized", json!({})))];
             routes.extend(self.docs.iter().map(|(uri, d)| Route::Server(Self::did_open_msg(uri, d))));
             routes.extend(self.waiting_init.drain(..).map(|(c, id)| Route::Client(c, reply(&id, result.clone()))));
+            let uris: Vec<String> = self.docs.keys().cloned().collect();
+            routes.extend(uris.iter().flat_map(|u| self.pull(u)));
             return routes;
         }
         let Some(p) = self.pending.remove(&sid) else { return Vec::new() };
@@ -301,7 +329,7 @@ impl Mux {
         vec![Route::Client(p.client, out)]
     }
 
-    fn server_request(&self, id: Value, method: &str, mut msg: Value) -> Vec<Route> {
+    fn server_request(&mut self, id: Value, method: &str, mut msg: Value) -> Vec<Route> {
         match method {
             "workspace/applyEdit" => {
                 let edit = msg.pointer_mut("/params/edit").map(Value::take).unwrap_or(Value::Null);
@@ -309,6 +337,10 @@ impl Mux {
             }
             // Windows ask their visible lines again.
             "workspace/inlayHint/refresh" => vec![Route::Server(reply(&id, Value::Null)), Route::AllClients(notification(method, Value::Null))],
+            "workspace/diagnostic/refresh" => {
+                let uris: Vec<String> = self.docs.keys().cloned().collect();
+                std::iter::once(Route::Server(reply(&id, Value::Null))).chain(uris.iter().flat_map(|u| self.pull(u))).collect()
+            }
             _ => vec![Route::Server(self.answer_server_request(&id, method, &msg))],
         }
     }
@@ -325,8 +357,10 @@ impl Mux {
             | "client/unregisterCapability"
             | "window/showMessageRequest"
             | "workspace/semanticTokens/refresh"
-            | "workspace/codeLens/refresh"
-            | "workspace/diagnostic/refresh" => reply(id, Value::Null),
+            | "workspace/codeLens/refresh" => reply(id, Value::Null),
+            // ESLint's own requests (no library, no configuration, probe failed, open the docs): nothing to show,
+            // and an error would go unhandled in the server.
+            m if m.starts_with("eslint/") => reply(id, Value::Null),
             _ => error(id, METHOD_NOT_FOUND, "méthode non prise en charge"),
         }
     }
@@ -355,8 +389,9 @@ impl Mux {
             return Vec::new();
         }
         let d = Doc { language_id: language_id.to_string(), version, text };
-        let routes = if self.is_initialized() { vec![Route::Server(Self::did_open_msg(uri, &d))] } else { Vec::new() };
+        let mut routes = if self.is_initialized() { vec![Route::Server(Self::did_open_msg(uri, &d))] } else { Vec::new() };
         self.docs.insert(uri.to_string(), d);
+        routes.extend(self.pull(uri));
         routes
     }
 
@@ -380,9 +415,11 @@ impl Mux {
         };
         d.version = version;
         d.text = after.clone();
-        events
+        let mut routes: Vec<Route> = events
             .map(|e| vec![Route::Server(notification("textDocument/didChange", json!({ "textDocument": { "uri": uri, "version": version }, "contentChanges": e })))])
-            .unwrap_or_default()
+            .unwrap_or_default();
+        routes.extend(self.pull(uri));
+        routes
     }
 
     pub fn did_save(&mut self, uri: &str) -> Vec<Route> {
@@ -396,7 +433,13 @@ impl Mux {
         if self.docs.remove(uri).is_none() || !self.is_initialized() {
             return Vec::new();
         }
-        vec![Route::Server(notification("textDocument/didClose", json!({ "textDocument": { "uri": uri } })))]
+        let mut routes = vec![Route::Server(notification("textDocument/didClose", json!({ "textDocument": { "uri": uri } })))];
+        // Pulled diagnostics are the core's to clear: nobody publishes for a closed file.
+        if self.pulls_diagnostics() {
+            self.pulls.retain(|_, (u, _)| u != uri);
+            routes.push(Route::AllClients(notification("textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": [] }))));
+        }
+        routes
     }
 
     /// A window closed (or reloaded): its requests are cancelled, their answers dropped.
@@ -449,6 +492,37 @@ mod tests {
 
     fn hover(id: i64) -> Value {
         json!({ "jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": { "textDocument": { "uri": uri() }, "position": { "line": 0, "character": 1 } } })
+    }
+
+    #[test]
+    fn pull_diagnostics_are_asked_and_published() {
+        // ESLint only answers `textDocument/diagnostic`: the core asks after each change, and publishes the answer.
+        let mut m = mux();
+        let init = sent(&m.start())[0].clone();
+        m.did_open(&uri(), "typescript", 1, Rope::from_str("var a"));
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": init["id"], "result": { "capabilities": { "textDocumentSync": 2, "diagnosticProvider": { "interFileDependencies": false } } } }));
+        let pull = sent(&routes).into_iter().find(|m| m["method"] == "textDocument/diagnostic").cloned().expect("asked once open");
+        assert_eq!(pull["params"]["textDocument"]["uri"], json!(uri()));
+        let items = json!([{ "message": "no-var", "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 3 } } }]);
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": pull["id"], "result": { "kind": "full", "items": items } }));
+        assert_eq!(routes, [Route::AllClients(notification("textDocument/publishDiagnostics", json!({ "uri": uri(), "diagnostics": items })))]);
+
+        // A change asks again; the answer about the older text is cancelled.
+        let routes = m.did_change(&uri(), 2, &[json!([5, [0, "b"]])], &Rope::from_str("var ab"));
+        let second = sent(&routes).into_iter().find(|m| m["method"] == "textDocument/diagnostic").cloned().unwrap();
+        let routes = m.did_change(&uri(), 3, &[json!([6, [0, "c"]])], &Rope::from_str("var abc"));
+        assert!(sent(&routes).iter().any(|m| m["method"] == "$/cancelRequest" && m["params"]["id"] == second["id"]));
+        assert!(m.server_message(json!({ "jsonrpc": "2.0", "id": second["id"], "result": { "kind": "full", "items": [] } })).is_empty(), "older text: dropped");
+        // Closing clears what was pulled (nobody publishes for a closed file).
+        let routes = m.did_close(&uri());
+        assert!(routes.contains(&Route::AllClients(notification("textDocument/publishDiagnostics", json!({ "uri": uri(), "diagnostics": [] })))));
+    }
+
+    #[test]
+    fn push_servers_are_not_asked() {
+        let (mut m, _) = initialized(json!(2));
+        let routes = m.did_open(&uri(), "rust", 1, Rope::from_str("x"));
+        assert!(!sent(&routes).iter().any(|m| m["method"] == "textDocument/diagnostic"));
     }
 
     #[test]

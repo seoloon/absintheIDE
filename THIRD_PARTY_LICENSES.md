@@ -412,7 +412,6 @@ Installés depuis `servers/package-lock.json` ; chaque paquet est livré avec so
 | vscode-jsonrpc | 10.0.2 | MIT |
 | vscode-langservers-extracted | 4.10.0 | MIT |
 | semver | 7.8.6 | ISC |
-| typescript | 4.9.5 | Apache-2.0 |
 | vscode-jsonrpc | 9.0.3 | MIT |
 | vscode-languageserver | 10.1.2 | MIT |
 | vscode-languageserver-protocol | 3.18.4 | MIT |

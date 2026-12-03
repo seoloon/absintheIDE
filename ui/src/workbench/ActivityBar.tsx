@@ -1,19 +1,26 @@
-import { Files, Settings2, SquareTerminal } from "lucide-react";
+import { Files, Route, Settings2, SquareTerminal } from "lucide-react";
 import { IconButton } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { useShortcutLabel } from "./shortcuts";
 
 const active = "bg-accent-muted text-accent hover:bg-accent-muted hover:text-accent";
 
-/** Activity bar (48 px, design jet-01). Phase 1 shows only what exists: the explorer, a new terminal, and
- * settings at the bottom. Search, Git, run, agents, databases, Docker, SSH and plugins arrive with their phases. */
-export function ActivityBar({ filesActive, onFiles, onTerminal, onSettings }: { filesActive: boolean; onFiles: () => void; onTerminal: () => void; onSettings: () => void }) {
+/** Activity bar (48 px, design jet-01). Shows only what exists: the explorer, the Next.js routes, a new terminal,
+ * and settings at the bottom. Search, Git, run, agents, databases, Docker, SSH and plugins arrive with their phases. */
+export function ActivityBar({ filesActive, routesActive, onFiles, onRoutes, onTerminal, onSettings }: {
+  filesActive: boolean; routesActive: boolean; onFiles: () => void; onRoutes: () => void; onTerminal: () => void; onSettings: () => void;
+}) {
   const label = useShortcutLabel();
   return (
     <nav aria-label="Activités" className="flex w-12 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface py-2 shadow-float">
       <Tooltip label="Explorateur" side="right">
         <IconButton aria-label="Explorateur" aria-pressed={filesActive} onClick={onFiles} className={filesActive ? active : ""}>
           <Files size={20} strokeWidth={1.75} />
+        </IconButton>
+      </Tooltip>
+      <Tooltip label="Routes Next.js" side="right">
+        <IconButton aria-label="Routes Next.js" aria-pressed={routesActive} onClick={onRoutes} className={routesActive ? active : ""}>
+          <Route size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label="Nouveau terminal" shortcut={label("newTerminal")} side="right">

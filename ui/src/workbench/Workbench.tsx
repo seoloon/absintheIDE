@@ -15,6 +15,7 @@ import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import { ProblemsPanel } from "../lsp/ProblemsPanel";
 import { OutputPanel } from "../lsp/OutputPanel";
 import { buildWithCargo, CargoPanel } from "../lsp/CargoPanel";
+import { RoutesPanel } from "../lsp/RoutesPanel";
 import { useFail } from "../lib/clipboard";
 import { openPreview } from "../markdown/openPreview";
 import { Mark } from "../brand/Mark";
@@ -41,14 +42,16 @@ function Welcome(_: IDockviewPanelProps) {
 
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
-  problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel,
+  problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel,
 };
 
-const isFiles = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "files";
+const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;
+const isFiles = (p: { params?: unknown }) => kindOf(p) === "files";
 
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
-  const [filesShown, setFilesShown] = useState(false);
+  // Side panels shown in the window (their activity bar buttons look pressed).
+  const [shown, setShown] = useState({ files: false, routes: false });
   const [win, setWin] = useState<WindowStatus | null>(null);
   const dialogs = useDialogs();
   // A new function each render: read through a ref, so the shortcuts are not bound again each time.
@@ -60,8 +63,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   useEffect(() => {
     if (!api) return;
     const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
-    const track = () => setFilesShown(api.panels.some(isFiles));
-    const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track)];
+    const visible = (type: string) => api.panels.some((p) => kindOf(p) === type && p.api.isVisible);
+    const track = () => setShown({ files: visible("files"), routes: visible("routes") });
+    const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track), api.onDidActivePanelChange(track), api.onDidLayoutChange(track)];
     track();
     return () => { unbind.forEach((u) => u()); subs.forEach((s) => s.dispose()); };
   }, [api, windowLabel, info.dock]);
@@ -90,13 +94,14 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     void core.openTerminal(windowLabel).then((p) => api?.getPanel(p.id)?.api.setActive());
   }, [api, windowLabel]);
 
-  // Activity bar: show the project tree, focus it, or hide it when it is already focused.
-  const toggleFiles = useCallback(() => {
+  // Activity bar: show the project tree (or the routes), focus it, or hide it when it is already focused. They share
+  // the side group: showing one hides the other.
+  const toggle = useCallback((type: "files" | "routes") => {
     if (!api) return;
-    const files = api.panels.find(isFiles);
-    if (!files) void core.addPanel(windowLabel, { type: "files" });
-    else if (api.activePanel?.id === files.id) files.api.close();
-    else files.api.setActive();
+    const panel = api.panels.find((p) => kindOf(p) === type);
+    if (!panel) void core.addPanel(windowLabel, { type }).then((p) => api.getPanel(p.id)?.api.setActive());
+    else if (api.activePanel?.id === panel.id) panel.api.close();
+    else panel.api.setActive();
   }, [api, windowLabel]);
 
   // One « Réglages », « Problèmes », « Cargo » and « Sortie » panel per window: focus it, or open it in its place.
@@ -188,7 +193,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       <div className="flex h-full flex-col bg-bg">
         <TitleRow windowCount={win?.windowCount ?? 1} />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
-          <ActivityBar filesActive={filesShown} onFiles={toggleFiles} onTerminal={openTerminal} onSettings={openSettings} />
+          <ActivityBar filesActive={shown.files} routesActive={shown.routes} onFiles={() => toggle("files")} onRoutes={() => toggle("routes")} onTerminal={openTerminal} onSettings={openSettings} />
           <div className="min-w-0 flex-1">
             <DockviewReact
               className="h-full"

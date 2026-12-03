@@ -169,6 +169,7 @@ pub fn run() {
             projects::close_workspace,
             projects::close_project,
             projects::list_dir,
+            projects::next_routes,
             projects::create_file,
             projects::create_dir,
             projects::rename_path,

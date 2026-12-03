@@ -13,7 +13,11 @@
 #                          languages.toml utilisateur, puis la mise à jour (<données>/servers), la version livrée, le PATH.
 #   install                commande proposée (et exécutée après confirmation) si le serveur manque ;
 #                          {servers} = dossier des serveurs npm géré par l'IDE
-#   init_options, settings initializationOptions, et réponses à workspace/configuration (clé = section)
+#   init_options, settings initializationOptions, et réponses à workspace/configuration (clé = section) ;
+#                          {root} et {root_uri} y sont remplacés par la racine du serveur (chemin, URI file://)
+#
+# Plusieurs serveurs pour un fichier (un .tsx : vtsls, ESLint, Tailwind) : complétions et actions de code des
+# serveurs réunies, le reste demandé au premier serveur capable dans l'ordre des [[server]].
 
 [[language]]
 id = "rust"
@@ -87,16 +91,23 @@ languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
 root_markers = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml"]
 module = "vscode-langservers-extracted"
 package = "vscode-langservers-extracted"
-
-[[server]]
-id = "tailwindcss"
-command = "tailwindcss-language-server"
-args = ["--stdio"]
-languages = ["html", "css", "scss", "typescriptreact", "javascriptreact"]
-root_markers = [{ file = "package.json", contains = "tailwindcss" }]
-workspace_markers = ["pnpm-workspace.yaml"]
-module = "tailwindcss-language-server"
-package = "@tailwindcss/language-server"
+# Les réglages que vscode-eslint-language-server attend du client (repris de nvim-lspconfig). ESLint 8.57+ choisit
+# lui-même entre configuration « flat » (eslint.config.*) et .eslintrc : experimental.useFlatConfig reste à false.
+[server.settings]
+validate = "on"
+useESLintClass = false
+experimental = { useFlatConfig = false }
+codeActionOnSave = { enable = false, mode = "all" }
+format = true
+quiet = false
+onIgnoredFiles = "off"
+rulesCustomizations = []
+run = "onType"
+problems = { shortenToSingleLine = false }
+nodePath = ""
+workingDirectory = { mode = "location" }
+workspaceFolder = { uri = "{root_uri}", name = "{root}" }
+codeAction = { disableRuleComment = { enable = true, location = "separateLine" }, showDocumentation = { enable = true } }
 
 [[server]]
 id = "css"
@@ -121,6 +132,17 @@ args = ["--stdio"]
 languages = ["json"]
 module = "vscode-langservers-extracted"
 package = "vscode-langservers-extracted"
+
+# Après les serveurs propres au langage : le CSS et le HTML répondent d'abord (survol, formatage).
+[[server]]
+id = "tailwindcss"
+command = "tailwindcss-language-server"
+args = ["--stdio"]
+languages = ["html", "css", "scss", "typescriptreact", "javascriptreact"]
+root_markers = [{ file = "package.json", contains = "tailwindcss" }]
+workspace_markers = ["pnpm-workspace.yaml"]
+module = "tailwindcss-language-server"
+package = "@tailwindcss/language-server"
 
 [[server]]
 id = "taplo"

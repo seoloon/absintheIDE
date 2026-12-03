@@ -3,7 +3,7 @@ import { Kbd, Switch } from "@coresys/cscl-ui";
 import { Segmented } from "../lib/Segmented";
 import { BINDINGS } from "../workbench/keymap";
 import { useShortcutLabel } from "../workbench/shortcuts";
-import { settings, subscribeSettings, updateSettings, type Density, type Theme } from "../lib/settings";
+import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Density, type Theme } from "../lib/settings";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -50,6 +50,25 @@ export function SettingsForm() {
         <Row label="Vérifier avec Clippy" hint="rust-analyzer vérifie le code Rust avec cargo clippy au lieu de cargo check.">
           <Switch label="Vérifier avec Clippy" checked={s.clippyCheck} onChange={(clippyCheck) => void updateSettings({ clippyCheck })} />
         </Row>
+      </div>
+      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Formater à l’enregistrement</h2>
+      <div className="divide-y divide-border">
+        {FORMAT_LANGUAGES.map((l) => {
+          const on = s.formatOnSave.includes(l.id);
+          // Prettier only formats the web languages (`absinthe_lsp::prettier`); « Formater » itself is Maj+Alt+F.
+          const hint = ["typescript", "css", "html", "json"].includes(l.id)
+            ? `Prettier du projet s’il est configuré, sinon le serveur de langage (comme ${shortcut("format")}).`
+            : `Le serveur de langage (comme ${shortcut("format")}).`;
+          return (
+            <Row key={l.id} label={l.label} hint={hint}>
+              <Switch
+                label={`Formater ${l.label} à l’enregistrement`}
+                checked={on}
+                onChange={(v) => void updateSettings({ formatOnSave: v ? [...s.formatOnSave, l.id] : s.formatOnSave.filter((x) => x !== l.id) })}
+              />
+            </Row>
+          );
+        })}
       </div>
       {/* Read-only in Phase 1 (customization: Phase 3); generated from the bindings the app actually uses. */}
       <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Raccourcis clavier</h2>

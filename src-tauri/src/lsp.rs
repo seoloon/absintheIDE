@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use absinthe_core::document::{DocSnapshot, Document};
-use absinthe_core::events::{EventSink, LspState};
+use absinthe_core::events::{CoreEvent, EventSink, LspState};
 use absinthe_core::fs::Fs;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
@@ -22,7 +22,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
 
-/// Servers of each open document, in priority order (the first one is the editor's channel).
+/// Servers of each open document, in priority order (the editor's channel talks to them all: `Lsp::channel`).
 pub type DocServers = HashMap<(WorkspaceId, DocId), Vec<ServerKey>>;
 
 /// Where the user's `languages.toml` lives: `ABSINTHE_CONFIG_DIR` (tests) or the app's config folder.
@@ -123,29 +123,111 @@ pub fn closed(core: &Core, ws: WorkspaceId, doc: DocId, path: &Path) {
     }
 }
 
-/// What an editor opens: the document, its channel (`lsp`: the server its LSP client talks to) and the
-/// URI servers know it by.
+/// What an editor opens: the document, its channel (`lsp`: what its LSP client talks to, opaque), the servers
+/// behind it (`id@root`, in priority order: their diagnostics are the editor's) and the URI servers know it by.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedDoc {
     #[serde(flatten)]
     pub snapshot: DocSnapshot,
     pub lsp: Option<String>,
+    pub servers: Vec<String>,
     pub uri: String,
 }
 
 pub fn opened(core: &Core, ws: WorkspaceId, snapshot: DocSnapshot, path: &Path) -> OpenedDoc {
-    let lsp = core.doc_servers.lock().unwrap().get(&(ws, snapshot.id)).and_then(|k| k.first()).map(ToString::to_string);
-    OpenedDoc { snapshot, lsp, uri: absinthe_lsp::uri::path_to_uri(path) }
+    let keys = core.doc_servers.lock().unwrap().get(&(ws, snapshot.id)).cloned().unwrap_or_default();
+    OpenedDoc { snapshot, lsp: core.lsp.channel(&keys), servers: keys.iter().map(ToString::to_string).collect(), uri: absinthe_lsp::uri::path_to_uri(path) }
 }
 
-/// A message from `window`'s LSP client of `server`. Sent one at a time by the window (order matters).
+/// A message from `window`'s LSP client of channel `server`. Sent one at a time by the window (order matters).
 #[tauri::command]
-pub async fn lsp_send(core: State<'_, Core>, window: WindowId, server: String, message: String) -> Result<(), String> {
-    let key: ServerKey = server.parse().map_err(|_| format!("serveur inconnu : {server}"))?;
-    let msg = serde_json::from_str(&message).map_err(|e| format!("message LSP illisible : {e}"))?;
-    core.lsp.client_message(&key, &window, msg);
-    Ok(())
+pub async fn lsp_send(app: AppHandle, core: State<'_, Core>, window: WindowId, server: String, message: String) -> Result<(), String> {
+    let msg: Value = serde_json::from_str(&message).map_err(|e| format!("message LSP illisible : {e}"))?;
+    if msg["method"] == "textDocument/formatting"
+        && let Some(job) = prettier_job(&core, &window, &msg).await
+    {
+        tauri::async_runtime::spawn(async move {
+            let message = job.run(&app).await;
+            app.state::<Core>().sink.to_window(&window, CoreEvent::LspMessage { server, message });
+        });
+        return Ok(());
+    }
+    core.lsp.channel_message(&server, &window, msg)
+}
+
+/// « Formater » a file of the window's project that has a Prettier configuration: the project's Prettier.
+struct PrettierJob {
+    id: Value,
+    ws: WorkspaceId,
+    path: PathBuf,
+    prettier: PathBuf,
+    node: PathBuf,
+    text: String,
+    version: u64,
+}
+
+async fn prettier_job(core: &Core, window: &WindowId, msg: &Value) -> Option<PrettierJob> {
+    let path = uri_to_path(msg.pointer("/params/textDocument/uri")?.as_str()?)?;
+    let (ws, root, text, version) = {
+        let a = core.app.lock().unwrap();
+        let w = a.workspace_of(window).and_then(|ws| a.workspace(ws))?;
+        let d = w.docs.get(w.docs.id_for(&path)?)?;
+        (w.id, w.root.clone(), d.rope().to_string(), d.version())
+    };
+    let file = path.clone();
+    let prettier = tauri::async_runtime::spawn_blocking(move || absinthe_lsp::prettier::find(&root, &file)).await.ok()??;
+    // The shipped Node, as for the servers; `node` of the PATH when running without it.
+    let node = core.servers.node().unwrap_or_else(|| "node".into());
+    Some(PrettierJob { id: msg.get("id").cloned().unwrap_or_default(), ws, path, prettier, node, text, version })
+}
+
+impl PrettierJob {
+    /// The answer to the window's request: the edits, or why Prettier failed.
+    async fn run(self, app: &AppHandle) -> Value {
+        let reply = |r: Result<Value, (i64, String)>| match r {
+            Ok(result) => serde_json::json!({ "jsonrpc": "2.0", "id": self.id, "result": result }),
+            Err((code, message)) => serde_json::json!({ "jsonrpc": "2.0", "id": self.id, "error": { "code": code, "message": message } }),
+        };
+        let formatted = match self.prettier_output().await {
+            Ok(text) => text,
+            Err(e) => return reply(Err((-32803, e))),
+        };
+        let core = app.state::<Core>();
+        let now = {
+            let a = core.app.lock().unwrap();
+            a.workspace(self.ws).and_then(|w| w.docs.get(w.docs.id_for(&self.path)?)).map(|d| d.version())
+        };
+        if now != Some(self.version) {
+            return reply(Err((-32801, "le document a changé pendant le formatage".into())));
+        }
+        reply(Ok(Value::Array(absinthe_lsp::prettier::edits(&self.text, &formatted))))
+    }
+
+    /// Prettier's output for the document's text (a process of its own: no shell, arguments as given).
+    async fn prettier_output(&self) -> Result<String, String> {
+        use tokio::io::AsyncWriteExt;
+        let mut cmd = tokio::process::Command::new(&self.node);
+        cmd.arg(&self.prettier).arg("--stdin-filepath").arg(&self.path).current_dir(self.path.parent().unwrap_or(Path::new(".")));
+        cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+        #[cfg(windows)]
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        let mut child = cmd.spawn().map_err(|e| format!("Prettier n'a pas pu démarrer ({}) : {e}", self.node.display()))?;
+        let mut stdin = child.stdin.take().ok_or("Prettier : entrée indisponible")?;
+        let text = self.text.clone();
+        // Written while the output is read: a big file would fill both pipes otherwise.
+        let writing = tokio::spawn(async move { stdin.write_all(text.as_bytes()).await });
+        let out = tokio::time::timeout(std::time::Duration::from_secs(30), child.wait_with_output())
+            .await
+            .map_err(|_| "Prettier n'a pas répondu en 30 s".to_string())?
+            .map_err(|e| format!("Prettier : {e}"))?;
+        let _ = writing.await;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("Prettier : {}", err.trim().lines().take(8).collect::<Vec<_>>().join("\n")));
+        }
+        String::from_utf8(out.stdout).map_err(|_| "Prettier : sortie illisible (pas en UTF-8)".into())
+    }
 }
 
 #[derive(Serialize)]

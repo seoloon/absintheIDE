@@ -18,18 +18,21 @@ interface CodeAction { title: string; kind?: string; isPreferred?: boolean; disa
 /** What `textDocument/codeAction` returns: code actions, or bare commands (`command` is then a string). */
 type Action = CodeAction | LspCommand;
 
-/** The server key (`id@root`) of the editor's channel: only its diagnostics are sent back to it. */
-export const channelServer = Facet.define<string, string>({ combine: (v) => v[0] ?? "" });
+/** The server keys (`id@root`) behind the editor's channel: only their diagnostics are sent back to it. */
+export const channelServers = Facet.define<string[], string[]>({ combine: (v) => v[0] ?? [] });
 
 interface Found { from: number; to: number; diagnostic: Diagnostic; lsp: LspDiagnostic }
 
-/** The channel's diagnostics touching `from..to`. */
+/** The channel's diagnostics touching `from..to`. With several servers, each is tagged with its server: the core
+ * gives each server its own (`absintheServer`, removed before it is sent). */
 function diagnosticsIn(state: EditorState, from: number, to: number): Found[] {
-  const server = state.facet(channelServer);
+  const servers = state.facet(channelServers);
   const found: Found[] = [];
   forEachDiagnostic(state, (diagnostic, f, t) => {
     const origin = originOf(diagnostic);
-    if (origin?.server === server && f <= to && t >= from) found.push({ from: f, to: t, diagnostic, lsp: origin.diagnostic });
+    if (!origin || !servers.includes(origin.server) || f > to || t < from) return;
+    const lsp = servers.length > 1 ? { ...origin.diagnostic, absintheServer: origin.server } : origin.diagnostic;
+    found.push({ from: f, to: t, diagnostic, lsp });
   });
   return found;
 }
@@ -219,9 +222,9 @@ const bulb = new BulbMarker();
 
 /** Corrections in the diagnostic's hover card, the Alt+Enter list, and a light bulb in the gutter on the
  * cursor's line when it has a diagnostic. */
-export function codeActions(server: string): Extension {
+export function codeActions(servers: string[]): Extension {
   return [
-    channelServer.of(server),
+    channelServers.of(servers),
     popupField,
     Prec.highest(keymap.of([
       { key: "ArrowDown", run: move(1) },
