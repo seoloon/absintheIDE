@@ -12,6 +12,7 @@ use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
 use absinthe_lsp::config::Registry;
 use absinthe_lsp::process::LocalLauncher;
+use absinthe_lsp::resolve::{self, Dirs, Module};
 use absinthe_core::project::is_within;
 use absinthe_lsp::uri::uri_to_path;
 use absinthe_lsp::{BoxFuture, EditHandler, Lsp, ServerKey};
@@ -30,8 +31,8 @@ pub fn config_dir(app_config: PathBuf) -> PathBuf {
 }
 
 /// The defaults plus `<config>/languages.toml`; an unreadable or invalid file keeps the defaults and returns
-/// why (shown in « Sortie »). Read once at startup (small file, before any window). `servers`: `<data>/servers`.
-pub fn create(app: AppHandle, config: &Path, servers: &Path, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>) -> (Lsp, Option<String>) {
+/// why (shown in « Sortie »). Read once at startup (small file, before any window).
+pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>) -> (Lsp, Option<String>) {
     let file = config.join("languages.toml");
     let (user, unreadable) = match std::fs::read_to_string(&file) {
         Ok(text) => (Some(text), None),
@@ -39,9 +40,11 @@ pub fn create(app: AppHandle, config: &Path, servers: &Path, fs: Arc<dyn Fs>, si
         Err(e) => (None, Some(format!("languages.toml illisible : {e}"))),
     };
     let (mut registry, invalid) = Registry::load(user.as_deref());
-    registry.set_servers_dir(servers);
+    if let Some(updated) = &servers.updated {
+        registry.set_servers_dir(updated);
+    }
     let error = unreadable.or(invalid).map(|e| format!("{}\n{e}\nLes réglages par défaut sont utilisés.", file.display()));
-    (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher), Arc::new(ServerEdits(app))), error)
+    (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher { dirs: servers.clone() }), Arc::new(ServerEdits(app))), error)
 }
 
 /// `workspace/applyEdit` from a server: applied in the project holding its files (the innermost one).
@@ -231,10 +234,144 @@ pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_,
     Ok(info)
 }
 
+/// One module change at a time (two windows clicking at once would share the download folder).
+static MODULE_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+const ASIDE: &str = ".ancien-";
+
+/// The servers of `module` in the default `languages.toml`; an unknown id (from a window) is refused.
+fn module_servers(module: &str) -> Result<Vec<absinthe_lsp::config::ServerConfig>, String> {
+    let servers: Vec<_> = Registry::load(None).0.servers().iter().filter(|s| s.module.as_deref() == Some(module)).cloned().collect();
+    if servers.is_empty() { Err(format!("module inconnu : {module}")) } else { Ok(servers) }
+}
+
+/// Makes `new` (`None`: nothing, back to the shipped version) the module `id` in `updated`. The current folder
+/// is moved aside, not deleted: a running server's files can be renamed but not deleted (Windows).
+fn replace_module(updated: &Path, id: &str, new: Option<&Path>) -> std::io::Result<()> {
+    let current = updated.join(id);
+    if current.exists() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+        std::fs::rename(&current, updated.join(format!("{ASIDE}{id}-{stamp}")))?;
+    }
+    if let Some(new) = new {
+        std::fs::rename(new, &current)?;
+    }
+    Ok(())
+}
+
+/// Deletes the folders moved aside by earlier changes, once their servers have let go of them (else next time).
+fn forget_old_modules(updated: &Path) {
+    for e in std::fs::read_dir(updated).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(ASIDE) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// Relaunches the running servers of a module that changed: they resolve their command again.
+fn restart_servers(core: &Core, servers: &[absinthe_lsp::config::ServerConfig]) {
+    for (key, _) in core.lsp.servers() {
+        if let Ok(k) = key.parse::<ServerKey>()
+            && servers.iter().any(|s| s.id == k.server)
+        {
+            core.lsp.restart(&k);
+        }
+    }
+}
+
+/// « Réglages › Modules »: the servers shipped with the IDE, as installed now (version, source, size).
+#[tauri::command]
+pub async fn lsp_modules(core: State<'_, Core>) -> Result<Vec<Module>, String> {
+    let (registry, dirs) = (core.lsp.registry().clone(), core.servers.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(updated) = &dirs.updated {
+            forget_old_modules(updated);
+        }
+        resolve::modules(&registry, &dirs)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// « Mettre à jour » (the user's click is the consent): the shipped Node runs the shipped `fetch-servers.mjs`,
+/// which installs the module's latest version (npm, or the publisher's release, checked against its published
+/// SHA-256 when there is one) into `<data>/servers/<id>`; it then wins over the shipped one and its running
+/// servers relaunch. Resolves with the error to show, the end of the script's output.
+#[tauri::command]
+pub async fn lsp_update_module(core: State<'_, Core>, id: String) -> Result<(), String> {
+    let servers = module_servers(&id)?;
+    let _one = MODULE_CHANGE.lock().await;
+    let (Some(updated), Some(bundled), Some(node)) = (core.servers.updated.clone(), core.servers.bundled.clone(), core.servers.node()) else {
+        return Err("Les serveurs livrés avec l’IDE sont introuvables : la mise à jour est impossible.".into());
+    };
+    let staging = updated.join(format!(".nouveau-{id}"));
+    std::fs::create_dir_all(&updated).map_err(|e| format!("{} : {e}", updated.display()))?;
+    let mut script = tokio::process::Command::new(node);
+    script.arg(bundled.join("fetch-servers.mjs")).arg("update").arg(&staging).arg(&id).args(servers[0].package.as_deref()).kill_on_drop(true);
+    #[cfg(windows)]
+    script.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let out = script.output().await.map_err(|e| format!("Node livré : {e}"))?;
+    if !out.status.success() {
+        let _ = std::fs::remove_dir_all(&staging);
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let tail: Vec<&str> = text.lines().rev().take(12).collect();
+        return Err(tail.into_iter().rev().collect::<Vec<_>>().join("\n"));
+    }
+    let moved = (updated.clone(), id.clone());
+    tauri::async_runtime::spawn_blocking(move || replace_module(&moved.0, &moved.1, Some(&staging)))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{id} : {e}"))?;
+    restart_servers(&core, &servers);
+    Ok(())
+}
+
+/// « Revenir à la version livrée »: the update is set aside (deleted later) and the module's servers relaunch.
+#[tauri::command]
+pub async fn lsp_reset_module(core: State<'_, Core>, id: String) -> Result<(), String> {
+    let servers = module_servers(&id)?;
+    let _one = MODULE_CHANGE.lock().await;
+    let updated = core.servers.updated.clone().ok_or("dossier des données introuvable")?;
+    let module = id.clone();
+    tauri::async_runtime::spawn_blocking(move || replace_module(&updated, &module, None))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{id} : {e}"))?;
+    restart_servers(&core, &servers);
+    Ok(())
+}
+
 /// Rename and code actions: `window`'s project takes the edit, whole or not at all. `local`: URIs of the
 /// documents the window has an editor for; their changes come back for the window to apply (undoable).
 #[tauri::command]
 pub async fn lsp_apply_edit(core: State<'_, Core>, window: WindowId, edit: Value, local: Vec<String>) -> Result<crate::documents::EditOutcome, String> {
     let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
     crate::documents::apply_workspace_edit(&core, ws, Some(&window), &edit, &local).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn module_update_and_reset_swap_folders() {
+        let dir = std::env::temp_dir().join(format!("absinthe-modules-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let updated = dir.as_path();
+        let staging = updated.join(".nouveau-taplo");
+        std::fs::create_dir(&staging).unwrap();
+        std::fs::write(staging.join("version"), "0.11.0").unwrap();
+        replace_module(updated, "taplo", Some(&staging)).unwrap();
+        assert_eq!(std::fs::read_to_string(updated.join("taplo").join("version")).unwrap(), "0.11.0");
+        assert!(!staging.exists());
+        // « Revenir à la version livrée »: set aside, then deleted.
+        replace_module(updated, "taplo", None).unwrap();
+        assert!(!updated.join("taplo").exists());
+        assert_eq!(std::fs::read_dir(updated).unwrap().count(), 1, "one folder set aside");
+        forget_old_modules(updated);
+        assert_eq!(std::fs::read_dir(updated).unwrap().count(), 0);
+        assert!(module_servers("../taplo").is_err(), "only modules of languages.toml");
+        assert_eq!(module_servers("vscode-langservers-extracted").unwrap().len(), 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

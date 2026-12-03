@@ -49,7 +49,7 @@ async fn rust_analyzer_publishes_diagnostics_and_answers_hover() {
     let (registry, err) = Registry::load(Some(&user));
     assert_eq!(err, None);
     let sink = Arc::new(RecordingSink::default());
-    let lsp = Lsp::new(registry, Arc::new(LocalFs), sink.clone(), Arc::new(LocalLauncher), Arc::new(NoEdits));
+    let lsp = Lsp::new(registry, Arc::new(LocalFs), sink.clone(), Arc::new(LocalLauncher::default()), Arc::new(NoEdits));
 
     let keys = lsp.servers_for(&root, &main).await;
     assert_eq!(keys.len(), 1);

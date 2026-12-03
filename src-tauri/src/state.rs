@@ -7,7 +7,8 @@ use absinthe_core::events::{CoreEvent, EventSink};
 use absinthe_core::fs::{Fs, LocalFs};
 use absinthe_core::ids::{WindowId, WorkspaceId};
 use absinthe_core::persist::Store;
-use tauri::{AppHandle, Emitter};
+use absinthe_lsp::resolve::{Dirs, PLATFORM};
+use tauri::{AppHandle, Emitter, Manager};
 
 pub struct Core {
     pub app: Mutex<App>,
@@ -23,13 +24,16 @@ pub struct Core {
     pub doc_servers: Mutex<crate::lsp::DocServers>,
     /// Why the user's `languages.toml` was ignored, if it was.
     pub lsp_config_error: Option<String>,
+    /// Language servers shipped with the app, and their updates (« Réglages › Modules »).
+    pub servers: Dirs,
 }
 
 impl Core {
     pub fn new(app: AppHandle, data_dir: std::path::PathBuf, config_dir: &std::path::Path) -> Self {
         let fs: Arc<dyn Fs> = Arc::new(LocalFs);
         let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.clone()));
-        let (lsp, lsp_config_error) = crate::lsp::create(app, config_dir, &data_dir.join("servers"), fs.clone(), sink.clone());
+        let servers = Dirs { updated: Some(data_dir.join("servers")), bundled: app.path().resource_dir().ok().map(|r| r.join("servers").join(PLATFORM)) };
+        let (lsp, lsp_config_error) = crate::lsp::create(app, config_dir, &servers, fs.clone(), sink.clone());
         Self {
             app: Mutex::new(App::new()),
             store: Arc::new(Store::new(data_dir)),
@@ -40,6 +44,7 @@ impl Core {
             lsp,
             doc_servers: Mutex::default(),
             lsp_config_error,
+            servers,
         }
     }
 }

@@ -7,6 +7,7 @@ pub mod edit;
 pub mod framing;
 pub mod mux;
 pub mod process;
+pub mod resolve;
 pub mod root;
 pub mod supervisor;
 pub mod text;

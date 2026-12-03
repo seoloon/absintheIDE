@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { Button, useDialogs } from "@coresys/cscl-ui";
+import { core, type LspModule } from "../lib/core";
+import { serverId, stateLabel, useServers } from "../lsp/ServerStatus";
+import { useWorkbench } from "../workbench/context";
+
+const SOURCE: Record<LspModule["source"], string> = {
+  bundled: "Version livrée",
+  updated: "Mise à jour",
+  system: "Système (PATH)",
+  user: "Personnalisé (languages.toml)",
+};
+
+const megabytes = (bytes: number) => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(bytes / 1e6)} Mo`;
+
+/** « Réglages › Modules »: the language servers shipped with the IDE (version, source, size, state of their
+ * servers), « Mettre à jour » to the latest version and « Revenir à la version livrée ». Nothing changes by itself. */
+export function ModulesPanel() {
+  const { windowLabel } = useWorkbench();
+  const dialogs = useDialogs();
+  const { states } = useServers(windowLabel);
+  const [modules, setModules] = useState<LspModule[] | null>(null);
+  const [busy, setBusy] = useState<{ id: string; label: string } | null>(null);
+  const refresh = useCallback(() => core.lspModules().then(setModules, () => setModules([])), []);
+  useEffect(() => void refresh(), [refresh]);
+
+  const change = async (id: string, label: string, run: (id: string) => Promise<void>, failure: string) => {
+    setBusy({ id, label });
+    try {
+      await run(id);
+    } catch (e) {
+      void dialogs.confirm({
+        title: failure,
+        body: <pre className="selectable max-h-60 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] text-text">{String(e)}</pre>,
+        confirmLabel: "Fermer",
+        destructive: false,
+      });
+    }
+    setBusy(null);
+    await refresh();
+  };
+
+  // The running servers of a module, with their state.
+  const running = (m: LspModule) =>
+    m.servers.map((s) => {
+      const keys = [...states].filter(([k]) => serverId(k) === s);
+      return keys.length ? `${s} (${keys.map(([, st]) => stateLabel(st)).join(", ")})` : s;
+    }).join(" · ");
+
+  return (
+    <div className="flex flex-col">
+      <h2 className="pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Serveurs de langage</h2>
+      <p className="pb-2 text-xs text-text-muted">
+        Livrés avec l’IDE. « Mettre à jour » installe la dernière version publiée dans le dossier des données de l’IDE ;
+        elle remplace la version livrée jusqu’à « Revenir à la version livrée ».
+      </p>
+      {modules === null ? (
+        <span className="py-3 text-xs text-text-muted">Chargement…</span>
+      ) : (
+        <div className="divide-y divide-border">
+          {modules.map((m) => (
+            <div key={m.id} className="flex items-center gap-6 py-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px]">
+                  {m.id} <span className="font-mono text-[12px] text-text-muted">{m.version ?? "introuvable"}</span>
+                </span>
+                <span className="text-xs text-text-muted">{SOURCE[m.source]}{m.size > 0 && ` · ${megabytes(m.size)}`}</span>
+                <span className="truncate text-xs text-text-muted" title={running(m)}>Serveurs : {running(m)}</span>
+              </div>
+              {busy?.id === m.id ? (
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-text-muted">
+                  <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />{busy.label}
+                </span>
+              ) : (
+                <span className="flex shrink-0 gap-2">
+                  {m.source === "updated" && (
+                    <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void change(m.id, "Retour à la version livrée…", core.lspResetModule, "Retour à la version livrée impossible")}>
+                      Revenir à la version livrée
+                    </Button>
+                  )}
+                  <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void change(m.id, "Mise à jour…", core.lspUpdateModule, `Mise à jour de ${m.id} impossible`)}>
+                    Mettre à jour
+                  </Button>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

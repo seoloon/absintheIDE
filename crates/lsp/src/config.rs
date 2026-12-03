@@ -53,6 +53,13 @@ pub struct ServerConfig {
     #[serde(default)]
     pub workspace_markers: Vec<Marker>,
     pub install: Option<String>,
+    /// Shipped with the IDE (`<resources>/servers`, updatable into `<data>/servers`): the folder of its module.
+    pub module: Option<String>,
+    /// npm package of the module, run with the shipped Node (`node <its bin entry>`).
+    pub package: Option<String>,
+    /// Declared or replaced by the user's `languages.toml`: its command runs as written.
+    #[serde(skip)]
+    pub user: bool,
     #[serde(default)]
     pub init_options: Value,
     #[serde(default)]
@@ -105,7 +112,8 @@ impl Registry {
         let defaults: File = toml::from_str(DEFAULTS).expect("languages.toml embarqué invalide");
         let mut reg = Registry { languages: defaults.language, servers: defaults.server };
         let error = match user.map(toml::from_str::<File>) {
-            Some(Ok(u)) => {
+            Some(Ok(mut u)) => {
+                u.server.iter_mut().for_each(|s| s.user = true);
                 merge(&mut reg.languages, u.language, |l| &l.id);
                 merge(&mut reg.servers, u.server, |s| &s.id);
                 None
@@ -132,6 +140,10 @@ impl Registry {
 
     pub fn server(&self, id: &str) -> Option<&ServerConfig> {
         self.servers.iter().find(|s| s.id == id)
+    }
+
+    pub fn servers(&self) -> &[ServerConfig] {
+        &self.servers
     }
 
     /// `{servers}` in install commands = `dir`, the IDE's folder for npm servers, quoted for the terminal's shell.
@@ -163,16 +175,25 @@ mod tests {
         assert_eq!(reg.language_of(Path::new("A.TSX")), Some("typescriptreact"));
         assert!(ids(&reg, "README.md").is_empty());
         let ra = reg.server("rust-analyzer").unwrap();
-        assert_eq!(ra.install.as_deref(), Some("rustup component add rust-analyzer"));
+        assert_eq!((ra.install.as_deref(), ra.module.as_deref()), (None, Some("rust-analyzer")), "shipped: nothing to install");
+        assert_eq!(reg.server("json").unwrap().package.as_deref(), Some("vscode-langservers-extracted"));
+        assert!(reg.servers().iter().all(|s| s.module.is_some() && !s.user), "every default server is shipped");
         assert_eq!(ra.workspace_markers, [Marker { file: "Cargo.toml".into(), contains: Some("[workspace]".into()) }]);
         assert_eq!(reg.server("vtsls").unwrap().settings["vtsls"]["autoUseWorkspaceTsdk"], true);
     }
 
     #[test]
     fn install_commands_use_the_servers_dir() {
-        let (mut reg, _) = Registry::load(None);
+        let user = r#"
+            [[server]]
+            id = "pyright"
+            command = "pyright-langserver"
+            languages = ["python"]
+            install = "npm install --prefix {servers} pyright"
+        "#;
+        let (mut reg, _) = Registry::load(Some(user));
         reg.set_servers_dir(Path::new("C:/Users/A B/absinthe/servers"));
-        assert_eq!(reg.server("vtsls").unwrap().install.as_deref(), Some("npm install --prefix 'C:/Users/A B/absinthe/servers' @vtsls/language-server"));
+        assert_eq!(reg.server("pyright").unwrap().install.as_deref(), Some("npm install --prefix 'C:/Users/A B/absinthe/servers' pyright"));
         assert_eq!(shell_quote(r"C:\Users\ab_1\AppData\dev.coresys.absinthe\servers"), r"C:\Users\ab_1\AppData\dev.coresys.absinthe\servers", "plain: as is");
         // A space, a quote and a dollar sign (expanded by PowerShell inside double quotes): one literal word.
         let odd = shell_quote("C:/Users/O'Neil $x/servers");
@@ -181,7 +202,6 @@ mod tests {
         } else {
             assert_eq!(odd, r"'C:/Users/O'\''Neil $x/servers'");
         }
-        assert_eq!(reg.server("rust-analyzer").unwrap().install.as_deref(), Some("rustup component add rust-analyzer"));
     }
 
     #[test]
@@ -212,6 +232,7 @@ mod tests {
         let (reg, err) = Registry::load(Some(user));
         assert_eq!(err, None);
         assert_eq!(reg.server("rust-analyzer").unwrap().command, "C:/outils/rust-analyzer.exe");
+        assert!(reg.server("rust-analyzer").unwrap().user && !reg.server("vtsls").unwrap().user);
         assert_eq!(ids(&reg, "main.py"), ["pyright"]);
         assert_eq!(ids(&reg, "a.tsx"), ["vtsls", "tailwindcss"], "eslint disabled");
     }

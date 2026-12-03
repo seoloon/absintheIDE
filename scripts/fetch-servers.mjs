@@ -1,0 +1,202 @@
+// Language servers shipped with the IDE (conception §7). No dependency: it also runs from the app's resources.
+//
+//   node scripts/fetch-servers.mjs [--dev]
+//     Build (beforeDevCommand / beforeBuildCommand): downloads Node and the native servers of servers/manifest.toml,
+//     checks their SHA-256, installs servers/package-lock.json with that Node's npm (`npm ci`), all into
+//     src-tauri/resources/servers/<platform>/ (ignored by git), and writes THIRD_PARTY_LICENSES.md. Returns at once
+//     when nothing changed. --dev: a failure only warns (servers then come from PATH) and the dev loop goes on.
+//
+//   <shipped node> fetch-servers.mjs update <dest> <module> [<npm package>]
+//     « Mettre à jour » (Réglages › Modules), run by the IDE: the module's latest version, installed as <dest>.
+
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
+
+export const PLATFORMS = ["windows-x64", "macos-arm64", "macos-x64"];
+const SCRIPT = fileURLToPath(import.meta.url);
+// The system's bsdtar reads .zip and .tar.gz (Windows 10+, macOS); not Git's GNU tar, which may come first in PATH.
+const TAR = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe") : "tar";
+
+/** The manifest's TOML subset: `[a]` / `[a.b]` tables, and `key = <string or list of strings>` lines (JSON syntax). */
+export function parseManifest(text) {
+  const out = {};
+  let table = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const header = line.match(/^\[([\w-]+)(?:\.([\w-]+))?\]$/);
+    if (header) {
+      const [, a, b] = header;
+      out[a] ??= {};
+      table = b ? (out[a][b] = {}) : out[a];
+      continue;
+    }
+    const kv = line.match(/^([\w-]+)\s*=\s*(.+)$/);
+    if (!kv || !table) throw new Error(`manifest.toml : ligne illisible : ${line}`);
+    table[kv[1]] = JSON.parse(kv[2]);
+  }
+  return out;
+}
+
+/** The platform built for: Tauri's target when it runs the script, else this machine. */
+function platform() {
+  const os = { windows: "windows", win32: "windows", darwin: "macos" }[process.env.TAURI_ENV_PLATFORM ?? process.platform] ?? process.platform;
+  const arch = { x86_64: "x64", x64: "x64", aarch64: "arm64", arm64: "arm64" }[process.env.TAURI_ENV_ARCH ?? process.arch] ?? process.arch;
+  return `${os}-${arch}`;
+}
+
+const say = (text) => console.log(`[serveurs] ${text}`);
+const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
+/** Rewriting an unchanged file would make Cargo rebuild the app (Tauri watches its resources). */
+function writeIfChanged(file, text) {
+  if (read(file) !== text) writeFileSync(file, text);
+}
+
+async function download(url) {
+  const res = await fetch(url, { headers: { "User-Agent": "AbsintheIDE" } });
+  if (!res.ok) throw new Error(`${url} : HTTP ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+function run(cmd, args) {
+  const r = spawnSync(cmd, args, { stdio: ["ignore", "inherit", "inherit"] });
+  if (r.status !== 0) throw new Error(`${basename(cmd)} ${args.join(" ")} : ${r.error?.message ?? `code ${r.status}`}`);
+}
+
+/** Downloads `entry.url` and checks its SHA-256 (when there is one) before writing anything, then installs it as
+ * `dest`, replaced whole: the archive's content (only its `entry.root` folder, if set), or the `.gz` binary named
+ * `name`; plus a `version` file. */
+export async function install(entry, dest, name, version) {
+  say(`téléchargement de ${entry.url}`);
+  const data = await download(entry.url);
+  const sha = createHash("sha256").update(data).digest("hex");
+  if (entry.sha256 && sha !== entry.sha256) throw new Error(`${entry.url} : SHA-256 ${sha} au lieu de ${entry.sha256}, rien n'est installé`);
+  const work = `${dest}.part`;
+  rmSync(work, { recursive: true, force: true });
+  try {
+    const out = join(work, "out");
+    mkdirSync(out, { recursive: true });
+    if (/\.(zip|tar\.gz)$/.test(entry.url)) {
+      const archive = join(work, basename(new URL(entry.url).pathname));
+      writeFileSync(archive, data);
+      run(TAR, ["-xf", archive, "-C", out]);
+    } else if (entry.url.endsWith(".gz")) {
+      const bin = join(out, name + (platform().startsWith("windows") ? ".exe" : ""));
+      writeFileSync(bin, gunzipSync(data));
+      chmodSync(bin, 0o755);
+    } else {
+      throw new Error(`${entry.url} : format d'archive inconnu`);
+    }
+    const src = entry.root ? join(out, entry.root) : out;
+    // Debug symbols of Windows builds (15 MB for rust-analyzer): of no use to the IDE.
+    for (const f of readdirSync(src)) if (f.endsWith(".pdb")) rmSync(join(src, f));
+    writeFileSync(join(src, "version"), version);
+    rmSync(dest, { recursive: true, force: true });
+    renameSync(src, dest);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** npm of the Node installed in `nodeDir`, never the system's. */
+function npm(nodeDir, args) {
+  const win = existsSync(join(nodeDir, "node.exe"));
+  const node = win ? join(nodeDir, "node.exe") : join(nodeDir, "bin", "node");
+  run(node, [join(nodeDir, win ? "node_modules" : "lib/node_modules", "npm", "bin", "npm-cli.js"), ...args]);
+}
+
+const NPM_FLAGS = ["--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"];
+
+async function build() {
+  const root = dirname(dirname(SCRIPT));
+  const plat = platform();
+  if (!PLATFORMS.includes(plat)) throw new Error(`pas de serveurs livrés pour ${plat}`);
+  const out = join(root, "src-tauri", "resources", "servers", plat);
+  const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
+  const stamp = createHash("sha256").update([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8")].join("\0")).digest("hex");
+  if (read(join(out, ".stamp")) === stamp) return;
+
+  const manifest = parseManifest(manifestText);
+  mkdirSync(out, { recursive: true });
+  for (const [id, m] of Object.entries(manifest)) {
+    if (read(join(out, id, "version")) !== m.version) await install(m[plat], join(out, id), id, m.version);
+  }
+  const prefix = join(out, "npm");
+  if (read(join(prefix, "package-lock.json")) !== lock || !existsSync(join(prefix, "node_modules"))) {
+    rmSync(prefix, { recursive: true, force: true });
+    mkdirSync(prefix);
+    writeFileSync(join(prefix, "package.json"), packageJson);
+    writeFileSync(join(prefix, "package-lock.json"), lock);
+    say("npm ci (serveurs npm, avec le Node livré)");
+    npm(join(out, "node"), ["ci", "--prefix", prefix, ...NPM_FLAGS]);
+  }
+  // « Mettre à jour » runs this script, with the manifest, from the app's resources.
+  writeIfChanged(join(out, "fetch-servers.mjs"), readFileSync(SCRIPT, "utf8"));
+  writeIfChanged(join(out, "manifest.toml"), manifestText);
+  await licenses(root, manifest, lock);
+  writeFileSync(join(out, ".stamp"), stamp);
+  say(`prêts dans ${out}`);
+}
+
+/** THIRD_PARTY_LICENSES.md: each shipped program, its licence text, and every npm package of the lockfile. */
+async function licenses(root, manifest, lock) {
+  const md = [
+    "# Licences des programmes livrés avec AbsintheIDE",
+    "",
+    "Généré par `scripts/fetch-servers.mjs` depuis `servers/manifest.toml` et `servers/package-lock.json` : ne pas modifier à la main.",
+    "Ces programmes sont livrés tels quels, comme programmes séparés, dans le dossier `servers` de l'application.",
+    "",
+  ];
+  for (const [id, m] of Object.entries(manifest)) {
+    const tag = m["windows-x64"].url.match(/releases\/download\/([^/]+)\//)?.[1];
+    md.push(`## ${id} ${m.version}`, "", `Licence : ${m.license}. Source : ${m.source ?? `https://github.com/${m.repo}/releases/tag/${tag}`}`, "");
+    if (!m.licenses) md.push("Texte complet : fichier `LICENSE` livré avec le programme.", "");
+    for (const url of m.licenses ?? []) md.push(`Texte : ${url}`, "", "```text", (await download(url)).toString("utf8").trimEnd(), "```", "");
+  }
+  md.push("## Serveurs npm", "", "Installés depuis `servers/package-lock.json` ; chaque paquet est livré avec son propre fichier de licence.", "", "| Paquet | Version | Licence |", "|---|---|---|");
+  for (const [path, p] of Object.entries(JSON.parse(lock).packages)) {
+    if (path) md.push(`| ${path.replace(/^.*node_modules\//, "")} | ${p.version} | ${p.license ?? "non précisée"} |`);
+  }
+  writeIfChanged(join(root, "THIRD_PARTY_LICENSES.md"), md.join("\n") + "\n");
+}
+
+/** The latest published version of `module` (an npm package, or a binary of the manifest) installed as `dest`. */
+async function update(dest, module, pkg) {
+  if (pkg) {
+    // The shipped Node: <node>/node.exe on Windows, <node>/bin/node elsewhere.
+    const nodeDir = process.platform === "win32" ? dirname(process.execPath) : dirname(dirname(process.execPath));
+    rmSync(dest, { recursive: true, force: true });
+    say(`npm install ${pkg}@latest`);
+    npm(nodeDir, ["install", "--prefix", dest, `${pkg}@latest`, ...NPM_FLAGS]);
+    return;
+  }
+  const m = parseManifest(readFileSync(join(dirname(SCRIPT), "manifest.toml"), "utf8"))[module];
+  const entry = m?.[platform()];
+  if (!entry || !m.repo) throw new Error(`${module} : rien à mettre à jour`);
+  const asset = basename(new URL(entry.url).pathname);
+  const release = JSON.parse((await download(`https://api.github.com/repos/${m.repo}/releases/latest`)).toString("utf8"));
+  const file = release.assets?.find((a) => a.name === asset);
+  if (!file) throw new Error(`${m.repo} ${release.tag_name} : pas de fichier ${asset}`);
+  // GitHub publishes each file's SHA-256 (files uploaded since mid-2025); older publications have none.
+  const sha256 = file.digest?.startsWith("sha256:") ? file.digest.slice("sha256:".length) : undefined;
+  say(sha256 ? `empreinte publiée : ${sha256}` : "aucune empreinte publiée pour ce fichier : il n'est pas vérifié");
+  await install({ ...entry, url: file.browser_download_url, sha256 }, dest, module, release.tag_name.replace(/^v/, ""));
+}
+
+if (import.meta.main) {
+  const [mode, ...rest] = process.argv.slice(2);
+  try {
+    if (mode === "update") await update(...rest);
+    else await build();
+  } catch (e) {
+    if (mode !== "--dev") {
+      console.error(`[serveurs] ${e.message}`);
+      process.exit(1);
+    }
+    console.warn(`[serveurs] serveurs livrés non préparés (${e.message}) : ceux du PATH seront utilisés.`);
+  }
+}

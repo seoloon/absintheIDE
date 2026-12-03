@@ -30,6 +30,15 @@ export type LspState =
   | { kind: "failed"; message: string; install: string | null }
   | { kind: "stopped" };
 
+/** A language-server module shipped with the IDE (« Réglages › Modules »); `size` in bytes. */
+export interface LspModule {
+  id: string;
+  servers: string[];
+  version: string | null;
+  source: "user" | "updated" | "bundled" | "system";
+  size: number;
+}
+
 export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
   listen<CoreEvent>("core", (e) => handler(e.payload), { target: window });
 
@@ -69,4 +78,7 @@ export const core = {
   lspLog: (server: string) => invoke<string>("lsp_log", { server }),
   lspRestart: (server: string) => invoke<void>("lsp_restart", { server }),
   lspInstall: (window: string, server: string) => invoke<PanelInfo>("lsp_install", { window, server }),
+  lspModules: () => invoke<LspModule[]>("lsp_modules"),
+  lspUpdateModule: (id: string) => invoke<void>("lsp_update_module", { id }),
+  lspResetModule: (id: string) => invoke<void>("lsp_reset_module", { id }),
 };

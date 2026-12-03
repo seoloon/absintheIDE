@@ -1,0 +1,10 @@
+{
+  "name": "absinthe-servers",
+  "private": true,
+  "description": "Serveurs de langage npm livrés avec AbsintheIDE (versions figées, installés par scripts/fetch-servers.mjs avec le Node livré).",
+  "dependencies": {
+    "@tailwindcss/language-server": "0.16.0",
+    "@vtsls/language-server": "0.3.0",
+    "vscode-langservers-extracted": "4.10.0"
+  }
+}

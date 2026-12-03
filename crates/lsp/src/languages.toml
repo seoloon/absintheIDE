@@ -8,6 +8,9 @@
 #   root_markers           fichier qui marque une racine (le plus proche du fichier ouvert) ; { file, contains }
 #                          exige aussi un contenu. Aucun marqueur trouvé : pas de serveur. Liste vide : racine du projet.
 #   workspace_markers      le plus haut dossier (jusqu'à la racine du projet) qui en contient un devient la racine
+#   module, package        serveur livré avec l'IDE : dossier de son module (servers/manifest.toml) et, pour un
+#                          serveur npm, son paquet (servers/package.json), lancé avec le Node livré. Ordre : le
+#                          languages.toml utilisateur, puis la mise à jour (<données>/servers), la version livrée, le PATH.
 #   install                commande proposée (et exécutée après confirmation) si le serveur manque ;
 #                          {servers} = dossier des serveurs npm géré par l'IDE
 #   init_options, settings initializationOptions, et réponses à workspace/configuration (clé = section)
@@ -62,7 +65,7 @@ command = "rust-analyzer"
 languages = ["rust"]
 root_markers = ["Cargo.toml"]
 workspace_markers = [{ file = "Cargo.toml", contains = "[workspace]" }]
-install = "rustup component add rust-analyzer"
+module = "rust-analyzer"
 
 [[server]]
 id = "vtsls"
@@ -71,7 +74,8 @@ args = ["--stdio"]
 languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
 root_markers = ["tsconfig.json", "jsconfig.json", "package.json"]
 workspace_markers = ["pnpm-workspace.yaml", { file = "package.json", contains = "\"workspaces\"" }]
-install = "npm install --prefix {servers} @vtsls/language-server"
+module = "vtsls"
+package = "@vtsls/language-server"
 [server.settings.vtsls]
 autoUseWorkspaceTsdk = true
 
@@ -81,7 +85,8 @@ command = "vscode-eslint-language-server"
 args = ["--stdio"]
 languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
 root_markers = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml", ".eslintrc.yaml"]
-install = "npm install --prefix {servers} vscode-langservers-extracted"
+module = "vscode-langservers-extracted"
+package = "vscode-langservers-extracted"
 
 [[server]]
 id = "tailwindcss"
@@ -90,38 +95,42 @@ args = ["--stdio"]
 languages = ["html", "css", "scss", "typescriptreact", "javascriptreact"]
 root_markers = [{ file = "package.json", contains = "tailwindcss" }]
 workspace_markers = ["pnpm-workspace.yaml"]
-install = "npm install --prefix {servers} @tailwindcss/language-server"
+module = "tailwindcss-language-server"
+package = "@tailwindcss/language-server"
 
 [[server]]
 id = "css"
 command = "vscode-css-language-server"
 args = ["--stdio"]
 languages = ["css", "scss"]
-install = "npm install --prefix {servers} vscode-langservers-extracted"
+module = "vscode-langservers-extracted"
+package = "vscode-langservers-extracted"
 
 [[server]]
 id = "html"
 command = "vscode-html-language-server"
 args = ["--stdio"]
 languages = ["html"]
-install = "npm install --prefix {servers} vscode-langservers-extracted"
+module = "vscode-langservers-extracted"
+package = "vscode-langservers-extracted"
 
 [[server]]
 id = "json"
 command = "vscode-json-language-server"
 args = ["--stdio"]
 languages = ["json"]
-install = "npm install --prefix {servers} vscode-langservers-extracted"
+module = "vscode-langservers-extracted"
+package = "vscode-langservers-extracted"
 
 [[server]]
 id = "taplo"
 command = "taplo"
 args = ["lsp", "stdio"]
 languages = ["toml"]
-install = "npm install --prefix {servers} @taplo/cli"
+module = "taplo"
 
 [[server]]
 id = "slint-lsp"
 command = "slint-lsp"
 languages = ["slint"]
-install = "cargo install slint-lsp"
+module = "slint-lsp"

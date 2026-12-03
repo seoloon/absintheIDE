@@ -423,13 +423,21 @@ impl Actor {
         self.progress.clear();
         self.quiescent = true;
         self.set_state(LspState::Starting);
-        let p = match self.shared.launcher.launch(&self.cfg.command, &self.cfg.args, &self.key.root) {
+        let (program, args) = match self.shared.launcher.prepare(&self.cfg, &self.key.root).await {
+            Ok(command) => command,
+            Err((message, install)) => {
+                self.log.push(&format!("{message}\n"));
+                self.give_up(message, install).await;
+                return;
+            }
+        };
+        let p = match self.shared.launcher.launch(&program, &args, &self.key.root) {
             Ok(p) => p,
             Err(e) => {
                 let message = if e.kind() == io::ErrorKind::NotFound {
-                    format!("« {} » est introuvable : le serveur {} n'est pas installé.", self.cfg.command, self.cfg.id)
+                    format!("« {program} » est introuvable : le serveur {} n'est pas installé.", self.cfg.id)
                 } else {
-                    format!("« {} » n'a pas pu démarrer : {e}", self.cfg.command)
+                    format!("« {program} » n'a pas pu démarrer : {e}")
                 };
                 self.log.push(&format!("{message}\n"));
                 self.give_up(message, self.cfg.install.clone()).await;
@@ -669,6 +677,8 @@ mod tests {
         /// Prints an error and exits at once (rustup's proxy without the component).
         ExitAtOnce,
         Missing,
+        /// What the server needs is not on the machine (the Rust toolchain for rust-analyzer).
+        NoToolchain,
     }
 
     struct Fake {
@@ -691,6 +701,16 @@ mod tests {
     }
 
     impl Launcher for Fake {
+        fn prepare<'a>(&'a self, cfg: &'a ServerConfig, _cwd: &'a Path) -> BoxFuture<'a, Result<(String, Vec<String>), crate::process::Missing>> {
+            let toolchain = self.behavior == Behavior::NoToolchain;
+            Box::pin(async move {
+                if toolchain {
+                    return Err(("La chaîne Rust n'est pas installée".into(), Some("rustup-init".into())));
+                }
+                Ok((cfg.command.clone(), cfg.args.clone()))
+            })
+        }
+
         fn launch(&self, _command: &str, _args: &[String], _cwd: &Path) -> io::Result<Process> {
             let n = self.launches.fetch_add(1, Ordering::SeqCst) + 1;
             if self.behavior == Behavior::Missing {
@@ -773,7 +793,16 @@ mod tests {
 
     fn lsp_with(fake: &Arc<Fake>, edits: Arc<Edits>) -> (Lsp, Arc<RecordingSink>) {
         let sink = Arc::new(RecordingSink::default());
-        let (registry, _) = Registry::load(None);
+        // As the user would declare it, with the command that installs it.
+        let user = r#"
+            [[server]]
+            id = "rust-analyzer"
+            command = "rust-analyzer"
+            languages = ["rust"]
+            root_markers = ["Cargo.toml"]
+            install = "rustup component add rust-analyzer"
+        "#;
+        let (registry, _) = Registry::load(Some(user));
         (Lsp::new(registry, Arc::new(LocalFs), sink.clone(), fake.clone(), edits), sink)
     }
 
@@ -899,6 +928,18 @@ mod tests {
         lsp.client_message(&key(), &WindowId::from("w1"), json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }));
         until("réponse", || !messages_to(&sink, "w1").is_empty()).await;
         assert!(messages_to(&sink, "w1")[0].get("error").is_some());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn missing_toolchain_fails_before_launching() {
+        let fake = Fake::new(Behavior::NoToolchain);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("en échec", || matches!(lsp.state(&key()), Some(LspState::Failed { .. }))).await;
+        assert_eq!(fake.launches(), 0);
+        let Some(LspState::Failed { message, install }) = lsp.state(&key()) else { unreachable!() };
+        assert_eq!((message.as_str(), install.as_deref()), ("La chaîne Rust n'est pas installée", Some("rustup-init")));
+        assert!(lsp.log(&key()).contains("La chaîne Rust"), "in « Sortie » too");
     }
 
     #[tokio::test(start_paused = true)]

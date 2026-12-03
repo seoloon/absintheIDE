@@ -1,10 +1,11 @@
 import { Button, InlineBanner, useDialogs } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { useWorkbench } from "../workbench/context";
-import { serverId, useServers } from "./ServerStatus";
+import { failure, serverId, useServers } from "./ServerStatus";
 
-/** Banner of an editor whose language server is missing: the exact command, « Installer… » (asks first, then
- * types it in a new terminal at the project root) and « Réessayer » once it is installed. Nothing runs by itself. */
+/** Banner of an editor whose language server, or what it needs (the Rust toolchain, `rust-src`), is missing: why,
+ * the exact command, « Installer… » (asks first, then types it in a new terminal at the project root) and
+ * « Réessayer » once it is installed. Nothing runs by itself. */
 export function InstallPrompt({ server }: { server: string }) {
   const { windowLabel, dock } = useWorkbench();
   const dialogs = useDialogs();
@@ -15,7 +16,7 @@ export function InstallPrompt({ server }: { server: string }) {
 
   const install = async () => {
     const ok = await dialogs.confirm({
-      title: `Installer ${id} ?`,
+      title: `Installer ce qui manque à ${id} ?`,
       body: <span className="flex flex-col gap-2">{command}<span>La commande sera exécutée dans un nouveau terminal, à la racine du projet.</span></span>,
       confirmLabel: "Installer",
       destructive: false,
@@ -31,7 +32,7 @@ export function InstallPrompt({ server }: { server: string }) {
     <InlineBanner
       variant="warning"
       className="m-2"
-      message={<span className="flex min-w-0 flex-col gap-1"><span>{id} n’est pas installé</span>{command}</span>}
+      message={<span className="flex min-w-0 flex-col gap-1"><span>{failure(state)}</span>{command}</span>}
       action={
         <span className="flex gap-2">
           <Button size="sm" variant="secondary" onClick={() => void install()}>Installer…</Button>
