@@ -42,6 +42,8 @@ pub enum SavedPanelKind {
     Output,
     Cargo,
     Routes,
+    Debug,
+    DebugConsole,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -77,7 +79,8 @@ pub struct Store {
     dir: PathBuf,
 }
 
-pub(crate) fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
+/// Writes `data` to a temporary file beside `p`, then renames it: `p` is never left half-written.
+pub fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir)?;
     }

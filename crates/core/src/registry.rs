@@ -21,6 +21,10 @@ pub enum PanelKind {
     Cargo,
     /// The pages of the project's Next.js apps (« Routes »).
     Routes,
+    /// The debugging session's call stack and variables (« Débogage »).
+    Debug,
+    /// The debugging sessions' output and expressions (« Console de débogage »).
+    DebugConsole,
 }
 
 impl PanelKind {
@@ -35,7 +39,9 @@ impl PanelKind {
             | PanelKind::Problems
             | PanelKind::Output
             | PanelKind::Cargo
-            | PanelKind::Routes => true,
+            | PanelKind::Routes
+            | PanelKind::Debug
+            | PanelKind::DebugConsole => true,
         }
     }
 }

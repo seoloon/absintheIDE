@@ -17,3 +17,14 @@ Colonne **Windows (assistant)** : vérifié par l'assistant en pilotant l'app vi
 | IDE tué de force (Gestionnaire des tâches) avec l'aperçu Slint ouvert : aucun serveur ni fenêtre d'aperçu ne reste | OK (fix Task 8, Windows) | | |
 | Aperçu Slint sur macOS (fenêtre native, focus, fermeture avec l'IDE) | non vérifiable (Windows) | | |
 | Projet Slint réel de l'auteur (plusieurs `.slint`, `slint-build` au lieu de `slint!`) | non vérifié | | |
+
+## Débogage (Tasks 9–10)
+| Vérification | Windows (assistant) | Windows souris | Mac |
+|---|---|---|---|
+| Script Node (js-debug livré, Node livré) : F5 sur `app.js` sans configuration → `.absinthe/launch.toml` montré puis écrit, arrêt au point d'arrêt, pile, variables, F10/F11, console (sortie + évaluation), Maj+F5 | OK (Task 10) | | |
+| Points d'arrêt : clic dans la marge, F9, menu (supprimer, condition), suivent la frappe (Entrée au-dessus), gardés à la réouverture du projet ; vides tant que l'adaptateur ne les a pas pris | OK (Task 10) | | |
+| Fenêtre rechargée, ou seconde fenêtre du projet fermée, pendant l'arrêt → session intacte | OK (Task 10) | | |
+| codelldb : « Installer » dans Réglages › Modules, puis ▶ › Déboguer de `fn main` (compilation, configuration montrée, arrêt, variables, pas à pas, sortie du programme dans la console) | OK (Task 10) | | |
+| codelldb sur macOS (`.vsix` extrait : bit exécutable, `--port`) | non vérifiable (Windows) | | |
+| Déboguer un test Rust (▶ › Déboguer d'un `#[test]`) | non vérifié | | |
+| Configuration Rust lancée depuis la barre de titre : le binaire n'est pas recompilé avant (pas de `preLaunchTask`) — à juger | à juger | | |

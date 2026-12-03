@@ -1,5 +1,6 @@
 mod cargo;
 mod chrome;
+mod debug;
 mod documents;
 mod lsp;
 mod perf;
@@ -208,6 +209,14 @@ pub fn run() {
             cargo::cargo_stop,
             cargo::cargo_state,
             cargo::cargo_terminal,
+            debug::debug_state,
+            debug::debug_start,
+            debug::debug_request,
+            debug::debug_stop,
+            debug::debug_toggle_breakpoint,
+            debug::debug_set_breakpoints,
+            debug::debug_propose,
+            debug::debug_add_configuration,
             terminals::open_terminal,
             terminals::attach_terminal,
             terminals::write_terminal,

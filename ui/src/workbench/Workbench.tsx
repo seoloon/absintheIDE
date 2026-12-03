@@ -27,6 +27,8 @@ import { chooseAndOpenProject, confirmLoss } from "./openProject";
 import { isMac, terminalKeeps } from "./keymap";
 import { bindShortcuts } from "./shortcuts";
 import { editorCommands } from "../editor/commands";
+import { DebugConsole, DebugPanel } from "../debug/DebugConsole";
+import { bindDebug } from "../debug/session";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -42,7 +44,7 @@ function Welcome(_: IDockviewPanelProps) {
 
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
-  problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel,
+  problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
 };
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;
@@ -51,7 +53,7 @@ const isFiles = (p: { params?: unknown }) => kindOf(p) === "files";
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
   // Side panels shown in the window (their activity bar buttons look pressed).
-  const [shown, setShown] = useState({ files: false, routes: false });
+  const [shown, setShown] = useState({ files: false, routes: false, debug: false });
   const [win, setWin] = useState<WindowStatus | null>(null);
   const dialogs = useDialogs();
   // A new function each render: read through a ref, so the shortcuts are not bound again each time.
@@ -64,7 +66,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     if (!api) return;
     const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
     const visible = (type: string) => api.panels.some((p) => kindOf(p) === type && p.api.isVisible);
-    const track = () => setShown({ files: visible("files"), routes: visible("routes") });
+    const track = () => setShown({ files: visible("files"), routes: visible("routes"), debug: visible("debug") });
     const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track), api.onDidActivePanelChange(track), api.onDidLayoutChange(track)];
     track();
     return () => { unbind.forEach((u) => u()); subs.forEach((s) => s.dispose()); };
@@ -96,7 +98,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   // Activity bar: show the project tree (or the routes), focus it, or hide it when it is already focused. They share
   // the side group: showing one hides the other.
-  const toggle = useCallback((type: "files" | "routes") => {
+  const toggle = useCallback((type: "files" | "routes" | "debug") => {
     if (!api) return;
     const panel = api.panels.find((p) => kindOf(p) === type);
     if (!panel) void core.addPanel(windowLabel, { type }).then((p) => api.getPanel(p.id)?.api.setActive());
@@ -105,7 +107,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   }, [api, windowLabel]);
 
   // One « Réglages », « Problèmes », « Cargo » and « Sortie » panel per window: focus it, or open it in its place.
-  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output") => {
+  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole") => {
     if (!api) return;
     const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === type);
     if (existing) existing.api.setActive();
@@ -167,6 +169,13 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     });
   }, [api, dialogs, openSettings, openTerminal, showPanel, windowLabel]);
 
+  // Debugging: the core's sessions, mirrored here; a stop opens its file in this window (if it started it or has focus).
+  const openRef = useRef<(path: string) => void>(() => {});
+  useEffect(
+    () => bindDebug(windowLabel, workspace.id, { root: workspace.root, openAt: (path) => openRef.current(path), fail: (e) => failRef.current(e) }),
+    [windowLabel, workspace.id, workspace.root],
+  );
+
   const value = useMemo<WorkbenchValue>(
     () => ({
       windowLabel,
@@ -188,13 +197,17 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     }),
     [api, dialogs, showPanel, windowLabel, workspace],
   );
+  openRef.current = value.openFile;
 
   return (
     <WorkbenchContext.Provider value={value}>
       <div className="flex h-full flex-col bg-bg">
         <TitleRow windowCount={win?.windowCount ?? 1} />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
-          <ActivityBar filesActive={shown.files} routesActive={shown.routes} onFiles={() => toggle("files")} onRoutes={() => toggle("routes")} onTerminal={openTerminal} onSettings={openSettings} />
+          <ActivityBar
+            filesActive={shown.files} routesActive={shown.routes} debugActive={shown.debug}
+            onFiles={() => toggle("files")} onRoutes={() => toggle("routes")} onDebug={() => toggle("debug")} onTerminal={openTerminal} onSettings={openSettings}
+          />
           <div className="min-w-0 flex-1">
             <DockviewReact
               className="h-full"

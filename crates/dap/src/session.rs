@@ -4,7 +4,7 @@
 //! (`Dap::request`): one that closes or reloads loses its pending answers, never the session. `Dap` methods post to
 //! the session's task; they never block.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,11 +29,14 @@ const GRACE: Duration = Duration::from_secs(2);
 /// A TCP adapter (js-debug) has this long to listen on its port.
 const CONNECT: Duration = Duration::from_secs(10);
 const OUTPUT_CAP: usize = 256 * 1024;
+/// A program that prints in a loop would flood the windows: its output leaves at most this often (as `LspLog`).
+const OUTPUT_BATCH: Duration = Duration::from_millis(200);
 /// The end of an adapter's stderr, to explain why it stopped.
 const STDERR_CAP: usize = 2048;
 
 /// What windows may ask a session (`initialize`, `launch`, `setBreakpoints`… are the core's).
-pub const REQUESTS: [&str; 11] = ["threads", "stackTrace", "scopes", "variables", "evaluate", "continue", "next", "stepIn", "stepOut", "pause", "disconnect"];
+/// `source`: the text of a frame without a file (js-debug's `sourceReference`: Node's internals, `eval`).
+pub const REQUESTS: [&str; 12] = ["threads", "stackTrace", "scopes", "variables", "evaluate", "source", "continue", "next", "stepIn", "stepOut", "pause", "disconnect"];
 /// Requests after which the debuggee runs again: the core says so (`DebugContinued`), as adapters need not.
 const RESUMING: [&str; 4] = ["continue", "next", "stepIn", "stepOut"];
 const ENDED: &str = "la session de débogage est terminée";
@@ -76,12 +79,18 @@ pub struct SessionInfo {
     pub stopped: Option<Value>,
     /// The debug console so far (last 256 KiB).
     pub output: String,
+    /// What the adapter made of the breakpoints, by file: its DAP `Breakpoint`s (`verified`, `line`, `message`…).
+    pub breakpoints: BTreeMap<PathBuf, Vec<Value>>,
 }
 
 enum Cmd {
     Request { command: String, arguments: Value, reply: oneshot::Sender<Result<Value, String>> },
     Breakpoints { path: PathBuf, list: Vec<Breakpoint> },
     Stop(Option<oneshot::Sender<()>>),
+    /// The output gathered for `OUTPUT_BATCH` leaves.
+    Flush,
+    /// What the program printed on the adapter's own stdout / stderr (category, text).
+    Program(&'static str, String),
     // From the connection's reader.
     FromAdapter(Value),
     Exited(Option<String>),
@@ -121,7 +130,7 @@ impl Dap {
 
     fn spawn(&self, start: Start, parent: Option<u64>, server: Option<Arc<Server>>) -> u64 {
         let id = self.0.last_id.fetch_add(1, Ordering::SeqCst) + 1;
-        let info = Arc::new(Mutex::new(SessionInfo { id, parent, workspace: start.workspace, name: start.name.clone(), stopped: None, output: String::new() }));
+        let info = Arc::new(Mutex::new(SessionInfo { id, parent, workspace: start.workspace, name: start.name.clone(), stopped: None, output: String::new(), breakpoints: BTreeMap::new() }));
         let (tx, rx) = mpsc::unbounded_channel();
         self.0.sessions.lock().unwrap().insert(id, Handle { tx: tx.clone(), info: info.clone() });
         self.0.sink.to_all(CoreEvent::DebugStarted { workspace: start.workspace, session: id, parent, name: start.name.clone() });
@@ -138,9 +147,11 @@ impl Dap {
             stderr: Arc::default(),
             seq: 0,
             pending: HashMap::new(),
-            capabilities: Value::Null,
+            capabilities: None,
             configured: false,
+            done_pending: false,
             children: Vec::new(),
+            batch: Vec::new(),
         };
         tokio::spawn(actor.run());
         id
@@ -222,6 +233,7 @@ enum Pending {
     Initialize,
     /// `launch` or `attach`.
     Start,
+    Breakpoints(PathBuf),
     Other,
 }
 
@@ -238,10 +250,15 @@ struct Actor {
     stderr: Arc<Mutex<String>>,
     seq: i64,
     pending: HashMap<i64, Pending>,
-    capabilities: Value,
+    /// The `initialize` response's body, once it came.
+    capabilities: Option<Value>,
     /// The adapter sent `initialized`: breakpoints go to it at once.
     configured: bool,
+    /// `initialized` came before the `initialize` response: `configurationDone` waits for the capabilities.
+    done_pending: bool,
     children: Vec<u64>,
+    /// Output not yet sent to the windows (`OUTPUT_BATCH`).
+    batch: Vec<Value>,
 }
 
 fn push_capped(text: &mut String, more: &str, cap: usize) {
@@ -256,13 +273,20 @@ fn push_capped(text: &mut String, more: &str, cap: usize) {
 }
 
 /// Reads `r` to its end, keeping its last words in `tail` (it must be read: a full pipe would block the adapter).
-fn drain(mut r: Box<dyn AsyncRead + Send + Unpin>, tail: Arc<Mutex<String>>) {
+/// Ends when `r` does (the process exited, for its stdout).
+/// `console`: also the session's console, as that category (the program's own output, when it shares the adapter's).
+// shortcut: a UTF-8 character cut between two reads shows as « � »; decode across reads if users see it.
+fn drain(mut r: Box<dyn AsyncRead + Send + Unpin>, tail: Arc<Mutex<String>>, console: Option<(mpsc::UnboundedSender<Cmd>, &'static str)>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut buf = vec![0; 4096];
         while let Ok(n @ 1..) = r.read(&mut buf).await {
-            push_capped(&mut tail.lock().unwrap(), &String::from_utf8_lossy(&buf[..n]), STDERR_CAP);
+            let text = String::from_utf8_lossy(&buf[..n]);
+            push_capped(&mut tail.lock().unwrap(), &text, STDERR_CAP);
+            if let Some((tx, category)) = &console {
+                let _ = tx.send(Cmd::Program(category, text.into_owned()));
+            }
         }
-    });
+    })
 }
 
 // shortcut: the port is free when asked, and could be taken before the adapter listens on it; a failed start says so.
@@ -270,11 +294,13 @@ fn free_port() -> io::Result<u16> {
     Ok(std::net::TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port())
 }
 
-async fn connect_tcp(port: u16) -> Result<TcpStream, String> {
+/// `exited`: the adapter process's output ended (it is gone: no point waiting for it to listen).
+async fn connect_tcp(port: u16, exited: Option<&tokio::task::JoinHandle<()>>) -> Result<TcpStream, String> {
     let deadline = Instant::now() + CONNECT;
     loop {
         match TcpStream::connect(("127.0.0.1", port)).await {
             Ok(s) => return Ok(s),
+            Err(_) if exited.is_some_and(|h| h.is_finished()) => return Err("L'adaptateur de débogage s'est arrêté avant d'écouter sur son port.".into()),
             Err(e) if Instant::now() >= deadline => return Err(format!("L'adaptateur de débogage n'écoute pas sur le port {port} : {e}")),
             Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
         }
@@ -300,20 +326,22 @@ impl Actor {
         let p = if !self.start.adapter.tcp {
             self.launch(&self.start.adapter.args)?
         } else {
-            let server = match self.server.clone() {
-                Some(s) => s,
+            let (server, exited) = match self.server.clone() {
+                Some(s) => (s, None),
                 None => {
                     let port = free_port().map_err(|e| format!("aucun port libre : {e}"))?;
                     let args: Vec<String> = self.start.adapter.args.iter().map(|a| a.replace("{port}", &port.to_string())).collect();
                     let p = self.launch(&args)?;
-                    drain(p.stdout, self.stderr.clone());
-                    drain(p.stderr, self.stderr.clone());
+                    // codelldb's program writes where codelldb does (js-debug's process only says it listens).
+                    let program = |category| (self.start.adapter.id == "lldb").then(|| (self.tx.clone(), category));
+                    let exited = drain(p.stdout, self.stderr.clone(), program("stdout"));
+                    drain(p.stderr, self.stderr.clone(), program("stderr"));
                     let s = Arc::new(Server { port, _process: Mutex::new(Box::new((p.guard, p.stdin))) });
                     self.server = Some(s.clone());
-                    s
+                    (s, Some(exited))
                 }
             };
-            let stream = connect_tcp(server.port).await.map_err(|e| format!("{e}\n{}", self.stderr.lock().unwrap().trim()))?;
+            let stream = connect_tcp(server.port, exited.as_ref()).await.map_err(|e| format!("{e}\n{}", self.stderr.lock().unwrap().trim()))?;
             let (r, w) = stream.into_split();
             Process { stdin: Box::new(w), stdout: Box::new(r), stderr: Box::new(tokio::io::empty()), guard: Box::new(()) }
         };
@@ -333,7 +361,7 @@ impl Actor {
             };
             let _ = tx.send(Cmd::Exited(error));
         });
-        drain(p.stderr, self.stderr.clone());
+        drain(p.stderr, self.stderr.clone(), None);
         self.stdin = Some(p.stdin);
         self.guard = Some(p.guard);
         Ok(())
@@ -354,7 +382,11 @@ impl Actor {
         seq
     }
 
+    /// Only to an adapter of the file's language (`launch::debugs`).
     async fn send_breakpoints(&mut self, path: &Path) {
+        if !crate::launch::debugs(&self.start.adapter.id, path) {
+            return;
+        }
         let breakpoints: Vec<Value> = self
             .start
             .breakpoints
@@ -366,7 +398,49 @@ impl Actor {
             })
             .collect();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        self.send("setBreakpoints", json!({ "source": { "name": name, "path": path }, "breakpoints": breakpoints }), Pending::Other).await;
+        self.send("setBreakpoints", json!({ "source": { "name": name, "path": path }, "breakpoints": breakpoints }), Pending::Breakpoints(path.to_path_buf())).await;
+    }
+
+    /// What the adapter made of `path`'s breakpoints (verified or not, moved), for the gutters.
+    fn verified(&self, path: &Path, list: Vec<Value>) {
+        self.info.lock().unwrap().breakpoints.insert(path.to_path_buf(), list.clone());
+        self.emit(CoreEvent::DebugVerified { workspace: self.start.workspace, session: self.id, path: path.display().to_string(), breakpoints: Value::Array(list) });
+    }
+
+    /// A `breakpoint` event: the adapter changed its mind about one (js-debug verifies them as scripts load, at times
+    /// in a child session that never listed them: then its `source.path` says where it is).
+    // shortcut: `removed` is ignored (the next `setBreakpoints` answer replaces the file's list anyway).
+    fn breakpoint_changed(&self, body: &Value) {
+        let bp = &body["breakpoint"];
+        if !(body["reason"] == "changed" || body["reason"] == "new") || bp["id"].is_null() {
+            return;
+        }
+        let found = {
+            let info = self.info.lock().unwrap();
+            let known = info.breakpoints.iter().find_map(|(path, list)| {
+                let i = list.iter().position(|b| b["id"] == bp["id"])?;
+                let mut list = list.clone();
+                if let (Some(old), Some(new)) = (list[i].as_object_mut(), bp.as_object()) {
+                    old.extend(new.clone());
+                }
+                Some((path.clone(), list))
+            });
+            known.or_else(|| {
+                let path = PathBuf::from(bp.pointer("/source/path")?.as_str()?);
+                let mut list = info.breakpoints.get(&path).cloned().unwrap_or_default();
+                list.push(bp.clone());
+                Some((path, list))
+            })
+        };
+        if let Some((path, list)) = found {
+            self.verified(&path, list);
+        }
+    }
+
+    async fn configuration_done(&mut self) {
+        if self.capabilities.as_ref().is_some_and(|c| c["supportsConfigurationDoneRequest"] == true) {
+            self.send("configurationDone", json!({}), Pending::Other).await;
+        }
     }
 
     fn continued(&self, body: Value) {
@@ -374,9 +448,31 @@ impl Actor {
         self.emit(CoreEvent::DebugContinued { workspace: self.start.workspace, session: self.id, body });
     }
 
-    fn output(&self, body: Value) {
+    /// Kept at once (a window that opens finds it), sent to the windows within `OUTPUT_BATCH`.
+    fn output(&mut self, body: Value) {
         push_capped(&mut self.info.lock().unwrap().output, body["output"].as_str().unwrap_or_default(), OUTPUT_CAP);
-        self.emit(CoreEvent::DebugOutput { workspace: self.start.workspace, session: self.id, body });
+        if self.batch.is_empty() {
+            let tx = self.tx.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(OUTPUT_BATCH).await;
+                let _ = tx.send(Cmd::Flush);
+            });
+        }
+        // Consecutive output of one category travels as one piece.
+        match self.batch.last_mut() {
+            Some(last) if last["category"] == body["category"] => {
+                let text = format!("{}{}", last["output"].as_str().unwrap_or_default(), body["output"].as_str().unwrap_or_default());
+                last["output"] = text.into();
+            }
+            _ => self.batch.push(json!({ "category": body["category"], "output": body["output"] })),
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.batch.is_empty() {
+            let items = std::mem::take(&mut self.batch);
+            self.emit(CoreEvent::DebugOutput { workspace: self.start.workspace, session: self.id, items });
+        }
     }
 
     /// A session the adapter asked for (js-debug: the program itself, under its launcher), in the same project.
@@ -404,10 +500,17 @@ impl Actor {
                 match pending {
                     Pending::Initialize if !ok => return Err(Some(format!("L'adaptateur de débogage a refusé l'initialisation : {}", error()))),
                     Pending::Initialize => {
-                        self.capabilities = msg["body"].clone();
+                        self.capabilities = Some(msg["body"].clone());
                         let command = if self.start.request == Request::Attach { "attach" } else { "launch" };
                         let arguments = self.start.arguments.clone();
                         self.send(command, arguments, Pending::Start).await;
+                        if std::mem::take(&mut self.done_pending) {
+                            self.configuration_done().await;
+                        }
+                    }
+                    Pending::Breakpoints(path) if ok => {
+                        let list = msg.pointer("/body/breakpoints").and_then(Value::as_array).cloned().unwrap_or_default();
+                        self.verified(&path, list);
                     }
                     Pending::Start if !ok => return Err(Some(format!("L'adaptateur de débogage a refusé de démarrer le programme : {}", error()))),
                     Pending::Window { command, thread, reply } => {
@@ -417,7 +520,7 @@ impl Actor {
                         }
                         let _ = reply.send(if ok { Ok(msg.get("body").cloned().unwrap_or(Value::Null)) } else { Err(error()) });
                     }
-                    Pending::Start | Pending::Other => {}
+                    Pending::Start | Pending::Breakpoints(_) | Pending::Other => {}
                 }
             }
             Some("event") => {
@@ -429,10 +532,15 @@ impl Actor {
                         for path in paths {
                             self.send_breakpoints(&path).await;
                         }
-                        if self.capabilities["supportsConfigurationDoneRequest"] == true {
-                            self.send("configurationDone", json!({}), Pending::Other).await;
+                        // Spec-legal: `initialized` before the `initialize` response, whose capabilities say whether
+                        // `configurationDone` is wanted.
+                        if self.capabilities.is_some() {
+                            self.configuration_done().await;
+                        } else {
+                            self.done_pending = true;
                         }
                     }
+                    "breakpoint" => self.breakpoint_changed(&body),
                     "stopped" => {
                         self.info.lock().unwrap().stopped = Some(body.clone());
                         self.emit(CoreEvent::DebugStopped { workspace: self.start.workspace, session: self.id, body });
@@ -484,7 +592,8 @@ impl Actor {
         .await;
     }
 
-    fn end(mut self, error: Option<String>) {
+    fn end(&mut self, error: Option<String>) {
+        self.flush();
         self.stdin = None;
         self.guard = None;
         self.server = None;
@@ -501,8 +610,29 @@ impl Actor {
     }
 
     async fn run(mut self) {
-        if let Err(e) = self.connect().await {
-            return self.end(Some(e));
+        // Connecting may wait up to 10 s for a TCP adapter: « Arrêter » (or quitting) must not wait with it. What else
+        // arrives meanwhile is handled once connected.
+        let (_, closed) = mpsc::unbounded_channel();
+        let mut rx = std::mem::replace(&mut self.rx, closed);
+        let mut early = Vec::new();
+        let connected = {
+            let connect = self.connect();
+            tokio::pin!(connect);
+            loop {
+                tokio::select! {
+                    r = &mut connect => break Ok(r),
+                    Some(cmd) = rx.recv() => match cmd {
+                        Cmd::Stop(ack) => break Err(ack),
+                        cmd => early.push(cmd),
+                    },
+                }
+            }
+        };
+        self.rx = rx;
+        match connected {
+            Err(ack) => return self.stop(ack).await,
+            Ok(Err(e)) => return self.end(Some(e)),
+            Ok(Ok(())) => {}
         }
         let initialize = json!({
             "clientID": "absinthe", "clientName": "AbsintheIDE", "adapterID": self.start.adapter.id, "locale": "fr",
@@ -510,45 +640,66 @@ impl Actor {
             "supportsRunInTerminalRequest": false, "supportsStartDebuggingRequest": true,
         });
         self.send("initialize", initialize, Pending::Initialize).await;
-        while let Some(cmd) = self.rx.recv().await {
-            match cmd {
-                Cmd::FromAdapter(msg) => {
-                    if let Err(error) = self.on_message(msg).await {
-                        self.disconnect().await;
-                        return self.end(error);
-                    }
-                }
-                Cmd::Exited(error) => {
-                    let mut message = "L'adaptateur de débogage s'est arrêté.".to_string();
-                    if let Some(e) = error {
-                        message.push_str(&format!(" ({e})"));
-                    }
-                    let tail = self.stderr.lock().unwrap().trim().to_string();
-                    if !tail.is_empty() {
-                        message.push_str(&format!("\n{tail}"));
-                    }
-                    return self.end(Some(message));
-                }
-                Cmd::Request { command, arguments, reply } => {
-                    let thread = arguments.get("threadId").cloned();
-                    self.send(&command.clone(), arguments, Pending::Window { command, thread, reply }).await;
-                }
-                Cmd::Breakpoints { path, list } => {
-                    self.start.breakpoints.set(&path, list);
-                    if self.configured {
-                        self.send_breakpoints(&path).await;
-                    }
-                }
-                Cmd::Stop(ack) => {
-                    self.disconnect().await;
-                    self.end(None);
-                    if let Some(ack) = ack {
-                        let _ = ack.send(());
-                    }
-                    return;
-                }
+        for cmd in early {
+            if !self.command(cmd).await {
+                return;
             }
         }
+        while let Some(cmd) = self.rx.recv().await {
+            if !self.command(cmd).await {
+                return;
+            }
+        }
+    }
+
+    async fn stop(&mut self, ack: Option<oneshot::Sender<()>>) {
+        self.disconnect().await;
+        self.end(None);
+        if let Some(ack) = ack {
+            let _ = ack.send(());
+        }
+    }
+
+    /// `false`: the session ended.
+    async fn command(&mut self, cmd: Cmd) -> bool {
+        match cmd {
+            Cmd::FromAdapter(msg) => {
+                if let Err(error) = self.on_message(msg).await {
+                    self.disconnect().await;
+                    self.end(error);
+                    return false;
+                }
+            }
+            Cmd::Exited(error) => {
+                let mut message = "L'adaptateur de débogage s'est arrêté.".to_string();
+                if let Some(e) = error {
+                    message.push_str(&format!(" ({e})"));
+                }
+                let tail = self.stderr.lock().unwrap().trim().to_string();
+                if !tail.is_empty() {
+                    message.push_str(&format!("\n{tail}"));
+                }
+                self.end(Some(message));
+                return false;
+            }
+            Cmd::Request { command, arguments, reply } => {
+                let thread = arguments.get("threadId").cloned();
+                self.send(&command.clone(), arguments, Pending::Window { command, thread, reply }).await;
+            }
+            Cmd::Breakpoints { path, list } => {
+                self.start.breakpoints.set(&path, list);
+                if self.configured {
+                    self.send_breakpoints(&path).await;
+                }
+            }
+            Cmd::Flush => self.flush(),
+            Cmd::Program(category, output) => self.output(json!({ "category": category, "output": output })),
+            Cmd::Stop(ack) => {
+                self.stop(ack).await;
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -567,6 +718,11 @@ mod tests {
         /// (launch number, message received)
         received: Arc<Mutex<Vec<(usize, Value)>>>,
         missing: bool,
+        /// Sends `initialized` before its `initialize` response (spec-legal).
+        early: bool,
+        /// A TCP adapter that never listens: `Some(true)` keeps running, `Some(false)` exits at once.
+        silent_tcp: Option<bool>,
+        kept: Mutex<Vec<tokio::io::DuplexStream>>,
     }
 
     impl Fake {
@@ -587,6 +743,14 @@ mod tests {
                 return Err(io::ErrorKind::NotFound.into());
             }
             let n = self.launches.fetch_add(1, Ordering::SeqCst) + 1;
+            if let Some(running) = self.silent_tcp {
+                let (out, alive) = duplex(64);
+                if running {
+                    self.kept.lock().unwrap().push(alive);
+                }
+                return Ok(Process { stdin: Box::new(tokio::io::sink()), stdout: Box::new(out), stderr: Box::new(tokio::io::empty()), guard: Box::new(()) });
+            }
+            let early = self.early;
             let (core, adapter) = duplex(1 << 20);
             let (core_out, core_in) = split(core);
             let received = self.received.clone();
@@ -594,6 +758,7 @@ mod tests {
                 let (r, mut w) = split(adapter);
                 let mut r = BufReader::new(r);
                 let mut seq = 0;
+                let mut options = Value::Null;
                 let mut send = async |w: &mut tokio::io::WriteHalf<tokio::io::DuplexStream>, mut m: Value| {
                     seq += 1;
                     m["seq"] = seq.into();
@@ -608,11 +773,16 @@ mod tests {
                     let ok = |body: Value| json!({ "type": "response", "request_seq": msg["seq"], "success": true, "command": command, "body": body });
                     let event = |event: &str, body: Value| json!({ "type": "event", "event": event, "body": body });
                     match command.as_str() {
+                        "initialize" if early => {
+                            send(&mut w, event("initialized", json!({}))).await;
+                            send(&mut w, ok(json!({ "supportsConfigurationDoneRequest": true }))).await;
+                        }
                         "initialize" => {
                             send(&mut w, ok(json!({ "supportsConfigurationDoneRequest": true }))).await;
                             send(&mut w, event("initialized", json!({}))).await;
                         }
                         "launch" => {
+                            options = msg["arguments"].clone();
                             send(&mut w, ok(json!({}))).await;
                             if msg["arguments"]["child"] == true {
                                 let configuration = json!({ "name": "programme", "__pendingTargetId": "t1" });
@@ -621,10 +791,23 @@ mod tests {
                         }
                         "configurationDone" => {
                             send(&mut w, ok(json!({}))).await;
+                            if options["chatty"] == true {
+                                for _ in 0..100 {
+                                    send(&mut w, event("output", json!({ "category": "stdout", "output": "x" }))).await;
+                                }
+                                send(&mut w, event("output", json!({ "category": "stderr", "output": "!" }))).await;
+                            }
+                            if options["unverify"] == true {
+                                let bp = json!({ "id": 3, "verified": false, "message": "pas encore chargé" });
+                                send(&mut w, event("breakpoint", json!({ "reason": "changed", "breakpoint": bp }))).await;
+                                // One this session never listed (js-debug's child sessions): found by its file.
+                                let bp = json!({ "id": 9, "verified": true, "line": 3, "source": { "path": main_rs() } });
+                                send(&mut w, event("breakpoint", json!({ "reason": "changed", "breakpoint": bp }))).await;
+                            }
                             send(&mut w, event("stopped", json!({ "reason": "breakpoint", "threadId": 1, "allThreadsStopped": true }))).await;
                         }
                         "setBreakpoints" => {
-                            let verified: Vec<Value> = msg["arguments"]["breakpoints"].as_array().unwrap().iter().map(|b| json!({ "verified": true, "line": b["line"] })).collect();
+                            let verified: Vec<Value> = msg["arguments"]["breakpoints"].as_array().unwrap().iter().map(|b| json!({ "id": b["line"], "verified": true, "line": b["line"] })).collect();
                             send(&mut w, ok(json!({ "breakpoints": verified }))).await;
                         }
                         "threads" => send(&mut w, ok(json!({ "threads": [{ "id": 1, "name": "main" }] }))).await,
@@ -762,5 +945,76 @@ mod tests {
         assert!(error.contains("« codelldb » est introuvable"), "{error}");
         assert_eq!(terminated(&sink)[0][0], id);
         assert!(dap.sessions().is_empty());
+    }
+
+    fn outputs(sink: &RecordingSink) -> Vec<Value> {
+        events(sink, |e| if let CoreEvent::DebugOutput { items, .. } = e { Some(Value::Array(items.clone())) } else { None })
+    }
+
+    fn verified(sink: &RecordingSink) -> Vec<Value> {
+        events(sink, |e| if let CoreEvent::DebugVerified { path, breakpoints, .. } = e { Some(json!([path, breakpoints])) } else { None })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn initialized_before_the_initialize_response_still_configures() {
+        let fake = Arc::new(Fake { early: true, ..Fake::default() });
+        let (dap, sink) = dap(&fake);
+        let mut s = start(json!({ "chatty": true, "unverify": true }));
+        // A TypeScript file's breakpoint is not codelldb's business.
+        let ts = std::env::temp_dir().join("p").join("web").join("app.ts");
+        s.breakpoints.toggle(&ts, 7);
+        let id = dap.start(s);
+        until("arrêt au point d'arrêt", || stopped(&sink).len() == 1).await;
+        let commands = fake.commands(1);
+        assert_eq!(commands.iter().filter(|c| *c == "configurationDone").count(), 1, "{commands:?}");
+        assert_eq!(commands.iter().filter(|c| *c == "setBreakpoints").count(), 1, "only main.rs: {commands:?}");
+        assert_eq!(fake.request(1, "setBreakpoints")["arguments"]["source"]["path"], json!(main_rs()));
+
+        // The gutter learns what the adapter made of them: verified, then not (a `breakpoint` event).
+        let path = main_rs().display().to_string();
+        until("vérifiés", || verified(&sink).len() == 3).await;
+        assert_eq!(verified(&sink)[0], json!([path, [{ "id": 3, "verified": true, "line": 3 }]]));
+        let unverified = json!({ "id": 3, "verified": false, "line": 3, "message": "pas encore chargé" });
+        assert_eq!(verified(&sink)[1], json!([path, [unverified]]));
+        assert_eq!(verified(&sink)[2], json!([path, [unverified, { "id": 9, "verified": true, "line": 3, "source": { "path": main_rs() } }]]));
+        assert_eq!(dap.sessions()[0].breakpoints[&main_rs()][0]["verified"], false, "for windows that open later");
+
+        // 101 output events reach the windows as one, within 200 ms, consecutive pieces of a category merged.
+        until("sortie", || !outputs(&sink).is_empty()).await;
+        assert_eq!(outputs(&sink), [json!([{ "category": "stdout", "output": "x".repeat(100) }, { "category": "stderr", "output": "!" }])]);
+        assert_eq!(dap.sessions()[0].output, format!("{}!", "x".repeat(100)));
+        dap.stop(id);
+        until("terminée", || !terminated(&sink).is_empty()).await;
+    }
+
+    fn tcp_start() -> Start {
+        Start { adapter: Adapter { id: "pwa-node".into(), program: "node".into(), args: vec!["{port}".into()], tcp: true }, ..start(json!({})) }
+    }
+
+    #[tokio::test]
+    async fn stop_while_connecting_does_not_wait_for_the_adapter() {
+        let fake = Arc::new(Fake { silent_tcp: Some(true), ..Fake::default() });
+        let (dap, sink) = dap(&fake);
+        let id = dap.start(tcp_start());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let began = std::time::Instant::now();
+        dap.stop_all().await;
+        assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+        assert_eq!(terminated(&sink), [json!([id, null])]);
+        assert!(dap.sessions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn adapter_gone_before_listening_ends_the_session_at_once() {
+        let fake = Arc::new(Fake { silent_tcp: Some(false), ..Fake::default() });
+        let (dap, sink) = dap(&fake);
+        let began = std::time::Instant::now();
+        dap.start(tcp_start());
+        while terminated(&sink).is_empty() {
+            assert!(began.elapsed() < CONNECT, "still retrying");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let error = terminated(&sink)[0][1].as_str().unwrap().to_string();
+        assert!(error.contains("avant d'écouter"), "{error}");
     }
 }

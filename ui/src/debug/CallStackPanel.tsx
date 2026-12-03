@@ -1,0 +1,52 @@
+import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { copyText, useFail } from "../lib/clipboard";
+import { baseName, relativePath } from "../lib/paths";
+import { useWorkbench } from "../workbench/context";
+import { selectFrame, useDebug, type Frame } from "./session";
+
+/** A frame as one line of « Copier la pile »: `name (file:line)`. */
+export const frameText = (f: Frame, root: string) => `${f.name}${f.source?.path ? ` (${relativePath(f.source.path, root)}:${f.line})` : f.source?.name ? ` (${f.source.name})` : ""}`;
+
+/** « Pile d’appels »: the stopped thread's frames, the chosen one highlighted; a click shows that frame (its line in
+ * the editor, its variables). */
+export function CallStackPanel() {
+  const { workspace } = useWorkbench();
+  const v = useDebug();
+  const menu = useContextMenu();
+  const fail = useFail();
+  const stack = v.frames.map((f) => frameText(f, workspace.root)).join("\n");
+  const items = (f?: Frame): MenuEntry[] => [
+    ...(f ? [{ type: "item", key: "frame", label: "Copier cette ligne", onSelect: () => void copyText(frameText(f, workspace.root), fail) } as MenuEntry] : []),
+    { type: "item", key: "stack", label: "Copier la pile", disabled: !stack, onSelect: () => void copyText(stack, fail) },
+  ];
+
+  return (
+    <div role="list" aria-label="Pile d’appels" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2" onContextMenu={(e) => { if (e.target === e.currentTarget) menu.open(e, items()); }}>
+      {!v.frames.length && (
+        <p className="px-2 py-1 text-[12.5px] text-text-muted" onContextMenu={(e) => menu.open(e, items())}>
+          {v.sessions.length ? "Le programme s’exécute." : "Aucune session de débogage."}
+        </p>
+      )}
+      {v.frames.map((f) => {
+        const chosen = v.frame?.id === f.id;
+        const file = f.source?.path ? baseName(f.source.path) : f.source?.name;
+        return (
+          <button
+            key={f.id}
+            type="button"
+            role="listitem"
+            aria-current={chosen || undefined}
+            title={f.source?.path ? `${relativePath(f.source.path, workspace.root)}:${f.line}` : undefined}
+            onClick={() => selectFrame(f)}
+            onContextMenu={(e) => menu.open(e, items(f))}
+            className={`flex h-[var(--absinthe-row)] w-full items-center gap-2 whitespace-nowrap rounded-[6px] px-2 text-left text-[12.5px] hover:bg-surface-hover ${chosen ? "bg-accent-muted hover:bg-accent-muted" : ""} ${f.presentationHint === "subtle" || !f.source?.path ? "text-text-muted" : ""}`}
+          >
+            <span className="min-w-0 truncate font-mono text-[12px]">{f.name}</span>
+            {file && <span className="ml-auto shrink-0 text-[11.5px] text-text-muted">{file}:{f.line}</span>}
+          </button>
+        );
+      })}
+      {menu.element}
+    </div>
+  );
+}

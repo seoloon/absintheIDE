@@ -86,9 +86,11 @@ pub async fn push_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: Do
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
         let was_dirty = d.is_dirty();
+        let before = crate::debug::before(&core, workspace, d);
         let result = d.push(version, updates).map(|v| (v, was_dirty != d.is_dirty()));
         if result.is_ok() {
             crate::lsp::changed(&core, workspace, d, version);
+            crate::debug::changed(&core, workspace, d, before, version);
         }
         result
     };
@@ -127,9 +129,11 @@ pub async fn save_doc(core: &Core, workspace: WorkspaceId, doc: DocId) -> Result
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
         let since = d.version();
+        let before = crate::debug::before(core, workspace, d);
         let prepared = d.prepare_save(disk.as_deref()).map_err(|change| (change, d.version()));
         if matches!(prepared, Err((DiskChange::Reloaded, _))) {
             crate::lsp::changed(core, workspace, d, since);
+            crate::debug::changed(core, workspace, d, before, since);
         }
         prepared
     };
@@ -166,8 +170,10 @@ pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
         let since = d.version();
+        let before = crate::debug::before(&core, workspace, d);
         d.resolve_conflict(keep_mine, &disk).map_err(|_| format!("{} n'est plus un fichier texte UTF-8 : rechargement impossible", path.display()))?;
         crate::lsp::changed(&core, workspace, d, since);
+        crate::debug::changed(&core, workspace, d, before, since);
         d.version()
     };
     emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });
@@ -210,9 +216,11 @@ pub async fn on_disk_changes(app: &AppHandle, ws: WorkspaceId, paths: Vec<PathBu
             let mut a = core.app.lock().unwrap();
             let Some(d) = a.workspace_mut(ws).and_then(|w| w.docs.get_mut(doc)) else { continue };
             let since = d.version();
+            let before = crate::debug::before(&core, ws, d);
             let change = d.on_disk(&bytes);
             if change == DiskChange::Reloaded {
                 crate::lsp::changed(&core, ws, d, since);
+                crate::debug::changed(&core, ws, d, before, since);
             }
             (change, d.version())
         };
@@ -372,10 +380,13 @@ async fn apply_to_documents(core: &Core, ws: WorkspaceId, window: Option<&Window
     let (applied, to_save) = {
         let mut a = core.app.lock().unwrap();
         let w = a.workspace_mut(ws).ok_or("projet fermé")?;
+        // The texts before the edit, of the documents with breakpoints (they follow it).
+        let befores: Vec<(DocId, Rope)> = w.docs.iter().filter_map(|d| Some((d.id, crate::debug::before(core, ws, d)?))).collect();
         let applied = apply_edit_in(w, edit, local)?;
         for &(id, since) in &applied.pushed {
             if let Some(d) = w.docs.get(id) {
                 crate::lsp::changed(core, ws, d, since);
+                crate::debug::changed(core, ws, d, befores.iter().find(|(b, _)| *b == id).map(|(_, r)| r.clone()), since);
             }
         }
         // No editor shows them (opened for this edit, or by another edit meanwhile): written now.

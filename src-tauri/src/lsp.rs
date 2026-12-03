@@ -406,7 +406,9 @@ pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<()
 /// servers relaunch. Resolves with the error to show, the end of the script's output.
 #[tauri::command]
 pub async fn lsp_update_module(core: State<'_, Core>, id: String) -> Result<(), String> {
-    change_module(&core, id, "update").await
+    // A module the installer does not ship (codelldb) stays at the version this IDE pins, checked against its SHA-256.
+    let mode = if ADAPTERS.iter().any(|a| a.module == id && !a.shipped) { "install" } else { "update" };
+    change_module(&core, id, mode).await
 }
 
 /// « Installer » (the user's click is the consent): a module the installer does not ship (codelldb), at the version

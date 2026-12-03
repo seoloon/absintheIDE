@@ -30,6 +30,8 @@ pub struct Core {
     pub cargo: crate::cargo::CargoJobs,
     /// Debugging sessions: the core's, they outlive the windows (stopped with their project or the app).
     pub dap: absinthe_dap::Dap,
+    /// Each open project's breakpoints (lock order: `app`, then these).
+    pub breakpoints: Arc<crate::debug::ProjectBreakpoints>,
 }
 
 impl Core {
@@ -42,7 +44,7 @@ impl Core {
         crate::settings::apply_to_servers(&lsp, &store.load_settings());
         Self {
             app: Mutex::new(App::new()),
-            store,
+            store: store.clone(),
             fs,
             sink: sink.clone(),
             docks: Mutex::new(HashMap::new()),
@@ -53,6 +55,7 @@ impl Core {
             servers,
             cargo: Default::default(),
             dap: absinthe_dap::Dap::new(sink.clone(), Arc::new(absinthe_lsp::process::LocalLauncher::default())),
+            breakpoints: crate::debug::ProjectBreakpoints::new(store.clone()),
         }
     }
 }

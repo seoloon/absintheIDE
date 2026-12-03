@@ -43,7 +43,12 @@ pub enum CoreEvent {
     /// The debuggee runs again: the DAP `continued` body (also sent by the core when a `continue` or step succeeds).
     DebugContinued { workspace: WorkspaceId, session: u64, body: serde_json::Value },
     /// Output of the debuggee or the adapter: the DAP `output` body (`category`, `output`…), console of the session.
-    DebugOutput { workspace: WorkspaceId, session: u64, body: serde_json::Value },
+    /// (Gathered for at most 200 ms: `{ category, output }` pieces in order.)
+    DebugOutput { workspace: WorkspaceId, session: u64, items: Vec<serde_json::Value> },
+    /// What a session's adapter made of the breakpoints of `path`: its DAP `Breakpoint`s (`verified`, `line`…).
+    DebugVerified { workspace: WorkspaceId, session: u64, path: String, breakpoints: serde_json::Value },
+    /// The project's breakpoints of `path` changed (added, removed, moved with the text): `[{ line, condition? }]`.
+    DebugBreakpoints { workspace: WorkspaceId, path: String, breakpoints: serde_json::Value },
     /// The session ended; `error`: why, when it did not end normally (adapter missing, launch refused, crash).
     DebugTerminated { workspace: WorkspaceId, session: u64, error: Option<String> },
 }

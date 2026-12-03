@@ -64,9 +64,11 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
     let store = core.store.clone();
     let (recent_root, recent_name) = (root.display().to_string(), name.clone());
     let layout_root = root.clone();
+    let breakpoints = core.breakpoints.clone();
     let layout = tauri::async_runtime::spawn_blocking(move || {
         let opened_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let _ = store.push_recent(RecentProject { path: recent_root, name: recent_name, opened_at });
+        breakpoints.load(ws, &layout_root);
         store.load_layout(&layout_root)
     })
     .await
@@ -94,6 +96,8 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::Output => Some(PanelKind::Output),
                         SavedPanelKind::Cargo => Some(PanelKind::Cargo),
                         SavedPanelKind::Routes => Some(PanelKind::Routes),
+                        SavedPanelKind::Debug => Some(PanelKind::Debug),
+                        SavedPanelKind::DebugConsole => Some(PanelKind::DebugConsole),
                         SavedPanelKind::MarkdownPreview { path } => crate::restore_preview(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),
@@ -156,6 +160,8 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
     }
     tauri::async_runtime::spawn(crate::cargo::stop_project(app.clone(), ws));
     core.dap.stop_project(ws);
+    let breakpoints = core.breakpoints.clone();
+    tauri::async_runtime::spawn_blocking(move || breakpoints.close(ws));
     for w in windows {
         core.docks.lock().unwrap().remove(&w);
         if Some(&w) == keep.as_ref() {

@@ -116,3 +116,29 @@ test("ctrl_f9_builds_with_cargo", () => {
   assert.equal(matchShortcut(key("F9", { code: "F9" }), false), null, "F9 alone is the debugger's (Task 10)");
   assert.equal(shortcutLabel("cargoBuild", false), "Ctrl+F9");
 });
+
+test("debugging_keys_are_the_window_s_and_f9_the_editor_s", () => {
+  assert.equal(matchShortcut(key("F5"), false), "debugStart");
+  assert.equal(matchShortcut(key("F5", { shiftKey: true }), false), "debugStop");
+  assert.equal(matchShortcut(key("F5", { ctrlKey: true }), false), "debugRun");
+  assert.equal(matchShortcut(key("F5", { ctrlKey: true }), true), "debugRun", "macOS too: Ctrl+F5");
+  assert.equal(matchShortcut(key("F10"), false), "stepOver");
+  assert.equal(matchShortcut(key("F11"), false), "stepInto");
+  assert.equal(matchShortcut(key("F11", { shiftKey: true }), false), "stepOut");
+  // F9 toggles a breakpoint in the focused editor (Ctrl+F9 stays Cargo's).
+  assert.equal(matchShortcut(key("F9", { code: "F9" }), false, true), null, "CodeMirror's keymap matches it");
+  assert.equal(cmKey("toggleBreakpoint"), "F9");
+  assert.equal(shortcutLabel("debugStop", false), "Maj+F5");
+  assert.equal(shortcutLabel("stepOut", true), "⇧F11");
+  // A focused terminal does not keep them.
+  for (const id of ["debugStart", "debugRun", "debugStop", "stepOver", "stepInto", "stepOut"] as const) assert.equal(terminalKeeps(id, false), false, id);
+});
+
+test("no_two_bindings_share_a_key", () => {
+  const seen = new Map<string, string>();
+  for (const b of BINDINGS) {
+    const k = [b.editor, b.code ?? b.key.toLowerCase(), b.mod, b.ctrl, b.shift, b.alt].join("|");
+    assert.equal(seen.get(k), undefined, `${b.id} = ${seen.get(k)}`);
+    seen.set(k, b.id);
+  }
+});

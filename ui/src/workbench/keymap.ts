@@ -2,7 +2,8 @@
  * Single source of truth: matching, tooltips, menus and the list in « Réglages » all read `BINDINGS`. */
 export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems" | "cargoBuild"
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
-  | "cut" | "copy" | "paste" | "selectAll" | "toggleComment";
+  | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
+  | "debugStart" | "debugRun" | "debugStop" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -35,6 +36,15 @@ export const BINDINGS: Binding[] = [
   { id: "format", label: "Formater le document", key: "f", shift: true, alt: true, editor: true },
   { id: "rename", label: "Renommer le symbole", key: "F2", editor: true },
   { id: "quickFix", label: "Afficher les corrections", key: "Enter", display: "Entrée", alt: true, editor: true },
+  // Debugging, as in VS Code (F-keys: the same on every layout). The window takes them before the webview, whose F5
+  // would reload it. F5 starts the chosen configuration, or continues a stopped program.
+  { id: "debugStart", label: "Déboguer / Continuer", key: "f5", display: "F5" },
+  { id: "debugRun", label: "Lancer sans débogage", key: "f5", display: "F5", ctrl: true },
+  { id: "debugStop", label: "Arrêter le débogage", key: "f5", display: "F5", shift: true },
+  { id: "stepOver", label: "Pas à pas principal", key: "f10", display: "F10" },
+  { id: "stepInto", label: "Pas à pas détaillé (entrer)", key: "f11", display: "F11" },
+  { id: "stepOut", label: "Pas à pas sortant (sortir)", key: "f11", display: "F11", shift: true },
+  { id: "toggleBreakpoint", label: "Point d’arrêt (ajouter / retirer)", key: "F9", editor: true },
   // Editing: the platform's and CodeMirror's own keys, listed for the menus and « Réglages ».
   { id: "cut", label: "Couper", key: "x", mod: true, editor: true },
   { id: "copy", label: "Copier", key: "c", mod: true, editor: true },
@@ -76,7 +86,8 @@ export function cmKey(id: ShortcutId): string {
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /** Shortcuts the app leaves to a focused terminal. Off macOS they use Ctrl, which shells need
- * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal and Cargo build stay global. */
+ * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build and the
+ * debugging keys stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && id !== "nextTab" && id !== "prevTab" && id !== "newTerminal" && id !== "cargoBuild";
+  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "debugStart", "debugRun", "debugStop", "stepOver", "stepInto", "stepOut"].includes(id);
 }

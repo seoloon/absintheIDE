@@ -8,7 +8,9 @@ export type PanelKind =
   | { type: "problems" }
   | { type: "output" }
   | { type: "cargo" }
-  | { type: "routes" };
+  | { type: "routes" }
+  | { type: "debug" }
+  | { type: "debugConsole" };
 export interface PanelInfo { id: string; title: string; kind: PanelKind }
 export type DropPosition = "left" | "right" | "top" | "bottom" | "center";
 export interface DropTarget { groupId: string | null; position: DropPosition }

@@ -88,6 +88,19 @@ const base = EditorView.theme({
   ".cm-runnable": { display: "flex", width: "16px", height: "16px", alignItems: "center", justifyContent: "center", borderRadius: "4px", color: "var(--color-accent)", cursor: "pointer" },
   ".cm-runnable:hover": { backgroundColor: "var(--color-surface-hover)" },
   ".cm-runnable svg": { width: "11px", height: "11px", fill: "currentColor" },
+  // Debugging: breakpoints (danger dot, a ring while no adapter took it), the stopped line (accent-2 arrow and tint).
+  ".cm-breakpoints .cm-gutterElement": { width: "16px", position: "relative", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" },
+  ".cm-breakpoints .cm-gutterElement:hover:empty::before": {
+    content: '""', width: "9px", height: "9px", borderRadius: "50%", backgroundColor: "color-mix(in srgb, var(--color-danger) 35%, transparent)",
+  },
+  ".cm-breakpoint": { width: "9px", height: "9px", borderRadius: "50%", backgroundColor: "var(--color-danger)" },
+  ".cm-breakpoint-unverified": { backgroundColor: "transparent", boxShadow: "inset 0 0 0 1.5px var(--color-text-muted)" },
+  ".cm-breakpoint-condition": { borderRadius: "2px", transform: "rotate(45deg) scale(0.9)" },
+  ".cm-debug-here": {
+    position: "absolute", inset: "0", margin: "auto", width: "11px", height: "11px", backgroundColor: "var(--color-accent-2)",
+    mask: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h11l7 6-7 6H3Z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat`,
+  },
+  ".cm-debug-line": { backgroundColor: "color-mix(in srgb, var(--color-accent-2) 14%, transparent)" },
   // `.slint`: slint-lsp's semantic tokens (ui/src/lsp/semanticTokens.ts), with the colours of `highlight` below.
   ".cm-sem-keyword": { color: "var(--absinthe-syntax-keyword)" },
   ".cm-sem-string": { color: "var(--absinthe-syntax-string)" },

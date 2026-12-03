@@ -9,6 +9,7 @@ import { useWorkbench } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
 import { resetLayout } from "../dock/sync";
 import { useShortcutLabel } from "./shortcuts";
+import { DebugToolbar } from "../debug/DebugToolbar";
 
 const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2 shadow-float";
 
@@ -65,6 +66,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
             )}
           />
         </div>
+        <DebugToolbar className={`${island} min-w-0`} />
         <div data-tauri-drag-region className="flex-1 self-stretch" />
         <div className={island}>
           <Tooltip label="Nouvelle fenêtre" shortcut={label("newWindow")} side="bottom">

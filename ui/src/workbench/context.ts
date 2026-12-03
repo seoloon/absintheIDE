@@ -8,8 +8,9 @@ export interface WorkbenchValue {
   dock: DockviewApi | null;
   /** Opens (or focuses) an editor on that file. */
   openFile: (path: string) => void;
-  /** Focuses the window's « Problèmes », « Cargo » or « Sortie » panel, opening it (at the bottom) if needed. */
-  showPanel: (type: "problems" | "cargo" | "output") => void;
+  /** Focuses the window's « Problèmes », « Cargo », « Sortie », « Console de débogage » (at the bottom) or « Débogage »
+   * (beside the explorer) panel, opening it if needed. */
+  showPanel: (type: "problems" | "cargo" | "output" | "debug" | "debugConsole") => void;
   /** « Afficher dans l'explorateur de l'IDE »: shows the project tree, opened down to that file and selecting it. */
   revealFile: (path: string) => void;
 }

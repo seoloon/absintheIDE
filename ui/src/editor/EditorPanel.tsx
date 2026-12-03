@@ -32,6 +32,10 @@ import { InstallPrompt } from "../lsp/InstallPrompt";
 import { buildWithCargo } from "../lsp/CargoPanel";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { isMac, matchShortcut } from "../workbench/keymap";
+import { breakpointsGutter } from "../debug/Breakpoints";
+import { useDebugActions } from "../debug/DebugToolbar";
+import { debugView, samePath } from "../debug/session";
+import type { Breakpoint } from "../lib/core";
 
 /** CodeMirror's keys, minus its Mod-/ comment: ours is bound in BINDINGS (AZERTY-safe). */
 const editorKeymap = defaultKeymap.filter((k) => k.key !== "Mod-/");
@@ -74,19 +78,47 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const fail = useFail();
   const failRef = useRef(fail);
   failRef.current = fail;
-  // ▶ of a runnable (rust-analyzer): « Exécuter » / « Tester » in a new terminal.
+  const debug = useDebugActions();
+  // ▶ of a runnable (rust-analyzer): « Exécuter » / « Tester » in a new terminal, « Déboguer » with codelldb.
   const runMenu = (e: MouseEvent, list: Runnable[]) => {
     const verbs = list.map(runnableVerb);
-    menu.open(e, list.map((r, i): MenuEntry => ({
-      type: "item", key: String(i),
-      // Two of the same kind on one line (a test module and a test): the server's label tells them apart.
-      label: verbs.indexOf(verbs[i]) === verbs.lastIndexOf(verbs[i]) ? verbs[i] : `${verbs[i]} : ${r.label}`,
+    // Two of the same kind on one line (a test module and a test): the server's label tells them apart.
+    const label = (verb: string, i: number) => (verbs.indexOf(verbs[i]) === verbs.lastIndexOf(verbs[i]) ? verb : `${verb} : ${list[i].label}`);
+    const runs = list.map((r, i): MenuEntry => ({
+      type: "item", key: String(i), label: label(verbs[i], i),
       onSelect: () => {
         const { args, cwd } = runnableCommand(r);
         void core.cargoTerminal(windowLabel, args, cwd).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail);
       },
-    })));
+    }));
+    const debugs = list.map((r, i): MenuEntry => ({
+      type: "item", key: `d${i}`, label: label("Déboguer", i),
+      onSelect: () => debug.debugCargo({ name: r.label, args: [...r.args.cargoArgs, ...(r.args.cargoExtraArgs ?? [])], executableArgs: r.args.executableArgs ?? [], cwd: r.args.cwd ?? r.args.workspaceRoot ?? null }),
+    })).filter((_, i) => verbs[i] !== "Mesurer");
+    menu.open(e, [...runs, ...(debugs.length ? [{ type: "separator", key: "s-debug" } as MenuEntry, ...debugs] : [])]);
   };
+  // Breakpoints: a click or F9 in the gutter; right-click there: its menu.
+  const toggleBreakpoint = (line: number) => void core.debugToggleBreakpoint(windowLabel, path, line).catch(fail);
+  const setBreakpoints = (list: Breakpoint[]) => void core.debugSetBreakpoints(windowLabel, path, list).catch(fail);
+  const fileBreakpoints = () => [...debugView().breakpoints].find(([p]) => samePath(p, path))?.[1] ?? [];
+  const editCondition = async (line: number, bp: Breakpoint | undefined) => {
+    const condition = await dialogs.prompt({
+      title: bp ? "Condition du point d’arrêt" : "Point d’arrêt conditionnel",
+      body: `Ligne ${line} : le programme s’arrête quand cette expression est vraie.`,
+      label: "Expression", initialValue: bp?.condition ?? "", confirmLabel: "Appliquer",
+    });
+    if (condition) setBreakpoints([...fileBreakpoints().filter((b) => b.line !== line), { line, condition }]);
+  };
+  const breakpointMenu = (e: MouseEvent, line: number, bp: Breakpoint | undefined) => menu.open(e, bp ? [
+    { type: "item", key: "remove", label: "Supprimer le point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+    { type: "item", key: "cond", label: "Modifier la condition…", onSelect: () => void editCondition(line, bp) },
+    ...(bp.condition ? [{ type: "item", key: "uncond", label: "Retirer la condition", onSelect: () => setBreakpoints(fileBreakpoints().map((b) => (b.line === line ? { line } : b))) } as MenuEntry] : []),
+  ] : [
+    { type: "item", key: "add", label: "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+    { type: "item", key: "addcond", label: "Ajouter un point d’arrêt conditionnel…", onSelect: () => void editCondition(line, undefined) },
+  ]);
+  const breakpointRef = useRef({ toggle: toggleBreakpoint, menu: breakpointMenu });
+  breakpointRef.current = { toggle: toggleBreakpoint, menu: breakpointMenu };
   const runMenuRef = useRef(runMenu);
   runMenuRef.current = runMenu;
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +174,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           state: EditorState.create({
             doc: snap.text,
             extensions: [
+              breakpointsGutter(path, (line) => breakpointRef.current.toggle(line), (e, line, bp) => breakpointRef.current.menu(e, line, bp)),
               lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
               keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...editorKeymap, ...historyKeymap, ...searchKeymap]),
@@ -217,6 +250,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "item", key: "paste", label: "Coller", shortcut: shortcut("paste"), onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
       { type: "item", key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
       { type: "item", key: "comment", label: "Commenter la ligne", shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
+      { type: "item", key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? "Supprimer le point d’arrêt" : "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
       ...(servers.length ? [
         { type: "separator", key: "s-lsp" } as const,
         item("quickFix", "Afficher les corrections"), item("rename", "Renommer…"),

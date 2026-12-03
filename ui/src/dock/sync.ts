@@ -22,16 +22,16 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
   const added = api.addPanel({ id: panel.id, component: panel.kind.type, title: panel.title, params: { info: panel }, ...(position ? { position } : {}) });
   // A new group gets the design's size (jet-01): project tree 256 px wide, bottom panels 248 px high.
   if (!before.has(added.group.id)) {
-    if (panel.kind.type === "files" || panel.kind.type === "routes") added.group.api.setSize({ width: 256 });
+    if (SIDE.includes(panel.kind.type)) added.group.api.setSize({ width: 256 });
     if (BOTTOM.includes(panel.kind.type)) added.group.api.setSize({ height: 248 });
   }
 }
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info?.kind.type;
-/** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Cargo », « Sortie ». */
-export const BOTTOM = ["terminal", "problems", "cargo", "output"];
+/** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Cargo », « Sortie », then « Console de débogage ». */
+export const BOTTOM = ["terminal", "problems", "cargo", "output", "debugConsole"];
 /** The side panels, shown one at a time by the activity bar. */
-const SIDE = ["files", "routes"];
+const SIDE = ["files", "routes", "debug"];
 
 /** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, bottom panels below the editors. */
 function defaultPosition(api: DockviewApi, panel: PanelInfo) {
@@ -40,12 +40,14 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
   const center = groupWith("editor", "welcome");
   switch (panel.kind.type) {
     case "files":
-    case "routes": // « Routes » next to the explorer
-      return same(groupWith("files", "routes")) ?? (api.groups.length ? { direction: "left" as const } : undefined);
+    case "routes": // « Routes » and « Débogage » next to the explorer
+    case "debug":
+      return same(groupWith(...SIDE)) ?? (api.groups.length ? { direction: "left" as const } : undefined);
     case "terminal":
     case "problems":
     case "cargo":
-    case "output": {
+    case "output":
+    case "debugConsole": {
       const bottom = groupWith(...BOTTOM);
       if (!bottom) return center ? { referenceGroup: center.id, direction: "below" as const } : undefined;
       // In the design's order (terminals, « Problèmes », « Cargo », « Sortie »): after the tabs that come before it.
@@ -64,7 +66,7 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
 
 /** No saved arrangement: tree, then editors, then bottom panels, each in its default place, at the design's sizes. */
 function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
-  const order = ["files", "routes", "welcome", "editor", ...BOTTOM];
+  const order = [...SIDE, "welcome", "editor", ...BOTTOM];
   [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
   // Sizes only stick once the neighbours exist and the dock has its real size (a freshly loaded window lays out at 0 first).
   const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));

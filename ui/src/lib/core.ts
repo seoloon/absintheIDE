@@ -23,7 +23,38 @@ export type CoreEvent =
   | { type: "lspStatus"; server: string; state: LspState }
   | { type: "lspLog"; server: string; text: string }
   | { type: "cargoOutput"; workspace: number; text: string }
-  | { type: "cargoRun"; workspace: number; run: CargoRun };
+  | { type: "cargoRun"; workspace: number; run: CargoRun }
+  | { type: "debugStarted"; workspace: number; session: number; parent: number | null; name: string }
+  | { type: "debugStopped"; workspace: number; session: number; body: DapStopped }
+  | { type: "debugContinued"; workspace: number; session: number; body: unknown }
+  | { type: "debugOutput"; workspace: number; session: number; items: DebugOutput[] }
+  | { type: "debugTerminated"; workspace: number; session: number; error: string | null }
+  | { type: "debugVerified"; workspace: number; session: number; path: string; breakpoints: DapBreakpoint[] }
+  | { type: "debugBreakpoints"; workspace: number; path: string; breakpoints: Breakpoint[] };
+
+/** A project breakpoint (`line`: 1-based). */
+export interface Breakpoint { line: number; condition?: string }
+/** What an adapter made of a breakpoint (DAP `Breakpoint`). */
+export interface DapBreakpoint { id?: number; verified: boolean; line?: number; message?: string }
+/** DAP `stopped` body. */
+export interface DapStopped { reason: string; threadId?: number; description?: string; text?: string; allThreadsStopped?: boolean }
+/** A piece of a session's console (`category`: `stdout`, `stderr`, `console`…). */
+export interface DebugOutput { category?: string; output: string }
+/** A `.absinthe/launch.toml` configuration: `type` `lldb`, `node` or `chrome`, then the adapter's own options. */
+export interface LaunchConfig { name: string; type: string; request: "launch" | "attach"; [option: string]: unknown }
+/** A running debugging session as the core keeps it. */
+export interface SessionInfo {
+  id: number; parent: number | null; workspace: number; name: string;
+  stopped: DapStopped | null; output: string; breakpoints: Record<string, DapBreakpoint[]>;
+}
+export interface DebugState {
+  configurations: LaunchConfig[]; error: string | null; file: boolean; sessions: SessionInfo[];
+  breakpoints: { files: Record<string, Breakpoint[]> };
+}
+/** A configuration to add to `.absinthe/launch.toml`: `text` is exactly what gets written. */
+export interface DebugProposal { config: LaunchConfig; text: string; creates: boolean; exists: boolean }
+/** What « Déboguer » of a rust-analyzer runnable builds. */
+export interface CargoTarget { name: string; args: string[]; executableArgs: string[]; cwd: string | null }
 
 /** A project's `cargo build | check | clippy` (« Cargo »); `success`: `null` while it runs. A new `id` is a new run. */
 export interface CargoRun { id: number; command: string; success: boolean | null; errors: number; warnings: number }
@@ -44,6 +75,8 @@ export interface LspModule {
   version: string | null;
   source: "user" | "updated" | "bundled" | "system" | "missing";
   size: number;
+  /** In the installer; not (codelldb): pinned version only, and « Désinstaller » instead of « Revenir à la version livrée ». */
+  shipped: boolean;
 }
 
 /** A page of a Next.js app (« Routes »): `/blog/[slug]` and its file (absolute). */
@@ -107,4 +140,14 @@ export const core = {
   cargoState: (window: string) => invoke<{ run: CargoRun; output: string } | null>("cargo_state", { window }),
   /** `cargo run | test | bench | fmt …` typed in a new terminal; `cwd`: a folder of the project (default: where Cargo runs). */
   cargoTerminal: (window: string, args: string[], cwd?: string) => invoke<PanelInfo>("cargo_terminal", { window, args, cwd: cwd ?? null }),
+  debugState: (window: string) => invoke<DebugState>("debug_state", { window }),
+  /** `noDebug`: « Lancer », without the debugger. */
+  debugStart: (window: string, name: string, noDebug: boolean) => invoke<number>("debug_start", { window, name, noDebug }),
+  debugRequest: <T>(session: number, command: string, args: object) => invoke<T>("debug_request", { session, command, arguments: args }),
+  debugStop: (session: number) => invoke<void>("debug_stop", { session }),
+  debugToggleBreakpoint: (window: string, path: string, line: number) => invoke<void>("debug_toggle_breakpoint", { window, path, line }),
+  debugSetBreakpoints: (window: string, path: string, breakpoints: Breakpoint[]) => invoke<void>("debug_set_breakpoints", { window, path, breakpoints }),
+  /** For a Node script (`path`) or a Cargo runnable (`cargo`: built first). */
+  debugPropose: (window: string, target: { path: string } | { cargo: CargoTarget }) => invoke<DebugProposal>("debug_propose", { window, path: null, cargo: null, ...target }),
+  debugAddConfiguration: (window: string, config: LaunchConfig) => invoke<void>("debug_add_configuration", { window, config }),
 };

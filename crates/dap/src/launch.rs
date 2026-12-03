@@ -46,34 +46,42 @@ pub fn parse(text: &str) -> Result<LaunchFile, String> {
     toml::from_str(text).map_err(|e| format!("{FILE} : {e}"))
 }
 
-pub fn to_toml(file: &LaunchFile) -> String {
-    toml::to_string(file).expect("configurations sérialisables")
+/// A configuration a window sent may hold what TOML cannot write (a JSON `null`).
+pub fn to_toml(file: &LaunchFile) -> Result<String, String> {
+    toml::to_string(file).map_err(|e| format!("{FILE} : configuration impossible à écrire en TOML : {e}"))
 }
 
 /// The project's configurations (none without the file).
 pub fn load(root: &Path) -> Result<Vec<LaunchConfig>, String> {
+    Ok(parse(&read(root)?)?.configurations)
+}
+
+/// The text `add` writes: the file as it is, then `config` (what the user confirms, shown whole).
+pub fn appended(current: &str, config: &LaunchConfig) -> Result<String, String> {
+    let mut text = current.to_string();
+    if !text.is_empty() {
+        text.push_str(if text.ends_with('\n') { "\n" } else { "\n\n" });
+    }
+    text.push_str(&to_toml(&LaunchFile { configurations: vec![config.clone()] })?);
+    // A file that holds `configuration = [...]` inline, or that was already invalid, is refused rather than broken.
+    parse(&text)?;
+    Ok(text)
+}
+
+/// The file's current text ("" when it does not exist yet).
+pub fn read(root: &Path) -> Result<String, String> {
     match std::fs::read_to_string(root.join(FILE)) {
-        Ok(text) => Ok(parse(&text)?.configurations),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
         Err(e) => Err(format!("{FILE} : {e}")),
     }
 }
 
 /// Adds `config` at the end of the file (created if needed), after the user confirmed: the rest of the file, comments
-/// included, is kept as it is.
-pub fn add(root: &Path, config: &LaunchConfig) -> io::Result<()> {
-    let file = root.join(FILE);
-    let mut text = match std::fs::read_to_string(&file) {
-        Ok(t) => t,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e),
-    };
-    if !text.is_empty() {
-        text.push_str(if text.ends_with('\n') { "\n" } else { "\n\n" });
-    }
-    text.push_str(&to_toml(&LaunchFile { configurations: vec![config.clone()] }));
-    std::fs::create_dir_all(file.parent().expect("FILE a un dossier"))?;
-    std::fs::write(file, text)
+/// included, is kept as it is. Written whole or not at all.
+pub fn add(root: &Path, config: &LaunchConfig) -> Result<(), String> {
+    let text = appended(&read(root)?, config)?;
+    absinthe_core::persist::write_atomic_sync(&root.join(FILE), text.as_bytes()).map_err(|e| format!("{FILE} : {e}"))
 }
 
 /// The executables a `cargo build --message-format=json` built: (target, path), in cargo's order.
@@ -128,6 +136,29 @@ pub fn arguments(config: &LaunchConfig, root: &Path) -> Value {
     args
 }
 
+/// js-debug starts a Node program with `node` from the PATH unless told otherwise: the IDE's own Node then, so a
+/// machine without Node can debug too (the configuration's `runtimeExecutable` wins).
+pub fn default_runtime(arguments: &mut Value, node: Option<&Path>) {
+    if arguments["type"] == "pwa-node"
+        && arguments["request"] == "launch"
+        && arguments.get("runtimeExecutable").is_none()
+        && let Some(node) = node
+    {
+        arguments["runtimeExecutable"] = node.display().to_string().into();
+    }
+}
+
+/// Whether the adapter of DAP type `adapter` debugs the file `path` (its breakpoints go only there: codelldb has no
+/// use for a `.ts`, nor js-debug for a `.rs`). An unknown adapter gets every file.
+pub fn debugs(adapter: &str, path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    match adapter {
+        "lldb" => ["rs", "c", "h", "cc", "cpp", "cxx", "hpp", "m", "mm", "swift", "zig"].contains(&ext.as_str()),
+        "pwa-node" | "pwa-chrome" => ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "html"].contains(&ext.as_str()),
+        _ => true,
+    }
+}
+
 /// A debug adapter shipped with the IDE (`servers/manifest.toml`), in the folder of its module.
 pub struct AdapterModule {
     pub module: &'static str,
@@ -136,8 +167,11 @@ pub struct AdapterModule {
     /// The file that starts it, in its folder.
     entry: &'static str,
     /// A script of the shipped Node, listening on a port (js-debug's `dapDebugServer.js <port> <host>`); else an
-    /// executable on stdin / stdout.
+    /// executable listening on a port too (`--port`): on stdin / stdout, a program printing would write into the
+    /// DAP stream (seen with codelldb: the debuggee inherits the adapter's stdout).
     node: bool,
+    /// In the installer (else installed from « Réglages › Modules », at the manifest's pinned version).
+    pub shipped: bool,
 }
 
 impl AdapterModule {
@@ -147,8 +181,8 @@ impl AdapterModule {
 }
 
 pub const ADAPTERS: [AdapterModule; 2] = [
-    AdapterModule { module: "codelldb", kinds: &["lldb"], entry: if cfg!(windows) { "adapter/codelldb.exe" } else { "adapter/codelldb" }, node: false },
-    AdapterModule { module: "js-debug", kinds: &["node", "chrome"], entry: "src/dapDebugServer.js", node: true },
+    AdapterModule { module: "codelldb", kinds: &["lldb"], entry: if cfg!(windows) { "adapter/codelldb.exe" } else { "adapter/codelldb" }, node: false, shipped: false },
+    AdapterModule { module: "js-debug", kinds: &["node", "chrome"], entry: "src/dapDebugServer.js", node: true, shipped: true },
 ];
 
 /// Where the adapter is installed, the update first.
@@ -168,7 +202,7 @@ pub fn adapter(kind: &str, dirs: &Dirs) -> Result<Adapter, String> {
         let node = dirs.node().ok_or_else(|| format!("Le Node livré avec l'IDE est introuvable : {} ne peut pas démarrer.", m.module))?;
         return Ok(Adapter { id, program: node.display().to_string(), args: vec![entry, "{port}".into(), "127.0.0.1".into()], tcp: true });
     }
-    Ok(Adapter { id, program: entry, args: Vec::new(), tcp: false })
+    Ok(Adapter { id, program: entry, args: vec!["--port".into(), "{port}".into()], tcp: true })
 }
 
 /// The adapters as « Réglages › Modules » lists them (after the language servers). Reads the disk.
@@ -183,6 +217,7 @@ pub fn modules(dirs: &Dirs) -> Vec<Module> {
                 version: found.as_ref().and_then(|(d, _)| Some(std::fs::read_to_string(d.join("version")).ok()?.trim().to_string())),
                 source: found.as_ref().map_or(Source::Missing, |f| f.1),
                 size: found.as_ref().map_or(0, |(d, _)| resolve::dir_size(d)),
+                shipped: a.shipped,
             }
         })
         .collect()
@@ -213,7 +248,7 @@ port = 9229
         let file = parse(text).unwrap();
         assert_eq!(file.configurations.len(), 2);
         assert_eq!((file.configurations[1].request, &file.configurations[1].options["port"]), (Request::Attach, &Value::from(9229)));
-        assert_eq!(parse(&to_toml(&file)).unwrap(), file);
+        assert_eq!(parse(&to_toml(&file).unwrap()).unwrap(), file);
 
         // The DAP arguments: the project root in place of ${workspaceFolder}, js-debug's own type names.
         let args = arguments(&file.configurations[0], Path::new("C:/p"));
@@ -239,6 +274,30 @@ port = 9229
 
         let error = parse("[[configuration]]\nname = 1\n").unwrap_err();
         assert!(error.starts_with(FILE), "{error}");
+
+        // Refused, the file untouched: an inline `configuration = [...]` (appending would break it), a JSON null.
+        let inline = "configuration = [{ name = \"a\", type = \"node\", request = \"launch\" }]\n";
+        std::fs::write(empty.path().join(FILE), inline).unwrap();
+        assert!(add(empty.path(), &file.configurations[1]).is_err());
+        assert_eq!(std::fs::read_to_string(empty.path().join(FILE)).unwrap(), inline);
+        let mut null = file.configurations[1].clone();
+        null.options.insert("port".into(), Value::Null);
+        assert!(appended("", &null).unwrap_err().contains("TOML"), "an error, not a panic");
+
+        // js-debug runs the program with the IDE's Node unless the configuration names one.
+        let node = Path::new("C:/ide/node.exe");
+        let mut launch = serde_json::json!({ "type": "pwa-node", "request": "launch" });
+        default_runtime(&mut launch, Some(node));
+        assert_eq!(launch["runtimeExecutable"], "C:/ide/node.exe");
+        let mut own = serde_json::json!({ "type": "pwa-node", "request": "launch", "runtimeExecutable": "deno" });
+        default_runtime(&mut own, Some(node));
+        assert_eq!(own["runtimeExecutable"], "deno");
+        let mut attach = serde_json::json!({ "type": "pwa-node", "request": "attach" });
+        default_runtime(&mut attach, Some(node));
+        assert!(attach.get("runtimeExecutable").is_none());
+        // Each adapter gets its own languages' breakpoints.
+        assert!(debugs("lldb", Path::new("src/main.rs")) && !debugs("lldb", Path::new("app.ts")));
+        assert!(debugs("pwa-node", Path::new("app.TS")) && !debugs("pwa-node", Path::new("src/main.rs")));
     }
 
     #[test]
@@ -268,7 +327,7 @@ port = 9229
         std::fs::write(&exe, "").unwrap();
         std::fs::write(tmp.path().join("data").join("codelldb").join("version"), "1.12.3\n").unwrap();
         let a = adapter("lldb", &dirs).unwrap();
-        assert_eq!((PathBuf::from(&a.program), a.tcp), (exe, false));
+        assert_eq!((PathBuf::from(&a.program), a.args.clone(), a.tcp), (exe, vec!["--port".to_string(), "{port}".to_string()], true));
         // js-debug: a script of the shipped Node, listening on a port.
         let script = tmp.path().join("res").join("js-debug").join("src").join("dapDebugServer.js");
         std::fs::create_dir_all(script.parent().unwrap()).unwrap();

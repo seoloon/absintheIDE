@@ -49,13 +49,23 @@ export function ModulesPanel() {
   // Not shipped and not installed yet (codelldb): « Installer » gets the manifest's version, not the latest.
   const missing = (m: LspModule) => m.source === "missing";
   const reset = (m: LspModule) => void change(m.id, "Retour à la version livrée…", core.lspResetModule, "Retour à la version livrée impossible");
+  // Not in the installer (codelldb): removing the installed version leaves nothing, so it says so.
+  const uninstall = async (m: LspModule) => {
+    const ok = await dialogs.confirm({ title: `Désinstaller ${m.id} ?`, body: "Il faudra le réinstaller depuis cet onglet pour déboguer à nouveau.", confirmLabel: "Désinstaller" });
+    if (ok === true) void change(m.id, "Désinstallation…", core.lspResetModule, `Désinstallation de ${m.id} impossible`);
+  };
+  const updateLabel = (m: LspModule) => (m.shipped ? "Mettre à jour" : "Réinstaller la version de l’IDE");
   const onRowMenu = (e: React.MouseEvent, m: LspModule) => {
     const items: MenuEntry[] = [
       missing(m)
         ? { type: "item", key: "install", label: "Installer", disabled: busy !== null, onSelect: () => install(m) }
-        : { type: "item", key: "update", label: "Mettre à jour", disabled: busy !== null, onSelect: () => update(m) },
+        : { type: "item", key: "update", label: updateLabel(m), disabled: busy !== null, onSelect: () => update(m) },
     ];
-    if (m.source === "updated") items.push({ type: "item", key: "reset", label: "Revenir à la version livrée", disabled: busy !== null, onSelect: () => reset(m) });
+    if (m.source === "updated") {
+      items.push(m.shipped
+        ? { type: "item", key: "reset", label: "Revenir à la version livrée", disabled: busy !== null, onSelect: () => reset(m) }
+        : { type: "item", key: "uninstall", label: "Désinstaller", disabled: busy !== null, onSelect: () => void uninstall(m) });
+    }
     // Installed in a folder of the IDE (shipped or updated): a module found on the PATH has none.
     if (m.size > 0) {
       items.push({
@@ -79,7 +89,8 @@ export function ModulesPanel() {
       <p className="pb-2 text-xs text-text-muted">
         Livrés avec l’IDE. « Mettre à jour » installe la dernière version publiée dans le dossier des données de l’IDE ;
         elle remplace la version livrée jusqu’à « Revenir à la version livrée ». « Installer » télécharge un module
-        que l’installateur ne contient pas (codelldb, pour déboguer Rust).
+        que l’installateur ne contient pas (codelldb, pour déboguer Rust), toujours dans la version figée de l’IDE, vérifiée
+        par son empreinte SHA-256 ; « Désinstaller » le retire.
       </p>
       {modules === null ? (
         <span className="py-3 text-xs text-text-muted">Chargement…</span>
@@ -91,7 +102,7 @@ export function ModulesPanel() {
                 <span className="text-[13px]">
                   {m.id} <span className="font-mono text-[12px] text-text-muted">{m.version ?? "introuvable"}</span>
                 </span>
-                <span className="text-xs text-text-muted">{SOURCE[m.source]}{m.size > 0 && ` · ${megabytes(m.size)}`}</span>
+                <span className="text-xs text-text-muted">{m.shipped || m.source !== "updated" ? SOURCE[m.source] : "Installé"}{m.size > 0 && ` · ${megabytes(m.size)}`}</span>
                 <span className="truncate text-xs text-text-muted" title={running(m)}>Serveurs : {running(m)}</span>
               </div>
               {busy?.id === m.id ? (
@@ -100,18 +111,22 @@ export function ModulesPanel() {
                 </span>
               ) : (
                 <span className="flex shrink-0 gap-2">
-                  {m.source === "updated" && (
+                  {m.source === "updated" && (m.shipped ? (
                     <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => reset(m)}>
                       Revenir à la version livrée
                     </Button>
-                  )}
+                  ) : (
+                    <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => void uninstall(m)}>
+                      Désinstaller
+                    </Button>
+                  ))}
                   {missing(m) ? (
                     <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => install(m)}>
                       Installer
                     </Button>
                   ) : (
                     <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => update(m)}>
-                      Mettre à jour
+                      {updateLabel(m)}
                     </Button>
                   )}
                 </span>
