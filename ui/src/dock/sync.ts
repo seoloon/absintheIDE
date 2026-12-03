@@ -127,10 +127,11 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
     const headers = () => api.groups.forEach((g) => {
       const explorer = g.panels.length === 1 && kindOf(g.panels[0]) === "files";
       g.header.hidden = explorer;
-      // Side and bottom panels keep their size when the window grows: low layout priority (as in VS Code / JetBrains).
+      // Side and bottom panels keep their size when the window resizes: low layout priority, and editors high so the
+      // editor area absorbs the difference (a branch is `low` as soon as one child is, so `normal` editors would lose).
       // shortcut: dockview only takes `priority` at creation; set its internal field until it exposes a setter.
       const bottom = g.panels.length > 0 && g.panels.every((p) => BOTTOM.includes(kindOf(p) ?? ""));
-      (g as unknown as { _priority?: string })._priority = explorer || bottom ? "low" : undefined;
+      (g as unknown as { _priority?: string })._priority = explorer || bottom ? "low" : "high";
       // Minimum sizes keep every group usable when the window shrinks (only set on change: it relayouts).
       const minW = explorer ? 160 : 200;
       if (g.minimumWidth !== minW || g.minimumHeight !== 100) g.api.setConstraints({ minimumWidth: minW, minimumHeight: 100 });
