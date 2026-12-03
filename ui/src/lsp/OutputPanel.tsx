@@ -5,7 +5,7 @@ import { Button, DropdownMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore } from "../lib/core";
 import { baseName } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
-import { CONFIG, projectServers, selectOutput, serverId, serverRoot, stateLabel, useOutputEntry, useServers } from "./ServerStatus";
+import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, stateLabel, useOutputEntry, useServers } from "./ServerStatus";
 
 /** Like the core's log (256 KiB). */
 const CAP = 256 * 1024;
@@ -70,15 +70,17 @@ export function OutputPanel(props: IDockviewPanelProps) {
       <div className="flex h-9 shrink-0 items-center gap-2 pl-2 pr-2.5">
         {entry ? (
           <DropdownMenu
+            className="shrink-0"
             items={items}
             trigger={(open) => (
-              <button type="button" aria-label="Choisir le serveur" onClick={open} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
+              <button type="button" aria-label="Choisir le serveur" onClick={open} className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
                 {name(entry)}<ChevronDown size={14} strokeWidth={1.75} className="text-text-muted" />
               </button>
             )}
           />
         ) : null}
-        {state && <span className={`text-[11.5px] ${state.kind === "failed" ? "text-danger" : "text-text-muted"}`}>{stateLabel(state)}</span>}
+        {state && <span className={`shrink-0 text-[11.5px] ${state.kind === "failed" ? "text-danger" : "text-text-muted"}`}>{stateLabel(state)}</span>}
+        {state && failure(state) && <span title={failure(state)!} className="min-w-0 truncate text-[11.5px] text-text-muted">{failure(state)}</span>}
         <span className="flex-1" />
         {state && <Button size="sm" variant="secondary" onClick={() => void core.lspRestart(entry!)}>Redémarrer</Button>}
       </div>

@@ -79,6 +79,16 @@ pub struct Registry {
     servers: Vec<ServerConfig>,
 }
 
+/// `s` as one word for the terminal's shell (PowerShell on Windows, a POSIX shell elsewhere): plain paths stay
+/// as they are, anything else is single-quoted (no expansion of `$` or backquotes in either shell).
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || r"_.:\/-".contains(c)) {
+        return s.to_string();
+    }
+    let escaped_quote = if cfg!(windows) { "''" } else { r"'\''" };
+    format!("'{}'", s.replace('\'', escaped_quote))
+}
+
 /// Same `id`: the user's entry replaces the default in place; new ids are appended.
 fn merge<T>(base: &mut Vec<T>, user: Vec<T>, id: impl Fn(&T) -> &str) {
     for u in user {
@@ -124,10 +134,9 @@ impl Registry {
         self.servers.iter().find(|s| s.id == id)
     }
 
-    /// `{servers}` in install commands = `dir`, the IDE's folder for npm servers (quoted when it has spaces).
+    /// `{servers}` in install commands = `dir`, the IDE's folder for npm servers, quoted for the terminal's shell.
     pub fn set_servers_dir(&mut self, dir: &Path) {
-        let dir = dir.display().to_string();
-        let dir = if dir.contains(' ') { format!("\"{dir}\"") } else { dir };
+        let dir = shell_quote(&dir.display().to_string());
         for s in &mut self.servers {
             s.install = s.install.take().map(|i| i.replace("{servers}", &dir));
         }
@@ -163,7 +172,15 @@ mod tests {
     fn install_commands_use_the_servers_dir() {
         let (mut reg, _) = Registry::load(None);
         reg.set_servers_dir(Path::new("C:/Users/A B/absinthe/servers"));
-        assert_eq!(reg.server("vtsls").unwrap().install.as_deref(), Some("npm install --prefix \"C:/Users/A B/absinthe/servers\" @vtsls/language-server"));
+        assert_eq!(reg.server("vtsls").unwrap().install.as_deref(), Some("npm install --prefix 'C:/Users/A B/absinthe/servers' @vtsls/language-server"));
+        assert_eq!(shell_quote(r"C:\Users\ab_1\AppData\dev.coresys.absinthe\servers"), r"C:\Users\ab_1\AppData\dev.coresys.absinthe\servers", "plain: as is");
+        // A space, a quote and a dollar sign (expanded by PowerShell inside double quotes): one literal word.
+        let odd = shell_quote("C:/Users/O'Neil $x/servers");
+        if cfg!(windows) {
+            assert_eq!(odd, "'C:/Users/O''Neil $x/servers'");
+        } else {
+            assert_eq!(odd, r"'C:/Users/O'\''Neil $x/servers'");
+        }
         assert_eq!(reg.server("rust-analyzer").unwrap().install.as_deref(), Some("rustup component add rust-analyzer"));
     }
 

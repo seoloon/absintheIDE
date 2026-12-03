@@ -494,7 +494,9 @@ impl Actor {
         if !self.ran {
             let log = self.log.text();
             let tail: String = log.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect();
-            let message = format!("« {} » s'est arrêté avant d'être prêt.\n{}", self.cfg.command, tail.trim());
+            let headline = format!("« {} » s'est arrêté avant d'être prêt.", self.cfg.command);
+            self.log.push(&format!("{headline}\n"));
+            let message = format!("{headline}\n{}", tail.trim());
             self.give_up(message, self.cfg.install.clone()).await;
             return;
         }
@@ -911,6 +913,7 @@ mod tests {
         assert!(message.contains("Unknown binary"), "stderr explains why: {message}");
         assert_eq!(install.as_deref(), Some("rustup component add rust-analyzer"));
         assert!(lsp.log(&key()).contains("Unknown binary"));
+        assert!(lsp.log(&key()).ends_with("s'est arrêté avant d'être prêt.\n"), "the headline is in « Sortie » too");
     }
 
     fn diagnostics_events(sink: &RecordingSink) -> Vec<(Option<WindowId>, String, Value)> {

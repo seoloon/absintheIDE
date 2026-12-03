@@ -215,14 +215,18 @@ pub async fn lsp_restart(core: State<'_, Core>, server: String) -> Result<(), St
 }
 
 /// « Installer… », after the user confirmed: the server's `install` command (from `languages.toml`, never from
-/// the window) is typed in a new terminal of `window`, at the project root.
+/// the window) is typed in a new terminal of `window`, at the project root. Resolves once it is typed (the
+/// window focuses the terminal then); an error is the window's to show.
 #[tauri::command]
 pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, server: String) -> Result<PanelInfo, String> {
     let id = key(&server)?.server;
     let command = core.lsp.registry().server(&id).and_then(|s| s.install.clone()).ok_or_else(|| format!("{id} n'a pas de commande d'installation"))?;
     let info = crate::terminals::open_terminal(app.clone(), core, terms, window).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
-        tauri::async_runtime::spawn(crate::terminals::type_when_ready(app, term_id, command));
+        crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
+            eprintln!("installation de {id} : commande non tapée : {e}");
+            format!("La commande d'installation n'a pas pu être tapée dans le terminal : {e}")
+        })?;
     }
     Ok(info)
 }

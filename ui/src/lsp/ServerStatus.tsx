@@ -66,6 +66,9 @@ export function useOutputEntry(): string | null {
 export const serverId = (key: string) => key.slice(0, key.indexOf("@"));
 export const serverRoot = (key: string) => key.slice(key.indexOf("@") + 1);
 
+/** Why a failed server stopped (the first line of its message: the rest is the end of its log, in « Sortie »). */
+export const failure = (s: LspState): string | null => (s.kind === "failed" ? s.message.split("\n")[0] : null);
+
 export function stateLabel(s: LspState): string {
   switch (s.kind) {
     case "starting": return "Démarrage…";
@@ -109,7 +112,7 @@ export function ServerStatus() {
         </Tooltip>
       )}
       {projectServers(servers, workspace.root).map(([key, state]) => (
-        <Tooltip key={key} label={`${serverId(key)} : ${stateLabel(state)} · afficher la sortie`}>
+        <Tooltip key={key} label={`${serverId(key)} : ${failure(state) ?? stateLabel(state)} · afficher la sortie`}>
           <button type="button" className={item} onClick={() => output(key)}>
             {state.kind === "failed" ? (
               <X size={14} strokeWidth={1.75} className="text-danger" />

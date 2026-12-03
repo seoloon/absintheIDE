@@ -34,19 +34,25 @@ pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'
 
 /// Types `line` then Enter in the terminal, visibly, once its shell is up: after its first output, when it has
 /// been quiet for 500 ms (at most 15 s), so the keys reach the prompt and not ConPTY's start-up exchange.
-pub async fn type_when_ready(app: AppHandle, id: TermId, line: String) {
+/// Whatever was typed meanwhile is cleared first: only `line` runs. The window focuses the terminal afterwards.
+// shortcut: "quiet for 500 ms" guesses that the prompt is up; a shell profile that prints after a longer pause gets
+// the line early (still shown and run). Upgrade to shell integration (prompt marks, OSC 133) when terminals get it.
+pub async fn type_when_ready(app: AppHandle, id: TermId, line: String) -> Result<(), String> {
     let start = std::time::Instant::now();
     let (mut seen, mut quiet_since) = (0, start);
     while start.elapsed() < Duration::from_secs(15) {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let Ok(n) = app.state::<Terminals>().bytes(id) else { return }; // closed meanwhile
+        let n = app.state::<Terminals>().bytes(id).map_err(|_| "le terminal a été fermé avant que la commande soit tapée".to_string())?;
         if n != seen {
             (seen, quiet_since) = (n, std::time::Instant::now());
         } else if n > 0 && quiet_since.elapsed() >= Duration::from_millis(500) {
             break;
         }
     }
-    let _ = write_terminal(app, id, format!("{line}\r")).await;
+    // In the same write (no gap for a key to slip in): Ctrl+Home deletes the input before the cursor in PowerShell
+    // and cmd (checked on PowerShell 5.1, also with keys typed while it starts), Ctrl+U in zsh and bash.
+    let clear = if cfg!(windows) { "\x1b[1;5H" } else { "\x15" };
+    write_terminal(app, id, format!("{clear}{line}\r")).await
 }
 
 #[tauri::command]
