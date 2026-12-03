@@ -43,7 +43,7 @@ l'a supposé à tort). Retirer toute trace de CoreSys et mentionner Seoloon.
   pages de marque et écrans du jet-01 (Welcome, Git, Brand-*), jetons `absinthe-theme.css`, cahier des charges, ADR,
   plans, spécifications, scripts de mesure, spike de la phase 0, textes de l'interface (À propos, Bienvenue,
   métadonnées de l'installateur : éditeur, copyright).
-- [ ] Nouvel identifiant **`com.seoloon.absinthe`** (décision de l'auteur, 2026-12-03) **avec migration** : au premier lancement, reprendre
+- [ ] *(Déplacé en Phase 6 Task 1, choix de l'assistant : identifiant définitif avant le premier installateur.)* Nouvel identifiant **`com.seoloon.absinthe`** (décision de l'auteur, 2026-12-03) **avec migration** : au premier lancement, reprendre
   réglages, dispositions, projets récents et modules mis à jour de l'ancien dossier de données ; test de migration.
 - [ ] Mentions « Seoloon » : métadonnées de l'installateur (éditeur), « À propos », licence et en-têtes si besoin.
 - [x] `@coresys/cscl-ui` est **gardé tel quel** (décision de l'auteur, 2026-12-03 : CSCL est open source).
