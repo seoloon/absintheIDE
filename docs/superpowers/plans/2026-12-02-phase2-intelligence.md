@@ -206,6 +206,35 @@ Ajoutée le 2026-12-03 (décision de l'auteur : IDE clé en main ; conception §
 - [ ] **Step 3: Vérifier** : `pnpm tauri build --no-bundle` puis le bundle NSIS → taille de l'installateur relevée dans `docs/perf/` (objectif ≈ +55 Mo) ; sur une session sans Node ni rust-analyzer dans le `PATH`, ouvrir un `.json`, un `.rs`, un `.toml` → diagnostics et survol ; « Mettre à jour » puis « Revenir à la version livrée » sur vscode-langservers-extracted ; capture de l'onglet Modules (clair, sombre).
 - [ ] **Step 4:** les 4 commandes ; **Commit** `feat(lsp): serveurs livres avec l'ide et onglet modules`
 
+### Task 5c: Menus contextuels de l'IDE et copie des diagnostics — 2b
+
+Ajoutée le 2026-12-03 (demande de l'auteur : « retirer le menu clic droit du navigateur par défaut, ajouter un maximum
+de menus clic droit customisés pertinents avec de vraies fonctionnalités » ; « les warn et danger… on peut copier les
+résultats »).
+
+**Files:**
+- Create: `ui/src/lib/textMenu.ts` (menu des champs de saisie), `ui/src/lsp/diagnosticText.ts` + `diagnosticText.test.ts`
+- Modify: `ui/src/main.tsx` (ou point d'entrée équivalent), `ui/src/editor/EditorPanel.tsx`, `ui/src/dock/Tab.tsx`, `ui/src/files/FileTree.tsx`, `ui/src/terminal/*`, `ui/src/lsp/{ProblemsPanel.tsx,OutputPanel.tsx,ServerStatus.tsx,codeActions.tsx}`, `ui/src/settings/ModulesPanel.tsx`, `ui/src/workbench/StatusBar.tsx`, `src-tauri` si une commande manque (ex. « Afficher dans l'Explorateur »)
+
+**Interfaces:**
+- Le menu natif du navigateur n'apparaît **nulle part** (écouteur `contextmenu` global, `preventDefault`) ; les champs de saisie et zones de texte reçoivent le menu `textMenu` (Couper, Copier, Coller, Tout sélectionner). Presse-papiers : `navigator.clipboard` si WebView2 le permet sans invite, sinon `tauri-plugin-clipboard-manager`.
+- Menus cscl-ui (`useContextMenu`, comme `Tab.tsx` / `FileTree.tsx`), libellés en français avec le raccourci entre parenthèses quand il existe (`BINDINGS` reste la source unique). Chaque entrée fait une vraie action ; aucune entrée « à venir ». Inventaire minimal :
+  - **Éditeur** : Couper / Copier / Coller, Tout sélectionner, Commenter la ligne, actions LSP existantes, Copier le chemin, Copier le chemin relatif, Copier `chemin:ligne`, Afficher dans l'explorateur de l'IDE, Afficher dans l'Explorateur Windows / le Finder.
+  - **Onglets** : existants + Copier le chemin, Afficher dans l'explorateur de l'IDE, Fermer les autres / à droite / tout (si absents).
+  - **Explorateur** : existants + Copier le chemin / chemin relatif, Afficher dans l'Explorateur Windows / le Finder, Ouvrir un terminal ici.
+  - **Terminal** : Copier, Coller, Tout sélectionner, Effacer, Nouveau terminal, Fermer.
+  - **Problèmes** : sur une ligne : Aller à, Copier le message, Copier avec l'emplacement, Copier les problèmes du fichier, Copier tous les problèmes (filtres appliqués), Afficher les corrections ; sur un fichier : Copier ses problèmes, Ouvrir.
+  - **Carte d'erreur / survol** : bouton « Copier » visible (icône, infobulle) en plus du menu.
+  - **Sortie** : Copier la sélection, Copier tout le journal, Effacer l'affichage, Redémarrer le serveur.
+  - **Barre d'état** (élément serveur) : Redémarrer, Afficher la sortie ; (compteurs) Afficher les problèmes.
+  - **Modules** : Mettre à jour, Revenir à la version livrée, Ouvrir le dossier du module.
+- Format de copie d'un diagnostic, unique et réutilisé par la Phase 4 (envoi à l'agent) : `diagnosticText(d, root)` → `chemin/relatif.rs:12:5: erreur[E0308] (rustc) message` ; plusieurs diagnostics = une ligne chacun, triés par fichier puis position ; option « avec le code » ajoutant la ligne de code concernée.
+
+- [ ] **Step 1:** test `diagnosticText::formats_and_sorts` (sévérités en français, code et source optionnels, chemin relatif, tri) → code → passe.
+- [ ] **Step 2:** écouteur global, `textMenu`, menus listés ci-dessus.
+- [ ] **Step 3: Vérifier** dans l'instance isolée : clic droit (CDP `rclick`) sur chaque zone → menu cscl-ui, jamais le menu natif ; chaque entrée exécutée une fois (presse-papiers relu) ; captures clair/sombre de deux menus.
+- [ ] **Step 4:** les 4 commandes ; **Commit** `feat(ui): menus contextuels de l'ide et copie des diagnostics`
+
 ### Task 6: Rust et Cargo — 2c
 
 **Files:**

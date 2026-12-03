@@ -64,6 +64,7 @@ pub struct SessionOptions { pub workspace: WorkspaceId, pub cwd: PathBuf, pub mc
 - [ ] Panneau Conversation (détachable, rendu Markdown via cscl-ui, blocs d'outils repliables, plan de l'agent), sélection de l'agent et du modèle, ajout de fichiers/sélection au contexte (glisser depuis l'arborescence, `@fichier`).
 - [ ] Demandes de permission (dialogue non bloquant dans le panneau + notification) ; tableau de bord « Agents » : toutes les sessions de tous les projets, état, tâche en cours, mémoire.
 - [ ] Palette : commandes « Nouvelle session <agent> », « Envoyer la sélection à l'agent ».
+- [ ] **« Corriger avec l'agent »** (demande de l'auteur, 2026-12-03) sur les diagnostics : ligne et fichier du panneau Problèmes, carte d'erreur de l'éditeur, menus contextuels (Phase 2 Task 5c). Envoie à une session (existante ou nouvelle, choix de l'agent) le texte `diagnosticText` (Phase 2) avec le code autour de chaque problème ; les modifications reviennent en propositions (Task 3). Aussi « Corriger tous les problèmes du fichier ».
 
 ### Task 5: MCP et configuration
 - [ ] Liste des serveurs MCP (globale + par projet `.absinthe/mcp.toml`), transmis aux sessions qui le supportent. Pas d'importation automatique d'autres configurations : proposition explicite d'importer celles de l'agent.

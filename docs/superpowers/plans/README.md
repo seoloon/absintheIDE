@@ -4,7 +4,7 @@
 |---|---|---|---|
 | 0 — Prototype mesuré | `2026-12-02-phase0-prototype.md` | `specs/2026-12-02-phase0-1-fondations-design.md` | fait sous Windows ; vérification souris + macOS en attente (auteur) |
 | 1 — Fondations | `2026-12-02-phase1-fondations.md` | idem | faite sous Windows (mesures `docs/perf/phase1-windows.md`) ; souris + macOS en attente (auteur, `docs/checklists/phase1.md`) |
-| 2 — Intelligence (LSP, DAP) | `2026-12-02-phase2-intelligence.md` | `specs/2026-12-02-phase2-intelligence-design.md` (rédigée par l'assistant, à valider par l'auteur) ; ADR 0007 | plan détaillé ; 2a fait, 2b en cours (Tasks 3–5 faites, Task 5b « serveurs livrés » ajoutée le 2026-12-03) |
+| 2 — Intelligence (LSP, DAP) | `2026-12-02-phase2-intelligence.md` | `specs/2026-12-02-phase2-intelligence-design.md` (rédigée par l'assistant, à valider par l'auteur) ; ADR 0007 | plan détaillé ; 2a fait, 2b en cours (Tasks 3–5 faites, Tasks 5b « serveurs livrés » et 5c « menus contextuels, copie des diagnostics » ajoutées le 2026-12-03 ; envoi des diagnostics à l'agent en Phase 4) |
 | 3 — Productivité (Git, palette, recherche, dépendances) | `2026-12-02-phase3-productivite.md` | aucune : décisions de l'assistant | provisoire |
 | 4 — Agents IA | `2026-12-02-phase4-agents.md` | aucune : décisions de l'assistant | provisoire |
 | 5 — Docker, bases de données, SSH | `2026-12-02-phase5-outils-avances.md` | aucune : décisions de l'assistant | provisoire |
