@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { install, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
+import { install, installNpm, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
+
+const quiet = () => {};
 
 /** Serves `body` on a local port for the time of `fn(url)`. */
 async function serving(body, fn) {
@@ -24,11 +26,13 @@ test("a wrong SHA-256 fails and installs nothing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "absinthe-fetch-"));
   const body = gzipSync("binaire");
   await serving(body, async (url) => {
-    await assert.rejects(install({ url, sha256: "0".repeat(64) }, join(dir, "taplo"), "taplo", "0.10.0"), /SHA-256/);
+    await assert.rejects(install({ url, sha256: "0".repeat(64) }, join(dir, "taplo"), "taplo", "0.10.0", { log: quiet }), /SHA-256/);
     assert.deepEqual(readdirSync(dir), [], "nothing written, not even a partial folder");
+    await assert.rejects(install({ url }, join(dir, "taplo"), "taplo", "0.10.0", { log: quiet }), /aucune SHA-256/, "the build requires one");
+    assert.deepEqual(readdirSync(dir), []);
 
     const sha256 = createHash("sha256").update(body).digest("hex");
-    await install({ url, sha256 }, join(dir, "taplo"), "taplo", "0.10.0");
+    await install({ url, sha256 }, join(dir, "taplo"), "taplo", "0.10.0", { log: quiet });
     const exe = process.platform === "win32" ? "taplo.exe" : "taplo";
     assert.equal(readFileSync(join(dir, "taplo", exe), "utf8"), "binaire");
     assert.equal(readFileSync(join(dir, "taplo", "version"), "utf8"), "0.10.0");
@@ -46,4 +50,25 @@ test("the manifest pins every program for every platform", () => {
       assert.match(m[p].sha256, /^[0-9a-f]{64}$/, `${id} ${p}`);
     }
   }
+});
+
+test("an interrupted npm ci is redone on the next run", () => {
+  const prefix = join(mkdtempSync(join(tmpdir(), "absinthe-npm-")), "npm");
+  let runs = 0;
+  const interrupted = (p) => {
+    runs++;
+    mkdirSync(join(p, "node_modules"));
+    throw new Error("npm ci interrompu");
+  };
+  const ok = (p) => {
+    runs++;
+    mkdirSync(join(p, "node_modules"), { recursive: true });
+  };
+  assert.throws(() => installNpm(prefix, "{}", "lock 1", interrupted, quiet), /interrompu/);
+  installNpm(prefix, "{}", "lock 1", ok, quiet);
+  assert.equal(runs, 2, "redone, although node_modules and the lockfile were there");
+  installNpm(prefix, "{}", "lock 1", ok, quiet);
+  assert.equal(runs, 2, "done: skipped");
+  installNpm(prefix, "{}", "lock 2", ok, quiet);
+  assert.equal(runs, 3, "a new lockfile");
 });

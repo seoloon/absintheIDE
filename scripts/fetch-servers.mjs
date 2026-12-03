@@ -11,9 +11,9 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 export const PLATFORMS = ["windows-x64", "macos-arm64", "macos-x64"];
@@ -67,13 +67,17 @@ function run(cmd, args) {
   if (r.status !== 0) throw new Error(`${basename(cmd)} ${args.join(" ")} : ${r.error?.message ?? `code ${r.status}`}`);
 }
 
-/** Downloads `entry.url` and checks its SHA-256 (when there is one) before writing anything, then installs it as
- * `dest`, replaced whole: the archive's content (only its `entry.root` folder, if set), or the `.gz` binary named
- * `name`; plus a `version` file. */
-export async function install(entry, dest, name, version) {
-  say(`téléchargement de ${entry.url}`);
+const hashOf = (data) => createHash("sha256").update(data).digest("hex");
+
+/** Downloads `entry.url` and checks its SHA-256 before writing anything, then installs it as `dest`, replaced
+ * whole: the archive's content (only its `entry.root` folder, if set), or the `.gz` binary named `name`; plus a
+ * `version` file. Without `entry.sha256` it refuses, unless `unverified` (« Mettre à jour » of a publication that
+ * publishes none). `log`: progress lines (the tests pass a silent one). */
+export async function install(entry, dest, name, version, { unverified = false, log = say } = {}) {
+  if (!entry.sha256 && !unverified) throw new Error(`${entry.url} : aucune SHA-256 attendue, rien n'est installé`);
+  log(`téléchargement de ${entry.url}`);
   const data = await download(entry.url);
-  const sha = createHash("sha256").update(data).digest("hex");
+  const sha = hashOf(data);
   if (entry.sha256 && sha !== entry.sha256) throw new Error(`${entry.url} : SHA-256 ${sha} au lieu de ${entry.sha256}, rien n'est installé`);
   const work = `${dest}.part`;
   rmSync(work, { recursive: true, force: true });
@@ -111,29 +115,38 @@ function npm(nodeDir, args) {
 
 const NPM_FLAGS = ["--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"];
 
+/** The npm servers of `lock` installed in `prefix` by `ci(prefix)`, unless the last run with this lockfile
+ * succeeded: `.done` (the lockfile's hash) is written only once `ci` returned, so an interrupted run is redone. */
+export function installNpm(prefix, packageJson, lock, ci, log = say) {
+  const done = join(prefix, ".done");
+  if (read(done) === hashOf(lock)) return;
+  rmSync(prefix, { recursive: true, force: true });
+  mkdirSync(prefix, { recursive: true });
+  writeFileSync(join(prefix, "package.json"), packageJson);
+  writeFileSync(join(prefix, "package-lock.json"), lock);
+  log("npm ci (serveurs npm, avec le Node livré)");
+  ci(prefix);
+  writeFileSync(done, hashOf(lock));
+}
+
 async function build() {
   const root = dirname(dirname(SCRIPT));
   const plat = platform();
   if (!PLATFORMS.includes(plat)) throw new Error(`pas de serveurs livrés pour ${plat}`);
   const out = join(root, "src-tauri", "resources", "servers", plat);
   const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
-  const stamp = createHash("sha256").update([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8")].join("\0")).digest("hex");
-  if (read(join(out, ".stamp")) === stamp) return;
-
+  const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8")].join("\0"));
   const manifest = parseManifest(manifestText);
+  const prefix = join(out, "npm");
+  // Checked too: a folder deleted by hand since the last run is installed again.
+  const installed = Object.entries(manifest).every(([id, m]) => read(join(out, id, "version")) === m.version) && read(join(prefix, ".done")) === hashOf(lock);
+  if (installed && read(join(out, ".stamp")) === stamp) return;
+
   mkdirSync(out, { recursive: true });
   for (const [id, m] of Object.entries(manifest)) {
     if (read(join(out, id, "version")) !== m.version) await install(m[plat], join(out, id), id, m.version);
   }
-  const prefix = join(out, "npm");
-  if (read(join(prefix, "package-lock.json")) !== lock || !existsSync(join(prefix, "node_modules"))) {
-    rmSync(prefix, { recursive: true, force: true });
-    mkdirSync(prefix);
-    writeFileSync(join(prefix, "package.json"), packageJson);
-    writeFileSync(join(prefix, "package-lock.json"), lock);
-    say("npm ci (serveurs npm, avec le Node livré)");
-    npm(join(out, "node"), ["ci", "--prefix", prefix, ...NPM_FLAGS]);
-  }
+  installNpm(prefix, packageJson, lock, (p) => npm(join(out, "node"), ["ci", "--prefix", p, ...NPM_FLAGS]));
   // « Mettre à jour » runs this script, with the manifest, from the app's resources.
   writeIfChanged(join(out, "fetch-servers.mjs"), readFileSync(SCRIPT, "utf8"));
   writeIfChanged(join(out, "manifest.toml"), manifestText);
@@ -184,10 +197,19 @@ async function update(dest, module, pkg) {
   // GitHub publishes each file's SHA-256 (files uploaded since mid-2025); older publications have none.
   const sha256 = file.digest?.startsWith("sha256:") ? file.digest.slice("sha256:".length) : undefined;
   say(sha256 ? `empreinte publiée : ${sha256}` : "aucune empreinte publiée pour ce fichier : il n'est pas vérifié");
-  await install({ ...entry, url: file.browser_download_url, sha256 }, dest, module, release.tag_name.replace(/^v/, ""));
+  await install({ ...entry, url: file.browser_download_url, sha256 }, dest, module, release.tag_name.replace(/^v/, ""), { unverified: !sha256 });
 }
 
-if (import.meta.main) {
+/** Run as a script, not imported (by the tests). Not `import.meta.main`, which Node < 24.2 lacks. */
+function isMain() {
+  try {
+    return pathToFileURL(realpathSync.native(process.argv[1])).href === pathToFileURL(realpathSync.native(SCRIPT)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   const [mode, ...rest] = process.argv.slice(2);
   try {
     if (mode === "update") await update(...rest);

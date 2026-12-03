@@ -153,22 +153,34 @@ const RUSTUP_INIT: &str = if cfg!(windows) {
 /// rust-analyzer is shipped, but needs the project's Rust toolchain (`cargo`, `rustc`) and the sources of its
 /// standard library: what is missing, as (message, command that installs it). Can't tell in 30 s: nothing.
 pub async fn rust_toolchain(root: &Path) -> Option<(String, String)> {
-    let mut rustc = tokio::process::Command::new("rustc");
-    rustc.args(["--print", "sysroot"]).current_dir(root).kill_on_drop(true);
-    #[cfg(windows)]
-    rustc.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let out = tokio::time::timeout(std::time::Duration::from_secs(30), rustc.output()).await.ok()?;
-    let sysroot = out.ok().filter(|o| o.status.success()).map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()));
-    toolchain_problem(sysroot.as_deref())
+    let out = tokio::time::timeout(std::time::Duration::from_secs(30), sysroot_probe(root).output()).await.ok()?;
+    let probe = match out {
+        Ok(o) if o.status.success() => Ok(PathBuf::from(String::from_utf8_lossy(&o.stdout).trim())),
+        Ok(o) => Err(Some(String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or_default().to_string())),
+        Err(_) => Err(None),
+    };
+    toolchain_problem(probe)
 }
 
-fn toolchain_problem(sysroot: Option<&Path>) -> Option<(String, String)> {
-    match sysroot {
-        None => Some(("La chaîne Rust n'est pas installée : rust-analyzer a besoin de cargo et rustc.".into(), RUSTUP_INIT.into())),
-        Some(s) if !s.join("lib").join("rustlib").join("src").is_dir() => {
+fn sysroot_probe(root: &Path) -> tokio::process::Command {
+    let mut rustc = tokio::process::Command::new("rustc");
+    // rustup would otherwise install the toolchain of the project's rust-toolchain.toml, unasked.
+    rustc.args(["--print", "sysroot"]).env("RUSTUP_AUTO_INSTALL", "0").current_dir(root).kill_on_drop(true);
+    #[cfg(windows)]
+    rustc.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    rustc
+}
+
+/// `probe`: the sysroot, or why `rustc` failed (`None`: there is no `rustc`).
+fn toolchain_problem(probe: Result<PathBuf, Option<String>>) -> Option<(String, String)> {
+    match probe {
+        Err(None) => Some(("La chaîne Rust n'est pas installée : rust-analyzer a besoin de cargo et rustc.".into(), RUSTUP_INIT.into())),
+        // Most often the toolchain of the project's rust-toolchain.toml, not installed (rustup's own advice).
+        Err(Some(why)) => Some((format!("La chaîne Rust du projet n'est pas installée : rust-analyzer en a besoin.\n{why}"), "rustup toolchain install".into())),
+        Ok(s) if !s.join("lib").join("rustlib").join("src").is_dir() => {
             Some((format!("Les sources de la bibliothèque standard (rust-src) manquent : rust-analyzer en a besoin.\n{}", s.display()), "rustup component add rust-src".into()))
         }
-        Some(_) => None,
+        Ok(_) => None,
     }
 }
 
@@ -273,13 +285,23 @@ mod tests {
 
     #[test]
     fn rust_toolchain_problems_come_with_their_install_command() {
-        let (message, install) = toolchain_problem(None).unwrap();
+        let (message, install) = toolchain_problem(Err(None)).unwrap();
         assert!(message.starts_with("La chaîne Rust n'est pas installée"), "{message}");
         assert!(install.contains("rustup"), "{install}");
+        let (message, install) = toolchain_problem(Err(Some("error: toolchain 'x' is not installed".into()))).unwrap();
+        assert!(message.ends_with("error: toolchain 'x' is not installed"), "{message}");
+        assert_eq!(install, "rustup toolchain install");
         let sysroot = tempfile::tempdir().unwrap();
-        assert_eq!(toolchain_problem(Some(sysroot.path())).unwrap().1, "rustup component add rust-src");
+        assert_eq!(toolchain_problem(Ok(sysroot.path().into())).unwrap().1, "rustup component add rust-src");
         std::fs::create_dir_all(sysroot.path().join("lib").join("rustlib").join("src")).unwrap();
-        assert_eq!(toolchain_problem(Some(sysroot.path())), None);
+        assert_eq!(toolchain_problem(Ok(sysroot.path().into())), None);
+    }
+
+    #[test]
+    fn toolchain_probe_never_installs_one() {
+        let probe = sysroot_probe(Path::new("."));
+        let envs: Vec<_> = probe.as_std().get_envs().collect();
+        assert!(envs.contains(&(std::ffi::OsStr::new("RUSTUP_AUTO_INSTALL"), Some(std::ffi::OsStr::new("0")))), "{envs:?}");
     }
 
     #[test]
