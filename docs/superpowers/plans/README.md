@@ -6,7 +6,7 @@
 | 1 — Fondations | `2026-12-02-phase1-fondations.md` | idem | faite sous Windows (mesures `docs/perf/phase1-windows.md`) ; souris + macOS en attente (auteur, `docs/checklists/phase1.md`) |
 | 2 — Intelligence (LSP, DAP) | `2026-12-02-phase2-intelligence.md` | `specs/2026-12-02-phase2-intelligence-design.md` (rédigée par l'assistant, à valider par l'auteur) ; ADR 0007 | plan détaillé ; 2a fait, 2b en cours (Tasks 3–5 faites, Tasks 5b « serveurs livrés » et 5c « menus contextuels, copie des diagnostics » ajoutées le 2026-12-03 ; envoi des diagnostics à l'agent en Phase 4) |
 | 3 — Productivité (Git, palette, recherche, dépendances, autocomplétion du terminal) | `2026-12-02-phase3-productivite.md` | `specs/2026-12-04-phase3-productivite-design.md` (rédigée par l'assistant, à valider par l'auteur) | plan détaillé, conception à valider par l'auteur (13 tâches : 3a Git, 3b projet/recherche/palette/raccourcis, 3c dépendances/shell/autocomplétion, 3d mesures) |
-| 4 — Agents IA | `2026-12-02-phase4-agents.md` | aucune : décisions de l'assistant | provisoire |
+| 4 — Agents IA | `2026-12-02-phase4-agents.md` | `specs/2026-12-04-phase4-agents-design.md` (rédigée par l'assistant, à valider par l'auteur) ; ADR 0008 à rédiger en Task 1 | plan détaillé, conception à valider par l'auteur (11 tâches : 4a cœur — client ACP, copie de session, propositions, sessions et permissions, branchement ; 4b interface — conversation, tableau de bord, relecture, « Corriger avec l'agent » ; 4c réglages et MCP, mesures) ; prérequis : Phase 3 |
 | 5 — Docker, bases de données, SSH | `2026-12-02-phase5-outils-avances.md` | aucune : décisions de l'assistant | provisoire |
 | 6 — Plugins, sécurité, distribution | `2026-12-02-phase6-extensibilite.md` | aucune : décisions de l'assistant | provisoire |
 | 7 — Finition (fidélité au design, complétion, fluidité, dette) | `2026-12-03-phase7-finition.md` | aucune (demande de l'auteur, 2026-12-03) | provisoire |
@@ -48,7 +48,7 @@ docs/perf/         mesures par phase et par plateforme
 - Async : `tokio` (celui de Tauri). Aucun travail bloquant sur le thread principal ni dans une commande Tauri synchrone.
 - Tout accès fichier du cœur passe par le trait `absinthe_core::fs::Fs` (Phase 1). C'est ce qui permet le développement distant en Phase 5 sans réécriture.
 - Toute ressource longue (terminal, language server, session d'agent, connexion BDD/SSH) appartient au cœur, jamais à une fenêtre (architecture A de la conception).
-- Secrets : crate `keyring` (Trousseau macOS, Gestionnaire d'identification Windows), jamais en clair (cahier §9). Introduit en Phase 5, réutilisé ensuite.
+- Secrets : crate `keyring` (Trousseau macOS, Gestionnaire d'identification Windows), jamais en clair (cahier §9). Introduit en Phase 4 (clés d'API des agents, secrets MCP), réutilisé ensuite.
 - Toute modification de fichiers du projet, d'un manifeste ou d'un lockfile, ou toute commande système, est montrée à l'utilisateur et confirmée avant exécution (cahier §7, §11).
 - Chaque phase se termine par : tests verts sur la CI Windows et macOS, mesures `docs/perf/` mises à jour, point de passage de l'auteur sur Mac.
 
