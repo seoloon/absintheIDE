@@ -5,7 +5,7 @@
 | 0 — Prototype mesuré | `2026-12-02-phase0-prototype.md` | `specs/2026-12-02-phase0-1-fondations-design.md` | fait sous Windows ; vérification souris + macOS en attente (auteur) |
 | 1 — Fondations | `2026-12-02-phase1-fondations.md` | idem | faite sous Windows (mesures `docs/perf/phase1-windows.md`) ; souris + macOS en attente (auteur, `docs/checklists/phase1.md`) |
 | 2 — Intelligence (LSP, DAP) | `2026-12-02-phase2-intelligence.md` | `specs/2026-12-02-phase2-intelligence-design.md` (rédigée par l'assistant, à valider par l'auteur) ; ADR 0007 | plan détaillé ; 2a fait, 2b en cours (Tasks 3–5 faites, Tasks 5b « serveurs livrés » et 5c « menus contextuels, copie des diagnostics » ajoutées le 2026-12-03 ; envoi des diagnostics à l'agent en Phase 4) |
-| 3 — Productivité (Git, palette, recherche, dépendances) | `2026-12-02-phase3-productivite.md` | aucune : décisions de l'assistant | provisoire |
+| 3 — Productivité (Git, palette, recherche, dépendances, autocomplétion du terminal) | `2026-12-02-phase3-productivite.md` | `specs/2026-12-04-phase3-productivite-design.md` (rédigée par l'assistant, à valider par l'auteur) | plan détaillé, conception à valider par l'auteur (13 tâches : 3a Git, 3b projet/recherche/palette/raccourcis, 3c dépendances/shell/autocomplétion, 3d mesures) |
 | 4 — Agents IA | `2026-12-02-phase4-agents.md` | aucune : décisions de l'assistant | provisoire |
 | 5 — Docker, bases de données, SSH | `2026-12-02-phase5-outils-avances.md` | aucune : décisions de l'assistant | provisoire |
 | 6 — Plugins, sécurité, distribution | `2026-12-02-phase6-extensibilite.md` | aucune : décisions de l'assistant | provisoire |
@@ -30,7 +30,7 @@ crates/core/       absinthe-core : modèle App/Workspace/Window/Panel, registre,
 crates/lsp/        absinthe-lsp     (Phase 2)
 crates/dap/        absinthe-dap     (Phase 2)
 crates/git/        absinthe-git     (Phase 3)
-crates/project/    absinthe-project (Phase 3 : détection, dépendances, tâches)
+crates/project/    absinthe-project (Phase 3 : détection, dépendances, tâches, complétion du terminal)
 crates/search/     absinthe-search  (Phase 3)
 crates/agents/     absinthe-agents  (Phase 4)
 crates/docker/     absinthe-docker  (Phase 5)
