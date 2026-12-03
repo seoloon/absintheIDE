@@ -9,6 +9,7 @@
 | 4 — Agents IA | `2026-12-02-phase4-agents.md` | aucune : décisions de l'assistant | provisoire |
 | 5 — Docker, bases de données, SSH | `2026-12-02-phase5-outils-avances.md` | aucune : décisions de l'assistant | provisoire |
 | 6 — Plugins, sécurité, distribution | `2026-12-02-phase6-extensibilite.md` | aucune : décisions de l'assistant | provisoire |
+| 7 — Finition (fidélité au design, complétion, fluidité, dette) | `2026-12-03-phase7-finition.md` | aucune (demande de l'auteur, 2026-12-03) | provisoire |
 
 ## Règle de révision
 
