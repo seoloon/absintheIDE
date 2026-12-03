@@ -35,6 +35,22 @@ registres des phases (`.superpowers/sdd/*/progress.md`, lignes `minor (deferred)
 - [ ] Composants locaux qui contournent cscl-ui (ex. `ui/src/lib/Segmented.tsx`, patch `shortcut` des menus) : reportés
   dans cscl-ui (dépôt de l'auteur, avec son accord) puis retirés d'ici.
 
+## Task 1b: Marque et éditeur : Seoloon, pas CoreSys
+Demande de l'auteur (2026-12-03) : AbsintheIDE est développé et édité par **Seoloon**, pas par CoreSys (le jet de design
+l'a supposé à tort). Retirer toute trace de CoreSys et mentionner Seoloon.
+- [ ] Inventaire (`git grep -i coresys`, au 2026-12-03 : ~40 fichiers) : identifiant d'application
+  `dev.coresys.absinthe` (`src-tauri/tauri.conf.json`, et l'instance de vérification `dev.coresys.absinthe.verify`),
+  pages de marque et écrans du jet-01 (Welcome, Git, Brand-*), jetons `absinthe-theme.css`, cahier des charges, ADR,
+  plans, spécifications, scripts de mesure, spike de la phase 0, textes de l'interface (À propos, Bienvenue,
+  métadonnées de l'installateur : éditeur, copyright).
+- [ ] Nouvel identifiant (ex. `dev.seoloon.absinthe`, à confirmer) **avec migration** : au premier lancement, reprendre
+  réglages, dispositions, projets récents et modules mis à jour de l'ancien dossier de données ; test de migration.
+- [ ] Mentions « Seoloon » : métadonnées de l'installateur (éditeur), « À propos », licence et en-têtes si besoin.
+- [ ] Décision de l'auteur au début de la phase : la dépendance `@coresys/cscl-ui` (système de design de l'auteur,
+  dépôt `coresys-dev/cscl-ui`) — la garder telle quelle, la renommer / republier sous un autre nom, ou l'intégrer.
+- [ ] Les documents historiques (registres, comptes rendus) peuvent garder le mot ; le produit livré et sa
+  documentation, non.
+
 ## Task 2: Complétion complète et fiable
 - [ ] Corpus de scénarios par langage (Rust, TS/TSX, JS, HTML avec `<script>`/`<style>`, CSS/Tailwind, JSON, TOML, Slint)
   avec le résultat attendu ; test automatique qui rejoue chaque scénario contre les serveurs livrés et mesure la latence.
