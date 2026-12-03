@@ -42,6 +42,17 @@ async function completion(ctx: CompletionContext): Promise<CompletionResult | nu
   return null;
 }
 
+/** « Aperçu Slint »: slint-lsp's own preview window of the file (`slint/showPreview`, last exported component). */
+export async function showSlintPreview(view: EditorView): Promise<void> {
+  const plugin = LSPPlugin.get(view);
+  if (!plugin) return;
+  try {
+    await plugin.client.request("workspace/executeCommand", { command: "slint/showPreview", arguments: [plugin.uri, ""] });
+  } catch (e) {
+    plugin.reportError("Aperçu Slint impossible", e);
+  }
+}
+
 interface TextEdit { range: { start: { line: number; character: number }; end: { line: number; character: number } }; newText: string }
 
 /** « Formater à l'enregistrement »: the document formatted (by its server, or the project's Prettier) before it is

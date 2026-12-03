@@ -19,9 +19,10 @@ const HIDE_CURSOR = "\x1b[?25l";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
-/** `Ctrl+F9` and « Compiler avec Cargo »: a build already running shows in the panel; any other failure goes to `fail`. */
-export const buildWithCargo = (windowLabel: string, fail: Fail) =>
-  void core.cargoRun(windowLabel, "build").catch((e) => { if (!String(e).includes("déjà en cours")) fail(e); });
+/** `Ctrl+F9`, « Compiler avec Cargo » and « Valider » (`check`): a command already running shows in the panel; any
+ * other failure goes to `fail`. */
+export const buildWithCargo = (windowLabel: string, fail: Fail, command: "build" | "check" = "build") =>
+  void core.cargoRun(windowLabel, command).catch((e) => { if (!String(e).includes("déjà en cours")) fail(e); });
 
 /** « Cargo » (bottom panel, jet-01): the project's build, check or clippy as cargo prints it (read-only terminal, colours
  * kept), its tool bar, and its result. Diagnostics go to « Problèmes »; tests and formatting run in a terminal. */

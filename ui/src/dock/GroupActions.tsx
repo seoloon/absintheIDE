@@ -12,6 +12,7 @@ import type { PanelInfo } from "./types";
 import { BOTTOM } from "./sync";
 import { useWorkbench } from "../workbench/context";
 import { buildWithCargo } from "../lsp/CargoPanel";
+import { isSlint } from "../editor/languages";
 import { useFail } from "../lib/clipboard";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
@@ -58,6 +59,8 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
   const canSplit = info?.kind.type === "editor" || props.group.panels.length > 1;
   const editor = info?.kind.type === "editor";
   const rust = info?.kind.type === "editor" && /(\.rs|Cargo\.toml)$/.test(info.kind.path);
+  const slint = info?.kind.type === "editor" && isSlint(info.kind.path);
+  const slintPreview = () => editorCommands(active.id)?.slintPreview();
   // shortcut: cscl-ui MenuEntry has no shortcut field yet; the shortcuts show in tooltips and « Réglages ».
   const more: MenuEntry[] = [
     ...(editor
@@ -74,6 +77,12 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           ...(rust ? [
             { type: "item", key: "cargo", label: "Compiler avec Cargo", shortcut: label("cargoBuild"), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } } as MenuEntry,
             { type: "separator", key: "s-cargo" } as MenuEntry,
+          ] : []),
+          // slint-lsp's preview window, and « Valider » = the project's `cargo check` (« Cargo » panel).
+          ...(slint ? [
+            { type: "item", key: "slint", label: "Aperçu Slint", shortcut: label("preview"), onSelect: slintPreview } as MenuEntry,
+            { type: "item", key: "check", label: "Valider (cargo check)", onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail, "check"); } } as MenuEntry,
+            { type: "separator", key: "s-slint" } as MenuEntry,
           ] : []),
         ]
       : []),
@@ -103,6 +112,7 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           {info?.kind.type === "editor" && isMarkdown(info.kind.path) && (
             tip("Ouvrir l’aperçu", <IconButton aria-label="Ouvrir l’aperçu" size="sm" variant="ghost" onClick={() => void openPreview(props.containerApi, self, active)}><Eye size={16} strokeWidth={1.75} /></IconButton>, label("preview"))
           )}
+          {slint && tip("Aperçu Slint", <IconButton aria-label="Aperçu Slint" size="sm" variant="ghost" onClick={slintPreview}><Eye size={16} strokeWidth={1.75} /></IconButton>, label("preview"))}
           {tip("Diviser à droite", <IconButton aria-label="Diviser à droite" size="sm" variant="ghost" disabled={!canSplit} onClick={() => void split("right")}><Columns2 size={16} strokeWidth={1.75} /></IconButton>)}
           {tip("Détacher dans une nouvelle fenêtre", <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>)}
           <DropdownMenu

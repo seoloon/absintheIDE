@@ -13,6 +13,8 @@
 #                          languages.toml utilisateur, puis la mise à jour (<données>/servers), la version livrée, le PATH.
 #   install                commande proposée (et exécutée après confirmation) si le serveur manque ;
 #                          {servers} = dossier des serveurs npm géré par l'IDE
+#   embedded               ne connaît que des régions du fichier (`slint! { }` dans du Rust) : demandé d'abord pour
+#                          le survol et la navigation (le suivant répond s'il n'a rien), pas pour le reste
 #   init_options, settings initializationOptions, et réponses à workspace/configuration (clé = section) ;
 #                          {root} et {root_uri} y sont remplacés par la racine du serveur (chemin, URI file://)
 #
@@ -156,3 +158,13 @@ id = "slint-lsp"
 command = "slint-lsp"
 languages = ["slint"]
 module = "slint-lsp"
+
+# Le même serveur pour le Rust d'un projet Slint : diagnostics, survol et navigation (vers les `.slint`) dans
+# `slint! { }` ; rust-analyzer répond partout ailleurs.
+[[server]]
+id = "slint-lsp-rust"
+command = "slint-lsp"
+languages = ["rust"]
+root_markers = [{ file = "Cargo.toml", contains = "slint" }]
+module = "slint-lsp"
+embedded = true

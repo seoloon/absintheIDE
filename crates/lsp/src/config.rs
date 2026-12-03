@@ -60,6 +60,10 @@ pub struct ServerConfig {
     /// Declared or replaced by the user's `languages.toml`: its command runs as written.
     #[serde(skip)]
     pub user: bool,
+    /// Knows only regions of the file (`slint! { }` in Rust): asked first for hover and go-to, passing them on when
+    /// it has nothing there, and left out of the others (its completions would show everywhere in the file).
+    #[serde(default)]
+    pub embedded: bool,
     #[serde(default)]
     pub init_options: Value,
     #[serde(default)]
@@ -187,7 +191,8 @@ mod tests {
     fn defaults_parse_and_cover_priority_languages() {
         let (reg, err) = Registry::load(None);
         assert_eq!(err, None);
-        assert_eq!(ids(&reg, "src/main.rs"), ["rust-analyzer"]);
+        assert_eq!(ids(&reg, "src/main.rs"), ["rust-analyzer", "slint-lsp-rust"], "slint-lsp only where Cargo.toml has Slint (root marker)");
+        assert!(reg.server("slint-lsp-rust").unwrap().embedded && !reg.server("slint-lsp").unwrap().embedded, "only `slint! {{ }}` in Rust");
         assert_eq!(ids(&reg, "app/page.tsx"), ["vtsls", "eslint", "tailwindcss"], "TypeScript first: it answers most requests");
         assert_eq!(ids(&reg, "app/globals.css"), ["css", "tailwindcss"], "the language's own server first");
         for f in ["a.ts", "a.js", "a.css", "a.html", "a.json", "Cargo.toml", "ui/app.slint"] {
@@ -267,6 +272,6 @@ mod tests {
     fn invalid_user_file_keeps_defaults() {
         let (reg, err) = Registry::load(Some("[[server]]\nid = 3"));
         assert!(err.unwrap().starts_with("languages.toml ignoré"));
-        assert_eq!(ids(&reg, "main.rs"), ["rust-analyzer"]);
+        assert_eq!(ids(&reg, "main.rs"), ["rust-analyzer", "slint-lsp-rust"]);
     }
 }

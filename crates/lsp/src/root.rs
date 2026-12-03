@@ -120,6 +120,10 @@ mod tests {
         assert_eq!(root(ws, "api/index.html", "tailwindcss").await, None, "no Tailwind in this package");
         let t = tree(&[("pnpm-workspace.yaml", "packages: [ui]"), ("package.json", "{}"), ("ui/package.json", "{}")]);
         assert_eq!(root(t.path(), "ui/src/a.ts", "vtsls").await.as_deref(), Some(t.path()), "pnpm workspace");
+        // slint-lsp for Rust only in a crate that depends on Slint.
+        let t = tree(&[("app/Cargo.toml", "[dependencies]\nslint = \"1.19\""), ("cli/Cargo.toml", "[dependencies]\nclap = \"4\"")]);
+        assert_eq!(root(t.path(), "app/src/main.rs", "slint-lsp-rust").await, Some(t.path().join("app")));
+        assert_eq!(root(t.path(), "cli/src/main.rs", "slint-lsp-rust").await, None, "no Slint in this crate");
     }
 
     #[tokio::test]

@@ -155,6 +155,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           break;
         case "preview":
           if (active) void openPreview(api, windowLabel, active);
+          editorCommands(active?.id)?.slintPreview(); // nothing outside a `.slint` editor
           break;
         case "save":
           editorCommands(active?.id)?.save();

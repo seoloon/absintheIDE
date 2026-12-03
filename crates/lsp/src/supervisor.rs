@@ -351,7 +351,8 @@ impl Lsp {
             let id = (client.clone(), channel.to_string());
             if !c.open.contains_key(&id) {
                 c.count += 1;
-                let ch = Channel::new(c.count, keys.iter().map(ToString::to_string).collect());
+                let embedded = keys.iter().enumerate().filter(|(_, k)| self.0.registry.server(&k.server).is_some_and(|s| s.embedded)).map(|(i, _)| i).collect();
+                let ch = Channel::new(c.count, keys.iter().map(ToString::to_string).collect()).with_embedded(embedded);
                 c.open.insert(id.clone(), ch);
             }
             let version = msg.pointer("/params/textDocument/uri").and_then(Value::as_str).and_then(|u| self.version(u));
@@ -401,7 +402,7 @@ impl Lsp {
             let key = key.to_string();
             open.iter_mut().find(|((w, _), ch)| w == client && ch.number() == no).and_then(|((_, name), ch)| {
                 let i = ch.servers().iter().position(|s| *s == key)?;
-                Some((name.clone(), names.get(name).cloned().unwrap_or_default(), ch.server_message(i, message)))
+                Some((name.clone(), names.get(name).cloned().unwrap_or_default(), ch.server_message(i, message, |u| self.version(u))))
             })
         };
         // None: the window closed meanwhile.

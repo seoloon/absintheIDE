@@ -280,7 +280,7 @@ mod tests {
         let package_json = std::fs::metadata(npm.join("vscode-langservers-extracted").join("package.json")).unwrap().len();
         assert_eq!((ext.version.as_deref(), ext.source, ext.size), (Some("4.10.0"), Source::Bundled, package_json + 5 + 1 + 2), "with its own and its hoisted dependencies");
         assert_eq!(all.iter().find(|m| m.id == "taplo").unwrap().source, Source::User);
-        assert_eq!(all.iter().find(|m| m.id == "slint-lsp").unwrap(), &Module { id: "slint-lsp".into(), servers: vec!["slint-lsp".into()], version: None, source: Source::System, size: 0 });
+        assert_eq!(all.iter().find(|m| m.id == "slint-lsp").unwrap(), &Module { id: "slint-lsp".into(), servers: vec!["slint-lsp".into(), "slint-lsp-rust".into()], version: None, source: Source::System, size: 0 });
     }
 
     #[test]

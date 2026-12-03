@@ -83,6 +83,17 @@ fn notification(method: &str, params: Value) -> Value {
     json!({ "jsonrpc": "2.0", "method": method, "params": params })
 }
 
+/// Go-to answers as `Location`s: we do not declare `linkSupport` (the library reads `uri` and `range`), yet slint-lsp
+/// answers with `LocationLink`s.
+fn links_to_locations(result: &mut Value) {
+    let Some(list) = result.as_array_mut() else { return };
+    for item in list {
+        if let (Some(uri), Some(range)) = (item.get("targetUri"), item.get("targetSelectionRange").or(item.get("targetRange"))) {
+            *item = json!({ "uri": uri, "range": range });
+        }
+    }
+}
+
 /// What the core supports: `@codemirror/lsp-client`'s capabilities plus what the core itself handles.
 fn client_capabilities() -> Value {
     json!({
@@ -112,6 +123,13 @@ fn client_capabilities() -> Value {
                 "dataSupport": true
             },
             "inlayHint": {},
+            // Colouring of `.slint` (ui/src/lsp/semanticTokens.ts): whole file, relative positions.
+            "semanticTokens": {
+                "requests": { "full": true },
+                "tokenTypes": ["type", "parameter", "variable", "property", "function", "macro", "keyword", "comment", "string", "number", "operator", "enum", "enumMember"],
+                "tokenModifiers": [],
+                "formats": ["relative"]
+            },
             "publishDiagnostics": { "versionSupport": true, "relatedInformation": true }
         },
         "workspace": {
@@ -328,6 +346,9 @@ impl Mux {
         } else {
             let mut msg = msg;
             msg["id"] = p.id;
+            if let Some(result) = msg.get_mut("result") {
+                links_to_locations(result);
+            }
             msg
         };
         vec![Route::Client(p.client, out)]
@@ -580,6 +601,17 @@ mod tests {
         assert!(m.server_message(publish(2)).is_empty(), "diagnostics of an older version are dropped");
         let log = m.server_message(json!({ "jsonrpc": "2.0", "method": "window/logMessage", "params": { "type": 3, "message": "indexation" } }));
         assert_eq!(log, vec![Route::Log("indexation".into())]);
+    }
+
+    #[test]
+    fn location_links_become_locations() {
+        let range = json!({ "start": { "line": 2, "character": 17 }, "end": { "line": 2, "character": 26 } });
+        let mut result = json!([{ "targetUri": "file:///D:/p/ui/app.slint", "targetRange": {}, "targetSelectionRange": range }]);
+        links_to_locations(&mut result);
+        assert_eq!(result, json!([{ "uri": "file:///D:/p/ui/app.slint", "range": range }]));
+        let mut hover = json!({ "contents": "x" });
+        links_to_locations(&mut hover);
+        assert_eq!(hover, json!({ "contents": "x" }), "anything else as is");
     }
 
     #[test]

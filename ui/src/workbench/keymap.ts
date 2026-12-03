@@ -21,7 +21,7 @@ export const BINDINGS: Binding[] = [
   { id: "newTerminal", label: "Nouveau terminal", key: "`", code: "Backquote", ctrl: true },
   { id: "newWindow", label: "Nouvelle fenêtre", key: "n", mod: true, shift: true },
   { id: "openProject", label: "Ouvrir un dossier", key: "o", mod: true },
-  { id: "preview", label: "Aperçu Markdown", key: "v", mod: true, shift: true },
+  { id: "preview", label: "Aperçu Markdown / Slint", key: "v", mod: true, shift: true },
   { id: "settings", label: "Réglages", key: ",", mod: true },
   // A letter: matched on the character (« M » is on the « ; » key of AZERTY).
   { id: "problems", label: "Problèmes", key: "m", mod: true, shift: true },

@@ -18,17 +18,18 @@ import { coreCollab } from "./collab";
 import { registerEditor } from "./commands";
 import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
-import { languageFor, languageName } from "./languages";
+import { isSlint, languageFor, languageName } from "./languages";
 import { latencyProbe, summarize } from "./latency";
 import { cardDiagnostic, diagnosticsExtension } from "../lsp/diagnostics";
 import { diagnosticText } from "../lsp/diagnosticText";
 import { diagnosticsFeed, lspClient } from "../lsp/clients";
-import { formatBeforeSave, lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
+import { formatBeforeSave, lspCommands, lspExtensions, showSlintPreview, type LspCommandId } from "../lsp/extensions";
 import { formatsOnSave } from "../lib/settings";
 import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
 import { runnableCommand, runnables, runnableVerb, type Runnable } from "../lsp/runnables";
 import { InstallPrompt } from "../lsp/InstallPrompt";
+import { buildWithCargo } from "../lsp/CargoPanel";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { isMac, matchShortcut } from "../workbench/keymap";
 
@@ -56,7 +57,7 @@ function PathCrumbs({ root, path }: { root: string; path: string }) {
 }
 
 export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
-  const { workspace, windowLabel, openFile, revealFile, dock } = useWorkbench();
+  const { workspace, windowLabel, openFile, revealFile, dock, showPanel } = useWorkbench();
   const kind = props.params.info.kind;
   const doc = kind.type === "editor" ? kind.doc : -1;
   const path = kind.type === "editor" ? kind.path : "";
@@ -161,6 +162,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         unregister = registerEditor(props.api.id, {
           save, find: () => { v.focus(); openSearchPanel(v); },
           lsp: (id) => { v.focus(); lspCommands[id](v); },
+          slintPreview: () => { if (isSlint(path)) void showSlintPreview(v); },
         });
         void onCore(windowLabel, (e) => {
           if (e.type === "docChanged" && e.doc === doc) collab.pull(v);
@@ -213,6 +215,11 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         { type: "separator", key: "s-lsp" } as const,
         item("quickFix", "Afficher les corrections"), item("rename", "Renommer…"),
         item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document"),
+      ] : []),
+      ...(isSlint(path) ? [
+        { type: "separator", key: "s-slint" } as const,
+        { type: "item", key: "slint", label: "Aperçu Slint", shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
+        { type: "item", key: "check", label: "Valider (cargo check)", onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
       ] : []),
       { type: "separator", key: "s-path" },
       { type: "item", key: "path", label: "Copier le chemin", onSelect: () => copy(filePath) },

@@ -1,4 +1,4 @@
-import type { Extension } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { StreamLanguage } from "@codemirror/language";
 import { rust } from "@codemirror/lang-rust";
 import { javascript } from "@codemirror/lang-javascript";
@@ -8,8 +8,11 @@ import { html } from "@codemirror/lang-html";
 import { markdown } from "@codemirror/lang-markdown";
 import { yaml } from "@codemirror/lang-yaml";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
+import { semanticTokens } from "../lsp/semanticTokens";
 
-/** Syntax highlighting by file extension (no LSP in Phase 1). `.slint` stays plain text until slint-lsp (Phase 2). */
+export const isSlint = (path: string) => /\.slint$/i.test(path);
+
+/** Syntax highlighting by file extension. `.slint` has no Lezer grammar: slint-lsp's semantic tokens colour it. */
 export function languageFor(path: string): Extension[] {
   const ext = path.toLowerCase().split(".").pop() ?? "";
   switch (ext) {
@@ -24,6 +27,7 @@ export function languageFor(path: string): Extension[] {
     case "md": case "markdown": return [markdown()];
     case "yaml": case "yml": return [yaml()];
     case "toml": return [StreamLanguage.define(toml)];
+    case "slint": return [semanticTokens, EditorState.languageData.of(() => [{ commentTokens: { line: "//", block: { open: "/*", close: "*/" } } }])];
     default: return [];
   }
 }
