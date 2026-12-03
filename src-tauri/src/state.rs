@@ -28,6 +28,8 @@ pub struct Core {
     pub servers: Dirs,
     /// Each project's latest `cargo build | check | clippy` (« Cargo »).
     pub cargo: crate::cargo::CargoJobs,
+    /// Debugging sessions: the core's, they outlive the windows (stopped with their project or the app).
+    pub dap: absinthe_dap::Dap,
 }
 
 impl Core {
@@ -42,7 +44,7 @@ impl Core {
             app: Mutex::new(App::new()),
             store,
             fs,
-            sink,
+            sink: sink.clone(),
             docks: Mutex::new(HashMap::new()),
             save_pending: Mutex::new(HashSet::new()),
             lsp,
@@ -50,6 +52,7 @@ impl Core {
             lsp_config_error,
             servers,
             cargo: Default::default(),
+            dap: absinthe_dap::Dap::new(sink.clone(), Arc::new(absinthe_lsp::process::LocalLauncher::default())),
         }
     }
 }

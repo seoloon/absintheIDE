@@ -15,6 +15,8 @@ pub enum Source {
     Updated,
     Bundled,
     System,
+    /// A debug adapter not shipped and not installed yet (codelldb): never looked for on the `PATH`.
+    Missing,
 }
 
 #[derive(Debug, PartialEq)]
@@ -138,7 +140,7 @@ fn npm_size(prefix: &Path, package: &str, seen: &mut HashSet<String>) -> u64 {
     dir_size(&dir) + hoisted.map(|d| npm_size(prefix, d, seen)).sum::<u64>()
 }
 
-fn dir_size(dir: &Path) -> u64 {
+pub fn dir_size(dir: &Path) -> u64 {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     entries.map(|e| e.metadata().map_or(0, |m| if m.is_dir() { dir_size(&e.path()) } else { m.len() })).sum()
 }

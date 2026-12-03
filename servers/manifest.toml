@@ -11,6 +11,10 @@
 # - Node : identiques à SHASUMS256.txt de nodejs.org.
 # - rust-analyzer, slint-lsp : identiques à l'empreinte publiée par GitHub pour chaque fichier de la publication.
 # - taplo : aucune empreinte publiée ; SHA-256 calculée sur le fichier téléchargé en HTTPS depuis la publication.
+# - js-debug, codelldb (relevées le 2026-12-03) : identiques à l'empreinte publiée par GitHub.
+#
+# `optional = true` : non livré dans l'installateur ; « Installer » (Réglages › Modules) télécharge cette version,
+# vérifiée par son empreinte, dans <données>/servers.
 
 [node]
 version = "26.14.0"
@@ -89,3 +93,48 @@ root = "slint-lsp"
 url = "https://github.com/slint-ui/slint/releases/download/v1.19.1/slint-lsp-universal-apple-darwin.tar.gz"
 sha256 = "4cb613b99d38ed76346a440530dd793128229cab911b1338ac08f4763b79b2c2"
 root = "slint-lsp"
+
+# Adaptateur de débogage Node / Next.js (DAP), script lancé avec le Node livré. Le même fichier pour toutes les plateformes.
+[js-debug]
+version = "1.140.1"
+license = "MIT"
+repo = "microsoft/vscode-js-debug"
+licenses = ["https://raw.githubusercontent.com/microsoft/vscode-js-debug/v1.140.1/LICENSE"]
+
+[js-debug.windows-x64]
+url = "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.1/js-debug-dap-v1.140.1.tar.gz"
+sha256 = "c72fab31bcbfdce6ad1f42adfd28eff8d4681dd3b03b5e2e6f9e72e6f9927faf"
+root = "js-debug"
+
+[js-debug.macos-arm64]
+url = "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.1/js-debug-dap-v1.140.1.tar.gz"
+sha256 = "c72fab31bcbfdce6ad1f42adfd28eff8d4681dd3b03b5e2e6f9e72e6f9927faf"
+root = "js-debug"
+
+[js-debug.macos-x64]
+url = "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.1/js-debug-dap-v1.140.1.tar.gz"
+sha256 = "c72fab31bcbfdce6ad1f42adfd28eff8d4681dd3b03b5e2e6f9e72e6f9927faf"
+root = "js-debug"
+
+# Adaptateur de débogage Rust (DAP), avec son LLDB. Trop lourd pour l'installateur (+33 Mo compressés, voir
+# docs/perf/phase2-installer-windows.md) : installé à la demande. `root` : le dossier de l'extension (adapter/ et lldb/).
+[codelldb]
+version = "1.12.3"
+license = "MIT (LLDB : Apache-2.0 WITH LLVM-exception)"
+repo = "vadimcn/codelldb"
+optional = true
+
+[codelldb.windows-x64]
+url = "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-win32-x64.vsix"
+sha256 = "a916e509308dac817732f63ca604a8b93ed29cd16f38a2fa9f0b64ed58e8f51a"
+root = "extension"
+
+[codelldb.macos-arm64]
+url = "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-arm64.vsix"
+sha256 = "2f114a990e1b368dd1dbd33c80c0e719767af2d228391ec0df0571c957f9ac91"
+root = "extension"
+
+[codelldb.macos-x64]
+url = "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix"
+sha256 = "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8"
+root = "extension"

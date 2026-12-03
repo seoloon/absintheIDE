@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { install, installNpm, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
+import { install, installNpm, latestAsset, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
 
 const quiet = () => {};
 
@@ -42,7 +42,8 @@ test("a wrong SHA-256 fails and installs nothing", async () => {
 
 test("the manifest pins every program for every platform", () => {
   const manifest = parseManifest(readFileSync(new URL("../servers/manifest.toml", import.meta.url), "utf8"));
-  assert.deepEqual(Object.keys(manifest), ["node", "rust-analyzer", "taplo", "slint-lsp"]);
+  assert.deepEqual(Object.keys(manifest), ["node", "rust-analyzer", "taplo", "slint-lsp", "js-debug", "codelldb"]);
+  assert.deepEqual(Object.keys(manifest).filter((id) => manifest[id].optional), ["codelldb"], "not in the installer");
   for (const [id, m] of Object.entries(manifest)) {
     assert.ok(m.version && m.license, id);
     for (const p of PLATFORMS) {
@@ -71,4 +72,11 @@ test("an interrupted npm ci is redone on the next run", () => {
   assert.equal(runs, 2, "done: skipped");
   installNpm(prefix, "{}", "lock 2", ok, quiet);
   assert.equal(runs, 3, "a new lockfile");
+});
+
+test("an update looks for the file of the new version", () => {
+  const js = "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.1/js-debug-dap-v1.140.1.tar.gz";
+  assert.equal(latestAsset(js, "1.140.1", "1.141.0"), "js-debug-dap-v1.141.0.tar.gz");
+  const ra = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-30/rust-analyzer-x86_64-pc-windows-msvc.zip";
+  assert.equal(latestAsset(ra, "2026-11-30", "2026-12-07"), "rust-analyzer-x86_64-pc-windows-msvc.zip", "a name without its version");
 });

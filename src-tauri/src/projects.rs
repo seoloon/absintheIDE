@@ -155,6 +155,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
         core.lsp.stop_under(&closed.root);
     }
     tauri::async_runtime::spawn(crate::cargo::stop_project(app.clone(), ws));
+    core.dap.stop_project(ws);
     for w in windows {
         core.docks.lock().unwrap().remove(&w);
         if Some(&w) == keep.as_ref() {

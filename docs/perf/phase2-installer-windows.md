@@ -65,6 +65,31 @@ TypeScript dans `npm/node_modules/node_modules/typescript/lib` (chemin calculé 
 library ») : dans un `<script>`, la complétion ne connaît pas les types du DOM (`document.`) et ne propose que les mots
 du script.
 
+## Task 9 (2026-12-03) : adaptateurs de débogage
+
+Politique « clé en main » : un adaptateur est livré dans l'installateur s'il ajoute au plus **25 Mo** à l'installateur
+NSIS ; sinon il devient un module figé (version + SHA-256 du manifeste) installé en un clic depuis « Réglages ›
+Modules › Installer », jamais en global.
+
+**Méthode (estimation, pas de build NSIS)** : le contenu installé de chaque adaptateur est mis dans une archive tar,
+compressée en LZMA (`lzma.compress(preset=9)` de Python ; LZMA est la compression par défaut du NSIS de Tauri). C'est
+une estimation : codelldb dépasse le seuil d'un tiers (33 contre 25 Mo), assez pour décider sans build complet. À
+confirmer par la méthode ci-dessus (deux installateurs) lors des mesures de la Task 11.
+
+| Adaptateur | Version | Fichier publié (win-x64) | Installé | LZMA (≈ surcoût NSIS) | Décision |
+|---|---|---|---|---|---|
+| js-debug (`js-debug-dap`, lancé par le Node livré) | 1.140.1 | 1,25 Mo (`.tar.gz`) | 2,6 Mo | **≈ +1,1 Mo** | **livré** (dossier `js-debug/`) |
+| codelldb (adaptateur + LLDB 130 Mo) | 1.12.3 | 50,9 Mo (`.vsix`) | 138 Mo | **≈ +33,2 Mo** | **non livré** : « Installer » (Modules) |
+
+- macOS : codelldb pèse 45,4 Mo (`darwin-arm64.vsix`) et 47,7 Mo (`darwin-x64.vsix`) compressés en zip : même
+  décision ; js-debug est le même fichier sur toutes les plateformes. À mesurer sur le Mac (`PROCEDURE-macos.md`).
+- codelldb n'est jamais pris dans le `PATH` : tant qu'il n'est pas installé, une configuration `lldb` échoue avec
+  « Réglages › Modules › codelldb › Installer ». Vérifié ici : `fetch-servers.mjs install <dossier> codelldb`
+  télécharge la version figée, vérifie la SHA-256 publiée par GitHub et installe `adapter/codelldb.exe` et `lldb/`
+  (138 Mo) ; de même pour js-debug (2,6 Mo).
+- Le prochain `pnpm tauri dev` télécharge js-debug (1,25 Mo) dans `src-tauri/resources/servers/` (le manifeste a
+  changé : le script refait son tour, sans retélécharger ce qui est déjà là).
+
 ## Réserves
 
 - Mesuré sous Windows uniquement. macOS : les archives sont plus lourdes (Node 58–60 Mo en `.tar.gz`, slint-lsp

@@ -36,12 +36,13 @@ export type LspState =
   | { kind: "failed"; message: string; install: string | null }
   | { kind: "stopped" };
 
-/** A language-server module shipped with the IDE (« Réglages › Modules »); `size` in bytes. */
+/** A language-server or debug-adapter module of the IDE (« Réglages › Modules »); `size` in bytes. `missing`: not
+ * shipped and not installed yet (codelldb). */
 export interface LspModule {
   id: string;
   servers: string[];
   version: string | null;
-  source: "user" | "updated" | "bundled" | "system";
+  source: "user" | "updated" | "bundled" | "system" | "missing";
   size: number;
 }
 
@@ -98,6 +99,7 @@ export const core = {
   lspInstall: (window: string, server: string) => invoke<PanelInfo>("lsp_install", { window, server }),
   lspModules: () => invoke<LspModule[]>("lsp_modules"),
   lspUpdateModule: (id: string) => invoke<void>("lsp_update_module", { id }),
+  lspInstallModule: (id: string) => invoke<void>("lsp_install_module", { id }),
   lspResetModule: (id: string) => invoke<void>("lsp_reset_module", { id }),
   lspOpenModuleDir: (id: string) => invoke<void>("lsp_open_module_dir", { id }),
   cargoRun: (window: string, command: "build" | "check" | "clippy") => invoke<void>("cargo_run", { window, command }),

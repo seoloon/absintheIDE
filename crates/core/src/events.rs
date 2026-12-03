@@ -36,6 +36,16 @@ pub enum CoreEvent {
     CargoOutput { workspace: WorkspaceId, text: String },
     /// The project's Cargo run started or ended.
     CargoRun { workspace: WorkspaceId, run: CargoRun },
+    /// A debugging session of the project started (`parent`: the session whose adapter asked for it, js-debug).
+    DebugStarted { workspace: WorkspaceId, session: u64, parent: Option<u64>, name: String },
+    /// The debuggee stopped: the DAP `stopped` event's body (`reason`, `threadId`, `allThreadsStopped`…).
+    DebugStopped { workspace: WorkspaceId, session: u64, body: serde_json::Value },
+    /// The debuggee runs again: the DAP `continued` body (also sent by the core when a `continue` or step succeeds).
+    DebugContinued { workspace: WorkspaceId, session: u64, body: serde_json::Value },
+    /// Output of the debuggee or the adapter: the DAP `output` body (`category`, `output`…), console of the session.
+    DebugOutput { workspace: WorkspaceId, session: u64, body: serde_json::Value },
+    /// The session ended; `error`: why, when it did not end normally (adapter missing, launch refused, crash).
+    DebugTerminated { workspace: WorkspaceId, session: u64, error: Option<String> },
 }
 
 /// A `cargo build | check | clippy` of a project. `id` grows with each run: a new one empties the panels.

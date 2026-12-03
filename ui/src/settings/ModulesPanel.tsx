@@ -10,12 +10,14 @@ const SOURCE: Record<LspModule["source"], string> = {
   updated: "Mise à jour",
   system: "Système (PATH)",
   user: "Personnalisé (languages.toml)",
+  missing: "Non installé",
 };
 
 const megabytes = (bytes: number) => `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(bytes / 1e6)} Mo`;
 
-/** « Réglages › Modules »: the language servers shipped with the IDE (version, source, size, state of their
- * servers), « Mettre à jour » to the latest version and « Revenir à la version livrée ». Nothing changes by itself. */
+/** « Réglages › Modules »: the language servers and debug adapters shipped with the IDE (version, source, size, state
+ * of their servers), « Mettre à jour » to the latest version, « Revenir à la version livrée », and « Installer » for
+ * what the installer does not ship (codelldb). Nothing changes by itself. */
 export function ModulesPanel() {
   const { windowLabel } = useWorkbench();
   const dialogs = useDialogs();
@@ -43,9 +45,16 @@ export function ModulesPanel() {
   };
 
   const update = (m: LspModule) => void change(m.id, "Mise à jour…", core.lspUpdateModule, `Mise à jour de ${m.id} impossible`);
+  const install = (m: LspModule) => void change(m.id, "Installation…", core.lspInstallModule, `Installation de ${m.id} impossible`);
+  // Not shipped and not installed yet (codelldb): « Installer » gets the manifest's version, not the latest.
+  const missing = (m: LspModule) => m.source === "missing";
   const reset = (m: LspModule) => void change(m.id, "Retour à la version livrée…", core.lspResetModule, "Retour à la version livrée impossible");
   const onRowMenu = (e: React.MouseEvent, m: LspModule) => {
-    const items: MenuEntry[] = [{ type: "item", key: "update", label: "Mettre à jour", disabled: busy !== null, onSelect: () => update(m) }];
+    const items: MenuEntry[] = [
+      missing(m)
+        ? { type: "item", key: "install", label: "Installer", disabled: busy !== null, onSelect: () => install(m) }
+        : { type: "item", key: "update", label: "Mettre à jour", disabled: busy !== null, onSelect: () => update(m) },
+    ];
     if (m.source === "updated") items.push({ type: "item", key: "reset", label: "Revenir à la version livrée", disabled: busy !== null, onSelect: () => reset(m) });
     // Installed in a folder of the IDE (shipped or updated): a module found on the PATH has none.
     if (m.size > 0) {
@@ -66,10 +75,11 @@ export function ModulesPanel() {
 
   return (
     <div className="flex flex-col">
-      <h2 className="pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Serveurs de langage</h2>
+      <h2 className="pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Serveurs de langage et de débogage</h2>
       <p className="pb-2 text-xs text-text-muted">
         Livrés avec l’IDE. « Mettre à jour » installe la dernière version publiée dans le dossier des données de l’IDE ;
-        elle remplace la version livrée jusqu’à « Revenir à la version livrée ».
+        elle remplace la version livrée jusqu’à « Revenir à la version livrée ». « Installer » télécharge un module
+        que l’installateur ne contient pas (codelldb, pour déboguer Rust).
       </p>
       {modules === null ? (
         <span className="py-3 text-xs text-text-muted">Chargement…</span>
@@ -95,9 +105,15 @@ export function ModulesPanel() {
                       Revenir à la version livrée
                     </Button>
                   )}
-                  <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => update(m)}>
-                    Mettre à jour
-                  </Button>
+                  {missing(m) ? (
+                    <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => install(m)}>
+                      Installer
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => update(m)}>
+                      Mettre à jour
+                    </Button>
+                  )}
                 </span>
               )}
             </div>

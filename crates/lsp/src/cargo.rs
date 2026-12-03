@@ -1,6 +1,6 @@
 //! `cargo build | check | clippy --message-format=json-diagnostic-rendered-ansi`: every line of cargo's stdout is
 //! a JSON message. Compiler messages become LSP diagnostics (« Problèmes ») and keep their `rendered` text (the
-//! Cargo panel); `build-finished` ends the run.
+//! Cargo panel); `build-finished` ends the run; the executables built are what the debugger launches.
 
 use serde_json::{json, Value};
 
@@ -24,6 +24,8 @@ pub enum CargoMessage {
     /// at `span`, when it points at a file.
     Compiler { rendered: Option<String>, located: Option<(Span, Value)> },
     Finished { success: bool },
+    /// A target built into an executable (a binary, or a test with `--tests`): what the debugger launches.
+    Executable { target: String, path: String },
 }
 
 /// LSP severity of a rustc level.
@@ -41,6 +43,7 @@ pub fn parse_line(line: &str) -> Option<CargoMessage> {
     let v: Value = serde_json::from_str(line).ok()?;
     match v.get("reason")?.as_str()? {
         "build-finished" => Some(CargoMessage::Finished { success: v.get("success")?.as_bool()? }),
+        "compiler-artifact" => Some(CargoMessage::Executable { target: v.pointer("/target/name")?.as_str()?.to_string(), path: v.get("executable")?.as_str()?.to_string() }),
         "compiler-message" => {
             let m = v.get("message")?;
             let rendered = m.get("rendered").and_then(Value::as_str).map(str::to_string);

@@ -7,6 +7,7 @@ name = "absinthe"
 version = "0.1.0"
 dependencies = [
  "absinthe-core",
+ "absinthe-dap",
  "absinthe-lsp",
  "dunce",
  "notify",
@@ -39,6 +40,19 @@ dependencies = [
  "tempfile",
  "tokio",
  "trash",
+]
+
+[[package]]
+name = "absinthe-dap"
+version = "0.1.0"
+dependencies = [
+ "absinthe-core",
+ "absinthe-lsp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
 ]
 
 [[package]]

@@ -232,7 +232,7 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
                         core.lsp.publish_diagnostics(&source, &uri, Value::Array(list.clone()));
                     }
                     Some(CargoMessage::Finished { success }) => finished = Some(success),
-                    None => {}
+                    Some(CargoMessage::Executable { .. }) | None => {}
                 },
                 _ => out_open = false,
             },

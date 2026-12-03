@@ -8,6 +8,10 @@
 //
 //   <shipped node> fetch-servers.mjs update <dest> <module> [<npm package>]
 //     « Mettre à jour » (Réglages › Modules), run by the IDE: the module's latest version, installed as <dest>.
+//
+//   <shipped node> fetch-servers.mjs install <dest> <module>
+//     « Installer » (Réglages › Modules): a module the installer does not ship (`optional`, codelldb), at the
+//     manifest's version, checked against its SHA-256.
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -84,7 +88,8 @@ export async function install(entry, dest, name, version, { unverified = false, 
   try {
     const out = join(work, "out");
     mkdirSync(out, { recursive: true });
-    if (/\.(zip|tar\.gz)$/.test(entry.url)) {
+    // A .vsix (codelldb) is a zip.
+    if (/\.(zip|vsix|tar\.gz)$/.test(entry.url)) {
       const archive = join(work, basename(new URL(entry.url).pathname));
       writeFileSync(archive, data);
       run(TAR, ["-xf", archive, "-C", out]);
@@ -136,7 +141,8 @@ async function build() {
   const out = join(root, "src-tauri", "resources", "servers", plat);
   const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
   const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8")].join("\0"));
-  const manifest = parseManifest(manifestText);
+  // `optional` modules are not shipped: installed on demand (« Installer »).
+  const manifest = Object.fromEntries(Object.entries(parseManifest(manifestText)).filter(([, m]) => !m.optional));
   const prefix = join(out, "npm");
   // Checked too: a folder deleted by hand since the last run is installed again.
   const installed = Object.entries(manifest).every(([id, m]) => read(join(out, id, "version")) === m.version) && read(join(prefix, ".done")) === hashOf(lock);
@@ -177,6 +183,25 @@ async function licenses(root, manifest, lock) {
   writeIfChanged(join(root, "THIRD_PARTY_LICENSES.md"), md.join("\n") + "\n");
 }
 
+/** The file of the `latest` publication matching the manifest's `url` of version `pinned` (a name may carry it:
+ * js-debug-dap-v1.140.1.tar.gz). */
+export function latestAsset(url, pinned, latest) {
+  return basename(new URL(url).pathname).replaceAll(pinned, latest);
+}
+
+/** The manifest shipped beside this script (in the app's resources), and its entry for `module` on this machine. */
+function shippedEntry(module) {
+  const m = parseManifest(readFileSync(join(dirname(SCRIPT), "manifest.toml"), "utf8"))[module];
+  return [m, m?.[platform()]];
+}
+
+/** « Installer »: the manifest's version of `module`, checked against its SHA-256, installed as `dest`. */
+async function installPinned(dest, module) {
+  const [m, entry] = shippedEntry(module);
+  if (!entry) throw new Error(`${module} : absent du manifeste pour ${platform()}`);
+  await install(entry, dest, module, m.version);
+}
+
 /** The latest published version of `module` (an npm package, or a binary of the manifest) installed as `dest`. */
 async function update(dest, module, pkg) {
   if (pkg) {
@@ -187,11 +212,10 @@ async function update(dest, module, pkg) {
     npm(nodeDir, ["install", "--prefix", dest, `${pkg}@latest`, ...NPM_FLAGS]);
     return;
   }
-  const m = parseManifest(readFileSync(join(dirname(SCRIPT), "manifest.toml"), "utf8"))[module];
-  const entry = m?.[platform()];
+  const [m, entry] = shippedEntry(module);
   if (!entry || !m.repo) throw new Error(`${module} : rien à mettre à jour`);
-  const asset = basename(new URL(entry.url).pathname);
   const release = JSON.parse((await download(`https://api.github.com/repos/${m.repo}/releases/latest`)).toString("utf8"));
+  const asset = latestAsset(entry.url, m.version, release.tag_name.replace(/^v/, ""));
   const file = release.assets?.find((a) => a.name === asset);
   if (!file) throw new Error(`${m.repo} ${release.tag_name} : pas de fichier ${asset}`);
   // GitHub publishes each file's SHA-256 (files uploaded since mid-2025); older publications have none.
@@ -213,6 +237,7 @@ if (isMain()) {
   const [mode, ...rest] = process.argv.slice(2);
   try {
     if (mode === "update") await update(...rest);
+    else if (mode === "install") await installPinned(...rest);
     else await build();
   } catch (e) {
     if (mode !== "--dev") {

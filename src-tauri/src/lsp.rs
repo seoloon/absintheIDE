@@ -14,6 +14,7 @@ use absinthe_lsp::config::Registry;
 use absinthe_lsp::process::LocalLauncher;
 use absinthe_lsp::resolve::{self, Dirs, Module};
 use absinthe_core::project::is_within;
+use absinthe_dap::launch::ADAPTERS;
 use absinthe_lsp::uri::uri_to_path;
 use absinthe_lsp::{BoxFuture, EditHandler, Lsp, ServerKey};
 use serde::Serialize;
@@ -324,10 +325,11 @@ pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_,
 static MODULE_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const ASIDE: &str = ".ancien-";
 
-/// The servers of `module` in the default `languages.toml`; an unknown id (from a window) is refused.
+/// The servers of `module` in the default `languages.toml` (none for a debug adapter); an unknown id (from a window)
+/// is refused.
 fn module_servers(module: &str) -> Result<Vec<absinthe_lsp::config::ServerConfig>, String> {
     let servers: Vec<_> = Registry::load(None).0.servers().iter().filter(|s| s.module.as_deref() == Some(module)).cloned().collect();
-    if servers.is_empty() { Err(format!("module inconnu : {module}")) } else { Ok(servers) }
+    if servers.is_empty() && !ADAPTERS.iter().any(|a| a.module == module) { Err(format!("module inconnu : {module}")) } else { Ok(servers) }
 }
 
 /// Makes `new` (`None`: nothing, back to the shipped version) the module `id` in `updated`. The current folder
@@ -364,7 +366,7 @@ fn restart_servers(core: &Core, servers: &[absinthe_lsp::config::ServerConfig]) 
     }
 }
 
-/// « Réglages › Modules »: the servers shipped with the IDE, as installed now (version, source, size).
+/// « Réglages › Modules »: the servers and debug adapters shipped with the IDE, as installed now (version, source, size).
 #[tauri::command]
 pub async fn lsp_modules(core: State<'_, Core>) -> Result<Vec<Module>, String> {
     let (registry, dirs) = (core.lsp.registry().clone(), core.servers.clone());
@@ -372,7 +374,9 @@ pub async fn lsp_modules(core: State<'_, Core>) -> Result<Vec<Module>, String> {
         if let Some(updated) = &dirs.updated {
             forget_old_modules(updated);
         }
-        resolve::modules(&registry, &dirs)
+        let mut all = resolve::modules(&registry, &dirs);
+        all.extend(absinthe_dap::launch::modules(&dirs));
+        all
     })
     .await
     .map_err(|e| e.to_string())
@@ -381,11 +385,15 @@ pub async fn lsp_modules(core: State<'_, Core>) -> Result<Vec<Module>, String> {
 /// « Ouvrir le dossier du module »: the folder is found here from the id (a path sent by a window is not trusted).
 #[tauri::command]
 pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<(), String> {
-    let (cfg, dirs) = (module_servers(&id)?.remove(0), core.servers.clone());
+    let (cfg, dirs) = (module_servers(&id)?.into_iter().next(), core.servers.clone());
     tauri::async_runtime::spawn_blocking(move || {
-        let (dir, _, _) = resolve::installed(&cfg, &dirs).ok_or_else(|| format!("{id} n'est pas installé dans un dossier de l'IDE"))?;
+        let found = match &cfg {
+            Some(cfg) => resolve::installed(cfg, &dirs).map(|(dir, _, _)| dir),
+            None => ADAPTERS.iter().find(|a| a.module == id).and_then(|a| absinthe_dap::launch::module_dir(a, &dirs)).map(|(dir, _)| dir),
+        };
+        let dir = found.ok_or_else(|| format!("{id} n'est pas installé dans un dossier de l'IDE"))?;
         // The shipped npm servers share one prefix: the package's own folder.
-        let dir = cfg.package.as_ref().map_or(dir.clone(), |p| dir.join("node_modules").join(p));
+        let dir = cfg.and_then(|c| c.package).map_or(dir.clone(), |p| dir.join("node_modules").join(p));
         tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
     })
     .await
@@ -398,6 +406,18 @@ pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<()
 /// servers relaunch. Resolves with the error to show, the end of the script's output.
 #[tauri::command]
 pub async fn lsp_update_module(core: State<'_, Core>, id: String) -> Result<(), String> {
+    change_module(&core, id, "update").await
+}
+
+/// « Installer » (the user's click is the consent): a module the installer does not ship (codelldb), at the version
+/// of the shipped manifest, checked against its SHA-256, into `<data>/servers/<id>`.
+#[tauri::command]
+pub async fn lsp_install_module(core: State<'_, Core>, id: String) -> Result<(), String> {
+    change_module(&core, id, "install").await
+}
+
+/// `fetch-servers.mjs <mode>` installs module `id` into `<data>/servers/<id>`.
+async fn change_module(core: &Core, id: String, mode: &str) -> Result<(), String> {
     let servers = module_servers(&id)?;
     let _one = MODULE_CHANGE.lock().await;
     let (Some(updated), Some(bundled), Some(node)) = (core.servers.updated.clone(), core.servers.bundled.clone(), core.servers.node()) else {
@@ -406,7 +426,7 @@ pub async fn lsp_update_module(core: State<'_, Core>, id: String) -> Result<(), 
     let staging = updated.join(format!(".nouveau-{id}"));
     std::fs::create_dir_all(&updated).map_err(|e| format!("{} : {e}", updated.display()))?;
     let mut script = tokio::process::Command::new(node);
-    script.arg(bundled.join("fetch-servers.mjs")).arg("update").arg(&staging).arg(&id).args(servers[0].package.as_deref()).kill_on_drop(true);
+    script.arg(bundled.join("fetch-servers.mjs")).arg(mode).arg(&staging).arg(&id).args(servers.first().and_then(|s| s.package.as_deref())).kill_on_drop(true);
     #[cfg(windows)]
     script.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let out = script.output().await.map_err(|e| format!("Node livré : {e}"))?;
@@ -421,7 +441,7 @@ pub async fn lsp_update_module(core: State<'_, Core>, id: String) -> Result<(), 
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{id} : {e}"))?;
-    restart_servers(&core, &servers);
+    restart_servers(core, &servers);
     Ok(())
 }
 
@@ -472,6 +492,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(updated).unwrap().count(), 0);
         assert!(module_servers("../taplo").is_err(), "only modules of languages.toml");
         assert_eq!(module_servers("vscode-langservers-extracted").unwrap().len(), 4);
+        assert_eq!(module_servers("codelldb").unwrap().len(), 0, "a debug adapter: a module without server");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

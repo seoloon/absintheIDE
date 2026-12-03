@@ -5,6 +5,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -108,11 +109,31 @@ impl Store {
     }
 
     pub fn layout_file(&self, root: &Path) -> PathBuf {
+        self.project_file(root, "layouts")
+    }
+
+    /// The project's state kept in `folder` (`breakpoints`…); absent or unreadable (set aside): `None`.
+    pub fn load_project<T: DeserializeOwned>(&self, root: &Path, folder: &str) -> Option<T> {
+        let file = self.project_file(root, folder);
+        let bytes = std::fs::read(&file).ok()?;
+        let parsed = serde_json::from_slice(&bytes).ok();
+        if parsed.is_none() {
+            set_aside(&file);
+        }
+        parsed
+    }
+
+    pub fn save_project<T: Serialize>(&self, root: &Path, folder: &str, value: &T) -> io::Result<()> {
+        write_atomic_sync(&self.project_file(root, folder), &serde_json::to_vec_pretty(value).map_err(io::Error::other)?)
+    }
+
+    /// `<data>/<folder>/<hash of the canonical root>.json`: one file per project for each kind of state.
+    fn project_file(&self, root: &Path, folder: &str) -> PathBuf {
         let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let key = canonical.to_string_lossy().replace('\\', "/");
         let hash = Sha256::digest(key.as_bytes());
         let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.join("layouts").join(format!("{hex}.json"))
+        self.dir.join(folder).join(format!("{hex}.json"))
     }
 
     pub fn load_layout(&self, root: &Path) -> Option<WorkspaceLayout> {
