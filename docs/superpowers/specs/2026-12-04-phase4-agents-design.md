@@ -135,7 +135,7 @@ n'est écrit en Phase 4 : ACP suffit pour les quatre agents livrés.
 
 ## 3. Sessions détenues par le cœur
 
-- `SessionManager` dans `src-tauri` (état partagé) au-dessus du crate : sessions **par projet** (`WorkspaceId`), toutes
+- `SessionManager` dans le crate (testable sans fenêtre), branché dans l'état de `src-tauri` : sessions **par projet** (`WorkspaceId`), toutes
   listées par le tableau de bord quel que soit le projet ou la fenêtre (maquette : groupes ABSINTHEIDE, CORE-WEBSITE,
   SLDR ; « affichée dans la fenêtre 1 », « autre fenêtre »). Une fenêtre fermée ne touche à aucune session ; une
   permission en attente reste en attente et s'affiche dans toute fenêtre du projet (ADR 0002).
@@ -194,7 +194,7 @@ et rend sûr le mode « Éditions » (l'agent écrit sans demander… dans sa co
    **partagé entre les sessions du même projet** et distinct du `target/` de l'utilisateur *(choix de l'assistant : les
    dépendances ne se compilent qu'une fois, aucune attente sur le verrou de cargo de l'utilisateur)*.
 
-Coût mesuré en Task 10 (création < 3 s pour AbsintheIDE, disque affiché dans le tableau de bord).
+Coût mesuré en Task 11 (création < 3 s pour AbsintheIDE, disque affiché dans le tableau de bord).
 
 ### 4.3 Propositions (calculées par le cœur)
 
@@ -354,7 +354,7 @@ toutes les 50 ms pour l'interface.
   (confirmé).
 - **Processus** : Job Windows / groupe de processus, arrêt garanti à la fermeture ; aucune sandbox des commandes sous
   Windows (Claude Code n'en propose pas en natif) — dit clairement dans Réglages › Agents ; la barrière est la permission.
-- **Projet** : la confiance du projet (§8, 2e point) et les règles sont dans `<données>`, pas dans le dépôt.
+- **Projet** : la confiance accordée à un projet et les règles sont dans `<données>`, pas dans le dépôt.
 
 ## 9. Flux cœur ↔ interface
 
