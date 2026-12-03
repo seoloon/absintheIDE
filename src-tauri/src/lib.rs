@@ -121,13 +121,6 @@ pub fn run() {
             app.manage(Core::new(app.handle().clone(), data_dir, &config_dir));
             let core = app.state::<Core>();
             core.app.lock().unwrap().register_window(WindowId("home".into()), None);
-            // shortcut: a dialog until the « Sortie » panel exists (Phase 2, Task 5), which will show it there.
-            if let Some(error) = &core.lsp_config_error {
-                use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-                let text = format!("{} est ignoré (réglages par défaut utilisés) :
-{error}", config_dir.join("languages.toml").display());
-                app.dialog().message(text).title("Serveurs de langage").kind(MessageDialogKind::Warning).show(|_| {});
-            }
             // `absinthe <dossier>` opens that project at startup.
             if let Some(path) = std::env::args().nth(1) {
                 let handle = app.handle().clone();
@@ -184,6 +177,10 @@ pub fn run() {
             lsp::lsp_diagnostics,
             lsp::lsp_lines,
             lsp::lsp_apply_edit,
+            lsp::lsp_servers,
+            lsp::lsp_log,
+            lsp::lsp_restart,
+            lsp::lsp_install,
             terminals::open_terminal,
             terminals::attach_terminal,
             terminals::write_terminal,

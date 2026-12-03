@@ -5,9 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use absinthe_core::document::{DocSnapshot, Document};
-use absinthe_core::events::EventSink;
+use absinthe_core::events::{EventSink, LspState};
 use absinthe_core::fs::Fs;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
+use absinthe_core::registry::{PanelInfo, PanelKind};
+use absinthe_core::terminal::Terminals;
 use absinthe_lsp::config::Registry;
 use absinthe_lsp::process::LocalLauncher;
 use absinthe_core::project::is_within;
@@ -27,11 +29,18 @@ pub fn config_dir(app_config: PathBuf) -> PathBuf {
     std::env::var_os("ABSINTHE_CONFIG_DIR").map(PathBuf::from).unwrap_or(app_config)
 }
 
-/// The defaults plus `<config>/languages.toml`; an invalid file keeps the defaults and returns why.
-/// Read once at startup (small file, before any window).
-pub fn create(app: AppHandle, config: &Path, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>) -> (Lsp, Option<String>) {
-    let user = std::fs::read_to_string(config.join("languages.toml")).ok();
-    let (registry, error) = Registry::load(user.as_deref());
+/// The defaults plus `<config>/languages.toml`; an unreadable or invalid file keeps the defaults and returns
+/// why (shown in « Sortie »). Read once at startup (small file, before any window). `servers`: `<data>/servers`.
+pub fn create(app: AppHandle, config: &Path, servers: &Path, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>) -> (Lsp, Option<String>) {
+    let file = config.join("languages.toml");
+    let (user, unreadable) = match std::fs::read_to_string(&file) {
+        Ok(text) => (Some(text), None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+        Err(e) => (None, Some(format!("languages.toml illisible : {e}"))),
+    };
+    let (mut registry, invalid) = Registry::load(user.as_deref());
+    registry.set_servers_dir(servers);
+    let error = unreadable.or(invalid).map(|e| format!("{}\n{e}\nLes réglages par défaut sont utilisés.", file.display()));
     (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher), Arc::new(ServerEdits(app))), error)
 }
 
@@ -165,6 +174,57 @@ pub async fn lsp_lines(core: State<'_, Core>, window: WindowId, path: PathBuf, l
     };
     let all: Vec<&str> = text.lines().collect();
     Ok(lines.iter().map(|&l| all.get(l).copied().unwrap_or_default().to_string()).collect())
+}
+
+#[derive(Serialize)]
+pub struct ServerState {
+    server: String,
+    state: LspState,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Servers {
+    servers: Vec<ServerState>,
+    /// Why the user's `languages.toml` was ignored, if it was.
+    config_error: Option<String>,
+}
+
+/// Every running server's state and the `languages.toml` error (a window's initial state; then `lspStatus` events).
+#[tauri::command]
+pub async fn lsp_servers(core: State<'_, Core>) -> Result<Servers, String> {
+    let servers = core.lsp.servers().into_iter().map(|(server, state)| ServerState { server, state }).collect();
+    Ok(Servers { servers, config_error: core.lsp_config_error.clone() })
+}
+
+fn key(server: &str) -> Result<ServerKey, String> {
+    server.parse().map_err(|_| format!("serveur inconnu : {server}"))
+}
+
+/// The server's log so far (« Sortie »); then `lspLog` events.
+#[tauri::command]
+pub async fn lsp_log(core: State<'_, Core>, server: String) -> Result<String, String> {
+    Ok(core.lsp.log(&key(&server)?))
+}
+
+/// « Redémarrer » / « Réessayer ».
+#[tauri::command]
+pub async fn lsp_restart(core: State<'_, Core>, server: String) -> Result<(), String> {
+    core.lsp.restart(&key(&server)?);
+    Ok(())
+}
+
+/// « Installer… », after the user confirmed: the server's `install` command (from `languages.toml`, never from
+/// the window) is typed in a new terminal of `window`, at the project root.
+#[tauri::command]
+pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, server: String) -> Result<PanelInfo, String> {
+    let id = key(&server)?.server;
+    let command = core.lsp.registry().server(&id).and_then(|s| s.install.clone()).ok_or_else(|| format!("{id} n'a pas de commande d'installation"))?;
+    let info = crate::terminals::open_terminal(app.clone(), core, terms, window).await?;
+    if let PanelKind::Terminal { term_id } = info.kind {
+        tauri::async_runtime::spawn(crate::terminals::type_when_ready(app, term_id, command));
+    }
+    Ok(info)
 }
 
 /// Rename and code actions: `window`'s project takes the edit, whole or not at all. `local`: URIs of the

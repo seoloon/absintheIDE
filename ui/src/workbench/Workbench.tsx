@@ -12,6 +12,8 @@ import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
 import { SettingsPanel } from "../settings/SettingsPanel";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
+import { ProblemsPanel } from "../lsp/ProblemsPanel";
+import { OutputPanel } from "../lsp/OutputPanel";
 import { openPreview } from "../markdown/openPreview";
 import { Mark } from "../brand/Mark";
 import { ActivityBar } from "./ActivityBar";
@@ -35,7 +37,10 @@ function Welcome(_: IDockviewPanelProps) {
   );
 }
 
-const components = { welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview };
+const components = {
+  welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
+  problems: ProblemsPanel, output: OutputPanel,
+};
 
 const isFiles = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "files";
 
@@ -88,13 +93,14 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     else files.api.setActive();
   }, [api, windowLabel]);
 
-  // One « Réglages » panel per window: focus it, or open it in the editor area.
-  const openSettings = useCallback(() => {
+  // One « Réglages », « Problèmes » and « Sortie » panel per window: focus it, or open it in its place.
+  const showPanel = useCallback((type: "settings" | "problems" | "output") => {
     if (!api) return;
-    const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "settings");
+    const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === type);
     if (existing) existing.api.setActive();
-    else void core.addPanel(windowLabel, { type: "settings" }).then((p) => api.getPanel(p.id)?.api.setActive());
+    else void core.addPanel(windowLabel, { type }).then((p) => api.getPanel(p.id)?.api.setActive());
   }, [api, windowLabel]);
+  const openSettings = useCallback(() => showPanel("settings"), [showPanel]);
 
   // Window shortcuts. Save and find inside an editor are CodeMirror's own.
   useEffect(() => {
@@ -129,6 +135,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         case "settings":
           openSettings();
           break;
+        case "problems":
+          showPanel("problems");
+          break;
         case "preview":
           if (active) void openPreview(api, windowLabel, active);
           break;
@@ -140,13 +149,14 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           break;
       }
     });
-  }, [api, dialogs, openSettings, openTerminal, windowLabel]);
+  }, [api, dialogs, openSettings, openTerminal, showPanel, windowLabel]);
 
   const value = useMemo<WorkbenchValue>(
     () => ({
       windowLabel,
       workspace,
       dock: api,
+      showPanel,
       openFile: (path) => {
         core.openFile(windowLabel, path).then(
           (p) => api?.getPanel(p.id)?.api.setActive(),
@@ -154,7 +164,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         );
       },
     }),
-    [api, dialogs, windowLabel, workspace],
+    [api, dialogs, showPanel, windowLabel, workspace],
   );
 
   return (

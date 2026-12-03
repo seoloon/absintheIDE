@@ -23,6 +23,7 @@ import { diagnosticsFeed, lspClient } from "../lsp/clients";
 import { lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
 import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
+import { InstallPrompt } from "../lsp/InstallPrompt";
 import { useShortcutLabel } from "../workbench/shortcuts";
 
 /** `lsp`: the language server channel of this file, if any; `uri`: how servers name it. */
@@ -60,6 +61,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const shortcut = useShortcutLabel();
   const [error, setError] = useState<string | null>(null);
   const [lspError, setLspError] = useState<LspReport | null>(null);
+  const [server, setServer] = useState<string | null>(null);
   // Bumped when the core no longer has the updates this view misses: the view is rebuilt from the snapshot.
   const [epoch, setEpoch] = useState(0);
   const status = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc));
@@ -99,6 +101,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       .then((snap) => {
         if (cancelled || !host.current) return;
         lineEnding = snap.lineEnding;
+        setServer(snap.lsp);
         setDocStatus(doc, { dirty: snap.dirty, conflict: snap.conflict });
         sync = coreCollab(workspace.id, doc, snap.version, () => { if (!cancelled) setEpoch((n) => n + 1); });
         const collab = sync;
@@ -183,6 +186,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           action={<Button size="sm" variant="secondary" onClick={() => { setLspError(null); viewRef.current?.focus(); }}>Fermer</Button>}
         />
       )}
+      {server && <InstallPrompt server={server} />}
       <PathCrumbs root={workspace.root} path={path} />
       <div ref={host} className="selectable min-h-0 flex-1" onContextMenu={onContextMenu} />
       {menu.element}

@@ -12,3 +12,13 @@ export function parentPath(p: string): string {
 export function baseName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p;
 }
+
+/** Servers do not agree on Windows URIs (`file:///d%3A/…`, `file:///d:/…`): the core's spelling is `file:///D:/…`. */
+export const normalizeUri = (uri: string): string =>
+  uri.replace(/^file:\/\/\/([a-z])(?::|%3a)/i, (_, drive: string) => `file:///${drive.toUpperCase()}:`);
+
+/** `file:///D:/a%20b/c.rs` → `D:\a b\c.rs`; `file:///p/c.rs` → `/p/c.rs`. */
+export function uriToPath(uri: string): string {
+  const path = decodeURIComponent(normalizeUri(uri).replace(/^file:\/\//, ""));
+  return /^\/[A-Z]:/.test(path) ? path.slice(1).replace(/\//g, "\\") : path;
+}

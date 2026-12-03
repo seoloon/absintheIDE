@@ -1,3 +1,4 @@
+import { useCallback, useSyncExternalStore } from "react";
 import { Facet } from "@codemirror/state";
 import { LSPClient, LSPPlugin } from "@codemirror/lsp-client";
 import { core, onCore } from "../lib/core";
@@ -75,6 +76,9 @@ export function lspClient(windowLabel: string, server: string, open: (path: stri
 // Diagnostics: one store per window, fed by every server (`diagnostics` events), read by every view.
 const store = new Map<string, Map<string, LspDiagnostic[]>>();
 const listeners = new Map<string, Set<(d: FileDiagnostics) => void>>();
+// Whole-store readers (« Problèmes », status bar, explorer): `version` changes with every update.
+const watchers = new Set<() => void>();
+let version = 0;
 let started = false;
 
 function put(server: string, uri: string, diagnostics: LspDiagnostic[]) {
@@ -82,7 +86,10 @@ function put(server: string, uri: string, diagnostics: LspDiagnostic[]) {
   if (!byServer) store.set(uri, byServer = new Map());
   if (diagnostics.length) byServer.set(server, diagnostics);
   else byServer.delete(server);
+  if (!byServer.size) store.delete(uri);
   for (const l of listeners.get(uri) ?? []) l(byServer);
+  version++;
+  for (const w of watchers) w();
 }
 
 function start(windowLabel: string) {
@@ -96,6 +103,19 @@ function start(windowLabel: string) {
     // Events received meanwhile are newer than this snapshot.
     for (const d of all) if (!fresh.has(`${d.server} ${d.uri}`)) put(d.server, d.uri, d.diagnostics);
   });
+}
+
+/** Every diagnostic of the window: URI → server → diagnostics. Read it after `useDiagnosticsVersion`. */
+export const diagnosticsStore: ReadonlyMap<string, FileDiagnostics> = store;
+
+/** Re-renders when any diagnostic changes; the number changes with them (a `useMemo` key). */
+export function useDiagnosticsVersion(windowLabel: string): number {
+  const subscribe = useCallback((l: () => void) => {
+    if (!started) start(windowLabel);
+    watchers.add(l);
+    return () => void watchers.delete(l);
+  }, [windowLabel]);
+  return useSyncExternalStore(subscribe, () => version);
 }
 
 export function diagnosticsFeed(windowLabel: string): DiagnosticsFeed {

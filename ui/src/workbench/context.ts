@@ -8,6 +8,8 @@ export interface WorkbenchValue {
   dock: DockviewApi | null;
   /** Opens (or focuses) an editor on that file. */
   openFile: (path: string) => void;
+  /** Focuses the window's « Problèmes » or « Sortie » panel, opening it (at the bottom) if needed. */
+  showPanel: (type: "problems" | "output") => void;
 }
 
 export const WorkbenchContext = createContext<WorkbenchValue | null>(null);

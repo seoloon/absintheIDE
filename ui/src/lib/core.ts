@@ -18,7 +18,17 @@ export type CoreEvent =
   | { type: "fsChanged"; workspace: number; paths: string[] }
   | { type: "confirmClose"; workspace: number | null; dirty: string[]; running: string[] }
   | { type: "lspMessage"; server: string; message: unknown }
-  | { type: "diagnostics"; server: string; uri: string; diagnostics: LspDiagnostic[] };
+  | { type: "diagnostics"; server: string; uri: string; diagnostics: LspDiagnostic[] }
+  | { type: "lspStatus"; server: string; state: LspState }
+  | { type: "lspLog"; server: string; text: string };
+
+/** A language server's state (`busy`: working). `install`: the command proposed when it is missing. */
+export type LspState =
+  | { kind: "starting" }
+  | { kind: "running"; busy: boolean }
+  | { kind: "restarting"; attempt: number }
+  | { kind: "failed"; message: string; install: string | null }
+  | { kind: "stopped" };
 
 export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
   listen<CoreEvent>("core", (e) => handler(e.payload), { target: window });
@@ -55,4 +65,8 @@ export const core = {
   lspSend: (window: string, server: string, message: string) => invoke<void>("lsp_send", { window, server, message }),
   lspLines: (window: string, path: string, lines: number[]) => invoke<string[]>("lsp_lines", { window, path, lines }),
   lspDiagnostics: () => invoke<{ server: string; uri: string; diagnostics: LspDiagnostic[] }[]>("lsp_diagnostics"),
+  lspServers: () => invoke<{ servers: { server: string; state: LspState }[]; configError: string | null }>("lsp_servers"),
+  lspLog: (server: string) => invoke<string>("lsp_log", { server }),
+  lspRestart: (server: string) => invoke<void>("lsp_restart", { server }),
+  lspInstall: (window: string, server: string) => invoke<PanelInfo>("lsp_install", { window, server }),
 };

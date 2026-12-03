@@ -28,6 +28,8 @@ pub enum CoreEvent {
     LspMessage { server: String, message: serde_json::Value },
     /// A language server changed state (status bar, « Sortie »).
     LspStatus { server: String, state: LspState },
+    /// New text of a language server's log (« Sortie »), sent at most every 200 ms.
+    LspLog { server: String, text: String },
     /// The latest diagnostics of `server` for the file `uri` (LSP `Diagnostic[]`, UTF-16 positions); empty clears them.
     Diagnostics { server: String, uri: String, diagnostics: serde_json::Value },
 }
@@ -36,7 +38,8 @@ pub enum CoreEvent {
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum LspState {
     Starting,
-    Running,
+    /// `busy`: working (a `$/progress` under way, or not `quiescent` for rust-analyzer).
+    Running { busy: bool },
     /// Crashed after it ran; relaunched (attempt 1..=3).
     Restarting { attempt: u32 },
     /// Will not be relaunched by itself: `install` is the command to propose when it is missing.

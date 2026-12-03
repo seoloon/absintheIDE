@@ -1,0 +1,94 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { IDockviewPanelProps } from "dockview-react";
+import { ChevronDown } from "lucide-react";
+import { Button, DropdownMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { core, onCore } from "../lib/core";
+import { baseName } from "../lib/paths";
+import { useWorkbench } from "../workbench/context";
+import { CONFIG, projectServers, selectOutput, serverId, serverRoot, stateLabel, useOutputEntry, useServers } from "./ServerStatus";
+
+/** Like the core's log (256 KiB). */
+const CAP = 256 * 1024;
+
+/** `text` after `log`, minus what `log` already ends with: an event sent while the log was read may repeat it. */
+function appendNew(log: string, text: string): string {
+  for (let k = Math.min(log.length, text.length); k > 0; k--) if (log.endsWith(text.slice(0, k))) return log + text.slice(k);
+  return log + text;
+}
+
+/** One server's log as it grows: `lsp_log`, then the `lspLog` events. */
+function useServerLog(windowLabel: string, server: string | null): string {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    setText("");
+    if (!server || server === CONFIG) return;
+    let alive = true;
+    let early: string[] | null = []; // events received before the log itself
+    const off = onCore(windowLabel, (e) => {
+      if (e.type !== "lspLog" || e.server !== server) return;
+      if (early) early.push(e.text);
+      else setText((t) => (t + e.text).slice(-CAP));
+    });
+    void off.then(() => core.lspLog(server)).then((log) => {
+      if (!alive) return;
+      setText(early!.reduce(appendNew, log).slice(-CAP));
+      early = null;
+    }, () => {});
+    return () => { alive = false; void off.then((f) => f()); };
+  }, [windowLabel, server]);
+  return text;
+}
+
+/** « Sortie » (bottom panel, jet-01): a language server's log, chosen in the header, and « Redémarrer ». */
+export function OutputPanel(props: IDockviewPanelProps) {
+  const { windowLabel, workspace } = useWorkbench();
+  const servers = useServers(windowLabel);
+  const chosen = useOutputEntry();
+  const keys = projectServers(servers, workspace.root).map(([k]) => k);
+  const entries = servers.configError ? [CONFIG, ...keys] : keys;
+  const entry = chosen && entries.includes(chosen) ? chosen : entries[0] ?? null;
+  const log = useServerLog(windowLabel, entry);
+  const text = entry === CONFIG ? servers.configError ?? "" : log;
+  const state = entry && entry !== CONFIG ? servers.states.get(entry) : undefined;
+
+  // Several roots of one server: the root's folder tells them apart.
+  const name = (k: string) => (k === CONFIG ? CONFIG : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
+  const items: MenuEntry[] = entries.map((k) => ({ type: "checkbox-item", key: k, label: name(k), checked: k === entry, onSelect: () => selectOutput(k) }));
+
+  // Follows the end of the log unless the user scrolled up (also after lines arrived while the tab was hidden).
+  const body = useRef<HTMLPreElement>(null);
+  const atEnd = useRef(true);
+  const follow = () => { if (atEnd.current && body.current) body.current.scrollTop = body.current.scrollHeight; };
+  useLayoutEffect(follow, [text]);
+  useEffect(() => {
+    const d = props.api.onDidVisibilityChange((e) => e.isVisible && requestAnimationFrame(follow));
+    return () => d.dispose();
+  }, [props.api]);
+
+  return (
+    <div className="flex h-full flex-col bg-surface">
+      <div className="flex h-9 shrink-0 items-center gap-2 pl-2 pr-2.5">
+        {entry ? (
+          <DropdownMenu
+            items={items}
+            trigger={(open) => (
+              <button type="button" aria-label="Choisir le serveur" onClick={open} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
+                {name(entry)}<ChevronDown size={14} strokeWidth={1.75} className="text-text-muted" />
+              </button>
+            )}
+          />
+        ) : null}
+        {state && <span className={`text-[11.5px] ${state.kind === "failed" ? "text-danger" : "text-text-muted"}`}>{stateLabel(state)}</span>}
+        <span className="flex-1" />
+        {state && <Button size="sm" variant="secondary" onClick={() => void core.lspRestart(entry!)}>Redémarrer</Button>}
+      </div>
+      <pre
+        ref={body}
+        onScroll={(e) => { const el = e.currentTarget; if (el.clientHeight) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4; }}
+        className="selectable min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-4 pb-2.5 font-mono text-[12px] leading-[19px] text-text"
+      >
+        {entry ? text || <span className="text-text-muted">Aucune sortie pour l’instant.</span> : <span className="text-text-muted">Aucun serveur de langage n’a démarré dans ce projet.</span>}
+      </pre>
+    </div>
+  );
+}

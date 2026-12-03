@@ -90,7 +90,7 @@ async fn rust_analyzer_publishes_diagnostics_and_answers_hover() {
     let text = hover["result"]["contents"].to_string();
     eprintln!("survol : {text}");
     assert!(text.contains("i32"), "{text}");
-    assert_eq!(lsp.state(key), Some(LspState::Running));
+    assert!(matches!(lsp.state(key), Some(LspState::Running { .. })), "{:?}", lsp.state(key));
 
     lsp.shutdown_all().await;
     assert_eq!(lsp.state(key), None);

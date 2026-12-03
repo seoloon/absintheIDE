@@ -4,7 +4,9 @@ export type PanelKind =
   | { type: "files" }
   | { type: "welcome" }
   | { type: "settings" }
-  | { type: "markdownPreview"; doc: number; path: string };
+  | { type: "markdownPreview"; doc: number; path: string }
+  | { type: "problems" }
+  | { type: "output" };
 export interface PanelInfo { id: string; title: string; kind: PanelKind }
 export type DropPosition = "left" | "right" | "top" | "bottom" | "center";
 export interface DropTarget { groupId: string | null; position: DropPosition }

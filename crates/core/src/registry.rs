@@ -13,6 +13,10 @@ pub enum PanelKind {
     Settings,
     /// Rendered view of a Markdown document (follows its edits live).
     MarkdownPreview { doc: DocId, path: String },
+    /// Diagnostics of the project's files (« Problèmes »).
+    Problems,
+    /// Language servers' logs (« Sortie »).
+    Output,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]

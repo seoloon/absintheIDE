@@ -4,11 +4,12 @@ import { core } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
 import { editorStatus, subscribeEditorStatus } from "../editor/editorStatus";
 import { maxFrameGap, resetFrameGap } from "../lib/frameGap";
+import { ServerStatus } from "../lsp/ServerStatus";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
-/** Status bar (design jet-01). Phase 1: cursor, indentation, encoding, line ending, language, screen and
- * window, memory. Branch, diagnostics and language servers arrive with phases 2–3. */
+/** Status bar (design jet-01): problems and language servers; cursor, indentation, encoding, line ending,
+ * language, screen and window, memory. The branch arrives with phase 3. */
 export interface WindowStatus { windowIndex: number; windowCount: number; monitorIndex: number | null; monitorCount: number }
 
 export function StatusBar({ win }: { win: WindowStatus | null }) {
@@ -34,6 +35,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
 
   return (
     <footer className="mx-3 flex h-8 shrink-0 items-center gap-1 overflow-hidden">
+      <ServerStatus />
       {perf && (
         <>
           <Tooltip label="Mode mesure (ABSINTHE_PERF=1) : latence frappe → affichage">

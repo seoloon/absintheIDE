@@ -123,6 +123,15 @@ impl Registry {
     pub fn server(&self, id: &str) -> Option<&ServerConfig> {
         self.servers.iter().find(|s| s.id == id)
     }
+
+    /// `{servers}` in install commands = `dir`, the IDE's folder for npm servers (quoted when it has spaces).
+    pub fn set_servers_dir(&mut self, dir: &Path) {
+        let dir = dir.display().to_string();
+        let dir = if dir.contains(' ') { format!("\"{dir}\"") } else { dir };
+        for s in &mut self.servers {
+            s.install = s.install.take().map(|i| i.replace("{servers}", &dir));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +157,14 @@ mod tests {
         assert_eq!(ra.install.as_deref(), Some("rustup component add rust-analyzer"));
         assert_eq!(ra.workspace_markers, [Marker { file: "Cargo.toml".into(), contains: Some("[workspace]".into()) }]);
         assert_eq!(reg.server("vtsls").unwrap().settings["vtsls"]["autoUseWorkspaceTsdk"], true);
+    }
+
+    #[test]
+    fn install_commands_use_the_servers_dir() {
+        let (mut reg, _) = Registry::load(None);
+        reg.set_servers_dir(Path::new("C:/Users/A B/absinthe/servers"));
+        assert_eq!(reg.server("vtsls").unwrap().install.as_deref(), Some("npm install --prefix \"C:/Users/A B/absinthe/servers\" @vtsls/language-server"));
+        assert_eq!(reg.server("rust-analyzer").unwrap().install.as_deref(), Some("rustup component add rust-analyzer"));
     }
 
     #[test]

@@ -1,18 +1,12 @@
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { LSPPlugin, Workspace, type LSPClient, type WorkspaceFile } from "@codemirror/lsp-client";
+import { normalizeUri } from "../lib/paths";
 
 type WorkspaceFileUpdate = ReturnType<Workspace["syncFiles"]>[number];
 
-/** Servers do not agree on Windows URIs (`file:///d%3A/…`, `file:///d:/…`): the core's spelling is `file:///D:/…`. */
-export const normalizeUri = (uri: string): string =>
-  uri.replace(/^file:\/\/\/([a-z])(?::|%3a)/i, (_, drive: string) => `file:///${drive.toUpperCase()}:`);
-
-/** `file:///D:/a%20b/c.rs` → `D:\a b\c.rs`; `file:///p/c.rs` → `/p/c.rs`. */
-export function uriToPath(uri: string): string {
-  const path = decodeURIComponent(normalizeUri(uri).replace(/^file:\/\//, ""));
-  return /^\/[A-Z]:/.test(path) ? path.slice(1).replace(/\//g, "\\") : path;
-}
+// Moved to lib/paths (no CodeMirror there: node tests import them).
+export { normalizeUri, uriToPath } from "../lib/paths";
 
 class CoreFile implements WorkspaceFile {
   version = 0;

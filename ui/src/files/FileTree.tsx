@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ChevronRight, ChevronsDownUp, File, FilePlus, Folder, FolderPlus } from "lucide-react";
 import { IconButton, InlineRenameInput, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
@@ -7,6 +7,8 @@ import { core, onCore, type DirEntry } from "../lib/core";
 import { baseName, joinPath, parentPath } from "../lib/paths";
 import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
+import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
+import { errorCounts } from "../lsp/problems";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -23,6 +25,8 @@ export function FileTree(_: IDockviewPanelProps) {
   const menu = useContextMenu();
   const dialogs = useDialogs();
   const tree = useRef<HTMLDivElement>(null);
+  const diagnostics = useDiagnosticsVersion(windowLabel);
+  const errors = useMemo(() => errorCounts(diagnosticsStore, root), [diagnostics, root]);
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -107,6 +111,8 @@ export function FileTree(_: IDockviewPanelProps) {
     const open = isDir && expanded.has(path);
     const type = isDir ? null : fileType(name);
     const on = selected === path;
+    // Errors of the file, or of everything in the folder (jet-01); not on the project row.
+    const n = bold ? 0 : errors.get(path) ?? 0;
     return (
       <div
         key={path}
@@ -151,8 +157,9 @@ export function FileTree(_: IDockviewPanelProps) {
             className="min-w-0 flex-1"
           />
         ) : (
-          <span className={`min-w-0 truncate ${bold ? "font-semibold" : ""}`}>{name}</span>
+          <span className={`min-w-0 truncate ${bold ? "font-semibold" : ""} ${n && !isDir ? "text-danger" : ""}`}>{name}</span>
         )}
+        {n > 0 && <span className={`ml-auto shrink-0 pl-1.5 text-[11px] text-danger ${isDir ? "" : "font-mono"}`}>{n}</span>}
       </div>
     );
   };

@@ -9,17 +9,18 @@ import { editorCommands } from "../editor/commands";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { isMarkdown, openPreview } from "../markdown/openPreview";
 import type { PanelInfo } from "./types";
+import { BOTTOM } from "./sync";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
 
-/** Right side of each tab bar (design jet-01). Editors: split, detach, more. Terminals: new, detach, maximize. */
+/** Right side of each tab bar (design jet-01). Editors: split, detach, more. Bottom panel: new terminal, detach, maximize. */
 export function GroupActions(props: IDockviewHeaderActionsProps) {
   const dialogs = useDialogs();
   const label = useShortcutLabel();
   const active = props.activePanel;
   if (!active) return null;
   const self = getCurrentWebviewWindow().label;
-  const terminals = props.group.panels.some((p) => infoOf(p)?.kind.type === "terminal");
+  const terminals = props.group.panels.some((p) => BOTTOM.includes(infoOf(p)?.kind.type ?? ""));
   const info = infoOf(active);
 
   const newTerminal = async () => {

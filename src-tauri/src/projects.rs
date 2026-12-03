@@ -90,6 +90,8 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::Files => Some(PanelKind::Files),
                         SavedPanelKind::Welcome => Some(PanelKind::Welcome),
                         SavedPanelKind::Settings => Some(PanelKind::Settings),
+                        SavedPanelKind::Problems => Some(PanelKind::Problems),
+                        SavedPanelKind::Output => Some(PanelKind::Output),
                         SavedPanelKind::MarkdownPreview { path } => crate::restore_preview(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),

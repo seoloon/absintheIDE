@@ -3,6 +3,7 @@ use absinthe_core::ids::{TermId, WindowId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::{TermOutput, Terminals};
 use tauri::ipc::{Channel, InvokeResponseBody};
+use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
@@ -29,6 +30,23 @@ pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'
     let info = add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
     schedule_save(&app, ws);
     Ok(info)
+}
+
+/// Types `line` then Enter in the terminal, visibly, once its shell is up: after its first output, when it has
+/// been quiet for 500 ms (at most 15 s), so the keys reach the prompt and not ConPTY's start-up exchange.
+pub async fn type_when_ready(app: AppHandle, id: TermId, line: String) {
+    let start = std::time::Instant::now();
+    let (mut seen, mut quiet_since) = (0, start);
+    while start.elapsed() < Duration::from_secs(15) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let Ok(n) = app.state::<Terminals>().bytes(id) else { return }; // closed meanwhile
+        if n != seen {
+            (seen, quiet_since) = (n, std::time::Instant::now());
+        } else if n > 0 && quiet_since.elapsed() >= Duration::from_millis(500) {
+            break;
+        }
+    }
+    let _ = write_terminal(app, id, format!("{line}\r")).await;
 }
 
 #[tauri::command]

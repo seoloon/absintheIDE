@@ -1,13 +1,31 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
 import { Eye, FolderTree, Settings2, Terminal, X } from "lucide-react";
-import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { Badge, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
 import { docStatus, subscribeDocStatus } from "../editor/docStatus";
 import type { PanelInfo } from "./types";
 import { closePanelSafely } from "./closePanel";
+import { useWorkbench } from "../workbench/context";
+import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
+import { countProblems } from "../lsp/problems";
+
+const pill = "h-4 py-0 font-semibold tracking-[0.04em]";
+
+/** « Problèmes » tab counters (jet-01): errors and warnings pills, hidden at zero. */
+function ProblemCounts() {
+  const { windowLabel, workspace } = useWorkbench();
+  const v = useDiagnosticsVersion(windowLabel);
+  const counts = useMemo(() => countProblems(diagnosticsStore, workspace.root), [v, workspace.root]);
+  return (
+    <>
+      {counts.error > 0 && <Badge tone="danger" className={pill}>{counts.error}</Badge>}
+      {counts.warning > 0 && <Badge tone="attention" className={pill}>{counts.warning}</Badge>}
+    </>
+  );
+}
 
 /** Tab (design jet-01): file-type badge, title, unsaved dot (close button on hover).
  * Right-click "Envoyer vers la fenêtre…" is always available (fallback B of ADR 0004). */
@@ -57,6 +75,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       {info?.kind.type === "markdownPreview" && <Eye size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "files" && <FolderTree size={14} strokeWidth={1.75} className="shrink-0" />}
       <span className="truncate">{title}</span>
+      {info?.kind.type === "problems" && <ProblemCounts />}
       <button
         type="button"
         aria-label={dirty ? `Fermer ${title} (non enregistré)` : `Fermer ${title}`}

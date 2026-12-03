@@ -1,6 +1,6 @@
 /** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere.
  * Single source of truth: matching, tooltips, menus and the list in « Réglages » all read `BINDINGS`. */
-export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview"
+export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems"
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -22,6 +22,8 @@ export const BINDINGS: Binding[] = [
   { id: "openProject", label: "Ouvrir un dossier", key: "o", mod: true },
   { id: "preview", label: "Aperçu Markdown", key: "v", mod: true, shift: true },
   { id: "settings", label: "Réglages", key: ",", mod: true },
+  // A letter: matched on the character (« M » is on the « ; » key of AZERTY).
+  { id: "problems", label: "Problèmes", key: "m", mod: true, shift: true },
   // Language servers. Ctrl (not Cmd) for the Space ones: Cmd+Space is Spotlight on macOS. Shift+Alt is not AltGr.
   { id: "completion", label: "Suggestions de complétion", key: " ", display: "Espace", ctrl: true, editor: true },
   { id: "signature", label: "Signature de la fonction", key: " ", display: "Espace", ctrl: true, shift: true, editor: true },

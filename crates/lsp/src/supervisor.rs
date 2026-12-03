@@ -35,6 +35,8 @@ pub const MAX_RESTARTS: usize = 3;
 const BACKOFF: Duration = Duration::from_secs(1);
 const GRACE: Duration = Duration::from_secs(2);
 const LOG_CAP: usize = 256 * 1024;
+/// « Sortie » gets a server's new log text at most this often (a busy server writes many small lines).
+const LOG_BATCH: Duration = Duration::from_millis(200);
 const SHUTDOWN_ID: &str = "absinthe-shutdown";
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -86,7 +88,40 @@ enum Cmd {
 struct Handle {
     tx: mpsc::UnboundedSender<Cmd>,
     state: Arc<Mutex<LspState>>,
-    log: Arc<Mutex<String>>,
+    log: Arc<Log>,
+}
+
+/// A server's stderr and log messages: the last 256 KiB, and the text not yet sent to the windows.
+struct Log {
+    server: String,
+    sink: Arc<dyn EventSink>,
+    /// (whole log, unsent text)
+    text: Mutex<(String, String)>,
+}
+
+impl Log {
+    /// Needs a tokio runtime: the first text of a batch schedules its sending.
+    fn push(self: &Arc<Self>, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let mut t = self.text.lock().unwrap();
+        push_capped(&mut t.0, text);
+        let first = t.1.is_empty();
+        push_capped(&mut t.1, text);
+        if first {
+            let log = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(LOG_BATCH).await;
+                let text = std::mem::take(&mut log.text.lock().unwrap().1);
+                log.sink.to_all(CoreEvent::LspLog { server: log.server.clone(), text });
+            });
+        }
+    }
+
+    fn text(&self) -> String {
+        self.text.lock().unwrap().0.clone()
+    }
 }
 
 struct Shared {
@@ -103,8 +138,7 @@ struct Shared {
 #[derive(Clone)]
 pub struct Lsp(Arc<Shared>);
 
-fn push_log(log: &Mutex<String>, text: &str) {
-    let mut log = log.lock().unwrap();
+fn push_capped(log: &mut String, text: &str) {
     log.push_str(text);
     if log.len() > LOG_CAP {
         let mut cut = log.len() - LOG_CAP;
@@ -195,9 +229,14 @@ impl Lsp {
         self.0.servers.lock().unwrap().get(key).map(|h| h.state.lock().unwrap().clone())
     }
 
+    /// Every server started and not stopped: (server key, state).
+    pub fn servers(&self) -> Vec<(String, LspState)> {
+        self.0.servers.lock().unwrap().iter().map(|(k, h)| (k.to_string(), h.state.lock().unwrap().clone())).collect()
+    }
+
     /// The server's stderr and log messages (last 256 KiB).
     pub fn log(&self, key: &ServerKey) -> String {
-        self.0.servers.lock().unwrap().get(key).map(|h| h.log.lock().unwrap().clone()).unwrap_or_default()
+        self.0.servers.lock().unwrap().get(key).map(|h| h.log.text()).unwrap_or_default()
     }
 
     /// Every server's latest diagnostics: (server key, URI, `Diagnostic[]`).
@@ -239,7 +278,7 @@ struct Actor {
     tx: mpsc::UnboundedSender<Cmd>,
     rx: mpsc::UnboundedReceiver<Cmd>,
     state: Arc<Mutex<LspState>>,
-    log: Arc<Mutex<String>>,
+    log: Arc<Log>,
     mux: Mux,
     clients: HashSet<WindowId>,
     launch_no: u64,
@@ -251,13 +290,17 @@ struct Actor {
     crashes: VecDeque<Instant>,
     restart_at: Option<Instant>,
     idle_since: Option<Instant>,
+    /// `$/progress` tokens begun and not ended.
+    progress: HashSet<String>,
+    /// rust-analyzer's `experimental/serverStatus`: false while it loads the workspace.
+    quiescent: bool,
 }
 
 impl Actor {
     fn spawn(shared: Arc<Shared>, key: ServerKey, cfg: ServerConfig) -> Handle {
         let (tx, rx) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(LspState::Starting));
-        let log = Arc::new(Mutex::new(String::new()));
+        let log = Arc::new(Log { server: key.to_string(), sink: shared.sink.clone(), text: Mutex::default() });
         let mux = Mux::new(MuxConfig { root: key.root.clone(), init_options: cfg.init_options.clone(), settings: cfg.settings.clone() });
         let actor = Actor {
             shared,
@@ -277,6 +320,8 @@ impl Actor {
             crashes: VecDeque::new(),
             restart_at: None,
             idle_since: None,
+            progress: HashSet::new(),
+            quiescent: true,
         };
         tokio::spawn(actor.run());
         Handle { tx, state, log }
@@ -315,6 +360,30 @@ impl Actor {
         }
     }
 
+    fn busy(&self) -> bool {
+        !self.progress.is_empty() || !self.quiescent
+    }
+
+    /// Progress notifications make a running server busy (status bar), then idle again.
+    fn track_progress(&mut self, msg: &Value) {
+        match msg.get("method").and_then(Value::as_str) {
+            Some("$/progress") => {
+                let token = msg.pointer("/params/token").map(Value::to_string).unwrap_or_default();
+                match msg.pointer("/params/value/kind").and_then(Value::as_str) {
+                    Some("begin") => self.progress.insert(token),
+                    Some("end") => self.progress.remove(&token),
+                    _ => return,
+                };
+            }
+            Some("experimental/serverStatus") => self.quiescent = msg.pointer("/params/quiescent").and_then(Value::as_bool).unwrap_or(true),
+            _ => return,
+        }
+        let busy = self.busy();
+        if matches!(*self.state.lock().unwrap(), LspState::Running { busy: b } if b != busy) {
+            self.set_state(LspState::Running { busy });
+        }
+    }
+
     fn failed(&self) -> bool {
         matches!(*self.state.lock().unwrap(), LspState::Failed { .. })
     }
@@ -335,7 +404,7 @@ impl Actor {
                         self.shared.sink.to_window(c, CoreEvent::LspMessage { server: self.key.to_string(), message: message.clone() });
                     }
                 }
-                Route::Log(text) => push_log(&self.log, &format!("{text}\n")),
+                Route::Log(text) => self.log.push(&format!("{text}\n")),
                 Route::ApplyEdit { id, edit } => {
                     // Applying takes the core's locks and posts the documents' changes to this task: not awaited here.
                     let (applying, tx, launch_no) = (self.shared.edits.apply(edit), self.tx.clone(), self.launch_no);
@@ -351,6 +420,8 @@ impl Actor {
     async fn launch(&mut self) {
         self.restart_at = None;
         self.ran = false;
+        self.progress.clear();
+        self.quiescent = true;
         self.set_state(LspState::Starting);
         let p = match self.shared.launcher.launch(&self.cfg.command, &self.cfg.args, &self.key.root) {
             Ok(p) => p,
@@ -360,7 +431,7 @@ impl Actor {
                 } else {
                     format!("« {} » n'a pas pu démarrer : {e}", self.cfg.command)
                 };
-                push_log(&self.log, &format!("{message}\n"));
+                self.log.push(&format!("{message}\n"));
                 self.give_up(message, self.cfg.install.clone()).await;
                 return;
             }
@@ -390,7 +461,7 @@ impl Actor {
                 if n == 0 {
                     break;
                 }
-                push_log(&log, &String::from_utf8_lossy(&buf[..n]));
+                log.push(&String::from_utf8_lossy(&buf[..n]));
             }
         }));
         self.stdin = Some(p.stdin);
@@ -418,10 +489,10 @@ impl Actor {
             let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
         }
         if let Some(e) = &error {
-            push_log(&self.log, &format!("flux du serveur illisible : {e}\n"));
+            self.log.push(&format!("flux du serveur illisible : {e}\n"));
         }
         if !self.ran {
-            let log = self.log.lock().unwrap().clone();
+            let log = self.log.text();
             let tail: String = log.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect();
             let message = format!("« {} » s'est arrêté avant d'être prêt.\n{}", self.cfg.command, tail.trim());
             self.give_up(message, self.cfg.install.clone()).await;
@@ -434,7 +505,7 @@ impl Actor {
         self.crashes.push_back(now);
         if self.crashes.len() > MAX_RESTARTS {
             let message = format!("{} s'est arrêté {} fois en {} min : il n'est plus relancé.", self.cfg.id, self.crashes.len(), RESTART_WINDOW.as_secs() / 60);
-            push_log(&self.log, &format!("{message}\n"));
+            self.log.push(&format!("{message}\n"));
             self.give_up(message, None).await;
             return;
         }
@@ -560,11 +631,12 @@ impl Actor {
                 }
                 Cmd::FromServer { launch_no, msg } if launch_no == self.launch_no => {
                     let was = self.mux.is_initialized();
+                    self.track_progress(&msg);
                     let routes = self.mux.server_message(msg);
                     self.route(routes).await;
                     if !was && self.mux.is_initialized() {
                         self.ran = true;
-                        self.set_state(LspState::Running);
+                        self.set_state(LspState::Running { busy: self.busy() });
                     } else if !was && !self.mux.is_initializing() && self.stdin.is_some() {
                         let message = format!("{} a refusé l'initialisation (voir Sortie).", self.cfg.id);
                         self.give_up(message, None).await;
@@ -651,6 +723,10 @@ mod tests {
                     if let Some(result) = answer {
                         let _ = write_message(&mut w, &json!({ "jsonrpc": "2.0", "id": msg["id"], "result": result })).await;
                     }
+                    // Tests make the server send any message (progress, logs) through the core.
+                    if msg["method"] == "test/emit" {
+                        let _ = write_message(&mut w, &msg["params"]).await;
+                    }
                     if msg["method"] == "workspace/executeCommand" {
                         let edit = json!({ "jsonrpc": "2.0", "id": "edit-1", "method": "workspace/applyEdit", "params": { "edit": { "changes": {} } } });
                         let _ = write_message(&mut w, &edit).await;
@@ -705,7 +781,7 @@ mod tests {
         let edits = Arc::new(Edits::default());
         let (lsp, _sink) = lsp_with(&fake, edits.clone());
         lsp.open(&key(), &file(), 1, Rope::from_str("x"));
-        until("prêt", || lsp.state(&key()) == Some(LspState::Running)).await;
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
         // A code action's command: the server asks the core to apply its edit.
         lsp.client_message(&key(), &WindowId::from("w1"), json!({ "jsonrpc": "2.0", "id": 1, "method": "workspace/executeCommand", "params": { "command": "importer" } }));
         until("réponse au serveur", || fake.received(1).iter().any(|m| m["id"] == "edit-1")).await;
@@ -752,7 +828,7 @@ mod tests {
         lsp.client_message(&key(), &w1, hover);
         until("survol répondu", || messages_to(&sink, "w1").len() == 2).await;
         assert_eq!(messages_to(&sink, "w1")[1], json!({ "jsonrpc": "2.0", "id": 2, "result": { "contents": "doc" } }));
-        assert_eq!(lsp.state(&key()), Some(LspState::Running));
+        assert_eq!(lsp.state(&key()), Some(LspState::Running { busy: false }));
         let methods: Vec<Value> = fake.received(1).iter().map(|m| m["method"].clone()).collect();
         assert_eq!(methods, [json!("initialize"), json!("initialized"), json!("textDocument/didOpen"), json!("textDocument/hover")], "one initialize: the window's is answered by the core");
     }
@@ -782,7 +858,7 @@ mod tests {
         let (lsp, _sink) = lsp(&fake);
         lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
         lsp.change(&key(), &file(), 2, vec![json!([12, [0, "\n"]])], Rope::from_str("fn main() {}\n"));
-        until("relancé et prêt", || lsp.state(&key()) == Some(LspState::Running)).await;
+        until("relancé et prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
         assert_eq!(fake.launches(), 2);
         until("didOpen renvoyé", || fake.received(2).iter().any(|m| m["method"] == "textDocument/didOpen")).await;
         let open = fake.received(2).into_iter().find(|m| m["method"] == "textDocument/didOpen").unwrap();
@@ -795,16 +871,16 @@ mod tests {
         let fake = Fake::new(Behavior::Normal);
         let (lsp, _sink) = lsp(&fake);
         lsp.open(&key(), &file(), 1, Rope::from_str("x"));
-        until("prêt", || lsp.state(&key()) == Some(LspState::Running)).await;
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
         lsp.close(&key(), &file());
         tokio::time::sleep(IDLE - Duration::from_secs(5)).await;
-        assert_eq!(lsp.state(&key()), Some(LspState::Running), "not before 10 minutes");
+        assert_eq!(lsp.state(&key()), Some(LspState::Running { busy: false }), "not before 10 minutes");
         until("arrêté", || lsp.state(&key()).is_none()).await;
         let methods: Vec<Value> = fake.received(1).iter().map(|m| m["method"].clone()).collect();
         assert!(methods.ends_with(&[json!("textDocument/didClose"), json!("shutdown"), json!("exit")]), "{methods:?}");
         // The next document starts it again.
         lsp.open(&key(), &file(), 1, Rope::from_str("x"));
-        until("relancé", || lsp.state(&key()) == Some(LspState::Running)).await;
+        until("relancé", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
         assert_eq!(fake.launches(), 2);
     }
 
@@ -869,15 +945,65 @@ mod tests {
         let other = ServerKey { server: "rust-analyzer".into(), root: std::env::temp_dir().join("q") };
         lsp.open(&key(), &file(), 1, Rope::from_str("x"));
         lsp.open(&other, &other.root.join("a.rs"), 1, Rope::from_str("x"));
-        until("prêts", || lsp.state(&key()) == Some(LspState::Running) && lsp.state(&other) == Some(LspState::Running)).await;
+        until("prêts", || lsp.state(&key()) == Some(LspState::Running { busy: false }) && lsp.state(&other) == Some(LspState::Running { busy: false })).await;
         // Still used by an open document (another project with a nested root): kept.
         lsp.stop_under(&key().root);
         tokio::time::sleep(Duration::from_secs(10)).await;
-        assert_eq!(lsp.state(&key()), Some(LspState::Running));
+        assert_eq!(lsp.state(&key()), Some(LspState::Running { busy: false }));
         lsp.close(&key(), &file());
         lsp.stop_under(&key().root);
         until("arrêté", || lsp.state(&key()).is_none()).await;
-        assert_eq!(lsp.state(&other), Some(LspState::Running), "another root is left alone");
+        assert_eq!(lsp.state(&other), Some(LspState::Running { busy: false }), "another root is left alone");
+    }
+
+    /// The fake server sends `msg` (a window's notification reaches it once it is initialized).
+    fn emit(lsp: &Lsp, msg: Value) {
+        lsp.client_message(&key(), &WindowId::from("w1"), json!({ "jsonrpc": "2.0", "method": "test/emit", "params": msg }));
+    }
+
+    fn notification(method: &str, params: Value) -> Value {
+        json!({ "jsonrpc": "2.0", "method": method, "params": params })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn progress_marks_server_busy() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        let progress = |kind: &str| notification("$/progress", json!({ "token": "rustAnalyzer/Indexing", "value": { "kind": kind, "title": "Indexing" } }));
+        emit(&lsp, progress("begin"));
+        until("occupé", || lsp.state(&key()) == Some(LspState::Running { busy: true })).await;
+        emit(&lsp, progress("report"));
+        emit(&lsp, progress("end"));
+        until("libre", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        // rust-analyzer also says when it is loading the workspace.
+        emit(&lsp, notification("experimental/serverStatus", json!({ "health": "ok", "quiescent": false })));
+        until("occupé (serverStatus)", || lsp.state(&key()) == Some(LspState::Running { busy: true })).await;
+        emit(&lsp, notification("experimental/serverStatus", json!({ "health": "ok", "quiescent": true })));
+        until("libre (serverStatus)", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+    }
+
+    fn log_events(sink: &RecordingSink) -> Vec<String> {
+        sink.0.lock().unwrap().iter().filter_map(|(_, e)| if let CoreEvent::LspLog { text, .. } = e { Some(text.clone()) } else { None }).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn log_events_are_batched() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("prêt", || matches!(lsp.state(&key()), Some(LspState::Running { .. }))).await;
+        for m in ["un", "deux", "trois"] {
+            emit(&lsp, notification("window/logMessage", json!({ "type": 3, "message": m })));
+        }
+        until("journal", || lsp.log(&key()).contains("trois")).await;
+        assert!(log_events(&sink).is_empty(), "not before 200 ms");
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(log_events(&sink), ["un\ndeux\ntrois\n"], "one event for the burst");
+        emit(&lsp, notification("window/logMessage", json!({ "type": 3, "message": "quatre" })));
+        until("deuxième lot", || log_events(&sink).len() == 2).await;
+        assert_eq!(log_events(&sink).concat(), lsp.log(&key()), "the events add up to the log");
     }
 
     #[test]

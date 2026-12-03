@@ -120,6 +120,8 @@ pub fn panel_title(kind: &PanelKind) -> String {
         PanelKind::Files => "Explorateur".into(),
         PanelKind::Welcome => "Bienvenue".into(),
         PanelKind::Settings => "Réglages".into(),
+        PanelKind::Problems => "Problèmes".into(),
+        PanelKind::Output => "Sortie".into(),
         PanelKind::MarkdownPreview { path, .. } => {
             format!("Aperçu · {}", Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()))
         }
@@ -177,6 +179,8 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
                             PanelKind::Files => SavedPanelKind::Files,
                             PanelKind::Welcome => SavedPanelKind::Welcome,
                             PanelKind::Settings => SavedPanelKind::Settings,
+                            PanelKind::Problems => SavedPanelKind::Problems,
+                            PanelKind::Output => SavedPanelKind::Output,
                             PanelKind::MarkdownPreview { path, .. } => {
                                 let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
                                 SavedPanelKind::MarkdownPreview { path: rel }

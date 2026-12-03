@@ -20,16 +20,18 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
       : defaultPosition(api, panel);
   const before = new Set(api.groups.map((g) => g.id));
   const added = api.addPanel({ id: panel.id, component: panel.kind.type, title: panel.title, params: { info: panel }, ...(position ? { position } : {}) });
-  // A new group gets the design's size (jet-01): project tree 256 px wide, terminals 248 px high.
+  // A new group gets the design's size (jet-01): project tree 256 px wide, bottom panels 248 px high.
   if (!before.has(added.group.id)) {
     if (panel.kind.type === "files") added.group.api.setSize({ width: 256 });
-    if (panel.kind.type === "terminal") added.group.api.setSize({ height: 248 });
+    if (BOTTOM.includes(panel.kind.type)) added.group.api.setSize({ height: 248 });
   }
 }
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info?.kind.type;
+/** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Sortie ». */
+export const BOTTOM = ["terminal", "problems", "output"];
 
-/** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, terminals below the editors. */
+/** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, bottom panels below the editors. */
 function defaultPosition(api: DockviewApi, panel: PanelInfo) {
   const groupWith = (...types: string[]) => api.groups.find((g) => g.panels.some((p) => types.includes(kindOf(p) ?? "")));
   const same = (g: { id: string } | undefined) => (g ? { referenceGroup: g.id, direction: "within" as const } : undefined);
@@ -38,20 +40,22 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
     case "files":
       return same(groupWith("files")) ?? (api.groups.length ? { direction: "left" as const } : undefined);
     case "terminal":
-      return same(groupWith("terminal")) ?? (center ? { referenceGroup: center.id, direction: "below" as const } : undefined);
+    case "problems":
+    case "output":
+      return same(groupWith(...BOTTOM)) ?? (center ? { referenceGroup: center.id, direction: "below" as const } : undefined);
     default: {
       if (center) return same(center);
       const files = groupWith("files");
-      const term = groupWith("terminal");
+      const term = groupWith(...BOTTOM);
       if (term) return { referenceGroup: term.id, direction: "above" as const };
       return files ? { referenceGroup: files.id, direction: "right" as const } : undefined;
     }
   }
 }
 
-/** No saved arrangement: tree, then editors, then terminals, each in its default place, at the design's sizes. */
+/** No saved arrangement: tree, then editors, then bottom panels, each in its default place, at the design's sizes. */
 function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
-  const order = ["files", "welcome", "editor", "terminal"];
+  const order = ["files", "welcome", "editor", ...BOTTOM];
   [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
   // Sizes only stick once the neighbours exist and the dock has its real size (a freshly loaded window lays out at 0 first).
   const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));
@@ -59,7 +63,7 @@ function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
   const apply = () => {
     if (api.width === 0 && tries-- > 0) return void requestAnimationFrame(apply);
     groupOf("files")?.api.setSize({ width: 256 });
-    groupOf("terminal")?.api.setSize({ height: 248 });
+    api.groups.find((g) => g.panels.some((p) => BOTTOM.includes(kindOf(p) ?? "")))?.api.setSize({ height: 248 });
   };
   requestAnimationFrame(apply);
 }
@@ -125,8 +129,8 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
       g.header.hidden = explorer;
       // Side and bottom panels keep their size when the window grows: low layout priority (as in VS Code / JetBrains).
       // shortcut: dockview only takes `priority` at creation; set its internal field until it exposes a setter.
-      const terminals = g.panels.length > 0 && g.panels.every((p) => kindOf(p) === "terminal");
-      (g as unknown as { _priority?: string })._priority = explorer || terminals ? "low" : undefined;
+      const bottom = g.panels.length > 0 && g.panels.every((p) => BOTTOM.includes(kindOf(p) ?? ""));
+      (g as unknown as { _priority?: string })._priority = explorer || bottom ? "low" : undefined;
       // Minimum sizes keep every group usable when the window shrinks (only set on change: it relayouts).
       const minW = explorer ? 160 : 200;
       if (g.minimumWidth !== minW || g.minimumHeight !== 100) g.api.setConstraints({ minimumWidth: minW, minimumHeight: 100 });
