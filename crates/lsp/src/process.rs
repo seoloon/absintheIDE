@@ -57,12 +57,18 @@ impl Launcher for LocalLauncher {
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         let mut child = cmd.spawn()?;
+        // Windows: the server (and what it starts: slint-lsp's preview, Node's children) also ends if the IDE crashes
+        // or is killed; `kill_on_drop` only covers a normal exit.
+        #[cfg(windows)]
+        let job = child.raw_handle().and_then(crate::job::KillOnClose::holding);
+        #[cfg(not(windows))]
+        let job: Option<()> = None;
         let missing = || io::Error::other("tube absent");
         Ok(Process {
             stdin: Box::new(child.stdin.take().ok_or_else(missing)?),
             stdout: Box::new(child.stdout.take().ok_or_else(missing)?),
             stderr: Box::new(child.stderr.take().ok_or_else(missing)?),
-            guard: Box::new(child),
+            guard: Box::new((child, job)),
         })
     }
 }

@@ -123,7 +123,8 @@ fn client_capabilities() -> Value {
                 "dataSupport": true
             },
             "inlayHint": {},
-            // Colouring of `.slint` (ui/src/lsp/semanticTokens.ts): whole file, relative positions.
+            // Colouring of `.slint` (ui/src/lsp/semanticTokens.ts): whole file, relative positions. Declared to every
+            // server on purpose (one capability set for all); only `.slint` editors ask, nothing else changes.
             "semanticTokens": {
                 "requests": { "full": true },
                 "tokenTypes": ["type", "parameter", "variable", "property", "function", "macro", "keyword", "comment", "string", "number", "operator", "enum", "enumMember"],

@@ -48,6 +48,7 @@ struct Fanout {
 }
 
 const CONTENT_MODIFIED: i64 = -32801;
+const REQUEST_CANCELLED: i64 = -32800;
 
 fn content_modified(id: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": CONTENT_MODIFIED, "message": "le document a changé pendant la requête" } })
@@ -230,7 +231,7 @@ impl Channel {
                 let mut msg = msg;
                 match msg.get_mut("params").and_then(untag) {
                     Some(server) if server < self.servers.len() => return self.send(id, &method, msg, vec![server], None, doc),
-                    _ => return self.first_capable(id, &method, msg, doc),
+                    _ => return self.first_capable(id, &method, msg, doc, now),
                 }
             }
             "workspace/executeCommand" => {
@@ -238,10 +239,10 @@ impl Channel {
                 let owner = (0..self.servers.len()).find(|&i| self.caps[i].as_ref().and_then(|c| c.pointer("/executeCommandProvider/commands")).and_then(Value::as_array).is_some_and(|c| c.contains(&command)));
                 match owner {
                     Some(i) => return self.send(id, &method, msg, vec![i], None, doc),
-                    None => return self.first_capable(id, &method, msg, doc),
+                    None => return self.first_capable(id, &method, msg, doc, now),
                 }
             }
-            _ => return self.first_capable(id, &method, msg, doc),
+            _ => return self.first_capable(id, &method, msg, doc, now),
         };
         if targets.is_empty() {
             return vec![Out::Client(json!({ "jsonrpc": "2.0", "id": id, "result": null }))];
@@ -251,11 +252,13 @@ impl Channel {
         self.send(id, &method, msg, targets, deadline, doc)
     }
 
-    fn first_capable(&mut self, id: Value, method: &str, msg: Value, doc: Option<(String, u64)>) -> Vec<Out> {
+    fn first_capable(&mut self, id: Value, method: &str, msg: Value, doc: Option<(String, u64)>, now: Instant) -> Vec<Out> {
         let capable = self.capable(method);
         let Some(&first) = capable.first() else { return vec![Out::Client(json!({ "jsonrpc": "2.0", "id": id, "result": null }))] };
         let next = (falls_through(method) && capable.len() > 1).then(|| (msg.clone(), capable[1..].to_vec()));
-        let out = self.send(id, method, msg, vec![first], None, doc);
+        // An embedded server that hangs must not keep the question from the others.
+        let deadline = (next.is_some() && self.embedded.contains(&first)).then_some(now + WAIT);
+        let out = self.send(id, method, msg, vec![first], deadline, doc);
         if let Some(f) = self.pending.get_mut(&format!("{ID_PREFIX}{}:{}", self.no, self.next)) {
             f.next = next;
         }
@@ -297,7 +300,8 @@ impl Channel {
     fn client_notification(&mut self, method: &str, msg: Value) -> Vec<Out> {
         if method == "$/cancelRequest" {
             let theirs = msg.pointer("/params/id");
-            let Some((ours, f)) = self.pending.iter().find(|(_, f)| Some(&f.client_id) == theirs) else { return Vec::new() };
+            let Some((ours, f)) = self.pending.iter_mut().find(|(_, f)| Some(&f.client_id) == theirs) else { return Vec::new() };
+            f.next = None; // no further server asked
             return f.waiting.iter().map(|&i| Out::Server(i, json!({ "jsonrpc": "2.0", "method": method, "params": { "id": ours } }))).collect();
         }
         (0..self.servers.len()).map(|i| Out::Server(i, msg.clone())).collect()
@@ -317,21 +321,15 @@ impl Channel {
             return Vec::new();
         }
         f.waiting.retain(|&i| i != server);
-        if empty(&msg)
-            && let Some((request, rest)) = f.next.as_mut()
-            && !rest.is_empty()
+        // An embedded server's failure (starting, stopped, its own error) is not the others' answer either.
+        let code = msg.pointer("/error/code").and_then(Value::as_i64);
+        let failed = msg.get("error").is_some() && !matches!(code, Some(CONTENT_MODIFIED | REQUEST_CANCELLED));
+        if (empty(&msg) || failed && self.embedded.contains(&server))
+            && let Some(out) = self.pass_on(&ours, &version_of)
         {
-            // Asked about older text: the next server would answer about the new one.
-            if f.doc.as_ref().is_some_and(|(uri, v)| version_of(uri) != Some(*v)) {
-                let f = self.pending.remove(&ours).expect("pending");
-                return vec![Out::Client(content_modified(&f.client_id))];
-            }
-            let to = rest.remove(0);
-            f.waiting.push(to);
-            let mut m = request.clone();
-            m["id"] = json!(ours);
-            return vec![Out::Server(to, m)];
+            return out;
         }
+        let f = self.pending.get_mut(&ours).expect("pending");
         f.answers.push((server, msg));
         if !f.waiting.is_empty() {
             return Vec::new();
@@ -340,12 +338,38 @@ impl Channel {
         vec![Out::Client(Self::finish(f))]
     }
 
+    /// The request `ours` to its next server, if one is left (`ContentModified` if the document changed since).
+    fn pass_on(&mut self, ours: &str, version_of: &impl Fn(&str) -> Option<u64>) -> Option<Vec<Out>> {
+        let f = self.pending.get_mut(ours)?;
+        let (request, rest) = f.next.as_mut().filter(|(_, rest)| !rest.is_empty())?;
+        // Asked about older text: the next server would answer about the new one.
+        if f.doc.as_ref().is_some_and(|(uri, v)| version_of(uri) != Some(*v)) {
+            let f = self.pending.remove(ours).expect("pending");
+            return Some(vec![Out::Client(content_modified(&f.client_id))]);
+        }
+        let to = rest.remove(0);
+        let mut m = request.clone();
+        m["id"] = json!(ours);
+        // shortcut: only the first hop has a time limit (one embedded server per file today); give each embedded
+        // hop its own if a file ever has two.
+        f.waiting = vec![to];
+        f.deadline = None;
+        Some(vec![Out::Server(to, m)])
+    }
+
     /// Answers the requests whose wait is over with the results received so far (`ContentModified` if the document
     /// changed since: `version_of` gives the core's current versions), and cancels them in the slow servers.
     pub fn expire(&mut self, now: Instant, version_of: impl Fn(&str) -> Option<u64>) -> Vec<Out> {
         let due: Vec<String> = self.pending.iter().filter(|(_, f)| f.deadline.is_some_and(|d| d <= now)).map(|(k, _)| k.clone()).collect();
         let mut out = Vec::new();
         for ours in due {
+            // An embedded server too slow: cancelled there, asked of the next server.
+            let cancels: Vec<Out> = self.pending.get(&ours).map(|f| f.waiting.iter().map(|&i| Out::Server(i, json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": ours } }))).collect()).unwrap_or_default();
+            if let Some(next) = self.pass_on(&ours, &version_of) {
+                out.extend(cancels);
+                out.extend(next);
+                continue;
+            }
             let Some(f) = self.pending.remove(&ours) else { continue };
             out.extend(f.waiting.iter().map(|&i| Out::Server(i, json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": ours } }))));
             let stale = f.doc.as_ref().is_some_and(|(uri, v)| version_of(uri) != Some(*v));
@@ -586,9 +610,53 @@ mod tests {
         }
 
         // Typed meanwhile: ContentModified, not rust-analyzer's answer about the new text.
-        let sent = to_servers(&ch.client_message(request(7, "textDocument/hover", params), Instant::now(), Some(1)));
+        let sent = to_servers(&ch.client_message(request(7, "textDocument/hover", params.clone()), Instant::now(), Some(1)));
         let reply = to_client(&ch.server_message(1, answer(&sent[0].1, Value::Null), |_| Some(2)));
         assert_eq!(reply, [content_modified(&json!(7))]);
+
+        // slint-lsp failing (restarting, stopped, its own error): rust-analyzer answers.
+        let sent = to_servers(&ch.client_message(request(9, "textDocument/hover", params.clone()), Instant::now(), Some(1)));
+        let starting = json!({ "jsonrpc": "2.0", "id": sent[0].1["id"], "error": { "code": -32002, "message": "le serveur démarre" } });
+        let again = to_servers(&ch.server_message(1, starting, same));
+        assert_eq!(again, [(0, sent[0].1.clone())]);
+        let reply = to_client(&ch.server_message(0, answer(&again[0].1, json!({ "contents": "fn main" })), same));
+        assert_eq!(reply[0]["result"]["contents"], "fn main");
+        // …but ContentModified and a cancellation are answers.
+        let sent = to_servers(&ch.client_message(request(10, "textDocument/hover", params.clone()), Instant::now(), Some(1)));
+        let modified = json!({ "jsonrpc": "2.0", "id": sent[0].1["id"], "error": { "code": -32801, "message": "changé" } });
+        assert_eq!(to_client(&ch.server_message(1, modified, same)), [content_modified(&json!(10))]);
+
+        // A cancelled request is not asked of rust-analyzer afterwards.
+        let sent = to_servers(&ch.client_message(request(11, "textDocument/hover", params), Instant::now(), Some(1)));
+        let cancel = to_servers(&ch.client_message(json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": 11 } }), Instant::now(), None));
+        assert_eq!(cancel.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1]);
+        let outs = ch.server_message(1, answer(&sent[0].1, Value::Null), same);
+        assert!(to_servers(&outs).is_empty(), "no second hop");
+    }
+
+    #[test]
+    fn slow_embedded_server_passes_on_at_its_deadline() {
+        let caps = json!({ "hoverProvider": true });
+        let mut ch = Channel::new(7, KEYS.map(String::from).to_vec()).with_embedded(vec![1]);
+        let sent = to_servers(&ch.client_message(request(1, "initialize", json!({})), Instant::now(), Some(1)));
+        for (i, m) in sent {
+            ch.server_message(i, answer(&m, json!({ "capabilities": caps })), same);
+        }
+        let t0 = Instant::now();
+        let params = json!({ "textDocument": { "uri": "file:///D:/p/main.rs" }, "position": { "line": 6, "character": 15 } });
+        let outs = ch.client_message(request(4, "textDocument/hover", params), t0, Some(1));
+        assert!(outs.contains(&Out::Wake(t0 + WAIT)), "slint-lsp has a time limit");
+        let sent = to_servers(&outs);
+        assert_eq!(sent[0].0, 1);
+        assert!(ch.expire(t0 + WAIT / 2, same).is_empty());
+        let outs = ch.expire(t0 + WAIT, same);
+        let cancel = json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": sent[0].1["id"] } });
+        assert_eq!(to_servers(&outs), [(1, cancel), (0, sent[0].1.clone())], "cancelled in slint-lsp, asked of rust-analyzer");
+        assert!(to_client(&outs).is_empty());
+        assert!(ch.server_message(1, answer(&sent[0].1, json!({ "contents": "late" })), same).is_empty(), "too late: dropped");
+        let reply = to_client(&ch.server_message(0, answer(&sent[0].1, json!({ "contents": "fn main" })), same));
+        assert_eq!(reply[0]["result"]["contents"], "fn main");
+        assert!(ch.expire(t0 + WAIT * 10, same).is_empty(), "rust-analyzer itself has no time limit");
     }
 
     #[test]

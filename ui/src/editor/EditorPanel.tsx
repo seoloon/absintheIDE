@@ -162,7 +162,13 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         unregister = registerEditor(props.api.id, {
           save, find: () => { v.focus(); openSearchPanel(v); },
           lsp: (id) => { v.focus(); lspCommands[id](v); },
-          slintPreview: () => { if (isSlint(path)) void showSlintPreview(v); },
+          // The shortcut says why nothing opens (the button and menus are disabled then).
+          slintPreview: () => {
+            if (!isSlint(path)) return;
+            if (snap.servers.length) void showSlintPreview(v);
+            else failRef.current("Aperçu Slint indisponible : aucun serveur slint-lsp pour ce fichier.");
+          },
+          servers: snap.servers,
         });
         void onCore(windowLabel, (e) => {
           if (e.type === "docChanged" && e.doc === doc) collab.pull(v);

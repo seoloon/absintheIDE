@@ -7,6 +7,8 @@ pub mod channel;
 pub mod config;
 pub mod edit;
 pub mod framing;
+#[cfg(windows)]
+pub mod job;
 pub mod mux;
 pub mod prettier;
 pub mod process;
