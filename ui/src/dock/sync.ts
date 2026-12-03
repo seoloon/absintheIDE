@@ -102,7 +102,11 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
 
   void (async () => {
     const off = await onCore(windowLabel, (e) => {
-      if (e.type === "panelAdded") place(api, e.panel, e.drop);
+      if (e.type === "panelAdded") {
+        place(api, e.panel, e.drop);
+        // Also reveals the window's own explorer (or other one-per-window panel) when a duplicate was sent here.
+        api.getPanel(e.panel.id)?.api.setActive();
+      }
       if (e.type === "panelRemoved") {
         const p = api.getPanel(e.id);
         if (!p) return;

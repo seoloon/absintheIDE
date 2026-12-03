@@ -26,7 +26,17 @@ pub enum PanelKind {
 impl PanelKind {
     /// Shown at most once per window (the activity bar and the menus focus the existing one).
     pub fn one_per_window(&self) -> bool {
-        !matches!(self, PanelKind::Editor { .. } | PanelKind::Terminal { .. } | PanelKind::MarkdownPreview { .. })
+        // No `_` arm: a new kind must choose.
+        match self {
+            PanelKind::Editor { .. } | PanelKind::Terminal { .. } | PanelKind::MarkdownPreview { .. } => false,
+            PanelKind::Files
+            | PanelKind::Welcome
+            | PanelKind::Settings
+            | PanelKind::Problems
+            | PanelKind::Output
+            | PanelKind::Cargo
+            | PanelKind::Routes => true,
+        }
     }
 }
 
@@ -59,8 +69,8 @@ pub struct DropTarget {
 pub struct Moved {
     pub from: WindowId,
     pub source_now_empty: bool,
-    /// The target already had a panel of this one-per-window kind: this one was closed instead.
-    pub dropped: bool,
+    /// The target already had a panel of this one-per-window kind (its id): the moved one was closed instead.
+    pub kept: Option<PanelId>,
 }
 
 #[derive(Default)]
@@ -112,14 +122,14 @@ impl Registry {
 
     pub fn move_to(&mut self, id: &PanelId, to: &WindowId) -> Result<Moved, String> {
         let (info, from) = self.panels.get(id).cloned().ok_or_else(|| format!("panneau {id} inconnu"))?;
-        let dropped = from != *to && self.single_in(to, &info.kind).is_some();
-        if dropped {
+        let kept = if from == *to { None } else { self.single_in(to, &info.kind).map(|p| p.id.clone()) };
+        if kept.is_some() {
             self.panels.remove(id);
         } else if let Some((_, w)) = self.panels.get_mut(id) {
             *w = to.clone();
         }
         let source_now_empty = from != *to && !self.panels.values().any(|(_, w)| *w == from);
-        Ok(Moved { from, source_now_empty, dropped })
+        Ok(Moved { from, source_now_empty, kept })
     }
 
     /// Moves every panel of `window` into `fallback`; returns the moved panels. A one-per-window panel that
@@ -129,7 +139,7 @@ impl Registry {
         ids.sort();
         let mut moved = Vec::new();
         for id in ids {
-            if self.move_to(&id, fallback).is_ok_and(|m| !m.dropped) {
+            if self.move_to(&id, fallback).is_ok_and(|m| m.kept.is_none()) {
                 moved.extend(self.info(&id).cloned());
             }
         }
@@ -254,7 +264,8 @@ mod tests {
         r.add(side("p1", PanelKind::Files), &w("main"));
         r.add(side("p2", PanelKind::Files), &w("w1"));
         let m = r.move_to(&"p2".into(), &w("main")).unwrap();
-        assert!(m.dropped && m.source_now_empty);
+        assert_eq!(m.kept, Some("p1".into())); // the target reveals its own
+        assert!(m.source_now_empty);
         assert_eq!(kinds(&r, "main"), ["p1:Files"]);
         assert_eq!(r.info(&"p2".into()), None);
     }

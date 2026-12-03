@@ -282,15 +282,21 @@ pub fn do_move(app: &AppHandle, ws: WorkspaceId, id: &PanelId, to: &WindowId, dr
         let siblings = a.windows_of(ws).len();
         let w = a.workspace_mut(ws).ok_or("projet fermé")?;
         let moved = w.registry.move_to(id, to)?;
-        (moved, w.registry.info(id).cloned(), siblings)
+        // `to` already had a panel of this one-per-window kind: the moved one was closed, that one is shown instead.
+        let shown = moved.kept.clone().unwrap_or_else(|| id.clone());
+        let info = w.registry.info(&shown).cloned().ok_or("panneau disparu")?;
+        (moved, info, siblings)
     };
     if moved.from == *to {
         return Ok(());
     }
     core.sink.to_window(&moved.from, CoreEvent::PanelRemoved { id: id.clone() });
-    // Absent when `to` already had a panel of this one-per-window kind: the moved one was closed.
-    if let Some(info) = info {
-        core.sink.to_window(to, CoreEvent::PanelAdded { panel: info, drop });
+    // The window activates the panel it receives (or the one it already had).
+    core.sink.to_window(to, CoreEvent::PanelAdded { panel: info, drop });
+    if moved.kept.is_some()
+        && let Some(w) = app.get_webview_window(&to.0)
+    {
+        let _ = w.set_focus();
     }
     if moved.source_now_empty
         && siblings > 1
