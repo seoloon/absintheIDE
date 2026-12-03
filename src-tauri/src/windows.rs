@@ -143,7 +143,10 @@ pub fn add_panel_at(core: &Core, ws: WorkspaceId, window: &WindowId, id: Option<
         let mut a = core.app.lock().unwrap();
         let id = id.unwrap_or_else(|| a.new_panel_id());
         let info = PanelInfo { id, title: panel_title(&kind), kind };
-        a.workspace_mut(ws).ok_or("projet fermé")?.registry.add(info.clone(), window);
+        let shown = a.workspace_mut(ws).ok_or("projet fermé")?.registry.add(info.clone(), window);
+        if shown != info {
+            return Ok(shown); // the window already has this one-per-window panel
+        }
         info
     };
     core.sink.to_window(window, CoreEvent::PanelAdded { panel: info.clone(), drop });
@@ -279,13 +282,16 @@ pub fn do_move(app: &AppHandle, ws: WorkspaceId, id: &PanelId, to: &WindowId, dr
         let siblings = a.windows_of(ws).len();
         let w = a.workspace_mut(ws).ok_or("projet fermé")?;
         let moved = w.registry.move_to(id, to)?;
-        (moved, w.registry.info(id).cloned().ok_or("panneau disparu")?, siblings)
+        (moved, w.registry.info(id).cloned(), siblings)
     };
     if moved.from == *to {
         return Ok(());
     }
     core.sink.to_window(&moved.from, CoreEvent::PanelRemoved { id: id.clone() });
-    core.sink.to_window(to, CoreEvent::PanelAdded { panel: info, drop });
+    // Absent when `to` already had a panel of this one-per-window kind: the moved one was closed.
+    if let Some(info) = info {
+        core.sink.to_window(to, CoreEvent::PanelAdded { panel: info, drop });
+    }
     if moved.source_now_empty
         && siblings > 1
         && let Some(w) = app.get_webview_window(&moved.from.0)

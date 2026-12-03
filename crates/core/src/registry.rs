@@ -23,6 +23,13 @@ pub enum PanelKind {
     Routes,
 }
 
+impl PanelKind {
+    /// Shown at most once per window (the activity bar and the menus focus the existing one).
+    pub fn one_per_window(&self) -> bool {
+        !matches!(self, PanelKind::Editor { .. } | PanelKind::Terminal { .. } | PanelKind::MarkdownPreview { .. })
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PanelInfo {
@@ -52,6 +59,8 @@ pub struct DropTarget {
 pub struct Moved {
     pub from: WindowId,
     pub source_now_empty: bool,
+    /// The target already had a panel of this one-per-window kind: this one was closed instead.
+    pub dropped: bool,
 }
 
 #[derive(Default)]
@@ -61,8 +70,21 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn add(&mut self, info: PanelInfo, window: &WindowId) {
-        self.panels.insert(info.id.clone(), (info, window.clone()));
+    /// Returns the panel the window shows: `info`, or the one of its kind already there (one per window).
+    pub fn add(&mut self, info: PanelInfo, window: &WindowId) -> PanelInfo {
+        if let Some(existing) = self.single_in(window, &info.kind) {
+            return existing.clone();
+        }
+        self.panels.insert(info.id.clone(), (info.clone(), window.clone()));
+        info
+    }
+
+    /// The panel of `kind` already in `window`, for a one-per-window kind.
+    fn single_in(&self, window: &WindowId, kind: &PanelKind) -> Option<&PanelInfo> {
+        if !kind.one_per_window() {
+            return None;
+        }
+        self.panels.values().find(|(i, w)| w == window && i.kind == *kind).map(|(i, _)| i)
     }
 
     pub fn remove(&mut self, id: &PanelId) -> Option<PanelInfo> {
@@ -89,19 +111,26 @@ impl Registry {
     }
 
     pub fn move_to(&mut self, id: &PanelId, to: &WindowId) -> Result<Moved, String> {
-        let (_, w) = self.panels.get_mut(id).ok_or_else(|| format!("panneau {id} inconnu"))?;
-        let from = std::mem::replace(w, to.clone());
+        let (info, from) = self.panels.get(id).cloned().ok_or_else(|| format!("panneau {id} inconnu"))?;
+        let dropped = from != *to && self.single_in(to, &info.kind).is_some();
+        if dropped {
+            self.panels.remove(id);
+        } else if let Some((_, w)) = self.panels.get_mut(id) {
+            *w = to.clone();
+        }
         let source_now_empty = from != *to && !self.panels.values().any(|(_, w)| *w == from);
-        Ok(Moved { from, source_now_empty })
+        Ok(Moved { from, source_now_empty, dropped })
     }
 
-    /// Moves every panel of `window` into `fallback`; returns the moved panels.
+    /// Moves every panel of `window` into `fallback`; returns the moved panels. A one-per-window panel that
+    /// `fallback` already has is closed instead (these kinds hold no resources).
     pub fn close_window(&mut self, window: &WindowId, fallback: &WindowId) -> Vec<PanelInfo> {
+        let mut ids: Vec<PanelId> = self.panels.iter().filter(|(_, (_, w))| w == window).map(|(id, _)| id.clone()).collect();
+        ids.sort();
         let mut moved = Vec::new();
-        for (info, w) in self.panels.values_mut() {
-            if w == window {
-                *w = fallback.clone();
-                moved.push(info.clone());
+        for id in ids {
+            if self.move_to(&id, fallback).is_ok_and(|m| !m.dropped) {
+                moved.extend(self.info(&id).cloned());
             }
         }
         moved
@@ -173,6 +202,61 @@ mod tests {
         let moved = r.close_window(&w("w1"), &w("main"));
         assert_eq!(moved.len(), 1);
         assert_eq!(r.panels_in(&w("main")).len(), 2);
+    }
+
+    fn side(id: &str, kind: PanelKind) -> PanelInfo {
+        PanelInfo { id: id.into(), title: "s".into(), kind }
+    }
+    fn kinds(r: &Registry, window: &str) -> Vec<String> {
+        r.panels_in(&w(window)).into_iter().map(|p| format!("{}:{:?}", p.id, p.kind)).collect()
+    }
+
+    #[test]
+    fn closing_a_window_keeps_one_explorer_per_window() {
+        // A second window with its own explorer and welcome is closed: they must not pile up next to the main ones.
+        let mut r = Registry::default();
+        r.add(side("p1", PanelKind::Files), &w("main"));
+        r.add(side("p2", PanelKind::Welcome), &w("main"));
+        r.add(side("p3", PanelKind::Welcome), &w("w1"));
+        r.add(side("p4", PanelKind::Files), &w("w1"));
+        r.add(term("p5", 1), &w("w1"));
+        let moved = r.close_window(&w("w1"), &w("main"));
+        assert_eq!(moved.into_iter().map(|p| p.id).collect::<Vec<_>>(), vec!["p5".into()]);
+        assert_eq!(kinds(&r, "main"), ["p1:Files", "p2:Welcome", "p5:Terminal { term_id: TermId(1) }"]);
+        assert_eq!(r.info(&"p4".into()), None);
+    }
+
+    #[test]
+    fn closing_a_window_with_a_duplicate_moves_only_one() {
+        let mut r = Registry::default();
+        r.add(term("p1", 1), &w("main"));
+        r.add(side("p2", PanelKind::Files), &w("w1"));
+        r.add(side("p3", PanelKind::Files), &w("w1"));
+        r.close_window(&w("w1"), &w("main"));
+        assert_eq!(kinds(&r, "main"), ["p1:Terminal { term_id: TermId(1) }", "p2:Files"]);
+    }
+
+    #[test]
+    fn adding_a_second_explorer_gives_back_the_first() {
+        // Restoring a layout saved with two explorers, or the activity bar clicked twice: still one.
+        let mut r = Registry::default();
+        assert_eq!(r.add(side("p1", PanelKind::Files), &w("main")).id, "p1".into());
+        assert_eq!(r.add(side("p2", PanelKind::Files), &w("main")).id, "p1".into());
+        assert_eq!(r.add(side("p3", PanelKind::Files), &w("w1")).id, "p3".into()); // another window has its own
+        assert_eq!(r.add(term("p4", 1), &w("main")).id, "p4".into());
+        assert_eq!(r.add(term("p5", 2), &w("main")).id, "p5".into()); // terminals and editors are not limited
+        assert_eq!(kinds(&r, "main").len(), 3);
+    }
+
+    #[test]
+    fn moving_an_explorer_into_a_window_that_has_one_closes_it() {
+        let mut r = Registry::default();
+        r.add(side("p1", PanelKind::Files), &w("main"));
+        r.add(side("p2", PanelKind::Files), &w("w1"));
+        let m = r.move_to(&"p2".into(), &w("main")).unwrap();
+        assert!(m.dropped && m.source_now_empty);
+        assert_eq!(kinds(&r, "main"), ["p1:Files"]);
+        assert_eq!(r.info(&"p2".into()), None);
     }
 
     #[test]
