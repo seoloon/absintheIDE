@@ -31,3 +31,8 @@ export function relativePath(path: string, root: string): string {
 
 /** `path` written with `root`'s separator (a path can arrive as `D:\p\crates/core/a.rs`). */
 export const withRootSeparator = (path: string, root: string): string => (root.includes("\\") ? path.replace(/\//g, "\\") : path);
+
+/** Where « Nouveau fichier/dossier » creates: the selected folder, a selected file's folder, else the root. */
+export function createTarget(selected: { path: string; isDir: boolean } | undefined, root: string): string {
+  return !selected ? root : selected.isDir ? selected.path : parentPath(selected.path);
+}

@@ -5,7 +5,7 @@ import { IconButton, InlineRenameInput, useContextMenu, useDialogs, type MenuEnt
 import { Tooltip } from "../lib/Tooltip";
 import { copyText, useFail } from "../lib/clipboard";
 import { core, onCore, revealLabel, type DirEntry } from "../lib/core";
-import { baseName, joinPath, parentPath, relativePath } from "../lib/paths";
+import { baseName, createTarget, joinPath, parentPath, relativePath } from "../lib/paths";
 import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
@@ -232,6 +232,8 @@ export function FileTree(_: IDockviewPanelProps) {
   if (expanded.has(root)) walk(root, 1);
   if (selected && visible.some((r) => r.path === selected)) current = selected;
 
+  const target = () => createTarget(visible.find((r) => r.path === selected), root);
+
   const focusRow = (path: string) => {
     setSelected(path);
     tree.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
@@ -280,10 +282,10 @@ export function FileTree(_: IDockviewPanelProps) {
       <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Explorateur</span>
         <Tooltip label="Nouveau fichier" side="bottom">
-          <IconButton aria-label="Nouveau fichier" size="sm" variant="ghost" onClick={createIn(root, "file")}><FilePlus size={16} strokeWidth={1.75} /></IconButton>
+          <IconButton aria-label="Nouveau fichier" size="sm" variant="ghost" onClick={() => void createIn(target(), "file")()}><FilePlus size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
         <Tooltip label="Nouveau dossier" side="bottom">
-          <IconButton aria-label="Nouveau dossier" size="sm" variant="ghost" onClick={createIn(root, "dir")}><FolderPlus size={16} strokeWidth={1.75} /></IconButton>
+          <IconButton aria-label="Nouveau dossier" size="sm" variant="ghost" onClick={() => void createIn(target(), "dir")()}><FolderPlus size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
         <Tooltip label="Tout replier" side="bottom">
           <IconButton aria-label="Tout replier" size="sm" variant="ghost" onClick={() => setExpanded(new Set([root]))}><ChevronsDownUp size={16} strokeWidth={1.75} /></IconButton>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { baseName, joinPath, parentPath, relativePath } from "./paths.ts";
+import { baseName, createTarget, joinPath, parentPath, relativePath } from "./paths.ts";
 
 test("relativePath is from the root, never from a sibling sharing its prefix", () => {
   assert.equal(relativePath("C:\\proj\\src\\a.rs", "C:\\proj"), "src\\a.rs");
@@ -18,4 +18,10 @@ test("parentPath and baseName", () => {
   assert.equal(parentPath("C:\\proj\\src\\a.rs"), "C:\\proj\\src");
   assert.equal(baseName("/home/me/proj/a.rs"), "a.rs");
   assert.equal(baseName("C:\\proj\\a.rs"), "a.rs");
+});
+
+test("createTarget: selected folder, selected file's folder, else root", () => {
+  assert.equal(createTarget({ path: "/p/src", isDir: true }, "/p"), "/p/src");
+  assert.equal(createTarget({ path: "/p/src/a.rs", isDir: false }, "/p"), "/p/src");
+  assert.equal(createTarget(undefined, "/p"), "/p");
 });
