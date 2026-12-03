@@ -61,7 +61,7 @@ export function ProblemsPanel() {
     const item = { path: f.path, diagnostic: p.diagnostic };
     menu.open(e, [
       { type: "item", key: "go", label: "Aller à", onSelect: () => void go(f.uri, f.path, p) },
-      { type: "item", key: "fix", label: `Afficher les corrections (${shortcut("quickFix")})`, onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
+      { type: "item", key: "fix", label: "Afficher les corrections", shortcut: shortcut("quickFix"), onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
       { type: "separator", key: "s1" },
       { type: "item", key: "msg", label: "Copier le message", onSelect: () => copy(p.diagnostic.message) },
       { type: "item", key: "loc", label: "Copier avec l’emplacement", onSelect: () => copy(diagnosticText(item, root)) },

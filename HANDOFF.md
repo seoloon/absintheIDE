@@ -40,8 +40,7 @@ fermeture de document et vérification « garder ouvert » sous le même verrou 
 - **Test automatique de l'assainissement HTML** : il faut `jsdom` en dépendance de dev (refusé par les permissions
   pendant la session) ; aujourd'hui vérifié à la main dans la webview.
 - Erreur dans `languages.toml` : boîte de dialogue native au démarrage en attendant le panneau Sortie (Task 5).
-- Raccourcis affichés dans le libellé des menus (« Aller à la définition (F12) ») : `MenuEntry` de cscl-ui n'a pas de
-  champ raccourci (candidat à une évolution de cscl-ui).
+- Raccourcis des menus affichés en touches (`Kbd`) grâce à un **patch local de cscl-ui** (`patches/`, `pnpm-workspace.yaml`) : champ `shortcut?: string` sur `item`/`checkbox-item` de `MenuEntry`. À reprendre dans cscl-ui (dépôt de l'auteur), puis retirer le patch et `patchedDependencies`.
 - Titres des actions de code en anglais (texte du serveur), plus nombreux que sur la maquette.
 - Modifications envoyées par le serveur après une commande (`workspace/applyEdit`) : appliquées par le cœur, donc
   pas annulables par Ctrl+Z.

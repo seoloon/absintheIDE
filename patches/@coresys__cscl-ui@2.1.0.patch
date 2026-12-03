@@ -1,0 +1,42 @@
+diff --git a/dist/overlays/Menu.d.ts b/dist/overlays/Menu.d.ts
+index 3a182929892016ea92c3cf7ce5e5c673eb2d2fb5..a7c18a549953b4f3b0f3f0b6ab010305ec74ad6b 100644
+--- a/dist/overlays/Menu.d.ts
++++ b/dist/overlays/Menu.d.ts
+@@ -5,6 +5,8 @@ export type MenuEntry = {
+     key: string;
+     label: string;
+     icon?: LucideIcon;
++    /** Shortcut shown as keycaps, right-aligned. */
++    shortcut?: string;
+     onSelect: () => void;
+     danger?: boolean;
+     disabled?: boolean;
+@@ -13,6 +15,7 @@ export type MenuEntry = {
+     key: string;
+     label: string;
+     checked: boolean;
++    shortcut?: string;
+     onSelect: () => void;
+     disabled?: boolean;
+ } | {
+diff --git a/dist/overlays/Menu.js b/dist/overlays/Menu.js
+index bc01794a8b7dfd7e2b2e479f8813ac30b06f68c8..de82a6eb95defe4298cb665ae0c53ee59d185024 100644
+--- a/dist/overlays/Menu.js
++++ b/dist/overlays/Menu.js
+@@ -5,6 +5,7 @@ import { Check, ChevronRight, MoreHorizontal } from "lucide-react";
+ import { cn } from "../lib/cn.js";
+ import { useOverlayStack } from "./Modal.js";
+ import { IconButton } from "../primitives/IconButton.js";
++import { Kbd } from "../primitives/Kbd.js";
+ const EDGE = 8;
+ const ITEMS = "[role=menuitem]:not([disabled]),[role=menuitemcheckbox]:not([disabled])";
+ /** One menu engine for both right-click menus and "⋯" dropdowns: icons,
+@@ -69,7 +70,7 @@ function MenuItems({ items, onDone }) {
+             return (_jsxs("button", { type: "button", role: it.type === "checkbox-item" ? "menuitemcheckbox" : "menuitem", "aria-checked": it.type === "checkbox-item" ? it.checked : undefined, disabled: it.disabled, onClick: () => {
+                     it.onSelect();
+                     onDone();
+-                }, className: cn("flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm outline-none transition-colors duration-150 focus-visible:bg-surface-hover disabled:opacity-50", danger ? "text-danger hover:bg-danger/10" : "text-text hover:bg-surface-hover"), children: [it.type === "checkbox-item" && _jsx("span", { className: "w-3 shrink-0 text-accent", children: it.checked && _jsx(Check, { className: "h-3 w-3" }) }), Icon && _jsx(Icon, { className: cn("h-3.5 w-3.5 shrink-0", danger ? "text-danger" : "text-text-muted") }), _jsx("span", { className: "truncate", children: it.label })] }, it.key));
++                }, className: cn("flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm outline-none transition-colors duration-150 focus-visible:bg-surface-hover disabled:opacity-50", danger ? "text-danger hover:bg-danger/10" : "text-text hover:bg-surface-hover"), children: [it.type === "checkbox-item" && _jsx("span", { className: "w-3 shrink-0 text-accent", children: it.checked && _jsx(Check, { className: "h-3 w-3" }) }), Icon && _jsx(Icon, { className: cn("h-3.5 w-3.5 shrink-0", danger ? "text-danger" : "text-text-muted") }), _jsx("span", { className: cn("truncate", it.shortcut && "flex-1"), children: it.label }), it.shortcut && _jsx(Kbd, { keys: [it.shortcut], className: "ml-4 shrink-0" })] }, it.key));
+         }) }));
+ }
+ function Submenu({ entry, onDone }) {

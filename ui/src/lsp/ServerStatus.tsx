@@ -99,7 +99,7 @@ export function ServerStatus() {
   const output = (entry: string) => { selectOutput(entry); showPanel("output"); };
   const menu = useContextMenu();
   const fail = useFail();
-  const problems = { type: "item", key: "problems", label: `Afficher les problèmes (${shortcut("problems")})`, onSelect: () => showPanel("problems") } as const;
+  const problems = { type: "item", key: "problems", label: "Afficher les problèmes", shortcut: shortcut("problems"), onSelect: () => showPanel("problems") } as const;
 
   return (
     <>

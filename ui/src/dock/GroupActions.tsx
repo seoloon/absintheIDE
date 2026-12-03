@@ -67,12 +67,12 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           { type: "item", key: "find", label: "Rechercher / remplacer", onSelect: () => editorCommands(active.id)?.find() } as MenuEntry,
           { type: "separator", key: "s0" } as MenuEntry,
           ...([["quickFix", "Afficher les corrections"], ["rename", "Renommer…"], ["definition", "Aller à la définition"], ["references", "Rechercher les références"], ["format", "Formater le document"]] as const).map(
-            ([id, text]): MenuEntry => ({ type: "item", key: id, label: `${text} (${label(id)})`, onSelect: () => editorCommands(active.id)?.lsp(id) }),
+            ([id, text]): MenuEntry => ({ type: "item", key: id, label: text, shortcut: label(id), onSelect: () => editorCommands(active.id)?.lsp(id) }),
           ),
           { type: "separator", key: "s1" } as MenuEntry,
           // The project's Cargo build (its panel shows the output); also on « Cargo »'s own bar.
           ...(rust ? [
-            { type: "item", key: "cargo", label: `Compiler avec Cargo (${label("cargoBuild")})`, onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } } as MenuEntry,
+            { type: "item", key: "cargo", label: "Compiler avec Cargo", shortcut: label("cargoBuild"), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } } as MenuEntry,
             { type: "separator", key: "s-cargo" } as MenuEntry,
           ] : []),
         ]

@@ -85,7 +85,7 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "item", key: "all", label: "Tout sélectionner", onSelect: () => term.selectAll() },
       { type: "item", key: "clear", label: "Effacer", onSelect: () => term.clear() },
       { type: "separator", key: "s" },
-      { type: "item", key: "new", label: `Nouveau terminal (${shortcut("newTerminal")})`, onSelect: () => void core.openTerminal(windowLabel).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail) },
+      { type: "item", key: "new", label: "Nouveau terminal", shortcut: shortcut("newTerminal"), onSelect: () => void core.openTerminal(windowLabel).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail) },
       { type: "item", key: "close", label: "Fermer", onSelect: () => void closePanelSafely(windowLabel, { id: props.api.id, title: props.api.title, close: () => props.api.close() }, dialogs) },
     ]);
   };

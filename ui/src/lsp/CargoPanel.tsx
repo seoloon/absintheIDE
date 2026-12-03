@@ -120,7 +120,7 @@ export function CargoPanel(props: IDockviewPanelProps) {
       { type: "separator", key: "s" },
       {
         type: "item", key: "again", disabled: !last || running,
-        label: last ? `Relancer « ${run!.command} »${last === "build" ? ` (${shortcut("cargoBuild")})` : ""}` : "Relancer la dernière commande",
+        label: last ? `Relancer « ${run!.command} »` : "Relancer la dernière commande", shortcut: last === "build" ? shortcut("cargoBuild") : undefined,
         onSelect: () => last && void core.cargoRun(windowLabel, last).catch(fail),
       },
       { type: "item", key: "stop", label: "Arrêter", disabled: !running, onSelect: stop },

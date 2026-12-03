@@ -1,2 +1,4 @@
 packages:
   - ui
+patchedDependencies:
+  '@coresys/cscl-ui@2.1.0': patches/@coresys__cscl-ui@2.1.0.patch

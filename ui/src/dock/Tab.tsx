@@ -78,7 +78,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       },
       ...(info?.kind.type === "editor" ? editorItems(withRootSeparator(info.kind.path, workspace.root)) : []),
       { type: "separator", key: "s" },
-      { type: "item", key: "close", label: `Fermer (${shortcut("closeTab")})`, onSelect: () => void closeTab() },
+      { type: "item", key: "close", label: "Fermer", shortcut: shortcut("closeTab"), onSelect: () => void closeTab() },
       { type: "item", key: "others", label: "Fermer les autres", disabled: tabs.length < 2, onSelect: () => void closeTabs("others") },
       { type: "item", key: "right", label: "Fermer les onglets à droite", disabled: tabs[tabs.length - 1]?.id === id, onSelect: () => void closeTabs("right") },
       { type: "item", key: "all", label: "Tout fermer", onSelect: () => void closeTabs("all") },
