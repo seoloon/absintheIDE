@@ -86,14 +86,32 @@ pub struct Registry {
     servers: Vec<ServerConfig>,
 }
 
-/// `s` as one word for the terminal's shell (PowerShell on Windows, a POSIX shell elsewhere): plain paths stay
-/// as they are, anything else is single-quoted (no expansion of `$` or backquotes in either shell).
-fn shell_quote(s: &str) -> String {
-    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || r"_.:\/-".contains(c)) {
-        return s.to_string();
+/// PowerShell's single quotes: the ASCII one and U+2018–U+201B (‘ ’ ‚ ‛), each closing a quoted word.
+const PWSH_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
+
+/// `s` as one word for the terminal's shell (PowerShell on Windows, a POSIX shell elsewhere), for a line typed
+/// in a terminal: plain words stay as they are, anything else is single-quoted (no expansion of `$` or backquotes
+/// in either shell). A control character is refused: the line is typed as keystrokes, it would edit the prompt.
+pub fn shell_quote(s: &str) -> Result<String, String> {
+    if let Some(c) = s.chars().find(|&c| c < ' ' || c == '\x7f') {
+        return Err(format!("« {} » contient un caractère de contrôle (U+{:04X}) : refusé dans une commande tapée au terminal.", s.escape_debug(), c as u32));
     }
-    let escaped_quote = if cfg!(windows) { "''" } else { r"'\''" };
-    format!("'{}'", s.replace('\'', escaped_quote))
+    // A backslash is a path separator for PowerShell, an escape for POSIX shells.
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_.:/-=+".contains(c) || (cfg!(windows) && c == '\\');
+    if !s.is_empty() && s.chars().all(plain) {
+        return Ok(s.to_string());
+    }
+    let mut out = String::from("'");
+    for c in s.chars() {
+        match c {
+            // Doubled: a quote inside a quoted word, whichever of PowerShell's quotes it is.
+            c if cfg!(windows) && PWSH_QUOTES.contains(&c) => out.extend([c, c]),
+            '\'' => out.push_str(r"'\''"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    Ok(out)
 }
 
 /// Same `id`: the user's entry replaces the default in place; new ids are appended.
@@ -148,7 +166,8 @@ impl Registry {
 
     /// `{servers}` in install commands = `dir`, the IDE's folder for npm servers, quoted for the terminal's shell.
     pub fn set_servers_dir(&mut self, dir: &Path) {
-        let dir = shell_quote(&dir.display().to_string());
+        // A control character cannot be in a folder name on Windows; elsewhere `{servers}` is then left as is.
+        let Ok(dir) = shell_quote(&dir.display().to_string()) else { return };
         for s in &mut self.servers {
             s.install = s.install.take().map(|i| i.replace("{servers}", &dir));
         }
@@ -194,9 +213,12 @@ mod tests {
         let (mut reg, _) = Registry::load(Some(user));
         reg.set_servers_dir(Path::new("C:/Users/A B/absinthe/servers"));
         assert_eq!(reg.server("pyright").unwrap().install.as_deref(), Some("npm install --prefix 'C:/Users/A B/absinthe/servers' pyright"));
-        assert_eq!(shell_quote(r"C:\Users\ab_1\AppData\dev.coresys.absinthe\servers"), r"C:\Users\ab_1\AppData\dev.coresys.absinthe\servers", "plain: as is");
+        assert_eq!(shell_quote("C:/Users/ab_1/AppData/dev.coresys.absinthe/servers").unwrap(), "C:/Users/ab_1/AppData/dev.coresys.absinthe/servers", "plain: as is");
+        if cfg!(windows) {
+            assert_eq!(shell_quote(r"C:\Users\ab_1").unwrap(), r"C:\Users\ab_1", "a Windows path is plain for PowerShell");
+        }
         // A space, a quote and a dollar sign (expanded by PowerShell inside double quotes): one literal word.
-        let odd = shell_quote("C:/Users/O'Neil $x/servers");
+        let odd = shell_quote("C:/Users/O'Neil $x/servers").unwrap();
         if cfg!(windows) {
             assert_eq!(odd, "'C:/Users/O''Neil $x/servers'");
         } else {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from "dockview-react";
 import { useDialogs } from "@coresys/cscl-ui";
 import { core, onCore, type WindowInfo, type WorkspaceInfo } from "../lib/core";
@@ -14,7 +14,8 @@ import { SettingsPanel } from "../settings/SettingsPanel";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import { ProblemsPanel } from "../lsp/ProblemsPanel";
 import { OutputPanel } from "../lsp/OutputPanel";
-import { CargoPanel } from "../lsp/CargoPanel";
+import { buildWithCargo, CargoPanel } from "../lsp/CargoPanel";
+import { useFail } from "../lib/clipboard";
 import { openPreview } from "../markdown/openPreview";
 import { Mark } from "../brand/Mark";
 import { ActivityBar } from "./ActivityBar";
@@ -50,6 +51,10 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   const [filesShown, setFilesShown] = useState(false);
   const [win, setWin] = useState<WindowStatus | null>(null);
   const dialogs = useDialogs();
+  // A new function each render: read through a ref, so the shortcuts are not bound again each time.
+  const fail = useFail();
+  const failRef = useRef(fail);
+  failRef.current = fail;
   const windowLabel = info.label;
 
   useEffect(() => {
@@ -140,9 +145,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           showPanel("problems");
           break;
         case "cargoBuild":
-          // Already running: the panel shows it (its « Compiler » is disabled meanwhile).
           showPanel("cargo");
-          void core.cargoRun(windowLabel, "build").catch(() => {});
+          buildWithCargo(windowLabel, (e) => failRef.current(e));
           break;
         case "preview":
           if (active) void openPreview(api, windowLabel, active);

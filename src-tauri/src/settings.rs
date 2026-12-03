@@ -15,8 +15,17 @@ pub async fn get_settings(core: State<'_, Core>) -> Result<Settings, String> {
 pub async fn set_settings(core: State<'_, Core>, settings: Settings) -> Result<(), String> {
     let store = core.store.clone();
     let saved = settings.clone();
-    tauri::async_runtime::spawn_blocking(move || store.save_settings(&saved)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    apply_to_servers(&core.lsp, &settings);
+    let before = tauri::async_runtime::spawn_blocking(move || {
+        let before = store.load_settings();
+        store.save_settings(&saved).map(|()| before)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    // Theme or density changes are none of the servers' business.
+    if before.clippy_check != settings.clippy_check {
+        apply_to_servers(&core.lsp, &settings);
+    }
     core.sink.to_all(CoreEvent::SettingsChanged { settings });
     Ok(())
 }

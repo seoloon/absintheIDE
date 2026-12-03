@@ -5,7 +5,7 @@ import { useContextMenu } from "@coresys/cscl-ui";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { core, onCore, type CargoRun } from "../lib/core";
-import { copyText, useFail } from "../lib/clipboard";
+import { copyText, useFail, type Fail } from "../lib/clipboard";
 import { Tooltip } from "../lib/Tooltip";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
@@ -18,6 +18,10 @@ const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const HIDE_CURSOR = "\x1b[?25l";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+/** `Ctrl+F9` and « Compiler avec Cargo »: a build already running shows in the panel; any other failure goes to `fail`. */
+export const buildWithCargo = (windowLabel: string, fail: Fail) =>
+  void core.cargoRun(windowLabel, "build").catch((e) => { if (!String(e).includes("déjà en cours")) fail(e); });
 
 /** « Cargo » (bottom panel, jet-01): the project's build, check or clippy as cargo prints it (read-only terminal, colours
  * kept), its tool bar, and its result. Diagnostics go to « Problèmes »; tests and formatting run in a terminal. */

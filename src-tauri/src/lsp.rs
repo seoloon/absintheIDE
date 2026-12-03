@@ -99,6 +99,7 @@ pub async fn attach(core: &Core, ws: WorkspaceId, doc: DocId) {
 /// The document accepted the updates made since version `since`. Call it under the `core.app` lock that
 /// accepted them, so servers get changes in the order the document took them (posting never blocks).
 pub fn changed(core: &Core, ws: WorkspaceId, d: &Document, since: u64) {
+    core.lsp.forget_cargo_diagnostics(&d.path);
     let servers = core.doc_servers.lock().unwrap();
     let Some(keys) = servers.get(&(ws, d.id)).filter(|k| !k.is_empty()) else { return };
     // No longer in the log (cannot happen right after accepting): no changes = the whole text is resent.
@@ -109,6 +110,7 @@ pub fn changed(core: &Core, ws: WorkspaceId, d: &Document, since: u64) {
 }
 
 pub fn saved(core: &Core, ws: WorkspaceId, doc: DocId, path: &Path) {
+    core.lsp.forget_cargo_diagnostics(path);
     for k in core.doc_servers.lock().unwrap().get(&(ws, doc)).into_iter().flatten() {
         core.lsp.save(k, path);
     }

@@ -1,19 +1,24 @@
 //! « Cargo » (design §2c): `build`, `check` and `clippy` run by the core through pipes, their JSON messages turned
 //! into diagnostics (« Problèmes », source `cargo@<dossier>`, replaced at each run) and their coloured text into the
 //! project's Cargo panels; `run`, `test`, `bench` and `fmt` are typed in a terminal, like the user would.
+//! A run never outlives its project or the app: `stop_project` / `stop_all`, and on Windows a job object that ends
+//! the whole tree when the app goes, even if it crashes.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use absinthe_core::events::{CargoRun, CoreEvent};
 use absinthe_core::ids::{WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
-use absinthe_lsp::cargo::{parse_line, to_lsp, CargoMessage};
+use absinthe_lsp::cargo::{parse_line, to_lsp, CargoMessage, CARGO};
+use absinthe_lsp::config::shell_quote;
 use absinthe_lsp::uri::path_to_uri;
 use serde::Serialize;
 use serde_json::Value;
+use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::oneshot;
@@ -25,12 +30,21 @@ const OUTPUT_CAP: usize = 256 * 1024;
 /// Run by the core (pipes, diagnostics); the others go to a terminal.
 const PIPED: [&str; 3] = ["build", "check", "clippy"];
 const IN_TERMINAL: [&str; 4] = ["run", "test", "bench", "fmt"];
+/// How long a stopped run gets to end before the app goes on (closing a project, quitting).
+const STOP_GRACE: Duration = Duration::from_secs(10);
+const ALREADY_RUNNING: &str = "Une commande Cargo est déjà en cours dans ce projet.";
 
 struct Job {
     run: CargoRun,
     output: String,
-    /// Set while it runs: « Arrêter ».
+    /// From the start of the run to its `finish`, also while « Arrêter » ends it: one run at a time.
+    running: bool,
+    /// « Arrêter » (taken when sent).
     stop: Option<oneshot::Sender<()>>,
+    /// The task that reads the run: awaited once stopped, so its tree is gone before the app moves on.
+    task: Option<JoinHandle<()>>,
+    /// Its diagnostics' key (`cargo@<dossier>`), cleared when the project closes.
+    source: Option<String>,
 }
 
 /// Each project's latest Cargo run.
@@ -64,17 +78,17 @@ fn locate(dir: &Path, file: &str) -> Option<PathBuf> {
     dir.ancestors().map(|a| a.join(file)).find(|p| p.is_file())
 }
 
-/// `arg` as the terminal's shell reads it: plain when it is only safe characters, else single-quoted.
-fn quote(arg: &str) -> String {
-    if !arg.is_empty() && arg.chars().all(|c| c.is_ascii_alphanumeric() || "_-:./=+".contains(c)) {
-        return arg.to_string();
-    }
-    // PowerShell doubles a quote inside quotes; POSIX shells close, escape and reopen.
-    if cfg!(windows) { format!("'{}'", arg.replace('\'', "''")) } else { format!("'{}'", arg.replace('\'', r"'\''")) }
+/// The line typed in the terminal: `cargo` and each argument quoted for its shell (a control character is refused).
+fn command_line(args: &[String]) -> Result<String, String> {
+    let quoted = args.iter().map(|a| shell_quote(a)).collect::<Result<Vec<_>, _>>()?;
+    Ok(std::iter::once("cargo".to_string()).chain(quoted).collect::<Vec<_>>().join(" "))
 }
 
-fn emit_output(core: &Core, ws: WorkspaceId, text: &str) {
-    if let Some(job) = core.cargo.0.lock().unwrap().get_mut(&ws) {
+/// Output of run `id` (dropped if the project has moved on to another run).
+fn emit_output(core: &Core, ws: WorkspaceId, id: u64, text: &str) {
+    {
+        let mut jobs = core.cargo.0.lock().unwrap();
+        let Some(job) = jobs.get_mut(&ws).filter(|j| j.run.id == id) else { return };
         push_capped(&mut job.output, text);
     }
     core.sink.to_all(CoreEvent::CargoOutput { workspace: ws, text: text.to_string() });
@@ -96,25 +110,25 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
     let (stop_tx, stop_rx) = oneshot::channel();
     let id = {
         let mut jobs = core.cargo.0.lock().unwrap();
-        if jobs.get(&ws).is_some_and(|j| j.stop.is_some()) {
-            return Err("Une commande Cargo est déjà en cours dans ce projet.".into());
+        if jobs.get(&ws).is_some_and(|j| j.running) {
+            return Err(ALREADY_RUNNING.into());
         }
         let id = jobs.get(&ws).map_or(1, |j| j.run.id + 1);
         let run = CargoRun { id, command: format!("cargo {command}"), success: None, errors: 0, warnings: 0 };
-        jobs.insert(ws, Job { run: run.clone(), output: String::new(), stop: Some(stop_tx) });
+        jobs.insert(ws, Job { run: run.clone(), output: String::new(), running: true, stop: Some(stop_tx), task: None, source: None });
         core.sink.to_all(CoreEvent::CargoRun { workspace: ws, run });
         id
     };
     // From here on, a failure is the run's: shown in the Cargo panels.
     let fail = |why: String| {
-        emit_output(&core, ws, &format!("{why}\n"));
+        emit_output(&core, ws, id, &format!("{why}\n"));
         finish(&core, ws, id, false);
         Ok(())
     };
     let Some(dir) = cargo_dir(&root) else { return fail("Aucun Cargo.toml dans le projet.".into()) };
-    let source = format!("cargo@{}", dir.display());
+    let source = format!("{CARGO}{}", dir.display());
     core.lsp.clear_diagnostics(&source);
-    emit_output(&core, ws, &format!("\x1b[1m> cargo {command}\x1b[0m  \x1b[2m{}\x1b[0m\n", dir.display()));
+    emit_output(&core, ws, id, &format!("\x1b[1m> cargo {command}\x1b[0m  \x1b[2m{}\x1b[0m\n", dir.display()));
     let mut cargo = tokio::process::Command::new("cargo");
     cargo
         .args([command.as_str(), "--message-format=json-diagnostic-rendered-ansi"])
@@ -135,14 +149,108 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return fail("cargo est introuvable : la chaîne Rust n'est pas installée.".into()),
         Err(e) => return fail(format!("cargo n'a pas pu démarrer : {e}")),
     };
-    tauri::async_runtime::spawn(watch(app, ws, id, dir, source, child, stop_rx));
+    let tree = Tree::of(child);
+    let task = tauri::async_runtime::spawn(watch(app, ws, id, dir, source.clone(), tree, stop_rx));
+    if let Some(job) = core.cargo.0.lock().unwrap().get_mut(&ws).filter(|j| j.run.id == id) {
+        job.task = Some(task);
+        job.source = Some(source);
+    }
     Ok(())
 }
 
+/// Cargo and the compilers it starts.
+struct Tree {
+    child: tokio::process::Child,
+    /// Windows: a job object holding the tree. Closing it (also when the app exits or crashes) ends every process
+    /// in it; `None` if it could not be set up (then `taskkill /T` ends the tree on « Arrêter »).
+    #[cfg(windows)]
+    job: Option<win::KillOnClose>,
+}
+
+impl Tree {
+    fn of(child: tokio::process::Child) -> Self {
+        #[cfg(windows)]
+        {
+            // shortcut: assigned just after the spawn; a compiler cargo started in between (it reads its manifests
+            // first, tens of ms) would be outside the job, still reached by `taskkill /T`. Spawn suspended to close it.
+            let job = child.raw_handle().and_then(win::KillOnClose::holding);
+            Tree { child, job }
+        }
+        #[cfg(not(windows))]
+        Tree { child }
+    }
+
+    /// Ends the whole tree (on Windows the compilers would outlive cargo).
+    async fn kill(&mut self) {
+        #[cfg(windows)]
+        {
+            if let Some(job) = &self.job {
+                job.terminate();
+            }
+            if let Some(pid) = self.child.id() {
+                let mut kill = tokio::process::Command::new("taskkill");
+                kill.args(["/T", "/F", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000);
+                let _ = kill.status().await;
+            }
+        }
+        // shortcut: elsewhere only cargo is killed, its rustc finish their unit; use a process group (`process_group(0)`
+        // + `killpg`) when macOS is checked (Phase 2 review, Minor 7).
+        let _ = self.child.kill().await;
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    /// A job object that kills its processes when its last handle closes.
+    pub struct KillOnClose(HANDLE);
+
+    // A kernel handle: usable from any thread.
+    unsafe impl Send for KillOnClose {}
+
+    impl KillOnClose {
+        /// A new job holding `process` (and the processes it starts from now on).
+        pub fn holding(process: std::os::windows::io::RawHandle) -> Option<Self> {
+            // SAFETY: plain Win32 calls on a job handle we own and a live process handle; failures are checked.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    return None;
+                }
+                let job = KillOnClose(job);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+                if SetInformationJobObject(job.0, JobObjectExtendedLimitInformation, std::ptr::from_ref(&info).cast(), size) == 0 {
+                    return None;
+                }
+                (AssignProcessToJobObject(job.0, process as HANDLE) != 0).then_some(job)
+            }
+        }
+
+        pub fn terminate(&self) {
+            // SAFETY: our own job handle.
+            unsafe { TerminateJobObject(self.0, 1) };
+        }
+    }
+
+    impl Drop for KillOnClose {
+        fn drop(&mut self) {
+            // SAFETY: closed once; with KILL_ON_JOB_CLOSE, whatever still runs in the job ends here.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
 /// Reads the run's output until cargo exits (or « Arrêter »), then reports how it ended.
-async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: String, mut child: tokio::process::Child, mut stop: oneshot::Receiver<()>) {
+async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: String, mut tree: Tree, mut stop: oneshot::Receiver<()>) {
     let core = app.state::<Core>();
-    let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else { return };
+    let (Some(out), Some(err)) = (tree.child.stdout.take(), tree.child.stderr.take()) else { return };
     let (mut out, mut err) = (BufReader::new(out).lines(), BufReader::new(err).lines());
     let (mut out_open, mut err_open) = (true, true);
     // This run's diagnostics by file (published whole at each new one), and the files' text (columns → UTF-16).
@@ -156,7 +264,7 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
                 Ok(Some(line)) => match parse_line(&line) {
                     Some(CargoMessage::Compiler { rendered, located }) => {
                         if let Some(r) = rendered {
-                            emit_output(&core, ws, &r);
+                            emit_output(&core, ws, id, &r);
                         }
                         let Some((span, d)) = located else { continue };
                         let Some(path) = locate(&dir, &span.file) else { continue };
@@ -177,32 +285,21 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
                 _ => out_open = false,
             },
             line = err.next_line(), if err_open => match line {
-                Ok(Some(line)) => emit_output(&core, ws, &format!("{line}\n")),
+                Ok(Some(line)) => emit_output(&core, ws, id, &format!("{line}\n")),
                 _ => err_open = false,
             },
             _ = &mut stop, if !stopped => {
                 stopped = true;
-                kill_tree(&mut child).await;
+                tree.kill().await;
             }
         }
     }
-    let status = child.wait().await;
+    let status = tree.child.wait().await;
     if stopped {
-        emit_output(&core, ws, "\x1b[2mArrêté.\x1b[0m\n");
+        emit_output(&core, ws, id, "\x1b[2mArrêté.\x1b[0m\n");
     }
     let success = !stopped && finished.unwrap_or_else(|| status.is_ok_and(|s| s.success()));
     finish(&core, ws, id, success);
-}
-
-/// Cargo's compilers are its children: on Windows they would outlive it, the whole tree is ended.
-async fn kill_tree(child: &mut tokio::process::Child) {
-    #[cfg(windows)]
-    if let Some(pid) = child.id() {
-        let mut kill = tokio::process::Command::new("taskkill");
-        kill.args(["/T", "/F", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000);
-        let _ = kill.status().await;
-    }
-    let _ = child.kill().await;
 }
 
 fn count(core: &Core, ws: WorkspaceId, id: u64, severity: Option<u64>) {
@@ -218,16 +315,55 @@ fn count(core: &Core, ws: WorkspaceId, id: u64, severity: Option<u64>) {
 fn finish(core: &Core, ws: WorkspaceId, id: u64, success: bool) {
     let mut jobs = core.cargo.0.lock().unwrap();
     let Some(job) = jobs.get_mut(&ws).filter(|j| j.run.id == id) else { return };
+    job.running = false;
     job.stop = None;
     job.run.success = Some(success);
     core.sink.to_all(CoreEvent::CargoRun { workspace: ws, run: job.run.clone() });
 }
 
-/// « Arrêter »: ends the project's running Cargo command (and the compilers it started).
+/// Asks the project's run to stop; its task, to await (it ends once the tree is gone).
+fn request_stop(core: &Core, ws: WorkspaceId) -> Option<JoinHandle<()>> {
+    let mut jobs = core.cargo.0.lock().unwrap();
+    let job = jobs.get_mut(&ws).filter(|j| j.running)?;
+    if let Some(stop) = job.stop.take() {
+        let _ = stop.send(());
+    }
+    job.task.take()
+}
+
+/// The project closed: its run is ended (awaited, at most 10 s) and forgotten, with its diagnostics.
+pub async fn stop_project(app: AppHandle, ws: WorkspaceId) {
+    let core = app.state::<Core>();
+    if let Some(task) = request_stop(&core, ws) {
+        let _ = tokio::time::timeout(STOP_GRACE, task).await;
+    }
+    if let Some(source) = core.cargo.0.lock().unwrap().remove(&ws).and_then(|j| j.source) {
+        core.lsp.clear_diagnostics(&source);
+    }
+}
+
+/// Quitting: every running Cargo command is ended, the trees gone before the app exits (at most 10 s).
+pub async fn stop_all(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let wss: Vec<WorkspaceId> = core.cargo.0.lock().unwrap().keys().copied().collect();
+    let tasks: Vec<_> = wss.into_iter().filter_map(|ws| request_stop(&core, ws)).collect();
+    for task in tasks {
+        let _ = tokio::time::timeout(STOP_GRACE, task).await;
+    }
+}
+
+/// The command of the project's running Cargo run, for the close confirmation (« en cours »).
+pub fn running(core: &Core, ws: WorkspaceId) -> Option<String> {
+    core.cargo.0.lock().unwrap().get(&ws).filter(|j| j.running).map(|j| j.run.command.clone())
+}
+
+/// « Arrêter »: ends the project's running Cargo command (and the compilers it started). The run stays « running »
+/// until its task has seen the tree end, so a new one cannot mix with its last lines.
 #[tauri::command]
 pub async fn cargo_stop(core: State<'_, Core>, window: WindowId) -> Result<(), String> {
     let (ws, _) = project(&core, &window)?;
-    if let Some(stop) = core.cargo.0.lock().unwrap().get_mut(&ws).and_then(|j| j.stop.take()) {
+    let mut jobs = core.cargo.0.lock().unwrap();
+    if let Some(stop) = jobs.get_mut(&ws).and_then(|j| j.stop.take()) {
         let _ = stop.send(());
     }
     Ok(())
@@ -247,17 +383,18 @@ pub async fn cargo_state(core: State<'_, Core>, window: WindowId) -> Result<Opti
 }
 
 /// `cargo run | test | bench | fmt …` typed in a new terminal of `window`, in `cwd` (a folder of the project; default:
-/// where Cargo runs). `args` come from the toolbar or rust-analyzer's runnables: quoted, never read by the shell.
+/// where Cargo runs). `args` come from the toolbar or rust-analyzer's runnables: each one quoted for the shell, and
+/// refused if it holds a control character (the line is typed as keystrokes).
 #[tauri::command]
 pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, args: Vec<String>, cwd: Option<String>) -> Result<PanelInfo, String> {
     if !args.first().is_some_and(|a| IN_TERMINAL.contains(&a.as_str())) {
         return Err(format!("commande Cargo refusée : {}", args.join(" ")));
     }
+    let line = command_line(&args)?;
     let cwd = match cwd {
         Some(c) => c,
         None => cargo_dir(&project(&core, &window)?.1).ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
     };
-    let line = std::iter::once("cargo".to_string()).chain(args.iter().map(|a| quote(a))).collect::<Vec<_>>().join(" ");
     let info = crate::terminals::open_terminal(app.clone(), core, terms, window, Some(cwd)).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, line).await?;
@@ -269,14 +406,29 @@ pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<
 mod tests {
     use super::*;
 
+    fn line(args: &[&str]) -> Result<String, String> {
+        command_line(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
     #[test]
     fn terminal_arguments_are_quoted() {
-        assert_eq!(quote("tests::parses_line"), "tests::parses_line");
-        assert_eq!(quote("--exact"), "--exact");
-        assert_eq!(quote("a b; rm -rf /"), "'a b; rm -rf /'");
-        let quoted = quote("l'été");
-        assert!(quoted == "'l''été'" || quoted == r"'l'\''été'", "{quoted}");
-        assert_eq!(quote(""), "''");
+        assert_eq!(line(&["test", "tests::parses_line", "--exact"]).unwrap(), "cargo test tests::parses_line --exact");
+        assert_eq!(line(&["test", "a b; rm -rf /"]).unwrap(), "cargo test 'a b; rm -rf /'");
+        let quoted = line(&["test", "l'été"]).unwrap();
+        assert!(quoted == "cargo test 'l''été'" || quoted == r"cargo test 'l'\''été'", "{quoted}");
+        assert_eq!(line(&["test", ""]).unwrap(), "cargo test ''");
+        // PowerShell also closes a quoted word on ‘ ’ ‚ ‛ : doubled there, so `x’; calc; ’` stays one argument.
+        let typographic = line(&["test", "x\u{2019}; calc; \u{2018}y\u{201A}\u{201B}"]).unwrap();
+        if cfg!(windows) {
+            assert_eq!(typographic, "cargo test 'x\u{2019}\u{2019}; calc; \u{2018}\u{2018}y\u{201A}\u{201A}\u{201B}\u{201B}'");
+        } else {
+            assert_eq!(typographic, "cargo test 'x\u{2019}; calc; \u{2018}y\u{201A}\u{201B}'", "plain characters for a POSIX shell");
+        }
+        // Typed as keystrokes: ESC [1;5H (Ctrl+Home) would wipe the line, Ctrl+C would cancel it.
+        for bad in ["a\u{1b}[1;5Hcalc", "a\u{3}b", "a\rcalc", "a\u{7f}"] {
+            let e = line(&["test", bad]).unwrap_err();
+            assert!(e.contains("caractère de contrôle"), "{e}");
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use crate::cargo::CARGO;
 use crate::config::{Registry, ServerConfig};
 use crate::framing::{read_message, write_message};
 use crate::mux::{Mux, MuxConfig, Route};
@@ -141,8 +142,21 @@ struct Shared {
 
 impl Shared {
     /// Kept for windows that open later, and sent to every window. Empty clears the file's.
+    /// Cargo's (`cargo@…`) leave out what a server already shows (same range, code and message); rust-analyzer's
+    /// replace Cargo's for that file (its check is newer, and they are the same rustc messages).
     fn publish(&self, server: &str, uri: &str, diagnostics: &Value) {
         let mut all = self.diagnostics.lock().unwrap();
+        let mut diagnostics = diagnostics.clone();
+        let mut dropped = Vec::new();
+        if server.starts_with(CARGO) {
+            let same = |a: &Value, b: &Value| ["range", "code", "message"].iter().all(|k| a.get(k) == b.get(k));
+            let shown: Vec<&Value> = all.iter().filter(|(k, _)| !k.starts_with(CARGO)).filter_map(|(_, by_uri)| by_uri.get(uri)?.as_array()).flatten().collect();
+            if let Some(list) = diagnostics.as_array_mut() {
+                list.retain(|d| !shown.iter().any(|s| same(s, d)));
+            }
+        } else if server.starts_with("rust-analyzer@") {
+            dropped = all.iter_mut().filter(|(k, _)| k.starts_with(CARGO)).filter_map(|(k, by_uri)| by_uri.remove(uri).map(|_| k.clone())).collect();
+        }
         let by_uri = all.entry(server.to_string()).or_default();
         if diagnostics.as_array().is_none_or(Vec::is_empty) {
             by_uri.remove(uri);
@@ -150,7 +164,18 @@ impl Shared {
             by_uri.insert(uri.to_string(), diagnostics.clone());
         }
         drop(all);
-        self.sink.to_all(CoreEvent::Diagnostics { server: server.to_string(), uri: uri.to_string(), diagnostics: diagnostics.clone() });
+        for k in dropped {
+            self.sink.to_all(CoreEvent::Diagnostics { server: k, uri: uri.to_string(), diagnostics: json!([]) });
+        }
+        self.sink.to_all(CoreEvent::Diagnostics { server: server.to_string(), uri: uri.to_string(), diagnostics });
+    }
+
+    /// `server`'s diagnostics of `uri` only (cleared everywhere).
+    fn clear_file(&self, server_prefix: &str, uri: &str) {
+        let gone: Vec<String> = self.diagnostics.lock().unwrap().iter_mut().filter(|(k, _)| k.starts_with(server_prefix)).filter_map(|(k, by_uri)| by_uri.remove(uri).map(|_| k.clone())).collect();
+        for server in gone {
+            self.sink.to_all(CoreEvent::Diagnostics { server, uri: uri.to_string(), diagnostics: json!([]) });
+        }
     }
 
     /// Every diagnostic of `server`, cleared everywhere.
@@ -294,6 +319,12 @@ impl Lsp {
     /// Clears every diagnostic `publish_diagnostics` gave for `source`.
     pub fn clear_diagnostics(&self, source: &str) {
         self.0.clear(source);
+    }
+
+    /// The file changed or was saved: Cargo's diagnostics of it describe an older text, they go (until the next run).
+    /// Cheap when there are none: called for every accepted change.
+    pub fn forget_cargo_diagnostics(&self, path: &Path) {
+        self.0.clear_file(CARGO, &path_to_uri(path));
     }
 
     /// The user's settings for server `id` (e.g. `{ "rust-analyzer": { "check": { "command": "clippy" } } }`), merged
@@ -1144,6 +1175,52 @@ mod tests {
         lsp.clear_diagnostics("cargo@/p");
         assert!(lsp.diagnostics().is_empty());
         assert_eq!(diagnostics_events(&sink).last().map(|(_, _, d)| d.clone()), Some(json!([])), "windows are told");
+    }
+
+    fn cargo_diagnostic(message: &str, line: u64) -> Value {
+        json!({ "range": { "start": { "line": line, "character": 0 }, "end": { "line": line, "character": 1 } }, "message": message, "severity": 1, "source": "cargo" })
+    }
+
+    fn stored(lsp: &Lsp, server: &str) -> Option<Value> {
+        lsp.diagnostics().into_iter().find(|(s, _, _)| s == server).map(|(_, _, d)| d)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rust_analyzer_replaces_cargo_diagnostics_of_its_file() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        let uri = path_to_uri(&file());
+        lsp.publish_diagnostics("cargo@/p", &uri, json!([cargo_diagnostic("E0308", 3)]));
+        lsp.publish_diagnostics("cargo@/p", "file:///p/other.rs", json!([cargo_diagnostic("E0308", 3)]));
+        // Opening the file makes the (fake) rust-analyzer publish for it.
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("diagnostics du serveur", || stored(&lsp, &key().to_string()).is_some()).await;
+        assert_eq!(lsp.diagnostics().iter().filter(|(s, _, _)| s == "cargo@/p").map(|(_, u, _)| u.as_str()).collect::<Vec<_>>(), ["file:///p/other.rs"], "only that file's");
+        assert!(diagnostics_events(&sink).iter().any(|(_, u, d)| *u == uri && *d == json!([])), "windows are told");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cargo_copies_of_server_diagnostics_are_left_out() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("diagnostics du serveur", || stored(&lsp, &key().to_string()).is_some()).await;
+        // The fake server shows « erreur » at 0:0–0:1: the same one from Cargo (another source) is not shown twice.
+        let uri = path_to_uri(&file());
+        lsp.publish_diagnostics("cargo@/p", &uri, json!([cargo_diagnostic("erreur", 0), cargo_diagnostic("autre", 4)]));
+        assert_eq!(stored(&lsp, "cargo@/p"), Some(json!([cargo_diagnostic("autre", 4)])));
+        lsp.publish_diagnostics("cargo@/p", &uri, json!([cargo_diagnostic("erreur", 0)]));
+        assert_eq!(stored(&lsp, "cargo@/p"), None, "nothing left: nothing stored");
+    }
+
+    #[tokio::test]
+    async fn changed_file_forgets_its_cargo_diagnostics() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.publish_diagnostics("cargo@/p", &path_to_uri(&file()), json!([cargo_diagnostic("E0308", 3)]));
+        lsp.publish_diagnostics("cargo@/p", "file:///p/other.rs", json!([cargo_diagnostic("E0308", 3)]));
+        lsp.forget_cargo_diagnostics(&file());
+        assert_eq!(lsp.diagnostics().into_iter().map(|(_, u, _)| u).collect::<Vec<_>>(), ["file:///p/other.rs"]);
     }
 
     #[test]

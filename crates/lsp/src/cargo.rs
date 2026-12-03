@@ -4,6 +4,9 @@
 
 use serde_json::{json, Value};
 
+/// Prefix of the diagnostics' source key of a Cargo run (`cargo@<dossier>`), beside the servers' `id@root`.
+pub const CARGO: &str = "cargo@";
+
 /// Where rustc points, 1-based, columns in characters (Unicode scalar values, not UTF-16 units).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
@@ -44,14 +47,20 @@ pub fn parse_line(line: &str) -> Option<CargoMessage> {
             let located = m.get("spans")?.as_array()?.iter().find(|s| s["is_primary"] == true).and_then(|s| {
                 let n = |k: &str| s.get(k).and_then(Value::as_u64).map(|n| n as usize);
                 let span = Span { file: s.get("file_name")?.as_str()?.to_string(), line_start: n("line_start")?, column_start: n("column_start")?, line_end: n("line_end")?, column_end: n("column_end")? };
-                // The children without a place (`help: …`, `note: …`) complete the message, as in the terminal.
+                // Written as rust-analyzer writes the same rustc message (so a copy it already shows is recognised): the
+                // children without a place (notes) on their own lines, else the primary span's label.
                 let mut message = m.get("message")?.as_str()?.to_string();
+                let mut label = s.get("label").and_then(Value::as_str);
                 for c in m.get("children").and_then(Value::as_array).into_iter().flatten() {
                     if c["spans"].as_array().is_none_or(Vec::is_empty)
-                        && let (Some(level), Some(text)) = (c["level"].as_str(), c["message"].as_str())
+                        && let Some(text) = c["message"].as_str()
                     {
-                        message.push_str(&format!("\n{level}: {text}"));
+                        message.push_str(&format!("\n{text}"));
+                        label = None;
                     }
+                }
+                if let Some(label) = label {
+                    message.push_str(&format!("\n{label}"));
                 }
                 let mut d = json!({ "severity": severity(m.get("level")?.as_str()?), "message": message, "source": "cargo" });
                 if let Some(code) = m.pointer("/code/code").and_then(Value::as_str) {
@@ -78,6 +87,8 @@ fn position(text: &str, line: usize, column: usize) -> Value {
 
 /// The LSP diagnostic at `span` of the file whose text is `text` (columns converted to UTF-16).
 pub fn to_lsp(span: &Span, diagnostic: &Value, text: &str) -> Value {
+    // rustc skips a leading byte order mark, and so do the core's documents.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut d = diagnostic.clone();
     d["range"] = json!({ "start": position(text, span.line_start, span.column_start), "end": position(text, span.line_end, span.column_end) });
     d
@@ -98,7 +109,8 @@ mod tests {
         let CargoMessage::Compiler { rendered, located: Some((span, d)) } = &msgs[0] else { panic!("{:?}", msgs[0]) };
         assert!(rendered.as_deref().unwrap().starts_with("error[E0308]: mismatched types"));
         assert_eq!(*span, Span { file: "src\\main.rs".into(), line_start: 3, column_start: 35, line_end: 3, column_end: 36 });
-        assert_eq!(*d, json!({ "severity": 1, "message": "mismatched types", "source": "cargo", "code": "E0308" }));
+        // As rust-analyzer words it: the primary label on the second line.
+        assert_eq!(*d, json!({ "severity": 1, "message": "mismatched types\nexpected `i32`, found `&str`", "source": "cargo", "code": "E0308" }));
         // « For more information… »: shown in the panel, no place in a file.
         assert!(matches!(&msgs[1], CargoMessage::Compiler { rendered: Some(_), located: None }));
         assert_eq!(msgs[2], CargoMessage::Finished { success: false });
@@ -113,6 +125,23 @@ mod tests {
         // Column 35 counts « 😀 » as one character: it is two UTF-16 units, so `s` is at character 35, not 34.
         let lsp = to_lsp(span, d, text);
         assert_eq!(lsp["range"], json!({ "start": { "line": 2, "character": 35 }, "end": { "line": 2, "character": 36 } }));
-        assert_eq!(lsp["message"], "mismatched types");
+        assert_eq!(lsp["message"], d["message"]);
+    }
+
+    #[test]
+    fn byte_order_mark_is_not_a_column() {
+        // rustc does not count a leading BOM: `b` is its 3rd character, after « a😀 » = 3 UTF-16 units.
+        let span = Span { file: "a.rs".into(), line_start: 1, column_start: 3, line_end: 1, column_end: 4 };
+        let lsp = to_lsp(&span, &json!({}), "\u{feff}a😀b");
+        assert_eq!(lsp["range"], json!({ "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 4 } }));
+    }
+
+    #[test]
+    fn children_without_place_replace_the_label() {
+        // rust-analyzer's wording: notes on their own lines, and then no primary label.
+        let line = r#"{"reason":"compiler-message","message":{"rendered":"w","level":"warning","message":"unused variable: `x`","code":{"code":"unused_variables"},"spans":[{"file_name":"src/main.rs","is_primary":true,"label":"unused","line_start":2,"line_end":2,"column_start":9,"column_end":10}],"children":[{"level":"note","message":"`#[warn(unused_variables)]` on by default","spans":[]},{"level":"help","message":"prefix it with an underscore","spans":[{"file_name":"src/main.rs"}]}]}}"#;
+        let Some(CargoMessage::Compiler { located: Some((_, d)), .. }) = parse_line(line) else { panic!() };
+        assert_eq!(d["message"], "unused variable: `x`\n`#[warn(unused_variables)]` on by default");
+        assert_eq!(d["severity"], 2);
     }
 }

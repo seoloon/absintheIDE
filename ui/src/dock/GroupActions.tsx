@@ -11,6 +11,8 @@ import { isMarkdown, openPreview } from "../markdown/openPreview";
 import type { PanelInfo } from "./types";
 import { BOTTOM } from "./sync";
 import { useWorkbench } from "../workbench/context";
+import { buildWithCargo } from "../lsp/CargoPanel";
+import { useFail } from "../lib/clipboard";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
 
@@ -19,6 +21,7 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
   const dialogs = useDialogs();
   const label = useShortcutLabel();
   const { showPanel } = useWorkbench();
+  const fail = useFail();
   const active = props.activePanel;
   if (!active) return null;
   const self = getCurrentWebviewWindow().label;
@@ -69,7 +72,7 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           { type: "separator", key: "s1" } as MenuEntry,
           // The project's Cargo build (its panel shows the output); also on « Cargo »'s own bar.
           ...(rust ? [
-            { type: "item", key: "cargo", label: `Compiler avec Cargo (${label("cargoBuild")})`, onSelect: () => { showPanel("cargo"); void core.cargoRun(self, "build").catch(() => {}); } } as MenuEntry,
+            { type: "item", key: "cargo", label: `Compiler avec Cargo (${label("cargoBuild")})`, onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } } as MenuEntry,
             { type: "separator", key: "s-cargo" } as MenuEntry,
           ] : []),
         ]

@@ -70,6 +70,7 @@ async fn quit_now(app: &AppHandle) {
         }
     })
     .await;
+    crate::cargo::stop_all(app).await;
     app.state::<Core>().lsp.shutdown_all().await;
     app.exit(0);
 }

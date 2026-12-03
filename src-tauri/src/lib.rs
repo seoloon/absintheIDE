@@ -22,16 +22,17 @@ use tauri::{AppHandle, Manager};
 
 use state::Core;
 
-/// What closing projects `wss` would lose: (modified documents, terminals with a running process).
+/// What closing projects `wss` would lose: (modified documents, terminals with a running process and Cargo runs).
 /// Names are prefixed with the project when there are several. The process table is read once, in a
 /// blocking task, with no Core lock held.
 pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<String>, Vec<String>) {
     let core = app.state::<Core>();
-    let (dirty, terms) = {
+    let (dirty, terms, mut cargo) = {
         let a = core.app.lock().unwrap();
-        let (mut dirty, mut terms) = (Vec::new(), Vec::new());
+        let (mut dirty, mut terms, mut cargo) = (Vec::new(), Vec::new(), Vec::new());
         for w in wss.iter().filter_map(|ws| a.workspace(*ws)) {
             let prefix = if wss.len() > 1 { format!("{} : ", w.name) } else { String::new() };
+            cargo.push((w.id, prefix.clone()));
             dirty.extend(
                 w.docs
                     .iter()
@@ -43,14 +44,16 @@ pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<St
                 _ => None,
             }));
         }
-        (dirty, terms)
+        (dirty, terms, cargo)
     };
+    // A Cargo run is listed like a terminal's process (« cargo build »); looked up once the project lock is released.
+    let cargo: Vec<String> = cargo.drain(..).filter_map(|(ws, prefix)| cargo::running(&core, ws).map(|c| format!("{prefix}{c}"))).collect();
     if terms.is_empty() {
-        return (dirty, Vec::new());
+        return (dirty, cargo);
     }
     let (handle, ids): (AppHandle, Vec<TermId>) = (app.clone(), terms.iter().map(|(id, _)| *id).collect());
     let busy = tauri::async_runtime::spawn_blocking(move || handle.state::<Terminals>().running_children(&ids)).await.unwrap_or_default();
-    (dirty, terms.into_iter().filter(|(id, _)| busy.contains(id)).map(|(_, t)| t).collect())
+    (dirty, terms.into_iter().filter(|(id, _)| busy.contains(id)).map(|(_, t)| t).chain(cargo).collect())
 }
 
 /// A panel left the project for good (tab closed or project closed): release what it owns.
@@ -215,10 +218,11 @@ pub fn run() {
         // Closing the last window: Windows quits, macOS keeps running (Dock icon reopens a window).
         tauri::RunEvent::ExitRequested { code: None, api, .. } => {
             api.prevent_exit();
-            // Windows: the last window closed. Language servers are stopped first (they would outlive the app).
+            // Windows: the last window closed. Cargo runs and language servers are stopped first (they would outlive the app).
             if quits_when_no_window(Platform::current()) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
+                    cargo::stop_all(&app).await;
                     app.state::<Core>().lsp.shutdown_all().await;
                     app.exit(0);
                 });
