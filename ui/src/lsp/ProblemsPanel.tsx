@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { CircleX, Info, Search, TriangleAlert } from "lucide-react";
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
+import { copyText, useFail } from "../lib/clipboard";
 import { fileType } from "../lib/fileType";
 import { baseName, parentPath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
@@ -32,6 +33,7 @@ export function ProblemsPanel() {
   const counts = useMemo(() => countProblems(diagnosticsStore, root), [version, root]);
   const files = useMemo(() => groupProblems(diagnosticsStore, root, filter), [version, root, filter]);
   const menu = useContextMenu();
+  const fail = useFail();
   const shortcut = useShortcutLabel();
 
   const go = async (uri: string, path: string, p: Problem) => {
@@ -44,7 +46,7 @@ export function ProblemsPanel() {
   };
 
   // Copies use the one format of `diagnosticText`, on what the panel shows (filters applied).
-  const copy = (text: string) => void navigator.clipboard.writeText(text);
+  const copy = (text: string) => void copyText(text, fail);
   const located = (f: ProblemFile): LocatedDiagnostic[] => f.problems.map((p) => ({ path: f.path, diagnostic: p.diagnostic }));
   const fileItems = (f: ProblemFile): MenuEntry[] => [
     { type: "item", key: "file", label: "Copier les problèmes du fichier", onSelect: () => copy(diagnosticText(located(f), root)) },
@@ -65,7 +67,7 @@ export function ProblemsPanel() {
       { type: "item", key: "loc", label: "Copier avec l’emplacement", onSelect: () => copy(diagnosticText(item, root)) },
       {
         type: "item", key: "code", label: "Copier avec la ligne de code",
-        onSelect: () => void core.lspLines(windowLabel, f.path, [p.diagnostic.range.start.line]).then(([line]) => copy(diagnosticText({ ...item, line }, root))),
+        onSelect: () => void core.lspLines(windowLabel, f.path, [p.diagnostic.range.start.line]).then(([line]) => copy(diagnosticText({ ...item, line }, root)), fail),
       },
       { type: "separator", key: "s2" },
       ...fileItems(f),

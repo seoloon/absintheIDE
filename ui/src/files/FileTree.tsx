@@ -3,6 +3,7 @@ import type { IDockviewPanelProps } from "dockview-react";
 import { ChevronRight, ChevronsDownUp, File, FilePlus, Folder, FolderPlus } from "lucide-react";
 import { IconButton, InlineRenameInput, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
+import { copyText, useFail } from "../lib/clipboard";
 import { core, onCore, revealLabel, type DirEntry } from "../lib/core";
 import { baseName, joinPath, parentPath, relativePath } from "../lib/paths";
 import { fileType } from "../lib/fileType";
@@ -100,7 +101,7 @@ export function FileTree(_: IDockviewPanelProps) {
     });
   };
 
-  const fail = (e: unknown) => dialogs.confirm({ title: "Opération impossible", body: String(e), confirmLabel: "Fermer", destructive: false });
+  const fail = useFail();
   const run = async (op: () => Promise<void>, reload: string) => {
     try { await op(); } catch (e) { await fail(e); }
     await load(reload);
@@ -131,9 +132,9 @@ export function FileTree(_: IDockviewPanelProps) {
     ];
     items.push(
       { type: "separator", key: "s0" },
-      { type: "item", key: "cp", label: "Copier le chemin", onSelect: () => void navigator.clipboard.writeText(path) },
+      { type: "item", key: "cp", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
     );
-    if (path !== root) items.push({ type: "item", key: "cr", label: "Copier le chemin relatif", onSelect: () => void navigator.clipboard.writeText(relativePath(path, root)) });
+    if (path !== root) items.push({ type: "item", key: "cr", label: "Copier le chemin relatif", onSelect: () => void copyText(relativePath(path, root), fail) });
     items.push(
       { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, path).catch(fail) },
       {

@@ -10,6 +10,7 @@ import { ChevronRight } from "lucide-react";
 import { Button, InlineBanner, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, revealLabel } from "../lib/core";
 import { relativePath, withRootSeparator } from "../lib/paths";
+import { copyText, pasteText, useFail } from "../lib/clipboard";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { cmTheme } from "./cmTheme";
@@ -27,7 +28,10 @@ import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
 import { InstallPrompt } from "../lsp/InstallPrompt";
 import { useShortcutLabel } from "../workbench/shortcuts";
-import type { ShortcutId } from "../workbench/keymap";
+import { isMac, matchShortcut, type ShortcutId } from "../workbench/keymap";
+
+/** CodeMirror's keys, minus its Mod-/ comment: ours is bound in BINDINGS (AZERTY-safe). */
+const editorKeymap = defaultKeymap.filter((k) => k.key !== "Mod-/");
 
 /** `lsp`: the language server channel of this file, if any; `uri`: how servers name it. */
 interface Snapshot { id: number; text: string; version: number; dirty: boolean; conflict: boolean; lineEnding: string; lsp: string | null; uri: string }
@@ -63,6 +67,9 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const dialogsRef = useRef(dialogs);
   dialogsRef.current = dialogs;
   const shortcut = useShortcutLabel();
+  const fail = useFail();
+  const failRef = useRef(fail);
+  failRef.current = fail;
   const [error, setError] = useState<string | null>(null);
   const [lspError, setLspError] = useState<LspReport | null>(null);
   const [server, setServer] = useState<string | null>(null);
@@ -116,9 +123,11 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
             extensions: [
               lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
-              keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+              keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...editorKeymap, ...historyKeymap, ...searchKeymap]),
+              // « Commenter la ligne » follows its physical key in BINDINGS (CodeMirror matches characters).
+              EditorView.domEventHandlers({ keydown: (e, v) => matchShortcut(e, isMac, true) === "toggleComment" && (e.preventDefault(), toggleComment(v)) }),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
-              diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root),
+              diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
               snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.lsp, dialogsRef.current, setLspError) : [],
               EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
             ],
@@ -158,7 +167,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const card = cardDiagnostic(e.target as Element);
     v.dispatch({ effects: closeHoverTooltips }); // the hover card would cover the menu (CodeMirror tooltips are above it)
     if (card) {
-      const copy = (text: string) => () => void navigator.clipboard.writeText(text);
+      const copy = (text: string) => () => void copyText(text, fail);
       return menu.open(e, [
         { type: "item", key: "msg", label: "Copier le message", onSelect: copy(card.item.diagnostic.message) },
         { type: "item", key: "loc", label: "Copier avec l’emplacement", onSelect: copy(diagnosticText(card.item, card.root)) },
@@ -170,14 +179,14 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const label = (text: string, id: ShortcutId) => `${text} (${shortcut(id)})`;
     const item = (id: LspCommandId, text: string): MenuEntry => ({ type: "item", key: id, label: label(text, id), onSelect: () => { v.focus(); lspCommands[id](v); } });
     const selected = v.state.selection.ranges.filter((r) => !r.empty).map((r) => v.state.sliceDoc(r.from, r.to)).join(v.state.lineBreak);
-    const copy = (text: string) => void navigator.clipboard.writeText(text);
+    const copy = (text: string) => void copyText(text, fail);
     const replace = (text: string, userEvent: string) => { v.focus(); v.dispatch({ ...v.state.replaceSelection(text), userEvent, scrollIntoView: true }); };
     const line = v.state.doc.lineAt(v.state.selection.main.head).number;
     const rel = relativePath(filePath, workspace.root);
     menu.open(e, [
-      { type: "item", key: "cut", label: label("Couper", "cut"), disabled: !selected, onSelect: () => void navigator.clipboard.writeText(selected).then(() => replace("", "delete.cut")) },
+      { type: "item", key: "cut", label: label("Couper", "cut"), disabled: !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
       { type: "item", key: "copy", label: label("Copier", "copy"), disabled: !selected, onSelect: () => copy(selected) },
-      { type: "item", key: "paste", label: label("Coller", "paste"), onSelect: () => void navigator.clipboard.readText().then((t) => replace(t, "input.paste")) },
+      { type: "item", key: "paste", label: label("Coller", "paste"), onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
       { type: "item", key: "all", label: label("Tout sélectionner", "selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
       { type: "item", key: "comment", label: label("Commenter la ligne", "toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
       ...(server ? [
@@ -191,7 +200,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "item", key: "line", label: "Copier chemin:ligne", onSelect: () => copy(`${rel}:${line}`) },
       { type: "separator", key: "s-reveal" },
       { type: "item", key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(filePath) },
-      { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, filePath).catch((err) => setError(String(err))) },
+      { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, filePath).catch(fail) },
     ]);
   };
 

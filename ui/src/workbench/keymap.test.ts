@@ -97,3 +97,14 @@ test("language_server_shortcuts_belong_to_the_editor", () => {
   assert.equal(shortcutLabel("rename", false), "F2");
   assert.equal(shortcutLabel("quickFix", false), "Alt+Entrée");
 });
+
+test("toggle_comment_follows_the_physical_slash_key", () => {
+  // AZERTY: that key types « ! » (« / » would need Maj+:); QWERTY: « / ». The editor matches it, the window never does.
+  assert.equal(matchShortcut(key("!", { ctrlKey: true, code: "Slash" }), false, true), "toggleComment");
+  assert.equal(matchShortcut(key("/", { ctrlKey: true, code: "Slash" }), false, true), "toggleComment", "QWERTY");
+  assert.equal(matchShortcut(key("/", { metaKey: true, code: "Slash" }), true, true), "toggleComment", "macOS: Cmd");
+  assert.equal(matchShortcut(key("/", { ctrlKey: true, shiftKey: true, code: "Period" }), false, true), null, "AZERTY Ctrl+Maj+: is not it");
+  assert.equal(matchShortcut(key("!", { ctrlKey: true, code: "Slash" }), false), null, "not a window shortcut");
+  assert.equal(shortcutLabel("toggleComment", false, new Map([["Slash", "!"]])), "Ctrl+!", "label from the AZERTY layout");
+  assert.equal(shortcutLabel("toggleComment", false), "Ctrl+/");
+});

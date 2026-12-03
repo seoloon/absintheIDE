@@ -85,10 +85,17 @@ function Title({ text }: { text: string }) {
   return <span className="cm-lsp-action-title">{text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</span>;
 }
 
+/** One « Copier » button per diagnostic: the list is rebuilt on each ↑/↓, the button (and its check mark) stays. */
+const copyButtons = new WeakMap<Diagnostic, HTMLElement>();
+
 /** The error card's « Copier » button, also on the diagnostics of the corrections list. */
 function CopyButton({ d }: { d: Diagnostic }) {
   const o = originOf(d);
-  return o ? <span ref={(el) => { el?.replaceChildren(copyButton({ path: o.path, diagnostic: o.diagnostic }, o.root)); }} /> : null;
+  if (!o) return null;
+  let button = copyButtons.get(d);
+  if (!button) copyButtons.set(d, (button = copyButton({ path: o.path, diagnostic: o.diagnostic }, o.root, o.fail)));
+  const b = button;
+  return <span ref={(el) => { if (el && b.parentNode !== el) el.replaceChildren(b); }} />;
 }
 
 function ActionList({ actions, selected, apply }: { actions: Action[]; selected: number; apply: (a: Action) => void }) {

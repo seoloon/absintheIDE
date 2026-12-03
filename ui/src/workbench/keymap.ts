@@ -38,14 +38,15 @@ export const BINDINGS: Binding[] = [
   { id: "copy", label: "Copier", key: "c", mod: true, editor: true },
   { id: "paste", label: "Coller", key: "v", mod: true, editor: true },
   { id: "selectAll", label: "Tout sélectionner", key: "a", mod: true, editor: true },
-  // CodeMirror's Mod-/ (on AZERTY « / » is Maj+:, so Ctrl+Maj+: types it).
-  { id: "toggleComment", label: "Commenter la ligne", key: "/", mod: true, editor: true },
+  // The physical « / » key of QWERTY (« ! » on AZERTY, where « / » needs Maj), as in VS Code: no Shift, no AltGr.
+  { id: "toggleComment", label: "Commenter la ligne", key: "/", code: "Slash", mod: true, editor: true },
 ];
 
-export function matchShortcut(e: KeyLike, isMac: boolean): ShortcutId | null {
+/** `editor`: match the bindings of the focused code editor instead of the window's. */
+export function matchShortcut(e: KeyLike, isMac: boolean, editor = false): ShortcutId | null {
   const key = e.key.toLowerCase();
   for (const b of BINDINGS) {
-    if (b.editor || (b.code ? e.code !== b.code : b.key !== key)) continue;
+    if (Boolean(b.editor) !== editor || (b.code ? e.code !== b.code : b.key !== key)) continue;
     // Ctrl is the "mod" key off macOS: a binding uses either `mod` or `ctrl`, never both.
     const wantCtrl = Boolean(b.ctrl || (b.mod && !isMac));
     const wantMeta = Boolean(b.mod && isMac);

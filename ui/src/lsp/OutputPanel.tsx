@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 import { Button, DropdownMenu, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore } from "../lib/core";
 import { baseName } from "../lib/paths";
+import { copyText, useFail } from "../lib/clipboard";
 import { useWorkbench } from "../workbench/context";
 import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, stateLabel, useOutputEntry, useServers } from "./ServerStatus";
 
@@ -49,6 +50,7 @@ export function OutputPanel(props: IDockviewPanelProps) {
   const entry = chosen && entries.includes(chosen) ? chosen : entries[0] ?? null;
   const [log, clearLog] = useServerLog(windowLabel, entry);
   const menu = useContextMenu();
+  const fail = useFail();
   const text = entry === CONFIG ? servers.configError ?? "" : log;
   const state = entry && entry !== CONFIG ? servers.states.get(entry) : undefined;
 
@@ -70,12 +72,12 @@ export function OutputPanel(props: IDockviewPanelProps) {
     const sel = window.getSelection();
     const selected = sel && body.current?.contains(sel.anchorNode) ? sel.toString() : "";
     menu.open(e, [
-      { type: "item", key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void navigator.clipboard.writeText(selected) },
-      { type: "item", key: "all", label: "Copier tout le journal", disabled: !text, onSelect: () => void navigator.clipboard.writeText(text) },
+      { type: "item", key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", key: "all", label: "Copier tout le journal", disabled: !text, onSelect: () => void copyText(text, fail) },
       ...(state ? [
         { type: "item", key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const,
         { type: "separator", key: "s" } as const,
-        { type: "item", key: "restart", label: "Redémarrer le serveur", onSelect: () => void core.lspRestart(entry!) } as const,
+        { type: "item", key: "restart", label: "Redémarrer le serveur", onSelect: () => void core.lspRestart(entry!).catch(fail) } as const,
       ] : []),
     ]);
   };

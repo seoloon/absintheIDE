@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { DialogsProvider } from "@coresys/cscl-ui";
 import { core, type WindowInfo } from "./lib/core";
+import { GlobalMenu } from "./lib/textMenu";
 import { Home } from "./workbench/Home";
 import { Workbench } from "./workbench/Workbench";
 
@@ -20,6 +21,7 @@ export default function App() {
 
   return (
     <DialogsProvider cancelLabel="Annuler">
+      <GlobalMenu />
       {info === null ? null : info.workspace ? <Workbench info={info} workspace={info.workspace} /> : <Home windowLabel={windowLabel} />}
     </DialogsProvider>
   );

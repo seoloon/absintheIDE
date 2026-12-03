@@ -3,6 +3,7 @@ import { Check, CircleX, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import { useContextMenu } from "@coresys/cscl-ui";
 import { core, onCore, type LspState } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
+import { useFail } from "../lib/clipboard";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { countProblems, isUnder } from "./problems";
@@ -97,6 +98,7 @@ export function ServerStatus() {
   const counts = useMemo(() => countProblems(diagnosticsStore, workspace.root), [v, workspace.root]);
   const output = (entry: string) => { selectOutput(entry); showPanel("output"); };
   const menu = useContextMenu();
+  const fail = useFail();
   const problems = { type: "item", key: "problems", label: `Afficher les problèmes (${shortcut("problems")})`, onSelect: () => showPanel("problems") } as const;
 
   return (
@@ -121,7 +123,7 @@ export function ServerStatus() {
             className={item}
             onClick={() => output(key)}
             onContextMenu={(e) => menu.open(e, [
-              { type: "item", key: "restart", label: "Redémarrer", onSelect: () => void core.lspRestart(key) },
+              { type: "item", key: "restart", label: "Redémarrer", onSelect: () => void core.lspRestart(key).catch(fail) },
               { type: "item", key: "out", label: "Afficher la sortie", onSelect: () => output(key) },
             ])}
           >

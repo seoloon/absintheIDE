@@ -6,6 +6,7 @@ import { Badge, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
 import { withRootSeparator } from "../lib/paths";
+import { copyText, useFail } from "../lib/clipboard";
 import { docStatus, subscribeDocStatus } from "../editor/docStatus";
 import type { PanelInfo } from "./types";
 import { closePanelSafely } from "./closePanel";
@@ -36,6 +37,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
   const dialogs = useDialogs();
   const { revealFile, workspace } = useWorkbench();
   const shortcut = useShortcutLabel();
+  const fail = useFail();
   const id = props.api.id;
   const self = getCurrentWebviewWindow().label;
   const info = props.params.info;
@@ -55,12 +57,13 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
 
   const onContextMenu = async (e: React.MouseEvent) => {
     e.preventDefault();
+    e.stopPropagation(); // the window's selection menu is for zones without their own
     const pos = { clientX: e.clientX, clientY: e.clientY, preventDefault() {} };
     const others = await core.siblingWindows(self);
     const tabs = props.api.group.panels;
     const editorItems = (path: string): MenuEntry[] => [
       { type: "separator", key: "s-path" },
-      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void navigator.clipboard.writeText(path) },
+      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
       { type: "item", key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(path) },
     ];
     const items: MenuEntry[] = [

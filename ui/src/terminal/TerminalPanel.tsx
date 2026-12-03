@@ -7,6 +7,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import type { PanelInfo } from "../dock/types";
 import { closePanelSafely } from "../dock/closePanel";
 import { core } from "../lib/core";
+import { copyText, pasteText, useFail } from "../lib/clipboard";
 import { serialWriter } from "../lib/serialWriter";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
@@ -24,6 +25,7 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const menu = useContextMenu();
   const dialogs = useDialogs();
   const shortcut = useShortcutLabel();
+  const fail = useFail();
 
   useEffect(() => {
     if (!host.current) return;
@@ -78,12 +80,12 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     if (!term) return;
     const selected = term.getSelection();
     menu.open(e, [
-      { type: "item", key: "copy", label: "Copier", disabled: !selected, onSelect: () => void navigator.clipboard.writeText(selected) },
-      { type: "item", key: "paste", label: "Coller", onSelect: () => void navigator.clipboard.readText().then((t) => { term.focus(); term.paste(t); }) },
+      { type: "item", key: "copy", label: "Copier", disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", key: "paste", label: "Coller", onSelect: () => void pasteText((t) => { term.focus(); term.paste(t); }, fail) },
       { type: "item", key: "all", label: "Tout sélectionner", onSelect: () => term.selectAll() },
       { type: "item", key: "clear", label: "Effacer", onSelect: () => term.clear() },
       { type: "separator", key: "s" },
-      { type: "item", key: "new", label: `Nouveau terminal (${shortcut("newTerminal")})`, onSelect: () => void core.openTerminal(windowLabel).then((p) => dock?.getPanel(p.id)?.api.setActive()) },
+      { type: "item", key: "new", label: `Nouveau terminal (${shortcut("newTerminal")})`, onSelect: () => void core.openTerminal(windowLabel).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail) },
       { type: "item", key: "close", label: "Fermer", onSelect: () => void closePanelSafely(windowLabel, { id: props.api.id, title: props.api.title, close: () => props.api.close() }, dialogs) },
     ]);
   };
