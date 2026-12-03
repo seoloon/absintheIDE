@@ -87,8 +87,10 @@ fn hunks(a: &[&str], b: &[&str]) -> Vec<(usize, usize, usize, usize)> {
     out
 }
 
-/// LSP `TextEdit`s turning `old` into `new`, whole lines: the unchanged lines (and a cursor on them) stay put.
+/// LSP `TextEdit`s turning `old` (the core's text, LF) into `new`, whole lines: the unchanged lines (and a cursor on
+/// them) stay put. `new`'s CRLF become LF (`endOfLine: "crlf"`): the file gets its line ends back when saved.
 pub fn edits(old: &str, new: &str) -> Vec<Value> {
+    let new = new.replace("\r\n", "\n");
     let a: Vec<&str> = old.split_inclusive('\n').collect();
     let b: Vec<&str> = new.split_inclusive('\n').collect();
     // Trimmed before the table: a formatter changes few lines of a long file.
@@ -132,6 +134,8 @@ mod tests {
             assert_eq!(apply(old, &edits(old, new)), new, "{old:?} → {new:?}");
         }
         assert!(edits("same\n", "same\n").is_empty());
+        assert!(edits("a\nb\n", "a\r\nb\r\n").is_empty(), "CRLF from Prettier: nothing changed");
+        assert_eq!(edits("a\nb\n", "a\r\nB\r\n").len(), 1, "only the changed line");
     }
 
     #[test]

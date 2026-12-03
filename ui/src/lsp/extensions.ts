@@ -1,8 +1,8 @@
 import { Prec, type Extension } from "@codemirror/state";
 import { keymap, type Command, type EditorView } from "@codemirror/view";
 import { getIndentUnit, indentUnit } from "@codemirror/language";
-import { startCompletion } from "@codemirror/autocomplete";
-import { formatDocument, hoverTooltips, jumpToDefinition, LSPPlugin, serverCompletion, showSignatureHelp, signatureHelp, type LSPClient } from "@codemirror/lsp-client";
+import { autocompletion, completeFromList, startCompletion, type Completion, type CompletionContext, type CompletionResult, type CompletionSource } from "@codemirror/autocomplete";
+import { formatDocument, hoverTooltips, jumpToDefinition, LSPPlugin, serverCompletionSource, showSignatureHelp, signatureHelp, type LSPClient } from "@codemirror/lsp-client";
 import type { DialogsValue } from "@coresys/cscl-ui";
 import { closeReferences, findReferences, referencesPanel } from "./references";
 import { lspDialogs, renameSymbol } from "./rename";
@@ -27,6 +27,21 @@ export const lspCommands: Record<LspCommandId, Command> = {
 /** What an editor gets from its language servers `servers` (`id@root`, behind the client's channel): completion,
  * hover, signature, navigation, formatting, rename, code actions, inlay hints. `dialogs`: where rename asks the
  * user; `report`: where failures are shown. */
+/** The server's completions replace the language's own (CSS properties were listed twice), except when it has none
+ * (starting, failed, without completion, nothing here): then the language's own sources, the first that has some. */
+async function completion(ctx: CompletionContext): Promise<CompletionResult | null> {
+  const plugin = ctx.view && LSPPlugin.get(ctx.view);
+  if (plugin?.client.serverCapabilities?.completionProvider) {
+    const result = await serverCompletionSource(ctx);
+    if (result?.options.length) return result;
+  }
+  for (const data of ctx.state.languageDataAt<CompletionSource | readonly (string | Completion)[]>("autocomplete", ctx.pos)) {
+    const result = await (typeof data === "function" ? data : completeFromList(data))(ctx);
+    if (result) return result;
+  }
+  return null;
+}
+
 interface TextEdit { range: { start: { line: number; character: number }; end: { line: number; character: number } }; newText: string }
 
 /** « Formater à l'enregistrement »: the document formatted (by its server, or the project's Prettier) before it is
@@ -54,8 +69,7 @@ export function lspExtensions(client: LSPClient, uri: string, servers: string[],
     lspReport.of(report),
     codeActions(servers),
     inlayHints,
-    // The server's completions replace the language's own (CSS properties were listed twice).
-    serverCompletion({ override: true }),
+    autocompletion({ override: [completion] }),
     hoverTooltips(),
     signatureHelp({ keymap: false }),
     referencesPanel,

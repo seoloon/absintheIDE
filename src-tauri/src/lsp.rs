@@ -217,9 +217,11 @@ impl PrettierJob {
         let text = self.text.clone();
         // Written while the output is read: a big file would fill both pipes otherwise.
         let writing = tokio::spawn(async move { stdin.write_all(text.as_bytes()).await });
-        let out = tokio::time::timeout(std::time::Duration::from_secs(30), child.wait_with_output())
+        // Under the editor's 10 s request timeout: the window gets Prettier's error, not a bare timeout (and a save
+        // waiting for « Formater à l'enregistrement » goes on with the text as it is).
+        let out = tokio::time::timeout(std::time::Duration::from_secs(8), child.wait_with_output())
             .await
-            .map_err(|_| "Prettier n'a pas répondu en 30 s".to_string())?
+            .map_err(|_| "Prettier n'a pas répondu en 8 s".to_string())?
             .map_err(|e| format!("Prettier : {e}"))?;
         let _ = writing.await;
         if !out.status.success() {

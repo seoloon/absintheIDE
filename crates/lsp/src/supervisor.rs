@@ -140,6 +140,8 @@ struct Shared {
     /// `Lsp::set_settings` by server id: merged over `languages.toml`'s settings, also for servers started later.
     overrides: Mutex<HashMap<String, Value>>,
     channels: Mutex<Channels>,
+    /// The core's version of each open document (by URI): a channel's partial results must still describe it.
+    versions: Mutex<HashMap<String, u64>>,
 }
 
 /// Files with several servers (a `.tsx`: vtsls, ESLint, Tailwind) talk to them through one channel per window.
@@ -223,6 +225,20 @@ fn with_root(v: &Value, root: &Path) -> Value {
     }
 }
 
+/// vtsls's `autoUseWorkspaceTsdk` only looks at its root, and in a monorepo (root = the workspace) the project's
+/// TypeScript is in the package: the nearest `node_modules/typescript/lib` from `file` up to `root`, for an absolute
+/// `typescript.tsdk`. `None` when the root has its own, the user set one, or the server does not want it.
+fn workspace_tsdk(settings: &Value, root: &Path, file: &Path) -> Option<PathBuf> {
+    if settings.pointer("/vtsls/autoUseWorkspaceTsdk") != Some(&Value::Bool(true)) || settings.pointer("/typescript/tsdk").is_some() {
+        return None;
+    }
+    let lib = |d: &Path| d.join("node_modules").join("typescript").join("lib");
+    if lib(root).join("tsserver.js").is_file() {
+        return None;
+    }
+    file.ancestors().skip(1).take_while(|d| d.starts_with(root)).map(lib).find(|l| l.join("tsserver.js").is_file())
+}
+
 #[derive(Clone)]
 pub struct Lsp(Arc<Shared>);
 
@@ -239,7 +255,7 @@ fn push_capped(log: &mut String, text: &str) {
 
 impl Lsp {
     pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>, edits: Arc<dyn EditHandler>) -> Self {
-        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default(), channels: Mutex::default() }))
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default(), channels: Mutex::default(), versions: Mutex::default() }))
     }
 
     pub fn registry(&self) -> &Registry {
@@ -264,7 +280,12 @@ impl Lsp {
         let mut servers = self.0.servers.lock().unwrap();
         if !servers.contains_key(key) {
             let Some(cfg) = start.then(|| self.0.registry.server(&key.server)).flatten() else { return false };
-            let handle = Actor::spawn(self.0.clone(), key.clone(), cfg.clone());
+            // The file that starts it: vtsls's project TypeScript is looked for from there (`workspace_tsdk`).
+            let file = match &cmd {
+                Cmd::Open { uri, .. } => crate::uri::uri_to_path(uri),
+                _ => None,
+            };
+            let handle = Actor::spawn(self.0.clone(), key.clone(), cfg.clone(), file.as_deref());
             servers.insert(key.clone(), handle);
         }
         servers[key].tx.send(cmd).is_ok()
@@ -273,11 +294,13 @@ impl Lsp {
     /// A document of this server's language opened in the core; starts the server if needed.
     pub fn open(&self, key: &ServerKey, path: &Path, version: u64, text: Rope) {
         let language_id = self.0.registry.language_of(path).unwrap_or("plaintext").to_string();
+        self.0.versions.lock().unwrap().insert(path_to_uri(path), version);
         self.post(key, Cmd::Open { uri: path_to_uri(path), language_id, version, text }, true);
     }
 
     /// The document accepted `changes` (collab change sets, in order) and is now `after` at `version`.
     pub fn change(&self, key: &ServerKey, path: &Path, version: u64, changes: Vec<Value>, after: Rope) {
+        self.0.versions.lock().unwrap().insert(path_to_uri(path), version);
         self.post(key, Cmd::Change { uri: path_to_uri(path), version, changes, after }, false);
     }
 
@@ -286,6 +309,7 @@ impl Lsp {
     }
 
     pub fn close(&self, key: &ServerKey, path: &Path) {
+        self.0.versions.lock().unwrap().remove(&path_to_uri(path));
         self.post(key, Cmd::Close { uri: path_to_uri(path) }, false);
     }
 
@@ -330,7 +354,8 @@ impl Lsp {
                 let ch = Channel::new(c.count, keys.iter().map(ToString::to_string).collect());
                 c.open.insert(id.clone(), ch);
             }
-            (keys, c.open.get_mut(&id).expect("just inserted").client_message(msg, Instant::now()))
+            let version = msg.pointer("/params/textDocument/uri").and_then(Value::as_str).and_then(|u| self.version(u));
+            (keys, c.open.get_mut(&id).expect("just inserted").client_message(msg, Instant::now(), version))
         };
         self.run(client, channel, &keys, outs);
         Ok(())
@@ -349,7 +374,7 @@ impl Lsp {
                         let found = {
                             let mut c = lsp.0.channels.lock().unwrap();
                             let keys = c.names.get(&channel).cloned().unwrap_or_default();
-                            c.open.get_mut(&(client.clone(), channel.clone())).map(|ch| (keys, ch.expire(Instant::now())))
+                            c.open.get_mut(&(client.clone(), channel.clone())).map(|ch| (keys, ch.expire(Instant::now(), |u| lsp.version(u))))
                         };
                         if let Some((keys, outs)) = found {
                             lsp.run(&client, &channel, &keys, outs);
@@ -358,6 +383,11 @@ impl Lsp {
                 }
             }
         }
+    }
+
+    /// The core's version of an open document (`versions` is taken last: never held while taking another lock).
+    fn version(&self, uri: &str) -> Option<u64> {
+        self.0.versions.lock().unwrap().get(&crate::uri::normalize_uri(uri)).copied()
     }
 
     /// A server's answer to `client`: to the channel that asked (its own request ids), else to the client of `key`.
@@ -500,8 +530,11 @@ struct Actor {
 }
 
 impl Actor {
-    fn spawn(shared: Arc<Shared>, key: ServerKey, mut cfg: ServerConfig) -> Handle {
+    fn spawn(shared: Arc<Shared>, key: ServerKey, mut cfg: ServerConfig, file: Option<&Path>) -> Handle {
         cfg.settings = with_root(&cfg.settings, &key.root);
+        if let Some(sdk) = file.and_then(|f| workspace_tsdk(&cfg.settings, &key.root, f)) {
+            cfg.settings["typescript"]["tsdk"] = json!(sdk.display().to_string());
+        }
         let (tx, rx) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(LspState::Starting));
         let log = Arc::new(Log { server: key.to_string(), sink: shared.sink.clone(), text: Mutex::default() });
@@ -1365,6 +1398,26 @@ mod tests {
         lsp.publish_diagnostics("cargo@/p", "file:///p/other.rs", json!([cargo_diagnostic("E0308", 3)]));
         lsp.forget_cargo_diagnostics(&file());
         assert_eq!(lsp.diagnostics().into_iter().map(|(_, u, _)| u).collect::<Vec<_>>(), ["file:///p/other.rs"]);
+    }
+
+    #[test]
+    fn monorepo_package_typescript_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let file = root.join("ui").join("src").join("a.ts");
+        let lib = root.join("ui").join("node_modules").join("typescript").join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(lib.join("tsserver.js"), "").unwrap();
+        let wants = json!({ "vtsls": { "autoUseWorkspaceTsdk": true } });
+        assert_eq!(workspace_tsdk(&wants, root, &file), Some(lib), "the package's TypeScript");
+        assert_eq!(workspace_tsdk(&json!({}), root, &file), None, "only for a server that asks for it");
+        let set = json!({ "vtsls": { "autoUseWorkspaceTsdk": true }, "typescript": { "tsdk": "x" } });
+        assert_eq!(workspace_tsdk(&set, root, &file), None, "the user's own wins");
+        let top = root.join("node_modules").join("typescript").join("lib");
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::write(top.join("tsserver.js"), "").unwrap();
+        assert_eq!(workspace_tsdk(&wants, root, &file), None, "vtsls finds the root's itself");
     }
 
     #[test]

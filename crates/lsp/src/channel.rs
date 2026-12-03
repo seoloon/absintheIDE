@@ -40,6 +40,14 @@ struct Fanout {
     waiting: Vec<usize>,
     answers: Vec<(usize, Value)>,
     deadline: Option<Instant>,
+    /// The document asked about and its version then: results released by `expire` must still describe it.
+    doc: Option<(String, u64)>,
+}
+
+const CONTENT_MODIFIED: i64 = -32801;
+
+fn content_modified(id: &Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": CONTENT_MODIFIED, "message": "le document a changé pendant la requête" } })
 }
 
 pub struct Channel {
@@ -177,8 +185,10 @@ impl Channel {
         (0..self.servers.len()).filter(|&i| truthy(self.caps[i].as_ref().and_then(|c| c.get(cap)))).collect()
     }
 
-    pub fn client_message(&mut self, msg: Value, now: Instant) -> Vec<Out> {
+    /// `version`: the core's version of the document the request is about (`params.textDocument.uri`), if open.
+    pub fn client_message(&mut self, msg: Value, now: Instant, version: Option<u64>) -> Vec<Out> {
         let method = msg.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
+        let doc = msg.pointer("/params/textDocument/uri").and_then(Value::as_str).zip(version).map(|(u, v)| (u.to_string(), v));
         let Some(id) = msg.get("id").cloned() else {
             return self.client_notification(&method, msg);
         };
@@ -192,37 +202,37 @@ impl Channel {
             "completionItem/resolve" | "codeAction/resolve" => {
                 let mut msg = msg;
                 match msg.get_mut("params").and_then(untag) {
-                    Some(server) if server < self.servers.len() => return self.send(id, &method, msg, vec![server], None),
-                    _ => return self.first_capable(id, &method, msg),
+                    Some(server) if server < self.servers.len() => return self.send(id, &method, msg, vec![server], None, doc),
+                    _ => return self.first_capable(id, &method, msg, doc),
                 }
             }
             "workspace/executeCommand" => {
                 let command = msg.pointer("/params/command").cloned().unwrap_or_default();
                 let owner = (0..self.servers.len()).find(|&i| self.caps[i].as_ref().and_then(|c| c.pointer("/executeCommandProvider/commands")).and_then(Value::as_array).is_some_and(|c| c.contains(&command)));
                 match owner {
-                    Some(i) => return self.send(id, &method, msg, vec![i], None),
-                    None => return self.first_capable(id, &method, msg),
+                    Some(i) => return self.send(id, &method, msg, vec![i], None, doc),
+                    None => return self.first_capable(id, &method, msg, doc),
                 }
             }
-            _ => return self.first_capable(id, &method, msg),
+            _ => return self.first_capable(id, &method, msg, doc),
         };
         if targets.is_empty() {
             return vec![Out::Client(json!({ "jsonrpc": "2.0", "id": id, "result": null }))];
         }
         let wait = if method == "initialize" { INIT_WAIT } else { WAIT };
         let deadline = (merged && targets.len() > 1 || method == "initialize").then_some(now + wait);
-        self.send(id, &method, msg, targets, deadline)
+        self.send(id, &method, msg, targets, deadline, doc)
     }
 
-    fn first_capable(&mut self, id: Value, method: &str, msg: Value) -> Vec<Out> {
+    fn first_capable(&mut self, id: Value, method: &str, msg: Value, doc: Option<(String, u64)>) -> Vec<Out> {
         match self.capable(method).first() {
-            Some(&i) => self.send(id, method, msg, vec![i], None),
+            Some(&i) => self.send(id, method, msg, vec![i], None, doc),
             None => vec![Out::Client(json!({ "jsonrpc": "2.0", "id": id, "result": null }))],
         }
     }
 
     /// `msg` to each target under one of our ids; answered once they all answered (or at `deadline`).
-    fn send(&mut self, client_id: Value, method: &str, msg: Value, targets: Vec<usize>, deadline: Option<Instant>) -> Vec<Out> {
+    fn send(&mut self, client_id: Value, method: &str, msg: Value, targets: Vec<usize>, deadline: Option<Instant>, doc: Option<(String, u64)>) -> Vec<Out> {
         self.next += 1;
         let ours = format!("{ID_PREFIX}{}:{}", self.no, self.next);
         if method == "initialize" {
@@ -240,7 +250,7 @@ impl Channel {
             })
             .collect();
         out.extend(deadline.map(Out::Wake));
-        self.pending.insert(ours, Fanout { client_id, method: method.to_string(), waiting: targets, answers: Vec::new(), deadline });
+        self.pending.insert(ours, Fanout { client_id, method: method.to_string(), waiting: targets, answers: Vec::new(), deadline, doc });
         out
     }
 
@@ -284,13 +294,25 @@ impl Channel {
         vec![Out::Client(Self::finish(f))]
     }
 
-    /// Answers the requests whose wait is over with the results received so far.
-    pub fn expire(&mut self, now: Instant) -> Vec<Out> {
+    /// Answers the requests whose wait is over with the results received so far (`ContentModified` if the document
+    /// changed since: `version_of` gives the core's current versions), and cancels them in the slow servers.
+    pub fn expire(&mut self, now: Instant, version_of: impl Fn(&str) -> Option<u64>) -> Vec<Out> {
         let due: Vec<String> = self.pending.iter().filter(|(_, f)| f.deadline.is_some_and(|d| d <= now)).map(|(k, _)| k.clone()).collect();
-        due.into_iter().filter_map(|k| self.pending.remove(&k)).map(|f| Out::Client(Self::finish(f))).collect()
+        let mut out = Vec::new();
+        for ours in due {
+            let Some(f) = self.pending.remove(&ours) else { continue };
+            out.extend(f.waiting.iter().map(|&i| Out::Server(i, json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": ours } }))));
+            let stale = f.doc.as_ref().is_some_and(|(uri, v)| version_of(uri) != Some(*v));
+            out.push(Out::Client(if stale { content_modified(&f.client_id) } else { Self::finish(f) }));
+        }
+        out
     }
 
     fn finish(mut f: Fanout) -> Value {
+        // One server saw the document change: the others' results describe the older text too.
+        if f.answers.iter().any(|(_, m)| m.pointer("/error/code").and_then(Value::as_i64) == Some(CONTENT_MODIFIED)) {
+            return content_modified(&f.client_id);
+        }
         f.answers.sort_by_key(|(i, _)| *i);
         let reply = |result: Value| json!({ "jsonrpc": "2.0", "id": f.client_id, "result": result });
         let ok: Vec<(usize, &Value)> = f.answers.iter().filter_map(|(i, m)| Some((*i, m.get("result")?))).collect();
@@ -381,7 +403,7 @@ mod tests {
     /// A channel whose servers answered `initialize` with these capabilities; returns the merged ones.
     fn initialized(caps: [Value; 2]) -> (Channel, Value) {
         let mut ch = Channel::new(7, KEYS.map(String::from).to_vec());
-        let sent = to_servers(&ch.client_message(request(1, "initialize", json!({})), Instant::now()));
+        let sent = to_servers(&ch.client_message(request(1, "initialize", json!({})), Instant::now(), Some(1)));
         assert_eq!(sent.len(), 2, "every server is asked");
         let mut outs = Vec::new();
         for (i, m) in sent {
@@ -401,7 +423,7 @@ mod tests {
     }
 
     fn completion(ch: &mut Channel, now: Instant) -> Vec<(usize, Value)> {
-        to_servers(&ch.client_message(request(2, "textDocument/completion", json!({ "textDocument": { "uri": "file:///D:/p/a.tsx" } })), now))
+        to_servers(&ch.client_message(request(2, "textDocument/completion", json!({ "textDocument": { "uri": "file:///D:/p/a.tsx" } })), now, Some(1)))
     }
 
     #[test]
@@ -436,7 +458,7 @@ mod tests {
     fn resolve_goes_back_to_origin_server() {
         let (mut ch, _) = initialized(completion_caps());
         let item = json!({ "label": "flex", "data": { SERVER: 1, DATA: 42 } });
-        let sent = to_servers(&ch.client_message(request(3, "completionItem/resolve", item), Instant::now()));
+        let sent = to_servers(&ch.client_message(request(3, "completionItem/resolve", item), Instant::now(), Some(1)));
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, 1, "to Tailwind, which gave the item");
         assert_eq!(sent[0].1["params"], json!({ "label": "flex", "data": 42 }), "with its own data");
@@ -451,21 +473,21 @@ mod tests {
         caps[0]["codeActionProvider"] = json!({ "resolveProvider": true });
         let (mut ch, merged) = initialized(caps);
         assert_eq!(merged["codeActionProvider"]["resolveProvider"], true, "an object says more than `true`");
-        let sent = to_servers(&ch.client_message(request(4, "textDocument/codeAction", params), Instant::now()));
+        let sent = to_servers(&ch.client_message(request(4, "textDocument/codeAction", params), Instant::now(), Some(1)));
         assert_eq!(sent[1].1["params"]["context"]["diagnostics"], json!([{ "message": "m" }]), "Tailwind's own, untagged");
         ch.server_message(0, answer(&sent[0].1, json!([{ "title": "Importer" }])));
         let reply = to_client(&ch.server_message(1, answer(&sent[1].1, json!([{ "title": "Trier les classes", "command": "tw.sort" }]))));
         let actions = reply[0]["result"].as_array().unwrap();
         assert_eq!(actions[0]["data"], json!({ SERVER: 0 }));
         assert!(actions[1].get("data").is_none(), "a bare command is routed by its name");
-        let sent = to_servers(&ch.client_message(request(5, "codeAction/resolve", actions[0].clone()), Instant::now()));
+        let sent = to_servers(&ch.client_message(request(5, "codeAction/resolve", actions[0].clone()), Instant::now(), Some(1)));
         assert_eq!((sent[0].0, sent[0].1["params"].clone()), (0, json!({ "title": "Importer" })));
     }
 
     #[test]
     fn single_capable_server_gets_the_request() {
         let (mut ch, _) = initialized(completion_caps());
-        let outs = ch.client_message(request(4, "textDocument/hover", json!({})), Instant::now());
+        let outs = ch.client_message(request(4, "textDocument/hover", json!({})), Instant::now(), Some(1));
         let sent = to_servers(&outs);
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, 0, "only vtsls hovers");
@@ -473,9 +495,9 @@ mod tests {
         let reply = to_client(&ch.server_message(0, answer(&sent[0].1, json!({ "contents": "doc" }))));
         assert_eq!(reply, [json!({ "jsonrpc": "2.0", "id": 4, "result": { "contents": "doc" } })]);
         // First capable in order: Tailwind for code actions here; nobody → null at once.
-        let sent = to_servers(&ch.client_message(request(5, "textDocument/codeAction", json!({})), Instant::now()));
+        let sent = to_servers(&ch.client_message(request(5, "textDocument/codeAction", json!({})), Instant::now(), Some(1)));
         assert_eq!(sent.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [1]);
-        let reply = to_client(&ch.client_message(request(6, "textDocument/references", json!({})), Instant::now()));
+        let reply = to_client(&ch.client_message(request(6, "textDocument/references", json!({})), Instant::now(), Some(1)));
         assert_eq!(reply, [json!({ "jsonrpc": "2.0", "id": 6, "result": null })]);
     }
 
@@ -483,14 +505,39 @@ mod tests {
     fn slow_server_gives_partial_results() {
         let (mut ch, _) = initialized(completion_caps());
         let t0 = Instant::now();
-        let outs = ch.client_message(request(2, "textDocument/completion", json!({})), t0);
+        let outs = ch.client_message(request(2, "textDocument/completion", json!({ "textDocument": { "uri": "file:///D:/p/a.tsx" } })), t0, Some(1));
         assert!(outs.contains(&Out::Wake(t0 + WAIT)));
         let sent = to_servers(&outs);
         assert!(ch.server_message(0, answer(&sent[0].1, json!([{ "label": "a" }]))).is_empty());
-        assert!(ch.expire(t0 + WAIT / 2).is_empty(), "Tailwind still has time");
-        let reply = to_client(&ch.expire(t0 + WAIT));
+        let same = |_: &str| Some(1);
+        assert!(ch.expire(t0 + WAIT / 2, same).is_empty(), "Tailwind still has time");
+        let outs = ch.expire(t0 + WAIT, same);
+        let reply = to_client(&outs);
         assert_eq!(reply.len(), 1);
         assert_eq!(reply[0]["result"]["items"].as_array().unwrap().len(), 1, "vtsls's items without Tailwind's");
+        assert_eq!(to_servers(&outs), [(1, json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": sent[1].1["id"] } }))], "Tailwind stops working on it");
         assert!(ch.server_message(1, answer(&sent[1].1, json!([{ "label": "b" }]))).is_empty(), "too late: dropped");
+    }
+
+    #[test]
+    fn content_modified_from_one_server_wins() {
+        // vtsls answered about version 1; Tailwind's Mux saw version 2 arrive: vtsls's result is as stale.
+        let (mut ch, _) = initialized(completion_caps());
+        let sent = completion(&mut ch, Instant::now());
+        ch.server_message(0, answer(&sent[0].1, json!([{ "label": "a" }])));
+        let modified = json!({ "jsonrpc": "2.0", "id": sent[1].1["id"], "error": { "code": -32801, "message": "changé" } });
+        let reply = to_client(&ch.server_message(1, modified));
+        assert_eq!(reply, [content_modified(&json!(2))]);
+    }
+
+    #[test]
+    fn partial_results_about_older_text_are_dropped() {
+        let (mut ch, _) = initialized(completion_caps());
+        let t0 = Instant::now();
+        let sent = completion(&mut ch, t0);
+        ch.server_message(0, answer(&sent[0].1, json!([{ "label": "a" }])));
+        // Typed meanwhile: the document is at version 2 when the wait ends.
+        let reply = to_client(&ch.expire(t0 + WAIT, |uri| (uri == "file:///D:/p/a.tsx").then_some(2)));
+        assert_eq!(reply, [content_modified(&json!(2))]);
     }
 }

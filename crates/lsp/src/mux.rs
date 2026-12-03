@@ -296,7 +296,11 @@ impl Mux {
 
     fn server_response(&mut self, id: &Value, msg: Value) -> Vec<Route> {
         if let Some((uri, version)) = id.as_str().and_then(|id| self.pulls.remove(id)) {
-            // Older text, an error or `unchanged` (we never send a previous result id): nothing to publish.
+            // Older text, an error or `unchanged` (we never send a previous result id): nothing to publish. A failure
+            // other than the text changing (ESLint's configuration, its library) goes to « Sortie ».
+            if let Some(e) = msg.get("error").filter(|e| e.get("code").and_then(Value::as_i64) != Some(CONTENT_MODIFIED)) {
+                return vec![Route::Log(format!("diagnostics de {uri} indisponibles : {e}"))];
+            }
             let current = self.docs.get(&uri).is_some_and(|d| d.version == version);
             let Some(items) = msg.pointer("/result/items").filter(|_| current) else { return Vec::new() };
             return vec![Route::AllClients(notification("textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": items })))];
@@ -513,6 +517,9 @@ mod tests {
         let routes = m.did_change(&uri(), 3, &[json!([6, [0, "c"]])], &Rope::from_str("var abc"));
         assert!(sent(&routes).iter().any(|m| m["method"] == "$/cancelRequest" && m["params"]["id"] == second["id"]));
         assert!(m.server_message(json!({ "jsonrpc": "2.0", "id": second["id"], "result": { "kind": "full", "items": [] } })).is_empty(), "older text: dropped");
+        let third = sent(&routes).into_iter().find(|m| m["method"] == "textDocument/diagnostic").cloned().unwrap();
+        let failed = m.server_message(json!({ "jsonrpc": "2.0", "id": third["id"], "error": { "code": -32603, "message": "no eslint" } }));
+        assert!(matches!(&failed[..], [Route::Log(text)] if text.contains("no eslint")), "a failure is shown in « Sortie »");
         // Closing clears what was pulled (nobody publishes for a closed file).
         let routes = m.did_close(&uri());
         assert!(routes.contains(&Route::AllClients(notification("textDocument/publishDiagnostics", json!({ "uri": uri(), "diagnostics": [] })))));
