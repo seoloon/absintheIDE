@@ -28,8 +28,8 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
 }
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info?.kind.type;
-/** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Sortie ». */
-export const BOTTOM = ["terminal", "problems", "output"];
+/** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Cargo », « Sortie ». */
+export const BOTTOM = ["terminal", "problems", "cargo", "output"];
 
 /** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, bottom panels below the editors. */
 function defaultPosition(api: DockviewApi, panel: PanelInfo) {
@@ -41,8 +41,14 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
       return same(groupWith("files")) ?? (api.groups.length ? { direction: "left" as const } : undefined);
     case "terminal":
     case "problems":
-    case "output":
-      return same(groupWith(...BOTTOM)) ?? (center ? { referenceGroup: center.id, direction: "below" as const } : undefined);
+    case "cargo":
+    case "output": {
+      const bottom = groupWith(...BOTTOM);
+      if (!bottom) return center ? { referenceGroup: center.id, direction: "below" as const } : undefined;
+      // In the design's order (terminals, « Problèmes », « Cargo », « Sortie »): after the tabs that come before it.
+      const rank = BOTTOM.indexOf(panel.kind.type);
+      return { ...same(bottom)!, index: bottom.panels.filter((p) => BOTTOM.indexOf(kindOf(p) ?? "") <= rank).length };
+    }
     default: {
       if (center) return same(center);
       const files = groupWith("files");

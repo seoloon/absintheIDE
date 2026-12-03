@@ -47,6 +47,9 @@ export function SettingsForm() {
         <Row label="Indices en ligne" hint="Types et noms de paramètres affichés dans le code par le serveur de langage.">
           <Switch label="Indices en ligne" checked={s.inlayHints} onChange={(inlayHints) => void updateSettings({ inlayHints })} />
         </Row>
+        <Row label="Vérifier avec Clippy" hint="rust-analyzer vérifie le code Rust avec cargo clippy au lieu de cargo check.">
+          <Switch label="Vérifier avec Clippy" checked={s.clippyCheck} onChange={(clippyCheck) => void updateSettings({ clippyCheck })} />
+        </Row>
       </div>
       {/* Read-only in Phase 1 (customization: Phase 3); generated from the bindings the app actually uses. */}
       <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Raccourcis clavier</h2>

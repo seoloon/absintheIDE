@@ -17,6 +17,8 @@ pub enum PanelKind {
     Problems,
     /// Language servers' logs (« Sortie »).
     Output,
+    /// Cargo's build, check and clippy runs (« Cargo »).
+    Cargo,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]

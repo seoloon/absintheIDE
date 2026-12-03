@@ -21,7 +21,12 @@ export type CoreEvent =
   | { type: "lspMessage"; server: string; message: unknown }
   | { type: "diagnostics"; server: string; uri: string; diagnostics: LspDiagnostic[] }
   | { type: "lspStatus"; server: string; state: LspState }
-  | { type: "lspLog"; server: string; text: string };
+  | { type: "lspLog"; server: string; text: string }
+  | { type: "cargoOutput"; workspace: number; text: string }
+  | { type: "cargoRun"; workspace: number; run: CargoRun };
+
+/** A project's `cargo build | check | clippy` (« Cargo »); `success`: `null` while it runs. A new `id` is a new run. */
+export interface CargoRun { id: number; command: string; success: boolean | null; errors: number; warnings: number }
 
 /** A language server's state (`busy`: working). `install`: the command proposed when it is missing. */
 export type LspState =
@@ -88,4 +93,9 @@ export const core = {
   lspUpdateModule: (id: string) => invoke<void>("lsp_update_module", { id }),
   lspResetModule: (id: string) => invoke<void>("lsp_reset_module", { id }),
   lspOpenModuleDir: (id: string) => invoke<void>("lsp_open_module_dir", { id }),
+  cargoRun: (window: string, command: "build" | "check" | "clippy") => invoke<void>("cargo_run", { window, command }),
+  cargoStop: (window: string) => invoke<void>("cargo_stop", { window }),
+  cargoState: (window: string) => invoke<{ run: CargoRun; output: string } | null>("cargo_state", { window }),
+  /** `cargo run | test | bench | fmt …` typed in a new terminal; `cwd`: a folder of the project (default: where Cargo runs). */
+  cargoTerminal: (window: string, args: string[], cwd?: string) => invoke<PanelInfo>("cargo_terminal", { window, args, cwd: cwd ?? null }),
 };

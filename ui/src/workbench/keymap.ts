@@ -1,6 +1,6 @@
 /** Phase 1 shortcuts (customization arrives in Phase 3). `Mod` = Cmd on macOS, Ctrl elsewhere.
  * Single source of truth: matching, tooltips, menus and the list in « Réglages » all read `BINDINGS`. */
-export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems"
+export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems" | "cargoBuild"
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment";
 
@@ -25,6 +25,8 @@ export const BINDINGS: Binding[] = [
   { id: "settings", label: "Réglages", key: ",", mod: true },
   // A letter: matched on the character (« M » is on the « ; » key of AZERTY).
   { id: "problems", label: "Problèmes", key: "m", mod: true, shift: true },
+  // `key` is `KeyboardEvent.key` lowercased, as matched.
+  { id: "cargoBuild", label: "Compiler avec Cargo", key: "f9", display: "F9", mod: true },
   // Language servers. Ctrl (not Cmd) for the Space ones: Cmd+Space is Spotlight on macOS. Shift+Alt is not AltGr.
   { id: "completion", label: "Suggestions de complétion", key: " ", display: "Espace", ctrl: true, editor: true },
   { id: "signature", label: "Signature de la fonction", key: " ", display: "Espace", ctrl: true, shift: true, editor: true },
@@ -74,7 +76,7 @@ export function cmKey(id: ShortcutId): string {
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /** Shortcuts the app leaves to a focused terminal. Off macOS they use Ctrl, which shells need
- * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching and new terminal stay global. */
+ * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal and Cargo build stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && id !== "nextTab" && id !== "prevTab" && id !== "newTerminal";
+  return !isMac && id !== "nextTab" && id !== "prevTab" && id !== "newTerminal" && id !== "cargoBuild";
 }

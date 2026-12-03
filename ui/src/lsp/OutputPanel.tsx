@@ -12,7 +12,7 @@ import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, st
 const CAP = 256 * 1024;
 
 /** `text` after `log`, minus what `log` already ends with: an event sent while the log was read may repeat it. */
-function appendNew(log: string, text: string): string {
+export function appendNew(log: string, text: string): string {
   for (let k = Math.min(log.length, text.length); k > 0; k--) if (log.endsWith(text.slice(0, k))) return log + text.slice(k);
   return log + text;
 }

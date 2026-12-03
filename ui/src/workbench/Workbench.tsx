@@ -14,6 +14,7 @@ import { SettingsPanel } from "../settings/SettingsPanel";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import { ProblemsPanel } from "../lsp/ProblemsPanel";
 import { OutputPanel } from "../lsp/OutputPanel";
+import { CargoPanel } from "../lsp/CargoPanel";
 import { openPreview } from "../markdown/openPreview";
 import { Mark } from "../brand/Mark";
 import { ActivityBar } from "./ActivityBar";
@@ -39,7 +40,7 @@ function Welcome(_: IDockviewPanelProps) {
 
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
-  problems: ProblemsPanel, output: OutputPanel,
+  problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel,
 };
 
 const isFiles = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === "files";
@@ -93,8 +94,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     else files.api.setActive();
   }, [api, windowLabel]);
 
-  // One « Réglages », « Problèmes » and « Sortie » panel per window: focus it, or open it in its place.
-  const showPanel = useCallback((type: "settings" | "problems" | "output") => {
+  // One « Réglages », « Problèmes », « Cargo » and « Sortie » panel per window: focus it, or open it in its place.
+  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output") => {
     if (!api) return;
     const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === type);
     if (existing) existing.api.setActive();
@@ -137,6 +138,11 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           break;
         case "problems":
           showPanel("problems");
+          break;
+        case "cargoBuild":
+          // Already running: the panel shows it (its « Compiler » is disabled meanwhile).
+          showPanel("cargo");
+          void core.cargoRun(windowLabel, "build").catch(() => {});
           break;
         case "preview":
           if (active) void openPreview(api, windowLabel, active);

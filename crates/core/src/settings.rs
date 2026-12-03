@@ -33,11 +33,13 @@ pub struct Settings {
     pub density: Density,
     /// Types and parameter names shown in the code by the language server.
     pub inlay_hints: bool,
+    /// rust-analyzer checks with `cargo clippy` instead of `cargo check`.
+    pub clippy_check: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: Theme::default(), density: Density::default(), inlay_hints: true }
+        Settings { theme: Theme::default(), density: Density::default(), inlay_hints: true, clippy_check: false }
     }
 }
 
@@ -65,7 +67,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false };
+        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }
@@ -81,7 +83,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
         std::fs::write(store.settings_file(), r#"{"theme":"light","futureOption":42}"#).unwrap();
-        assert_eq!(store.load_settings(), Settings { theme: Theme::Light, density: Density::Comfortable, inlay_hints: true });
+        assert_eq!(store.load_settings(), Settings { theme: Theme::Light, density: Density::Comfortable, inlay_hints: true, clippy_check: false });
     }
 
     #[test]

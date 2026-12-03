@@ -1,3 +1,4 @@
+mod cargo;
 mod chrome;
 mod documents;
 mod lsp;
@@ -189,6 +190,10 @@ pub fn run() {
             lsp::lsp_update_module,
             lsp::lsp_reset_module,
             lsp::lsp_open_module_dir,
+            cargo::cargo_run,
+            cargo::cargo_stop,
+            cargo::cargo_state,
+            cargo::cargo_terminal,
             terminals::open_terminal,
             terminals::attach_terminal,
             terminals::write_terminal,

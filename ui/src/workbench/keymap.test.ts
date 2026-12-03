@@ -46,7 +46,7 @@ test("terminal_keeps_ctrl_keys_shells_use_off_mac", () => {
   for (const id of ["closeTab", "openProject", "save", "find", "settings", "preview", "newWindow"] as const) {
     assert.equal(terminalKeeps(id, false), true, id);
   }
-  for (const id of ["nextTab", "prevTab", "newTerminal"] as const) assert.equal(terminalKeeps(id, false), false, id);
+  for (const id of ["nextTab", "prevTab", "newTerminal", "cargoBuild"] as const) assert.equal(terminalKeeps(id, false), false, id);
   // On macOS the shortcuts use Cmd, which shells do not receive.
   assert.equal(terminalKeeps("closeTab", true), false);
 });
@@ -107,4 +107,12 @@ test("toggle_comment_follows_the_physical_slash_key", () => {
   assert.equal(matchShortcut(key("!", { ctrlKey: true, code: "Slash" }), false), null, "not a window shortcut");
   assert.equal(shortcutLabel("toggleComment", false, new Map([["Slash", "!"]])), "Ctrl+!", "label from the AZERTY layout");
   assert.equal(shortcutLabel("toggleComment", false), "Ctrl+/");
+});
+
+test("ctrl_f9_builds_with_cargo", () => {
+  // A function key: the same on every layout, no AltGr.
+  assert.equal(matchShortcut(key("F9", { ctrlKey: true, code: "F9" }), false), "cargoBuild");
+  assert.equal(matchShortcut(key("F9", { metaKey: true, code: "F9" }), true), "cargoBuild");
+  assert.equal(matchShortcut(key("F9", { code: "F9" }), false), null, "F9 alone is the debugger's (Task 10)");
+  assert.equal(shortcutLabel("cargoBuild", false), "Ctrl+F9");
 });

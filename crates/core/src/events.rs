@@ -32,6 +32,23 @@ pub enum CoreEvent {
     LspLog { server: String, text: String },
     /// The latest diagnostics of `server` for the file `uri` (LSP `Diagnostic[]`, UTF-16 positions); empty clears them.
     Diagnostics { server: String, uri: String, diagnostics: serde_json::Value },
+    /// New output of the project's Cargo run (ANSI colours, LF line ends), for its « Cargo » panels.
+    CargoOutput { workspace: WorkspaceId, text: String },
+    /// The project's Cargo run started or ended.
+    CargoRun { workspace: WorkspaceId, run: CargoRun },
+}
+
+/// A `cargo build | check | clippy` of a project. `id` grows with each run: a new one empties the panels.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CargoRun {
+    pub id: u64,
+    /// `cargo build`, `cargo clippy`…
+    pub command: String,
+    /// `None` while it runs; then whether it succeeded (`false` also when stopped).
+    pub success: Option<bool>,
+    pub errors: u32,
+    pub warnings: u32,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

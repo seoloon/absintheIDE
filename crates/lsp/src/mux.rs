@@ -143,6 +143,11 @@ impl Mux {
         self.init_id.is_some()
     }
 
+    /// The answers to `workspace/configuration` from now on.
+    pub fn set_settings(&mut self, settings: Value) {
+        self.cfg.settings = settings;
+    }
+
     pub fn open_documents(&self) -> usize {
         self.docs.len()
     }

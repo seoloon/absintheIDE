@@ -10,6 +10,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { isMarkdown, openPreview } from "../markdown/openPreview";
 import type { PanelInfo } from "./types";
 import { BOTTOM } from "./sync";
+import { useWorkbench } from "../workbench/context";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
 
@@ -17,6 +18,7 @@ const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | 
 export function GroupActions(props: IDockviewHeaderActionsProps) {
   const dialogs = useDialogs();
   const label = useShortcutLabel();
+  const { showPanel } = useWorkbench();
   const active = props.activePanel;
   if (!active) return null;
   const self = getCurrentWebviewWindow().label;
@@ -52,6 +54,7 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
   const maximized = props.api.isMaximized();
   const canSplit = info?.kind.type === "editor" || props.group.panels.length > 1;
   const editor = info?.kind.type === "editor";
+  const rust = info?.kind.type === "editor" && /(\.rs|Cargo\.toml)$/.test(info.kind.path);
   // shortcut: cscl-ui MenuEntry has no shortcut field yet; the shortcuts show in tooltips and « Réglages ».
   const more: MenuEntry[] = [
     ...(editor
@@ -64,6 +67,11 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
             ([id, text]): MenuEntry => ({ type: "item", key: id, label: `${text} (${label(id)})`, onSelect: () => editorCommands(active.id)?.lsp(id) }),
           ),
           { type: "separator", key: "s1" } as MenuEntry,
+          // The project's Cargo build (its panel shows the output); also on « Cargo »'s own bar.
+          ...(rust ? [
+            { type: "item", key: "cargo", label: `Compiler avec Cargo (${label("cargoBuild")})`, onSelect: () => { showPanel("cargo"); void core.cargoRun(self, "build").catch(() => {}); } } as MenuEntry,
+            { type: "separator", key: "s-cargo" } as MenuEntry,
+          ] : []),
         ]
       : []),
     { type: "item", key: "below", label: "Diviser vers le bas", disabled: !canSplit, onSelect: () => void split("below") },

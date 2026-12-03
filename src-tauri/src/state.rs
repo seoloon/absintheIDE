@@ -26,6 +26,8 @@ pub struct Core {
     pub lsp_config_error: Option<String>,
     /// Language servers shipped with the app, and their updates (« Réglages › Modules »).
     pub servers: Dirs,
+    /// Each project's latest `cargo build | check | clippy` (« Cargo »).
+    pub cargo: crate::cargo::CargoJobs,
 }
 
 impl Core {
@@ -34,9 +36,11 @@ impl Core {
         let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.clone()));
         let servers = Dirs { updated: Some(data_dir.join("servers")), bundled: app.path().resource_dir().ok().map(|r| r.join("servers").join(PLATFORM)) };
         let (lsp, lsp_config_error) = crate::lsp::create(app, config_dir, &servers, fs.clone(), sink.clone());
+        let store = Arc::new(Store::new(data_dir));
+        crate::settings::apply_to_servers(&lsp, &store.load_settings());
         Self {
             app: Mutex::new(App::new()),
-            store: Arc::new(Store::new(data_dir)),
+            store,
             fs,
             sink,
             docks: Mutex::new(HashMap::new()),
@@ -45,6 +49,7 @@ impl Core {
             doc_servers: Mutex::default(),
             lsp_config_error,
             servers,
+            cargo: Default::default(),
         }
     }
 }

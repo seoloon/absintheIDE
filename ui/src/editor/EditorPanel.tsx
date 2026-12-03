@@ -26,6 +26,7 @@ import { diagnosticsFeed, lspClient } from "../lsp/clients";
 import { lspCommands, lspExtensions, type LspCommandId } from "../lsp/extensions";
 import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
+import { runnableCommand, runnables, runnableVerb, type Runnable } from "../lsp/runnables";
 import { InstallPrompt } from "../lsp/InstallPrompt";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { isMac, matchShortcut, type ShortcutId } from "../workbench/keymap";
@@ -53,7 +54,7 @@ function PathCrumbs({ root, path }: { root: string; path: string }) {
 }
 
 export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
-  const { workspace, windowLabel, openFile, revealFile } = useWorkbench();
+  const { workspace, windowLabel, openFile, revealFile, dock } = useWorkbench();
   const kind = props.params.info.kind;
   const doc = kind.type === "editor" ? kind.doc : -1;
   const path = kind.type === "editor" ? kind.path : "";
@@ -70,6 +71,21 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const fail = useFail();
   const failRef = useRef(fail);
   failRef.current = fail;
+  // ▶ of a runnable (rust-analyzer): « Exécuter » / « Tester » in a new terminal.
+  const runMenu = (e: MouseEvent, list: Runnable[]) => {
+    const verbs = list.map(runnableVerb);
+    menu.open(e, list.map((r, i): MenuEntry => ({
+      type: "item", key: String(i),
+      // Two of the same kind on one line (a test module and a test): the server's label tells them apart.
+      label: verbs.indexOf(verbs[i]) === verbs.lastIndexOf(verbs[i]) ? verbs[i] : `${verbs[i]} : ${r.label}`,
+      onSelect: () => {
+        const { args, cwd } = runnableCommand(r);
+        void core.cargoTerminal(windowLabel, args, cwd).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail);
+      },
+    })));
+  };
+  const runMenuRef = useRef(runMenu);
+  runMenuRef.current = runMenu;
   const [error, setError] = useState<string | null>(null);
   const [lspError, setLspError] = useState<LspReport | null>(null);
   const [server, setServer] = useState<string | null>(null);
@@ -129,6 +145,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
               snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.lsp, dialogsRef.current, setLspError) : [],
+              snap.lsp?.startsWith("rust-analyzer@") ? runnables((e, list) => runMenuRef.current(e, list)) : [],
               EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
             ],
           }),

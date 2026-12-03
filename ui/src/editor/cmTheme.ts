@@ -83,6 +83,11 @@ const base = EditorView.theme({
     // lucide « lightbulb », as in the corrections list
     mask: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/%3E%3Cpath d='M9 18h6M10 22h4'/%3E%3C/svg%3E") center / contain no-repeat`,
   },
+  // Runnables (jet-01 ▶, the palette's play icon): accent, a click opens « Exécuter / Tester ».
+  ".cm-runnables .cm-gutterElement": { width: "16px", display: "flex", alignItems: "center", justifyContent: "center" },
+  ".cm-runnable": { display: "flex", width: "16px", height: "16px", alignItems: "center", justifyContent: "center", borderRadius: "4px", color: "var(--color-accent)", cursor: "pointer" },
+  ".cm-runnable:hover": { backgroundColor: "var(--color-surface-hover)" },
+  ".cm-runnable svg": { width: "11px", height: "11px", fill: "currentColor" },
   ".cm-lsp-inlay-hint": { color: "var(--absinthe-inlay-hint)" },
   ".cm-lsp-reference-panel": { fontFamily: "var(--font-mono)" },
   ".cm-lsp-reference-panel .cm-lsp-reference[aria-selected]": { backgroundColor: "var(--color-accent-muted)" },

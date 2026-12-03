@@ -39,6 +39,7 @@ pub enum SavedPanelKind {
     MarkdownPreview { path: String },
     Problems,
     Output,
+    Cargo,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

@@ -76,6 +76,8 @@ enum Cmd {
     ClientGone(WindowId),
     Restart,
     Shutdown(oneshot::Sender<()>),
+    /// The user's settings changed (`Lsp::set_settings`): merged over the server's, then sent.
+    Settings(Value),
     /// Project closed: stop unless a document (of another project) is still open.
     StopIfIdle,
     // From the process readers; `launch_no` tells a relaunched process from the previous one.
@@ -133,6 +135,45 @@ struct Shared {
     servers: Mutex<HashMap<ServerKey, Handle>>,
     /// Latest `publishDiagnostics` per server key (`id@root`) and URI: windows read them when they open.
     diagnostics: Mutex<HashMap<String, HashMap<String, Value>>>,
+    /// `Lsp::set_settings` by server id: merged over `languages.toml`'s settings, also for servers started later.
+    overrides: Mutex<HashMap<String, Value>>,
+}
+
+impl Shared {
+    /// Kept for windows that open later, and sent to every window. Empty clears the file's.
+    fn publish(&self, server: &str, uri: &str, diagnostics: &Value) {
+        let mut all = self.diagnostics.lock().unwrap();
+        let by_uri = all.entry(server.to_string()).or_default();
+        if diagnostics.as_array().is_none_or(Vec::is_empty) {
+            by_uri.remove(uri);
+        } else {
+            by_uri.insert(uri.to_string(), diagnostics.clone());
+        }
+        drop(all);
+        self.sink.to_all(CoreEvent::Diagnostics { server: server.to_string(), uri: uri.to_string(), diagnostics: diagnostics.clone() });
+    }
+
+    /// Every diagnostic of `server`, cleared everywhere.
+    fn clear(&self, server: &str) {
+        let gone = self.diagnostics.lock().unwrap().remove(server).unwrap_or_default();
+        for uri in gone.into_keys() {
+            self.sink.to_all(CoreEvent::Diagnostics { server: server.to_string(), uri, diagnostics: json!([]) });
+        }
+    }
+}
+
+/// `patch` over `base`: objects merge key by key, anything else replaces.
+fn merge(base: &Value, patch: &Value) -> Value {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            let mut out = b.clone();
+            for (k, v) in p {
+                out.insert(k.clone(), merge(b.get(k).unwrap_or(&Value::Null), v));
+            }
+            Value::Object(out)
+        }
+        _ => patch.clone(),
+    }
 }
 
 #[derive(Clone)]
@@ -151,7 +192,7 @@ fn push_capped(log: &mut String, text: &str) {
 
 impl Lsp {
     pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>, edits: Arc<dyn EditHandler>) -> Self {
-        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default() }))
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default() }))
     }
 
     pub fn registry(&self) -> &Registry {
@@ -245,6 +286,27 @@ impl Lsp {
         all.iter().flat_map(|(server, by_uri)| by_uri.iter().map(|(uri, d)| (server.clone(), uri.clone(), d.clone()))).collect()
     }
 
+    /// Diagnostics found by something else than a server (`cargo@root`: « Cargo »), shown like a server's.
+    pub fn publish_diagnostics(&self, source: &str, uri: &str, diagnostics: Value) {
+        self.0.publish(source, uri, &diagnostics);
+    }
+
+    /// Clears every diagnostic `publish_diagnostics` gave for `source`.
+    pub fn clear_diagnostics(&self, source: &str) {
+        self.0.clear(source);
+    }
+
+    /// The user's settings for server `id` (e.g. `{ "rust-analyzer": { "check": { "command": "clippy" } } }`), merged
+    /// over `languages.toml`'s: running servers get `workspace/didChangeConfiguration`, later ones start with them.
+    pub fn set_settings(&self, id: &str, settings: Value) {
+        self.0.overrides.lock().unwrap().insert(id.to_string(), settings.clone());
+        for (key, h) in self.0.servers.lock().unwrap().iter() {
+            if key.server == id {
+                let _ = h.tx.send(Cmd::Settings(settings.clone()));
+            }
+        }
+    }
+
     /// A project closed: its servers (roots under `root`) stop, except one another project still has a
     /// document open in.
     pub fn stop_under(&self, root: &Path) {
@@ -301,7 +363,8 @@ impl Actor {
         let (tx, rx) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(LspState::Starting));
         let log = Arc::new(Log { server: key.to_string(), sink: shared.sink.clone(), text: Mutex::default() });
-        let mux = Mux::new(MuxConfig { root: key.root.clone(), init_options: cfg.init_options.clone(), settings: cfg.settings.clone() });
+        let settings = shared.overrides.lock().unwrap().get(&cfg.id).map_or(cfg.settings.clone(), |o| merge(&cfg.settings, o));
+        let mux = Mux::new(MuxConfig { root: key.root.clone(), init_options: cfg.init_options.clone(), settings });
         let actor = Actor {
             shared,
             key,
@@ -339,25 +402,12 @@ impl Actor {
     /// library shows one view per file, and the Problems panel needs them all).
     fn store_diagnostics(&self, message: &Value) {
         let (Some(uri), Some(diagnostics)) = (message.pointer("/params/uri").and_then(Value::as_str), message.pointer("/params/diagnostics")) else { return };
-        let server = self.key.to_string();
-        let mut all = self.shared.diagnostics.lock().unwrap();
-        let by_uri = all.entry(server.clone()).or_default();
-        if diagnostics.as_array().is_none_or(Vec::is_empty) {
-            by_uri.remove(uri);
-        } else {
-            by_uri.insert(uri.to_string(), diagnostics.clone());
-        }
-        drop(all);
-        self.shared.sink.to_all(CoreEvent::Diagnostics { server, uri: uri.to_string(), diagnostics: diagnostics.clone() });
+        self.shared.publish(&self.key.to_string(), uri, diagnostics);
     }
 
     /// A stopped or failed server's diagnostics are stale: cleared everywhere.
     fn clear_diagnostics(&self) {
-        let server = self.key.to_string();
-        let gone = self.shared.diagnostics.lock().unwrap().remove(&server).unwrap_or_default();
-        for uri in gone.into_keys() {
-            self.shared.sink.to_all(CoreEvent::Diagnostics { server: server.clone(), uri, diagnostics: json!([]) });
-        }
+        self.shared.clear(&self.key.to_string());
     }
 
     fn busy(&self) -> bool {
@@ -620,6 +670,15 @@ impl Actor {
                     self.clients.remove(&client);
                     let routes = self.mux.client_gone(&client);
                     self.route(routes).await;
+                }
+                Cmd::Settings(patch) => {
+                    let settings = merge(&self.cfg.settings, &patch);
+                    self.mux.set_settings(settings.clone());
+                    // rust-analyzer ignores `settings` and asks `workspace/configuration` again: answered from the new ones.
+                    if self.mux.is_initialized() {
+                        let change = json!({ "jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": { "settings": settings } });
+                        self.route(vec![Route::Server(change)]).await;
+                    }
                 }
                 Cmd::Restart => {
                     self.crashes.clear();
@@ -1048,6 +1107,43 @@ mod tests {
         emit(&lsp, notification("window/logMessage", json!({ "type": 3, "message": "quatre" })));
         until("deuxième lot", || log_events(&sink).len() == 2).await;
         assert_eq!(log_events(&sink).concat(), lsp.log(&key()), "the events add up to the log");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn settings_change_notifies_server() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        let clippy = json!({ "rust-analyzer": { "check": { "command": "clippy" } } });
+        lsp.set_settings("rust-analyzer", clippy.clone());
+        until("didChangeConfiguration", || fake.received(1).iter().any(|m| m["method"] == "workspace/didChangeConfiguration")).await;
+        let change = fake.received(1).into_iter().find(|m| m["method"] == "workspace/didChangeConfiguration").unwrap();
+        assert_eq!(change["params"]["settings"], clippy);
+        // rust-analyzer then asks for its section: the core answers with the new value.
+        emit(&lsp, json!({ "jsonrpc": "2.0", "id": "cfg-1", "method": "workspace/configuration", "params": { "items": [{ "section": "rust-analyzer.check.command" }] } }));
+        until("réponse", || fake.received(1).iter().any(|m| m["id"] == "cfg-1")).await;
+        let answer = fake.received(1).into_iter().find(|m| m["id"] == "cfg-1").unwrap();
+        assert_eq!(answer["result"], json!(["clippy"]));
+        // A server started later gets it from the start.
+        let other = ServerKey { server: "rust-analyzer".into(), root: std::env::temp_dir().join("q") };
+        lsp.open(&other, &other.root.join("a.rs"), 1, Rope::from_str("x"));
+        until("deuxième prêt", || lsp.state(&other) == Some(LspState::Running { busy: false })).await;
+        lsp.client_message(&other, &WindowId::from("w1"), json!({ "jsonrpc": "2.0", "method": "test/emit", "params": { "jsonrpc": "2.0", "id": "cfg-2", "method": "workspace/configuration", "params": { "items": [{ "section": "rust-analyzer.check.command" }] } } }));
+        until("réponse du deuxième", || fake.received(2).iter().any(|m| m["id"] == "cfg-2")).await;
+        assert_eq!(fake.received(2).into_iter().find(|m| m["id"] == "cfg-2").unwrap()["result"], json!(["clippy"]));
+    }
+
+    #[tokio::test]
+    async fn published_diagnostics_are_kept_and_cleared() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        let d = json!([{ "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } }, "message": "E0308", "source": "cargo" }]);
+        lsp.publish_diagnostics("cargo@/p", "file:///p/a.rs", d.clone());
+        assert_eq!(lsp.diagnostics(), [("cargo@/p".to_string(), "file:///p/a.rs".to_string(), d)]);
+        lsp.clear_diagnostics("cargo@/p");
+        assert!(lsp.diagnostics().is_empty());
+        assert_eq!(diagnostics_events(&sink).last().map(|(_, _, d)| d.clone()), Some(json!([])), "windows are told");
     }
 
     #[test]
