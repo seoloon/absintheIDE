@@ -46,5 +46,5 @@ Colonne **Windows (assistant)** : vérifié par l'assistant en pilotant l'app vi
 | Vérification | Windows (assistant) | Windows souris | Mac |
 |---|---|---|---|
 | Barre d'état : infobulle de la mémoire détaillée (« IDE · Interface · rust-analyzer · vtsls · Terminaux… ») | OK (Task 11) | | |
-| Mémoire IDE + serveurs sur ce dépôt (rust-analyzer + vtsls + Tailwind) < 2,5 Go | **KO** : voir `docs/perf/phase2-windows.md` | | |
+| Mémoire IDE + serveurs sur ce dépôt (rust-analyzer + vtsls + Tailwind) < 2,5 Go | **KO** avec rust-analyzer (3,9 Go) ; budget redéfini par l'auteur hors rust-analyzer : **OK** (~965 Mo), voir `docs/perf/phase2-windows.md` | | |
 | Mesures Mac 8 Go : `docs/perf/PROCEDURE-macos.md`, section « Phase 2 », résultats dans `docs/perf/phase2-macos.md` | — | | |

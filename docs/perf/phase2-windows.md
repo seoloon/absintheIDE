@@ -99,6 +99,8 @@ PowerShell (`Get-Process`, ~60 Mo de plus : relevé un peu plus tard, `conhost` 
   interface = ~965 Mo. Le budget ne peut pas être tenu sur un projet Tauri avec rust-analyzer complet ; options pour
   l'auteur : un budget « IDE + serveurs hors rust-analyzer » (< 1,2 Go) et rust-analyzer suivi à part, ou couper
   des fonctions de rust-analyzer (macros procédurales, scripts de build) au prix de faux diagnostics.
+  **Décision de l'auteur (2026-12-04)** : budget « IDE + serveurs hors rust-analyzer » (tenu : ~965 Mo) ;
+  rust-analyzer suivi à part, rien n'est coupé.
 - Mesure du contrôleur (build de développement, ~3 800 Mo dont rust-analyzer 3 407 Mo) cohérente : même ordre de
   grandeur ; rust-analyzer y était au-dessus du palier mesuré ici, probablement après plus de travail dans le projet (plusieurs
   fichiers ouverts, recherches).

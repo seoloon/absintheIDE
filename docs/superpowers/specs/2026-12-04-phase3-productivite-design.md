@@ -366,3 +366,36 @@ Le dépôt de 100 000 fichiers est **généré par un script** (aucun gros clone
 - pnpm, npm, yarn, bun, uv, cargo : sorties JSON réelles capturées en fixtures dans des projets temporaires du
   scratchpad (aucune installation globale).
 - MinGit : téléchargement et empreinte vérifiés dans un dossier de données de test (pas dans le `PATH`).
+
+## 12. Confiance par projet (décision de l'auteur, 2026-12-04)
+
+L'auteur a répondu « oui » à la question ouverte de la phase 2 (§13 de sa conception) : ouvrir un dépôt cloné ne doit
+plus exécuter son code sans décision. Le modèle suit celui de VS Code (« mode restreint ») ; les détails ci-dessous
+sont des *choix de l'assistant*.
+
+- **Deux états par projet** : *de confiance* ou *restreint*. Mémorisé dans `<données>/trusted-projects.json` (chemins
+  canoniques ; une entrée peut couvrir un dossier parent, « Faire confiance à tous les projets de `D:\DEV` »). Jamais
+  dans le dépôt.
+- **Ce que le mode restreint coupe** (tout ce qui lance du code du projet) :
+  - vtsls utilise le TypeScript livré (`autoUseWorkspaceTsdk = false`), pas `node_modules/typescript` ;
+  - « Formater » n'utilise pas le Prettier du projet (formateur du serveur seulement) ;
+  - les serveurs ESLint et Tailwind ne démarrent pas (ils chargent des configurations JS) ;
+  - rust-analyzer démarre sans scripts de build, sans macros procédurales et sans vérification à l'enregistrement
+    (`cargo.buildScripts.enable`, `procMacro.enable`, `checkOnSave` à `false`) : faux diagnostics possibles, signalés
+    dans le bandeau ;
+  - tâches, scripts, `run.toml`, `launch.toml`, débogage et builds Cargo : boutons présents mais désactivés, infobulle
+    « Faire confiance au projet pour exécuter » ;
+  - écritures Git : crochets coupés (`-c core.hooksPath=<dossier vide>`) ; les lectures gardent `core.fsmonitor=false`
+    dans tous les cas.
+- **Ce qui reste permis** : lecture, édition, recherche, palette, diff et historique, terminal (l'utilisateur tape
+  lui-même ses commandes).
+- **À l'ouverture d'un projet inconnu** : bandeau « Ce projet peut exécuter du code dès son ouverture (serveurs de
+  langage, scripts de build, tâches). Il est ouvert en mode restreint. » avec **Faire confiance**, **Faire confiance au
+  dossier parent** et **Rester en mode restreint**. Accorder la confiance redémarre les serveurs concernés, sans
+  recharger la fenêtre.
+- **Entrées visibles** : badge « Mode restreint » dans la barre d'état (clic → même choix), commande de palette
+  « Faire confiance au projet » / « Retirer la confiance », liste éditable dans « Réglages › Sécurité ».
+- **Projets créés par l'IDE** : de confiance d'office. **Migration** : les projets déjà dans la liste des projets
+  récents au premier lancement de cette version sont de confiance (l'auteur les a déjà ouverts sans restriction).
+- **Les autorisations par empreinte restent** (`launch.toml`, `run.toml`, et plus tard configuration d'agent et MCP en
+  phase 4, Compose en phase 5) : elles protègent contre un fichier qui change après la confiance (un `git pull`).

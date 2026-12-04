@@ -323,6 +323,19 @@ pub struct CompletionCtx<'a> { pub cwd: &'a Path, pub profile: Option<&'a Projec
 - [ ] **Step 3: Vérifier** dans PowerShell 5.1 puis Git Bash, sur AbsintheIDE : `pnpm -C ui ` → scripts de `ui/package.json` ; `cargo t` → `test` ; `cargo test -p ` → membres ; `git checkout ` → branches ; `cd "docs/` → dossiers ; `vim` (Git Bash) et `Read-Host` (PowerShell) : aucun menu, aucune touche interceptée ; latence frappe → menu relevée ; capture clair et sombre. zsh (macOS) → `docs/checklists/phase3.md`.
 - [ ] **Step 4:** les 4 commandes ; **Commit** `feat(terminal): autocompletion du terminal (specifications fig sans generateurs, scripts, branches, chemins)`
 
+### Task 14: Confiance par projet (mode restreint) — 3d, exécutée avant la Task 13
+
+Décision de l'auteur (2026-12-04) ; conception §12.
+
+**Files:**
+- Create: `crates/core/src/trust.rs` (`Trust { trusted: Vec<PathBuf> }`, `is_trusted(root)`, `grant(path)`, `revoke(path)`, migration depuis les projets récents), `ui/src/workbench/TrustBanner.tsx`
+- Modify: `crates/lsp/src/{config.rs,languages.toml,prettier.rs}` (réglages restreints par serveur, ESLint/Tailwind non démarrés), `crates/git/src/runner.rs` (`core.hooksPath` vide en mode restreint), `src-tauri/src/{lib.rs,lsp.rs,debug.rs,project.rs,state.rs}` (commandes `project_trust_get/grant/revoke`, événement `TrustChanged`, redémarrage des serveurs), `ui/src/workbench/{StatusBar.tsx,keymap.ts}`, `ui/src/project/`, `ui/src/debug/`, `ui/src/settings/`
+
+- [ ] **Step 1:** tests `trust::unknown_project_is_restricted`, `trust::parent_folder_covers_children`, `trust::recent_projects_migrate_as_trusted`, `lsp::restricted_settings_never_use_project_code` (vtsls tsdk, rust-analyzer build scripts / macros / check, ESLint et Tailwind absents, Prettier du projet jamais lancé), `git::restricted_writes_skip_hooks`, `tasks::restricted_project_cannot_run` → échouent → code → passent.
+- [ ] **Step 2:** bandeau, badge de la barre d'état, commandes de palette, « Réglages › Sécurité », boutons d'exécution désactivés avec infobulle.
+- [ ] **Step 3: Vérifier** : clone local d'un dépôt de test avec `build.rs` qui écrit un fichier témoin et un crochet `pre-commit` → aucun fichier témoin en mode restreint (ouverture, édition, commit) ; « Faire confiance » → serveurs redémarrés, fichier témoin créé ; ce dépôt (projet récent) reste de confiance après mise à jour.
+- [ ] **Commit** `feat(trust): confiance par projet et mode restreint`
+
 ### Task 13: Mesures et point de passage — 3d
 
 - [ ] Script `scripts/test/gen-big-repo.mjs` (100 000 fichiers, 2 000 commits, déterministe, dans le scratchpad) ; mesures conception §10 sous Windows (palette, recherche, `git status`, historique, diff, suggestions du terminal, mémoire au repos) dans `docs/perf/phase3-windows.md`, gabarit macOS ; `docs/checklists/phase3.md` (zsh, fish, pwsh 7, macOS : `xcode-select`, osxkeychain, `Cmd+K`, captures) ; captures finales comparées à `Git.png` et `Palette.png` (clair, sombre) ; mise à jour de `HANDOFF.md` et du statut dans `README.md` ; ADR 0006 complété si un budget change.

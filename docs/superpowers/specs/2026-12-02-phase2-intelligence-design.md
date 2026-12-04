@@ -175,6 +175,8 @@ Mesurée, pas promise : `docs/perf/phase2-*.md` publie la mémoire IDE + serveur
 React + Tailwind). Leviers : un serveur par racine, démarrage paresseux, arrêt à 10 min, réglages rust-analyzer
 modérés par défaut (`cachePriming.enable = false` *à mesurer*). Objectif proposé *(choix de l'assistant, à valider)* :
 IDE + rust-analyzer + vtsls + Tailwind < 2,5 Go sur le projet AbsintheIDE lui-même.
+**Décision de l'auteur (2026-12-04)** : le budget porte sur « IDE + serveurs hors rust-analyzer » (< 2,5 Go, ~1 Go
+mesuré) ; rust-analyzer est mesuré et suivi à part, sans fonction coupée.
 
 ## 11. Interface (règles de l'auteur)
 

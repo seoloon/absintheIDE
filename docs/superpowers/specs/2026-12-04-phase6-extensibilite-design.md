@@ -319,9 +319,9 @@ ne correspond pas et toute version qui n'est pas plus récente (pas de retour en
   `windows-x86_64-nsis`, `windows-x86_64-msi`, `darwin-aarch64`, `darwin-x86_64`). Hébergement par défaut : pièces
   jointes d'une publication GitHub permanente nommée `updates` du dépôt `seoloon/absintheIDE`
   (`…/releases/download/updates/stable.json`), remplacées à chaque version ; l'URL de base est une valeur de build
-  (`ABSINTHE_UPDATE_BASE_URL`) pour que l'auteur puisse héberger ailleurs. **Question à l'auteur : le dépôt sera-t-il
-  public ?** Un dépôt privé rend les téléchargements impossibles sans jeton : il faudrait alors un hébergement statique
-  public (n'importe lequel). Le canal choisi passe l'URL à l'updater à l'exécution. Passer de Bêta à Stable ne
+  (`ABSINTHE_UPDATE_BASE_URL`) pour que l'auteur puisse héberger ailleurs. **Le dépôt GitHub d'Absinthe sera public**
+  (décision de l'auteur, 2026-12-04) : l'updater télécharge directement les pièces jointes des publications, sans
+  jeton. Le canal choisi passe l'URL à l'updater à l'exécution. Passer de Bêta à Stable ne
   rétrograde pas : « Vous resterez en 0.7.0-beta.2 jusqu'à la prochaine version stable plus récente. »
 - **Publication en deux temps** *(choix de l'assistant)* : le flux de CI `release.yml` (étiquette `v*`) construit et
   signe les artefacts et crée une publication GitHub **brouillon** ; l'auteur la relit puis lance

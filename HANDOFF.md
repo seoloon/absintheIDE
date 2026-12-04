@@ -44,8 +44,8 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
   - Phase 5 Docker, bases de données, SSH (`8bec938`) : `bollard` + CLI docker, pilotes de bases natifs, `russh`,
     raccourcis Ctrl+Maj+D/U/H.
   - Phase 6 Plugins, sécurité, distribution (`91540c0`, `6581974`) : **l'identifiant `com.seoloon.absinthe` (avec
-    migration des données) est fait en Phase 6 Task 1**, avant le premier installateur. Question ouverte : le dépôt
-    GitHub sera-t-il public (téléchargements de l'updater) ?
+    migration des données) est fait en Phase 6 Task 1**, avant le premier installateur. Dépôt GitHub public
+    (décision de l'auteur, 2026-12-04).
 - **Phase 7 Finition** (`2026-12-03-phase7-finition.md`, provisoire, demande de l'auteur) : fidélité aux maquettes de
   chaque écran, refonte de tous les éléments de bibliothèque encore bruts (recherche CodeMirror, etc.), complétion aussi
   fiable que VS Code / JetBrains, fluidité, dette reportée ; **marque Seoloon partout, jamais CoreSys** (Task 1b ;
@@ -70,39 +70,28 @@ dossier. Reprendre avec le skill `superpowers:subagent-driven-development` (le r
 - **Fidélité au design** (mémoire `design-fidelity`) : maquettes `docs/design/jet-*` appliquées exactement, comparaison
   à 1440×900 avant de déclarer fini.
 
+- **Réponses du 2026-12-04 (session 2)** :
+  - Conceptions des phases 2 à 6 et choix d'exécution de la phase 3 : **validés**, sauf la phase 4 (agents), en attente
+    d'une explication concrète demandée par l'auteur.
+  - **Mémoire** : budget « IDE + serveurs hors rust-analyzer » (tenu, ~965 Mo) ; rust-analyzer suivi à part, rien de
+    coupé (`docs/perf/phase2-windows.md`).
+  - **Confiance par projet : oui** → mode restreint, conception phase 3 §12, plan phase 3 **Task 14** (avant la 13).
+  - **Dépôt GitHub d'Absinthe public** (updater sans jeton, conception phase 6).
+  - Identifiant `com.seoloon.absinthe` : accord.
+  - Complétion la plus réactive possible : pause de 100 ms supprimée (`activateOnTypingDelay: 0`, `e8bc5f9`).
+  - `jsdom` autorisé : `ui/src/lsp/sanitize.test.ts`.
+  - cscl-ui **v2.2.0** publiée (champ `shortcut` des menus en amont, tag signé sur `coresys-dev/cscl-ui`) ; patch local
+    retiré. pnpm 11 exige `allowBuilds` avec l'adresse exacte de l'archive dans `pnpm-workspace.yaml` : à mettre à
+    jour à chaque nouvelle version de cscl-ui.
+
 ## À valider par l'auteur
 
-- Les conceptions des phases 2 à 6 et leurs décisions *(choix de l'assistant)* (ci-dessus et dans chaque document).
-- **Mémoire** : budget de 2,5 Go non tenu (3,9 Go, dont rust-analyzer 2,9 Go ; `docs/perf/phase2-windows.md`) :
-  accepter un budget « IDE + serveurs hors rust-analyzer » (~1 Go mesuré) et suivre rust-analyzer à part, ou couper
-  des fonctions de rust-analyzer (macros procédurales, scripts de build : faux diagnostics sur un projet Tauri).
-- **Complétion** : p95 ~150 ms en Rust et en TSX, dont 100 ms d'attente fixe de `@codemirror/autocomplete`
-  (`activateOnTypingDelay`) : à abaisser en Phase 7 Task 2.
-- **Test automatique de l'assainissement HTML** : il faut `jsdom` en dépendance de dev (refusé par les permissions) ;
-  aujourd'hui vérifié à la main dans la webview.
-- **Patch local de cscl-ui** (`patches/`, `patchedDependencies` dans `pnpm-workspace.yaml`) : champ `shortcut?: string`
-  des entrées de menu. À reprendre dans cscl-ui (dépôt de l'auteur), puis retirer le patch.
 - Titres des actions de code en anglais (texte des serveurs).
 - `workspace/applyEdit` envoyé par un serveur après une commande : appliqué par le cœur, pas annulable par Ctrl+Z.
 - Les lignes « à juger » de `docs/checklists/phase2.md` (aperçu Slint au style natif, faux diagnostics de
   rust-analyzer dans `slint! { }`, configuration Rust lancée depuis la barre de titre sans recompilation).
 - Survol `.json` / `.toml` absent (schémas non configurés) → Phase 7 Task 2.
 - Plan phase 3, autocomplétion du terminal : ne jamais exécuter les « générateurs » des spécifications Fig.
-- **Code du projet lancé à l'ouverture** (risque accepté, conception phase 2 §13 : tsserver du projet via vtsls,
-  Prettier du projet, configurations JS d'ESLint et Tailwind, `build.rs` et macros procédurales via rust-analyzer) :
-  « Ajouter une confiance par projet (comme VS Code) avant de lancer le code du projet ? ». La phase 3 a ajouté un
-  durcissement : les lectures Git automatiques passent `-c core.fsmonitor=false`.
-- **Phase 3, choix faits pendant l'exécution** (registre de la phase 3) :
-  - `Maj+F10` = Exécuter, sauf dans une liste, un arbre, un champ ou l'éditeur, où il ouvre le menu contextuel.
-  - Les tâches tournent sous PowerShell (shell du terminal) ; un onglet de tâche restauré revient en simple shell.
-  - Clic sur « :port » de la barre d'état : autorisation ajoutée pour `http(s)://localhost:*` et `127.0.0.1:*`.
-  - MinGit installé dans `<données>/servers/git` (mécanisme des modules), pas `<données>/modules/git`.
-  - Une seule voie d'écriture Git (`git_op`, y compris l'indexation par bloc) : simplification de la conception §8.
-  - Les URL https affichées masquent tout l'identifiant (`https://•••@hôte`), car un jeton sert souvent de nom.
-  - Réinitialisation Soft / Mixed confirmée aussi quand des commits ne sont plus tenus par aucune branche.
-  - Une commande Commit retapée au terminal ouvre l'éditeur de l'utilisateur (`git commit` sans message en ligne).
-  - Code propre à macOS (détachement du terminal de `ssh` par `setsid`, droits d'exécution des hooks de test) jamais
-    compilé ici : premier contrôle sur le Mac ou en CI.
 - **Idée pour la phase 7** : marquer dans le graphe d'historique les branches qui ont une pull request ; la colonne du
   graphe garde la largeur maximale des couloirs (vide à droite du trait sur une portion linéaire).
 
