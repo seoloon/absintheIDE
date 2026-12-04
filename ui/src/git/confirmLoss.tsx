@@ -16,6 +16,7 @@ function wording(op: GitOp): [string, string] {
     case "worktreeRemove": return ["Supprimer ce worktree ?", "Supprimer"];
     case "checkout": return [`Basculer sur ${op.target} ?`, "Basculer"];
     case "push": return ["Pousser avec --force-with-lease ?", "Pousser"];
+    case "takeSide": return [`Prendre la version ${op.side === "ours" ? "nôtre" : "leur"} ?`, "Remplacer"];
     default: return ["Continuer ?", "Continuer"];
   }
 }
@@ -39,6 +40,18 @@ export async function confirmGitLoss(dialogs: Dialogs, windowLabel: string, op: 
     </div>
   );
   return (await dialogs.confirm({ title, body, confirmLabel })) === true;
+}
+
+/** « Marquer comme résolu » while conflict markers remain (`count`; `null`: the file could not be read): `true` to go
+ * on (« Marquer quand même »). */
+export async function confirmMarkers(dialogs: Dialogs, count: number | null): Promise<boolean> {
+  if (count === 0) return true;
+  const ok = await dialogs.confirm({
+    title: count === null ? "Impossible de vérifier les marqueurs de conflit" : `Il reste ${count} conflit${count > 1 ? "s" : ""} dans ce fichier`,
+    body: "Ses marqueurs <<<<<<< ======= >>>>>>> seraient enregistrés dans le commit.",
+    confirmLabel: "Marquer quand même",
+  });
+  return ok === true;
 }
 
 /** Runs Git writes from the window: confirmed first when they lose something; their failures reach the banner. */

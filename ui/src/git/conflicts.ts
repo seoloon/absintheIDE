@@ -1,4 +1,4 @@
-import { StateField, type EditorState, type Extension } from "@codemirror/state";
+import { StateField, type EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 
 /** Conflict markers in a file (conception §2.6): `<<<<<<<`, `|||||||` (diff3 / zdiff3 base), `=======`, `>>>>>>>`.
@@ -122,10 +122,31 @@ function decorate(state: EditorState): { conflicts: Conflict[]; decorations: Dec
   return { conflicts, decorations: Decoration.set(ranges, true) };
 }
 
+// Every editor has this field: no scan past this size, and none while typing far from a marker.
+const MAX_SCAN = 5 * 1024 * 1024;
+const NONE = { conflicts: [] as Conflict[], decorations: Decoration.none };
+
+/** Whether a changed line (in the new document) starts like a marker. */
+function touchesMarker(tr: Transaction): boolean {
+  let found = false;
+  tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    for (let pos = fromB; !found && pos <= toB;) {
+      const line = tr.state.doc.lineAt(pos);
+      found = /^(<{7}|\|{7}|={7}|>{7})/.test(line.text);
+      pos = line.to + 1;
+    }
+  });
+  return found;
+}
+
 /** The conflicts of the document, kept with it (the editor's banner counts them). */
 export const conflictField = StateField.define<{ conflicts: Conflict[]; decorations: DecorationSet }>({
-  create: decorate,
-  update: (v, tr) => (tr.docChanged ? decorate(tr.state) : v),
+  create: (state) => (state.doc.length > MAX_SCAN ? NONE : decorate(state)),
+  update: (v, tr) => {
+    if (!tr.docChanged) return v;
+    if (tr.state.doc.length > MAX_SCAN) return NONE;
+    return v.conflicts.length || touchesMarker(tr) ? decorate(tr.state) : v;
+  },
   provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
 });
 

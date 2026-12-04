@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diffActions, diffFileName, diffTitle, editable, savable, sideLabel, type DiffSide } from "./diffSides.ts";
+import { diffActions, diffFileName, diffTitle, editable, sideLabel, type DiffSide } from "./diffSides.ts";
 
 test("titles_and_editability", () => {
   const head: DiffSide = { kind: "rev", rev: "HEAD", path: "crates/core/src/workspace.rs" };
@@ -19,8 +19,6 @@ test("titles_and_editability", () => {
   assert.equal(diffFileName(clip, work), "workspace.rs");
   // Only the working copy is edited; the others are read-only.
   assert.deepEqual([head, index, work, clip].map(editable), [false, false, true, false]);
-  // The clipboard is never written with the layout.
-  assert.deepEqual([head, work, clip].map(savable), [true, true, false]);
   // index ↔ copie de travail: stage and discard; HEAD ↔ index: unstage; HEAD ↔ copie de travail: discard only.
   assert.deepEqual(diffActions(index, work), { file: "stage", block: ["discard", "stage"] });
   assert.deepEqual(diffActions(head, index), { file: "unstage", block: ["unstage"] });

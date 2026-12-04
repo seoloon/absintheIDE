@@ -6,7 +6,8 @@ import { copyText, useFail } from "../lib/clipboard";
 import { fileType } from "../lib/fileType";
 import { joinPath, withRootSeparator } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
-import { useRunOp } from "./confirmLoss";
+import { confirmMarkers, useRunOp } from "./confirmLoss";
+import { findConflicts } from "./conflicts";
 import { useOpenDiff } from "./compare";
 import type { DiffSide } from "./diffSides";
 import { changeColor, changeLetter, groups, splitPath, type GitEntry, type GitStatus } from "./gitStore";
@@ -52,7 +53,8 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
   // « Indexés »: HEAD ↔ index; a conflict: ours ↔ theirs; the others: index ↔ working copy (editable).
   const diff = (entry: GitEntry, list: List) => {
     const rev = (r: string): DiffSide => ({ kind: "rev", rev: r, path: entry.path });
-    if (list === "staged") return openDiff(rev("HEAD"), rev("INDEX"));
+    // A staged rename: HEAD's side under its old name.
+    if (list === "staged") return openDiff({ kind: "rev", rev: "HEAD", path: entry.origPath ?? entry.path }, rev("INDEX"));
     if (list === "conflicts") return openDiff(rev(":2"), rev(":3"));
     openDiff(rev("INDEX"), entry.worktree === "deleted" ? { kind: "text", label: "supprimé", text: "" } : { kind: "worktree", path: abs(entry.path) });
   };
@@ -65,13 +67,21 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
     if (ok === true) await core.gitDiscardUntracked(windowLabel, list).catch(fail);
   };
 
+  // As the editor's banner: refused while the file on disk still has markers, unless « Marquer quand même ».
+  const markResolved = async (entry: GitEntry) => {
+    const text = await core.fileTextAt(windowLabel, abs(entry.path)).then((t) => t.text, () => null);
+    if (!(await confirmMarkers(dialogs, text === null ? null : findConflicts(text).length))) return;
+    void run({ kind: "markResolved", paths: [entry.path] });
+  };
+
   const rowMenu = (e: React.MouseEvent, entry: GitEntry, list: List) => {
     e.preventDefault();
     e.stopPropagation();
     setSelected(`${list}:${entry.path}`);
     const items: MenuEntry[] = [];
     if (list === "staged") items.push({ type: "item", key: "unstage", label: "Désindexer", onSelect: () => void run({ kind: "unstage", paths: [entry.path] }) });
-    else items.push({ type: "item", key: "stage", label: list === "conflicts" ? "Marquer comme résolu" : "Indexer", onSelect: () => void run({ kind: "stage", paths: [entry.path] }) });
+    else if (list === "conflicts") items.push({ type: "item", key: "stage", label: "Marquer comme résolu", onSelect: () => void markResolved(entry) });
+    else items.push({ type: "item", key: "stage", label: "Indexer", onSelect: () => void run({ kind: "stage", paths: [entry.path] }) });
     if (list === "unstaged") items.push({ type: "item", key: "discard", label: "Rejeter les modifications", danger: true, onSelect: () => void run({ kind: "discard", paths: [entry.path] }) });
     if (list === "untracked") items.push({ type: "item", key: "trash", label: "Mettre à la corbeille", danger: true, onSelect: () => void discardUntracked([entry.path]) });
     items.push(

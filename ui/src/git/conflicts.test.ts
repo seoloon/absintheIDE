@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findConflicts, resolveConflict } from "./conflicts.ts";
+import { EditorState } from "@codemirror/state";
+import { conflictField, conflictMarks, findConflicts, resolveConflict } from "./conflicts.ts";
 
 test("parses_diff3_and_nested_markers", () => {
   const text = [
@@ -54,4 +55,23 @@ test("parses_diff3_and_nested_markers", () => {
   assert.equal(crlf.slice(c.ours.from, c.ours.to), "x\r\n");
   const r = resolveConflict(crlf, c, "theirs");
   assert.equal(crlf.slice(0, r.from) + r.insert + crlf.slice(r.to), "y\r\nz");
+});
+
+test("the_editor_field_follows_markers_without_rescanning_on_every_key", () => {
+  const state = EditorState.create({ doc: "a\nb\n", extensions: conflictMarks });
+  const count = (s: EditorState) => s.field(conflictField).conflicts.length;
+  assert.equal(count(state), 0);
+  // Typing far from any marker keeps the same (empty) value: no scan.
+  const typed = state.update({ changes: { from: 0, insert: "x" } }).state;
+  assert.equal(typed.field(conflictField), state.field(conflictField));
+  // Pasting a conflict in is seen.
+  const pasted = typed.update({ changes: { from: 0, insert: "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n" } }).state;
+  assert.equal(count(pasted), 1);
+  // Resolved by hand (the markers deleted one line at a time): followed down to zero.
+  let s = pasted;
+  for (const marker of ["<<<<<<< a\n", "=======\n", ">>>>>>> b\n"]) {
+    const at = s.doc.toString().indexOf(marker);
+    s = s.update({ changes: { from: at, to: at + marker.length } }).state;
+  }
+  assert.equal(count(s), 0);
 });

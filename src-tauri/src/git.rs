@@ -460,14 +460,69 @@ pub async fn git_file_at(core: State<'_, Core>, window: WindowId, rev: String, p
     repo.file_at(rev_of(&rev), &path).await.map(file_text).map_err(|e| describe(&e))
 }
 
-/// Any file chosen by the user (« Comparer avec… › Un fichier »), read-only.
-#[tauri::command]
-pub async fn file_text_at(core: State<'_, Core>, path: String) -> Result<FileText, String> {
-    const MAX: u64 = 64 << 20;
+/// Files outside the project that the user chose in the core's own dialog (« Comparer avec › Un fichier… »), by window:
+/// the only ones `file_text_at` reads there. In memory, forgotten with the window.
+#[derive(Default)]
+pub struct Picked(Mutex<HashMap<WindowId, Vec<PathBuf>>>);
+
+impl Picked {
+    fn allow(&self, window: &WindowId, path: PathBuf) {
+        self.0.lock().unwrap().entry(window.clone()).or_default().push(path);
+    }
+    fn allows(&self, window: &WindowId, path: &Path) -> bool {
+        self.0.lock().unwrap().get(window).is_some_and(|l| l.iter().any(|p| p == path))
+    }
+    pub fn forget(&self, window: &str) {
+        self.0.lock().unwrap().remove(&WindowId(window.into()));
+    }
+}
+
+/// `path` (sent by a window) if it may be read: inside `root` once links and `..` are resolved, or chosen by the user
+/// in the core's dialog (`picked`).
+async fn readable(root: &Path, path: &str, picked: bool) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
     if !path.is_absolute() {
         return Err(format!("{} : chemin relatif", path.display()));
     }
+    if picked {
+        return Ok(path);
+    }
+    let real = tokio::fs::canonicalize(&path).await.map_err(|e| format!("{} : {e}", path.display()))?;
+    let root = tokio::fs::canonicalize(root).await.map_err(|e| format!("{} : {e}", root.display()))?;
+    if !absinthe_core::project::is_within(&root, &real) {
+        return Err(format!("{} est hors du projet : choisissez-le avec « Comparer avec › Un fichier… »", path.display()));
+    }
+    Ok(path)
+}
+
+/// « Comparer avec › Un fichier… »: the core's own file dialog; the chosen file may then be read by this window.
+#[tauri::command]
+pub async fn pick_compare_file(app: AppHandle, picked: State<'_, Picked>, window: WindowId) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app.dialog().file().set_title("Comparer avec le fichier…");
+    if let Some(w) = app.get_webview_window(&window.0) {
+        dialog = dialog.set_parent(&w);
+    }
+    dialog.pick_file(move |f| {
+        let _ = tx.send(f);
+    });
+    let Some(file) = rx.await.ok().flatten() else { return Ok(None) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    picked.allow(&window, path.clone());
+    Ok(Some(path.display().to_string()))
+}
+
+/// A file of the window's project, or one it picked (`pick_compare_file`), read-only.
+#[tauri::command]
+pub async fn file_text_at(core: State<'_, Core>, picked: State<'_, Picked>, window: WindowId, path: String) -> Result<FileText, String> {
+    const MAX: u64 = 64 << 20;
+    let root = {
+        let a = core.app.lock().unwrap();
+        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
+        a.workspace(ws).ok_or("projet fermé")?.root.clone()
+    };
+    let path = readable(&root, &path, picked.allows(&window, Path::new(&path))).await?;
     let meta = tokio::fs::metadata(&path).await.map_err(|e| format!("{} : {e}", path.display()))?;
     if meta.len() > MAX {
         return Err(format!("{} : fichier trop volumineux pour être comparé ({} Mio)", path.display(), meta.len() >> 20));
@@ -587,6 +642,28 @@ pub async fn git_locate(core: State<'_, Core>) -> Result<Located, GitMissing> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_project_files_or_picked_ones_are_readable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, outside) = (tmp.path().join("p"), tmp.path().join("secret.txt"));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.rs"), "a").unwrap();
+        std::fs::write(&outside, "s").unwrap();
+        let s = |p: &Path| p.display().to_string();
+        assert!(readable(&root, &s(&root.join("src/a.rs")), false).await.is_ok());
+        assert!(readable(&root, &s(&outside), false).await.is_err(), "outside the project");
+        assert!(readable(&root, &s(&root.join("src/../../secret.txt")), false).await.is_err(), "`..` out of it");
+        assert!(readable(&root, "src/a.rs", false).await.is_err(), "relative");
+        // Chosen in the core's dialog for this window.
+        let picked = Picked::default();
+        let w = WindowId("w1".into());
+        picked.allow(&w, outside.clone());
+        assert!(picked.allows(&w, &outside) && !picked.allows(&WindowId("w2".into()), &outside));
+        assert!(readable(&root, &s(&outside), picked.allows(&w, &outside)).await.is_ok());
+        picked.forget("w1");
+        assert!(!picked.allows(&w, &outside), "forgotten with the window");
+    }
 
     #[test]
     fn file_text_tells_text_binary_and_absent() {

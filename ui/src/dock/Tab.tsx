@@ -43,7 +43,10 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
   const id = props.api.id;
   const self = getCurrentWebviewWindow().label;
   const info = props.params.info;
-  const doc = info?.kind.type === "editor" ? info.kind.doc : -1;
+  // The document the tab edits (an editor, or a diff's working copy): its unsaved dot.
+  const kind = info?.kind;
+  const worktree = kind?.type === "diff" ? [kind.right, kind.left].find((s) => s.kind === "worktree") : undefined;
+  const doc = kind?.type === "editor" ? kind.doc : worktree?.kind === "worktree" ? worktree.doc ?? -1 : -1;
   const dirty = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc)).dirty;
   const title = info?.title ?? props.api.title ?? "";
   const type = info?.kind.type === "editor" ? fileType(title) : null;

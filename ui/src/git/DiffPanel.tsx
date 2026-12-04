@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChangeSet, EditorState, type Extension } from "@codemirror/state";
-import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { ChangeSet, EditorState, RangeSet, StateField, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, GutterMarker, drawSelection, gutterLineClass, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll } from "@codemirror/commands";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { MergeView, type Chunk, getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, originalDocChangeEffect, unifiedMergeView, type DiffConfig } from "@codemirror/merge";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { IconButton, InlineBanner } from "@coresys/cscl-ui";
+import { IconButton, InlineBanner, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, type FileText } from "../lib/core";
 import { fileType } from "../lib/fileType";
 import { Segmented } from "../lib/Segmented";
 import { Tooltip } from "../lib/Tooltip";
-import { useFail } from "../lib/clipboard";
+import { copyText, pasteText, useFail } from "../lib/clipboard";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
@@ -22,7 +22,8 @@ import { coreCollab } from "../editor/collab";
 import { registerEditor } from "../editor/commands";
 import { languageFor } from "../editor/languages";
 import { useRunOp } from "./confirmLoss";
-import { diffActions, diffFileName, diffTitle, type BlockAction, type DiffSide } from "./diffSides";
+import { diffActions, diffFileName, diffTitle, editable, type BlockAction, type DiffSide } from "./diffSides";
+import { repoAbsolute } from "./compare";
 import { chunkLines, discardHunk, lf, stageHunk, toText, unstageHunk } from "./hunks";
 import { useGit } from "./gitStore";
 
@@ -40,10 +41,10 @@ async function load(window: string, workspace: number, side: DiffSide): Promise<
   const of = (t: FileText): Content => ({ ...t, raw: t.text ?? "" });
   switch (side.kind) {
     case "rev": return of(await core.gitFileAt(window, side.rev, side.path));
-    case "file": return of(await core.fileTextAt(side.path));
+    case "file": return of(await core.fileTextAt(window, side.path));
     case "text": return { text: side.text, raw: side.text, binary: false, size: side.text.length, exists: true };
     case "worktree": {
-      if (side.doc == null) return of(await core.fileTextAt(side.path));
+      if (side.doc == null) return of(await core.fileTextAt(window, side.path));
       const snap = await invoke<{ text: string; version: number }>("open_document", { workspace, doc: side.doc });
       return { text: snap.text, raw: snap.text, binary: false, size: snap.text.length, exists: true, doc: side.doc, version: snap.version };
     }
@@ -62,7 +63,42 @@ const diffTheme = EditorView.theme({
   ".cm-mergeSpacer": { backgroundColor: "color-mix(in srgb, var(--color-text) 3%, transparent)" },
   ".cm-deletedChunk": { paddingLeft: "0" },
   ".cm-collapsedLines": { color: "var(--color-text-muted)", background: "var(--color-surface-raised)", fontFamily: "var(--font-sans)", fontSize: "11.5px" },
+  // The tint covers the line numbers too; lines that only exist on one side are tinted, their text not highlighted.
+  ".cm-gutterElement.cm-tint-a": { backgroundColor: "color-mix(in srgb, var(--color-danger) 10%, transparent)" },
+  ".cm-gutterElement.cm-tint-b": { backgroundColor: "color-mix(in srgb, var(--color-accent) 10%, transparent)" },
+  ".cm-onlyOneSide .cm-changedText": { background: "none" },
 });
+
+class Tint extends GutterMarker {
+  constructor(cls: string) { super(); this.elementClass = cls; }
+}
+const TINTS = { a: new Tint("cm-tint-a"), b: new Tint("cm-tint-b") };
+const ONE_SIDE = Decoration.line({ class: "cm-onlyOneSide" });
+
+/** The changed lines of side `which`, for the line numbers' tint and the lines only that side has. */
+function changeMarks(which: "a" | "b"): Extension {
+  type Marks = { chunks: readonly Chunk[] | null; gutter: RangeSet<GutterMarker>; lines: DecorationSet };
+  const build = (state: EditorState, prev?: Marks): Marks => {
+    const chunks = getChunks(state)?.chunks ?? null;
+    if (prev && chunks === prev.chunks) return prev;
+    const gutter = [], lines = [];
+    for (const c of chunks ?? []) {
+      const [from, to, alone] = which === "a" ? [c.fromA, c.toA, c.fromB === c.toB] : [c.fromB, c.toB, c.fromA === c.toA];
+      for (let pos = from; from !== to && pos <= Math.min(to - 1, state.doc.length);) {
+        const line = state.doc.lineAt(pos);
+        gutter.push(TINTS[which].range(line.from));
+        if (alone) lines.push(ONE_SIDE.range(line.from));
+        pos = line.to + 1;
+      }
+    }
+    return { chunks, gutter: RangeSet.of(gutter), lines: Decoration.set(lines) };
+  };
+  return StateField.define<Marks>({
+    create: (state) => build(state),
+    update: (v, tr) => build(tr.state, v),
+    provide: (f) => [gutterLineClass.from(f, (v) => v.gutter), EditorView.decorations.from(f, (v) => v.lines)],
+  });
+}
 
 /** The one change turning `from` into `to` (common start and end kept): the view keeps its folds and cursor. */
 function narrowed(from: string, to: string): { from: number; to: number; insert: string } {
@@ -75,6 +111,14 @@ function narrowed(from: string, to: string): { from: number; to: number; insert:
 }
 
 const PHRASES = EditorState.phrases.of({ "$ unchanged lines": "$ lignes inchangées", "$ more lines": "$ lignes de plus" });
+
+/** The blocks, and the one under the cursor of the side last used (`-1`: none). */
+function atCursor(a: EditorView | null, b: EditorView, last: "a" | "b"): { chunks: readonly Chunk[]; current: number } {
+  const chunks = getChunks(b.state)?.chunks ?? [];
+  const isA = last === "a" && !!a;
+  const head = (isA ? a! : b).state.selection.main.head;
+  return { chunks, current: chunks.findIndex((c) => (isA ? c.fromA <= head && head <= c.endA : c.fromB <= head && head <= c.endB)) };
+}
 
 interface Summary { chunks: readonly Chunk[]; current: number; added: number; removed: number }
 const NONE: Summary = { chunks: [], current: -1, added: 0, removed: 0 };
@@ -101,8 +145,13 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const raws = useRef<{ left: string; right: string }>({ left: "", right: "" });
   const lastSide = useRef<"a" | "b">("b");
   // Saves the working-copy side (its local edits reach the core first).
-  const saveRef = useRef<(() => Promise<void>) | null>(null);
+  const saveRef = useRef<(() => Promise<boolean>) | null>(null);
   const actions = left && right ? diffActions(left, right) : { file: null, block: [] as BlockAction[] };
+  const { openFile } = useWorkbench();
+  const root = useGit().info?.root ?? null;
+  const menu = useContextMenu();
+  // The sides, compared by value (a clipboard side is serialised once per change, not per render).
+  const sidesKey = useMemo(() => JSON.stringify([left, right]), [kind]);
 
   // Both sides are read once per mode (a worktree side's snapshot starts its collaboration).
   useEffect(() => {
@@ -114,9 +163,9 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       (e) => { if (!cancelled) setError(String(e)); },
     );
     return () => { cancelled = true; };
-  }, [windowLabel, workspace.id, JSON.stringify(left), JSON.stringify(right), mode, epoch]);
+  }, [windowLabel, workspace.id, sidesKey, mode, epoch]);
 
-  const large = contents && [contents.left, contents.right].some((c) => c.size > LARGE_BYTES || c.raw.split("\n").length > LARGE_LINES);
+  const large = useMemo(() => !!contents && [contents.left, contents.right].some((c) => c.size > LARGE_BYTES || c.raw.split("\n").length > LARGE_LINES), [contents]);
   const binary = contents && (contents.left.binary || contents.right.binary);
 
   // The views, built once the contents are there.
@@ -128,11 +177,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const summarize = () => {
       const { a, b } = views.current;
       if (!b) return;
-      const chunks = getChunks(b.state)?.chunks ?? [];
-      const side = lastSide.current === "a" && a ? a : b;
-      const head = side.state.selection.main.head;
-      const isA = side === a;
-      const current = chunks.findIndex((c) => (isA ? c.fromA <= head && head <= c.endA : c.fromB <= head && head <= c.endB));
+      const { chunks, current } = atCursor(a, b, lastSide.current);
       const original = a ? a.state.doc : getOriginalDoc(b.state);
       let added = 0, removed = 0;
       for (const c of chunks) { added += chunkLines(b.state.doc, c.fromB, c.toB); removed += chunkLines(original, c.fromA, c.toA); }
@@ -142,18 +187,20 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       const path = side.kind === "text" ? "" : side.path;
       const base: Extension[] = [
         lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), search({ top: true }),
-        ...languageFor(path), cmTheme, diffTheme, PHRASES,
+        ...languageFor(path), cmTheme, diffTheme, PHRASES, changeMarks(which),
         EditorView.updateListener.of((u) => {
           if (u.selectionSet && u.view.hasFocus) lastSide.current = which;
           if (u.docChanged || u.selectionSet || u.transactions.length) summarize();
         }),
       ];
-      if (side.kind !== "worktree" || c.doc == null) return [...base, EditorState.readOnly.of(true), keymap.of([...defaultKeymap, ...searchKeymap])];
+      if (!editable(side) || c.doc == null) return [...base, EditorState.readOnly.of(true), keymap.of([...defaultKeymap, ...searchKeymap])];
       const doc = c.doc;
       const sync = coreCollab(workspace.id, doc, c.version ?? 0, () => { if (!cancelled) setEpoch((n) => n + 1); });
+      // `false` when it could not be saved (the error is shown).
       const save = async () => {
         const v = which === "a" ? views.current.a : views.current.b;
-        if (v) await sync.flush(v).then(() => invoke("save_document", { workspace: workspace.id, doc })).catch(fail);
+        if (!v) return false;
+        return sync.flush(v).then(() => invoke("save_document", { workspace: workspace.id, doc })).then(() => true, (e) => { void fail(e); return false; });
       };
       saveRef.current = save;
       // Edits from the other windows and tabs of this document.
@@ -240,27 +287,80 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   }, []);
 
   const repoPathOf = (s: DiffSide | null) => (s?.kind === "rev" ? s.path : null);
-  const filePath = repoPathOf(left) ?? repoPathOf(right);
+  // The index's path (a staged rename: HEAD's side has the old one).
+  const filePath = repoPathOf(right) ?? repoPathOf(left);
+
+  /** The block under the cursor (read from the views: a right-click has just moved it). */
+  const currentChunk = () => {
+    const { a, b } = views.current;
+    if (!b) return null;
+    const { chunks, current } = atCursor(a, b, lastSide.current);
+    return chunks[current] ?? null;
+  };
 
   const blockAction = async (action: BlockAction) => {
     const { a, b } = views.current;
-    const chunk = summary.chunks[summary.current];
+    const chunk = currentChunk();
     if (!b || !chunk || !left || !right) return;
     const original = a ? a.state.doc.toString() : getOriginalDoc(b.state).toString();
     if (action === "discard") {
       b.dispatch({ changes: discardHunk(original, b.state.doc, chunk), userEvent: "revert", scrollIntoView: true });
       b.focus();
     } else if (filePath) {
-      const content = action === "stage" ? stageHunk(raws.current.left, b.state.doc.toString(), chunk) : unstageHunk(raws.current.left, raws.current.right, chunk);
+      // The index as this diff read it: staged meanwhile elsewhere (a terminal), it would be overwritten.
+      const index = action === "stage" ? raws.current.left : raws.current.right;
+      const now = await core.gitFileAt(windowLabel, "INDEX", filePath).catch(() => null);
+      if (!now || (now.text ?? "") !== index) {
+        setEpoch((n) => n + 1);
+        return void fail("L’index de ce fichier a changé depuis l’affichage du diff : il vient d’être relu, recommencez.");
+      }
+      const content = action === "stage" ? stageHunk(index, b.state.doc.toString(), chunk) : unstageHunk(raws.current.left, index, chunk);
       await run({ kind: "stageContent", path: filePath, content: bytes(content) });
     }
   };
 
   const fileAction = async () => {
     if (!filePath || !actions.file) return;
-    // The file as git will read it from the disk: what is typed here first.
-    if (actions.file === "stage" && saveRef.current) await saveRef.current();
+    // The file as git will read it from the disk: what is typed here first (not staged if that fails).
+    if (actions.file === "stage" && saveRef.current && !(await saveRef.current())) return;
     await run({ kind: actions.file, paths: [filePath] });
+  };
+
+  // Right-click (cscl-ui menu, keys shown): editing, blocks, the file, the display.
+  const onContextMenu = (e: React.MouseEvent) => {
+    const { a, b } = views.current;
+    const target = (e.target as Element).closest(".cm-editor");
+    const v = a && target === a.dom ? a : b && target === b.dom ? b : null;
+    if (v) {
+      lastSide.current = v === a ? "a" : "b";
+      const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+      const sel = v.state.selection.main;
+      if (pos != null && (pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
+    }
+    const canEdit = !!v && !v.state.readOnly;
+    const selected = v ? v.state.selection.ranges.filter((r) => !r.empty).map((r) => v.state.sliceDoc(r.from, r.to)).join(v.state.lineBreak) : "";
+    const replace = (text: string, userEvent: string) => { if (v) { v.focus(); v.dispatch({ ...v.state.replaceSelection(text), userEvent, scrollIntoView: true }); } };
+    const chunk = currentChunk();
+    const side = v === a ? left : right;
+    const abs = side?.kind === "worktree" ? side.path : side?.kind === "rev" && root ? repoAbsolute(side.path, root) : null;
+    const blockLabel: Record<BlockAction, string> = { discard: "Rejeter le bloc", stage: "Indexer le bloc", unstage: "Désindexer le bloc" };
+    menu.open(e, [
+      { type: "item", key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !canEdit || !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
+      { type: "item", key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", key: "paste", label: "Coller", shortcut: shortcut("paste"), disabled: !canEdit, onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
+      { type: "item", key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), disabled: !v, onSelect: () => { if (v) { v.focus(); selectAll(v); } } },
+      { type: "item", key: "find", label: "Rechercher", shortcut: shortcut("find"), disabled: !v, onSelect: () => { if (v) { v.focus(); openSearchPanel(v); } } },
+      { type: "separator", key: "s-blocks" },
+      { type: "item", key: "prev", label: "Bloc précédent", shortcut: shortcut("prevChange"), disabled: !summary.chunks.length, onSelect: () => move(-1) },
+      { type: "item", key: "next", label: "Bloc suivant", shortcut: shortcut("nextChange"), disabled: !summary.chunks.length, onSelect: () => move(1) },
+      ...actions.block.map((x): MenuEntry => ({ type: "item", key: x, label: blockLabel[x], danger: x === "discard", disabled: !chunk, onSelect: () => void blockAction(x) })),
+      ...(actions.file ? [{ type: "item", key: "file", label: actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index", onSelect: () => void fileAction() } as MenuEntry] : []),
+      { type: "separator", key: "s-file" },
+      { type: "item", key: "open", label: "Ouvrir le fichier", disabled: !abs, onSelect: () => abs && openFile(abs) },
+      { type: "separator", key: "s-mode" },
+      { type: "checkbox-item", key: "split", label: "Côte à côte", checked: mode === "split", onSelect: () => setMode("split") },
+      { type: "checkbox-item", key: "unified", label: "Unifié", checked: mode === "unified", onSelect: () => setMode("unified") },
+    ]);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -305,7 +405,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       {binary && contents ? (
         <p className="flex flex-1 items-center justify-center text-[12.5px] text-text-muted">Fichier binaire : {kio(contents.left)} → {kio(contents.right)}</p>
       ) : (
-        <div ref={host} className="selectable min-h-0 flex-1 overflow-hidden" />
+        <div ref={host} className="selectable min-h-0 flex-1 overflow-hidden" onContextMenu={onContextMenu} />
       )}
       {actions.block.length > 0 && !binary && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-[12px] text-text-muted">
@@ -323,6 +423,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           )}
         </div>
       )}
+      {menu.element}
     </div>
   );
 }

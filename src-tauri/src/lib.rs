@@ -119,6 +119,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(chrome::TrafficLights::default())
         .manage(watcher::Watchers::default())
+        .manage(git::Picked::default())
         .manage(absinthe_core::terminal::Terminals::default())
         // Fires only for the macOS app menu (no menu elsewhere).
         .on_menu_event(|app, e| {
@@ -157,7 +158,10 @@ pub fn run() {
                 | tauri::WindowEvent::ScaleFactorChanged { .. }
                 | tauri::WindowEvent::Focused(_)
                 | tauri::WindowEvent::ThemeChanged(_) => chrome::reapply(w, &w.state::<chrome::TrafficLights>()),
-                tauri::WindowEvent::Destroyed => chrome::forget(w.label(), &w.state::<chrome::TrafficLights>()),
+                tauri::WindowEvent::Destroyed => {
+                    chrome::forget(w.label(), &w.state::<chrome::TrafficLights>());
+                    w.state::<git::Picked>().forget(w.label());
+                }
                 _ => {}
             }
         })
@@ -243,6 +247,7 @@ pub fn run() {
             git::git_worktrees,
             git::git_file_at,
             git::file_text_at,
+            git::pick_compare_file,
             git::git_changed_from,
             git::git_show,
             git::git_discard_untracked,

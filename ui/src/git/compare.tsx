@@ -1,5 +1,4 @@
 import { useCallback, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
 import { CommandPalette, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { useFail } from "../lib/clipboard";
@@ -96,8 +95,8 @@ export function useCompareWith() {
     if (path) openDiff({ kind: "rev", rev, path }, { kind: "worktree", path: abs });
   };
   const withFile = async (abs: string) => {
-    const other = await open({ multiple: false, directory: false, title: "Comparer avec le fichier…" });
-    if (typeof other === "string") openDiff({ kind: "file", path: other }, { kind: "worktree", path: abs });
+    const other = await core.pickCompareFile(windowLabel).catch((e) => { void fail(e); return null; });
+    if (other) openDiff({ kind: "file", path: other }, { kind: "worktree", path: abs });
   };
   const withClipboard = (abs: string) => navigator.clipboard.readText().then(
     (text) => openDiff({ kind: "text", label: "Presse-papiers", text }, { kind: "worktree", path: abs }),

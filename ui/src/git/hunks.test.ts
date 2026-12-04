@@ -28,7 +28,37 @@ test("crlf_is_preserved", () => {
   const chunks = chunksOf(index, worktree);
   assert.equal(chunks.length, 2);
   assert.equal(stageHunk(index, worktree, chunks[0]), "a\r\nB\r\nB2\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\n");
-  assert.equal(unstageHunk("a\r\nb\r\n", "a\nX\n", chunksOf("a\r\nb\r\n", "a\nX\n")[0]), "a\nb\n", "the index's own line ending");
+  assert.equal(unstageHunk("a\r\nb\r\n", "a\nX\n", chunksOf("a\r\nb\r\n", "a\nX\n")[0]), "a\nb\r\n", "HEAD's line back byte for byte, the index's others untouched");
+});
+
+test("mixed_eol_untouched_lines_keep_their_bytes", () => {
+  // An index blob mixing CRLF and LF (autocrlf off, or git's « safer autocrlf » skipping it).
+  const index = "a\r\nb\nc\r\nd\ne\r\nf\ng\r\nh\n";
+  const worktree = lines("a", "B", "c", "d", "e", "f", "G", "h"); // the editor's text: \n only
+  const chunks = chunksOf(index, worktree);
+  assert.equal(chunks.length, 2);
+  assert.equal(stageHunk(index, worktree, chunks[0]), "a\r\nB\nc\r\nd\ne\r\nf\ng\r\nh\n", "the replaced line keeps its own LF");
+  assert.equal(stageHunk(index, worktree, chunks[1]), "a\r\nb\nc\r\nd\ne\r\nf\nG\r\nh\n", "the replaced line keeps its own CRLF");
+  // Added lines take the ending of the line they replace.
+  const more = lines("a", "b", "c", "d", "e", "f", "g", "g2", "h");
+  assert.equal(stageHunk(index, more, chunksOf(index, more)[0]), "a\r\nb\nc\r\nd\ne\r\nf\ng\r\ng2\r\nh\n");
+  // Unstaging puts HEAD's bytes back, the index's other lines untouched.
+  const head = "a\nb\r\nc\n";
+  const staged = "a\r\nX\nc\r\n";
+  assert.equal(unstageHunk(head, staged, chunksOf(head, staged)[0]), "a\r\nb\r\nc\r\n");
+});
+
+test("lone_cr_is_kept", () => {
+  // A lone \r is a line break for CodeMirror, not for the file: it must come back as \r.
+  const index = "a\rb\nc\nd\ne\nf\ng\nh\n";
+  const worktree = lines("a", "b", "c", "d", "e", "f", "g", "H");
+  const chunks = chunksOf(index, worktree);
+  assert.equal(chunks.length, 1);
+  assert.equal(stageHunk(index, worktree, chunks[0]), "a\rb\nc\nd\ne\nf\ng\nH\n");
+  // Every line of a lone-\r file untouched but the staged one.
+  const cr = "1\r2\r3\r4\r5\r6\r7\r";
+  const edited = "1\n2\nX\n4\n5\n6\n7\n";
+  assert.equal(stageHunk(cr, edited, chunksOf(cr, edited)[0]), "1\r2\rX\r4\r5\r6\r7\r");
 });
 
 test("unstage_restores_head_lines", () => {

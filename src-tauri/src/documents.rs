@@ -82,6 +82,8 @@ pub async fn diff_kind(core: &Core, ws: WorkspaceId, root: &Path, left: DiffSide
                 let path = root.join(path).display().to_string();
                 match open_doc(core, ws, Path::new(&path)).await {
                     Ok(doc) => DiffSide::Worktree { path, doc: Some(doc) },
+                    // Deleted from the working copy (a branch compared lists it): an empty side, not an error.
+                    Err(_) if !tokio::fs::try_exists(&path).await.unwrap_or(true) => DiffSide::Text { label: "absent de la copie de travail".into(), text: String::new() },
                     Err(_) => DiffSide::File { path },
                 }
             }

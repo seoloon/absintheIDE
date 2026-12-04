@@ -8,6 +8,7 @@ export const setGitBase = StateEffect.define<Text | null>();
 // Bounded (conception §3): a quick, imprecise diff past these limits, none at all for a huge file.
 const CONF: DiffConfig = { scanLimit: 500, timeout: 50 };
 const MAX_LENGTH = 5 * 1024 * 1024;
+export const GUTTER_MAX = MAX_LENGTH;
 
 class Mark extends GutterMarker {
   readonly kind: "add" | "mod" | "del";

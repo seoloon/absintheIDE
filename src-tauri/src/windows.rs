@@ -545,3 +545,20 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_diff_is_saved_without_documents_or_clipboard() {
+        let root = Path::new("/p");
+        let worktree = DiffSide::Worktree { path: "/p/src/a.rs".into(), doc: Some(absinthe_core::ids::DocId(3)) };
+        assert_eq!(saved_side(worktree, root), Some(DiffSide::Worktree { path: "src/a.rs".into(), doc: None }));
+        assert_eq!(saved_side(DiffSide::File { path: "/elsewhere/b.rs".into() }, root), Some(DiffSide::File { path: "/elsewhere/b.rs".into() }));
+        let rev = DiffSide::Rev { rev: ":2".into(), path: "src/a.rs".into() };
+        assert_eq!(saved_side(rev.clone(), root), Some(rev));
+        // The clipboard is never written to disk: the panel is not saved.
+        assert_eq!(saved_side(DiffSide::Text { label: "Presse-papiers".into(), text: "secret".into() }, root), None);
+    }
+}

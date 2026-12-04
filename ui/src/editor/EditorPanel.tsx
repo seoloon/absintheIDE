@@ -38,8 +38,8 @@ import { debugView, samePath } from "../debug/session";
 import type { Breakpoint } from "../lib/core";
 import { useGit } from "../git/gitStore";
 import { repoPath, useOpenDiff } from "../git/compare";
-import { useRunOp } from "../git/confirmLoss";
-import { gitBlockAt, gitGutter, setGitBase } from "../git/gutter";
+import { confirmMarkers, useRunOp } from "../git/confirmLoss";
+import { GUTTER_MAX, gitBlockAt, gitGutter, setGitBase } from "../git/gutter";
 import { conflictField, conflictMarks } from "../git/conflicts";
 import { discardHunk, stageHunk, toText } from "../git/hunks";
 
@@ -141,7 +141,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const [block, setBlock] = useState<{ pos: number; x: number; y: number } | null>(null);
   const indexRaw = useRef<string | null>(null);
   const baseKey = useRef("");
-  const saveRef = useRef<(() => Promise<void>) | null>(null);
+  const saveRef = useRef<(() => Promise<boolean>) | null>(null);
   const openDiff = useOpenDiff();
   const runOp = useRunOp();
   const blockRef = useRef((_v: EditorView, _pos: number, _e: MouseEvent) => {});
@@ -171,14 +171,15 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       }, me);
     };
     // Local edits not yet pushed would otherwise be missing from the file (and wrongly marked saved).
-    let saving: Promise<void> = Promise.resolve();
+    // Whether the last save reached the disk (« Marquer comme résolu » stops when it did not).
+    let saving: Promise<boolean> = Promise.resolve(true);
     const save = () => {
       if (view && sync) {
         const [v, s] = [view, sync];
         saving = (formatsOnSave(path) ? formatBeforeSave(v) : Promise.resolve())
           .then(() => s.flush(v))
           .then(() => invoke("save_document", { workspace: workspace.id, doc }))
-          .then(() => setError(null), (e) => setError(String(e)));
+          .then(() => { setError(null); return true; }, (e) => { setError(String(e)); return false; });
       }
       return true;
     };
@@ -258,7 +259,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const key = !rel || !git?.status ? "none" : entry ? null : `clean:${git.status.oid}`;
     if (key !== null && key === baseKey.current) return;
     baseKey.current = key ?? "";
-    if (!rel || !git?.status) {
+    // No marks for a huge file (gutter.ts): its index is not read either.
+    if (!rel || !git?.status || v.state.doc.length > GUTTER_MAX) {
       indexRaw.current = null;
       return void v.dispatch({ effects: setGitBase.of(null) });
     }
@@ -289,11 +291,19 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     setBlock(null);
     v.focus();
   };
-  const stageBlock = () => {
+  const stageBlock = async () => {
     const v = viewRef.current;
     if (!v || !blockAt || !rel || indexRaw.current === null) return;
-    const content = stageHunk(indexRaw.current, v.state.doc.toString(), blockAt.chunk);
+    const index = indexRaw.current;
+    const content = stageHunk(index, v.state.doc.toString(), blockAt.chunk);
     setBlock(null);
+    // Staged meanwhile elsewhere (a terminal): that would be overwritten; the marks are read again instead.
+    const now = await core.gitFileAt(windowLabel, "INDEX", rel).catch(() => null);
+    if (!now || now.text !== index) {
+      baseKey.current = "";
+      setViewReady((n) => n + 1);
+      return void fail("L’index de ce fichier a changé : les repères viennent d’être relus, recommencez.");
+    }
     void runOp({ kind: "stageContent", path: rel, content: Array.from(new TextEncoder().encode(content)) });
   };
   const diffWithIndex = () => {
@@ -305,15 +315,9 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const conflicted = !!entry?.conflict;
   const markResolved = async () => {
     if (!rel) return;
-    if (conflicts > 0) {
-      const ok = await dialogs.confirm({
-        title: `Il reste ${conflicts} conflit${conflicts > 1 ? "s" : ""} dans ce fichier`,
-        body: "Ses marqueurs <<<<<<< ======= >>>>>>> seraient enregistrés dans le commit.",
-        confirmLabel: "Marquer quand même",
-      });
-      if (ok !== true) return;
-    }
-    if (status.dirty) await saveRef.current?.();
+    if (!(await confirmMarkers(dialogs, conflicts))) return;
+    // git adds the file on disk: not when it could not be saved.
+    if (status.dirty && !(await saveRef.current?.())) return;
     void runOp({ kind: "markResolved", paths: [rel] });
   };
 

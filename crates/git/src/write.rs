@@ -105,7 +105,16 @@ impl Repo {
         let command = typed(&op, &args).unwrap_or_else(|_| format!("git {}", args.join(" ")));
         if let GitOp::StageContent { path, content } = &op {
             let index = String::from_utf8_lossy(&self.read(&["--literal-pathspecs", "ls-files", "-s", "--", path]).await?).into_owned();
-            let mode = index.split(' ').next().filter(|m| !m.is_empty()).unwrap_or("100644");
+            let mut fields = index.split(' ');
+            let mode = fields.next().filter(|m| !m.is_empty()).unwrap_or("100644");
+            // `git add` keeps CRLF already in the index blob (« safer autocrlf »); `hash-object` does not look at the
+            // index: autocrlf off for it then, the other filters (attributes, LFS) still applied.
+            let mut args = args;
+            if let Some(oid) = fields.next().filter(|o| !o.is_empty())
+                && self.read(&["cat-file", "blob", oid]).await?.contains(&b'\r')
+            {
+                args.splice(0..0, ["-c".to_string(), "core.autocrlf=false".to_string()]);
+            }
             let hashed = self.checked(&op, &args, Some(content.clone()), &command, &cancel).await?;
             let oid = String::from_utf8_lossy(&hashed.stdout).trim().to_string();
             let update = ["update-index", "--add", "--cacheinfo", &format!("{mode},{oid},{path}")].map(String::from);
@@ -134,6 +143,18 @@ impl Repo {
                 (self.changed(&self.root, lost).await?, 0)
             }
             GitOp::WorktreeRemove { path, force: true } => (self.changed(path, |_| true).await?, 0),
+            // The working copy (a resolution already saved, the markers) is replaced by that side's version.
+            GitOp::TakeSide { paths, side } => {
+                let stage = if *side == Side::Ours { 2 } else { 3 };
+                let mut lost = Vec::new();
+                for path in paths {
+                    let Some(chosen) = self.file_at(crate::refs::Rev::Stage(stage), path).await? else { continue };
+                    if tokio::fs::read(self.root.join(path)).await.is_ok_and(|current| current != chosen) {
+                        lost.push(path.clone());
+                    }
+                }
+                (lost, 0)
+            }
             // Commits no other branch, remote branch or tag holds.
             GitOp::DeleteBranch { name, force: true } => {
                 let args = ["rev-list", "--count", &format!("refs/heads/{name}"), "--not", &format!("--exclude={name}"), "--branches", "--remotes", "--tags"];
@@ -164,6 +185,9 @@ impl Repo {
             _ if files.is_empty() && commits == 0 => return Ok(None),
             GitOp::DeleteBranch { name, .. } => format!("{commits} commit(s) de {name} ne seront sur aucune autre branche."),
             GitOp::Push { .. } => format!("{commits} commit(s) distant(s) seront remplacés."),
+            GitOp::TakeSide { side, .. } => {
+                format!("Le contenu actuel de {} fichier(s) sera remplacé par la version {}.", files.len(), if *side == Side::Ours { "nôtre" } else { "leur" })
+            }
             _ => format!("Les modifications de {} fichier(s) seront perdues.", files.len()),
         };
         Ok(Some(Loss { files, commits, description }))

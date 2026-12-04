@@ -30,7 +30,6 @@ export function diffFileName(l: DiffSide, r: DiffSide): string {
 }
 
 export const editable = (s: DiffSide) => s.kind === "worktree";
-export const savable = (s: DiffSide) => s.kind !== "text";
 
 export type FileAction = "stage" | "unstage";
 export type BlockAction = "discard" | "stage" | "unstage";

@@ -183,7 +183,10 @@ export const core = {
   gitWorktrees: (window: string) => invoke<GitWorktree[]>("git_worktrees", { window }),
   /** `rev`: `HEAD`, `INDEX`, `:1`…`:3` or a commit; `path` from the repository root. */
   gitFileAt: (window: string, rev: string, path: string) => invoke<FileText>("git_file_at", { window, rev, path }),
-  fileTextAt: (path: string) => invoke<FileText>("file_text_at", { path }),
+  /** A file of the project, or one this window chose with `pickCompareFile`. */
+  fileTextAt: (window: string, path: string) => invoke<FileText>("file_text_at", { window, path }),
+  /** « Comparer avec › Un fichier… »: the core's file dialog (the only way to read a file outside the project). */
+  pickCompareFile: (window: string) => invoke<string | null>("pick_compare_file", { window }),
   gitChangedFrom: (window: string, rev: string) => invoke<string[]>("git_changed_from", { window, rev }),
   gitShow: (window: string, oid: string) => invoke<{ body: string; files: { path: string; origPath: string | null; added: number; removed: number; binary: boolean }[] }>("git_show", { window, oid }),
   openDiff: (window: string, left: DiffSide, right: DiffSide) => invoke<PanelInfo>("open_diff", { window, left, right }),

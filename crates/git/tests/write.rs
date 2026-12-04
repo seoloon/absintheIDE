@@ -80,6 +80,19 @@ mod git {
     }
 
     #[tokio::test]
+    async fn stage_content_keeps_an_index_blob_s_crs_as_git_add_does() {
+        let tmp = tempdir();
+        let dir = tmp.path();
+        init(dir, false);
+        // Committed with mixed endings, then autocrlf turned on: `git add` keeps them (« safer autocrlf »).
+        commit(dir, "m.txt", "a\r\nb\nc\r\n", "mixed");
+        git(dir, &["config", "core.autocrlf", "true"]);
+        let repo = open(dir).await;
+        apply(&repo, GitOp::StageContent { path: "m.txt".into(), content: b"a\r\nB\nc\r\n".to_vec() }).await.unwrap();
+        assert_eq!(git(dir, &["cat-file", "-p", ":m.txt"]), "a\r\nB\nc\r\n", "only the staged line changed");
+    }
+
+    #[tokio::test]
     async fn amend_keeps_author() {
         let tmp = tempdir();
         let dir = tmp.path();
@@ -160,6 +173,25 @@ mod git {
         assert_eq!(repo.status().await.unwrap().state, RepoState::Clean);
         assert_eq!(git(dir, &["log", "--format=%s"]), "feature\nmain\nbase\n");
         assert_eq!(std::fs::read_to_string(dir.join("f.txt")).unwrap(), "feature\n");
+    }
+
+    #[tokio::test]
+    async fn taking_a_side_names_the_working_copy_it_replaces() {
+        let tmp = tempdir();
+        let dir = tmp.path();
+        diverging(dir);
+        let repo = open(dir).await;
+        assert!(matches!(apply(&repo, GitOp::Merge { from: "feature".into() }).await, Err(GitError::Conflict { .. })));
+        let take = |side| GitOp::TakeSide { paths: strings(&["f.txt"]), side };
+
+        // The markers (or a resolution saved meanwhile) would be replaced: named.
+        let loss = repo.loss(&take(Side::Theirs)).await.unwrap().unwrap();
+        assert_eq!(loss.files, strings(&["f.txt"]));
+        assert!(loss.description.contains("leur"), "{}", loss.description);
+        // The working copy already holds ours: nothing lost by taking ours, the rest by taking theirs.
+        std::fs::write(dir.join("f.txt"), "main\n").unwrap();
+        assert_eq!(repo.loss(&take(Side::Ours)).await.unwrap(), None);
+        assert!(repo.loss(&take(Side::Theirs)).await.unwrap().is_some());
     }
 
     #[tokio::test]
