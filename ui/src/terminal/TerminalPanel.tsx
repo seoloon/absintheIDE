@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useContextMenu, useDialogs } from "@coresys/cscl-ui";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { PanelInfo } from "../dock/types";
 import { closePanelSafely } from "../dock/closePanel";
@@ -21,6 +21,8 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const kind = props.params.info.kind;
   const termId = kind.type === "terminal" ? kind.termId : -1;
   const termRef = useRef<Terminal | null>(null);
+  /** Where the typed input starts (the shell's `B` mark): the terminal's suggestions read the line from there. */
+  const inputStart = useRef<{ marker: IMarker; x: number } | null>(null);
   const { windowLabel, dock } = useWorkbench();
   const menu = useContextMenu();
   const dialogs = useDialogs();
@@ -36,6 +38,16 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     term.open(host.current);
     fit.fit();
     termRef.current = term;
+    // OSC 133 / 633 `B` (shell integration, conception phase 3 §7): the prompt ends here.
+    const onMark = (data: string) => {
+      if (data === "B" || data.startsWith("B;")) {
+        inputStart.current?.marker.dispose();
+        const marker = term.registerMarker(0);
+        inputStart.current = marker ? { marker, x: term.buffer.active.cursorX } : null;
+      }
+      return false;
+    };
+    const marks = [term.parser.registerOscHandler(133, onMark), term.parser.registerOscHandler(633, onMark)];
 
     let unacked = 0;
     const ack = (n: number) => {
@@ -71,7 +83,7 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const mo = new MutationObserver(() => { term.options.theme = xtermTheme(); });
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
-    return () => { ro.disconnect(); mo.disconnect(); input.dispose(); channel.onmessage = () => {}; term.dispose(); termRef.current = null; };
+    return () => { ro.disconnect(); mo.disconnect(); input.dispose(); marks.forEach((m) => m.dispose()); channel.onmessage = () => {}; term.dispose(); termRef.current = null; inputStart.current = null; };
   }, [termId]);
 
   // Ctrl+C, Ctrl+V and Ctrl+W belong to the shell here: no shortcut shown for them.

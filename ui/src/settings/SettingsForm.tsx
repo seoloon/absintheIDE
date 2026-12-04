@@ -18,7 +18,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-/** Settings: appearance, editor, formatting, Git (the shortcuts have their own tab). Changes apply at once to every window. */
+/** Settings: appearance, editor, formatting, Git, terminal (the shortcuts have their own tab). Changes apply at once to every window. */
 export function SettingsForm() {
   const s = useSyncExternalStore(subscribeSettings, settings);
   const shortcut = useShortcutLabel();
@@ -72,6 +72,7 @@ export function SettingsForm() {
         })}
       </div>
       <GitSettings />
+      <TerminalSettings />
     </div>
   );
 }
@@ -112,6 +113,32 @@ function GitSettings() {
         </Row>
         <Row label="Toujours --force-with-lease" hint="Push remplace les commits distants s’il le faut (jamais --force nu), après une confirmation qui les compte.">
           <Switch label="Toujours --force-with-lease" checked={s.gitForceWithLease} onChange={(gitForceWithLease) => void updateSettings({ gitForceWithLease })} />
+        </Row>
+      </div>
+    </>
+  );
+}
+
+/** « Terminal »: the shell of new terminals and its integration (conception phase 3 §7). */
+function TerminalSettings() {
+  const s = useSyncExternalStore(subscribeSettings, settings);
+  const [shells, setShells] = useState<{ label: string; path: string }[]>([]);
+  useEffect(() => void core.terminalShells().then(setShells, () => setShells([])), []);
+  const fallback = shells[0]?.path ?? "";
+  return (
+    <>
+      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Terminal</h2>
+      <div className="divide-y divide-border">
+        <Row label="Shell" hint="Celui des nouveaux terminaux. Les commandes lancées par l’IDE (tâches, Cargo, Git) gardent le shell par défaut.">
+          <Segmented<string>
+            ariaLabel="Shell"
+            value={s.terminalShell ?? fallback}
+            onChange={(p) => void updateSettings({ terminalShell: p === fallback ? null : p })}
+            options={shells.map((x) => ({ value: x.path, label: x.label }))}
+          />
+        </Row>
+        <Row label="Intégration du shell" hint="Repère l’invite, la saisie et la commande en cours (suggestions du terminal), sans modifier vos fichiers de configuration. Désactivée : le shell démarre comme avant. Pour les nouveaux terminaux.">
+          <Switch label="Intégration du shell" checked={s.shellIntegration} onChange={(shellIntegration) => void updateSettings({ shellIntegration })} />
         </Row>
       </div>
     </>

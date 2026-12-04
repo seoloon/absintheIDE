@@ -136,7 +136,7 @@ impl Tasks {
         // Filled once the terminal exists (its first output can come before `spawn_cmd` returns).
         let term_slot: Arc<Mutex<Option<TermId>>> = Arc::default();
         let observer = self.url_finder(sink.clone(), ws, cmd.id.clone(), term_slot.clone());
-        let term = terms.spawn_cmd(builder, &cmd.cwd, 120, 30, Some(observer))?;
+        let term = terms.spawn_cmd(ws, builder, &cmd.cwd, 120, 30, Some(observer))?;
         // The state first: an address read right after the slot is filled finds it.
         let state = TaskState { task: cmd.id.clone(), term, running: true, url: None };
         self.set(ws, state.clone());

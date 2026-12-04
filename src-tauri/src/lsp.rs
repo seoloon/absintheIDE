@@ -347,7 +347,7 @@ fn install_command(state: Option<LspState>, shown: &str) -> Result<String, Strin
 pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, server: String, command: String) -> Result<PanelInfo, String> {
     let key = key(&server)?;
     let command = install_command(core.lsp.state(&key), &command)?;
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, Some(key.root.display().to_string())).await?;
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(key.root.display().to_string()), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
             eprintln!("installation de {} : commande non tapée : {e}", key.server);

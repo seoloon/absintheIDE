@@ -1,0 +1,36 @@
+# AbsintheIDE : intégration du shell (marques OSC 633, conception phase 3 §7). Lu comme .zshrc du ZDOTDIR que l'IDE
+# donne au shell : rend sa valeur à ZDOTDIR, lit les fichiers de l'utilisateur, puis ajoute ses crochets. Aucun
+# fichier de l'utilisateur n'est modifié.
+if [[ -n ${ABSINTHE_USER_ZDOTDIR+set} ]]; then
+  export ZDOTDIR=$ABSINTHE_USER_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+unset ABSINTHE_USER_ZDOTDIR
+# zsh looked for .zshenv in the IDE's folder: the user's is read here, then their .zshrc.
+[[ -r ${ZDOTDIR:-$HOME}/.zshenv ]] && builtin source "${ZDOTDIR:-$HOME}/.zshenv"
+[[ -r ${ZDOTDIR:-$HOME}/.zshrc ]] && builtin source "${ZDOTDIR:-$HOME}/.zshrc"
+
+# \, ; and control characters as \xHH: the IDE decodes them, it never runs them.
+__absinthe_esc() {
+  local s=${1//\\/\\x5c}
+  s=${s//;/\\x3b}; s=${s//$'\n'/\\x0a}; s=${s//$'\r'/\\x0d}; s=${s//$'\e'/\\x1b}; s=${s//$'\a'/\\x07}
+  REPLY=$s
+}
+
+__absinthe_precmd() {
+  local code=$?
+  if [[ -n $__absinthe_ran ]]; then builtin printf '\e]633;D;%s\a' $code; __absinthe_ran=; fi
+  __absinthe_esc "$PWD"; builtin printf '\e]633;P;Cwd=%s\a' "$REPLY"
+  # A prompt that marks itself (starship) is not marked twice.
+  if [[ $PS1 != *']133;B'* && $PS1 != *']633;B'* ]]; then PS1=$'%{\e]633;A\a%}'$PS1$'%{\e]633;B\a%}'; fi
+}
+
+__absinthe_preexec() {
+  __absinthe_esc "$1"; builtin printf '\e]633;E;%s\a\e]633;C\a' "$REPLY"
+  __absinthe_ran=1
+}
+
+# First: it reads the command's status before another hook changes it.
+precmd_functions=(__absinthe_precmd $precmd_functions)
+preexec_functions+=(__absinthe_preexec)

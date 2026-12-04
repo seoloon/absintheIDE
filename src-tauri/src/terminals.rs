@@ -1,6 +1,9 @@
 //! Terminal commands: the core owns the PTYs; a window's channel receives raw output bytes.
-use absinthe_core::ids::{TermId, WindowId};
+use std::path::Path;
+
+use absinthe_core::ids::{TermId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
+use absinthe_core::terminal::launch::{shells, ShellChoice};
 use absinthe_core::terminal::{TermOutput, Terminals};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use std::time::Duration;
@@ -18,9 +21,22 @@ impl TermOutput for ChannelOutput {
     }
 }
 
+/// A new shell of project `ws` in `dir`, as « Réglages › Terminal » says (integration on or off). `chosen`: the shell
+/// chosen there (when its program is still there); else the default one, for a line the IDE types (quoted for it).
+pub fn spawn_shell(core: &Core, terms: &Terminals, ws: WorkspaceId, dir: &Path, chosen: bool) -> Result<TermId, String> {
+    let settings = core.store.load_settings();
+    let shell = settings.terminal_shell.as_deref().map(Path::new).filter(|p| chosen && p.is_file());
+    terms.spawn(ws, shell, settings.shell_integration, dir, 80, 24)
+}
+
 /// New terminal in the project root, or in `cwd` (« Ouvrir un terminal ici »: a folder of the project), shown in `window`.
 #[tauri::command]
 pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, cwd: Option<String>) -> Result<PanelInfo, String> {
+    open_in(app, core, terms, window, cwd, true).await
+}
+
+/// `open_terminal`, for a line the IDE then types (`type_when_ready`): `chosen` false, the default shell.
+pub async fn open_in(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, cwd: Option<String>, chosen: bool) -> Result<PanelInfo, String> {
     let (ws, root) = {
         let a = core.app.lock().unwrap();
         let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
@@ -30,7 +46,7 @@ pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'
         Some(c) => crate::projects::confined(&core, ws, &c)?,
         None => root,
     };
-    let term_id = terms.spawn(&dir, 80, 24)?;
+    let term_id = spawn_shell(&core, &terms, ws, &dir, chosen)?;
     let info = add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
     schedule_save(&app, ws);
     Ok(info)
@@ -79,6 +95,12 @@ pub async fn resize_terminal(terms: State<'_, Terminals>, id: TermId, cols: u16,
 #[tauri::command]
 pub async fn ack_terminal(terms: State<'_, Terminals>, id: TermId, bytes: u64) -> Result<(), String> {
     terms.ack(id, bytes)
+}
+
+/// « Réglages › Terminal »: the shells found on this machine, the default one first.
+#[tauri::command]
+pub async fn terminal_shells() -> Result<Vec<ShellChoice>, String> {
+    tauri::async_runtime::spawn_blocking(shells).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

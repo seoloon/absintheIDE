@@ -1,23 +1,31 @@
 //! Integrated terminals: PTY processes owned by the core, displayed by whichever window shows their panel.
 //! The PTY never blocks on the UI: with no view attached its output only fills the history; with a view
 //! attached, the reader pauses while too much output is unacknowledged (flow control, ADR 0005).
+//! The reader also follows where the shell is (`shell::ShellTracker`, conception phase 3 §7): its state, its folder,
+//! and the project's command history live here, in the core, whichever window shows the terminal.
 pub mod flow;
+pub mod launch;
 pub mod scrollback;
+pub mod shell;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
-use crate::ids::TermId;
+use crate::events::{CoreEvent, EventSink};
+use crate::ids::{TermId, WorkspaceId};
 use flow::Flow;
 use scrollback::Scrollback;
+use shell::{Change, ShellState, ShellTracker};
 
 pub const SCROLLBACK_BYTES: usize = 1 << 20;
+/// Commands kept per project, in memory only: a command line may hold a secret, it is never written.
+pub const HISTORY_LINES: usize = 500;
 
 /// Sees every chunk of a terminal's output as it is read, before any view (a task's address finder): called on the
 /// PTY reader's thread, with no lock held. Keep it quick, it delays the output.
@@ -35,17 +43,30 @@ struct Shared {
     total: u64,
 }
 
+/// What the shell's marks said last.
+#[derive(Default)]
+struct ShellInfo {
+    state: ShellState,
+    cwd: Option<PathBuf>,
+}
+
 struct Term {
     writer: Mutex<Box<dyn Write + Send>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     shared: Arc<(Mutex<Shared>, Condvar)>,
+    shell: Arc<Mutex<ShellInfo>>,
 }
 
-#[derive(Default)]
+type History = Arc<Mutex<HashMap<WorkspaceId, VecDeque<String>>>>;
+
 pub struct Terminals {
     next: AtomicU32,
     map: Mutex<HashMap<TermId, Arc<Term>>>,
+    sink: Arc<dyn EventSink>,
+    /// `<données>/shell/`; `None` when its scripts could not be written: shells then start as in Phase 1.
+    scripts: Option<PathBuf>,
+    history: History,
 }
 
 /// PowerShell on Windows, `$SHELL` (else zsh) elsewhere.
@@ -63,7 +84,7 @@ pub fn default_shell_name() -> String {
     std::path::Path::new(&prog).file_stem().map_or(prog.clone(), |s| s.to_string_lossy().into_owned())
 }
 
-fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Condvar)>, mut observer: Option<Observer>) {
+fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Condvar)>, mut observer: Observer) {
     let (lock, cvar) = &*shared;
     let mut buf = [0u8; 16 * 1024];
     loop {
@@ -71,9 +92,7 @@ fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Con
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
-        if let Some(see) = observer.as_mut() {
-            see(&buf[..n]);
-        }
+        observer(&buf[..n]);
         let mut s = lock.lock().unwrap();
         s.history.push(&buf[..n]);
         s.total += n as u64;
@@ -97,18 +116,57 @@ fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Con
     }
 }
 
+/// A command line run in project `ws`: last in its history, once.
+fn remember(history: &History, ws: WorkspaceId, line: &str) {
+    let line = line.trim();
+    if line.is_empty() {
+        return;
+    }
+    let mut all = history.lock().unwrap();
+    let lines = all.entry(ws).or_default();
+    lines.retain(|l| l != line);
+    lines.push_back(line.to_string());
+    if lines.len() > HISTORY_LINES {
+        lines.pop_front();
+    }
+}
+
 impl Terminals {
+    /// `scripts`: `<données>/shell/`, where the shells' integration scripts are written (those that changed);
+    /// `sink` receives each terminal's `CoreEvent::TerminalShell`.
+    pub fn new(sink: Arc<dyn EventSink>, scripts: PathBuf) -> Self {
+        let scripts = match launch::install(&scripts) {
+            Ok(()) => Some(scripts),
+            Err(e) => {
+                eprintln!("intégration du shell : scripts non écrits dans {} : {e}", scripts.display());
+                None
+            }
+        };
+        Self { next: AtomicU32::new(0), map: Mutex::default(), sink, scripts, history: History::default() }
+    }
+
     fn get(&self, id: TermId) -> Result<Arc<Term>, String> {
         self.map.lock().unwrap().get(&id).cloned().ok_or_else(|| format!("terminal {id} inconnu"))
     }
 
-    pub fn spawn(&self, cwd: &Path, cols: u16, rows: u16) -> Result<TermId, String> {
-        self.spawn_cmd(default_shell(), cwd, cols, rows, None)
+    /// A shell for project `ws`: `shell` (« Réglages › Terminal »; `None`: `default_shell`), with its integration
+    /// script when `integration`, else started as in Phase 1.
+    pub fn spawn(&self, ws: WorkspaceId, shell: Option<&Path>, integration: bool, cwd: &Path, cols: u16, rows: u16) -> Result<TermId, String> {
+        let shell = shell.map_or_else(|| PathBuf::from(default_shell().get_argv()[0].clone()), Path::to_path_buf);
+        let cmd = match &self.scripts {
+            Some(dir) => launch::shell_command(&shell, launch::ShellKind::of(&shell), integration, dir),
+            None => CommandBuilder::new(&shell),
+        };
+        self.spawn_cmd(ws, cmd, cwd, cols, rows, None)
     }
 
-    /// `cmd` in a new PTY (its environment: `CommandBuilder::env`); `observer` sees its output first.
-    pub fn spawn_cmd(&self, mut cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
+    /// `cmd` in a new PTY for project `ws` (its environment: `CommandBuilder::env`); `observer` sees its output
+    /// first, after the shell's marks are read.
+    pub fn spawn_cmd(&self, ws: WorkspaceId, mut cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
         cmd.cwd(cwd);
+        let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
+        let shell = Arc::new(Mutex::new(ShellInfo::default()));
+        let observer = self.shell_observer(id, ws, shell.clone(), observer);
         let pair = native_pty_system().openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
         let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         drop(pair.slave);
@@ -120,10 +178,46 @@ impl Terminals {
         ));
         let for_reader = shared.clone();
         std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader, observer)).map_err(|e| e.to_string())?;
-        let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
-        let term = Term { writer: Mutex::new(writer), master: Mutex::new(pair.master), child: Mutex::new(child), shared };
+        let term = Term { writer: Mutex::new(writer), master: Mutex::new(pair.master), child: Mutex::new(child), shared, shell };
         self.map.lock().unwrap().insert(id, Arc::new(term));
         Ok(id)
+    }
+
+    /// Reads the shell's marks in each chunk, then hands it to `then`: one call per read, nothing copied.
+    fn shell_observer(&self, id: TermId, ws: WorkspaceId, info: Arc<Mutex<ShellInfo>>, mut then: Option<Observer>) -> Observer {
+        let (sink, history) = (self.sink.clone(), self.history.clone());
+        let mut tracker = ShellTracker::default();
+        Box::new(move |bytes: &[u8]| {
+            tracker.feed(bytes);
+            for change in tracker.changes() {
+                match change {
+                    Change::State(state) => {
+                        info.lock().unwrap().state = *state;
+                        sink.to_all(CoreEvent::TerminalShell { term: id, state: *state });
+                    }
+                    Change::Cwd(dir) => info.lock().unwrap().cwd = Some(PathBuf::from(dir)),
+                    Change::Command(line) => remember(&history, ws, line),
+                }
+            }
+            if let Some(see) = then.as_mut() {
+                see(bytes);
+            }
+        })
+    }
+
+    /// Where the terminal's shell is (`Unknown` without integration).
+    pub fn shell_state(&self, id: TermId) -> Result<ShellState, String> {
+        Ok(self.get(id)?.shell.lock().unwrap().state)
+    }
+
+    /// The shell's folder, as its integration last said.
+    pub fn cwd(&self, id: TermId) -> Result<Option<PathBuf>, String> {
+        Ok(self.get(id)?.shell.lock().unwrap().cwd.clone())
+    }
+
+    /// The commands run in the project's terminals, oldest first (`HISTORY_LINES` at most, memory only).
+    pub fn history(&self, ws: WorkspaceId) -> Vec<String> {
+        self.history.lock().unwrap().get(&ws).map(|h| h.iter().cloned().collect()).unwrap_or_default()
     }
 
     /// Replays the history to `out`, then streams live output to it (replacing any previous view).
@@ -228,6 +322,7 @@ impl Terminals {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::RecordingSink;
     use std::sync::mpsc;
 
     struct Collector(mpsc::Sender<Vec<u8>>);
@@ -243,17 +338,17 @@ mod tests {
         c
     }
 
-    #[test]
-    fn terminal_output_reaches_attached_view_and_history() {
-        let terms = Terminals::default();
-        let (tx, rx) = mpsc::channel();
-        let (seen_tx, seen_rx) = mpsc::channel();
-        let observer: Observer = Box::new(move |b: &[u8]| { let _ = seen_tx.send(b.len()); });
-        let id = terms.spawn_cmd(echo_cmd(), &std::env::temp_dir(), 80, 24, Some(observer)).unwrap();
-        terms.attach(id, Box::new(Collector(tx))).unwrap();
-        let mut got = Vec::new();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while std::time::Instant::now() < deadline && !String::from_utf8_lossy(&got).contains("absinthe-ok") {
+    fn terminals() -> (Terminals, Arc<RecordingSink>, tempfile::TempDir) {
+        let sink = Arc::new(RecordingSink::default());
+        // A space and accents in every path: the scripts' folder, the shell's folder.
+        let dir = tempfile::Builder::new().prefix("absinthe été ").tempdir().unwrap();
+        (Terminals::new(sink.clone(), dir.path().join("shell")), sink, dir)
+    }
+
+    /// Output until `done` says so, at most `secs`.
+    fn read_until(terms: &Terminals, id: TermId, rx: &mpsc::Receiver<Vec<u8>>, got: &mut Vec<u8>, secs: u64, mut done: impl FnMut(&[u8]) -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+        while std::time::Instant::now() < deadline && !done(got) {
             if let Ok(b) = rx.recv_timeout(Duration::from_millis(200)) {
                 // ConPTY asks for the cursor position (DSR) and waits for the answer, as xterm.js gives it.
                 if b.windows(4).any(|w| w == b"\x1b[6n") {
@@ -262,10 +357,93 @@ mod tests {
                 got.extend(b);
             }
         }
+    }
+
+    #[test]
+    fn terminal_output_reaches_attached_view_and_history() {
+        let (terms, _, _dir) = terminals();
+        let (tx, rx) = mpsc::channel();
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let observer: Observer = Box::new(move |b: &[u8]| { let _ = seen_tx.send(b.len()); });
+        let id = terms.spawn_cmd(WorkspaceId(1), echo_cmd(), &std::env::temp_dir(), 80, 24, Some(observer)).unwrap();
+        terms.attach(id, Box::new(Collector(tx))).unwrap();
+        let mut got = Vec::new();
+        read_until(&terms, id, &rx, &mut got, 10, |g| String::from_utf8_lossy(g).contains("absinthe-ok"));
         assert!(String::from_utf8_lossy(&got).contains("absinthe-ok"), "got: {:?}", String::from_utf8_lossy(&got));
         assert!(terms.bytes(id).unwrap() > 0);
         assert!(seen_rx.try_iter().sum::<usize>() > 0, "the observer saw the output");
         terms.kill(id);
         assert!(terms.bytes(id).is_err(), "killed terminal is forgotten");
+    }
+
+    /// Windows PowerShell 5.1 under the `Restricted` policy: the integration still runs (`-EncodedCommand`), and the
+    /// states, the folder and the history follow a command.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_integration_under_restricted_policy() {
+        let (terms, sink, dir) = terminals();
+        let mut cmd = launch::shell_command(Path::new("powershell.exe"), launch::ShellKind::PowerShell, true, &dir.path().join("shell"));
+        cmd.env("PSExecutionPolicyPreference", "Restricted");
+        let ws = WorkspaceId(7);
+        let id = terms.spawn_cmd(ws, cmd, dir.path(), 120, 30, None).unwrap();
+        let (tx, rx) = mpsc::channel();
+        terms.attach(id, Box::new(Collector(tx))).unwrap();
+        let states = || -> Vec<ShellState> {
+            sink.0.lock().unwrap().iter().filter_map(|(_, e)| match e { CoreEvent::TerminalShell { term, state } if *term == id => Some(*state), _ => None }).collect()
+        };
+        let mut got = Vec::new();
+        read_until(&terms, id, &rx, &mut got, 30, |_| terms.shell_state(id) == Ok(ShellState::Input));
+        assert_eq!(terms.shell_state(id), Ok(ShellState::Input), "prompt shown; output: {:?}", String::from_utf8_lossy(&got));
+        // The prompt's text lies between its marks, in the order of the output.
+        let text = String::from_utf8_lossy(&got).into_owned();
+        let (a, b) = (text.find("\x1b]633;A\x07").unwrap(), text.find("\x1b]633;B\x07").unwrap());
+        assert!(text[a..b].contains("PS ") && text[a..b].contains('>'), "prompt between A and B: {:?}", &text[a..b]);
+        assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap()), Some(dir.path().canonicalize().unwrap()));
+
+        let before = got.len();
+        terms.write(id, b"Get-ExecutionPolicy\r").unwrap();
+        read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(&g[before..]).contains("Restricted") && states().ends_with(&[ShellState::Input]) && states().contains(&ShellState::Running));
+        assert!(String::from_utf8_lossy(&got[before..]).contains("Restricted"), "output: {:?}", String::from_utf8_lossy(&got[before..]));
+        let seen = states();
+        assert_eq!(seen[seen.len() - 3..], [ShellState::Running, ShellState::Prompt, ShellState::Input], "all: {seen:?}");
+        assert_eq!(terms.history(ws), ["Get-ExecutionPolicy"]);
+        assert!(terms.history(WorkspaceId(8)).is_empty(), "per project");
+        terms.kill(id);
+    }
+
+    /// Git Bash (when installed): `--init-file`, the states around a command, then `vim` on the alternate screen.
+    #[cfg(windows)]
+    #[test]
+    fn git_bash_integration_and_vim() {
+        let bash = Path::new(r"C:\Program Files\Git\bin\bash.exe");
+        if !bash.is_file() {
+            eprintln!("Git Bash absent: test skipped");
+            return;
+        }
+        let (terms, _, dir) = terminals();
+        let ws = WorkspaceId(3);
+        let id = terms.spawn(ws, Some(bash), true, dir.path(), 120, 30).unwrap();
+        let (tx, rx) = mpsc::channel();
+        terms.attach(id, Box::new(Collector(tx))).unwrap();
+        let mut got = Vec::new();
+        read_until(&terms, id, &rx, &mut got, 30, |_| terms.shell_state(id) == Ok(ShellState::Input));
+        assert_eq!(terms.shell_state(id), Ok(ShellState::Input), "output: {:?}", String::from_utf8_lossy(&got));
+        assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap()), Some(dir.path().canonicalize().unwrap()), "Git Bash's /c/… folder as C:/…");
+
+        let before = got.len();
+        terms.write(id, b"echo 'a;b' | cat\r").unwrap();
+        read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(&g[before..]).contains("\x1b]633;D;0") && terms.shell_state(id) == Ok(ShellState::Input));
+        assert_eq!(terms.history(ws), ["echo 'a;b' | cat"], "output: {:?}", String::from_utf8_lossy(&got[before..]));
+
+        let before = got.len();
+        terms.write(id, b"vim\r").unwrap();
+        read_until(&terms, id, &rx, &mut got, 30, |_| terms.shell_state(id) == Ok(ShellState::Running));
+        assert_eq!(terms.shell_state(id), Ok(ShellState::Running), "output: {:?}", String::from_utf8_lossy(&got[before..]));
+        let before = got.len();
+        terms.write(id, b"\x1b:q!\r").unwrap();
+        read_until(&terms, id, &rx, &mut got, 30, |_| terms.shell_state(id) == Ok(ShellState::Input));
+        assert_eq!(terms.shell_state(id), Ok(ShellState::Input), "output: {:?}", String::from_utf8_lossy(&got[before..]));
+        assert_eq!(terms.history(ws), ["echo 'a;b' | cat", "vim"]);
+        terms.kill(id);
     }
 }

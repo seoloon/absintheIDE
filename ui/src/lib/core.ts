@@ -41,7 +41,9 @@ export type CoreEvent =
   | { type: "gitLog"; workspace: number; text: string }
   | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
-  | { type: "depsUpdated"; workspace: number; deps: DepsView };
+  | { type: "depsUpdated"; workspace: number; deps: DepsView }
+  /** A terminal's shell changed state (its integration's marks; `running` on the alternate screen too). */
+  | { type: "terminalShell"; term: number; state: "unknown" | "prompt" | "input" | "running" };
 
 /** What the project is made of (`absinthe_project::ProjectProfile`); `dir` / `cwd` relative to the root (`""`: the root). */
 export interface ProjectProfile {
@@ -182,6 +184,8 @@ export const core = {
   panelCloseRisk: (window: string, id: string) => invoke<"unsaved" | "running" | null>("panel_close_risk", { window, id }),
   /** `cwd`: a folder of the project (default: its root). */
   openTerminal: (window: string, cwd?: string) => invoke<PanelInfo>("open_terminal", { window, cwd: cwd ?? null }),
+  /** « Réglages › Terminal »: the shells found on this machine, the default one first. */
+  terminalShells: () => invoke<{ label: string; path: string }[]>("terminal_shells"),
   revealPath: (workspace: number, path: string) => invoke<void>("reveal_path", { workspace, path }),
   quitApp: () => invoke<void>("quit_app"),
   /** `server`: the editor's channel (`lsp` of `open_document`). */

@@ -381,7 +381,7 @@ pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<
         Some(c) => c,
         None => find_cargo_dir(project(&core, &window)?.1).await?.ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
     };
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, Some(cwd)).await?;
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(cwd), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, line).await?;
     }

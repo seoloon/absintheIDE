@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::ids::{DocId, PanelId, TermId, WindowId, WorkspaceId};
 use crate::registry::{DropTarget, PanelInfo};
 use crate::settings::{Keybindings, Settings};
+use crate::terminal::shell::ShellState;
 
 pub trait EventSink: Send + Sync {
     fn to_window(&self, window: &WindowId, ev: CoreEvent);
@@ -66,6 +67,9 @@ pub enum CoreEvent {
     /// A task of the project (`task`: its id) runs in terminal `term`, or ended; `url`: the local address its output
     /// showed (`http://localhost:1420/`).
     TaskState { workspace: WorkspaceId, task: String, term: TermId, running: bool, url: Option<String> },
+    /// A terminal's shell changed state (its integration's marks, or the alternate screen): suggestions are offered
+    /// in `input` only.
+    TerminalShell { term: TermId, state: ShellState },
     /// Files found by the window's search `search` since the last event (`absinthe_search::FileMatches[]`), gathered
     /// for 50 ms; `done`: the search ended (`truncated`: at its cap of matches).
     /// `error`: why the search stopped short (sent with `done`).

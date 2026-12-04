@@ -204,7 +204,7 @@ pub async fn run_config_save(app: AppHandle, core: State<'_, Core>, window: Wind
 pub async fn tool_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, id: String) -> Result<PanelInfo, String> {
     let (ws, _) = project(&core, &window)?;
     let command = core.project.profile(ws).and_then(|p| p.recommended_tools.into_iter().find(|t| t.id == id)).and_then(|t| t.install).ok_or_else(|| format!("aucune installation connue pour « {id} »"))?;
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, None).await?;
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await?;
     }

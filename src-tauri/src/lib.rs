@@ -96,9 +96,9 @@ pub(crate) async fn restore_preview(app: &AppHandle, ws: WorkspaceId, path: &Pat
     Some(PanelKind::MarkdownPreview { doc, path: path.display().to_string() })
 }
 
-/// Re-creates a saved terminal panel with a fresh shell. Terminals arrive in Task 9.
-pub(crate) fn restore_terminal(app: &AppHandle, _ws: WorkspaceId, root: &Path) -> Option<PanelKind> {
-    let term_id = app.state::<absinthe_core::terminal::Terminals>().spawn(root, 80, 24).ok()?;
+/// Re-creates a saved terminal panel with a fresh shell.
+pub(crate) fn restore_terminal(app: &AppHandle, ws: WorkspaceId, root: &Path) -> Option<PanelKind> {
+    let term_id = terminals::spawn_shell(&app.state::<Core>(), &app.state::<Terminals>(), ws, root, true).ok()?;
     Some(PanelKind::Terminal { term_id })
 }
 
@@ -124,7 +124,6 @@ pub fn run() {
         .manage(chrome::TrafficLights::default())
         .manage(watcher::Watchers::default())
         .manage(git::Picked::default())
-        .manage(absinthe_core::terminal::Terminals::default())
         // Fires only for the macOS app menu (no menu elsewhere).
         .on_menu_event(|app, e| {
             if e.id() == quit::QUIT_ID {
@@ -138,7 +137,9 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let config_dir = lsp::config_dir(app.path().app_config_dir()?);
-            app.manage(Core::new(app.handle().clone(), data_dir, &config_dir));
+            app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
+            // Its scripts are written into `<données>/shell/` now, those that changed.
+            app.manage(Terminals::new(app.state::<Core>().sink.clone(), data_dir.join("shell")));
             app.manage(settings::watch_keybindings(app.handle(), config_dir.join(absinthe_core::settings::KEYBINDINGS)));
             // Built here rather than by tauri.conf.json (`create: false`): « Coller » in the menus reads the clipboard.
             let home = app.config().app.windows.iter().find(|w| w.label == "home").cloned().ok_or("fenêtre home absente de la configuration")?;
@@ -240,6 +241,7 @@ pub fn run() {
             terminals::resize_terminal,
             terminals::ack_terminal,
             terminals::terminal_bytes,
+            terminals::terminal_shells,
             status::window_status,
             status::app_memory,
             status::perf_mode,

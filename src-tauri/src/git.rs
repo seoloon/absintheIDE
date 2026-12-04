@@ -402,7 +402,7 @@ pub async fn git_command_line(core: State<'_, Core>, window: WindowId, op: GitOp
 pub async fn git_retry_in_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, op: GitOp) -> Result<PanelInfo, String> {
     let (ws, repo) = repo_of(&core, &window)?;
     let command = repo.command_line(&op).await?;
-    let term_id = terms.spawn(&repo.root, 80, 24)?;
+    let term_id = crate::terminals::spawn_shell(&core, &terms, ws, &repo.root, false)?;
     let info = crate::windows::add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
     crate::windows::schedule_save(&app, ws);
     crate::terminals::type_when_ready(app, term_id, command).await?;
@@ -626,7 +626,7 @@ pub async fn git_gh_terminal(app: AppHandle, core: State<'_, Core>, terms: State
     if command != GH_INSTALL && command != GH_LOGIN {
         return Err("La commande a changé : relisez-la avant de l'exécuter.".into());
     }
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, None).await?;
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await?;
     }
@@ -711,7 +711,7 @@ pub async fn git_install_system(app: AppHandle, core: State<'_, Core>, terms: St
     if command != SYSTEM_INSTALL {
         return Err("La commande d'installation a changé : relisez-la avant de l'exécuter.".into());
     }
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, None).await?;
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await?;
     }

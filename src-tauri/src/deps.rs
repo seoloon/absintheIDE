@@ -227,7 +227,7 @@ pub async fn deps_command(core: State<'_, Core>, window: WindowId, manager: PmKi
 pub async fn deps_run(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, manager: PmKind, dir: String, action: Action) -> Result<PanelInfo, String> {
     let (_, root, cmd) = command_of(&core, &window, manager, &dir, &action).await?;
     let cwd = root.join(&cmd.cwd).to_string_lossy().into_owned();
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, Some(cwd)).await?;
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(cwd), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, cmd.line).await?;
     }

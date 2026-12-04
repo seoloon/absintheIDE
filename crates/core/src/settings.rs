@@ -46,6 +46,10 @@ pub struct Settings {
     pub git_fetch_minutes: u32,
     /// « Toujours --force-with-lease »: Push replaces remote commits (never a bare `--force`), after confirmation.
     pub git_force_with_lease: bool,
+    /// « Intégration du shell » : new terminals mark their prompt and commands (OSC 633); off: started as in Phase 1.
+    pub shell_integration: bool,
+    /// « Shell » : the program of new terminals (`launch::shells`); `None`: the default one.
+    pub terminal_shell: Option<String>,
 }
 
 impl Default for Settings {
@@ -59,6 +63,8 @@ impl Default for Settings {
             git_path: None,
             git_fetch_minutes: 0,
             git_force_with_lease: false,
+            shell_integration: true,
+            terminal_shell: None,
         }
     }
 }
@@ -128,7 +134,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true };
+        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()) };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }
