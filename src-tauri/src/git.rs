@@ -19,6 +19,7 @@ use absinthe_git::log::{CommitDetail, LogPage, LogPages, LogQuery};
 use absinthe_git::refs::{redact, Branch, Remote, Rev, Stash, Worktree};
 use absinthe_git::status::Status;
 use absinthe_git::{GitError, GitOp, LocalGit, Loss, Repo};
+use absinthe_project::complete::GitNames;
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -48,6 +49,9 @@ struct ProjectGit {
     generation: u64,
     /// Why git refused the repository (« dubious ownership », a damaged `.git`), shown by the panel.
     error: Option<String>,
+    /// For the terminal's suggestions: read again when the refs change (`refresh_names`), the changed files with each
+    /// status; never during a completion.
+    names: GitNames,
 }
 
 /// The writes under way of a project: cancelled one by one (« Annuler ») or all with the project (or the app).
@@ -181,7 +185,7 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
         if let Some(e) = &refused {
             crate::cargo::push_capped(&mut log, &format!("Dépôt Git refusé : {e}\n"));
         }
-        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused };
+        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused, names: GitNames::default() };
         if let Some(r) = &entry.refresher {
             r.request();
         }
@@ -190,6 +194,7 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     };
     // Dropped unlocked: a git dir watcher's thread may be waiting for the lock (`request`).
     drop(old);
+    refresh_names(&app, ws);
     if repo.is_none() {
         emit_ws(&core, ws, CoreEvent::GitStatus { workspace: ws, status: Value::Null });
     } else if settings.git_fetch_minutes > 0 {
@@ -224,17 +229,48 @@ pub fn request(core: &Core, ws: WorkspaceId) {
 
 fn published(app: &AppHandle, ws: WorkspaceId, status: Result<Status, GitError>) {
     let core = app.state::<Core>();
-    let status = match status {
-        Ok(s) => serde_json::to_value(s).unwrap_or(Value::Null),
+    let (status, changed) = match status {
+        Ok(s) => {
+            let changed: Vec<String> = s.entries.iter().map(|e| e.path.clone()).collect();
+            (serde_json::to_value(s).unwrap_or(Value::Null), changed)
+        }
         Err(e) => return log(app, ws, format!("git status : {}\n", describe(&e))),
     };
     match core.git.projects.lock().unwrap().get_mut(&ws) {
         // Read again after late file events (a checkout's last writes) but unchanged: the windows have it.
         Some(p) if p.status == status => return,
-        Some(p) => p.status = status.clone(),
+        Some(p) => {
+            p.status = status.clone();
+            if let Some(r) = &p.repo {
+                p.names.changed = changed.iter().map(|f| r.root.join(f)).collect();
+            }
+        }
         None => return,
     }
     emit_ws(&core, ws, CoreEvent::GitStatus { workspace: ws, status });
+}
+
+/// Reads the branches, remotes and tags again (the project opened, or its refs changed), for the terminal's
+/// suggestions.
+// shortcut: two reads in flight may end out of order (the older names kept until the next change of the refs); add a
+// generation if it shows.
+pub fn refresh_names(app: &AppHandle, ws: WorkspaceId) {
+    let Some(repo) = app.state::<Core>().git.projects.lock().unwrap().get(&ws).and_then(|p| p.repo.clone()) else { return };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let (branches, remotes, tags) = tokio::join!(repo.branches(), repo.remotes(), repo.tags());
+        let core = app.state::<Core>();
+        let mut projects = core.git.projects.lock().unwrap();
+        let Some(p) = projects.get_mut(&ws) else { return };
+        p.names.branches = branches.map(|b| b.into_iter().map(|b| b.name).collect()).unwrap_or_default();
+        p.names.remotes = remotes.map(|r| r.into_iter().map(|r| r.name).collect()).unwrap_or_default();
+        p.names.tags = tags.unwrap_or_default();
+    });
+}
+
+/// Git's names of the project, as last read (`refresh_names`).
+pub fn names(core: &Core, ws: WorkspaceId) -> Option<GitNames> {
+    core.git.projects.lock().unwrap().get(&ws).map(|p| p.names.clone())
 }
 
 /// The git dir when the project's watcher does not see it: watched on its own, its status changes only.
@@ -249,6 +285,7 @@ fn watch_git_dir(app: &AppHandle, ws: WorkspaceId, root: &Path, repo: &Repo) -> 
         let Ok(ev) = res else { return };
         if ev.paths.iter().any(|p| p.strip_prefix(&base).is_ok_and(git_dir_signal)) {
             request(&app.state::<Core>(), ws);
+            refresh_names(&app, ws);
         }
     })
     .ok()?;

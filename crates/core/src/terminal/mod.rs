@@ -56,6 +56,9 @@ struct Term {
     child: Mutex<Box<dyn Child + Send + Sync>>,
     shared: Arc<(Mutex<Shared>, Condvar)>,
     shell: Arc<Mutex<ShellInfo>>,
+    kind: launch::ShellKind,
+    /// Where the shell started.
+    dir: PathBuf,
 }
 
 type History = Arc<Mutex<HashMap<WorkspaceId, VecDeque<String>>>>;
@@ -182,17 +185,17 @@ impl Terminals {
             }
             _ => CommandBuilder::new(&shell),
         };
-        self.spawn_with(ws, cmd, cwd, cols, rows, None, nonce)
+        self.spawn_with(ws, cmd, kind, cwd, cols, rows, None, nonce)
     }
 
     /// `cmd` in a new PTY for project `ws` (its environment: `CommandBuilder::env`); `observer` sees its output
     /// after the view, once the shell's marks are read. No integration: it never reaches `Input`.
     pub fn spawn_cmd(&self, ws: WorkspaceId, cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
-        self.spawn_with(ws, cmd, cwd, cols, rows, observer, nonce())
+        self.spawn_with(ws, cmd, launch::ShellKind::Other, cwd, cols, rows, observer, nonce())
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn spawn_with(&self, ws: WorkspaceId, mut cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>, nonce: String) -> Result<TermId, String> {
+    fn spawn_with(&self, ws: WorkspaceId, mut cmd: CommandBuilder, kind: launch::ShellKind, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>, nonce: String) -> Result<TermId, String> {
         cmd.cwd(cwd);
         let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let shell = Arc::new(Mutex::new(ShellInfo::default()));
@@ -208,7 +211,7 @@ impl Terminals {
         ));
         let for_reader = shared.clone();
         std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader, observer)).map_err(|e| e.to_string())?;
-        let term = Term { writer: Mutex::new(writer), master: Mutex::new(pair.master), child: Mutex::new(child), shared, shell };
+        let term = Term { writer: Mutex::new(writer), master: Mutex::new(pair.master), child: Mutex::new(child), shared, shell, kind, dir: cwd.to_path_buf() };
         self.map.lock().unwrap().insert(id, Arc::new(term));
         Ok(id)
     }
@@ -243,6 +246,13 @@ impl Terminals {
     /// The shell's folder, as its integration last said.
     pub fn cwd(&self, id: TermId) -> Result<Option<PathBuf>, String> {
         Ok(self.get(id)?.shell.lock().unwrap().cwd.clone())
+    }
+
+    /// The shell's kind and folder (as its integration last said, else where it started): what its suggestions need.
+    pub fn shell_place(&self, id: TermId) -> Result<(launch::ShellKind, PathBuf), String> {
+        let term = self.get(id)?;
+        let cwd = term.shell.lock().unwrap().cwd.clone();
+        Ok((term.kind, cwd.unwrap_or_else(|| term.dir.clone())))
     }
 
     /// The project closed: its history goes.
@@ -421,7 +431,7 @@ mod tests {
         cmd.env("PSExecutionPolicyPreference", "Restricted");
         cmd.env("ABSINTHE_NONCE", "5eed");
         let ws = WorkspaceId(7);
-        let id = terms.spawn_with(ws, cmd, dir.path(), 120, 30, None, "5eed".into()).unwrap();
+        let id = terms.spawn_with(ws, cmd, launch::ShellKind::PowerShell, dir.path(), 120, 30, None, "5eed".into()).unwrap();
         let (tx, rx) = mpsc::channel();
         terms.attach(id, Box::new(Collector(tx))).unwrap();
         let states = || -> Vec<ShellState> {
@@ -508,7 +518,7 @@ mod tests {
         cmd.args(["-NoProfile", "-NoLogo", "-NoExit", "-EncodedCommand", &launch::encoded(&script)]);
         cmd.env("ABSINTHE_NONCE", "1234abcd");
         let ws = WorkspaceId(9);
-        let id = terms.spawn_with(ws, cmd, dir.path(), 120, 30, None, "1234abcd".into()).unwrap();
+        let id = terms.spawn_with(ws, cmd, launch::ShellKind::PowerShell, dir.path(), 120, 30, None, "1234abcd".into()).unwrap();
         let (tx, rx) = mpsc::channel();
         terms.attach(id, Box::new(Collector(tx))).unwrap();
         let states = || -> Vec<ShellState> {

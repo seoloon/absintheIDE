@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BINDINGS, comboKeys, comboLabel, matchShortcut, setEffectiveBindings, shortcutLabel, terminalKeeps, type Binding, type ShortcutId } from "./keymap.ts";
+import { BINDINGS, comboKeys, comboLabel, matchShortcut, setEffectiveBindings, shortcutLabel, terminalKeeps, type ShortcutId } from "./keymap.ts";
 import { effectiveBindings, formatCombo, parseCombo, recordCombo, type Combo } from "./keybindings.ts";
 
 const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({
@@ -26,8 +26,10 @@ test("conflicts_and_altgr_are_reported", () => {
   // A window shortcut is taken before the editor's: Alt+Entrée would never reach « Afficher les corrections ».
   assert.deepEqual(sorted(effectiveBindings(BINDINGS, { palette: "Alt+Entrée" }, false).conflicts).map((c) => c.id), ["palette", "quickFix"]);
   // The editor and a terminal never have the focus together: the same keys are no conflict.
-  const withTerminal: Binding[] = [...BINDINGS, { id: "terminalSuggest" as ShortcutId, label: "Suggestions du terminal", key: " ", display: "Espace", ctrl: true, scope: "terminal" }];
-  assert.deepEqual(effectiveBindings(withTerminal, {}, false).conflicts, []);
+  const of = (id: ShortcutId) => BINDINGS.find((b) => b.id === id)!;
+  assert.equal(formatCombo(of("terminalSuggest"), false), formatCombo(of("completion"), false), "Ctrl+Espace in both, no conflict (checked above)");
+  assert.equal(matchShortcut(key(" ", { ctrlKey: true }), false, "terminal"), "terminalSuggest");
+  assert.equal(matchShortcut(key(" ", { ctrlKey: true }), false, "window"), null, "never taken from the window");
   // CodeMirror's search keys (F3, Maj+F3) and Mod-Enter, which the commit message field (no code editor) shares.
   assert.deepEqual(effectiveBindings(BINDINGS, { palette: "F3" }, false).conflicts, [{ id: "palette", with: "Occurrence suivante (éditeur)" }]);
   assert.deepEqual(effectiveBindings(BINDINGS, { format: "Maj+F3" }, false).conflicts, [{ id: "format", with: "Occurrence précédente (éditeur)" }]);

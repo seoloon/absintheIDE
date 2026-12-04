@@ -202,6 +202,18 @@ async function licenses(root, manifest, lock) {
     "",
     "Sous Linux (hors périmètre), native-tls passerait par openssl, openssl-sys, openssl-macros, openssl-probe, foreign-types et vcpkg : présents dans `Cargo.lock`, ils ne sont compilés ni sous Windows ni sous macOS.",
   );
+  // The terminal's completion specifications, compiled in as data (`scripts/fig-specs.mjs`).
+  const fig = join(root, "crates", "project", "fig");
+  md.push(
+    "",
+    `## ${read(join(fig, "VERSION")).trim()}`,
+    "",
+    "Spécifications d'autocomplétion du terminal, compilées dans l'application comme données (`crates/project/fig/`, converties en JSON par `scripts/fig-specs.mjs` : ni fonction ni générateur). Licence : MIT. Source : https://github.com/withfig/autocomplete",
+    "",
+    "```text",
+    read(join(fig, "LICENSE")).replace(/\r\n/g, "\n").trimEnd(),
+    "```",
+  );
   writeIfChanged(join(root, "THIRD_PARTY_LICENSES.md"), md.join("\n") + "\n");
 }
 

@@ -476,3 +476,31 @@ Compilées dans l'application (`crates/project`, index de crates.io en HTTPS par
 | security-framework-sys (macOS) | 2.17.0 | MIT OR Apache-2.0 |
 
 Sous Linux (hors périmètre), native-tls passerait par openssl, openssl-sys, openssl-macros, openssl-probe, foreign-types et vcpkg : présents dans `Cargo.lock`, ils ne sont compilés ni sous Windows ni sous macOS.
+
+## @withfig/autocomplete 2.692.3
+
+Spécifications d'autocomplétion du terminal, compilées dans l'application comme données (`crates/project/fig/`, converties en JSON par `scripts/fig-specs.mjs` : ni fonction ni générateur). Licence : MIT. Source : https://github.com/withfig/autocomplete
+
+```text
+MIT License
+
+Copyright (c) 2021 Hercules Labs Inc. (Fig)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

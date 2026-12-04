@@ -122,6 +122,7 @@ function GitSettings() {
 /** « Terminal »: the shell of new terminals and its integration (conception phase 3 §7). */
 function TerminalSettings() {
   const s = useSyncExternalStore(subscribeSettings, settings);
+  const shortcut = useShortcutLabel();
   const [shells, setShells] = useState<{ label: string; path: string }[]>([]);
   useEffect(() => void core.terminalShells().then(setShells, () => setShells([])), []);
   const fallback = shells[0]?.path ?? "";
@@ -139,6 +140,9 @@ function TerminalSettings() {
         </Row>
         <Row label="Intégration du shell" hint="Repère l’invite, la saisie et la commande en cours (suggestions du terminal), sans modifier vos fichiers de configuration. Désactivée : le shell démarre comme avant. Pour les nouveaux terminaux.">
           <Switch label="Intégration du shell" checked={s.shellIntegration} onChange={(shellIntegration) => void updateSettings({ shellIntegration })} />
+        </Row>
+        <Row label="Suggestions" hint={`Propose sous-commandes, options, scripts du projet, branches et chemins pendant la saisie (après une espace ou un tiret, ou ${shortcut("terminalSuggest")}). Rien n’est exécuté pour les trouver. Demande l’intégration du shell.`}>
+          <Switch label="Suggestions" checked={s.terminalSuggestions} onChange={(terminalSuggestions) => void updateSettings({ terminalSuggestions })} />
         </Row>
       </div>
     </>

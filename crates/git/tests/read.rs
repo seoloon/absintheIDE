@@ -200,6 +200,9 @@ async fn worktrees_and_stashes_are_listed() {
     assert_eq!(summary, [("feat", Some("main"), 0, 1, false), ("main", None, 0, 0, true)]);
     assert!(branches[1].last_commit_time > 0);
 
+    git(&dir, &["tag", "v1"]);
+    assert_eq!(repo.tags().await.unwrap(), ["v1"]);
+
     let remotes = repo.remotes().await.unwrap();
     assert_eq!(remotes.len(), 1);
     let r = &remotes[0];

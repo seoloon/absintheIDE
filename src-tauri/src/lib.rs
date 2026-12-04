@@ -14,6 +14,7 @@ mod search;
 mod settings;
 mod state;
 mod status;
+mod term_complete;
 mod terminals;
 mod watcher;
 mod windows;
@@ -242,6 +243,9 @@ pub fn run() {
             terminals::ack_terminal,
             terminals::terminal_bytes,
             terminals::terminal_shells,
+            term_complete::term_complete,
+            term_complete::term_accept,
+            term_complete::terminal_state,
             status::window_status,
             status::app_memory,
             status::perf_mode,

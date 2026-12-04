@@ -89,6 +89,12 @@ impl Repo {
         Ok(String::from_utf8_lossy(&out).lines().filter_map(branch).collect())
     }
 
+    /// Tag names, newest first.
+    pub async fn tags(&self) -> Result<Vec<String>, GitError> {
+        let out = self.read(&["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags"]).await?;
+        Ok(String::from_utf8_lossy(&out).lines().map(str::to_string).collect())
+    }
+
     pub async fn remotes(&self) -> Result<Vec<Remote>, GitError> {
         let out = self.read(&["remote", "-v"]).await?;
         let mut remotes: Vec<Remote> = Vec::new();

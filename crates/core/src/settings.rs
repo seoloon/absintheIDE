@@ -50,6 +50,8 @@ pub struct Settings {
     pub shell_integration: bool,
     /// « Shell » : the program of new terminals (`launch::shells`); `None`: the default one.
     pub terminal_shell: Option<String>,
+    /// « Suggestions » of the terminals (their menu, `Ctrl+Espace`); off: every key goes to the shell.
+    pub terminal_suggestions: bool,
 }
 
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             git_force_with_lease: false,
             shell_integration: true,
             terminal_shell: None,
+            terminal_suggestions: true,
         }
     }
 }
@@ -134,7 +137,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()) };
+        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }

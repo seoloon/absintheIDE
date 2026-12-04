@@ -8,7 +8,8 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange"
   | "runTask" | "stopTask"
   | "searchPanel" | "searchCase" | "searchWord" | "searchRegex" | "depsPanel"
-  | "palette" | "quickOpen" | "commands" | "goToLine";
+  | "palette" | "quickOpen" | "commands" | "goToLine"
+  | "terminalSuggest";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -67,6 +68,8 @@ export const BINDINGS: Binding[] = [
   { id: "format", label: "Formater le document", key: "f", shift: true, alt: true, scope: "editor" },
   { id: "rename", label: "Renommer le symbole", key: "F2", scope: "editor" },
   { id: "quickFix", label: "Afficher les corrections", key: "Enter", display: "Entrée", alt: true, scope: "editor" },
+  // The terminal's suggestions: the editor's keys, in the terminal (its own scope: no conflict with « completion »).
+  { id: "terminalSuggest", label: "Afficher les suggestions (terminal)", key: " ", display: "Espace", ctrl: true, scope: "terminal" },
   // Debugging, as in VS Code (F-keys: the same on every layout). The window takes them before the webview, whose F5
   // would reload it. F5 starts the chosen configuration, or continues a stopped program.
   { id: "debugStart", label: "Déboguer / Continuer", key: "f5", display: "F5" },

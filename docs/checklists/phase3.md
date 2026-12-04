@@ -18,3 +18,17 @@ Colonne **Windows (assistant)** : vérifié par l'assistant (tests du cœur, ou 
 | zsh (macOS) : `echo $ZDOTDIR` donne la valeur de l'utilisateur (vide s'il n'en a pas), son `.zshenv` et son `.zshrc` sont lus (un alias à lui marche), `echo $HISTFILE` donne son fichier (`~/.zsh_history`), pas `<données>/shell/zsh/…`, et ↑ rappelle ses commandes d'avant, états autour d'une commande, `vim` → exécution, thème (powerlevel10k, starship) intact | — (absent ; `zsh_zdotdir_is_restored`) | — | |
 | bash de macOS : `~/.bashrc` lu, états, `vim` → exécution | — | — | |
 | fish : `config.fish` lu, son `fish_prompt` gardé (avec le statut de la dernière commande), états autour d'une commande | absent de cette machine (`fish_init_command_sources_script`) | | |
+
+## Autocomplétion du terminal (Task 12)
+
+Les « générateurs » des spécifications Fig ne sont jamais exécutés (test `script_generators_are_never_run`). Touches interceptées seulement menu ouvert ; `Ctrl+Espace` seulement quand le shell attend une saisie.
+
+| Vérification | Windows (assistant) | Windows souris | Mac |
+|---|---|---|---|
+| `pnpm -C ui ` → scripts de `ui/package.json` en tête ; `cargo t` → `test` ; `cargo test -p ` → membres ; `git checkout ` → branches puis fichiers ; `cd "docs/` → dossiers | OK PowerShell 5.1 et Git Bash (app isolée, CDP) | | |
+| Tab / Entrée acceptent, ↑ ↓ choisissent, Échap ferme sans être envoyé au shell ; menu fermé : Tab, Entrée, ↑ ↓, Échap vont au shell | OK PowerShell (PSReadLine : Échap efface la ligne seulement menu fermé) | | |
+| `vim` (Git Bash), `Read-Host` (PowerShell) : aucun menu, aucune touche interceptée (Ctrl+Espace, Tab, Échap vont au programme) | OK | | |
+| Menu du terminal : « Suggestions » (case = réglage), « Afficher les suggestions » `Ctrl+Espace` ; clic sur une ligne du menu | OK | | |
+| Thème clair et sombre | OK (captures) | | |
+| zsh (macOS) : `pnpm `, `git checkout `, `cd ~/` ; `vim` : aucun menu ; un thème (powerlevel10k, starship) n'est pas gêné | — (absent) | — | |
+| bash de macOS, fish : mêmes vérifications | — (absent) | — | |

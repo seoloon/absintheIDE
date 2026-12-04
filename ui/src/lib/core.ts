@@ -43,7 +43,14 @@ export type CoreEvent =
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
   /** A terminal's shell changed state (its integration's marks; `running` on the alternate screen too). */
-  | { type: "terminalShell"; term: number; state: "unknown" | "prompt" | "input" | "running" };
+  | { type: "terminalShell"; term: number; state: TermShellState };
+
+export type TermShellState = "unknown" | "prompt" | "input" | "running";
+/** One of the terminal's suggestions (`absinthe_project::complete::Suggestion`): `insert` replaces the word typed. */
+export interface TermSuggestion {
+  label: string; insert: string; detail: string | null;
+  kind: "subcommand" | "option" | "argument" | "script" | "path" | "branch" | "history";
+}
 
 /** What the project is made of (`absinthe_project::ProjectProfile`); `dir` / `cwd` relative to the root (`""`: the root). */
 export interface ProjectProfile {
@@ -186,6 +193,12 @@ export const core = {
   openTerminal: (window: string, cwd?: string) => invoke<PanelInfo>("open_terminal", { window, cwd: cwd ?? null }),
   /** « Réglages › Terminal »: the shells found on this machine, the default one first. */
   terminalShells: () => invoke<{ label: string; path: string }[]>("terminal_shells"),
+  /** The terminal's suggestions for the input typed so far (`line`, `cursor` in characters); none unless its shell
+   * waits for input. `word`: the word they replace, as typed. */
+  termComplete: (window: string, term: number, line: string, cursor: number) => invoke<{ word: string; items: TermSuggestion[] }>("term_complete", { window, term, line, cursor }),
+  /** Writes an accepted suggestion, refused once the shell no longer waits for input. */
+  termAccept: (id: number, data: string) => invoke<void>("term_accept", { id, data }),
+  terminalState: (id: number) => invoke<TermShellState>("terminal_state", { id }),
   revealPath: (workspace: number, path: string) => invoke<void>("reveal_path", { workspace, path }),
   quitApp: () => invoke<void>("quit_app"),
   /** `server`: the editor's channel (`lsp` of `open_document`). */
