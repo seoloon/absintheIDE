@@ -111,7 +111,7 @@ pub fn commands() -> impl Iterator<Item = &'static str> {
 
 /// The specification of `command` (`pnpm`, `cargo`), parsed the first time it is asked for.
 pub fn get(command: &str) -> Option<&'static Spec> {
-    static PARSED: [OnceLock<Option<Spec>>; 21] = [const { OnceLock::new() }; 21];
+    static PARSED: [OnceLock<Option<Spec>>; SPECS.len()] = [const { OnceLock::new() }; SPECS.len()];
     let i = SPECS.iter().position(|(n, _)| *n == command)?;
     PARSED[i].get_or_init(|| Spec::from_json(SPECS[i].1).map_err(|e| eprintln!("spécification « {command} » illisible : {e}")).ok()).as_ref()
 }

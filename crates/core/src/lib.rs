@@ -11,6 +11,7 @@ pub mod ids;
 pub mod persist;
 pub mod process;
 pub mod project;
+pub mod quote;
 pub mod registry;
 pub mod settings;
 pub mod terminal;

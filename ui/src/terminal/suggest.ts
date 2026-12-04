@@ -41,9 +41,10 @@ export function menuAction(key: string, open: boolean): "up" | "down" | "accept"
 /** The menu opens by itself once a space or a `-` is typed (one key, not a paste). */
 export const opensMenu = (data: string): boolean => data === " " || data === "-";
 
-/** The suggestions that extend `word` (as typed), whatever the case: those a menu opened by typing shows (a fuzzy
- * match there would let Enter replace what was typed by something else). */
-export const extending = <T extends { label: string; insert: string }>(items: T[], word: string): T[] => {
-  const w = word.toLowerCase();
-  return items.filter((s) => s.insert.toLowerCase().startsWith(w) || s.label.toLowerCase().startsWith(w));
+/** The suggestions that extend `text` (the word typed, unquoted), whatever the case and the quotes: those a menu
+ * opened by typing shows (a fuzzy match there would let Enter replace what was typed by something else). */
+export const extending = <T extends { label: string; insert: string }>(items: T[], text: string): T[] => {
+  const bare = (s: string) => s.replace(/['"]/g, "").toLowerCase();
+  const w = bare(text);
+  return items.filter((s) => bare(s.insert).startsWith(w) || bare(s.label).startsWith(w));
 };

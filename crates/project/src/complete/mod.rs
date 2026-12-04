@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use absinthe_core::fs::DirEntry;
-use absinthe_core::process::shell_quote;
+use absinthe_core::quote::shell_quote_for;
 use absinthe_core::terminal::launch::ShellKind;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -58,6 +58,8 @@ pub struct Need<'a> {
 }
 
 /// More suggestions, from outside the engine (Docker in Phase 5). Called on the completion's path: keep it quick.
+/// A suggestion's `insert` is the bare value (a container's name): the engine quotes it for the terminal's shell, and
+/// drops it if it holds a control character. A source never quotes, and nothing it returns is run.
 pub trait CompletionSource: Send + Sync {
     fn suggest(&self, need: &Need, prefix: &str) -> Vec<Suggestion>;
 }
@@ -233,13 +235,18 @@ fn argument(a: &Arg, words: &[String], l: &Line, ctx: &CompletionCtx, out: &mut 
     out.extend(sources::paths(&templates, l, ctx));
 }
 
-/// `value` as one word for the shell (`shell_quote`: PowerShell's typographic quotes, POSIX); `None` with a control
-/// character (a file or branch named so would type keys into the shell). POSIX: `~/` stays outside the quotes.
-fn quote(value: &str, shell: ShellKind) -> Option<String> {
-    match value.strip_prefix("~/") {
-        Some(rest) if shell != ShellKind::PowerShell && !rest.is_empty() => Some(format!("~/{}", shell_quote(rest).ok()?)),
-        _ => shell_quote(value).ok(),
-    }
+/// `value` as one word for the terminal's `shell` (`shell_quote_for`); `None` with a control character (a file or
+/// branch named so would type keys into the shell). POSIX: `~/` stays outside the quotes. A quote the user opened
+/// (`opened`) is kept around a plain value (nothing in it that either quote would change).
+fn quote(value: &str, shell: ShellKind, opened: Option<char>) -> Option<String> {
+    let word = match value.strip_prefix("~/") {
+        Some(rest) if shell != ShellKind::PowerShell && !rest.is_empty() => return Some(format!("~/{}", shell_quote_for(shell, rest).ok()?)),
+        _ => shell_quote_for(shell, value).ok()?,
+    };
+    Some(match opened {
+        Some(q) if word == value => format!("{q}{word}{q}"),
+        _ => word,
+    })
 }
 
 /// `value` unless it holds a control character.
@@ -252,6 +259,7 @@ fn typeable(value: String) -> Option<String> {
 fn rank(candidates: Vec<Candidate>, l: &Line, shell: ShellKind) -> Vec<Suggestion> {
     let typed = l.word.text.as_str();
     let lower = typed.to_lowercase();
+    let opened = l.word.raw.chars().next().filter(|c| matches!(c, '\'' | '"'));
     let pattern = Pattern::new(typed, CaseMatching::Smart, Normalization::Smart, AtomKind::Fuzzy);
     let mut matcher = Matcher::new(Config::DEFAULT);
     let mut buf = Vec::new();
@@ -276,7 +284,7 @@ fn rank(candidates: Vec<Candidate>, l: &Line, shell: ShellKind) -> Vec<Suggestio
     let mut seen = HashSet::new();
     ranked
         .into_iter()
-        .filter_map(|(.., c)| Some(Suggestion { insert: if c.quoted { quote(&c.insert, shell)? } else { typeable(c.insert)? }, label: c.label, kind: c.kind, detail: c.detail }))
+        .filter_map(|(.., c)| Some(Suggestion { insert: if c.quoted { quote(&c.insert, shell, opened)? } else { typeable(c.insert)? }, label: c.label, kind: c.kind, detail: c.detail }))
         .filter(|s| seen.insert(s.insert.clone()))
         .take(MAX)
         .collect()
@@ -305,10 +313,25 @@ mod tests {
 
     #[test]
     fn home_stays_outside_the_quotes() {
-        assert_eq!(quote("~/my dir/", ShellKind::Bash).as_deref(), Some("~/'my dir/'"));
-        assert_eq!(quote("~/docs/", ShellKind::Bash).as_deref(), Some("~/docs/"));
-        assert_eq!(quote("a b", ShellKind::PowerShell).as_deref(), Some("'a b'"));
-        assert_eq!(quote("a\nb", ShellKind::PowerShell), None);
+        assert_eq!(quote("~/my dir/", ShellKind::Bash, None).as_deref(), Some("~/'my dir/'"));
+        assert_eq!(quote("~/docs/", ShellKind::Bash, None).as_deref(), Some("~/docs/"));
+        assert_eq!(quote("a b", ShellKind::PowerShell, None).as_deref(), Some("'a b'"));
+        assert_eq!(quote("a\nb", ShellKind::PowerShell, None), None);
+        // The user's quote around a plain value; a value that needs quoting gets the shell's own.
+        assert_eq!(quote("docs/design/", ShellKind::Bash, Some('"')).as_deref(), Some("\"docs/design/\""));
+        assert_eq!(quote("docs/a b/", ShellKind::PowerShell, Some('"')).as_deref(), Some("'docs/a b/'"));
+    }
+
+    #[test]
+    fn quoted_names_stay_one_word_in_every_shell() {
+        // Read back by the parser, on every platform: one word, the same name.
+        for shell in [ShellKind::PowerShell, ShellKind::Bash] {
+            for name in ["x'; calc; '", "it's here", "a $b `c` \"d\"", "a b"] {
+                let q = quote(name, shell, None).unwrap();
+                let l = parse::parse(&q, q.chars().count(), shell);
+                assert!(l.words.is_empty() && l.word.text == name, "{shell:?} {name:?} → {q:?}: {:?}", l.word.text);
+            }
+        }
     }
 
     #[test]

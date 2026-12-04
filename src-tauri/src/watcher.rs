@@ -47,7 +47,7 @@ pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
                     if let Some(mut batch) = d.take_ready(Instant::now()) {
                         // Any change may change the Git status; the git dir's own (`is_git_signal`) only that.
                         crate::git::request(&app.state::<crate::state::Core>(), ws);
-                        if batch.iter().any(|p| is_git_signal(p)) {
+                        if batch.iter().any(|p| is_git_signal(p) && p.file_name().is_none_or(|f| f != "index")) {
                             crate::git::refresh_names(&app, ws);
                         }
                         batch.retain(|p| !is_git_signal(p));

@@ -52,6 +52,9 @@ struct ProjectGit {
     /// For the terminal's suggestions: read again when the refs change (`refresh_names`), the changed files with each
     /// status; never during a completion.
     names: GitNames,
+    /// One read of the names at a time; a change of the refs meanwhile reads them once more after it.
+    names_reading: bool,
+    names_stale: bool,
 }
 
 /// The writes under way of a project: cancelled one by one (« Annuler ») or all with the project (or the app).
@@ -185,7 +188,7 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
         if let Some(e) = &refused {
             crate::cargo::push_capped(&mut log, &format!("Dépôt Git refusé : {e}\n"));
         }
-        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused, names: GitNames::default() };
+        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused, names: GitNames::default(), names_reading: false, names_stale: false };
         if let Some(r) = &entry.refresher {
             r.request();
         }
@@ -251,21 +254,41 @@ fn published(app: &AppHandle, ws: WorkspaceId, status: Result<Status, GitError>)
 }
 
 /// Reads the branches, remotes and tags again (the project opened, or its refs changed), for the terminal's
-/// suggestions.
-// shortcut: two reads in flight may end out of order (the older names kept until the next change of the refs); add a
-// generation if it shows.
+/// suggestions. One read at a time, in order: a burst of ref changes (a fetch) during a read gives one more read.
 pub fn refresh_names(app: &AppHandle, ws: WorkspaceId) {
-    let Some(repo) = app.state::<Core>().git.projects.lock().unwrap().get(&ws).and_then(|p| p.repo.clone()) else { return };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let (branches, remotes, tags) = tokio::join!(repo.branches(), repo.remotes(), repo.tags());
+    let repo = {
         let core = app.state::<Core>();
         let mut projects = core.git.projects.lock().unwrap();
         let Some(p) = projects.get_mut(&ws) else { return };
-        p.names.branches = branches.map(|b| b.into_iter().map(|b| b.name).collect()).unwrap_or_default();
-        p.names.remotes = remotes.map(|r| r.into_iter().map(|r| r.name).collect()).unwrap_or_default();
-        p.names.tags = tags.unwrap_or_default();
+        let Some(repo) = p.repo.clone() else { return };
+        if p.names_reading {
+            p.names_stale = true;
+            return;
+        }
+        p.names_reading = true;
+        repo
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let (branches, remotes, tags) = tokio::join!(repo.branches(), repo.remotes(), repo.tags());
+            let core = app.state::<Core>();
+            let mut projects = core.git.projects.lock().unwrap();
+            let Some(p) = projects.get_mut(&ws) else { return };
+            p.names.branches = branches.map(|b| b.into_iter().map(|b| b.name).collect()).unwrap_or_default();
+            p.names.remotes = remotes.map(|r| r.into_iter().map(|r| r.name).collect()).unwrap_or_default();
+            p.names.tags = tags.unwrap_or_default();
+            if !std::mem::take(&mut p.names_stale) {
+                p.names_reading = false;
+                return;
+            }
+        }
     });
+}
+
+/// A change of the git dir that can change the refs (not the index alone).
+fn refs_signal(rel: &Path) -> bool {
+    git_dir_signal(rel) && rel.file_name().is_none_or(|f| f != "index")
 }
 
 /// Git's names of the project, as last read (`refresh_names`).
@@ -285,6 +308,8 @@ fn watch_git_dir(app: &AppHandle, ws: WorkspaceId, root: &Path, repo: &Repo) -> 
         let Ok(ev) = res else { return };
         if ev.paths.iter().any(|p| p.strip_prefix(&base).is_ok_and(git_dir_signal)) {
             request(&app.state::<Core>(), ws);
+        }
+        if ev.paths.iter().any(|p| p.strip_prefix(&base).is_ok_and(refs_signal)) {
             refresh_names(&app, ws);
         }
     })

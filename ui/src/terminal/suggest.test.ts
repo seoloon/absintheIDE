@@ -63,6 +63,8 @@ test("a_typed_menu_keeps_what_extends_the_word", () => {
   const items = [{ label: "node_modules/", insert: "node_modules/" }, { label: "nom.txt", insert: "nom.txt" }, { label: "Nomad", insert: "Nomad" }, { label: "test", insert: "test" }];
   assert.deepEqual(extending(items, "nom").map((s) => s.label), ["nom.txt", "Nomad"]);
   assert.deepEqual(extending(items, "").length, 4);
-  // A quoted path extends the quote the user opened.
-  assert.deepEqual(extending([{ label: "sub dir/", insert: "\"docs/sub dir/\"" }], "\"docs/s").length, 1);
+  // Quoted inserts extend the unquoted word: the menu stays once a quote is opened (`cd "docs/s`).
+  const quoted = [{ label: "sub dir/", insert: "'docs/sub dir/'" }, { label: "design/", insert: "\"docs/design/\"" }];
+  assert.deepEqual(extending(quoted, "docs/s").map((s) => s.label), ["sub dir/"]);
+  assert.deepEqual(extending(quoted, "docs/").length, 2);
 });

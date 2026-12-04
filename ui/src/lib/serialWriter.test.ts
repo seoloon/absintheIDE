@@ -28,3 +28,12 @@ test("a failed send does not stop later writes", async () => {
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(sent, ["y"]);
 });
+
+test("an accepted suggestion keeps its place among the typed keys", async () => {
+  const sent: [string, boolean][] = [];
+  const write = serialWriter(async (d, accept) => { await new Promise((r) => setTimeout(r, 5)); sent.push([d, accept]); });
+  // `cargo t`, Tab (accept « est »), then a space and Enter typed at once.
+  write("t"); write("est", true); write(" "); write("\r");
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(sent, [["t", false], ["est", true], [" \r", false]]);
+});

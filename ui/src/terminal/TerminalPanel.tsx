@@ -19,7 +19,9 @@ import { Suggestions, type MenuPlace } from "./Suggestions";
 
 /** Rendered bytes are acknowledged to the core in batches (flow control, ADR 0005). */
 const ACK_BATCH = 64 * 1024;
-/** After the shell echoed the key, before the suggestions are asked for. */
+/** From the key that opens or refreshes the menu, before the suggestions are asked for (and once its echo is drawn):
+ * the plan's anti-rebond, measured within the « frappe → menu < 50 ms p95 » budget (release build, see the Task 12
+ * report). */
 const DEBOUNCE_MS = 30;
 /** The menu's height at most (`Suggestions`), to choose above or below the cursor. */
 const MENU_HEIGHT = 240;
@@ -94,13 +96,19 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
 
     // ---- Suggestions (conception phase 3 §7): asked for only while the shell waits for input ----
     const g = gate.current;
-    const close = () => { if (menuRef.current) setMenu(null); };
+    /** The suggestion to accept once the menu is up to date (Tab or Enter pressed while a key was on its way); any
+     * other key, a close, or the next query drops it: never typed later, unasked. */
+    let acceptWhenFresh: string | null = null;
+    const close = () => { acceptWhenFresh = null; if (menuRef.current) setMenu(null); };
+    // The state at mount, unless an event already said newer.
+    let heard = false;
     const offShell = onCore(windowLabel, (e) => {
       if (e.type !== "terminalShell" || e.term !== termId) return;
+      heard = true;
       g.onCore(e.state);
       if (!g.input) close();
     });
-    void core.terminalState(termId).then((s) => g.onCore(s), () => {});
+    void core.terminalState(termId).then((s) => { if (!heard) g.onCore(s); }, () => {});
 
     /** The input typed so far, from the `B` mark to the cursor (what PSReadLine greys after it is not read); `null`
      * when it cannot be read (a continuation line, the mark scrolled away). */
@@ -130,49 +138,60 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       return y > MENU_HEIGHT ? { left, bottom: box.height - y + 2 } : { left, top: y + cellH + 2 };
     };
     let asked = 0;
-    /** The suggestion to accept once the menu is up to date (Tab or Enter pressed while a key was on its way). */
-    let acceptWhenFresh: string | null = null;
-    const write = serialWriter((data) => invoke("write_terminal", { id: termId, data }));
+    // Typed keys and accepted suggestions, in one ordered queue; the core types an accept only while the shell
+    // still waits for input.
+    const write = serialWriter((data, accepted) => accepted ? core.termAccept(termId, data) : invoke("write_terminal", { id: termId, data }));
     const accept = (m: Menu, item: TermSuggestion) => {
       setMenu(null);
+      acceptWhenFresh = null;
       const data = acceptText(m.word, item.insert);
-      // The core writes it only if the shell still waits for input.
-      if (data && g.input) void core.termAccept(termId, data).catch(() => {});
+      if (data && g.input) write(data, true);
     };
     const query = async (manual = menuRef.current?.manual ?? false) => {
+      const pick = acceptWhenFresh;
+      acceptWhenFresh = null;
       if (!g.input || !enabledRef.current) return close();
       const line = readLine();
       if (line === null) return close();
       const n = ++asked;
       const res = await core.termComplete(windowLabel, termId, line, [...line].length).catch(() => null);
       if (n !== asked) return;
-      const pick = acceptWhenFresh;
-      acceptWhenFresh = null;
-      const items = manual ? res?.items ?? [] : extending(res?.items ?? [], res?.word ?? "");
+      const items = manual ? res?.items ?? [] : extending(res?.items ?? [], res?.text ?? "");
       if (!items.length || !g.input || !enabledRef.current) return close();
       const m: Menu = { items, word: res!.word, selected: 0, place: placeAt(res!.word), manual };
       const chosen = pick === null ? -1 : items.findIndex((s) => s.label === pick);
       if (pick !== null) return chosen >= 0 ? accept(m, items[chosen]) : close();
       setMenu(m);
     };
-    // A key reached the shell: ask once its echo is drawn (and the line read from the screen is the shell's).
-    let want = false;
+    // A key reached the shell: ask DEBOUNCE_MS after it, once its echo is drawn too (the line is read from the
+    // screen): the window starts at the key, the echo overlaps it, later output does not push it back.
+    let want = false, echoed = false, waited = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const due = () => {
+      if (want && echoed && waited) {
+        want = false;
+        void query();
+      }
+    };
     const parsed = term.onWriteParsed(() => {
       if (!want) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => { want = false; void query(); }, DEBOUNCE_MS);
+      echoed = true;
+      due();
     });
     const input = term.onData((data) => {
+      acceptWhenFresh = null; // a key after Tab: that accept is not wanted any more
       // Enter runs the line: no menu, no key taken, until the shell's next prompt (even if it never says `C`).
       if (data.includes("\r")) {
         g.onEnter();
         want = false;
         close();
       } else if (data.startsWith("\x1b") || (data.length === 1 && data < " ")) {
+        want = false;
         close(); // cursor keys, Ctrl+C…
       } else if (menuRef.current || (opensMenu(data) && g.input && enabledRef.current)) {
-        want = true;
+        [want, echoed, waited] = [true, false, false];
+        clearTimeout(timer);
+        timer = setTimeout(() => { waited = true; due(); }, DEBOUNCE_MS);
       }
       write(data);
     });

@@ -15,11 +15,13 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
 
-/// The suggestions, and the word they replace (as typed: what the view erases when a suggestion does not extend it).
+/// The suggestions, and the word they replace: as typed (`word`, what the view erases when a suggestion does not
+/// extend it) and unquoted (`text`, what a menu opened by typing filters on).
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TermCompletions {
     pub word: String,
+    pub text: String,
     pub items: Vec<Suggestion>,
 }
 
@@ -35,7 +37,7 @@ pub(crate) async fn suggestions(fs: &dyn Fs, state: ShellState, shell: ShellKind
     let word = complete::current_word(line, cursor, shell);
     let entries = fs.read_dir(&listed_dir(ctx.cwd, &word.dir, shell)).await.unwrap_or_default();
     let ctx = CompletionCtx { entries: &entries, ..ctx };
-    TermCompletions { items: complete::complete(line, cursor, shell, &ctx), word: word.raw }
+    TermCompletions { items: complete::complete(line, cursor, shell, &ctx), word: word.raw, text: word.text }
 }
 
 /// The folder `dir` (the word's, as typed) stands for: from `cwd`; `~/` is the home folder; in Git Bash, `/c/…` is
@@ -75,12 +77,11 @@ pub async fn term_complete(core: State<'_, Core>, terms: State<'_, Terminals>, w
 /// Writes an accepted suggestion to terminal `id`, only while its shell still waits for input (a command may have
 /// started since the menu opened: its keys are never typed into it).
 #[tauri::command]
+/// The view sends it in the same ordered queue as the typed keys; the state is checked right before the write.
 pub async fn term_accept(app: AppHandle, id: TermId, data: String) -> Result<(), String> {
     typeable(&data)?;
-    if app.state::<Terminals>().shell_state(id)? != ShellState::Input {
-        return Err("le shell n'attend plus de saisie".into());
-    }
-    crate::terminals::write_terminal(app, id, data).await
+    // The PTY write blocks while the shell does not read (full pipe): never on an async worker.
+    tauri::async_runtime::spawn_blocking(move || app.state::<Terminals>().write_if_input(id, data.as_bytes())).await.map_err(|e| e.to_string())?
 }
 
 /// An accepted suggestion is DEL (erasing the word) and text: any other control byte (Enter, ESC…) would act in the
@@ -236,18 +237,18 @@ mod tests {
             let c = at(shell, &root, &root, "cat my").await;
             assert_eq!(inserts(&c), ["'my dir/'", "'my file.txt'"], "{shell:?}");
             assert_eq!(c.items[0].kind, Kind::Path);
-            // (A fuzzy match follows the prefix ones: « my fIle.Txt ».)
-            let quoted = if cfg!(windows) { "'it''s.txt'" } else { r"'it'\''s.txt'" };
-            assert_eq!(inserts(&at(shell, &root, &root, "cat it").await)[0], quoted);
         }
-        // PowerShell closes a quoted word on ’ too: doubled, the name stays one word.
-        let typographic = if cfg!(windows) { "'l’’été.txt'" } else { "'l’été.txt'" };
-        assert_eq!(inserts(&at(ShellKind::PowerShell, &root, &root, "cat l").await)[0], typographic);
-        // `cd "docs/`: docs' folders only (`cd`), replacing the word as typed.
+        // Quoted for the terminal's shell, whatever the platform. (A fuzzy match follows the prefix ones.)
+        assert_eq!(inserts(&at(ShellKind::Bash, &root, &root, "cat it").await)[0], r"'it'\''s.txt'");
+        assert_eq!(inserts(&at(ShellKind::PowerShell, &root, &root, "cat it").await)[0], "'it''s.txt'");
+        // PowerShell closes a quoted word on ’ too: doubled, the name stays one word; bash keeps it as text.
+        assert_eq!(inserts(&at(ShellKind::PowerShell, &root, &root, "cat l").await)[0], "'l’’été.txt'");
+        assert_eq!(inserts(&at(ShellKind::Bash, &root, &root, "cat l").await)[0], "'l’été.txt'");
+        // `cd "docs/`: docs' folders only (`cd`); the user's quote kept around a plain name, the shell's own otherwise.
         for shell in [ShellKind::Bash, ShellKind::PowerShell] {
             let c = at(shell, &root, &root, "cd \"docs/").await;
-            assert_eq!(c.word, "\"docs/");
-            assert_eq!(inserts(&c), ["docs/design/", "'docs/sub dir/'"], "{shell:?}");
+            assert_eq!((c.word.as_str(), c.text.as_str()), ("\"docs/", "docs/"));
+            assert_eq!(inserts(&c), ["\"docs/design/\"", "'docs/sub dir/'"], "{shell:?}");
         }
         // Inside an already quoted folder.
         assert_eq!(inserts(&at(ShellKind::Bash, &root, &root, "cat 'my dir/'").await), Vec::<&str>::new());
@@ -330,10 +331,12 @@ mod tests {
         let mut files = 0;
         for e in std::fs::read_dir(&dir).unwrap() {
             let path = e.unwrap().path();
-            let text = std::fs::read_to_string(&path).unwrap();
+            // The code only: comments may say « processus ».
+            let code: String = std::fs::read_to_string(&path).unwrap().lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
             files += 1;
-            for api in ["std::process", "tokio::process", "Command::new", ".spawn(", "portable_pty"] {
-                assert!(!text.contains(api), "{} uses {api}", path.display());
+            // Any path to a process API, renamed or not (`use std::{process…}`, `process::command`, `as`…).
+            for api in ["process", "Command", "spawn", "portable_pty", ".output(", ".status("] {
+                assert!(!code.contains(api), "{} uses {api}", path.display());
             }
         }
         assert!(files >= 4, "{}", dir.display());

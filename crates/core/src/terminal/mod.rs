@@ -287,6 +287,15 @@ impl Terminals {
         Ok(())
     }
 
+    /// `write`, only if the shell waits for input when the bytes go (an accepted suggestion: never into a command
+    /// started meanwhile).
+    pub fn write_if_input(&self, id: TermId, data: &[u8]) -> Result<(), String> {
+        if self.shell_state(id)? != ShellState::Input {
+            return Err("le shell n'attend plus de saisie".into());
+        }
+        self.write(id, data)
+    }
+
     pub fn write(&self, id: TermId, data: &[u8]) -> Result<(), String> {
         let term = self.get(id)?;
         let mut w = term.writer.lock().unwrap();
@@ -447,7 +456,9 @@ mod tests {
         assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap()), Some(dir.path().canonicalize().unwrap()));
 
         let before = got.len();
-        terms.write(id, b"Get-ExecutionPolicy\r").unwrap();
+        // An accepted suggestion is typed only while the shell waits for input.
+        terms.write_if_input(id, b"Get-ExecutionPolicy").unwrap();
+        terms.write(id, b"\r").unwrap();
         read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(&g[before..]).contains("Restricted") && states().ends_with(&[ShellState::Input]) && states().contains(&ShellState::Running));
         assert!(String::from_utf8_lossy(&got[before..]).contains("Restricted"), "output: {:?}", String::from_utf8_lossy(&got[before..]));
         let seen = states();
@@ -466,6 +477,7 @@ mod tests {
         terms.write(id, b"[Console]::Write(\"$([char]27)]633;B$([char]7)$([char]27)]633;B;bad$([char]7)\"); Start-Sleep 2\r").unwrap();
         read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(&g[before..]).contains("\x1b]633;B;bad"));
         assert_eq!(terms.shell_state(id), Ok(ShellState::Running), "output: {:?}", String::from_utf8_lossy(&got[before..]));
+        assert!(terms.write_if_input(id, b"calc").is_err(), "never into a running command");
         terms.forget_history(ws);
         assert!(terms.history(ws).is_empty(), "the project closed");
         terms.kill(id);

@@ -84,34 +84,8 @@ mod windows {
     }
 }
 
-/// PowerShell's single quotes: the ASCII one and U+2018–U+201B (‘ ’ ‚ ‛), each closing a quoted word.
-const PWSH_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
-
-/// `s` as one word for the terminal's shell (PowerShell on Windows, a POSIX shell elsewhere), for a line typed
-/// in a terminal: plain words stay as they are, anything else is single-quoted (no expansion of `$` or backquotes
-/// in either shell). A control character is refused: the line is typed as keystrokes, it would edit the prompt.
-pub fn shell_quote(s: &str) -> Result<String, String> {
-    if let Some(c) = s.chars().find(|&c| c < ' ' || c == '\x7f') {
-        return Err(format!("« {} » contient un caractère de contrôle (U+{:04X}) : refusé dans une commande tapée au terminal.", s.escape_debug(), c as u32));
-    }
-    // A backslash is a path separator for PowerShell, an escape for POSIX shells.
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_.:/-=+".contains(c) || (cfg!(windows) && c == '\\');
-    if !s.is_empty() && s.chars().all(plain) {
-        return Ok(s.to_string());
-    }
-    let mut out = String::from("'");
-    for c in s.chars() {
-        match c {
-            // Doubled: a quote inside a quoted word, whichever of PowerShell's quotes it is.
-            c if cfg!(windows) && PWSH_QUOTES.contains(&c) => out.extend([c, c]),
-            '\'' => out.push_str(r"'\''"),
-            c => out.push(c),
-        }
-    }
-    out.push('\'');
-    Ok(out)
-}
-
+/// Moved to `crate::quote` (no process there); kept here for its callers.
+pub use crate::quote::shell_quote;
 
 #[cfg(test)]
 mod tests {

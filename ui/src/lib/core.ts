@@ -194,8 +194,8 @@ export const core = {
   /** « Réglages › Terminal »: the shells found on this machine, the default one first. */
   terminalShells: () => invoke<{ label: string; path: string }[]>("terminal_shells"),
   /** The terminal's suggestions for the input typed so far (`line`, `cursor` in characters); none unless its shell
-   * waits for input. `word`: the word they replace, as typed. */
-  termComplete: (window: string, term: number, line: string, cursor: number) => invoke<{ word: string; items: TermSuggestion[] }>("term_complete", { window, term, line, cursor }),
+   * waits for input. `word`: the word they replace, as typed; `text`: unquoted. */
+  termComplete: (window: string, term: number, line: string, cursor: number) => invoke<{ word: string; text: string; items: TermSuggestion[] }>("term_complete", { window, term, line, cursor }),
   /** Writes an accepted suggestion, refused once the shell no longer waits for input. */
   termAccept: (id: number, data: string) => invoke<void>("term_accept", { id, data }),
   terminalState: (id: number) => invoke<TermShellState>("terminal_state", { id }),

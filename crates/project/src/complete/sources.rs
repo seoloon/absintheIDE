@@ -86,7 +86,7 @@ pub(crate) fn known(known: &str, words: &[String], line: &Line, ctx: &Completion
             ctx.sources
                 .iter()
                 .flat_map(|s| s.suggest(&need, &line.word.text))
-                .map(|s| Candidate { keys: vec![s.label.clone()], label: s.label, insert: s.insert, kind: s.kind, detail: s.detail, quoted: false })
+                .map(|s| Candidate { keys: vec![s.label.clone()], label: s.label, insert: s.insert, kind: s.kind, detail: s.detail, quoted: true })
                 .collect()
         }
     }
