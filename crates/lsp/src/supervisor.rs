@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -75,8 +76,10 @@ enum Cmd {
     Save { uri: String },
     Close { uri: String },
     Client { client: WindowId, msg: Value },
-    /// The core's own request (`Lsp::request`), answered to `reply`.
-    Request { method: String, params: Value, reply: oneshot::Sender<Result<Value, String>> },
+    /// The core's own request (`Lsp::ask`) under `id`, answered to `reply`.
+    Request { id: String, method: String, params: Value, reply: oneshot::Sender<Result<Value, String>> },
+    /// `Lsp::ask` stopped waiting for `id` (timed out, or dropped).
+    CancelCore(String),
     ClientGone(WindowId),
     Restart,
     Shutdown(oneshot::Sender<()>),
@@ -144,6 +147,8 @@ struct Shared {
     channels: Mutex<Channels>,
     /// The core's version of each open document (by URI): a channel's partial results must still describe it.
     versions: Mutex<HashMap<String, u64>>,
+    /// Numbers the core's own requests (`absinthe-core:N`).
+    core_ids: AtomicU64,
 }
 
 /// Files with several servers (a `.tsx`: vtsls, ESLint, Tailwind) talk to them through one channel per window.
@@ -244,6 +249,22 @@ fn workspace_tsdk(settings: &Value, root: &Path, file: &Path) -> Option<PathBuf>
 #[derive(Clone)]
 pub struct Lsp(Arc<Shared>);
 
+/// Tells the server to stop an `ask` nobody waits for any more.
+struct CancelOnDrop {
+    lsp: Lsp,
+    key: ServerKey,
+    /// `None` once answered.
+    id: Option<String>,
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.lsp.post(&self.key, Cmd::CancelCore(id), false);
+        }
+    }
+}
+
 fn push_capped(log: &mut String, text: &str) {
     log.push_str(text);
     if log.len() > LOG_CAP {
@@ -257,7 +278,7 @@ fn push_capped(log: &mut String, text: &str) {
 
 impl Lsp {
     pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>, edits: Arc<dyn EditHandler>) -> Self {
-        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default(), channels: Mutex::default(), versions: Mutex::default() }))
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default(), channels: Mutex::default(), versions: Mutex::default(), core_ids: AtomicU64::new(0) }))
     }
 
     pub fn registry(&self) -> &Registry {
@@ -428,11 +449,23 @@ impl Lsp {
         }
     }
 
-    /// A request of the core itself to a running server (`workspace/symbol` for the palette); `None` when the server is
-    /// not running (it is not started for this). The answer never reaches a window.
-    pub fn request(&self, key: &ServerKey, method: &str, params: Value) -> Option<oneshot::Receiver<Result<Value, String>>> {
+    /// A request of the core itself to a running server (`workspace/symbol` for the palette): it is not started for
+    /// this, and its answer never reaches a window. Past `timeout`, or when the caller stops waiting (the future is
+    /// dropped), the server gets `$/cancelRequest` and its late answer is dropped.
+    pub async fn ask(&self, key: &ServerKey, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
+        let id = format!("absinthe-core:{}", self.0.core_ids.fetch_add(1, Ordering::Relaxed) + 1);
         let (reply, rx) = oneshot::channel();
-        self.post(key, Cmd::Request { method: method.to_string(), params, reply }, false).then_some(rx)
+        if !self.post(key, Cmd::Request { id: id.clone(), method: method.to_string(), params, reply }, false) {
+            return Err("le serveur n'est pas en cours".into());
+        }
+        let mut waiting = CancelOnDrop { lsp: self.clone(), key: key.clone(), id: Some(id) };
+        let answer = match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Err("le serveur s'est arrêté".into()),
+            Err(_) => return Err(format!("pas de réponse en {} s", timeout.as_secs_f32())),
+        };
+        waiting.id = None;
+        answer
     }
 
     /// The servers running for a project (their root under `root`).
@@ -874,8 +907,8 @@ impl Actor {
                     }
                     self.route(routes).await;
                 }
-                Cmd::Request { method, params, reply } => match self.mux.core_request(&method, params) {
-                    Some((id, routes)) => {
+                Cmd::Request { id, method, params, reply } => match self.mux.core_request(id.clone(), &method, params) {
+                    Some(routes) => {
                         self.core_replies.insert(id, reply);
                         self.route(routes).await;
                     }
@@ -883,6 +916,11 @@ impl Actor {
                         let _ = reply.send(Err("le serveur démarre".into()));
                     }
                 },
+                Cmd::CancelCore(id) => {
+                    self.core_replies.remove(&id);
+                    let routes = self.mux.cancel_core(&id);
+                    self.route(routes).await;
+                }
                 Cmd::ClientGone(client) => {
                     self.clients.remove(&client);
                     let routes = self.mux.client_gone(&client);
@@ -990,7 +1028,11 @@ mod tests {
             })
         }
 
-        fn launch(&self, _command: &str, _args: &[String], _cwd: &Path) -> io::Result<Process> {
+        fn launch(&self, _command: &str, _args: &[String], cwd: &Path) -> io::Result<Process> {
+            // `workspace/symbol`: a server rooted in `…/silent` never answers, one in `…/failing` answers an error.
+            let (silent, failing) = (cwd.ends_with("silent"), cwd.ends_with("failing"));
+            let inside = path_to_uri(&cwd.join("a.rs"));
+            let outside = path_to_uri(&std::env::temp_dir().join("elsewhere").join("b.rs"));
             let n = self.launches.fetch_add(1, Ordering::SeqCst) + 1;
             if self.behavior == Behavior::Missing {
                 return Err(io::ErrorKind::NotFound.into());
@@ -1019,7 +1061,15 @@ mod tests {
                         Some("textDocument/completion") => Some(json!([{ "label": format!("item{n}") }])),
                         Some("shutdown") => Some(Value::Null),
                         Some("textDocument/hover") => Some(json!({ "contents": "doc" })),
-                        Some("workspace/symbol") => Some(json!([{ "name": msg["params"]["query"], "kind": 12 }])),
+                        Some("workspace/symbol") if silent => None,
+                        Some("workspace/symbol") if failing => {
+                            let _ = write_message(&mut w, &json!({ "jsonrpc": "2.0", "id": msg["id"], "error": { "code": -32603, "message": "panne" } })).await;
+                            None
+                        }
+                        Some("workspace/symbol") => Some(json!([
+                            { "name": msg["params"]["query"], "kind": 12, "containerName": "m", "location": { "uri": inside, "range": { "start": { "line": 3, "character": 4 }, "end": { "line": 3, "character": 8 } } } },
+                            { "name": "ailleurs", "kind": 12, "location": { "uri": outside, "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } } } },
+                        ])),
                         Some("exit") => return,
                         _ => None,
                     };
@@ -1150,14 +1200,39 @@ mod tests {
         let fake = Fake::new(Behavior::Normal);
         let (lsp, sink) = lsp(&fake);
         let root = key().root;
-        assert!(lsp.request(&key(), "workspace/symbol", json!({ "query": "main" })).is_none(), "not started for it");
+        let ask = |k: ServerKey| { let lsp = lsp.clone(); async move { lsp.ask(&k, "workspace/symbol", json!({ "query": "main" }), Duration::from_secs(2)).await } };
+        assert!(ask(key()).await.is_err(), "not started for it");
         assert!(lsp.running_under(&root).is_empty());
         lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
         until("serveur prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
         assert_eq!(lsp.running_under(&root), [key()]);
-        let answer = lsp.request(&key(), "workspace/symbol", json!({ "query": "main" })).unwrap().await.unwrap();
-        assert_eq!(answer, Ok(json!([{ "name": "main", "kind": 12 }])));
+        let answer = ask(key()).await.unwrap();
+        assert_eq!(answer[0]["name"], "main");
         assert!(sink.0.lock().unwrap().iter().all(|(_, e)| !matches!(e, CoreEvent::LspMessage { .. })), "no window hears it");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn workspace_symbols_merge_and_leave_out_late_and_failing_servers() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _) = lsp(&fake);
+        let root = std::env::temp_dir().join("wsym");
+        let at = |dir: &str| ServerKey { server: "rust-analyzer".into(), root: if dir.is_empty() { root.clone() } else { root.join(dir) } };
+        let keys = [at(""), at("silent"), at("failing")];
+        for k in &keys {
+            lsp.open(k, &file(), 1, Rope::from_str("fn main() {}"));
+        }
+        until("serveurs prêts", || keys.iter().all(|k| lsp.state(k) == Some(LspState::Running { busy: false }))).await;
+        let start = Instant::now();
+        let symbols = lsp.workspace_symbols(&root, "main", Duration::from_secs(2)).await;
+        assert!(start.elapsed() >= Duration::from_secs(2) && start.elapsed() < Duration::from_secs(3), "the silent one is waited for 2 s, no more");
+        // The answering server's symbol in the project; its symbol elsewhere, the failing and the silent servers: out.
+        assert_eq!(symbols.len(), 1, "{symbols:?}");
+        assert_eq!((symbols[0].name.as_str(), symbols[0].container.as_deref(), symbols[0].path.clone()), ("main", Some("m"), root.join("a.rs")));
+        assert_eq!(symbols[0].range["start"]["line"], 3);
+        // The silent server is told to stop.
+        until("annulation envoyée", || {
+            fake.received.lock().unwrap().iter().any(|(_, m)| m["method"] == "$/cancelRequest" && m["params"]["id"].as_str().is_some_and(|id| id.starts_with("absinthe-core:")))
+        }).await;
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { AppWindow, ChevronDown, Copy, GitBranch, Search } from "lucide-react";
-import { DropdownMenu, Kbd, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { TitleBar } from "@coresys/cscl-ui/tauri";
 import { Mark } from "../brand/Mark";
 import { core, type RecentProject } from "../lib/core";
 import { useWorkbench } from "./context";
 import { chooseAndOpenProject } from "./openProject";
-import { isMac } from "./keymap";
+import { Keys } from "../lib/Keys";
 import { commandEntry } from "../commands/builtin";
 import { useShortcutLabel } from "./shortcuts";
 import { DebugToolbar } from "../debug/DebugToolbar";
@@ -18,7 +18,7 @@ const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-s
 
 /** Title bar (design jet-01): sign + project switcher, window count, native window controls. */
 export function TitleRow({ windowCount }: { windowCount: number }) {
-  const { windowLabel, workspace, openPalette } = useWorkbench();
+  const { windowLabel, workspace, dock, openPalette } = useWorkbench();
   const dialogs = useDialogs();
   const label = useShortcutLabel();
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -35,7 +35,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
       .slice(0, 8)
       .map((r): MenuEntry => ({ type: "item", key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
     { type: "separator", key: "s2" },
-    commandEntry("project.resetLayout", label),
+    commandEntry("project.resetLayout", label, { disabled: !dock }),
     commandEntry("project.close", label),
   ];
   const paletteKeys = label("palette");
@@ -87,7 +87,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
             >
               <Search size={16} strokeWidth={1.75} className="shrink-0" />
               <span className="min-w-0 flex-1 truncate text-left">Rechercher ou lancer une commande</span>
-              <span className="flex shrink-0 gap-[3px]">{(isMac ? Array.from(paletteKeys) : paletteKeys.split("+")).map((k, i) => <Kbd key={i} keys={[k]} />)}</span>
+              <Keys label={paletteKeys} />
             </button>
           </Tooltip>
         </div>

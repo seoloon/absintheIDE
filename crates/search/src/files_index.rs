@@ -222,6 +222,16 @@ mod tests {
     }
 
     #[test]
+    fn positions_are_utf16_offsets() {
+        // An astral character (two UTF-16 units) before the match shifts the highlight by two, not one.
+        assert_eq!(utf16_positions("😀ab", &[1, 2]), [2, 3]);
+        assert_eq!(utf16_positions("éab", &[1, 2]), [1, 2]);
+        let dir = project(&["docs/😀notes.md"]);
+        let hits = FilesIndex::build(dir.path()).query("notes", 10);
+        assert_eq!(hits[0].positions, (7..12).collect::<Vec<u32>>(), "« notes » after « docs/😀 » (7 UTF-16 units)");
+    }
+
+    #[test]
     fn updates_on_fs_changes() {
         let dir = project(&["src/old.rs", "src/keep.rs"]);
         fs::write(dir.path().join(".gitignore"), "build/\n").unwrap();

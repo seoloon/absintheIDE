@@ -10,9 +10,9 @@ export interface WorkbenchValue {
   dock: DockviewApi | null;
   /** Opens (or focuses) an editor on that file. */
   openFile: (path: string) => void;
-  /** Focuses the window's « Problèmes », « Cargo », « Sortie », « Console de débogage » (at the bottom) or « Débogage »
-   * (beside the explorer) panel, opening it if needed. */
-  showPanel: (type: "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history") => void;
+  /** Focuses the window's « Problèmes », « Cargo », « Sortie », « Console de débogage » (at the bottom), « Débogage »,
+   * the explorer or « Routes » (beside the editors) panel, opening it if needed. */
+  showPanel: (type: "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history" | "files" | "routes") => void;
   /** « Afficher dans l'explorateur de l'IDE »: shows the project tree, opened down to that file and selecting it. */
   revealFile: (path: string) => void;
   /** Does what a window shortcut does (the command registry runs the window's actions through it). */

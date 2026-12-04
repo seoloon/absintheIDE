@@ -1,7 +1,7 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { IDockviewHeaderActionsProps } from "dockview-react";
+import type { DockviewApi, IDockviewHeaderActionsProps, IDockviewPanel } from "dockview-react";
 import { ChevronDown, ChevronUp, Columns2, Ellipsis, Eye, Plus, SquareArrowOutUpRight } from "lucide-react";
-import { DropdownMenu, IconButton, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { DropdownMenu, IconButton, useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { core } from "../lib/core";
 import { closePanelSafely } from "./closePanel";
@@ -17,6 +17,32 @@ import { useFail } from "../lib/clipboard";
 import { commandEntry } from "../commands/builtin";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
+
+/** « Diviser »: the same document in a second editor beside `panel` (both stay in sync), or the tab itself. */
+export async function splitPanel(api: DockviewApi, window: string, panel: IDockviewPanel, direction: "right" | "below") {
+  const group = api.addGroup({ referenceGroup: panel.group.id, direction });
+  const info = infoOf(panel);
+  if (info?.kind.type === "editor") {
+    const p = await core.addPanel(window, info.kind);
+    api.getPanel(p.id)?.api.moveTo({ group });
+  } else {
+    panel.api.moveTo({ group });
+  }
+}
+
+/** « Détacher dans une nouvelle fenêtre ». */
+export async function detachPanel(window: string, id: string) {
+  const w = await core.newWindow(window, false);
+  await core.movePanel(id, window, w, null);
+}
+
+/** Closes these tabs, each asking first when it would lose work. */
+export function closePanels(api: DockviewApi, window: string, ids: string[], dialogs: DialogsValue) {
+  for (const id of ids) {
+    const p = api.getPanel(id);
+    if (p) void closePanelSafely(window, { id, title: infoOf(p)?.title, close: () => p.api.close() }, dialogs);
+  }
+}
 
 /** Right side of each tab bar (design jet-01). Editors: split, detach, more. Bottom panel: new terminal, detach, maximize. */
 export function GroupActions(props: IDockviewHeaderActionsProps) {
@@ -37,26 +63,9 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
     if (panel && panel.group.id !== props.group.id) panel.api.moveTo({ group: props.group });
     panel?.api.setActive();
   };
-  // Split: the same document in a second editor beside it (both stay in sync), or the tab itself.
-  const split = async (direction: "right" | "below") => {
-    const group = props.containerApi.addGroup({ referenceGroup: props.group.id, direction });
-    if (info?.kind.type === "editor") {
-      const p = await core.addPanel(self, info.kind);
-      props.containerApi.getPanel(p.id)?.api.moveTo({ group });
-    } else {
-      active.api.moveTo({ group });
-    }
-  };
-  const detach = async () => {
-    const w = await core.newWindow(self, false);
-    await core.movePanel(active.id, self, w, null);
-  };
-  const close = (ids: string[]) => {
-    for (const id of ids) {
-      const p = props.containerApi.getPanel(id);
-      if (p) void closePanelSafely(self, { id, title: infoOf(p)?.title, close: () => p.api.close() }, dialogs);
-    }
-  };
+  const split = (direction: "right" | "below") => splitPanel(props.containerApi, self, active, direction);
+  const detach = () => detachPanel(self, active.id);
+  const close = (ids: string[]) => closePanels(props.containerApi, self, ids, dialogs);
   const maximized = props.api.isMaximized();
   const canSplit = info?.kind.type === "editor" || props.group.panels.length > 1;
   const editor = info?.kind.type === "editor";

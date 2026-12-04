@@ -233,15 +233,23 @@ impl Mux {
         routes
     }
 
-    /// A request of the core itself (the palette's `workspace/symbol`): its answer comes back as `Route::CoreReply`,
-    /// with an id of its own that no window uses. `None` while the server is not initialized.
-    pub fn core_request(&mut self, method: &str, params: Value) -> Option<(String, Vec<Route>)> {
+    /// A request of the core itself (the palette's `workspace/symbol`), under `id` (a string: window requests get
+    /// numbers, the two never meet). Its answer comes back as `Route::CoreReply`. `None` while the server is not
+    /// initialized.
+    pub fn core_request(&mut self, id: String, method: &str, params: Value) -> Option<Vec<Route>> {
         if !self.is_initialized() {
             return None;
         }
-        let id = format!("absinthe-core:{}", self.id());
         self.core.insert(id.clone());
-        Some((id.clone(), vec![Route::Server(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))]))
+        Some(vec![Route::Server(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))])
+    }
+
+    /// The core no longer waits for `id` (timed out): the server is told to stop, its late answer is dropped.
+    pub fn cancel_core(&mut self, id: &str) -> Vec<Route> {
+        if !self.core.remove(id) {
+            return Vec::new();
+        }
+        vec![Route::Server(notification("$/cancelRequest", json!({ "id": id })))]
     }
 
     /// A (re)launched process: fails what the previous one left unanswered, then the core's `initialize`.
@@ -747,10 +755,12 @@ mod tests {
     #[test]
     fn core_request_is_not_routed_to_clients() {
         let mut m = mux();
-        assert!(m.core_request("workspace/symbol", json!({ "query": "Mux" })).is_none(), "not before initialize");
+        assert!(m.core_request("absinthe-core:1".into(), "workspace/symbol", json!({ "query": "Mux" })).is_none(), "not before initialize");
         let (mut m, _) = initialized(json!(2));
-        m.client_message(&w("w1"), hover(1));
-        let (id, routes) = m.core_request("workspace/symbol", json!({ "query": "Mux" })).expect("initialized");
+        let window = m.client_message(&w("w1"), hover(1));
+        let window_sid = sent(&window)[0]["id"].clone();
+        let id = "absinthe-core:1".to_string();
+        let routes = m.core_request(id.clone(), "workspace/symbol", json!({ "query": "Mux" })).expect("initialized");
         let request = sent(&routes)[0];
         assert_eq!((request["method"].clone(), request["id"].clone(), request["params"]["query"].clone()), (json!("workspace/symbol"), json!(id), json!("Mux")));
         // A window's request may use the same number: the core's id is its own.
@@ -759,11 +769,19 @@ mod tests {
         assert_eq!(routes, [Route::CoreReply { id: id.clone(), result: Ok(symbols) }], "to the core, never to a window");
         let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": id, "result": [] }));
         assert!(routes.is_empty(), "answered once");
+        // The window's request, in flight meanwhile, still reaches its window under its own id.
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": window_sid, "result": { "contents": "doc" } }));
+        assert_eq!(routes, [Route::Client(w("w1"), json!({ "jsonrpc": "2.0", "id": 1, "result": { "contents": "doc" } }))]);
         // An error, and a restart, reach the core too.
-        let (id, _) = m.core_request("workspace/symbol", json!({ "query": "x" })).unwrap();
-        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "unsupported" } }));
+        m.core_request("absinthe-core:2".into(), "workspace/symbol", json!({ "query": "x" })).unwrap();
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": "absinthe-core:2", "error": { "code": -32601, "message": "unsupported" } }));
         assert!(matches!(&routes[..], [Route::CoreReply { result: Err(e), .. }] if e.contains("unsupported")));
-        let (id, _) = m.core_request("workspace/symbol", json!({ "query": "y" })).unwrap();
-        assert!(m.start().contains(&Route::CoreReply { id, result: Err("le serveur a redémarré".into()) }));
+        // Given up by the core: the server is told, and its late answer goes nowhere.
+        m.core_request("absinthe-core:3".into(), "workspace/symbol", json!({ "query": "z" })).unwrap();
+        assert_eq!(m.cancel_core("absinthe-core:3"), [Route::Server(notification("$/cancelRequest", json!({ "id": "absinthe-core:3" })))]);
+        assert!(m.cancel_core("absinthe-core:3").is_empty(), "once");
+        assert!(m.server_message(json!({ "jsonrpc": "2.0", "id": "absinthe-core:3", "result": [] })).is_empty());
+        m.core_request("absinthe-core:4".into(), "workspace/symbol", json!({ "query": "y" })).unwrap();
+        assert!(m.start().contains(&Route::CoreReply { id: "absinthe-core:4".into(), result: Err("le serveur a redémarré".into()) }));
     }
 }

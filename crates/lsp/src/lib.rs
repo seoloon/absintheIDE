@@ -13,6 +13,7 @@ pub mod process;
 pub mod resolve;
 pub mod root;
 pub mod supervisor;
+pub mod symbols;
 pub mod text;
 pub mod uri;
 

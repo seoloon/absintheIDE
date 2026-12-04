@@ -1,45 +1,32 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Braces, CornerDownRight, FolderOpen, Search } from "lucide-react";
-import { Kbd, useContextMenu, useDialogs, useOverlayStack, type MenuEntry } from "@coresys/cscl-ui";
-import { LSPPlugin } from "@codemirror/lsp-client";
-import type { EditorView } from "@codemirror/view";
+import { Search } from "lucide-react";
+import { Kbd, useContextMenu, useDialogs, useOverlayStack } from "@coresys/cscl-ui";
 import { core, type FileHit, type LspRange, type RecentProject, type WorkspaceSymbol } from "../lib/core";
-import { copyText, useFail } from "../lib/clipboard";
-import { fileType } from "../lib/fileType";
+import { useFail } from "../lib/clipboard";
 import { joinPath, pathToUri, relativePath, withRootSeparator } from "../lib/paths";
+import { Tooltip } from "../lib/Tooltip";
 import { useWorkbench } from "../workbench/context";
-import { chooseAndOpenProject } from "../workbench/openProject";
 import { useShortcutLabel } from "../workbench/shortcuts";
-import { isMac } from "../workbench/keymap";
+import type { ShortcutId } from "../workbench/keymap";
 import { editorCommands } from "../editor/commands";
 import { languageName } from "../editor/languages";
 import { activeEditorPath, useDebugActions } from "../debug/DebugToolbar";
-import { chooseConfig } from "../debug/session";
 import { offsetOf } from "../lsp/diagnostics";
 import { viewFor } from "../lsp/workspace";
 import { projectView, useProject } from "../project/projectStore";
-import { runItems, type RunItem } from "../project/runConfigs";
+import { runItems } from "../project/runConfigs";
 import { useRunActions } from "../project/RunWidget";
 import { commands as registered, type Ctx } from "../commands/registry";
 import { fuzzyFilter } from "../commands/fuzzy";
-import { limitOf, parseInput, rankCommands, rankProjects, rankScripts, splitCommand, TABS, type Source, type Tab } from "./sources";
+import { commandItem, documentSymbols, fileItem, lineItem, projectItem, scriptItem, symbolItem, type Env, type Group, type Item } from "./items";
+import { limitOf, parseInput, rankCommands, rankProjects, rankScripts, TABS, type Tab } from "./sources";
 
 // The palette (conception phase 3 §5, jet-01 `Palette.png`): one field over the project's scripts and tasks, the
 // commands of the registry, the files (matched in the core), the symbols (`@`, the language servers) and the recent
 // projects; `:` goes to a line. Built on cscl-ui's primitives (its `CommandPalette` has no tabs, footer or highlights).
-// Nothing is asked of the core before the first keystroke but what the window already has (open editors).
-
-interface Item {
-  key: string;
-  icon: ReactNode;
-  label: ReactNode;
-  detail?: ReactNode;
-  run: () => void;
-  /** `Tab` and right-click: the item's other actions. */
-  actions?: () => MenuEntry[];
-}
-interface Group { title: string; items: Item[] }
+// Nothing is asked of the core before the first keystroke but what the window already has (open editors); once the
+// palette has shown, the project's file list is walked in the background (`palette_files` with nothing to match).
 
 const ICON = 16;
 const play = (active: boolean) => (
@@ -48,56 +35,12 @@ const play = (active: boolean) => (
   </svg>
 );
 
-/** Keycaps without « + » between them (jet-01). */
-function Keys({ label }: { label: string }) {
-  const keys = isMac ? Array.from(label) : label.split("+");
-  return <span className="flex shrink-0 gap-[3px]">{keys.map((k, i) => <Kbd key={i} keys={[k]} />)}</span>;
-}
-
-/** `text` with the letters at `positions` (UTF-16 offsets from `offset`) in the accent colour. */
-function Highlighted({ text, positions, offset = 0 }: { text: string; positions: number[]; offset?: number }) {
-  const marks = new Set(positions.map((p) => p - offset));
-  const parts: ReactNode[] = [];
-  let run = "", on = false;
-  const flush = (i: number) => { if (run) parts.push(on ? <b key={i} className="font-semibold text-accent">{run}</b> : <Fragment key={i}>{run}</Fragment>); run = ""; };
-  for (let i = 0; i < text.length; i++) {
-    if (marks.has(i) !== on) { flush(i); on = !on; }
-    run += text[i];
-  }
-  flush(text.length);
-  return <>{parts}</>;
-}
-
-/** The script's tool for the mockup's « Cargo · crates/core », « pnpm · ui ». */
-function toolOf(item: RunItem): string {
-  if (item.source === "cargo") return "Cargo";
-  if (item.source === "tauri") return "Tauri";
-  if (item.source === "uv") return "uv";
-  if (item.source === "run") return "run.toml";
-  // The folder's own manager, else the root's (a pnpm workspace's package has no lockfile of its own).
-  const node = projectView().profile?.packageManagers.filter((m) => m.kind !== "cargo" && m.kind !== "uv" && m.kind !== "pip") ?? [];
-  return (node.find((m) => m.dir === item.cwd) ?? node.find((m) => m.dir === ""))?.kind ?? "npm";
-}
-
-/** `textDocument/documentSymbol` of an editor, flattened (`DocumentSymbol` trees or `SymbolInformation` lists). */
-async function documentSymbols(view: EditorView, path: string): Promise<WorkspaceSymbol[]> {
-  const plugin = LSPPlugin.get(view);
-  if (!plugin) return [];
-  type Doc = { name: string; kind: number; range?: LspRange; selectionRange?: LspRange; location?: { range: LspRange }; containerName?: string; children?: Doc[] };
-  const list = await plugin.client.request<object, Doc[] | null>("textDocument/documentSymbol", { textDocument: { uri: plugin.uri } }).catch(() => null);
-  const out: WorkspaceSymbol[] = [];
-  const walk = (d: Doc, container: string | null) => {
-    const range = d.selectionRange ?? d.range ?? d.location?.range;
-    if (range) out.push({ name: d.name, kind: d.kind, container: d.containerName ?? container, path, range, server: "" });
-    d.children?.forEach((c) => walk(c, d.name));
-  };
-  (list ?? []).forEach((d) => walk(d, null));
-  return out;
-}
+/** The tabs a shortcut opens: their tooltip says which. */
+const TAB_KEYS: Partial<Record<Tab, ShortcutId>> = { all: "palette", files: "quickOpen", commands: "commands" };
 
 /** Records how long the palette took to show something (`performance.measure`, read by the measuring scripts). */
-const painted = (name: string, start: number) =>
-  requestAnimationFrame(() => requestAnimationFrame(() => performance.measure(name, { start, end: performance.now() })));
+const painted = (name: string, start: number, then?: () => void) =>
+  requestAnimationFrame(() => requestAnimationFrame(() => { performance.measure(name, { start, end: performance.now() }); then?.(); }));
 
 export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: Tab; text: string; onClose: () => void }) {
   const wb = useWorkbench();
@@ -133,12 +76,14 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
 
   const parsed = parseInput(text, tab);
   const { query, sources } = parsed;
-  const wants = (s: Source) => sources.includes(s);
-  const [wantFiles, wantSymbols, wantProjects] = [wants("files"), wants("symbols"), wants("projects")];
+  const [wantFiles, wantSymbols, wantProjects] = (["files", "symbols", "projects"] as const).map((s) => sources.includes(s));
 
   useLayoutEffect(() => {
     const start = performance.getEntriesByName("palette-open-start", "mark").slice(-1)[0]?.startTime;
-    if (start !== undefined) painted("palette-open", start);
+    // Shown: the file list is walked meanwhile (a large project's first query would wait for it otherwise).
+    const warm = () => void core.paletteFiles(windowLabel, "", 0).catch(() => {});
+    if (start !== undefined) painted("palette-open", start, warm);
+    else requestAnimationFrame(warm);
     const before = document.activeElement as HTMLElement | null;
     input.current?.focus();
     // Closed without going anywhere (Esc, a click outside): focus goes back where it was (the editor).
@@ -146,9 +91,10 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
       const now = document.activeElement;
       if (!now || now === document.body || now.closest("[role=dialog]")) before?.focus?.({ preventScroll: true });
     };
-  }, []);
+  }, [windowLabel]);
 
-  // Files: matched in the core at each keystroke (the latest answer shown).
+  // Files: matched in the core at each keystroke; an answer to an older query is dropped (the core skips the queries
+  // overtaken before they ran).
   const fileLimit = limitOf("files", parsed.tab);
   useEffect(() => {
     if (!wantFiles || !query) return;
@@ -163,7 +109,8 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
     }
   }, [files, query]);
 
-  // Symbols: the project's (`workspace/symbol`), else the active editor's; asked once typing pauses.
+  // Symbols: the project's (`workspace/symbol`), else the active editor's; asked once typing pauses, an older answer
+  // dropped.
   useEffect(() => {
     if (!wantSymbols) return;
     let alive = true;
@@ -183,147 +130,47 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
     if (wantProjects && (query || parsed.tab === "projects") && !recent) void core.recentProjects().then(setRecent, () => setRecent([]));
   }, [query, parsed.tab, recent, wantProjects]);
 
-  const close = (then: () => unknown) => { onClose(); void Promise.resolve().then(then); };
-  const rel = (path: string) => relativePath(path, workspace.root).replace(/\\/g, "/");
-  const abs = (projectRel: string) => joinPath(workspace.root, withRootSeparator(projectRel, workspace.root));
-
-  /** Opens `path` (absolute), at `range` when given; `beside`: in a new group on the right. */
-  const openAt = async (path: string, range?: LspRange, beside = false) => {
-    const panel = await core.openFile(windowLabel, path);
-    const p = dock?.getPanel(panel.id);
-    if (beside && dock && p) p.api.moveTo({ group: dock.addGroup({ referenceGroup: p.group.id, direction: "right" }) });
-    p?.api.setActive();
-    if (!range) return;
-    const view = await viewFor(pathToUri(path), 5000);
-    if (!view) return;
-    view.focus();
-    view.dispatch({ selection: { anchor: offsetOf(view.state.doc, range.start) }, scrollIntoView: true });
-  };
-  const fileActions = (path: string): MenuEntry[] => [
-    { type: "item", key: "open", label: "Ouvrir", shortcut: "Entrée", onSelect: () => close(() => openAt(path).catch(fail)) },
-    { type: "item", key: "beside", label: "Ouvrir à côté", onSelect: () => close(() => openAt(path, undefined, true).catch(fail)) },
-    { type: "item", key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => close(() => wb.revealFile(path)) },
-    ...(ctx.file && ctx.file !== path ? [{
-      type: "item", key: "compare", label: "Comparer avec le fichier actif",
-      onSelect: () => close(() => core.openDiff(windowLabel, { kind: "worktree", path: ctx.file! }, { kind: "worktree", path }).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail)),
-    } as MenuEntry] : []),
-    { type: "separator", key: "s" },
-    { type: "item", key: "copy", label: "Copier le chemin", onSelect: () => close(() => copyText(path, fail)) },
-    { type: "item", key: "rel", label: "Copier le chemin relatif", onSelect: () => close(() => copyText(rel(path), fail)) },
-  ];
-
-  const groups: Group[] = [];
-  const push = (title: string, items: Item[]) => items.length && groups.push({ title, items });
-
-  if (wants("scripts")) {
-    const ranked = rankScripts(query, runItems(project.profile, project.runs)).slice(0, limitOf("scripts", parsed.tab));
-    push("Scripts et tâches", ranked.map(({ item }) => {
-      const [head, args] = item.source === "run" ? [item.display, item.command] : splitCommand(item.command);
-      const debugName = item.debug;
-      return {
-        key: `script:${item.id}`,
-        icon: null,
-        label: <>{head}{args && <span className="text-text-muted"> {args}</span>}</>,
-        detail: <span className="text-[12px] text-text-muted">{[toolOf(item), item.cwd].filter(Boolean).join(" · ")}</span>,
-        run: () => close(() => tasks.run(item)),
-        actions: () => [
-          { type: "item", key: "run", label: "Exécuter", shortcut: "Entrée", onSelect: () => close(() => tasks.run(item)) },
-          { type: "item", key: "debug", label: debugName ? `Déboguer (${debugName})` : "Déboguer (aucune configuration liée)", disabled: !debugName, onSelect: () => close(() => { chooseConfig(debugName!); debug.debugOrContinue(); }) },
-          { type: "item", key: "term", label: "Ouvrir un terminal dans son dossier", onSelect: () => close(() => core.openTerminal(windowLabel, item.cwd ? abs(item.cwd) : undefined).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail)) },
-          { type: "separator", key: "s" },
-          { type: "item", key: "copy", label: "Copier la commande", onSelect: () => close(() => copyText(item.command, fail)) },
-        ],
-      };
-    }));
-  }
-  if (wants("commands")) {
-    const ranked = rankCommands(query, registered(ctx)).slice(0, limitOf("commands", parsed.tab));
-    push("Commandes", ranked.map(({ item: c }) => {
-      const Icon = c.icon ?? CornerDownRight;
-      const keys = c.shortcut && label(c.shortcut);
-      const run = () => close(() => c.run(ctx));
-      return {
-        key: `cmd:${c.id}`, icon: <Icon size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />, label: c.title,
-        detail: keys ? <Keys label={keys} /> : <span className="text-[12px] text-text-muted">{c.category}</span>, run,
-        actions: () => [{ type: "item", key: "run", label: "Exécuter", shortcut: keys || "Entrée", onSelect: run }],
-      };
-    }));
-  }
-  if (wants("files")) {
-    // Before typing: the files this window has open (no question to the core).
-    const hits: FileHit[] = query
-      ? files?.hits ?? []
-      : (dock?.panels ?? []).map((p) => (p.params as { info?: { kind: { type: string; path?: string } } } | undefined)?.info?.kind)
-        .filter((k) => k?.type === "editor" && k.path).map((k) => ({ path: rel(k!.path!), score: 0, positions: [] }))
-        .filter((h, i, all) => all.findIndex((o) => o.path === h.path) === i).slice(0, limitOf("files", parsed.tab));
-    push(query ? "Fichiers" : "Fichiers ouverts", hits.map((h) => {
-      const cut = h.path.lastIndexOf("/") + 1;
-      const name = h.path.slice(cut);
-      const type = fileType(name);
-      const path = abs(h.path);
-      return {
-        key: `file:${h.path}`,
-        icon: <span className="w-4 shrink-0 font-mono text-[10px] font-semibold" style={{ color: type?.color ?? "var(--color-text-muted)" }}>{type?.label ?? ""}</span>,
-        label: <Highlighted text={name} positions={h.positions} offset={cut} />,
-        detail: <span className="truncate font-mono text-[11.5px] text-text-muted">{h.path.slice(0, Math.max(0, cut - 1))}</span>,
-        run: () => close(() => openAt(path).catch(fail)),
-        actions: () => fileActions(path),
-      };
-    }));
-  }
-  if (wants("symbols") && symbols) {
-    push(symbols.local ? "Symboles du fichier" : "Symboles", symbols.list.slice(0, limitOf("symbols", parsed.tab)).map((s, i) => {
-      const where = `${rel(s.path)}:${s.range.start.line + 1}`;
-      return {
-        key: `sym:${i}:${s.name}:${where}`,
-        icon: <Braces size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />,
-        label: <>{s.name}{s.container && <span className="text-text-muted"> · {s.container}</span>}</>,
-        detail: <span className="truncate font-mono text-[11.5px] text-text-muted">{where}</span>,
-        run: () => close(() => openAt(s.path, s.range).catch(fail)),
-        actions: () => [
-          { type: "item", key: "open", label: "Ouvrir", shortcut: "Entrée", onSelect: () => close(() => openAt(s.path, s.range).catch(fail)) },
-          { type: "item", key: "beside", label: "Ouvrir à côté", onSelect: () => close(() => openAt(s.path, s.range, true).catch(fail)) },
-          { type: "separator", key: "s" },
-          { type: "item", key: "name", label: "Copier le nom", onSelect: () => close(() => copyText(s.name, fail)) },
-          { type: "item", key: "where", label: "Copier chemin:ligne", onSelect: () => close(() => copyText(where, fail)) },
-        ],
-      };
-    }));
-  }
-  if (wants("projects") && recent && (query || parsed.tab === "projects")) {
-    const others = recent.filter((r) => r.path !== workspace.root);
-    push("Projets récents", rankProjects(query, others).slice(0, limitOf("projects", parsed.tab)).map(({ item: r }) => ({
-      key: `proj:${r.path}`,
-      icon: <FolderOpen size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />,
-      label: r.name,
-      detail: <span className="truncate font-mono text-[11.5px] text-text-muted">{r.path}</span>,
-      run: () => close(() => chooseAndOpenProject(windowLabel, true, dialogs, r.path)),
-      actions: () => [
-        { type: "item", key: "open", label: "Ouvrir…", shortcut: "Entrée", onSelect: () => close(() => chooseAndOpenProject(windowLabel, true, dialogs, r.path)) },
-        { type: "item", key: "new", label: "Ouvrir dans une nouvelle fenêtre", onSelect: () => close(() => core.openProject(r.path, windowLabel, "newWindow").catch(fail)) },
-        { type: "separator", key: "s" },
-        { type: "item", key: "copy", label: "Copier le chemin", onSelect: () => close(() => copyText(r.path, fail)) },
-      ],
-    })));
-  }
-  if (wants("line")) {
-    const view = editor?.view;
-    const lines = view?.state.doc.lines ?? 0;
-    const line = parsed.line && Math.min(Math.max(parsed.line, 1), lines);
-    push("Ligne", [{
-      key: "line",
-      icon: <CornerDownRight size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />,
-      label: !view ? "Aucun éditeur actif" : line ? `Aller à la ligne ${line}` : `Tapez un numéro de ligne (1 à ${lines})`,
-      detail: ctx.file && <span className="truncate font-mono text-[11.5px] text-text-muted">{rel(ctx.file)}</span>,
-      run: () => {
-        if (!view || !line) return;
-        close(() => {
-          view.focus();
-          view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
-        });
+  // The rows: computed again when what they show changes, not when the pointer moves over them.
+  const groups = useMemo(() => {
+    const rel = (path: string) => relativePath(path, workspace.root).replace(/\\/g, "/");
+    const env: Env = {
+      wb, dock, ctx, tasks, debug, dialogs, fail, label, rel,
+      abs: (projectRel) => joinPath(workspace.root, withRootSeparator(projectRel, workspace.root)),
+      close: (then) => { onClose(); void Promise.resolve().then(then); },
+      openAt: async (path: string, range?: LspRange, beside = false) => {
+        const panel = await core.openFile(windowLabel, path);
+        const p = dock?.getPanel(panel.id);
+        if (beside && dock && p) p.api.moveTo({ group: dock.addGroup({ referenceGroup: p.group.id, direction: "right" }) });
+        p?.api.setActive();
+        if (!range) return;
+        const view = await viewFor(pathToUri(path), 5000);
+        if (!view) return;
+        view.focus();
+        view.dispatch({ selection: { anchor: offsetOf(view.state.doc, range.start) }, scrollIntoView: true });
       },
-    }]);
-  }
+    };
+    const out: Group[] = [];
+    const push = (title: string, items: Item[]) => items.length && out.push({ title, items });
+    const limit = (s: Parameters<typeof limitOf>[0]) => limitOf(s, parsed.tab);
+    if (sources.includes("scripts")) push("Scripts et tâches", rankScripts(query, runItems(project.profile, project.runs)).slice(0, limit("scripts")).map((h) => scriptItem(h.item, env)));
+    if (sources.includes("commands")) push("Commandes", rankCommands(query, registered(ctx)).slice(0, limit("commands")).map((h) => commandItem(h.item, env)));
+    if (sources.includes("files")) {
+      if (query) push("Fichiers", (files?.hits ?? []).map((h) => fileItem(h, env, files?.query !== query)));
+      else {
+        // Before typing: the files this window has open (no question to the core).
+        const open = (dock?.panels ?? []).map((p) => (p.params as { info?: { kind: { type: string; path?: string } } } | undefined)?.info?.kind)
+          .flatMap((k) => (k?.type === "editor" && k.path ? [rel(k.path)] : []));
+        push("Fichiers ouverts", [...new Set(open)].slice(0, limit("files")).map((path) => fileItem({ path, score: 0, positions: [] }, env)));
+      }
+    }
+    if (sources.includes("symbols") && symbols) push(symbols.local ? "Symboles du fichier" : "Symboles", symbols.list.slice(0, limit("symbols")).map((s, i) => symbolItem(s, i, env)));
+    if (sources.includes("projects") && recent && (query || parsed.tab === "projects")) {
+      push("Projets récents", rankProjects(query, recent.filter((r) => r.path !== workspace.root)).slice(0, limit("projects")).map((h) => projectItem(h.item, env)));
+    }
+    if (sources.includes("line")) push("Ligne", [lineItem(editor?.view, parsed.line, env)]);
+    return out;
+    // `label`, the hooks' actions and `onClose` are new functions at each render but act the same.
+  }, [text, tab, files, symbols, recent, project, ctx, editor, dock, workspace]);
 
   const flat = groups.flatMap((g) => g.items);
   const current = Math.min(active, Math.max(flat.length - 1, 0));
@@ -348,7 +195,7 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
     input.current?.focus();
   };
 
-  const empty = query ? "Aucun résultat" : wants("symbols") ? "Tapez le nom d’un symbole" : wants("projects") ? "Aucun projet récent" : "Tapez pour chercher";
+  const empty = query ? "Aucun résultat" : wantSymbols ? "Tapez le nom d’un symbole" : wantProjects ? "Aucun projet récent" : "Tapez pour chercher";
   let index = -1;
   return createPortal(
     <div
@@ -383,20 +230,24 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
           <Kbd keys={["Esc"]} />
         </div>
         <div role="tablist" aria-label="Sources" className="flex gap-1 border-b border-border px-2.5 py-2">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={parsed.tab === t.id}
-              tabIndex={-1}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => chooseTab(t.id)}
-              className={`inline-flex h-[26px] items-center rounded-md px-2.5 text-[12px] font-medium ${parsed.tab === t.id ? "bg-accent-muted text-accent" : "text-text-muted hover:bg-surface-hover hover:text-text"}`}
-            >
-              {t.label}
-            </button>
-          ))}
+          {TABS.map((t) => {
+            const button = (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={parsed.tab === t.id}
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => chooseTab(t.id)}
+                className={`inline-flex h-[26px] items-center rounded-md px-2.5 text-[12px] font-medium ${parsed.tab === t.id ? "bg-accent-muted text-accent" : "text-text-muted hover:bg-surface-hover hover:text-text"}`}
+              >
+                {t.label}
+              </button>
+            );
+            const keys = TAB_KEYS[t.id];
+            return keys ? <Tooltip key={t.id} label={t.label} shortcut={label(keys)} side="bottom">{button}</Tooltip> : button;
+          })}
         </div>
         <div ref={list} id="palette-list" role="listbox" aria-label="Résultats" className="max-h-[calc(100vh-280px)] overflow-y-auto px-1.5 pb-1.5 pt-1 text-[13.5px]">
           {!flat.length && <p className="px-2.5 py-6 text-center text-[12px] text-text-muted">{empty}</p>}

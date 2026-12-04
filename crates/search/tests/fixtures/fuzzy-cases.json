@@ -8,5 +8,6 @@
   {"name": "accents are matched without them", "query": "reglages", "candidates": ["Recharger", "Règles des gages", "Réglages"], "expected": ["Réglages", "Règles des gages"], "scores": [218, 180]},
   {"name": "camel case and digits", "query": "fb", "candidates": ["fooBar", "foobar", "foo2bar"], "expected": ["fooBar", "foobar", "foo2bar"], "scores": [53, 48, 47]},
   {"name": "several words all match", "query": "git hist", "candidates": ["Historique Git", "Git : historique du fichier", "Panneau Git", "Historique"], "expected": ["Historique Git", "Git : historique du fichier"], "scores": [202, 202]},
-  {"name": "single letter prefers a word start", "query": "t", "candidates": ["Ouvrir", "Fermer l'onglet", "Nouveau terminal"], "expected": ["Nouveau terminal", "Fermer l'onglet"], "scores": [36, 16]}
+  {"name": "single letter prefers a word start", "query": "t", "candidates": ["Ouvrir", "Fermer l'onglet", "Nouveau terminal"], "expected": ["Nouveau terminal", "Fermer l'onglet"], "scores": [36, 16]},
+  {"name": "an astral character is one character", "query": "ab", "candidates": ["xab", "😀ab", "ab😀"], "expected": ["ab😀", "😀ab", "xab"], "scores": [62, 56, 36]}
 ]

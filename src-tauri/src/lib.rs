@@ -166,6 +166,7 @@ pub fn run() {
                     w.state::<git::Picked>().forget(w.label());
                     w.state::<state::Core>().git.forget_window(w.label());
                     w.state::<state::Core>().search.forget_window(w.label());
+                    w.state::<state::Core>().palette.forget_window(&WindowId::from(w.label()));
                 }
                 _ => {}
             }

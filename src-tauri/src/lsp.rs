@@ -277,56 +277,18 @@ pub async fn lsp_lines(core: State<'_, Core>, window: WindowId, path: PathBuf, l
     Ok(lines.iter().map(|&l| all.get(l).copied().unwrap_or_default().to_string()).collect())
 }
 
-/// A symbol of the project (`workspace/symbol`), for the palette's « @ ».
-#[derive(Serialize)]
-pub struct Symbol {
-    name: String,
-    kind: u64,
-    container: Option<String>,
-    path: PathBuf,
-    /// LSP range (0-based lines, UTF-16 characters).
-    range: Value,
-    server: String,
-}
-
 /// How long the palette waits for each server's symbols.
 const SYMBOLS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// `workspace/symbol` asked by the core to every server running for `window`'s project (none is started for it),
-/// merged; a server that does not answer within 2 s, or fails, is left out. Symbols outside the project are left out.
+/// The palette's « @ »: `workspace/symbol` of every server running for `window`'s project, merged
+/// (`Lsp::workspace_symbols`: 2 s at most per server, none started for it, symbols outside the project left out).
 #[tauri::command]
-pub async fn lsp_workspace_symbols(core: State<'_, Core>, window: WindowId, query: String) -> Result<Vec<Symbol>, String> {
+pub async fn lsp_workspace_symbols(core: State<'_, Core>, window: WindowId, query: String) -> Result<Vec<absinthe_lsp::symbols::Symbol>, String> {
     let root = {
         let a = core.app.lock().unwrap();
         a.workspace_of(&window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or("fenêtre sans projet")?
     };
-    let asked: Vec<_> = core
-        .lsp
-        .running_under(&root)
-        .into_iter()
-        .filter_map(|key| {
-            let answer = core.lsp.request(&key, "workspace/symbol", serde_json::json!({ "query": query }))?;
-            Some(tauri::async_runtime::spawn(async move { (key.server, tokio::time::timeout(SYMBOLS_TIMEOUT, answer).await) }))
-        })
-        .collect();
-    let mut symbols = Vec::new();
-    for task in asked {
-        let Ok((server, Ok(Ok(Ok(Value::Array(list)))))) = task.await else { continue };
-        for s in list {
-            // The core's spelling of the path (rust-analyzer writes `file:///d%3A/…`): the editors' and the tree's.
-            let Some(path) = s.pointer("/location/uri").and_then(Value::as_str).and_then(|u| uri_to_path(&absinthe_lsp::uri::normalize_uri(u))).filter(|p| is_within(&root, p)) else { continue };
-            symbols.push(Symbol {
-                name: s.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
-                kind: s.get("kind").and_then(Value::as_u64).unwrap_or(0),
-                container: s.get("containerName").and_then(Value::as_str).filter(|c| !c.is_empty()).map(str::to_string),
-                path,
-                // A `WorkspaceSymbol` may come without its range (to resolve): its file's start.
-                range: s.pointer("/location/range").cloned().unwrap_or_else(|| serde_json::json!({ "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } })),
-                server: server.clone(),
-            });
-        }
-    }
-    Ok(symbols)
+    Ok(core.lsp.workspace_symbols(&root, &query, SYMBOLS_TIMEOUT).await)
 }
 
 #[derive(Serialize)]
