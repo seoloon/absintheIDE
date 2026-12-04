@@ -70,5 +70,17 @@ l'a supposé à tort). Retirer toute trace de CoreSys et mentionner Seoloon.
 - [ ] Reprendre toutes les lignes `minor (deferred)` des registres des phases 2 à 6 (et `shortcut:` du code, skill
   `ponytail-debt`) : corriger, ou fermer avec une décision écrite.
 
+## Task 4b: Parcours complet de l'app par l'assistant
+Demande de l'auteur (2026-12-04) : avant son propre passage, l'assistant parcourt **toute** l'app, visuellement et
+fonctionnellement, et corrige ce qu'il trouve.
+- [ ] Liste des parcours tirée du cahier des charges et des listes de vérification des phases 1 à 6
+  (`docs/checklists/`) : chaque écran, panneau, menu (barre, contextuels), boîte de dialogue, raccourci (AZERTY) et
+  réglage ; projets de test réels (Rust/Tauri, Next/pnpm, Slint, uv, sans Git, dépôt en conflit, projet restreint).
+- [ ] Parcours dans une instance isolée pilotée par CDP (méthode `HANDOFF.md`) : chaque parcours joué de bout en bout,
+  capture à 1440×900 et à la taille minimale, clair et sombre, console sans erreur ; chaque défaut (visuel, texte,
+  comportement, lenteur) consigné dans `docs/checklists/phase7-parcours.md` puis corrigé et rejoué.
+- [ ] Limites dites par écrit : la souris réelle (glisser-déposer entre fenêtres, survols) et macOS restent au passage
+  de l'auteur (Task 5).
+
 ## Task 5: Point de passage final
 - [ ] Liste de vérification complète de l'app (Windows + Mac 8 Go) par l'auteur ; corrections ; version 1.0.
