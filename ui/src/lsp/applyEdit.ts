@@ -47,7 +47,8 @@ export async function applyEdit(view: EditorView, edit: unknown): Promise<void> 
   const outcome = await invoke<EditOutcome>("lsp_apply_edit", { window: getCurrentWebviewWindow().label, edit, local });
   // shortcut: a few ms separate the core's validation from these local edits; one that cannot catch up is reported.
   const missed: string[] = [];
-  for (const l of outcome.local) if (!(await applyLocally(l))) missed.push(uriToPath(l.uri));
+  // A failure (document closed meanwhile: `pull_updates` refuses) is that file's only: the others are still applied.
+  for (const l of outcome.local) if (!(await applyLocally(l).catch(() => false))) missed.push(uriToPath(l.uri));
   const problems = [
     ...outcome.unsaved.map((u) => `non enregistré, laissé ouvert : ${u}`),
     ...missed.map((p) => `changé entre-temps, non modifié : ${p}`),

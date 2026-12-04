@@ -255,12 +255,27 @@ fn shown(w: &Workspace, doc: DocId) -> bool {
 
 /// Closes the document unless an editor (or preview) still shows it.
 pub fn release_doc(core: &Core, ws: WorkspaceId, doc: DocId) {
+    release_unless(core, ws, doc, shown);
+}
+
+/// Closes the document unless `keep` says otherwise, checked under the lock that closes it (a document that became
+/// modified just before is never closed).
+fn release_unless(core: &Core, ws: WorkspaceId, doc: DocId, keep: fn(&Workspace, DocId) -> bool) {
     let mut a = core.app.lock().unwrap();
     let Some(w) = a.workspace_mut(ws) else { return };
-    if !shown(w, doc) && let Some(path) = w.docs.get(doc).map(|d| d.path.clone()) {
-        w.docs.close(doc);
+    if let Some(path) = close_unless(w, doc, keep) {
         crate::lsp::closed(core, ws, doc, &path);
     }
+}
+
+/// The closed document's path (`None`: kept, or already closed).
+fn close_unless(w: &mut Workspace, doc: DocId, keep: fn(&Workspace, DocId) -> bool) -> Option<PathBuf> {
+    if keep(w, doc) {
+        return None;
+    }
+    let path = w.docs.get(doc)?.path.clone();
+    w.docs.close(doc);
+    Some(path)
 }
 
 /// A document opened for an edit stays open while it is shown or holds unsaved changes (never lost silently).
@@ -380,10 +395,7 @@ pub async fn apply_workspace_edit(core: &Core, ws: WorkspaceId, window: Option<&
         Err(e) => Err(e),
     };
     for doc in opened {
-        let keep = core.app.lock().unwrap().workspace(ws).is_some_and(|w| keep_open(w, doc));
-        if !keep {
-            release_doc(core, ws, doc);
-        }
+        release_unless(core, ws, doc, keep_open);
     }
     result
 }
@@ -497,5 +509,10 @@ mod tests {
         apply_edit_in(w, &e, &[]).unwrap();
         // Its save failed (or has not happened): closing it would lose the edit.
         assert!(keep_open(w, id));
+        assert_eq!(close_unless(w, id, keep_open), None, "checked and closed in one step: never closed modified");
+        assert!(w.docs.get(id).is_some());
+        let b = w.docs.iter().map(|d| d.id).find(|&d| d != id).unwrap();
+        assert!(close_unless(w, b, keep_open).is_some(), "clean and shown nowhere: closed");
+        assert!(w.docs.get(b).is_none());
     }
 }
