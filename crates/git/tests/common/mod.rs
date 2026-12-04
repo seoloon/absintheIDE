@@ -1,3 +1,4 @@
+#![allow(dead_code)] // Shared by the test crates, each using a part.
 //! Temporary repositories for the tests. Their local config makes them immune to the machine's (commit signing,
 //! credential manager, `core.autocrlf`, default branch name).
 
@@ -15,7 +16,11 @@ pub fn tempdir() -> tempfile::TempDir {
     CEILING.call_once(|| {
         let ceiling = std::env::temp_dir();
         // SAFETY: every test calls this before starting a process; nothing else in them reads the environment.
-        unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", ceiling) };
+        unsafe {
+            std::env::set_var("GIT_CEILING_DIRECTORIES", ceiling);
+            // Git Credential Manager never opens a window during the tests.
+            std::env::set_var("GCM_INTERACTIVE", "never");
+        }
     });
     tempfile::tempdir().unwrap()
 }
@@ -35,17 +40,42 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 pub fn init(dir: &Path, autocrlf: bool) {
     std::fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
+    for (key, value) in config(autocrlf) {
+        git(dir, &["config", key, value]);
+    }
+}
+
+/// The local config of every test repository.
+pub fn config(autocrlf: bool) -> [(&'static str, &'static str); 6] {
     let autocrlf = if autocrlf { "true" } else { "false" };
-    for (key, value) in [
+    [
         ("user.name", "Test"),
         ("user.email", "test@example.invalid"),
         ("commit.gpgsign", "false"),
         ("tag.gpgsign", "false"),
         ("credential.helper", ""),
         ("core.autocrlf", autocrlf),
-    ] {
+    ]
+}
+
+/// A local bare repository in `dir`, with the test config, and its `file://` URL.
+pub fn bare(dir: &Path) -> String {
+    std::fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q", "--bare", "-b", "main"]);
+    for (key, value) in config(false) {
         git(dir, &["config", key, value]);
     }
+    format!("file://{}", dir.to_string_lossy().replace('\\', "/"))
+}
+
+/// A clone of `url` in `dir`, configured before its checkout.
+pub fn clone(url: &str, dir: &Path) {
+    let mut args = vec!["clone".to_string(), "-q".into()];
+    for (key, value) in config(false) {
+        args.extend(["-c".into(), format!("{key}={value}")]);
+    }
+    args.extend([url.into(), dir.to_string_lossy().into_owned()]);
+    git(dir.parent().unwrap(), &args.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
 /// Writes `file` and commits it.

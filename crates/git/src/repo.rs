@@ -17,7 +17,7 @@ pub struct Repo {
     pub git_dir: PathBuf,
     /// Shared by all worktrees: refs, objects, config.
     pub common_dir: PathBuf,
-    runner: Arc<dyn GitRunner>,
+    pub(crate) runner: Arc<dyn GitRunner>,
 }
 
 impl Repo {

@@ -5,11 +5,14 @@ pub mod errors;
 pub mod graph;
 pub mod locate;
 pub mod log;
+pub mod queue;
 pub mod refs;
 pub mod repo;
 pub mod runner;
 pub mod status;
+pub mod write;
 
-pub use errors::GitError;
+pub use errors::{GitError, classify};
 pub use repo::Repo;
 pub use runner::{GitOutput, GitRunner, LocalGit};
+pub use write::{GitOp, Loss};

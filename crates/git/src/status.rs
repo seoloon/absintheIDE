@@ -168,7 +168,7 @@ fn conflict(xy: &str) -> Option<ConflictKind> {
 }
 
 /// The operation in progress, from the files git keeps in this work tree's git dir.
-fn repo_state(git_dir: &Path) -> RepoState {
+pub(crate) fn repo_state(git_dir: &Path) -> RepoState {
     let number = |dir: &str, file: &str| std::fs::read_to_string(git_dir.join(dir).join(file)).ok().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
     if git_dir.join("rebase-merge").is_dir() {
         RepoState::Rebasing { step: number("rebase-merge", "msgnum"), total: number("rebase-merge", "end") }
