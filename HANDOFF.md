@@ -9,7 +9,7 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
 
 - **Phases 0 et 1** : faites sous Windows. Restent côté auteur : `docs/checklists/phase1.md` (souris, macOS) et les
   mesures sur le Mac 8 Go (`docs/perf/PROCEDURE-macos.md`).
-- **Phase 2 — Intelligence** : **faite sous Windows, en attente de la revue finale** (Tasks 1–11). Conception
+- **Phase 2 — Intelligence** : **faite sous Windows, revue finale passée et corrigée** (Tasks 1–11, `36b3fbb`). Conception
   `docs/superpowers/specs/2026-12-02-phase2-intelligence-design.md`, plan `docs/superpowers/plans/2026-12-02-phase2-intelligence.md`,
   ADR 0007. Livré : multiplexeur LSP et superviseur, diagnostics, complétion, survol, navigation, renommage, actions de
   code, formatage, Problèmes / Sortie / état des serveurs, serveurs livrés dans l'installateur (onglet « Modules »),
@@ -20,10 +20,20 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
     dont rust-analyzer **2,9 Go** ; aucun réglage de rust-analyzer ne la baisse dans l'IDE (`cachePriming` coupé :
     +520 Mo), aucun n'est livré. Chiffres et méthode : `docs/perf/phase2-windows.md`. La barre d'état détaille la
     mémoire par groupe de processus dans son infobulle.
-  - **Prochaine étape** : revue finale de la phase 2 (registre ci-dessous : remarques mineures reportées à trancher),
-    puis démarrage de la phase 3 après validation de sa conception par l'auteur.
-- **Phases 3 à 6** : conçues et planifiées dans la nuit du 2026-12-03 au 04 par l'assistant, **à valider par l'auteur**
-  avant exécution (décisions marquées *choix de l'assistant*) :
+  - Revue finale (2026-12-04) : 1 critique (bouton « Installer… » de la chaîne Rust) et 4 importants corrigés
+    (commandes perdues au redémarrage d'un serveur, événements émis sous verrou, `env` masqué dans l'autorisation de
+    `launch.toml`, risque « code du projet lancé à l'ouverture » documenté) ; mineures reportées dans le registre.
+- **Phase 3 — Productivité** : **en cours, Tasks 1 à 6 sur 13 faites** (exécution autonome, nuit du 2026-12-04),
+  chacune relue puis corrigée : 1 lecture Git (`crates/git`), 2 écritures en file d'attente + erreurs classées +
+  pertes annoncées, 3 panneau Git (bannière, confirmations, MinGit en module, annulation, identifiants masqués),
+  4 diff interactif (indexation par bloc, marge, conflits, « Comparer avec… »), 5 historique en graphe (couleur par
+  branche), remotes, carte pull request (`gh`), 6 détection du projet, tâches, `run.toml` (îlot unique avec le
+  débogage dans la barre de titre). **Reprendre à la Task 7** (recherche dans le projet, crate `absinthe-search`).
+  Registre : `.superpowers/sdd/2026-12-02-phase3-productivite/progress.md` (rulings, mineures reportées) ; le
+  pré-contrôle du plan (`preflight.md`, 32 décisions F1–F32) est dans le même dossier — à donner à chaque tâche.
+  Rien n'a été poussé ; aucun appel à GitHub avec les identifiants de l'auteur (`gh` simulé dans les tests).
+- **Phases 3 (suite) à 6** : conçues et planifiées dans la nuit du 2026-12-03 au 04 par l'assistant, **à valider par
+  l'auteur** (décisions marquées *choix de l'assistant*) :
   - Phase 3 Productivité (`e949ea6`) : git en ligne de commande (MinGit en module en un clic), aucune gestion
     d'identifiants (`GIT_TERMINAL_PROMPT=0`, nouvel essai dans un terminal), indexation par bloc en réécrivant l'index,
     conflits dans l'éditeur (pas de vue à trois volets), palette locale, recherche floue `nucleo` dans le cœur,
@@ -42,9 +52,10 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
   `@coresys/cscl-ui` est gardé tel quel, décision de l'auteur) ; création en ligne dans l'arborescence et raccourcis
   nouveau fichier / dossier.
 
-Registre détaillé de la phase 2 (décisions « Ruling », remarques mineures reportées, état des tâches) :
-`.superpowers/sdd/2026-12-02-phase2-intelligence/progress.md` (non versionné, gardé sur la machine), avec les rapports
-et revues de chaque tâche dans le même dossier. Reprendre avec le skill `superpowers:subagent-driven-development`.
+Registres détaillés (décisions « Ruling », remarques mineures reportées, état des tâches), non versionnés, gardés sur
+la machine car la phase 7 Task 4 les reprend : `.superpowers/sdd/2026-12-02-phase2-intelligence/progress.md` et
+`.superpowers/sdd/2026-12-02-phase3-productivite/progress.md`, avec rapports et revues de chaque tâche dans le même
+dossier. Reprendre avec le skill `superpowers:subagent-driven-development` (le registre de la phase 3 dit où).
 
 ## Décisions de l'auteur à respecter
 
@@ -79,7 +90,21 @@ et revues de chaque tâche dans le même dossier. Reprendre avec le skill `super
 - Plan phase 3, autocomplétion du terminal : ne jamais exécuter les « générateurs » des spécifications Fig.
 - **Code du projet lancé à l'ouverture** (risque accepté, conception phase 2 §13 : tsserver du projet via vtsls,
   Prettier du projet, configurations JS d'ESLint et Tailwind, `build.rs` et macros procédurales via rust-analyzer) :
-  « Ajouter une confiance par projet (comme VS Code) avant de lancer le code du projet ? »
+  « Ajouter une confiance par projet (comme VS Code) avant de lancer le code du projet ? ». La phase 3 a ajouté un
+  durcissement : les lectures Git automatiques passent `-c core.fsmonitor=false`.
+- **Phase 3, choix faits pendant l'exécution** (registre de la phase 3) :
+  - `Maj+F10` = Exécuter, sauf dans une liste, un arbre, un champ ou l'éditeur, où il ouvre le menu contextuel.
+  - Les tâches tournent sous PowerShell (shell du terminal) ; un onglet de tâche restauré revient en simple shell.
+  - Clic sur « :port » de la barre d'état : autorisation ajoutée pour `http(s)://localhost:*` et `127.0.0.1:*`.
+  - MinGit installé dans `<données>/servers/git` (mécanisme des modules), pas `<données>/modules/git`.
+  - Une seule voie d'écriture Git (`git_op`, y compris l'indexation par bloc) : simplification de la conception §8.
+  - Les URL https affichées masquent tout l'identifiant (`https://•••@hôte`), car un jeton sert souvent de nom.
+  - Réinitialisation Soft / Mixed confirmée aussi quand des commits ne sont plus tenus par aucune branche.
+  - Une commande Commit retapée au terminal ouvre l'éditeur de l'utilisateur (`git commit` sans message en ligne).
+  - Code propre à macOS (détachement du terminal de `ssh` par `setsid`, droits d'exécution des hooks de test) jamais
+    compilé ici : premier contrôle sur le Mac ou en CI.
+- **Idée pour la phase 7** : marquer dans le graphe d'historique les branches qui ont une pull request ; la colonne du
+  graphe garde la largeur maximale des couloirs (vide à droite du trait sur une portion linéaire).
 
 ## Méthode qui marche (à réutiliser)
 
@@ -140,6 +165,13 @@ et revues de chaque tâche dans le même dossier. Reprendre avec le skill `super
 - **ConPTY** envoie `ESC[6n` au démarrage d'un terminal et attend la réponse (xterm.js répond).
 - Commandes Tauri qui touchent disque, processus ou fenêtres : toujours `async`.
 - Jamais de capture d'écran complète du bureau : elle capture les autres applications de l'auteur.
+- `pnpm -C ui dev` prend le port **1420** = l'`app:dev` de l'auteur : pour un Vite de test, autre port
+  (`pnpm -C ui exec vite --port 5174 --strictPort`).
+- **Tests Git** : dépôts temporaires avec configuration locale (signature coupée, `credential.helper` vide,
+  `core.autocrlf=false` sauf tests dédiés, `init -b main`), `GCM_INTERACTIVE=never`, `GIT_CEILING_DIRECTORIES` : la
+  machine a la signature, Git Credential Manager, `autocrlf=true` et la branche `master` par défaut.
+- Toute commande retapée dans un terminal passe ses morceaux par `absinthe_core::process::shell_quote` (guillemets
+  typographiques de PowerShell compris) — deux injections trouvées par l'analyse de sécurité en phase 3.
 
 ## Commandes
 
