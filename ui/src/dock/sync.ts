@@ -1,6 +1,7 @@
 import type { DockviewApi, Direction } from "dockview-react";
 import { core, onCore } from "../lib/core";
 import { closeIfGone } from "./removal";
+import { BOTTOM, groupLook, SIDE } from "./groups";
 import type { DropTarget, PanelInfo } from "./types";
 
 const direction: Record<DropTarget["position"], Direction> = {
@@ -31,10 +32,6 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
 }
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info?.kind.type;
-/** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Cargo », « Sortie », then « Console de débogage ». */
-export const BOTTOM = ["terminal", "problems", "cargo", "output", "debugConsole"];
-/** The side panels, shown one at a time by the activity bar. */
-const SIDE = ["files", "git", "search", "routes", "debug"];
 
 /** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, bottom panels below the editors. */
 function defaultPosition(api: DockviewApi, panel: PanelInfo) {
@@ -140,20 +137,19 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
       if (movedAway.delete(p.id)) return;
       closeIfGone(p.id, (id) => !!api.getPanel(id), (id) => void core.closePanel(windowLabel, id));
     });
-    // Design jet-01: the explorer (and « Routes ») are side panels without a tab bar when alone in their group: the
-    // activity bar switches between them.
+    // Design jet-01: the side column (explorer, « Git », « Routes »…, switched by the activity bar) and « Historique »
+    // alone show no tab bar; their heading drags them (`PanelHeading`). Among editors they are tabs. Recomputed on
+    // every layout change, so a saved layout's own `hideHeader` never sticks.
     const headers = () => api.groups.forEach((g) => {
-      const explorer = g.panels.length > 0 && g.panels.every((p) => SIDE.includes(kindOf(p) ?? ""));
-      // « Historique » alone: the right column of jet-01 Git, its own header (and its close button) only.
-      const history = g.panels.length > 0 && g.panels.every((p) => kindOf(p) === "history");
-      g.header.hidden = explorer || history;
+      const kinds = g.panels.map(kindOf);
+      const { side, bottom } = groupLook(kinds);
+      g.header.hidden = side;
       // Side and bottom panels keep their size when the window resizes: low layout priority, and editors high so the
       // editor area absorbs the difference (a branch is `low` as soon as one child is, so `normal` editors would lose).
       // shortcut: dockview only takes `priority` at creation; set its internal field until it exposes a setter.
-      const bottom = g.panels.length > 0 && g.panels.every((p) => BOTTOM.includes(kindOf(p) ?? ""));
-      (g as unknown as { _priority?: string })._priority = explorer || bottom || history ? "low" : "high";
+      (g as unknown as { _priority?: string })._priority = side || bottom ? "low" : "high";
       // Minimum sizes keep every group usable when the window shrinks (only set on change: it relayouts).
-      const minW = explorer ? 160 : 200;
+      const minW = side && kinds[0] !== "history" ? 160 : 200;
       if (g.minimumWidth !== minW || g.minimumHeight !== 100) g.api.setConstraints({ minimumWidth: minW, minimumHeight: 100 });
     });
     headers();

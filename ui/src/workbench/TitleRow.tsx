@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AppWindow, ChevronDown, Copy, GitBranch, Search } from "lucide-react";
 import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
-import { TitleBar } from "@coresys/cscl-ui/tauri";
+import { WindowControls } from "@coresys/cscl-ui/tauri";
 import { Mark } from "../brand/Mark";
 import { core, type RecentProject } from "../lib/core";
 import { useWorkbench } from "./context";
@@ -14,9 +14,34 @@ import { DebugToolbar } from "../debug/DebugToolbar";
 import { BranchPicker } from "../git/BranchPicker";
 import { useGit } from "../git/gitStore";
 
-const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2 shadow-float";
+/** Every title-row island (jet-01 Main): 40 px high, radius 12, the panels' border and shadow, 6 px inside. Islands
+ * never drag the window (`data-tauri-drag-region="false"`); every free pixel of the row around them does. */
+const shell = "flex h-10 min-w-0 rounded-[12px] border border-border bg-surface shadow-float";
+export const island = `${shell} items-center gap-0.5 px-1.5`;
 
-/** Title bar (design jet-01): sign + project switcher, window count, native window controls. */
+/** The window's title row (jet-01: 10 px from the top, 12 px from the sides, 8 px between islands). The whole row is
+ * a drag region (`deep`: the margins, the gaps, the space around the palette), double-click maximises / restores. */
+export function TitleRowFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div data-tauri-drag-region="deep" className="flex h-[50px] shrink-0 items-center gap-2 px-3 pt-2.5">
+      {children}
+    </div>
+  );
+}
+
+/** Minimise, maximise, close in their own island at the far right, the same height as the others (jet-01). */
+export function WindowControlsIsland() {
+  return (
+    <div data-tauri-drag-region="false" className={`${shell} shrink-0 items-stretch overflow-hidden`}>
+      <WindowControls labels={{ minimize: "Réduire", maximize: "Agrandir", restore: "Restaurer", close: "Fermer" }} />
+    </div>
+  );
+}
+
+/** Title bar (design jet-01): sign + project switcher and branch, run island, palette field, window count, window
+ * controls. As the window narrows (minimum 720 px): window count text, then the palette field becomes its icon and the
+ * branch name shortens, then the branch and run configuration names go (their tooltips keep them); names truncate
+ * before the palette field gets narrower than 240 px. */
 export function TitleRow({ windowCount }: { windowCount: number }) {
   const { windowLabel, workspace, dock, openPalette } = useWorkbench();
   const dialogs = useDialogs();
@@ -39,73 +64,84 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
     commandEntry("project.close", label),
   ];
   const paletteKeys = label("palette");
+  const paletteLabel = "Fichiers, commandes, scripts, symboles, projets";
+  const branch = git ? git.branch ?? `HEAD détaché (${git.oid?.slice(0, 7) ?? "?"})` : "";
 
   return (
-    <div className="flex items-stretch">
-      <div data-tauri-drag-region className="m-3 mb-0 flex flex-1 items-center gap-2">
-        <div className={`${island} min-w-0`}>
-          {/* The sign opens the home window (project picker, as at launch); the name opens the project menu. */}
-          <Tooltip label="Ouvrir l’accueil" side="bottom">
-            <button type="button" onClick={() => void core.openHomeWindow()} aria-label="Ouvrir l’accueil" className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-hover">
-              <Mark size={20} className="text-text" />
-            </button>
-          </Tooltip>
-          <span className="mx-1 h-4 w-px shrink-0 bg-border" />
-          <DropdownMenu
-            items={projectItems}
-            trigger={(open) => (
-              <span className="flex min-w-0 items-center">
-                <Tooltip label={workspace.root} side="bottom">
-                  <button type="button" onClick={open} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold hover:bg-surface-hover">
-                    <span className="truncate">{workspace.name}</span>
-                    <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
-                  </button>
-                </Tooltip>
-              </span>
-            )}
-          />
-          {git && (
-            <BranchPicker trigger={(open) => (
-              <Tooltip label="Branche : basculer, créer, fusionner…" side="bottom">
-                <button type="button" onClick={open} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text max-[900px]:hidden">
-                  <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
-                  <span className="truncate">{git.branch ?? `HEAD détaché (${git.oid?.slice(0, 7) ?? "?"})`}</span>
-                  <ChevronDown size={14} strokeWidth={1.75} className="shrink-0" />
+    <TitleRowFrame>
+      <div data-tauri-drag-region="false" className={`${shell} items-center gap-0.5 pl-2.5 pr-1.5`}>
+        {/* The sign opens the home window (project picker, as at launch); the name opens the project menu. */}
+        <Tooltip label="Ouvrir l’accueil" side="bottom">
+          <button type="button" onClick={() => void core.openHomeWindow()} aria-label="Ouvrir l’accueil" className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-hover">
+            <Mark size={24} className="text-text" />
+          </button>
+        </Tooltip>
+        <span className="mx-1.5 h-[18px] w-px shrink-0 bg-border" />
+        <DropdownMenu
+          items={projectItems}
+          trigger={(open) => (
+            <span className="flex min-w-0 items-center">
+              <Tooltip label={workspace.root} side="bottom">
+                <button type="button" onClick={open} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold hover:bg-surface-hover">
+                  <span className="truncate">{workspace.name}</span>
+                  <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
                 </button>
               </Tooltip>
-            )} />
+            </span>
           )}
-        </div>
-        <DebugToolbar className={`${island} min-w-0`} />
-        {/* The palette's visible entry (jet-01): centred in the free space, which still drags the window. */}
-        <div data-tauri-drag-region className="flex min-w-0 flex-1 justify-center self-stretch">
-          <Tooltip label="Fichiers, commandes, scripts, symboles, projets" shortcut={paletteKeys} side="bottom">
-            <button
-              type="button"
-              onClick={() => openPalette("all")}
-              className="flex h-10 w-full min-w-0 max-w-[460px] items-center gap-2.5 self-center rounded-[12px] border border-border bg-surface pl-3.5 pr-2 text-[13px] text-text-muted shadow-float hover:text-text max-[720px]:hidden"
-            >
-              <Search size={16} strokeWidth={1.75} className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate text-left">Rechercher ou lancer une commande</span>
-              <Keys label={paletteKeys} />
-            </button>
-          </Tooltip>
-        </div>
-        <div className={island}>
-          <Tooltip label="Nouvelle fenêtre" shortcut={label("newWindow")} side="bottom">
-            <button
-              type="button"
-              aria-label="Nouvelle fenêtre"
-              onClick={() => void core.newWindow(windowLabel)}
-              className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text"
-            >
-              {windowCount > 1 ? <Copy size={14} strokeWidth={1.75} /> : <AppWindow size={14} strokeWidth={1.75} />}
-              <span className="max-[720px]:hidden">{windowCount > 1 ? `${windowCount} fenêtres` : "1 fenêtre"}</span>
-            </button>
-          </Tooltip>
-        </div>
+        />
+        {git && (
+          <BranchPicker trigger={(open) => (
+            <Tooltip label={`Branche ${branch} : basculer, créer, fusionner…`} side="bottom">
+              <button type="button" aria-label={`Branche ${branch}`} onClick={open} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text">
+                <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
+                <span className="max-w-[200px] truncate max-[1024px]:max-w-[110px] max-[860px]:hidden">{branch}</span>
+                <ChevronDown size={14} strokeWidth={1.75} className="shrink-0" />
+              </button>
+            </Tooltip>
+          )} />
+        )}
       </div>
-      <TitleBar />
-    </div>
+      <DebugToolbar className={island} />
+      {/* The palette's visible entry (jet-01): centred in the free space, which still drags the window. */}
+      <div className="flex min-w-[240px] flex-1 justify-center max-[1024px]:min-w-0">
+        <Tooltip label={paletteLabel} shortcut={paletteKeys} side="bottom">
+          <button
+            type="button"
+            data-tauri-drag-region="false"
+            onClick={() => openPalette("all")}
+            className="flex h-10 w-full min-w-0 max-w-[460px] items-center gap-2.5 rounded-[12px] border border-border bg-surface pl-3.5 pr-2 text-[13px] text-text-muted shadow-float hover:text-text max-[1024px]:hidden"
+          >
+            <Search size={16} strokeWidth={1.75} className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-left">Rechercher ou lancer une commande</span>
+            <Keys label={paletteKeys} />
+          </button>
+        </Tooltip>
+        <Tooltip label={paletteLabel} shortcut={paletteKeys} side="bottom">
+          <button
+            type="button"
+            aria-label="Rechercher ou lancer une commande"
+            onClick={() => openPalette("all")}
+            className="hidden size-10 shrink-0 items-center justify-center rounded-[12px] border border-border bg-surface text-text-muted shadow-float hover:text-text max-[1024px]:flex"
+          >
+            <Search size={16} strokeWidth={1.75} />
+          </button>
+        </Tooltip>
+      </div>
+      <div data-tauri-drag-region="false" className={`${island} shrink-0`}>
+        <Tooltip label={windowCount > 1 ? `Nouvelle fenêtre (${windowCount} ouvertes)` : "Nouvelle fenêtre"} shortcut={label("newWindow")} side="bottom">
+          <button
+            type="button"
+            aria-label="Nouvelle fenêtre"
+            onClick={() => void core.newWindow(windowLabel)}
+            className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text"
+          >
+            {windowCount > 1 ? <Copy size={14} strokeWidth={1.75} /> : <AppWindow size={14} strokeWidth={1.75} />}
+            <span className="whitespace-nowrap max-[1180px]:hidden">{windowCount > 1 ? `${windowCount} fenêtres` : "1 fenêtre"}</span>
+          </button>
+        </Tooltip>
+      </div>
+      <WindowControlsIsland />
+    </TitleRowFrame>
   );
 }

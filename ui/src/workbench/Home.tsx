@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FolderOpen, Search, Settings } from "lucide-react";
 import { Backdrop, Button, Kbd, Modal, useDialogs } from "@coresys/cscl-ui";
 import { Segmented } from "../lib/Segmented";
-import { TitleBar } from "@coresys/cscl-ui/tauri";
+import { TitleRowFrame, WindowControlsIsland } from "./TitleRow";
 import { Mark } from "../brand/Mark";
 import wordmark from "../brand/wordmark.svg?raw";
 import { core, type RecentProject } from "../lib/core";
@@ -69,9 +69,11 @@ export function Home({ windowLabel }: { windowLabel: string }) {
     <div className="relative isolate flex h-full flex-col bg-bg">
       <Backdrop variant="dots" tone="neutral" fade="none" animated={false} />
       {/* Window controls float over the page, as in the mockup: the card stays centred in the window. */}
-      <div className="absolute inset-x-0 top-0 z-10 flex items-stretch">
-        <div data-tauri-drag-region className="m-3 mb-0 flex-1" />
-        <TitleBar />
+      <div className="absolute inset-x-0 top-0 z-10">
+        <TitleRowFrame>
+          <div className="flex-1" />
+          <WindowControlsIsland />
+        </TitleRowFrame>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center p-10 max-[900px]:px-4 max-[900px]:pb-4 max-[900px]:pt-14">
         <div className="flex max-h-full min-h-[min(600px,100%)] w-full max-w-[1040px] overflow-hidden rounded-[14px] border border-border bg-surface shadow-float max-[900px]:h-full max-[900px]:flex-col">

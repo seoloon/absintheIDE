@@ -252,12 +252,12 @@ export function DebugToolbar({ className }: { className: string }) {
   const name = session ? session.name : task?.display ?? (choice?.kind === "launch" ? choice.name : error ? "Configuration illisible" : "Aucune configuration");
   const hint = error ?? (session ? (stopped ? "Session arrêtée" : "Session en cours") : taskRunning ? "En cours d’exécution" : "Configuration d’exécution");
   return (
-    <div className={className} onContextMenu={(e) => menu.open(e, items_)}>
+    <div data-tauri-drag-region="false" className={className} onContextMenu={(e) => menu.open(e, items_)}>
       <DropdownMenu
         items={items_}
         trigger={(open) => (
-          <Tooltip label={hint} side="bottom">
-            <button type="button" onClick={open} className="flex h-7 max-w-[220px] items-center gap-1.5 rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
+          <Tooltip label={`${v.busy ?? name} — ${hint}`} side="bottom">
+            <button type="button" aria-label={v.busy ?? name} onClick={open} className="flex h-7 min-w-0 max-w-[220px] items-center gap-1.5 rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
               {v.busy ? (
                 <LoaderCircle size={14} strokeWidth={1.75} className="shrink-0 animate-spin text-text-muted" />
               ) : session || taskRunning ? (
@@ -267,7 +267,7 @@ export function DebugToolbar({ className }: { className: string }) {
                   <rect x="3" y="3" width="18" height="18" rx="3" /><path d="M8 12h8M12 8v8" />
                 </svg>
               )}
-              <span className="truncate">{v.busy ?? name}</span>
+              <span className="truncate max-[860px]:hidden">{v.busy ?? name}</span>
               <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
             </button>
           </Tooltip>

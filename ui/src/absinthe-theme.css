@@ -39,6 +39,7 @@
   --absinthe-current-line: color-mix(in srgb, var(--color-text) 4%, transparent);
   --absinthe-diff-added-bg: color-mix(in srgb, var(--color-accent) 10%, transparent);
   --absinthe-diff-removed-bg: color-mix(in srgb, var(--color-danger) 10%, transparent);
+  --absinthe-git-ignored: #b8977a;      /* explorateur : ignoré par Git, orange éteint */
 }
 
 :root[data-theme="light"] {
@@ -50,4 +51,5 @@
   --absinthe-syntax-macro: #be185d;
   --absinthe-syntax-comment: #6b7280;
   --absinthe-inlay-hint: #9ca3af;
+  --absinthe-git-ignored: #a4703f;
 }

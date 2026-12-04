@@ -10,9 +10,10 @@ import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { errorCounts, isUnder } from "../lsp/problems";
-import { changeColor, useGit } from "../git/gitStore";
+import { changeColor, ignoredBy, useGit } from "../git/gitStore";
 import { useCompareWith } from "../git/compare";
 import { DetectedProject } from "../project/DetectedProject";
+import { PanelHeading } from "../dock/PanelHeading";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -27,7 +28,7 @@ export function revealInTree(path: string) {
 
 /** Project explorer (design jet-01: « EXPLORATEUR » header, project root row, rounded selection).
  * Lazy: a folder is read only when it is expanded. */
-export function FileTree(_: IDockviewPanelProps) {
+export function FileTree(props: IDockviewPanelProps) {
   const { workspace, windowLabel, openFile, dock } = useWorkbench();
   const root = workspace.root;
   const [dirs, setDirs] = useState<Record<string, DirState>>({});
@@ -51,6 +52,9 @@ export function FileTree(_: IDockviewPanelProps) {
     }
     return colors;
   }, [git]);
+  // What Git ignores (`.gitignore`, `.git/info/exclude`, global excludes): quieter, and so is all an ignored folder holds.
+  const ignored = useMemo(() => new Set(git?.status?.ignored ?? []), [git]);
+  const isIgnored = (path: string) => !!git?.root && ignored.size > 0 && ignoredBy(path, git.root, ignored);
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -179,6 +183,7 @@ export function FileTree(_: IDockviewPanelProps) {
     const on = selected === path;
     // Errors of the file, or of everything in the folder (jet-01); not on the project row.
     const n = bold ? 0 : errors.get(path) ?? 0;
+    const ignoredRow = !bold && isIgnored(path);
     return (
       <div
         key={path}
@@ -225,7 +230,8 @@ export function FileTree(_: IDockviewPanelProps) {
         ) : (
           <span
             className={`min-w-0 truncate ${bold ? "font-semibold" : ""} ${n && !isDir ? "text-danger" : ""}`}
-            style={n || isDir ? undefined : { color: gitColors.get(path) }}
+            style={n && !isDir ? undefined : ignoredRow ? { color: "var(--absinthe-git-ignored)" } : isDir ? undefined : { color: gitColors.get(path) }}
+            title={ignoredRow ? "Ignoré par Git" : undefined}
           >
             {name}
           </span>
@@ -300,7 +306,7 @@ export function FileTree(_: IDockviewPanelProps) {
 
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+      <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Explorateur</span>
         <Tooltip label="Nouveau fichier" side="bottom">
           <IconButton aria-label="Nouveau fichier" size="sm" variant="ghost" onClick={() => void createIn(target(), "file")()}><FilePlus size={16} strokeWidth={1.75} /></IconButton>
@@ -311,7 +317,7 @@ export function FileTree(_: IDockviewPanelProps) {
         <Tooltip label="Tout replier" side="bottom">
           <IconButton aria-label="Tout replier" size="sm" variant="ghost" onClick={() => setExpanded(new Set([root]))}><ChevronsDownUp size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
-      </div>
+      </PanelHeading>
       <div
         ref={tree}
         role="tree"

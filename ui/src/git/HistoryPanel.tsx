@@ -16,6 +16,7 @@ import { repoAbsolute, useCompareFiles } from "./compare";
 import { useRunOp } from "./confirmLoss";
 import { setHistoryPath, splitPath, useGit } from "./gitStore";
 import { forgeName, lanesOf, laneColor, matches, PAGE, relativeDate, reloadLimit, ROW } from "./history";
+import { PanelHeading } from "../dock/PanelHeading";
 
 /** Rows drawn above and below the visible ones. */
 const OVERSCAN = 8;
@@ -27,7 +28,8 @@ interface Log { commits: GitCommit[]; graph: GraphRow[]; more: boolean }
 /** « Historique » (jet-01 Git, right column): the commits of HEAD or of every branch, their graph laid out by the core
  * page by page, refs, `auteur · date · hash`; a filter; one file's history; a click shows the commit's details, the
  * row's menu acts on it; « Pull request » at the bottom. The list is virtual (thousands of commits). */
-export function HistoryPanel({ api }: IDockviewPanelProps) {
+export function HistoryPanel(props: IDockviewPanelProps) {
+  const { api } = props;
   const { windowLabel } = useWorkbench();
   const { info, historyPath, done } = useGit();
   const status = info?.status ?? null;
@@ -266,7 +268,7 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
 
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+      <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Historique</span>
         {status && (
           <>
@@ -284,7 +286,7 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
         <Tooltip label="Fermer l’historique" shortcut={shortcut("gitHistory")} side="bottom">
           <IconButton aria-label="Fermer l’historique" size="sm" variant="ghost" onClick={() => api.close()}><X size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>
-      </div>
+      </PanelHeading>
       {body}
       {menu.element}
       {compareElement}

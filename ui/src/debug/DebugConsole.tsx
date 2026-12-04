@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { PanelHeading } from "../dock/PanelHeading";
 import { useContextMenu } from "@coresys/cscl-ui";
 import { copyText, useFail } from "../lib/clipboard";
 import { CallStackPanel } from "./CallStackPanel";
@@ -75,15 +76,15 @@ export function DebugConsole(props: IDockviewPanelProps) {
 const heading = "flex h-9 shrink-0 items-center px-3.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted";
 
 /** « Débogage » (side panel, next to the explorer): the call stack above the variables, as the stopped session shows them. */
-export function DebugPanel() {
+export function DebugPanel(props: IDockviewPanelProps) {
   const v = useDebug();
   const session = current(v);
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className={heading}>
+      <PanelHeading panel={props} className={heading}>
         <span className="flex-1 truncate">Pile d’appels</span>
         {session && <span className="normal-case tracking-normal">{v.active != null ? "Arrêté" : "En cours"}</span>}
-      </div>
+      </PanelHeading>
       <div className="flex max-h-[40%] min-h-[96px] flex-col">
         <CallStackPanel />
       </div>

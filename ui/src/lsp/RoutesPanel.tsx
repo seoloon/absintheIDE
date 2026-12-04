@@ -1,3 +1,4 @@
+import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { IconButton, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
@@ -7,10 +8,11 @@ import { core, onCore, revealLabel, type NextApp, type NextRoute } from "../lib/
 import { fileType } from "../lib/fileType";
 import { baseName, relativePath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
+import { PanelHeading } from "../dock/PanelHeading";
 
 /** « Routes » (left panel): the pages of the project's Next.js apps (`app/**\/page.tsx`, `pages/**`), by URL;
  * a click opens the page's file. Follows the project's files as they change. */
-export function RoutesPanel() {
+export function RoutesPanel(props: IDockviewPanelProps) {
   const { windowLabel, workspace, openFile, revealFile } = useWorkbench();
   const [apps, setApps] = useState<NextApp[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,12 +54,12 @@ export function RoutesPanel() {
 
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+      <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Routes</span>
         <Tooltip label="Actualiser" side="bottom">
           <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={() => void load()}><RefreshCw size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
-      </div>
+      </PanelHeading>
       <div
         role="list"
         aria-label="Routes Next.js"

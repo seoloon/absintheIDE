@@ -134,6 +134,25 @@ async fn status_detects_merge_conflict() {
 }
 
 #[tokio::test]
+async fn status_lists_ignored_paths_with_ignored_folders_collapsed() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, false);
+    commit(dir, ".gitignore", "/target/\n*.log\n", "ignore");
+    std::fs::write(dir.join(".git/info/exclude"), "secret.txt\n").unwrap();
+    for f in ["target/debug/a.o", "target/debug/b.o", "src/x.log", "secret.txt", "src/kept.rs"] {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), "").unwrap();
+    }
+
+    let status = open(dir).await.status().await.unwrap();
+    // `target/` once, not its files; `.git/info/exclude` counts; ignored files are not changes.
+    assert_eq!(status.ignored, ["secret.txt", "src/x.log", "target/"]);
+    let entries: Vec<_> = status.entries.iter().map(|e| e.path.as_str()).collect();
+    assert_eq!(entries, ["src/kept.rs"]);
+}
+
+#[tokio::test]
 async fn log_of_an_unborn_branch_is_empty() {
     let tmp = tempdir();
     let dir = tmp.path();

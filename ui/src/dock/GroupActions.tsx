@@ -9,7 +9,7 @@ import { editorCommands, useEditorCommands } from "../editor/commands";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { isMarkdown, openPreview } from "../markdown/openPreview";
 import type { PanelInfo } from "./types";
-import { BOTTOM } from "./sync";
+import { BOTTOM } from "./groups";
 import { useWorkbench } from "../workbench/context";
 import { buildWithCargo } from "../lsp/CargoPanel";
 import { isSlint } from "../editor/languages";

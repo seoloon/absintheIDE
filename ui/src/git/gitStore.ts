@@ -15,6 +15,8 @@ export type RepoState =
 export interface GitStatus {
   branch: string | null; oid: string | null; upstream: string | null; ahead: number; behind: number;
   state: RepoState; entries: GitEntry[]; stashCount: number; truncated: boolean;
+  /** Paths Git ignores, relative to the root; an ignored folder ends with `/` and stands for all it holds. */
+  ignored: string[];
 }
 /** Why a write failed (`absinthe_git::GitError`): the banner switches on `kind`. */
 export type GitError =
@@ -82,6 +84,15 @@ export const changeLetter = (c: GitChange): string => LETTERS[c];
 /** The colour token of a change (jet-01: added accent, modified warning, deleted danger). */
 export const changeColor = (c: GitChange | "conflict"): string =>
   c === "added" || c === "untracked" ? "var(--color-accent)" : c === "deleted" || c === "conflict" ? "var(--color-danger)" : "var(--color-accent-2)";
+/** Whether Git ignores `path` (absolute, in the repository at `root`): it is in `ignored` or inside an ignored folder. */
+export function ignoredBy(path: string, root: string, ignored: Set<string>): boolean {
+  const base = /[\\/]$/.test(root) ? root : root + (root.includes("\\") ? "\\" : "/");
+  if (!path.startsWith(base)) return false;
+  const rel = path.slice(base.length).replace(/\\/g, "/");
+  if (ignored.has(rel) || ignored.has(rel + "/")) return true;
+  for (let i = rel.indexOf("/"); i >= 0; i = rel.indexOf("/", i + 1)) if (ignored.has(rel.slice(0, i + 1))) return true;
+  return false;
+}
 /** `crates/core/src/lib.rs` → [`lib.rs`, `crates/core/src`]. */
 export function splitPath(path: string): [string, string] {
   const i = path.lastIndexOf("/");

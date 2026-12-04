@@ -11,6 +11,9 @@ use crate::repo::Repo;
 
 /// More entries are dropped (`Status::truncated`, a banner in the panel).
 pub const MAX_ENTRIES: usize = 10_000;
+/// Ignored paths kept for the explorer's tint; an ignored folder is one path (`target/`), not its contents.
+/// shortcut: paths past this one lose their tint, raise it if a project shows untinted ignored files.
+pub const MAX_IGNORED: usize = 5_000;
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +29,9 @@ pub struct Status {
     pub entries: Vec<Entry>,
     pub stash_count: u32,
     pub truncated: bool,
+    /// Paths `.gitignore`, `.git/info/exclude` or the global excludes match (`--ignored=matching`): a folder ends
+    /// with `/` and stands for everything in it.
+    pub ignored: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -86,7 +92,7 @@ impl Repo {
         static IN_FLIGHT: LazyLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
         let line = IN_FLIGHT.lock().unwrap().entry(self.root.clone()).or_default().clone();
         let _turn = line.lock().await;
-        let args = ["status", "--porcelain=v2", "-z", "--branch", "--show-stash", "--untracked-files=all", "--ignore-submodules=dirty"];
+        let args = ["status", "--porcelain=v2", "-z", "--branch", "--show-stash", "--untracked-files=all", "--ignore-submodules=dirty", "--ignored=matching"];
         let out = self.read(&args).await?;
         let git_dir = self.git_dir.clone();
         // Up to 10 000 entries and a few files read in the git dir: off the async threads.
@@ -126,15 +132,22 @@ pub fn parse_porcelain_v2(bytes: &[u8], git_dir: &Path) -> Status {
                 e.conflict = conflict(&rest[..2]);
                 e
             }),
+            Some(("! ", path)) => {
+                if status.ignored.len() < MAX_IGNORED {
+                    status.ignored.push(path.into());
+                }
+                continue;
+            }
             Some(("? ", path)) => Some(Entry { path: path.into(), orig_path: None, index: Change::None, worktree: Change::Untracked, conflict: None, submodule: false }),
             _ => None,
         };
         if let Some(entry) = entry {
+            // Not `break`: the ignored paths come last.
             if status.entries.len() == MAX_ENTRIES {
                 status.truncated = true;
-                break;
+            } else {
+                status.entries.push(entry);
             }
-            status.entries.push(entry);
         }
     }
     status
@@ -259,5 +272,16 @@ mod tests {
         let text: String = (0..=MAX_ENTRIES).map(|i| format!("? f{i}\0")).collect();
         let s = parse(&text);
         assert_eq!((s.entries.len(), s.truncated), (MAX_ENTRIES, true));
+    }
+
+    #[test]
+    fn ignored_paths_are_kept_apart_and_bounded() {
+        // Git lists ignored paths last: a truncated list of changes still has them.
+        let text: String = (0..=MAX_ENTRIES).map(|i| format!("? f{i}\0")).collect::<String>() + "! target/\0! a b.log\0";
+        let s = parse(&text);
+        assert_eq!((s.entries.len(), s.truncated), (MAX_ENTRIES, true));
+        assert_eq!(s.ignored, ["target/", "a b.log"]);
+        let many: String = (0..MAX_IGNORED + 5).map(|i| format!("! g{i}.log\0")).collect();
+        assert_eq!(parse(&many).ignored.len(), MAX_IGNORED);
     }
 }

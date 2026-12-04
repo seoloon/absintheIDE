@@ -19,6 +19,7 @@ import { StashList } from "./StashList";
 import { WorktreeList } from "./WorktreeList";
 import { useRunOp } from "./confirmLoss";
 import { cancelRunning, GIT_OUTPUT, groups, refreshGit, setHistoryPath, useGit, type GitInfo } from "./gitStore";
+import { PanelHeading } from "../dock/PanelHeading";
 
 const small = "flex h-7 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text whitespace-nowrap hover:bg-surface-hover disabled:opacity-50";
 
@@ -73,7 +74,7 @@ function GitMissingView({ info }: { info: GitInfo }) {
 
 /** « Git » (jet-01 Git, left column): branch and remote, Pull · Push · Stash, the commit message, the changes,
  * stashes and worktrees. */
-export function GitPanel(_: IDockviewPanelProps) {
+export function GitPanel(props: IDockviewPanelProps) {
   const { windowLabel, showPanel } = useWorkbench();
   const { info, running } = useGit();
   const dialogs = useDialogs();
@@ -156,7 +157,7 @@ export function GitPanel(_: IDockviewPanelProps) {
 
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+      <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Git</span>
         {running > 0 && (
           <Tooltip label="Arrêter l’opération Git en cours" side="bottom">
@@ -187,7 +188,7 @@ export function GitPanel(_: IDockviewPanelProps) {
             )}
           />
         )}
-      </div>
+      </PanelHeading>
       {body}
       {remotesOpen && <RemotesDialog onClose={() => setRemotesOpen(false)} />}
     </div>

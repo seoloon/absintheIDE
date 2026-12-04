@@ -13,6 +13,7 @@ import { isMac, matchShortcut, type ShortcutId } from "../workbench/keymap";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { ReplacePreview } from "./ReplacePreview";
 import { patchSearch, runSearch, setSearch, snippetStart, stopSearch, summaryText, useSearch, type FileMatches, type LineMatch, type SearchState } from "./searchStore";
+import { PanelHeading } from "../dock/PanelHeading";
 
 const field = "flex h-[30px] min-w-0 items-center gap-0.5 rounded-md border border-border bg-surface-raised pl-2.5 pr-1 focus-within:border-accent";
 const input = "min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted";
@@ -44,7 +45,7 @@ function Highlighted({ m }: { m: LineMatch }) {
 /** « Rechercher » (side panel, `Ctrl+Maj+F`, the Git panel's look): the pattern and its options, « Remplacer »
  * (folding), include / exclude globs, ignored files; results by file, each line with its matches marked, a click
  * opens the file there; « Remplacer tout » shows the preview first. */
-export function SearchPanel(_: IDockviewPanelProps) {
+export function SearchPanel(props: IDockviewPanelProps) {
   const { workspace, openFile } = useWorkbench();
   const s = useSearch();
   const label = useShortcutLabel();
@@ -109,7 +110,7 @@ export function SearchPanel(_: IDockviewPanelProps) {
 
   return (
     <div className="flex h-full flex-col bg-surface">
-      <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+      <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Rechercher</span>
         {running && (
           <Tooltip label="Arrêter la recherche" side="bottom">
@@ -126,7 +127,7 @@ export function SearchPanel(_: IDockviewPanelProps) {
         <Tooltip label="Actualiser" side="bottom">
           <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={() => void runSearch()}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>
-      </div>
+      </PanelHeading>
       <div className="flex flex-col gap-1.5 px-3 pb-2" onKeyDown={onKeyDown}>
         <div className="flex gap-1">
           <Tooltip label={s.showReplace ? "Masquer le remplacement" : "Remplacer"} side="bottom">
