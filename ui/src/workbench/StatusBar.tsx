@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import { Activity, ArrowDown, ArrowUp, Cpu, GitBranch, Monitor } from "lucide-react";
 import { DropdownMenu } from "@coresys/cscl-ui";
 import { core, type AppMemory } from "../lib/core";
@@ -81,8 +81,15 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
         <Tooltip
           label={
             <>
-              <div>{memory.parts.map(([name, mb]) => `${name} ${megabytes(mb)}`).join(" · ")}</div>
-              <div className="text-text-muted">Mémoire privée de l’application et des processus qu’elle a lancés</div>
+              <div className="grid grid-cols-[auto_auto] gap-x-4">
+                {memory.parts.map(([name, mb]) => (
+                  <Fragment key={name}>
+                    <span>{name}</span>
+                    <span className="text-right tabular-nums">{megabytes(mb)}</span>
+                  </Fragment>
+                ))}
+              </div>
+              <div className="mt-1 text-text-muted">Mémoire privée de l’application et des processus qu’elle a lancés</div>
             </>
           }
         >
