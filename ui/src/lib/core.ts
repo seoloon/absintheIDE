@@ -141,6 +141,10 @@ export interface NextRoute { url: string; file: string }
 export interface NextApp { dir: string; routes: NextRoute[] }
 
 /** The entry that shows a file in the system's file manager (`core.revealPath`). */
+export interface FileHit { path: string; score: number; positions: number[] }
+export interface LspRange { start: { line: number; character: number }; end: { line: number; character: number } }
+export interface WorkspaceSymbol { name: string; kind: number; container: string | null; path: string; range: LspRange; server: string }
+
 export const revealLabel = isMac ? "Afficher dans le Finder" : "Afficher dans l’Explorateur Windows";
 
 export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
@@ -181,6 +185,10 @@ export const core = {
   /** `server`: the editor's channel (`lsp` of `open_document`). */
   lspSend: (window: string, server: string, message: string) => invoke<void>("lsp_send", { window, server, message }),
   lspLines: (window: string, path: string, lines: number[]) => invoke<string[]>("lsp_lines", { window, path, lines }),
+  /** A project-wide symbol search: every server running for the project (none is started for it), 2 s at most each. */
+  lspWorkspaceSymbols: (window: string, query: string) => invoke<WorkspaceSymbol[]>("lsp_workspace_symbols", { window, query }),
+  /** The palette's files: the `limit` best for `query`, from the project root, with the letters to highlight. */
+  paletteFiles: (window: string, query: string, limit: number) => invoke<FileHit[]>("palette_files", { window, query, limit }),
   lspDiagnostics: () => invoke<{ server: string; uri: string; diagnostics: LspDiagnostic[] }[]>("lsp_diagnostics"),
   lspServers: () => invoke<{ servers: { server: string; state: LspState }[]; configError: string | null }>("lsp_servers"),
   lspLog: (server: string) => invoke<string>("lsp_log", { server }),

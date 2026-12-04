@@ -6,7 +6,8 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
   | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange"
   | "runTask" | "stopTask"
-  | "searchPanel" | "searchCase" | "searchWord" | "searchRegex";
+  | "searchPanel" | "searchCase" | "searchWord" | "searchRegex"
+  | "palette" | "quickOpen" | "commands" | "goToLine";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -37,6 +38,11 @@ export const BINDINGS: Binding[] = [
   { id: "gitHistory", label: "Historique Git", key: "h", mod: true, shift: true },
   // A letter (no AltGr on any layout); CodeMirror binds nothing on it.
   { id: "searchPanel", label: "Rechercher dans le projet", key: "f", mod: true, shift: true },
+  // The palette (letters: no AltGr on any layout). Ctrl+G is taken before CodeMirror's « occurrence suivante » (F3).
+  { id: "palette", label: "Rechercher ou lancer une commande", key: "k", mod: true },
+  { id: "quickOpen", label: "Aller au fichier", key: "p", mod: true },
+  { id: "commands", label: "Afficher toutes les commandes", key: "p", mod: true, shift: true },
+  { id: "goToLine", label: "Aller à la ligne", key: "g", mod: true },
   // In the fields of « Rechercher »: Alt and a letter (never AltGr, which is Ctrl+Alt).
   { id: "searchCase", label: "Respecter la casse (recherche)", key: "c", alt: true, editor: true },
   { id: "searchWord", label: "Mot entier (recherche)", key: "w", alt: true, editor: true },
@@ -108,10 +114,10 @@ export function cmKey(id: ShortcutId): string {
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /** Shortcuts the app leaves to a focused terminal. Off macOS they use Ctrl, which shells need
- * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build, the Git panel
- * and the debugging keys stay global. */
+ * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control, Ctrl+K/Ctrl+P/Ctrl+G line editing…): only tab switching, new
+ * terminal, Cargo build, the Git and search panels, the commands, the tasks and the debugging keys stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "searchPanel", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut", "runTask", "stopTask"].includes(id);
+  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "searchPanel", "commands", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut", "runTask", "stopTask"].includes(id);
 }
 
 /** Where Maj+F10 opens the focused element's own context menu (the keyboard's way, Windows convention) instead of

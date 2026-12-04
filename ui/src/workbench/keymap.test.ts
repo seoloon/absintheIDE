@@ -196,3 +196,17 @@ test("shift_f10_stays_the_context_menu_of_lists_trees_and_fields", () => {
   assert.equal(keepsShiftF10(null), false);
   assert.ok(CONTEXT_MENU_OWNERS.includes('[role="listbox"]'));
 });
+
+test("palette_shortcuts_are_ctrl_k_p_shift_p_and_g", () => {
+  assert.equal(matchShortcut(key("k", { ctrlKey: true }), false), "palette");
+  assert.equal(matchShortcut(key("p", { ctrlKey: true }), false), "quickOpen");
+  assert.equal(matchShortcut(key("P", { ctrlKey: true, shiftKey: true }), false), "commands");
+  assert.equal(matchShortcut(key("g", { ctrlKey: true }), false), "goToLine", "the window's, before CodeMirror's « occurrence suivante » (F3)");
+  assert.equal(matchShortcut(key("G", { ctrlKey: true, shiftKey: true }), false), "gitPanel");
+  assert.equal(matchShortcut(key("k", { metaKey: true }), true), "palette");
+  assert.equal(shortcutLabel("palette", false), "Ctrl+K");
+  assert.equal(shortcutLabel("commands", false), "Ctrl+Maj+P");
+  // A focused terminal: the shell keeps Ctrl+K (kill line), Ctrl+P (history) and Ctrl+G; the commands stay reachable.
+  for (const id of ["palette", "quickOpen", "goToLine"] as const) assert.equal(terminalKeeps(id, false), true, id);
+  for (const id of ["commands", "searchPanel", "gitPanel", "runTask", "stopTask"] as const) assert.equal(terminalKeeps(id, false), false, id);
+});

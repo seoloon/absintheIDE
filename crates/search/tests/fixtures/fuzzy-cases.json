@@ -1,0 +1,12 @@
+[
+  {"name": "subsequence across words", "query": "gp", "candidates": ["Panneau Git", "Git : pousser", "Aperçu Markdown", "Git : tirer (pull)"], "expected": ["Git : pousser", "Git : tirer (pull)"], "scores": [55, 46]},
+  {"name": "word starts beat letters inside words", "query": "nt", "candidates": ["Fenêtre suivante", "Nouveau terminal", "Onglet suivant"], "expected": ["Nouveau terminal", "Fenêtre suivante", "Onglet suivant"], "scores": [53, 36, 36]},
+  {"name": "consecutive letters beat scattered ones", "query": "test", "candidates": ["Tests : relancer le dernier", "Tâche en cours : stopper", "cargo test -p absinthe-core", "Tout sélectionner"], "expected": ["Tests : relancer le dernier", "cargo test -p absinthe-core", "Tâche en cours : stopper"], "scores": [114, 114, 95]},
+  {"name": "separator bonus after a slash", "query": "cl", "candidates": ["cancel", "core/lib", "uncle"], "expected": ["core/lib", "cancel", "uncle"], "scores": [55, 46, 36]},
+  {"name": "uppercase in the query respects case", "query": "Git", "candidates": ["git status", "Panneau Git", "digit"], "expected": ["Panneau Git"], "scores": [88]},
+  {"name": "lowercase query ignores case", "query": "git", "candidates": ["digit", "Panneau Git", "git status"], "expected": ["Panneau Git", "git status", "digit"], "scores": [88, 88, 56]},
+  {"name": "accents are matched without them", "query": "reglages", "candidates": ["Recharger", "Règles des gages", "Réglages"], "expected": ["Réglages", "Règles des gages"], "scores": [218, 180]},
+  {"name": "camel case and digits", "query": "fb", "candidates": ["fooBar", "foobar", "foo2bar"], "expected": ["fooBar", "foobar", "foo2bar"], "scores": [53, 48, 47]},
+  {"name": "several words all match", "query": "git hist", "candidates": ["Historique Git", "Git : historique du fichier", "Panneau Git", "Historique"], "expected": ["Historique Git", "Git : historique du fichier"], "scores": [202, 202]},
+  {"name": "single letter prefers a word start", "query": "t", "candidates": ["Ouvrir", "Fermer l'onglet", "Nouveau terminal"], "expected": ["Nouveau terminal", "Fermer l'onglet"], "scores": [36, 16]}
+]

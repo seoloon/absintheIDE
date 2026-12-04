@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { AppWindow, ChevronDown, Copy, GitBranch } from "lucide-react";
-import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { AppWindow, ChevronDown, Copy, GitBranch, Search } from "lucide-react";
+import { DropdownMenu, Kbd, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { TitleBar } from "@coresys/cscl-ui/tauri";
 import { Mark } from "../brand/Mark";
 import { core, type RecentProject } from "../lib/core";
 import { useWorkbench } from "./context";
-import { chooseAndOpenProject, confirmLoss } from "./openProject";
-import { resetLayout } from "../dock/sync";
+import { chooseAndOpenProject } from "./openProject";
+import { isMac } from "./keymap";
+import { commandEntry } from "../commands/builtin";
 import { useShortcutLabel } from "./shortcuts";
 import { DebugToolbar } from "../debug/DebugToolbar";
 import { BranchPicker } from "../git/BranchPicker";
@@ -17,7 +18,7 @@ const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-s
 
 /** Title bar (design jet-01): sign + project switcher, window count, native window controls. */
 export function TitleRow({ windowCount }: { windowCount: number }) {
-  const { windowLabel, workspace, dock } = useWorkbench();
+  const { windowLabel, workspace, openPalette } = useWorkbench();
   const dialogs = useDialogs();
   const label = useShortcutLabel();
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -25,7 +26,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
   useEffect(() => void core.recentProjects().then(setRecent), []);
 
   const projectItems: MenuEntry[] = [
-    { type: "item", key: "open", label: "Ouvrir un dossier…", onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs) },
+    commandEntry("shortcut.openProject", label),
     ...(recent.filter((r) => r.path !== workspace.root).length
       ? [{ type: "separator", key: "s" } as MenuEntry, { type: "label", key: "rl", label: "Projets récents" } as MenuEntry]
       : []),
@@ -34,15 +35,10 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
       .slice(0, 8)
       .map((r): MenuEntry => ({ type: "item", key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
     { type: "separator", key: "s2" },
-    { type: "item", key: "reset", label: "Réinitialiser la disposition", disabled: !dock, onSelect: () => void (dock && resetLayout(dock, windowLabel)) },
-    {
-      type: "item", key: "close", label: "Fermer le projet",
-      onSelect: async () => {
-        const check = await core.closeProject(windowLabel, false);
-        if ((check.dirty.length || check.running.length) && (await confirmLoss(dialogs, check.dirty, check.running))) await core.closeProject(windowLabel, true);
-      },
-    },
+    commandEntry("project.resetLayout", label),
+    commandEntry("project.close", label),
   ];
+  const paletteKeys = label("palette");
 
   return (
     <div className="flex items-stretch">
@@ -81,7 +77,20 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
           )}
         </div>
         <DebugToolbar className={`${island} min-w-0`} />
-        <div data-tauri-drag-region className="flex-1 self-stretch" />
+        {/* The palette's visible entry (jet-01): centred in the free space, which still drags the window. */}
+        <div data-tauri-drag-region className="flex min-w-0 flex-1 justify-center self-stretch">
+          <Tooltip label="Fichiers, commandes, scripts, symboles, projets" shortcut={paletteKeys} side="bottom">
+            <button
+              type="button"
+              onClick={() => openPalette("all")}
+              className="flex h-10 w-full min-w-0 max-w-[460px] items-center gap-2.5 self-center rounded-[12px] border border-border bg-surface pl-3.5 pr-2 text-[13px] text-text-muted shadow-float hover:text-text max-[720px]:hidden"
+            >
+              <Search size={16} strokeWidth={1.75} className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate text-left">Rechercher ou lancer une commande</span>
+              <span className="flex shrink-0 gap-[3px]">{(isMac ? Array.from(paletteKeys) : paletteKeys.split("+")).map((k, i) => <Kbd key={i} keys={[k]} />)}</span>
+            </button>
+          </Tooltip>
+        </div>
         <div className={island}>
           <Tooltip label="Nouvelle fenêtre" shortcut={label("newWindow")} side="bottom">
             <button

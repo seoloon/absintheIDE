@@ -14,6 +14,7 @@ import { useWorkbench } from "../workbench/context";
 import { buildWithCargo } from "../lsp/CargoPanel";
 import { isSlint } from "../editor/languages";
 import { useFail } from "../lib/clipboard";
+import { commandEntry } from "../commands/builtin";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
 
@@ -68,16 +69,15 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
     ...(editor
       ? [
           // Looked up on selection: the editor registers once its document is loaded.
-          { type: "item", key: "save", label: "Enregistrer", onSelect: () => editorCommands(active.id)?.save() } as MenuEntry,
-          { type: "item", key: "find", label: "Rechercher / remplacer", onSelect: () => editorCommands(active.id)?.find() } as MenuEntry,
+          // Titles and keys from the command registry; they act on this group's editor.
+          commandEntry("shortcut.save", label, { onSelect: () => editorCommands(active.id)?.save() }),
+          commandEntry("shortcut.find", label, { onSelect: () => editorCommands(active.id)?.find() }),
           { type: "separator", key: "s0" } as MenuEntry,
-          ...([["quickFix", "Afficher les corrections"], ["rename", "Renommer…"], ["definition", "Aller à la définition"], ["references", "Rechercher les références"], ["format", "Formater le document"]] as const).map(
-            ([id, text]): MenuEntry => ({ type: "item", key: id, label: text, shortcut: label(id), onSelect: () => editorCommands(active.id)?.lsp(id) }),
-          ),
+          ...(["quickFix", "rename", "definition", "references", "format"] as const).map((id) => commandEntry(`lsp.${id}`, label, { onSelect: () => editorCommands(active.id)?.lsp(id) })),
           { type: "separator", key: "s1" } as MenuEntry,
           // The project's Cargo build (its panel shows the output); also on « Cargo »'s own bar.
           ...(rust ? [
-            { type: "item", key: "cargo", label: "Compiler avec Cargo", shortcut: label("cargoBuild"), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } } as MenuEntry,
+            commandEntry("shortcut.cargoBuild", label, { onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } }),
             { type: "separator", key: "s-cargo" } as MenuEntry,
           ] : []),
           // slint-lsp's preview window, and « Valider » = the project's `cargo check` (« Cargo » panel).

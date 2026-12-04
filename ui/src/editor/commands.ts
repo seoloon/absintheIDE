@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from "react";
+import type { EditorView } from "@codemirror/view";
 import type { LspCommandId } from "../lsp/extensions";
 
 /** Commands of each open editor, by panel id: menus and window shortcuts reach the editor of a tab.
- * `servers`: the language servers of the file (none: its LSP actions cannot run). */
-export interface EditorCommands { save: () => void; find: () => void; lsp: (id: LspCommandId) => void; slintPreview: () => void; servers: string[] }
+ * `servers`: the language servers of the file (none: its LSP actions cannot run); `view`: its code editor (the
+ * palette's line, symbols and context). */
+export interface EditorCommands { save: () => void; find: () => void; lsp: (id: LspCommandId) => void; slintPreview: () => void; servers: string[]; view?: EditorView }
 
 const editors = new Map<string, EditorCommands>();
 const listeners = new Set<() => void>();

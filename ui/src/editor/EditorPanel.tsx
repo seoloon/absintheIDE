@@ -16,6 +16,7 @@ import { useWorkbench } from "../workbench/context";
 import { cmTheme } from "./cmTheme";
 import { coreCollab } from "./collab";
 import { registerEditor } from "./commands";
+import { commandEntry } from "../commands/builtin";
 import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { isSlint, languageFor, languageName } from "./languages";
@@ -232,6 +233,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
             else failRef.current("Aperçu Slint indisponible : aucun serveur slint-lsp pour ce fichier.");
           },
           servers: snap.servers,
+          view: v,
         });
         void onCore(windowLabel, (e) => {
           if (e.type === "docChanged" && e.doc === doc) collab.pull(v);
@@ -338,7 +340,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
     const sel = v.state.selection.main;
     if (pos != null && (pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
-    const item = (id: LspCommandId, text: string): MenuEntry => ({ type: "item", key: id, label: text, shortcut: shortcut(id), onSelect: () => { v.focus(); lspCommands[id](v); } });
+    // Title and keys from the command registry; on this editor.
+    const item = (id: LspCommandId): MenuEntry => commandEntry(`lsp.${id}`, shortcut, { onSelect: () => { v.focus(); lspCommands[id](v); } });
     const selected = v.state.selection.ranges.filter((r) => !r.empty).map((r) => v.state.sliceDoc(r.from, r.to)).join(v.state.lineBreak);
     const copy = (text: string) => void copyText(text, fail);
     const replace = (text: string, userEvent: string) => { v.focus(); v.dispatch({ ...v.state.replaceSelection(text), userEvent, scrollIntoView: true }); };
@@ -355,8 +358,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "item", key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? "Supprimer le point d’arrêt" : "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
       ...(servers.length ? [
         { type: "separator", key: "s-lsp" } as const,
-        item("quickFix", "Afficher les corrections"), item("rename", "Renommer…"),
-        item("definition", "Aller à la définition"), item("references", "Rechercher les références"), item("format", "Formater le document"),
+        item("quickFix"), item("rename"), item("definition"), item("references"), item("format"),
       ] : []),
       ...(isSlint(path) ? [
         { type: "separator", key: "s-slint" } as const,

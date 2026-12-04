@@ -33,6 +33,12 @@ export async function chooseAndOpenProject(windowLabel: string, hasProject: bool
   }
 }
 
+/** « Fermer le projet »: asks first when it would lose work (unsaved files, running processes). */
+export async function closeProjectAsking(windowLabel: string, dialogs: DialogsValue) {
+  const check = await core.closeProject(windowLabel, false);
+  if ((check.dirty.length || check.running.length) && (await confirmLoss(dialogs, check.dirty, check.running))) await core.closeProject(windowLabel, true);
+}
+
 export async function confirmLoss(dialogs: DialogsValue, dirty: string[], running: string[], title = "Fermer le projet quand même ?"): Promise<boolean> {
   const lines = [
     ...dirty.map((d) => `Non enregistré : ${d}`),

@@ -157,6 +157,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
     // After the workspace is gone: a Git still opening then finds it closed (`git::open`).
     crate::git::close(&core, ws);
     core.project.close(ws);
+    core.palette.close(ws);
     if let Some(closed) = closed {
         // The documents left with the workspace: their servers are told here.
         for d in closed.docs.iter() {

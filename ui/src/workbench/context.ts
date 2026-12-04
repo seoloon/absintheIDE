@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { DockviewApi } from "dockview-react";
 import type { WorkspaceInfo } from "../lib/core";
+import type { ShortcutId } from "./keymap";
+import type { Tab } from "../palette/sources";
 
 export interface WorkbenchValue {
   windowLabel: string;
@@ -13,6 +15,10 @@ export interface WorkbenchValue {
   showPanel: (type: "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history") => void;
   /** « Afficher dans l'explorateur de l'IDE »: shows the project tree, opened down to that file and selecting it. */
   revealFile: (path: string) => void;
+  /** Does what a window shortcut does (the command registry runs the window's actions through it). */
+  runShortcut: (id: ShortcutId) => void;
+  /** Opens the palette on `tab`, with `text` typed (`:` for a line). */
+  openPalette: (tab?: Tab, text?: string) => void;
 }
 
 export const WorkbenchContext = createContext<WorkbenchValue | null>(null);

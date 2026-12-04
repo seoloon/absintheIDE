@@ -9,7 +9,7 @@
 //! - Server requests are answered by the core (`workspace/applyEdit` once the core applied the edit);
 //!   notifications go to every window.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use absinthe_core::changeset::{ChangeError, Rope};
@@ -35,6 +35,8 @@ pub enum Route {
     Log(String),
     /// `workspace/applyEdit`: the core applies `edit` to its documents, then answers `{ applied }` to `id`.
     ApplyEdit { id: Value, edit: Value },
+    /// The answer to the core's own request `id` (`Mux::core_request`): never a window's.
+    CoreReply { id: String, result: Result<Value, String> },
 }
 
 pub struct MuxConfig {
@@ -69,6 +71,8 @@ pub struct Mux {
     docs: HashMap<String, Doc>,
     /// `textDocument/diagnostic` asked by the core (servers that do not publish: ESLint): our id → (URI, version).
     pulls: HashMap<String, (String, u64)>,
+    /// The core's own requests in flight (`workspace/symbol` for the palette).
+    core: HashSet<String>,
 }
 
 fn reply(id: &Value, result: Value) -> Value {
@@ -152,7 +156,7 @@ fn setting(settings: &Value, section: Option<&str>) -> Value {
 
 impl Mux {
     pub fn new(cfg: MuxConfig) -> Self {
-        Self { cfg, next_id: 0, init_id: None, init_result: None, waiting_init: Vec::new(), pending: HashMap::new(), docs: HashMap::new(), pulls: HashMap::new() }
+        Self { cfg, next_id: 0, init_id: None, init_result: None, waiting_init: Vec::new(), pending: HashMap::new(), docs: HashMap::new(), pulls: HashMap::new(), core: HashSet::new() }
     }
 
     pub fn is_initialized(&self) -> bool {
@@ -221,9 +225,23 @@ impl Mux {
         notification("textDocument/didOpen", json!({ "textDocument": { "uri": uri, "languageId": d.language_id, "version": d.version, "text": d.text.to_string() } }))
     }
 
-    /// Errors for every window request in flight (the process they were sent to is gone).
+    /// Errors for every request in flight, the windows' and the core's (the process they were sent to is gone).
     fn fail_pending(&mut self, message: &str) -> Vec<Route> {
-        self.pending.drain().map(|(_, p)| Route::Client(p.client, error(&p.id, REQUEST_FAILED, message))).collect()
+        let core = self.core.drain().map(|id| Route::CoreReply { id, result: Err(message.to_string()) });
+        let mut routes: Vec<Route> = self.pending.drain().map(|(_, p)| Route::Client(p.client, error(&p.id, REQUEST_FAILED, message))).collect();
+        routes.extend(core);
+        routes
+    }
+
+    /// A request of the core itself (the palette's `workspace/symbol`): its answer comes back as `Route::CoreReply`,
+    /// with an id of its own that no window uses. `None` while the server is not initialized.
+    pub fn core_request(&mut self, method: &str, params: Value) -> Option<(String, Vec<Route>)> {
+        if !self.is_initialized() {
+            return None;
+        }
+        let id = format!("absinthe-core:{}", self.id());
+        self.core.insert(id.clone());
+        Some((id.clone(), vec![Route::Server(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))]))
     }
 
     /// A (re)launched process: fails what the previous one left unanswered, then the core's `initialize`.
@@ -323,6 +341,13 @@ impl Mux {
             let current = self.docs.get(&uri).is_some_and(|d| d.version == version);
             let Some(items) = msg.pointer("/result/items").filter(|_| current) else { return Vec::new() };
             return vec![Route::AllClients(notification("textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": items })))];
+        }
+        if let Some(id) = id.as_str().filter(|id| self.core.remove(*id)) {
+            let result = match msg.get("error") {
+                Some(e) => Err(e.get("message").and_then(Value::as_str).map_or_else(|| e.to_string(), str::to_string)),
+                None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
+            };
+            return vec![Route::CoreReply { id: id.to_string(), result }];
         }
         let Some(sid) = id.as_i64() else { return Vec::new() };
         if self.init_id == Some(sid) {
@@ -717,5 +742,28 @@ mod tests {
         // Everything waiting fails when the server is given up.
         m.client_message(&w("w2"), json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {} }));
         assert_eq!(m.abort(), vec![Route::Client(w("w2"), error(&json!(0), REQUEST_FAILED, "le serveur est arrêté"))]);
+    }
+
+    #[test]
+    fn core_request_is_not_routed_to_clients() {
+        let mut m = mux();
+        assert!(m.core_request("workspace/symbol", json!({ "query": "Mux" })).is_none(), "not before initialize");
+        let (mut m, _) = initialized(json!(2));
+        m.client_message(&w("w1"), hover(1));
+        let (id, routes) = m.core_request("workspace/symbol", json!({ "query": "Mux" })).expect("initialized");
+        let request = sent(&routes)[0];
+        assert_eq!((request["method"].clone(), request["id"].clone(), request["params"]["query"].clone()), (json!("workspace/symbol"), json!(id), json!("Mux")));
+        // A window's request may use the same number: the core's id is its own.
+        let symbols = json!([{ "name": "Mux", "kind": 23, "location": { "uri": uri(), "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 3 } } } }]);
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": id, "result": symbols }));
+        assert_eq!(routes, [Route::CoreReply { id: id.clone(), result: Ok(symbols) }], "to the core, never to a window");
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": id, "result": [] }));
+        assert!(routes.is_empty(), "answered once");
+        // An error, and a restart, reach the core too.
+        let (id, _) = m.core_request("workspace/symbol", json!({ "query": "x" })).unwrap();
+        let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "unsupported" } }));
+        assert!(matches!(&routes[..], [Route::CoreReply { result: Err(e), .. }] if e.contains("unsupported")));
+        let (id, _) = m.core_request("workspace/symbol", json!({ "query": "y" })).unwrap();
+        assert!(m.start().contains(&Route::CoreReply { id, result: Err("le serveur a redémarré".into()) }));
     }
 }

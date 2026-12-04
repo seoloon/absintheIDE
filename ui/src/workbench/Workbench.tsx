@@ -25,7 +25,7 @@ import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
-import { isMac, keepsShiftF10, terminalKeeps } from "./keymap";
+import { isMac, keepsShiftF10, terminalKeeps, type ShortcutId } from "./keymap";
 import { bindShortcuts } from "./shortcuts";
 import { editorCommands } from "../editor/commands";
 import { DebugConsole, DebugPanel } from "../debug/DebugConsole";
@@ -37,6 +37,9 @@ import { bindGit } from "../git/gitStore";
 import { bindProject } from "../project/projectStore";
 import { SearchPanel } from "../search/SearchPanel";
 import { bindSearch, focusSearch } from "../search/searchStore";
+import { Palette } from "../palette/Palette";
+import type { Tab as PaletteTab } from "../palette/sources";
+import { BuiltinCommands } from "../commands/builtin";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -64,6 +67,12 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   // Side panels shown in the window (their activity bar buttons look pressed).
   const [shown, setShown] = useState({ files: false, search: false, git: false, routes: false, debug: false });
   const [win, setWin] = useState<WindowStatus | null>(null);
+  // The palette, when open: the tab it opened on and what was typed (`key` makes a second shortcut start afresh).
+  const [palette, setPalette] = useState<{ tab: PaletteTab; text: string; key: number } | null>(null);
+  const openPalette = useCallback((tab: PaletteTab = "all", text = "") => {
+    performance.mark("palette-open-start");
+    setPalette((p) => ({ tab, text, key: (p?.key ?? 0) + 1 }));
+  }, []);
   const dialogs = useDialogs();
   // A new function each render: read through a ref, so the shortcuts are not bound again each time.
   const fail = useFail();
@@ -144,6 +153,75 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   }, [api, windowLabel]);
   const openSettings = useCallback(() => showPanel("settings"), [showPanel]);
 
+  // What the window shortcuts do (and the commands that share them).
+  const runShortcut = useCallback((id: ShortcutId) => {
+    if (!api) return;
+    const active = api.activePanel;
+    switch (id) {
+      case "closeTab":
+        if (active) void closePanelSafely(windowLabel, { id: active.id, title: active.api.title, close: () => active.api.close() }, dialogs);
+        break;
+      case "nextTab":
+      case "prevTab": {
+        const tabs = active?.group?.panels ?? api.panels;
+        if (!tabs.length) break;
+        const i = active ? tabs.indexOf(active) : -1;
+        tabs[(i + (id === "nextTab" ? 1 : -1) + tabs.length) % tabs.length].api.setActive();
+        break;
+      }
+      case "newTerminal":
+        openTerminal();
+        break;
+      case "newWindow":
+        void core.newWindow(windowLabel);
+        break;
+      case "openProject":
+        void chooseAndOpenProject(windowLabel, true, dialogs);
+        break;
+      case "settings":
+        openSettings();
+        break;
+      case "problems":
+        showPanel("problems");
+        break;
+      case "gitPanel":
+        toggle("git");
+        break;
+      case "gitHistory":
+        toggle("history");
+        break;
+      case "searchPanel":
+        showSearch();
+        break;
+      case "cargoBuild":
+        showPanel("cargo");
+        buildWithCargo(windowLabel, (e) => failRef.current(e));
+        break;
+      case "preview":
+        if (active) void openPreview(api, windowLabel, active);
+        editorCommands(active?.id)?.slintPreview(); // nothing outside a `.slint` editor
+        break;
+      case "save":
+        editorCommands(active?.id)?.save();
+        break;
+      case "find":
+        editorCommands(active?.id)?.find();
+        break;
+      case "palette":
+        openPalette("all");
+        break;
+      case "quickOpen":
+        openPalette("files");
+        break;
+      case "commands":
+        openPalette("commands");
+        break;
+      case "goToLine":
+        openPalette("all", ":");
+        break;
+    }
+  }, [api, dialogs, openPalette, openSettings, openTerminal, showPanel, showSearch, toggle, windowLabel]);
+
   // Window shortcuts. Save and find inside an editor are CodeMirror's own.
   useEffect(() => {
     if (!api) return;
@@ -154,60 +232,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       // Maj+F10 in a list, a tree or a field: its own context menu (the keyboard's), not the task.
       if (id === "runTask" && keepsShiftF10(target)) return;
       e.preventDefault();
-      const active = api.activePanel;
-      switch (id) {
-        case "closeTab":
-          if (active) void closePanelSafely(windowLabel, { id: active.id, title: active.api.title, close: () => active.api.close() }, dialogs);
-          break;
-        case "nextTab":
-        case "prevTab": {
-          const tabs = active?.group?.panels ?? api.panels;
-          if (!tabs.length) break;
-          const i = active ? tabs.indexOf(active) : -1;
-          tabs[(i + (id === "nextTab" ? 1 : -1) + tabs.length) % tabs.length].api.setActive();
-          break;
-        }
-        case "newTerminal":
-          openTerminal();
-          break;
-        case "newWindow":
-          void core.newWindow(windowLabel);
-          break;
-        case "openProject":
-          void chooseAndOpenProject(windowLabel, true, dialogs);
-          break;
-        case "settings":
-          openSettings();
-          break;
-        case "problems":
-          showPanel("problems");
-          break;
-        case "gitPanel":
-          toggle("git");
-          break;
-        case "gitHistory":
-          toggle("history");
-          break;
-        case "searchPanel":
-          showSearch();
-          break;
-        case "cargoBuild":
-          showPanel("cargo");
-          buildWithCargo(windowLabel, (e) => failRef.current(e));
-          break;
-        case "preview":
-          if (active) void openPreview(api, windowLabel, active);
-          editorCommands(active?.id)?.slintPreview(); // nothing outside a `.slint` editor
-          break;
-        case "save":
-          editorCommands(active?.id)?.save();
-          break;
-        case "find":
-          editorCommands(active?.id)?.find();
-          break;
-      }
+      runShortcut(id);
     });
-  }, [api, dialogs, openSettings, openTerminal, showPanel, showSearch, toggle, windowLabel]);
+  }, [api, runShortcut]);
 
   // « Rechercher »: this window's searches (their results come to it alone).
   useEffect(() => bindSearch(windowLabel), [windowLabel]);
@@ -237,6 +264,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         if (files) files.api.setActive();
         else void core.addPanel(windowLabel, { type: "files" }); // the new tree takes the request when it mounts
       },
+      runShortcut,
+      openPalette,
       openFile: (path) => {
         core.openFile(windowLabel, path).then(
           (p) => api?.getPanel(p.id)?.api.setActive(),
@@ -244,7 +273,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         );
       },
     }),
-    [api, dialogs, showPanel, windowLabel, workspace],
+    [api, dialogs, openPalette, runShortcut, showPanel, windowLabel, workspace],
   );
   openRef.current = value.openFile;
 
@@ -273,6 +302,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         </div>
         <StatusBar win={win} />
       </div>
+      <BuiltinCommands />
+      {palette && <Palette key={palette.key} tab={palette.tab} text={palette.text} onClose={() => setPalette(null)} />}
     </WorkbenchContext.Provider>
   );
 }

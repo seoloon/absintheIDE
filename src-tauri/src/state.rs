@@ -38,6 +38,8 @@ pub struct Core {
     pub project: crate::project::Projects,
     /// Each window's search under way.
     pub search: crate::search::Searches,
+    /// Each open project's file list for the palette.
+    pub palette: crate::palette::FileIndexes,
 }
 
 impl Core {
@@ -65,6 +67,7 @@ impl Core {
             git: Default::default(),
             project: Default::default(),
             search: Default::default(),
+            palette: Default::default(),
         }
     }
 }

@@ -75,6 +75,8 @@ enum Cmd {
     Save { uri: String },
     Close { uri: String },
     Client { client: WindowId, msg: Value },
+    /// The core's own request (`Lsp::request`), answered to `reply`.
+    Request { method: String, params: Value, reply: oneshot::Sender<Result<Value, String>> },
     ClientGone(WindowId),
     Restart,
     Shutdown(oneshot::Sender<()>),
@@ -426,6 +428,19 @@ impl Lsp {
         }
     }
 
+    /// A request of the core itself to a running server (`workspace/symbol` for the palette); `None` when the server is
+    /// not running (it is not started for this). The answer never reaches a window.
+    pub fn request(&self, key: &ServerKey, method: &str, params: Value) -> Option<oneshot::Receiver<Result<Value, String>>> {
+        let (reply, rx) = oneshot::channel();
+        self.post(key, Cmd::Request { method: method.to_string(), params, reply }, false).then_some(rx)
+    }
+
+    /// The servers running for a project (their root under `root`).
+    pub fn running_under(&self, root: &Path) -> Vec<ServerKey> {
+        let servers = self.0.servers.lock().unwrap();
+        servers.iter().filter(|(k, h)| k.root.starts_with(root) && matches!(*h.state.lock().unwrap(), LspState::Running { .. })).map(|(k, _)| k.clone()).collect()
+    }
+
     /// Relaunch now, whatever the state (« Redémarrer » button).
     pub fn restart(&self, key: &ServerKey) {
         self.post(key, Cmd::Restart, false);
@@ -530,6 +545,8 @@ struct Actor {
     quiescent: bool,
     /// Commands received while `stop_process` waited for the old process: handled next, in order.
     backlog: VecDeque<Cmd>,
+    /// The core's requests in flight (`Cmd::Request`), by their id in the `Mux`.
+    core_replies: HashMap<String, oneshot::Sender<Result<Value, String>>>,
 }
 
 impl Actor {
@@ -564,6 +581,7 @@ impl Actor {
             progress: HashSet::new(),
             quiescent: true,
             backlog: VecDeque::new(),
+            core_replies: HashMap::new(),
         };
         tokio::spawn(actor.run());
         Handle { tx, state, log }
@@ -637,6 +655,11 @@ impl Actor {
                     }
                 }
                 Route::Log(text) => self.log.push(&format!("{text}\n")),
+                Route::CoreReply { id, result } => {
+                    if let Some(reply) = self.core_replies.remove(&id) {
+                        let _ = reply.send(result);
+                    }
+                }
                 Route::ApplyEdit { id, edit } => {
                     // Applying takes the core's locks and posts the documents' changes to this task: not awaited here.
                     let (applying, tx, launch_no) = (self.shared.edits.apply(edit), self.tx.clone(), self.launch_no);
@@ -851,6 +874,15 @@ impl Actor {
                     }
                     self.route(routes).await;
                 }
+                Cmd::Request { method, params, reply } => match self.mux.core_request(&method, params) {
+                    Some((id, routes)) => {
+                        self.core_replies.insert(id, reply);
+                        self.route(routes).await;
+                    }
+                    None => {
+                        let _ = reply.send(Err("le serveur démarre".into()));
+                    }
+                },
                 Cmd::ClientGone(client) => {
                     self.clients.remove(&client);
                     let routes = self.mux.client_gone(&client);
@@ -987,6 +1019,7 @@ mod tests {
                         Some("textDocument/completion") => Some(json!([{ "label": format!("item{n}") }])),
                         Some("shutdown") => Some(Value::Null),
                         Some("textDocument/hover") => Some(json!({ "contents": "doc" })),
+                        Some("workspace/symbol") => Some(json!([{ "name": msg["params"]["query"], "kind": 12 }])),
                         Some("exit") => return,
                         _ => None,
                     };
@@ -1110,6 +1143,21 @@ mod tests {
         assert_eq!(lsp.state(&key()), Some(LspState::Running { busy: false }));
         let methods: Vec<Value> = fake.received(1).iter().map(|m| m["method"].clone()).collect();
         assert_eq!(methods, [json!("initialize"), json!("initialized"), json!("textDocument/didOpen"), json!("textDocument/hover")], "one initialize: the window's is answered by the core");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn core_request_reaches_running_servers_only() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        let root = key().root;
+        assert!(lsp.request(&key(), "workspace/symbol", json!({ "query": "main" })).is_none(), "not started for it");
+        assert!(lsp.running_under(&root).is_empty());
+        lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
+        until("serveur prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        assert_eq!(lsp.running_under(&root), [key()]);
+        let answer = lsp.request(&key(), "workspace/symbol", json!({ "query": "main" })).unwrap().await.unwrap();
+        assert_eq!(answer, Ok(json!([{ "name": "main", "kind": 12 }])));
+        assert!(sink.0.lock().unwrap().iter().all(|(_, e)| !matches!(e, CoreEvent::LspMessage { .. })), "no window hears it");
     }
 
     #[tokio::test(start_paused = true)]

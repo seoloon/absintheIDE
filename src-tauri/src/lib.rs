@@ -4,6 +4,7 @@ mod debug;
 mod documents;
 mod git;
 mod lsp;
+mod palette;
 mod perf;
 mod project;
 mod projects;
@@ -207,6 +208,8 @@ pub fn run() {
             lsp::lsp_lines,
             lsp::lsp_apply_edit,
             lsp::lsp_servers,
+            lsp::lsp_workspace_symbols,
+            palette::palette_files,
             lsp::lsp_log,
             lsp::lsp_restart,
             lsp::lsp_install,

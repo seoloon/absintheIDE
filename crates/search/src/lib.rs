@@ -12,6 +12,7 @@ use ignore::{WalkBuilder, WalkState};
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
+pub mod files_index;
 pub mod query;
 pub mod replace;
 
