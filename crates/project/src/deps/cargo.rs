@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use absinthe_core::fs::Fs;
@@ -208,33 +209,33 @@ pub fn parse_audit(json: &str) -> Result<Vec<(String, String, Issue)>, String> {
         .collect())
 }
 
-/// The section's crates against crates.io's index; `cargo audit` of the workspace's lockfile when installed.
-pub async fn check(root: &Path, s: &Section, crates: &Crates) -> Result<HashMap<String, Found>, String> {
-    let mut out: HashMap<String, Found> = HashMap::new();
+/// The section's crates against crates.io's index, side by side (the index client takes a few at a time).
+pub async fn check(s: &Section, crates: &Arc<Crates>) -> Result<HashMap<String, Found>, String> {
+    let mut set = tokio::task::JoinSet::new();
     for d in s.deps.iter().filter(|d| d.registry) {
-        if let Some((latest, compatible)) = crates.crates_latest(&d.name, &d.requirement).await? {
-            out.insert(d.name.clone(), Found { latest: Some(latest), latest_compatible: compatible, ..Found::default() });
-        }
+        let (name, req, crates) = (d.name.clone(), d.requirement.clone(), crates.clone());
+        set.spawn(async move { (name.clone(), crates.crates_latest(&name, &req).await) });
     }
-    if let Some(lock) = &s.lockfile
-        && crate::detect::on_path("cargo-audit")
-    {
-        let ws = root.join(Path::new(lock).parent().unwrap_or(Path::new("")));
-        let o = run("cargo", &["audit", "--json"], &ws, Duration::from_secs(120)).await?;
-        for (name, version, issue) in parse_audit(&String::from_utf8_lossy(&o.stdout)).map_err(|e| format!("{e} ({})", super::failure("cargo audit", &o)))? {
-            for d in s.deps.iter().filter(|d| d.name == name && d.resolved.as_deref() == Some(version.as_str())) {
-                out.entry(d.name.clone()).or_default().issues.push(issue.clone());
-            }
+    let mut out: HashMap<String, Found> = HashMap::new();
+    while let Some(joined) = set.join_next().await {
+        let (name, latest) = joined.map_err(|e| e.to_string())?;
+        if let Some((latest, compatible)) = latest? {
+            out.insert(name, Found { latest: Some(latest), latest_compatible: compatible, ..Found::default() });
         }
     }
     Ok(out)
+}
+
+/// `cargo audit --json` of the workspace in `dir` (its `Cargo.lock`): the advisories by crate and version.
+pub async fn audit(dir: &Path) -> Result<Vec<(String, String, Issue)>, String> {
+    let o = run("cargo", &["audit", "--json"], dir, Duration::from_secs(120)).await?;
+    parse_audit(&String::from_utf8_lossy(&o.stdout)).map_err(|e| if o.stdout.is_empty() { super::failure("cargo audit", &o) } else { e })
 }
 
 /// `cargo update -p name@resolved --precise v` when `v` is within the requirement (the lockfile only), else
 /// `cargo add name@v` in the dependency's own table (`--dev`, `--build`, `--target`, `--rename`). An inherited
 /// requirement is the workspace's: `cargo add` in the member would replace `workspace = true`, so it is refused.
 pub(super) fn command(action: &Action, s: &Section) -> Result<CommandLine, String> {
-    let dep = |name: &str| s.deps.iter().find(|d| d.name == name).ok_or_else(|| format!("« {name} » n’est pas une dépendance de {}.", s.manifest));
     let table = |d: &Dependency| -> Result<String, String> {
         let mut f = String::new();
         match d.kind {
@@ -257,8 +258,8 @@ pub(super) fn command(action: &Action, s: &Section) -> Result<CommandLine, Strin
             };
             (format!("cargo add {spec}{}", if *dev { " --dev" } else { "" }), both)
         }
-        Action::Update { name, to } => {
-            let d = dep(name)?;
+        Action::Update { name, to, table: kind } => {
+            let d = s.dep(name, *kind)?;
             let within = VersionReq::parse(&d.requirement).ok().zip(Version::parse(to).ok()).is_some_and(|(r, v)| r.matches(&v));
             if within {
                 let package = match &d.resolved {
@@ -279,12 +280,12 @@ pub(super) fn command(action: &Action, s: &Section) -> Result<CommandLine, Strin
                 (format!("cargo add {}{rename}{}", word(&format!("{name}@{to}"))?, table(d)?), both)
             }
         }
-        Action::Remove { name } => {
-            let d = dep(name)?;
+        Action::Remove { name, table: kind } => {
+            let d = s.dep(name, *kind)?;
             (format!("cargo remove {}{}", word(d.rename.as_deref().unwrap_or(name))?, table(d)?), both)
         }
     };
-    Ok(CommandLine { line, cwd: s.dir.clone(), touches })
+    Ok(CommandLine { line, cwd: s.dir.clone(), touches, note: None })
 }
 
 #[cfg(test)]

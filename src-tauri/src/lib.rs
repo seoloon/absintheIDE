@@ -278,6 +278,7 @@ pub fn run() {
             project::tool_install,
             deps::deps_list,
             deps::deps_check,
+            deps::deps_cancel,
             deps::deps_command,
             deps::deps_run,
             search::search_start,

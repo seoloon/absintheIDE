@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::process::Output;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -109,6 +110,12 @@ pub fn parse_npm_outdated(json: &str) -> Result<HashMap<String, Found>, String> 
         return Ok(HashMap::new());
     }
     let map: Map<String, Value> = serde_json::from_str(json).map_err(|e| format!("sortie illisible : {e}"))?;
+    // npm's own failure (`{ "error": { "code", "summary" } }`), not a package named `error`.
+    if let Some(Value::Object(e)) = map.get("error")
+        && (e.contains_key("summary") || e.contains_key("code"))
+    {
+        return Err(e.get("summary").or(e.get("code")).and_then(Value::as_str).unwrap_or("erreur").to_string());
+    }
     Ok(map
         .into_iter()
         .filter_map(|(name, v)| {
@@ -122,7 +129,13 @@ pub fn parse_npm_outdated(json: &str) -> Result<HashMap<String, Found>, String> 
 /// `yarn outdated --json` (yarn 1): JSON lines, the `table` one has `Package, Current, Wanted, Latest…` rows.
 pub fn parse_yarn_outdated(lines: &str) -> Result<HashMap<String, Found>, String> {
     let mut out = HashMap::new();
-    for v in lines.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["type"] == "table") {
+    for v in lines.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        if v["type"] == "error" {
+            return Err(v["data"].as_str().unwrap_or("erreur").to_string());
+        }
+        if v["type"] != "table" {
+            continue;
+        }
         let head: Vec<&str> = v["data"]["head"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let col = |name: &str| head.iter().position(|h| *h == name);
         let (Some(p), Some(c), Some(w), Some(l)) = (col("Package"), col("Current"), col("Wanted"), col("Latest")) else {
@@ -138,19 +151,24 @@ pub fn parse_yarn_outdated(lines: &str) -> Result<HashMap<String, Found>, String
     Ok(out)
 }
 
-/// `bun outdated`: a text table `| Package | Current | Update | Latest |`, names suffixed ` (dev)`, ` (peer)`….
+/// `bun outdated`: a text table `| Package | Current | Update | Latest |` (a `Workspace` column in a workspace), the
+/// columns found by their header; names suffixed ` (dev)`, ` (peer)`….
 pub fn parse_bun_outdated(text: &str) -> HashMap<String, Found> {
-    text.lines()
-        .filter_map(|l| {
-            let cells: Vec<&str> = l.trim().strip_prefix('|')?.strip_suffix('|')?.split('|').map(str::trim).collect();
-            let [name, current, update, latest] = cells[..] else { return None };
-            if name == "Package" || name.starts_with('-') {
-                return None;
-            }
-            let name = name.rsplit_once(" (").map_or(name, |(n, _)| n);
-            Some((name.to_string(), found(Some(current), Some(update), Some(latest))))
-        })
-        .collect()
+    let mut cols: Option<HashMap<String, usize>> = None;
+    let mut out = HashMap::new();
+    for l in text.lines() {
+        let Some(cells) = l.trim().strip_prefix('|').and_then(|l| l.strip_suffix('|')).map(|l| l.split('|').map(str::trim).collect::<Vec<_>>()) else { continue };
+        if cells.first() == Some(&"Package") {
+            cols = Some(cells.iter().enumerate().map(|(i, c)| (c.to_string(), i)).collect());
+            continue;
+        }
+        let Some(cols) = &cols else { continue };
+        let cell = |name: &str| cols.get(name).and_then(|&i| cells.get(i)).copied();
+        let Some(name) = cell("Package").filter(|n| !n.is_empty() && !n.starts_with('-')) else { continue };
+        let name = name.rsplit_once(" (").map_or(name, |(n, _)| n);
+        out.insert(name.to_string(), found(cell("Current"), cell("Update"), cell("Latest")));
+    }
+    out
 }
 
 /// `npm audit --json` (report v2): the advisories of each package, a direct dependency also getting those of the
@@ -204,6 +222,25 @@ pub fn parse_pnpm_audit(json: &str) -> Result<HashMap<String, Vec<Issue>>, Strin
     Ok(out)
 }
 
+/// What `<pm> outdated` said: its updates, or why it failed (a failure is never read as « à jour »).
+pub fn outdated(pm: PmKind, out: &Output) -> Result<HashMap<String, Found>, String> {
+    let text = String::from_utf8_lossy(&out.stdout);
+    let parsed = match pm {
+        PmKind::Npm | PmKind::Pnpm => parse_npm_outdated(&text),
+        PmKind::Yarn => parse_yarn_outdated(&text),
+        _ => Ok(parse_bun_outdated(&text)),
+    };
+    let what = format!("{} outdated", pm.name());
+    match parsed {
+        // Nothing found but it failed (bun and yarn print no JSON error).
+        Ok(f) if f.is_empty() && !out.status.success() => Err(failure(&what, out)),
+        Ok(f) => Ok(f),
+        // Not its output: what it said instead (`[ERROR] …`).
+        Err(e) if e.starts_with("sortie illisible") && !(out.stdout.is_empty() && out.stderr.is_empty()) => Err(failure(&what, out)),
+        Err(e) => Err(format!("{what} : {e}")),
+    }
+}
+
 const LIMIT: Duration = Duration::from_secs(120);
 
 /// `<pm> outdated` in `dir`, then the audit (npm, pnpm). An audit that fails does not lose the updates: it is said.
@@ -218,16 +255,9 @@ pub async fn check(pm: PmKind, dir: &Path) -> (HashMap<String, Found>, Option<St
         Ok(o) => o,
         Err(e) => return (HashMap::new(), Some(e)),
     };
-    let text = String::from_utf8_lossy(&out.stdout);
-    let parsed = match pm {
-        PmKind::Npm | PmKind::Pnpm => parse_npm_outdated(&text),
-        PmKind::Yarn => parse_yarn_outdated(&text),
-        _ => Ok(parse_bun_outdated(&text)),
-    };
-    let mut found = match parsed {
+    let mut found = match outdated(pm, &out) {
         Ok(f) => f,
-        // Not its JSON: what it said instead (`[ERROR] …`), the parse error only when it said nothing.
-        Err(e) => return (HashMap::new(), Some(if out.stdout.is_empty() && out.stderr.is_empty() { format!("{program} outdated : {e}") } else { failure(&format!("{program} outdated"), &out) })),
+        Err(e) => return (HashMap::new(), Some(e)),
     };
     type Parse = fn(&str) -> Result<HashMap<String, Vec<Issue>>, String>;
     let audit: Option<(&str, Parse)> = match pm {
@@ -273,6 +303,12 @@ mod tests {
         assert_eq!(parse_bun_outdated(&fixture("bun-outdated.txt")), want, "« left-pad (dev) » is left-pad");
         assert_eq!(parse_npm_outdated("").unwrap(), HashMap::new(), "nothing outdated");
         assert!(parse_npm_outdated("npm error").is_err());
+        assert_eq!(parse_npm_outdated(r#"{"error":{"code":"E404","summary":"Not Found - GET https://registry.npmjs.org/x"}}"#).unwrap_err(), "Not Found - GET https://registry.npmjs.org/x", "npm's error, not a package");
+        assert_eq!(parse_yarn_outdated("{\"type\":\"warning\",\"data\":\"w\"}\n{\"type\":\"error\",\"data\":\"An unexpected error occurred\"}\n").unwrap_err(), "An unexpected error occurred");
+        // A workspace adds a column: found by its header.
+        let ws = "| Package | Current | Update | Latest | Workspace |\n|---|---|---|---|---|\n| react (dev) | 19.0.0 | 19.0.1 | 19.2.0 | web |\n";
+        assert_eq!(parse_bun_outdated(ws), HashMap::from([("react".to_string(), f("19.0.0", "19.0.1", "19.2.0"))]));
+        assert_eq!(parse_bun_outdated("error: lockfile had changes\n"), HashMap::new(), "no table: its exit status decides (check)");
 
         let issues = parse_npm_audit(&fixture("npm-audit.json")).unwrap();
         let ids: Vec<(&str, &str)> = issues["minimist"].iter().map(|i| (i.id.as_str(), i.severity.as_str())).collect();
@@ -286,6 +322,28 @@ mod tests {
         // A transitive vulnerability shows on the direct dependency that pulls it in.
         let chained = r#"{"vulnerabilities":{"a":{"isDirect":true,"via":["b"]},"b":{"isDirect":false,"via":[{"source":1,"title":"T","url":"https://x/GHSA-1","severity":"high"},"a"]}}}"#;
         assert_eq!(parse_npm_audit(chained).unwrap()["a"][0].id, "GHSA-1");
+    }
+
+    fn output(code: i32, stdout: &str, stderr: &str) -> Output {
+        #[cfg(windows)]
+        let status = std::os::windows::process::ExitStatusExt::from_raw(code as u32);
+        #[cfg(unix)]
+        let status = std::os::unix::process::ExitStatusExt::from_raw(code << 8);
+        Output { status, stdout: stdout.as_bytes().to_vec(), stderr: stderr.as_bytes().to_vec() }
+    }
+
+    #[test]
+    fn a_failed_outdated_is_never_up_to_date() {
+        assert_eq!(outdated(PmKind::Bun, &output(0, "bun outdated v1.4.2
+", "")).unwrap(), HashMap::new(), "nothing outdated");
+        assert_eq!(outdated(PmKind::Bun, &output(1, "", "error: No package.json was found
+")).unwrap_err(), "bun outdated : error: No package.json was found");
+        assert!(outdated(PmKind::Yarn, &output(1, "", "")).unwrap_err().starts_with("yarn outdated a échoué"));
+        // npm exits with 1 when something is outdated: that is a result.
+        assert_eq!(outdated(PmKind::Npm, &output(1, &fixture("npm-outdated.json"), "")).unwrap().len(), 3);
+        assert_eq!(outdated(PmKind::Pnpm, &output(1, "[ERROR] Cannot read properties of undefined
+pnpm: …
+", "")).unwrap_err(), "pnpm outdated : [ERROR] Cannot read properties of undefined");
     }
 
     #[tokio::test]

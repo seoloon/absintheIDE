@@ -474,3 +474,5 @@ Compilées dans l'application (`crates/project`, index de crates.io en HTTPS par
 | schannel (Windows) | 0.1.30 | MIT |
 | security-framework (macOS) | 3.7.0 | MIT OR Apache-2.0 |
 | security-framework-sys (macOS) | 2.17.0 | MIT OR Apache-2.0 |
+
+Sous Linux (hors périmètre), native-tls passerait par openssl, openssl-sys, openssl-macros, openssl-probe, foreign-types et vcpkg : présents dans `Cargo.lock`, ils ne sont compilés ni sous Windows ni sous macOS.

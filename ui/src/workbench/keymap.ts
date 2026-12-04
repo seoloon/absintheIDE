@@ -43,8 +43,8 @@ export const BINDINGS: Binding[] = [
   { id: "gitHistory", label: "Historique Git", key: "h", mod: true, shift: true },
   // A letter (no AltGr on any layout); CodeMirror binds nothing on it.
   { id: "searchPanel", label: "Rechercher dans le projet", key: "f", mod: true, shift: true },
-  // A letter (no AltGr on any layout); CodeMirror binds Mod-d alone, not with Shift.
-  { id: "depsPanel", label: "Panneau des dépendances", key: "d", mod: true, shift: true },
+  // A letter (no AltGr on any layout), bound by none of CodeMirror's keymaps; D is « Bases de données » (phase 5).
+  { id: "depsPanel", label: "Panneau des dépendances", key: "j", mod: true, shift: true },
   // The palette (letters: no AltGr on any layout). Ctrl+G is taken before CodeMirror's « occurrence suivante » (F3).
   { id: "palette", label: "Rechercher ou lancer une commande", key: "k", mod: true },
   { id: "quickOpen", label: "Aller au fichier", key: "p", mod: true },

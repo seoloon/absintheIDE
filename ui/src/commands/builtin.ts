@@ -207,7 +207,7 @@ export function BuiltinCommands(): null {
           .then((p) => current.wb.dock?.getPanel(p.id)?.api.setActive()),
       ).catch(current.fail),
       updateDependency: (dep, to) => void runDepAction(
-        { windowLabel: current.wb.windowLabel, dialogs: current.dialogs, dock: current.wb.dock, fail: current.fail }, dep.manager, dep.dir, { kind: "update", name: dep.name, to },
+        { windowLabel: current.wb.windowLabel, dialogs: current.dialogs, dock: current.wb.dock, fail: current.fail }, dep.manager, dep.dir, { kind: "update", name: dep.name, to, table: dep.kind },
       ),
     });
     return () => { offQuick(); if (deps === current) deps = null; };

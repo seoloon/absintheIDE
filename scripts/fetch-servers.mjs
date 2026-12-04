@@ -199,6 +199,8 @@ async function licenses(root, manifest, lock) {
     "| schannel (Windows) | 0.1.30 | MIT |",
     "| security-framework (macOS) | 3.7.0 | MIT OR Apache-2.0 |",
     "| security-framework-sys (macOS) | 2.17.0 | MIT OR Apache-2.0 |",
+    "",
+    "Sous Linux (hors périmètre), native-tls passerait par openssl, openssl-sys, openssl-macros, openssl-probe, foreign-types et vcpkg : présents dans `Cargo.lock`, ils ne sont compilés ni sous Windows ni sous macOS.",
   );
   writeIfChanged(join(root, "THIRD_PARTY_LICENSES.md"), md.join("\n") + "\n");
 }

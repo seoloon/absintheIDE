@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CloudDownload, LoaderCircle, Plus, RefreshCw } from "lucide-react";
+import { CloudDownload, LoaderCircle, Plus, RefreshCw, X } from "lucide-react";
 import { IconButton, useContextMenu, useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui";
 import type { DockviewApi } from "dockview-react";
 import { core } from "../lib/core";
@@ -53,6 +53,7 @@ export async function runDepAction(r: DepsRunner, manager: Manager, dir: string,
         <span>Cette commande sera tapée dans un nouveau terminal, dossier « {cmd.cwd || "racine du projet"} » :</span>
         <pre className={pre}>{cmd.line}</pre>
         <span className="text-text-muted">Fichiers modifiés par {manager} : {cmd.touches.join(", ")}.</span>
+        {cmd.note && <span className="text-accent-2">{cmd.note}</span>}
       </div>
     ),
     confirmLabel: action.kind === "remove" ? "Supprimer" : "Exécuter",
@@ -101,6 +102,7 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   const load = () => { setLoading(true); void loadDeps(windowLabel).finally(() => setLoading(false)); };
   useEffect(load, [windowLabel]); // eslint-disable-line react-hooks/exhaustive-deps
   const check = () => void deps.check(windowLabel).catch(fail);
+  const cancel = () => void deps.cancel(windowLabel).catch(fail);
   const copy = (text: string) => void copyText(text, fail);
   const where = (s: { manager: Manager; dir: string }) => `${s.manager} · ${s.dir || "racine"}`;
 
@@ -134,19 +136,21 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   };
 
   const panelItems = (): MenuEntry[] => [
-    { type: "item", key: "check", label: "Vérifier les mises à jour", disabled: view.checking, onSelect: check },
+    view.checking
+      ? { type: "item", key: "cancel", label: "Annuler la vérification", onSelect: cancel }
+      : { type: "item", key: "check", label: "Vérifier les mises à jour", onSelect: check },
     { type: "item", key: "refresh", label: "Actualiser", onSelect: load },
     { type: "separator", key: "s" },
     ...addEntries(view.sections),
   ];
   const rowMenu = (e: React.MouseEvent, d: Dependency, s: DepSection) => {
     const { compatible, latest } = updatesOf(d);
-    const update = (to: string) => void runDepAction(runner, s.manager, s.dir, { kind: "update", name: d.name, to });
+    const update = (to: string) => void runDepAction(runner, s.manager, s.dir, { kind: "update", name: d.name, to, table: d.kind });
     const page = d.registry ? PAGE[d.manager] : null;
     menu.open(e, [
       { type: "item", key: "compat", label: compatible ? `Mettre à jour vers ${compatible} (compatible)` : "Mettre à jour (compatible)", disabled: !compatible, onSelect: () => compatible && update(compatible) },
       { type: "item", key: "latest", label: latest ? `Mettre à jour vers ${latest} (dernière)` : "Mettre à jour (dernière)", disabled: !latest, onSelect: () => latest && update(latest) },
-      { type: "item", key: "remove", label: "Supprimer…", onSelect: () => void runDepAction(runner, s.manager, s.dir, { kind: "remove", name: d.name }) },
+      { type: "item", key: "remove", label: "Supprimer…", onSelect: () => void runDepAction(runner, s.manager, s.dir, { kind: "remove", name: d.name, table: d.kind }) },
       { type: "separator", key: "s1" },
       { type: "item", key: "page", label: `Ouvrir la page (${PAGE_NAME[d.manager]})`, disabled: !page, onSelect: () => page && void openUrl(page(d.name)).catch(fail) },
       ...d.issues.filter((i) => i.url).slice(0, 5).map((i): MenuEntry => ({ type: "item", key: `i:${i.id}`, label: `Ouvrir l’avis ${i.id}`, onSelect: () => void openUrl(i.url!).catch(fail) })),
@@ -184,11 +188,18 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Dépendances</span>
-        <Tooltip label={view.checking ? "Vérification en cours…" : "Vérifier les mises à jour (réseau)"} side="bottom">
-          <IconButton aria-label="Vérifier les mises à jour" size="sm" variant="ghost" disabled={view.checking} onClick={check}>
-            {view.checking ? <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" /> : <CloudDownload size={14} strokeWidth={1.75} />}
-          </IconButton>
-        </Tooltip>
+        {view.checking ? (
+          <Tooltip label="Annuler la vérification" side="bottom">
+            <IconButton aria-label="Annuler la vérification" size="sm" variant="ghost" onClick={cancel} className="group">
+              <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin group-hover:hidden" />
+              <X size={14} strokeWidth={1.75} className="hidden group-hover:block" />
+            </IconButton>
+          </Tooltip>
+        ) : (
+          <Tooltip label="Vérifier les mises à jour (réseau)" side="bottom">
+            <IconButton aria-label="Vérifier les mises à jour" size="sm" variant="ghost" onClick={check}><CloudDownload size={14} strokeWidth={1.75} /></IconButton>
+          </Tooltip>
+        )}
         <Tooltip label="Ajouter…" side="bottom">
           <IconButton aria-label="Ajouter une dépendance" size="sm" variant="ghost" onClick={openAdd}><Plus size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>

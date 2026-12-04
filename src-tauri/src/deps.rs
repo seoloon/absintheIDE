@@ -37,6 +37,8 @@ struct Project {
     /// The check under way (its number, `0`: none) and its task: aborting it kills its processes (with their jobs).
     check: u64,
     task: Option<tauri::async_runtime::JoinHandle<()>>,
+    /// A check ended since the project opened (even one that found nothing: everything up to date).
+    checked_once: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -53,9 +55,60 @@ impl Deps {
     fn view(&self, ws: WorkspaceId) -> DepsView {
         let all = self.projects.lock().unwrap();
         match all.get(&ws) {
-            Some(p) => DepsView { sections: p.sections.clone(), checking: p.check != 0, checked: !p.checked.found.is_empty() || !p.checked.errors.is_empty() },
+            Some(p) => DepsView { sections: p.sections.clone(), checking: p.check != 0, checked: p.checked_once },
             None => DepsView { sections: Vec::new(), checking: false, checked: false },
         }
+    }
+
+    /// A window asked for the project's dependencies: from now on they follow its changes.
+    fn open(&self, ws: WorkspaceId) {
+        self.projects.lock().unwrap().entry(ws).or_default();
+    }
+
+    /// Keeps listing `n` (with what the last check found) unless a newer one is there, or the project closed meanwhile.
+    fn store(&self, ws: WorkspaceId, n: u64, mut sections: Vec<Section>) {
+        if let Some(p) = self.projects.lock().unwrap().get_mut(&ws)
+            && p.seen < n
+        {
+            deps::apply(&mut sections, &p.checked, &self.crates);
+            p.seen = n;
+            p.sections = sections;
+        }
+    }
+
+    /// A new check starts: its number; the one under way (if any) is aborted.
+    fn begin_check(&self, ws: WorkspaceId) -> u64 {
+        let mine = self.checks.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut all = self.projects.lock().unwrap();
+        let p = all.entry(ws).or_default();
+        p.check = mine;
+        // The last check's failures are not this one's: otherwise `deps::check` would skip those sections.
+        p.checked.errors.clear();
+        if let Some(old) = p.task.take() {
+            old.abort();
+        }
+        mine
+    }
+
+    /// Check `mine`'s results, kept only if it is still the one under way (not replaced, cancelled, or closed).
+    fn finish_check(&self, ws: WorkspaceId, mine: u64, checked: Checked) -> bool {
+        let mut all = self.projects.lock().unwrap();
+        let Some(p) = all.get_mut(&ws).filter(|p| p.check == mine) else { return false };
+        p.checked = checked;
+        deps::apply(&mut p.sections, &p.checked, &self.crates);
+        (p.check, p.task, p.checked_once) = (0, None, true);
+        true
+    }
+
+    /// « Annuler la vérification »: the check's task aborted (its processes killed with their jobs).
+    fn cancel(&self, ws: WorkspaceId) -> bool {
+        let mut all = self.projects.lock().unwrap();
+        let Some(p) = all.get_mut(&ws).filter(|p| p.check != 0) else { return false };
+        if let Some(h) = p.task.take() {
+            h.abort();
+        }
+        p.check = 0;
+        true
     }
 
     /// The project closed: its check ends (its processes with it).
@@ -80,22 +133,18 @@ async fn relist(core: &Core, ws: WorkspaceId, root: &Path) -> DepsView {
         Some(p) => p,
         None => crate::project::detect(core, ws, root).await,
     };
-    let mut sections = deps::list(core.fs.as_ref(), root, &profile).await;
-    {
-        let mut all = core.deps.projects.lock().unwrap();
-        let p = all.entry(ws).or_default();
-        if p.seen < n {
-            deps::apply(&mut sections, &p.checked, &core.deps.crates);
-            p.seen = n;
-            p.sections = sections;
-        }
-    }
+    let sections = deps::list(core.fs.as_ref(), root, &profile).await;
+    core.deps.store(ws, n, sections);
     core.deps.view(ws)
 }
 
+/// The project's windows only: the list can be long.
 fn send(core: &Core, ws: WorkspaceId) {
-    let view = core.deps.view(ws);
-    core.sink.to_all(CoreEvent::DepsUpdated { workspace: ws, deps: serde_json::to_value(&view).unwrap_or_default() });
+    let deps = serde_json::to_value(core.deps.view(ws)).unwrap_or_default();
+    let windows = core.app.lock().unwrap().windows_of(ws);
+    for w in windows {
+        core.sink.to_window(&w, CoreEvent::DepsUpdated { workspace: ws, deps: deps.clone() });
+    }
 }
 
 /// A manifest or a lockfile of a project whose dependencies were listed changed: listed again, windows told.
@@ -116,6 +165,7 @@ pub fn on_changes(app: &AppHandle, ws: WorkspaceId, batch: &[PathBuf]) {
 #[tauri::command]
 pub async fn deps_list(core: State<'_, Core>, window: WindowId) -> Result<DepsView, String> {
     let (ws, root) = crate::project::project(&core, &window)?;
+    core.deps.open(ws);
     Ok(relist(&core, ws, &root).await)
 }
 
@@ -124,33 +174,16 @@ pub async fn deps_list(core: State<'_, Core>, window: WindowId) -> Result<DepsVi
 #[tauri::command]
 pub async fn deps_check(app: AppHandle, core: State<'_, Core>, window: WindowId) -> Result<(), String> {
     let (ws, root) = crate::project::project(&core, &window)?;
-    let mine = core.deps.checks.fetch_add(1, Ordering::Relaxed) + 1;
-    {
-        let mut all = core.deps.projects.lock().unwrap();
-        let p = all.entry(ws).or_default();
-        p.check = mine;
-        // The last check's failures are not this one's: otherwise `deps::check` would skip those sections.
-        p.checked.errors.clear();
-        if let Some(old) = p.task.take() {
-            old.abort();
-        }
-    }
+    let mine = core.deps.begin_check(ws);
     send(&core, ws);
     let task_app = app.clone();
     let handle = tauri::async_runtime::spawn(async move {
         let core = task_app.state::<Core>();
         let sections = relist(&core, ws, &root).await.sections;
         let checked = deps::check(&root, &sections, core.deps.crates.clone()).await;
-        // Only the latest check's results (an older one was aborted, or ended after it started).
-        if let Some(p) = core.deps.projects.lock().unwrap().get_mut(&ws).filter(|p| p.check == mine) {
-            p.checked = checked;
-            deps::apply(&mut p.sections, &p.checked, &core.deps.crates);
-            p.check = 0;
-            p.task = None;
-        } else {
-            return;
+        if core.deps.finish_check(ws, mine, checked) {
+            send(&core, ws);
         }
-        send(&core, ws);
     });
     if let Some(p) = core.deps.projects.lock().unwrap().get_mut(&ws).filter(|p| p.check == mine) {
         p.task = Some(handle);
@@ -158,8 +191,19 @@ pub async fn deps_check(app: AppHandle, core: State<'_, Core>, window: WindowId)
     Ok(())
 }
 
+/// « Annuler la vérification ».
+#[tauri::command]
+pub async fn deps_cancel(core: State<'_, Core>, window: WindowId) -> Result<(), String> {
+    let (ws, _) = crate::project::project(&core, &window)?;
+    if core.deps.cancel(ws) {
+        send(&core, ws);
+    }
+    Ok(())
+}
+
 async fn command_of(core: &Core, window: &WindowId, manager: PmKind, dir: &str, action: &Action) -> Result<(WorkspaceId, PathBuf, CommandLine), String> {
     let (ws, root) = crate::project::project(core, window)?;
+    core.deps.open(ws);
     let known = |core: &Core| core.deps.projects.lock().unwrap().get(&ws).and_then(|p| p.sections.iter().find(|s| s.manager == manager && s.dir == dir).cloned());
     let section = match known(core) {
         Some(s) => s,
@@ -193,6 +237,55 @@ pub async fn deps_run(app: AppHandle, core: State<'_, Core>, terms: State<'_, Te
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn section(dir: &str) -> Section {
+        Section { manager: PmKind::Npm, dir: dir.into(), manifest: "package.json".into(), lockfile: None, deps: Vec::new(), error: None, note: None, missing: None, berry: false, legacy_dev: false }
+    }
+
+    #[test]
+    fn a_check_keeps_its_results_only_while_it_is_the_one_under_way() {
+        let deps = Deps::default();
+        let ws = WorkspaceId(1);
+        let found = |name: &str| {
+            let mut c = Checked::default();
+            c.found.insert((PmKind::Npm, String::new(), name.into()), Default::default());
+            c
+        };
+        // A second check replaces the first: the first one's results are dropped.
+        let first = deps.begin_check(ws);
+        assert!(deps.view(ws).checking);
+        let second = deps.begin_check(ws);
+        assert!(!deps.finish_check(ws, first, found("a")));
+        assert!(deps.finish_check(ws, second, found("b")));
+        let v = deps.view(ws);
+        assert!(!v.checking && v.checked);
+
+        // Cancelled: nothing kept, no longer checking.
+        let third = deps.begin_check(ws);
+        assert!(deps.cancel(ws));
+        assert!(!deps.view(ws).checking);
+        assert!(!deps.finish_check(ws, third, found("c")));
+        assert!(!deps.cancel(ws), "nothing to cancel");
+        assert!(deps.projects.lock().unwrap()[&ws].checked.found.contains_key(&(PmKind::Npm, String::new(), "b".into())));
+
+        // A check that found nothing (all up to date) still counts as done.
+        let other = WorkspaceId(2);
+        let n = deps.begin_check(other);
+        assert!(deps.finish_check(other, n, Checked::default()));
+        assert!(deps.view(other).checked);
+
+        // Closed: a check or a listing that ends afterwards does not bring the project back.
+        let n = deps.begin_check(ws);
+        deps.close(ws);
+        assert!(!deps.finish_check(ws, n, found("d")));
+        deps.store(ws, 99, Vec::new());
+        assert!(!deps.projects.lock().unwrap().contains_key(&ws));
+        // Opened again by a window: listings are kept, a newer one wins.
+        deps.open(ws);
+        deps.store(ws, 5, vec![section("b")]);
+        deps.store(ws, 4, vec![section("a")]);
+        assert_eq!(deps.view(ws).sections[0].dir, "b");
+    }
 
     #[test]
     fn lockfiles_and_manifests_trigger_a_new_listing() {

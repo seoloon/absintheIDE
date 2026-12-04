@@ -67,6 +67,11 @@ impl Crates {
         self.cache.lock().unwrap().get(name).cloned()
     }
 
+    /// Keeps `name`'s releases for the session.
+    pub fn remember(&self, name: &str, versions: Vec<Version>) {
+        self.cache.lock().unwrap().insert(name.to_string(), versions);
+    }
+
     /// `name`'s usable releases (none: not on crates.io).
     pub async fn versions(&self, name: &str) -> Result<Vec<Version>, String> {
         if let Some(v) = self.cached(name) {
@@ -87,7 +92,7 @@ impl Crates {
             404 | 410 | 451 => Vec::new(),
             s => return Err(format!("crates.io a répondu {s} pour « {name} ».")),
         };
-        self.cache.lock().unwrap().insert(name.to_string(), versions.clone());
+        self.remember(name, versions.clone());
         Ok(versions)
     }
 

@@ -22,14 +22,25 @@ pub(super) fn normalize_if(pm: PmKind, name: &str) -> String {
     if pm == PmKind::Uv { normalize(name) } else { name.to_string() }
 }
 
-/// `httpx[http2]>=0.27 ; python_version>'3.8'` → (`httpx`, `>=0.27`).
-fn split(spec: &str) -> (String, String) {
-    let spec = spec.split(';').next().unwrap_or("").trim();
-    let end = spec.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c))).unwrap_or(spec.len());
-    let rest = spec[end..].trim_start();
-    // Extras are part of what to install, not of the version.
-    let rest = if rest.starts_with('[') { rest.split_once(']').map_or("", |(_, r)| r).trim() } else { rest };
-    (spec[..end].to_string(), rest.to_string())
+/// A PEP 508 requirement: `httpx[http2]>=0.27 ; python_version>'3.8'` → name `httpx`, key `httpx[http2]` (the name
+/// with its extras), version `>=0.27`, marker `python_version>'3.8'`.
+struct Spec {
+    name: String,
+    key: String,
+    version: String,
+    marker: Option<String>,
+}
+
+fn split(spec: &str) -> Spec {
+    let (req, marker) = spec.split_once(';').map_or((spec, None), |(r, m)| (r, Some(m.trim().to_string()).filter(|m| !m.is_empty())));
+    let req = req.trim();
+    let end = req.find(|c: char| !(c.is_ascii_alphanumeric() || "-_.".contains(c))).unwrap_or(req.len());
+    let rest = req[end..].trim_start();
+    let (extras, version) = match rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
+        Some((e, v)) => (format!("[{}]", e.trim()), v.trim()),
+        None => (String::new(), rest),
+    };
+    Spec { name: req[..end].to_string(), key: format!("{}{extras}", &req[..end]), version: version.to_string(), marker }
 }
 
 fn strings(v: Option<&Value>) -> impl Iterator<Item = &str> {
@@ -68,9 +79,13 @@ pub(crate) async fn list(s: &Scan<'_>, dir: &str) -> Section {
     let versions: HashMap<String, String> =
         lock.and_then(|l| toml::from_str::<Lock>(&l).ok()).map(|l| l.package.into_iter().filter_map(|p| Some((normalize(&p.name), p.version?))).collect()).unwrap_or_default();
     let project = t.get("project");
-    let dev = t.get("dependency-groups").and_then(|g| g.get("dev")).or_else(|| t.get("tool")?.get("uv")?.get("dev-dependencies"));
+    let group = t.get("dependency-groups").and_then(|g| g.get("dev"));
+    let legacy = t.get("tool").and_then(|t| t.get("uv")?.get("dev-dependencies"));
+    section.legacy_dev = group.is_none() && legacy.is_some();
+    let dev = group.or(legacy);
     for (spec, kind) in strings(project.and_then(|p| p.get("dependencies"))).map(|s| (s, DepKind::Normal)).chain(strings(dev).map(|s| (s, DepKind::Dev))) {
-        let (name, requirement) = split(spec);
+        let Spec { name, key, version: requirement, marker } = split(spec);
+        let rename = (key != name).then_some(key);
         if name.is_empty() {
             continue;
         }
@@ -84,9 +99,9 @@ pub(crate) async fn list(s: &Scan<'_>, dir: &str) -> Section {
             latest: None,
             latest_compatible: None,
             issues: Vec::new(),
-            rename: None,
+            rename,
             inherited: false,
-            target: None,
+            target: marker,
             registry: true,
         });
     }
@@ -127,7 +142,10 @@ mod tests {
         got.sort();
         assert_eq!(got, [("idna", Some("3.6"), Some("3.21")), ("iniconfig", Some("2.0.0"), Some("2.3.1")), ("six", Some("1.16.0"), Some("1.17.0"))]);
         assert!(parse_uv_outdated("error").is_err());
-        assert_eq!(split("httpx[http2]>=0.27 ; python_version > '3.8'"), ("httpx".into(), ">=0.27".into()));
+        let s = split("httpx[http2]>=0.27 ; python_version > '3.8'");
+        assert_eq!((s.name.as_str(), s.key.as_str(), s.version.as_str(), s.marker.as_deref()), ("httpx", "httpx[http2]", ">=0.27", Some("python_version > '3.8'")));
+        let s = split("six");
+        assert_eq!((s.key.as_str(), s.version.as_str(), s.marker), ("six", "", None));
         assert_eq!(normalize("Typing_Extensions"), "typing-extensions");
     }
 

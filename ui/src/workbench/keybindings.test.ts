@@ -63,28 +63,29 @@ test("a_character_this_keyboard_types_only_with_shift_or_altgr_is_refused", () =
   assert.equal(effectiveBindings(BINDINGS, { palette: "Ctrl+@" }, false).errors.length, 0, "layout unknown: accepted");
 });
 
+// Ctrl+Maj+J is « Dépendances » now: another free combination here.
 test("user_override_and_disable", () => {
   try {
-    const r = effectiveBindings(BINDINGS, { palette: "Ctrl+Maj+J", quickOpen: "", nope: "Ctrl+B", goToLine: "Ctrl+" }, false);
+    const r = effectiveBindings(BINDINGS, { palette: "Ctrl+Maj+B", quickOpen: "", nope: "Ctrl+B", goToLine: "Ctrl+" }, false);
     assert.equal(r.errors.length, 2, r.errors.join("\n"));
     assert.ok(r.errors.some((e) => e.includes("nope")), "an unknown command");
     assert.ok(r.errors.some((e) => e.includes("goToLine")), "an unreadable combination");
     setEffectiveBindings(r.bindings);
-    assert.equal(matchShortcut(key("J", { ctrlKey: true, shiftKey: true }), false), "palette");
+    assert.equal(matchShortcut(key("B", { ctrlKey: true, shiftKey: true }), false), "palette");
     assert.equal(matchShortcut(key("k", { ctrlKey: true }), false), null, "the old keys are free");
-    assert.equal(shortcutLabel("palette", false), "Ctrl+Maj+J");
+    assert.equal(shortcutLabel("palette", false), "Ctrl+Maj+B");
     assert.equal(matchShortcut(key("p", { ctrlKey: true }), false), null, "disabled");
     assert.equal(shortcutLabel("quickOpen", false), "", "disabled: no keys shown");
     assert.equal(matchShortcut(key("g", { ctrlKey: true }), false), "goToLine", "unreadable: the default stays");
     // A focused terminal keeps a shell's keys (Ctrl and a character); a moved shortcut is judged by its new keys.
-    assert.equal(terminalKeeps("palette", false), false, "Ctrl+Maj+J is no shell key");
+    assert.equal(terminalKeeps("palette", false), false, "Ctrl+Maj+B is no shell key");
     assert.equal(terminalKeeps("save", false), true, "Ctrl+S: still the shell's");
     setEffectiveBindings(effectiveBindings(BINDINGS, { gitPanel: "Ctrl+B" }, false).bindings);
     assert.equal(terminalKeeps("gitPanel", false), true, "Ctrl+B: the shell's");
     // macOS: Cmd.
-    setEffectiveBindings(effectiveBindings(BINDINGS, { palette: "Cmd+Maj+J" }, true).bindings);
-    assert.equal(matchShortcut(key("J", { metaKey: true, shiftKey: true }), true), "palette");
-    assert.equal(shortcutLabel("palette", true), "⇧⌘J");
+    setEffectiveBindings(effectiveBindings(BINDINGS, { palette: "Cmd+Maj+B" }, true).bindings);
+    assert.equal(matchShortcut(key("B", { metaKey: true, shiftKey: true }), true), "palette");
+    assert.equal(shortcutLabel("palette", true), "⇧⌘B");
   } finally {
     setEffectiveBindings(BINDINGS);
   }

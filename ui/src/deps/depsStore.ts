@@ -25,14 +25,15 @@ export interface DepSection {
 export interface DepsView { sections: DepSection[]; checking: boolean; checked: boolean }
 export type DepAction =
   | { kind: "add"; name: string; version: string | null; dev: boolean }
-  | { kind: "update"; name: string; to: string }
-  | { kind: "remove"; name: string };
-/** What an action types, where, and the files it changes (relative to the root). */
-export interface CommandLine { line: string; cwd: string; touches: string[] }
+  | { kind: "update"; name: string; to: string; table: DepKind }
+  | { kind: "remove"; name: string; table: DepKind };
+/** What an action types, where, the files it changes (relative to the root), and what else it changes (`note`). */
+export interface CommandLine { line: string; cwd: string; touches: string[]; note: string | null }
 
 export const deps = {
   list: (window: string) => invoke<DepsView>("deps_list", { window }),
   check: (window: string) => invoke<void>("deps_check", { window }),
+  cancel: (window: string) => invoke<void>("deps_cancel", { window }),
   command: (window: string, manager: Manager, dir: string, action: DepAction) => invoke<CommandLine>("deps_command", { window, manager, dir, action }),
   run: (window: string, manager: Manager, dir: string, action: DepAction) => invoke<PanelInfo>("deps_run", { window, manager, dir, action }),
 };

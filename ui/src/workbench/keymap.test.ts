@@ -209,3 +209,11 @@ test("palette_shortcuts_are_ctrl_k_p_shift_p_and_g", () => {
   for (const id of ["palette", "quickOpen", "goToLine"] as const) assert.equal(terminalKeeps(id, false), true, id);
   for (const id of ["commands", "searchPanel", "gitPanel", "runTask", "stopTask"] as const) assert.equal(terminalKeeps(id, false), false, id);
 });
+
+test("ctrl_shift_j_is_the_dependencies_panel", () => {
+  // D is kept for « Bases de données » (phase 5); J is a letter on every layout, no AltGr.
+  assert.equal(matchShortcut(key("J", { ctrlKey: true, shiftKey: true }), false), "depsPanel");
+  assert.equal(matchShortcut(key("J", { metaKey: true, shiftKey: true }), true), "depsPanel");
+  assert.equal(matchShortcut(key("D", { ctrlKey: true, shiftKey: true }), false), null);
+  assert.equal(shortcutLabel("depsPanel", false), "Ctrl+Maj+J");
+});
