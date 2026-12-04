@@ -72,11 +72,8 @@ languages = ["rust"]
 root_markers = ["Cargo.toml"]
 workspace_markers = [{ file = "Cargo.toml", contains = "[workspace]" }]
 module = "rust-analyzer"
-# Mémoire (docs/perf/phase2-windows.md) : pas de pré-calcul de tout le workspace au chargement, l'analyse se fait à la
-# demande (pic et mémoire après chargement plus bas ; premier survol ou indices d'un fichier plus lents). Envoyé par
-# workspace/configuration, avec « Vérifier avec Clippy » des Réglages.
-[server.settings.rust-analyzer]
-cachePriming = { enable = false }
+# Aucun réglage de mémoire : mesurés dans l'IDE, ils ne la baissent pas (cachePriming.enable = false l'augmente de
+# ~500 Mo, docs/perf/phase2-windows.md). Ses réglages vont dans [server.settings.rust-analyzer] (workspace/configuration).
 
 [[server]]
 id = "vtsls"
