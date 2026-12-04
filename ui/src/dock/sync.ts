@@ -1,7 +1,7 @@
 import type { DockviewApi, Direction } from "dockview-react";
 import { core, onCore } from "../lib/core";
 import { closeIfGone } from "./removal";
-import { BOTTOM, groupLook, SIDE } from "./groups";
+import { BOTTOM, groupLook, placeOf, reopenAt, SIDE, type Rect } from "./groups";
 import type { DropTarget, PanelInfo } from "./types";
 
 const direction: Record<DropTarget["position"], Direction> = {
@@ -33,18 +33,38 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info?.kind.type;
 
+/** Where each side panel (and « Historique ») of this window last was (`placeOf`), kept while it is closed: the
+ * activity bar closes it and reopens it there. One module per window (webview): one map per window. */
+const lastPlace = new Map<string, DropTarget>();
+
+/** Records where the window's side panels are now (on every layout change). */
+function rememberPlaces(api: DockviewApi) {
+  const rects = api.groups.map((g) => {
+    const b = g.element.getBoundingClientRect();
+    return { id: g.id, rect: { x: b.x, y: b.y, w: b.width, h: b.height } as Rect };
+  });
+  const x = Math.min(...rects.map((r) => r.rect.x)), y = Math.min(...rects.map((r) => r.rect.y));
+  const dock = { x, y, w: Math.max(...rects.map((r) => r.rect.x + r.rect.w)) - x, h: Math.max(...rects.map((r) => r.rect.y + r.rect.h)) - y };
+  if (!(dock.w > 0 && dock.h > 0)) return; // not laid out yet (or no group)
+  api.groups.forEach((g, i) => {
+    const kinds = g.panels.map(kindOf).filter((k) => k && (SIDE.includes(k) || k === "history"));
+    if (!kinds.length) return;
+    const at = placeOf({ ...rects[i], panels: g.panels.length }, dock, rects.filter((_, j) => j !== i));
+    if (at) kinds.forEach((k) => lastPlace.set(k!, at));
+  });
+}
+
 /** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, bottom panels below the editors. */
 function defaultPosition(api: DockviewApi, panel: PanelInfo) {
   const groupWith = (...types: string[]) => api.groups.find((g) => g.panels.some((p) => types.includes(kindOf(p) ?? "")));
   const same = (g: { id: string } | undefined) => (g ? { referenceGroup: g.id, direction: "within" as const } : undefined);
   const center = groupWith("editor", "diff", "welcome");
+  // A side panel (or « Historique ») goes back where it last was; a side panel never placed goes to the side-only
+  // column (« Git », « Rechercher », « Routes » and « Débogage » next to the explorer), else the window's left.
+  const at = reopenAt(panel.kind.type, lastPlace.get(panel.kind.type), api.groups.map((g) => ({ id: g.id, kinds: g.panels.map(kindOf) })));
+  if (at && !api.groups.length) return undefined;
+  if (at) return at.groupId ? { referenceGroup: at.groupId, direction: direction[at.position] } : { direction: direction[at.position] };
   switch (panel.kind.type) {
-    case "files":
-    case "git": // « Git », « Rechercher », « Routes » and « Débogage » next to the explorer
-    case "search":
-    case "routes":
-    case "debug":
-      return same(groupWith(...SIDE)) ?? (api.groups.length ? { direction: "left" as const } : undefined);
     case "terminal":
     case "problems":
     case "cargo":
@@ -61,7 +81,10 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
     default: {
       if (center) return same(center);
       // Right of the side column (the explorer, or « Git » alone), never inside it.
-      const side = groupWith(...SIDE);
+      const side = api.groups.find((g) => {
+        const look = groupLook(g.panels.map(kindOf));
+        return look.side && !look.historyOnly;
+      });
       const term = groupWith(...BOTTOM);
       if (term) return { referenceGroup: term.id, direction: "above" as const };
       return side ? { referenceGroup: side.id, direction: "right" as const } : undefined;
@@ -89,6 +112,7 @@ function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
 export async function resetLayout(api: DockviewApi, windowLabel: string) {
   const panels = await core.listPanels(windowLabel);
   // The same panels come back in this task: they stay open in the core (`closeIfGone`).
+  lastPlace.clear(); // the default places, not the ones the user had
   api.clear();
   buildDefault(api, panels);
 }
@@ -142,19 +166,21 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
     // every layout change, so a saved layout's own `hideHeader` never sticks.
     const headers = () => api.groups.forEach((g) => {
       const kinds = g.panels.map(kindOf);
-      const { side, bottom } = groupLook(kinds);
+      const { side, bottom, historyOnly } = groupLook(kinds);
       g.header.hidden = side;
       // Side and bottom panels keep their size when the window resizes: low layout priority, and editors high so the
       // editor area absorbs the difference (a branch is `low` as soon as one child is, so `normal` editors would lose).
       // shortcut: dockview only takes `priority` at creation; set its internal field until it exposes a setter.
       (g as unknown as { _priority?: string })._priority = side || bottom ? "low" : "high";
       // Minimum sizes keep every group usable when the window shrinks (only set on change: it relayouts).
-      const minW = side && kinds[0] !== "history" ? 160 : 200;
+      const minW = side && !historyOnly ? 160 : 200;
       if (g.minimumWidth !== minW || g.minimumHeight !== 100) g.api.setConstraints({ minimumWidth: minW, minimumHeight: 100 });
     });
     headers();
+    rememberPlaces(api);
     const changed = api.onDidLayoutChange(() => {
       headers();
+      rememberPlaces(api);
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => void core.saveWindowDock(windowLabel, api.toJSON()), 500);
     });

@@ -184,7 +184,7 @@ export function FileTree(props: IDockviewPanelProps) {
     // Errors of the file, or of everything in the folder (jet-01); not on the project row.
     const n = bold ? 0 : errors.get(path) ?? 0;
     const ignoredRow = !bold && isIgnored(path);
-    return (
+    const el = (
       <div
         key={path}
         role="treeitem"
@@ -231,7 +231,6 @@ export function FileTree(props: IDockviewPanelProps) {
           <span
             className={`min-w-0 truncate ${bold ? "font-semibold" : ""} ${n && !isDir ? "text-danger" : ""}`}
             style={n && !isDir ? undefined : ignoredRow ? { color: "var(--absinthe-git-ignored)" } : isDir ? undefined : { color: gitColors.get(path) }}
-            title={ignoredRow ? "Ignoré par Git" : undefined}
           >
             {name}
           </span>
@@ -239,6 +238,7 @@ export function FileTree(props: IDockviewPanelProps) {
         {n > 0 && <span className={`ml-auto shrink-0 pl-1.5 text-[11px] text-danger ${isDir ? "" : "font-mono"}`}>{n}</span>}
       </div>
     );
+    return ignoredRow ? <Tooltip key={path} label="Ignoré par Git" side="bottom">{el}</Tooltip> : el;
   };
 
   const rows: (() => React.ReactNode)[] = [];

@@ -15,7 +15,8 @@ import { BranchPicker } from "../git/BranchPicker";
 import { useGit } from "../git/gitStore";
 
 /** Every title-row island (jet-01 Main): 40 px high, radius 12, the panels' border and shadow, 6 px inside. Islands
- * never drag the window (`data-tauri-drag-region="false"`); every free pixel of the row around them does. */
+ * never drag the window (`data-tauri-drag-region="false"`); every free pixel of the row around them does. A lone
+ * button (the palette's) needs no attribute: Tauri never drags from a button. */
 const shell = "flex h-10 min-w-0 rounded-[12px] border border-border bg-surface shadow-float";
 export const island = `${shell} items-center gap-0.5 px-1.5`;
 
@@ -108,7 +109,6 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
         <Tooltip label={paletteLabel} shortcut={paletteKeys} side="bottom">
           <button
             type="button"
-            data-tauri-drag-region="false"
             onClick={() => openPalette("all")}
             className="flex h-10 w-full min-w-0 max-w-[460px] items-center gap-2.5 rounded-[12px] border border-border bg-surface pl-3.5 pr-2 text-[13px] text-text-muted shadow-float hover:text-text max-[1024px]:hidden"
           >
