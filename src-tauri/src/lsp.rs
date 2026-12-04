@@ -448,7 +448,7 @@ async fn change_module(core: &Core, id: String, mode: &str) -> Result<(), String
         return Err("Les serveurs livrés avec l’IDE sont introuvables : la mise à jour est impossible.".into());
     };
     let staging = updated.join(format!(".nouveau-{id}"));
-    std::fs::create_dir_all(&updated).map_err(|e| format!("{} : {e}", updated.display()))?;
+    tokio::fs::create_dir_all(&updated).await.map_err(|e| format!("{} : {e}", updated.display()))?;
     let mut script = tokio::process::Command::new(node);
     script.arg(bundled.join("fetch-servers.mjs")).arg(mode).arg(&staging).arg(&id).args(servers.first().and_then(|s| s.package.as_deref())).kill_on_drop(true);
     #[cfg(windows)]

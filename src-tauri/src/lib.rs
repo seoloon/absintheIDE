@@ -246,6 +246,9 @@ pub fn run() {
                     cargo::stop_all(&app).await;
                     app.state::<Core>().dap.stop_all().await;
                     app.state::<Core>().lsp.shutdown_all().await;
+                    // The last project's breakpoints, written in the background when it closed: on disk before exiting.
+                    let breakpoints = app.state::<Core>().breakpoints.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || breakpoints.save_closed()).await;
                     app.exit(0);
                 });
             }

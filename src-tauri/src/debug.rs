@@ -59,7 +59,11 @@ impl ProjectBreakpoints {
         let closing: Vec<(PathBuf, Breakpoints)> = self.closing.lock().unwrap().iter().map(|(r, b)| (r.clone(), b.clone())).collect();
         for (root, b) in closing {
             let _ = self.store.save_project(&root, STATE, &b);
-            self.closing.lock().unwrap().remove(&root);
+            // Closed again meanwhile with other breakpoints: that newer entry is the next save's.
+            let mut closing = self.closing.lock().unwrap();
+            if closing.get(&root) == Some(&b) {
+                closing.remove(&root);
+            }
         }
     }
 
@@ -257,8 +261,8 @@ pub struct DebugState {
 #[tauri::command]
 pub async fn debug_state(core: State<'_, Core>, window: WindowId) -> Result<DebugState, String> {
     let (ws, root) = project(&core, &window)?;
-    let file = root.join(launch::FILE).is_file();
-    let (configurations, error) = match blocking(move || launch::load(&root)).await? {
+    let (file, loaded) = blocking(move || (root.join(launch::FILE).is_file(), launch::load(&root))).await?;
+    let (configurations, error) = match loaded {
         Ok(c) => (c, None),
         Err(e) => (Vec::new(), Some(e)),
     };

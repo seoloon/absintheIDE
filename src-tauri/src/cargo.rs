@@ -74,8 +74,18 @@ fn cargo_dir(root: &Path) -> Option<PathBuf> {
 }
 
 /// rustc names files from the workspace root, which may be above `dir`: the first ancestor where the file exists.
-fn locate(dir: &Path, file: &str) -> Option<PathBuf> {
-    dir.ancestors().map(|a| a.join(file)).find(|p| p.is_file())
+async fn locate(dir: &Path, file: &str) -> Option<PathBuf> {
+    for p in dir.ancestors().map(|a| a.join(file)) {
+        if tokio::fs::metadata(&p).await.is_ok_and(|m| m.is_file()) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// `cargo_dir` off the async threads (it lists the project root).
+async fn find_cargo_dir(root: PathBuf) -> Result<Option<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(move || cargo_dir(&root)).await.map_err(|e| e.to_string())
 }
 
 /// The line typed in the terminal: `cargo` and each argument quoted for its shell (a control character is refused).
@@ -107,7 +117,7 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
         return Err(format!("commande Cargo inconnue : {command}"));
     }
     let (ws, root) = project(&core, &window)?;
-    run(&app, &core, ws, cargo_dir(&root), vec![command], None)
+    run(&app, &core, ws, find_cargo_dir(root).await?, vec![command], None)
 }
 
 /// How a run ended: whether it succeeded, and the executables it built (`cargo build`, `cargo test --no-run`).
@@ -234,7 +244,7 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
                             emit_output(&core, ws, id, &r);
                         }
                         let Some((span, d)) = located else { continue };
-                        let Some(path) = locate(&dir, &span.file) else { continue };
+                        let Some(path) = locate(&dir, &span.file).await else { continue };
                         if !texts.contains_key(&path) {
                             let text = core.fs.read(&path).await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
                             texts.insert(path.clone(), text);
@@ -369,7 +379,7 @@ pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<
     let line = command_line(&args)?;
     let cwd = match cwd {
         Some(c) => c,
-        None => cargo_dir(&project(&core, &window)?.1).ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
+        None => find_cargo_dir(project(&core, &window)?.1).await?.ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
     };
     let info = crate::terminals::open_terminal(app.clone(), core, terms, window, Some(cwd)).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
@@ -430,7 +440,7 @@ mod tests {
         assert_eq!(cargo_dir(dir.path()), Some(dir.path().join("src-tauri")), "a Tauri app");
         std::fs::write(dir.path().join("src-tauri").join("src").join("main.rs"), "").unwrap();
         // rustc names files from the workspace root, here the folder itself.
-        assert_eq!(locate(&dir.path().join("src-tauri"), "src/main.rs"), Some(dir.path().join("src-tauri").join("src/main.rs")));
+        assert_eq!(tauri::async_runtime::block_on(locate(&dir.path().join("src-tauri"), "src/main.rs")), Some(dir.path().join("src-tauri").join("src/main.rs")));
         std::fs::write(dir.path().join("Cargo.toml"), "").unwrap();
         assert_eq!(cargo_dir(dir.path()), Some(dir.path().to_path_buf()));
     }
