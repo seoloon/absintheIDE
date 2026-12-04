@@ -78,7 +78,8 @@ export const BINDINGS: Binding[] = [
   // Tasks, as in JetBrains. Maj+F10 is also the keyboard's context menu: lists, trees and fields keep it (`keepsShiftF10`).
   { id: "runTask", label: "Exécuter la tâche choisie", key: "f10", display: "F10", shift: true },
   { id: "stopTask", label: "Arrêter la tâche (ou le débogage)", key: "f2", display: "F2", ctrl: true },
-  // Editing: the platform's and CodeMirror's own keys, listed for the menus and « Réglages ».
+  // Editing, run by the code editor from these bindings (`editorShortcuts`); while unchanged, Couper / Copier / Coller
+  // stay the webview's own keys.
   { id: "cut", label: "Couper", key: "x", mod: true, scope: "editor" },
   { id: "copy", label: "Copier", key: "c", mod: true, scope: "editor" },
   { id: "paste", label: "Coller", key: "v", mod: true, scope: "editor" },
@@ -106,28 +107,42 @@ export function subscribeBindings(l: () => void): () => void {
 /** The binding in use for `id` (none: disabled). */
 export const bindingOf = (id: ShortcutId): Binding | undefined => effective.find((b) => b.id === id);
 
+/** Whether `e` is `b`'s keys. */
+export function keysMatch(e: KeyLike, b: Keys, isMac: boolean): boolean {
+  if (b.code ? e.code !== b.code : b.key.toLowerCase() !== e.key.toLowerCase()) return false;
+  // Ctrl is the "mod" key off macOS: a binding uses either `mod` or `ctrl`, never both.
+  const wantCtrl = Boolean(b.ctrl || (b.mod && !isMac));
+  const wantMeta = Boolean(b.mod && isMac);
+  return e.ctrlKey === wantCtrl && e.metaKey === wantMeta && e.shiftKey === Boolean(b.shift) && e.altKey === Boolean(b.alt);
+}
+
 /** The shortcut `e` is, among the bindings of `scope`. */
 export function matchShortcut(e: KeyLike, isMac: boolean, scope: Scope = "window"): ShortcutId | null {
-  const key = e.key.toLowerCase();
-  for (const b of effective) {
-    if ((b.scope ?? "window") !== scope || (b.code ? e.code !== b.code : b.key.toLowerCase() !== key)) continue;
-    // Ctrl is the "mod" key off macOS: a binding uses either `mod` or `ctrl`, never both.
-    const wantCtrl = Boolean(b.ctrl || (b.mod && !isMac));
-    const wantMeta = Boolean(b.mod && isMac);
-    if (e.ctrlKey === wantCtrl && e.metaKey === wantMeta && e.shiftKey === Boolean(b.shift) && e.altKey === Boolean(b.alt)) return b.id;
-  }
-  return null;
+  return effective.find((b) => (b.scope ?? "window") === scope && keysMatch(e, b, isMac))?.id ?? null;
+}
+
+/** The default binding of `id`. */
+export const defaultOf = (id: ShortcutId): Binding | undefined => BINDINGS.find((b) => b.id === id);
+/** Whether `id` still has its default keys (not moved, not disabled). */
+export function hasDefaultKeys(id: ShortcutId, isMac: boolean): boolean {
+  const b = bindingOf(id);
+  const d = defaultOf(id);
+  return Boolean(b && d && sameKeys(b, d, isMac));
 }
 
 type Keys = Pick<Binding, "key" | "code" | "display" | "mod" | "ctrl" | "shift" | "alt">;
 
-/** "Ctrl+Maj+N" / "⇧⌘N". `layout`: physical key → character (`navigator.keyboard.getLayoutMap()`). */
-export function comboLabel(b: Keys, isMac: boolean, layout?: ReadonlyMap<string, string>): string {
+/** One keycap per key: ["Ctrl", "Maj", "K"] / ["⇧", "⌘", "K"]. `layout`: physical key → character
+ * (`navigator.keyboard.getLayoutMap()`). */
+export function comboKeys(b: Keys, isMac: boolean, layout?: ReadonlyMap<string, string>): string[] {
   const key = (b.code && layout?.get(b.code)) || b.display || b.key.toUpperCase();
   const ctrl = Boolean(b.ctrl || (b.mod && !isMac));
-  if (isMac) return `${ctrl ? "⌃" : ""}${b.alt ? "⌥" : ""}${b.shift ? "⇧" : ""}${b.mod ? "⌘" : ""}${key}`;
-  return [ctrl && "Ctrl", b.shift && "Maj", b.alt && "Alt", key].filter(Boolean).join("+");
+  const mods = isMac ? [ctrl && "⌃", b.alt && "⌥", b.shift && "⇧", b.mod && "⌘"] : [ctrl && "Ctrl", b.shift && "Maj", b.alt && "Alt"];
+  return [...mods.filter((m): m is string => Boolean(m)), key];
 }
+
+/** "Ctrl+Maj+N" / "⇧⌘N". */
+export const comboLabel = (b: Keys, isMac: boolean, layout?: ReadonlyMap<string, string>): string => comboKeys(b, isMac, layout).join(isMac ? "" : "+");
 
 /** The keys of shortcut `id` in use ("" when disabled). */
 export function shortcutLabel(id: ShortcutId, isMac: boolean, layout?: ReadonlyMap<string, string>): string {
@@ -135,10 +150,25 @@ export function shortcutLabel(id: ShortcutId, isMac: boolean, layout?: ReadonlyM
   return b ? comboLabel(b, isMac, layout) : "";
 }
 
-/** The same keys, whatever the spelling ("F12" or "f12"; Ctrl is the "mod" key off macOS). */
-export const sameKeys = (a: Keys, b: Keys, isMac: boolean): boolean =>
-  (a.code ?? a.key.toLowerCase()) === (b.code ?? b.key.toLowerCase()) && !!a.shift === !!b.shift && !!a.alt === !!b.alt &&
-  (isMac ? !!a.mod === !!b.mod && !!a.ctrl === !!b.ctrl : !!(a.mod || a.ctrl) === !!(b.mod || b.ctrl));
+/** The QWERTY character of a physical key (its label when the layout is unknown). */
+export const QWERTY: Record<string, string> = {
+  Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
+  Comma: ",", Period: ".", Slash: "/", IntlBackslash: "<",
+};
+/** The physical key of a QWERTY character typed without Maj ("/" → Slash, "a" → KeyA, "1" → Digit1). */
+export function codeOfChar(ch: string): string | undefined {
+  if (/^[a-z]$/i.test(ch)) return `Key${ch.toUpperCase()}`;
+  if (/^\d$/.test(ch)) return `Digit${ch}`;
+  return Object.keys(QWERTY).find((c) => QWERTY[c] === ch);
+}
+
+/** The same keys, whatever the spelling: "F12" or "f12", "/" or [Slash] (a key and its physical key count as one,
+ * conflicts are better reported twice than missed); Ctrl is the "mod" key off macOS. */
+export function sameKeys(a: Keys, b: Keys, isMac: boolean): boolean {
+  const key = (k: Keys) => k.code ?? codeOfChar(k.key.toLowerCase()) ?? k.key.toLowerCase();
+  return key(a) === key(b) && !!a.shift === !!b.shift && !!a.alt === !!b.alt &&
+    (isMac ? !!a.mod === !!b.mod && !!a.ctrl === !!b.ctrl : !!(a.mod || a.ctrl) === !!(b.mod || b.ctrl));
+}
 
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
@@ -151,7 +181,7 @@ const GLOBAL_IN_TERMINAL: ShortcutId[] = ["nextTab", "prevTab", "newTerminal", "
  * A shortcut the user moved is judged by its new keys: the shell's when they are Ctrl and a character alone. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
   const b = bindingOf(id);
-  const d = BINDINGS.find((x) => x.id === id);
+  const d = defaultOf(id);
   if (isMac || !b) return false;
   if (d && !sameKeys(b, d, isMac)) return Boolean((b.mod || b.ctrl) && !b.shift && !b.alt && (b.code || b.key.length === 1));
   return !GLOBAL_IN_TERMINAL.includes(id);
@@ -160,7 +190,23 @@ export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
 /** Where Maj+F10 opens the focused element's own context menu (the keyboard's way, Windows convention) instead of
  * running the task: a list, a tree, a menu, a field or a code editor. A terminal is not one (its key stays global). */
 export const CONTEXT_MENU_OWNERS = '[role="tree"],[role="treeitem"],[role="list"],[role="listbox"],[role="grid"],[role="menu"],input,textarea,select,[contenteditable="true"]';
-export function keepsShiftF10(target: { closest?: (selector: string) => unknown } | null): boolean {
+export function keepsShiftF10(target: Target): boolean {
   if (!target?.closest || target.closest(".xterm")) return false;
   return Boolean(target.closest(CONTEXT_MENU_OWNERS));
+}
+
+type Target = { closest?: (selector: string) => unknown } | null;
+
+/** Window shortcuts a focused code editor runs itself (on its own text, from the bindings in use: `editorShortcuts`). */
+export const EDITOR_RUNS: ShortcutId[] = ["save", "find"];
+
+/** Whether the window leaves shortcut `id` (pressed as `e` on `target`) to the focused element: « Réglages ›
+ * Raccourcis » recording keys, a code editor's own save and find, a terminal's shell keys, and Maj+F10 (the keys
+ * themselves, not the task wherever it moved) as a list's, tree's or field's context menu. */
+export function windowLeaves(id: ShortcutId, e: KeyLike, target: Target, isMac: boolean): boolean {
+  if (target?.closest?.("[data-keys-recorder]")) return true;
+  if (EDITOR_RUNS.includes(id) && target?.closest?.(".cm-editor")) return true;
+  if (target?.closest?.(".xterm") && terminalKeeps(id, isMac)) return true;
+  const shiftF10 = e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "f10";
+  return id === "runTask" && shiftF10 && keepsShiftF10(target);
 }

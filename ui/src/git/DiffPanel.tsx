@@ -12,7 +12,8 @@ import { core, onCore, type FileText } from "../lib/core";
 import { fileType } from "../lib/fileType";
 import { Segmented } from "../lib/Segmented";
 import { Tooltip } from "../lib/Tooltip";
-import { copyText, pasteText, useFail } from "../lib/clipboard";
+import { copyText, editorClipboard, pasteText, useFail } from "../lib/clipboard";
+import { editorShortcuts } from "../workbench/editorKeys";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
@@ -193,7 +194,10 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           if (u.docChanged || u.selectionSet || u.transactions.length) summarize();
         }),
       ];
-      if (!editable(side) || c.doc == null) return [...base, EditorState.readOnly.of(true), keymap.of([...defaultKeymap, ...searchKeymap])];
+      const clip = editorClipboard(fail);
+      // Find, select all and the clipboard from the bindings in use (« Réglages › Raccourcis »).
+      const keys = { find: (v: EditorView) => openSearchPanel(v), selectAll, copy: clip.copy };
+      if (!editable(side) || c.doc == null) return [...base, EditorState.readOnly.of(true), editorShortcuts(keys), keymap.of([...defaultKeymap, ...searchKeymap])];
       const doc = c.doc;
       const sync = coreCollab(workspace.id, doc, c.version ?? 0, () => { if (!cancelled) setEpoch((n) => n + 1); });
       // `false` when it could not be saved (the error is shown).
@@ -213,7 +217,10 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         const v = which === "a" ? views.current.a : views.current.b;
         if (v) sync.pull(v);
       });
-      return [...base, history(), sync.extension, keymap.of([{ key: "Mod-s", run: () => (void save(), true), preventDefault: true }, indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap])];
+      return [
+        ...base, history(), sync.extension, editorShortcuts({ ...keys, save: () => void save(), cut: clip.cut, paste: clip.paste }),
+        keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+      ];
     };
     const { left: l, right: r } = contents;
     if (mode === "split") {

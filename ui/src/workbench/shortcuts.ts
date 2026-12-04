@@ -1,8 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Prec, type Extension } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
 import { BINDINGS, bindingsVersion, isMac, matchShortcut, setEffectiveBindings, shortcutLabel, subscribeBindings, type ShortcutId } from "./keymap";
 import { effectiveBindings, type Conflict } from "./keybindings";
 
@@ -36,22 +34,6 @@ export function bindShortcuts(handler: (id: ShortcutId, e: KeyboardEvent) => voi
   return () => window.removeEventListener("keydown", onKey, true);
 }
 
-/** Editor shortcuts run by a code editor: matched at each key against the bindings in use (a change in « Réglages »
- * applies at once), before CodeMirror's own keymaps. A matched key is always taken, even when its command does
- * nothing there (Ctrl+Espace never types a space). */
-export function editorShortcuts(commands: Partial<Record<ShortcutId, (view: EditorView) => unknown>>): Extension {
-  return Prec.high(EditorView.domEventHandlers({
-    keydown: (e, view) => {
-      const id = matchShortcut(e, isMac, "editor");
-      const run = id && commands[id];
-      if (!run) return false;
-      e.preventDefault();
-      run(view);
-      return true;
-    },
-  }));
-}
-
 // ---- The user's keybindings.json (core: `get_keybindings`, `keybindingsChanged`) ----
 
 export interface Keybindings {
@@ -60,15 +42,17 @@ export interface Keybindings {
   conflicts: Conflict[];
   /** Why the file, or some of its entries, were ignored (shown in « Sortie »). */
   error: string | null;
+  /** The file itself could not be read: the defaults are used and nothing writes it until the user fixes it. */
+  unreadable: boolean;
   path: string;
 }
-let state: Keybindings = { user: {}, conflicts: [], error: null, path: "keybindings.json" };
+let state: Keybindings = { user: {}, conflicts: [], error: null, unreadable: false, path: "keybindings.json" };
 const watchers = new Set<() => void>();
 
 function apply(user: Record<string, unknown>, fileError: string | null) {
-  const r = effectiveBindings(BINDINGS, user, isMac);
+  const r = effectiveBindings(BINDINGS, user, isMac, layout);
   const errors = r.errors.length ? `${state.path}, entrées ignorées :\n${r.errors.map((e) => `- ${e}`).join("\n")}` : null;
-  state = { ...state, user, conflicts: r.conflicts, error: [fileError, errors].filter(Boolean).join("\n\n") || null };
+  state = { ...state, user, conflicts: r.conflicts, unreadable: Boolean(fileError), error: [fileError, errors].filter(Boolean).join("\n\n") || null };
   setEffectiveBindings(r.bindings);
   for (const w of watchers) w();
 }
@@ -78,22 +62,32 @@ export function useKeybindings(): Keybindings {
   return useSyncExternalStore((l) => { watchers.add(l); return () => void watchers.delete(l); }, () => state);
 }
 
-/** Writes `user` as `keybindings.json` (every window applies it). */
-export async function saveKeybindings(user: Record<string, unknown>): Promise<void> {
-  apply(user, null);
-  await invoke("set_keybindings", { bindings: user });
+/** Reads `keybindings.json` again and applies it. */
+async function reload() {
+  const k = await invoke<{ bindings: Record<string, unknown>; error: string | null; path: string }>("get_keybindings");
+  state = { ...state, path: k.path };
+  apply(k.bindings, k.error);
 }
 
-/** Call once at startup: loads the user's shortcuts and follows the file. */
+/** Writes `user` as `keybindings.json` (every window applies it). Never over a file that could not be read (the
+ * user's entries would be lost): the core refuses too. A failed write: the file is read again (what is in use stays
+ * what is on disk). */
+export async function saveKeybindings(user: Record<string, unknown>): Promise<void> {
+  if (state.unreadable) throw new Error(`${state.path} est invalide : corrigez-le d’abord (« Ouvrir keybindings.json »).`);
+  apply(user, null);
+  try {
+    await invoke("set_keybindings", { bindings: user });
+  } catch (e) {
+    await reload().catch(() => {});
+    throw e;
+  }
+}
+
+/** Call once at startup: loads the user's shortcuts (once the keyboard layout is known) and follows the file. */
 export async function installKeybindings() {
   await listen<{ type: string; bindings?: Record<string, unknown>; error?: string | null }>("core", (e) => {
     if (e.payload.type === "keybindingsChanged" && e.payload.bindings) apply(e.payload.bindings, e.payload.error ?? null);
   });
-  try {
-    const k = await invoke<{ bindings: Record<string, unknown>; error: string | null; path: string }>("get_keybindings");
-    state = { ...state, path: k.path };
-    apply(k.bindings, k.error);
-  } catch (e) {
-    console.error("keybindings not loaded, defaults used", e);
-  }
+  await layoutReady;
+  await reload().catch((e) => console.error("keybindings not loaded, defaults used", e));
 }

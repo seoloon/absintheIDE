@@ -10,7 +10,7 @@ import { ChevronRight } from "lucide-react";
 import { Button, InlineBanner, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, revealLabel } from "../lib/core";
 import { relativePath, withRootSeparator } from "../lib/paths";
-import { copyText, pasteText, useFail } from "../lib/clipboard";
+import { copyText, editorClipboard, useFail } from "../lib/clipboard";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { cmTheme } from "./cmTheme";
@@ -34,7 +34,8 @@ import { registerView } from "../lsp/workspace";
 import { runnableCommand, runnables, runnableVerb, type Runnable } from "../lsp/runnables";
 import { InstallPrompt } from "../lsp/InstallPrompt";
 import { buildWithCargo } from "../lsp/CargoPanel";
-import { editorShortcuts, useShortcutLabel } from "../workbench/shortcuts";
+import { useShortcutLabel } from "../workbench/shortcuts";
+import { editorShortcuts } from "../workbench/editorKeys";
 import { breakpointsGutter } from "../debug/Breakpoints";
 import { useDebugActions } from "../debug/DebugToolbar";
 import { debugView, samePath } from "../debug/session";
@@ -207,9 +208,12 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               lineNumbers(), gitGutter((v, pos, e) => blockRef.current(v, pos, e)), conflictMarks,
               highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
-              keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...editorKeymap, ...historyKeymap, ...searchKeymap]),
-              // « Commenter la ligne » follows its physical key in BINDINGS (CodeMirror matches characters).
-              editorShortcuts({ toggleComment }),
+              keymap.of([indentWithTab, ...editorKeymap, ...historyKeymap, ...searchKeymap]),
+              // The IDE's editing shortcuts, from the bindings in use (before CodeMirror's Mod-f, Mod-a…).
+              editorShortcuts({
+                save, find: (ev) => openSearchPanel(ev), selectAll, toggleComment,
+                ...editorClipboard((e) => failRef.current(e)),
+              }),
               quickActions((qv) => quickCtxRef.current(qv)),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
@@ -364,17 +368,17 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     if (pos != null && (pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
     // Title and keys from the command registry; on this editor.
     const item = (id: LspCommandId): MenuEntry => commandEntry(`lsp.${id}`, shortcut, { onSelect: () => { v.focus(); lspCommands[id](v); } });
-    const selected = v.state.selection.ranges.filter((r) => !r.empty).map((r) => v.state.sliceDoc(r.from, r.to)).join(v.state.lineBreak);
+    const clip = editorClipboard(fail);
+    const selected = clip.selected(v);
     const copy = (text: string) => void copyText(text, fail);
-    const replace = (text: string, userEvent: string) => { v.focus(); v.dispatch({ ...v.state.replaceSelection(text), userEvent, scrollIntoView: true }); };
     const line = v.state.doc.lineAt(v.state.selection.main.head).number;
     const rel = relativePath(filePath, workspace.root);
     // From the repository root (the project may be a folder of it).
     const inRepo = repoPath(filePath, git?.root);
     menu.open(e, [
-      { type: "item", key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
-      { type: "item", key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => copy(selected) },
-      { type: "item", key: "paste", label: "Coller", shortcut: shortcut("paste"), onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
+      { type: "item", key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !selected, onSelect: () => clip.cut(v) },
+      { type: "item", key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => clip.copy(v) },
+      { type: "item", key: "paste", label: "Coller", shortcut: shortcut("paste"), onSelect: () => clip.paste(v) },
       { type: "item", key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
       { type: "item", key: "comment", label: "Commenter la ligne", shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
       { type: "item", key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? "Supprimer le point d’arrêt" : "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },

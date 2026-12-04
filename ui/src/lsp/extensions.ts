@@ -8,7 +8,7 @@ import { closeReferences, findReferences, referencesPanel } from "./references";
 import { lspDialogs, renameSymbol } from "./rename";
 import { codeActions, quickFix } from "./codeActions";
 import { inlayHints } from "./inlayHints";
-import { editorShortcuts } from "../workbench/shortcuts";
+import { editorShortcuts } from "../workbench/editorKeys";
 import { lspReport, type LspReport } from "./clients";
 
 export type LspCommandId = "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix";

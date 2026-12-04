@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BINDINGS, comboLabel, matchShortcut, setEffectiveBindings, shortcutLabel, terminalKeeps, type Binding, type ShortcutId } from "./keymap.ts";
+import { BINDINGS, comboKeys, comboLabel, matchShortcut, setEffectiveBindings, shortcutLabel, terminalKeeps, type Binding, type ShortcutId } from "./keymap.ts";
 import { effectiveBindings, formatCombo, parseCombo, recordCombo, type Combo } from "./keybindings.ts";
 
 const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({
@@ -28,6 +28,11 @@ test("conflicts_and_altgr_are_reported", () => {
   // The editor and a terminal never have the focus together: the same keys are no conflict.
   const withTerminal: Binding[] = [...BINDINGS, { id: "terminalSuggest" as ShortcutId, label: "Suggestions du terminal", key: " ", display: "Espace", ctrl: true, scope: "terminal" }];
   assert.deepEqual(effectiveBindings(withTerminal, {}, false).conflicts, []);
+  // CodeMirror's search keys (F3, Maj+F3) and Mod-Enter, which the commit message field (no code editor) shares.
+  assert.deepEqual(effectiveBindings(BINDINGS, { palette: "F3" }, false).conflicts, [{ id: "palette", with: "Occurrence suivante (éditeur)" }]);
+  assert.deepEqual(effectiveBindings(BINDINGS, { format: "Maj+F3" }, false).conflicts, [{ id: "format", with: "Occurrence précédente (éditeur)" }]);
+  // A character and its physical key are one key: "Ctrl+/" against « Commenter la ligne » ([Slash]).
+  assert.deepEqual(sorted(effectiveBindings(BINDINGS, { format: "Ctrl+/" }, false).conflicts).map((c) => c.id), ["format", "toggleComment"]);
   // Ctrl+Alt is AltGr on Windows: refused, with why, and the default stays.
   const altGr = effectiveBindings(BINDINGS, { palette: "Ctrl+Alt+K" }, false);
   assert.equal(altGr.bindings.find((b) => b.id === "palette")!.key, "k");
@@ -43,6 +48,19 @@ test("conflicts_and_altgr_are_reported", () => {
   assert.equal(recordCombo(key("Enter", { altKey: true, code: "Enter" }), false), "Alt+Entrée");
   assert.equal(recordCombo(key("k", { metaKey: true, code: "KeyK" }), true), "Cmd+K");
   assert.match(String(parseCombo(recordCombo(key("k", { ctrlKey: true, altKey: true, code: "KeyK" }), false), false)), /AltGr/);
+});
+
+test("a_character_this_keyboard_types_only_with_shift_or_altgr_is_refused", () => {
+  // AZERTY, without Maj: « ! » on QWERTY's Slash key, « : » on Period, « , » on KeyM, « à » on Digit0.
+  const azerty = new Map([["Slash", "!"], ["Period", ":"], ["KeyM", ","], ["Digit0", "à"], ["KeyK", "k"]]);
+  const r = effectiveBindings(BINDINGS, { palette: "Ctrl+@", format: "Ctrl+/", quickOpen: "Ctrl+!", goToLine: "Ctrl+[Slash]" }, false, azerty);
+  assert.equal(r.errors.length, 2, r.errors.join("\n"));
+  assert.match(r.errors.find((e) => e.includes("palette"))!, /Maj ou AltGr/);
+  assert.match(r.errors.find((e) => e.includes("format"))!, /\[Slash\]/, "the physical key to write instead");
+  assert.equal(r.bindings.find((b) => b.id === "quickOpen")!.key, "!", "typed without Maj here: kept");
+  assert.equal(r.bindings.find((b) => b.id === "goToLine")!.code, "Slash");
+  assert.equal(r.bindings.find((b) => b.id === "palette")!.key, "k", "refused: the default stays");
+  assert.equal(effectiveBindings(BINDINGS, { palette: "Ctrl+@" }, false).errors.length, 0, "layout unknown: accepted");
 });
 
 test("user_override_and_disable", () => {
@@ -84,7 +102,7 @@ test("parse_and_format_roundtrip_fr_en", () => {
   assert.deepEqual(combo("Ctrl+Shift+K"), combo("Ctrl+Maj+K"));
   assert.deepEqual(combo("alt+enter"), combo("Alt+Entrée"));
   assert.deepEqual(combo("Ctrl+Space"), combo("Ctrl+Espace"));
-  assert.deepEqual(combo("Shift+Escape"), combo("Maj+Échap"));
+  assert.deepEqual(combo("Ctrl+Escape"), combo("Ctrl+Échap"));
   assert.deepEqual(combo("shift+f7"), combo("Maj+F7"));
   assert.equal(formatCombo(combo("ctrl+shift+k"), false), "Ctrl+Maj+K");
   assert.equal(formatCombo(combo("Ctrl+[Backquote]"), false), "Ctrl+[Backquote]");
@@ -92,4 +110,10 @@ test("parse_and_format_roundtrip_fr_en", () => {
   assert.equal(formatCombo(combo("Command+K", true), true), "Cmd+K");
   assert.equal(comboLabel(combo("Ctrl+K", true), true), "⌃K", "macOS: Ctrl is Control");
   for (const bad of ["", "Ctrl+Maj", "Ctrl+Toto", "Ctrl++", "Hyper+K", "[Nope"]) assert.equal(typeof parseCombo(bad, false), "string", bad);
+  // Alone or with Maj, a key that types, moves or closes would be taken from every field; F-keys may be alone.
+  for (const bad of ["K", "Maj+K", "Échap", "Maj+Haut", "Suppr", "Début", "Entrée", "Page suiv.", "[Slash]"]) assert.equal(typeof parseCombo(bad, false), "string", bad);
+  assert.equal(typeof parseCombo("Maj+F3", false), "object");
+  // Keycaps from the binding (macOS: a cap per modifier, the key's name whole).
+  assert.deepEqual(comboKeys(BINDINGS.find((b) => b.id === "quickFix")!, true), ["⌥", "Entrée"]);
+  assert.deepEqual(comboKeys(BINDINGS.find((b) => b.id === "references")!, false), ["Maj", "F12"]);
 });

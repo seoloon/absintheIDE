@@ -110,8 +110,8 @@ pub async fn set_keybindings(core: State<'_, Core>, keys: State<'_, KeybindingsF
     Ok(())
 }
 
-/// « Ouvrir keybindings.json »: in the system's editor for JSON (an empty one is created first); saved, it is
-/// reloaded by the watcher.
+/// « Ouvrir keybindings.json »: in the system's editor for JSON (an empty one is created first), or shown in the
+/// system's file explorer when no application opens `.json`; saved, it is reloaded by the watcher.
 #[tauri::command]
 pub async fn open_keybindings(core: State<'_, Core>, keys: State<'_, KeybindingsFile>) -> Result<(), String> {
     if let Err(e) = core.fs.read(&keys.file).await {
@@ -121,5 +121,8 @@ pub async fn open_keybindings(core: State<'_, Core>, keys: State<'_, Keybindings
         save_keybindings(&*core.fs, &keys.file, &Keybindings::new()).await.map_err(|e| e.to_string())?;
     }
     let file = keys.file.clone();
-    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::open_path(file, None::<&str>)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::open_path(&file, None::<&str>).or_else(|_| tauri_plugin_opener::reveal_item_in_dir(&file)))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }

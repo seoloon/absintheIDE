@@ -102,8 +102,14 @@ Les raccourcis par défaut sont utilisés.", file.display()))),
     }
 }
 
-/// Writes the user's shortcuts (its folder created if needed).
+/// Writes the user's shortcuts (its folder created if needed). Refused over a file that does not parse: its entries
+/// would be lost (the user fixes it first).
 pub async fn save_keybindings(fs: &dyn Fs, file: &Path, k: &Keybindings) -> io::Result<()> {
+    if let Ok(bytes) = fs.read(file).await
+        && serde_json::from_slice::<Keybindings>(&bytes).is_err()
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{} est invalide : corrigez-le d'abord, il n'est pas remplacé.", file.display())));
+    }
     if let Some(dir) = file.parent() {
         match fs.create_dir(dir).await {
             Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
@@ -154,6 +160,9 @@ mod tests {
         assert!(none.is_empty());
         assert!(error.unwrap().contains("keybindings.json"), "says which file, for « Sortie »");
         assert!(file.exists(), "an invalid file is left for the user to fix");
+        let other = Keybindings::from([("save".to_string(), serde_json::json!("Ctrl+Maj+S"))]);
+        assert!(save_keybindings(&LocalFs, &file, &other).await.is_err(), "never written over");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ \"palette\": ", "the user's text is kept");
     }
 
     #[test]

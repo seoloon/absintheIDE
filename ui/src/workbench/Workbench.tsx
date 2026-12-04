@@ -25,7 +25,7 @@ import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
-import { isMac, keepsShiftF10, terminalKeeps, type ShortcutId } from "./keymap";
+import { isMac, windowLeaves, type ShortcutId } from "./keymap";
 import { bindShortcuts } from "./shortcuts";
 import { editorCommands } from "../editor/commands";
 import { DebugConsole, DebugPanel } from "../debug/DebugConsole";
@@ -222,17 +222,11 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     }
   }, [api, dialogs, openPalette, openSettings, openTerminal, showPanel, showSearch, toggle, windowLabel]);
 
-  // Window shortcuts. Save and find inside an editor are CodeMirror's own.
+  // Window shortcuts, but those the focused element keeps (`windowLeaves`: a code editor's save and find…).
   useEffect(() => {
     if (!api) return;
     return bindShortcuts((id, e) => {
-      const target = e.target as HTMLElement | null;
-      // « Réglages › Raccourcis » records the keys pressed there: none of them runs.
-      if (target?.closest?.("[data-keys-recorder]")) return;
-      if ((id === "save" || id === "find") && target?.closest?.(".cm-editor")) return;
-      if (target?.closest?.(".xterm") && terminalKeeps(id, isMac)) return;
-      // Maj+F10 in a list, a tree or a field: its own context menu (the keyboard's), not the task.
-      if (id === "runTask" && keepsShiftF10(target)) return;
+      if (windowLeaves(id, e, e.target as HTMLElement | null, isMac)) return;
       e.preventDefault();
       runShortcut(id);
     });

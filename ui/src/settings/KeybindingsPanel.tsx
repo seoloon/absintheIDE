@@ -12,7 +12,8 @@ const SCOPES: [Scope, string][] = [["window", "Fenêtre"], ["editor", "Éditeur 
  * conflicts in red with the other command's name, « Rétablir » per row and for all. Written to `keybindings.json`
  * (« Ouvrir keybindings.json »: the file itself, reloaded when saved). */
 export function KeybindingsPanel() {
-  const { user, conflicts, error } = useKeybindings();
+  // An invalid file is never written over (its entries would be lost): edits wait until it is fixed.
+  const { user, conflicts, error, unreadable } = useKeybindings();
   const label = useShortcutLabel();
   const dialogs = useDialogs();
   const fail = useFail();
@@ -45,12 +46,18 @@ export function KeybindingsPanel() {
   const shown = BINDINGS.filter((b) => !q || b.label.toLowerCase().includes(q) || label(b.id).toLowerCase().includes(q));
   return (
     <div className="flex flex-col">
-      {error && <InlineBanner variant="warning" className="mb-4" message={<span className="whitespace-pre-wrap">{error}</span>} />}
+      {error && (
+        <InlineBanner
+          variant="warning"
+          className="mb-4"
+          message={<span className="whitespace-pre-wrap">{unreadable ? `${error}\n\nCorrigez le fichier (« Ouvrir keybindings.json ») pour modifier les raccourcis ici.` : error}</span>}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2 pb-2">
         <div className="min-w-48 flex-1">
           <TextField aria-label="Rechercher un raccourci" placeholder="Rechercher une commande ou des touches" className="w-full" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <Button size="sm" variant="ghost" disabled={!Object.keys(user).length} onClick={() => void resetAll()}>Tout rétablir</Button>
+        <Button size="sm" variant="ghost" disabled={unreadable || !Object.keys(user).length} onClick={() => void resetAll()}>Tout rétablir</Button>
         <Button size="sm" variant="secondary" onClick={() => void invoke("open_keybindings").catch(fail)}>Ouvrir keybindings.json</Button>
       </div>
       {SCOPES.map(([scope, title]) => {
@@ -68,8 +75,8 @@ export function KeybindingsPanel() {
                     key={b.id}
                     className="flex items-center gap-3 py-2"
                     onContextMenu={(e) => menu.open(e, [
-                      { type: "item", key: "reset", label: "Rétablir", disabled: !overridden(b.id), onSelect: () => write(b.id, null) },
-                      { type: "item", key: "off", label: "Désactiver", disabled: !keys, onSelect: () => write(b.id, "") },
+                      { type: "item", key: "reset", label: "Rétablir", disabled: unreadable || !overridden(b.id), onSelect: () => write(b.id, null) },
+                      { type: "item", key: "off", label: "Désactiver", disabled: unreadable || !keys, onSelect: () => write(b.id, "") },
                     ])}
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -77,7 +84,7 @@ export function KeybindingsPanel() {
                       {others.length > 0 && <span className="text-xs text-danger">En conflit avec {others.map((o) => `« ${o} »`).join(", ")}</span>}
                       {refused?.id === b.id && <span className="text-xs text-danger">{refused.message}</span>}
                     </div>
-                    {overridden(b.id) && <Button size="sm" variant="ghost" onClick={() => write(b.id, null)}>Rétablir</Button>}
+                    {overridden(b.id) && !unreadable && <Button size="sm" variant="ghost" onClick={() => write(b.id, null)}>Rétablir</Button>}
                     <span
                       data-keys-recorder=""
                       onKeyDownCapture={(e) => {
@@ -91,7 +98,7 @@ export function KeybindingsPanel() {
                         }
                       }}
                     >
-                      <ShortcutRecorder className="min-w-28 normal-case tracking-normal" value={keys || "Désactivé"} recordingLabel="Appuyez sur les touches…" onChange={() => record(b)} />
+                      <ShortcutRecorder disabled={unreadable} className="min-w-28 normal-case tracking-normal" value={keys || "Désactivé"} recordingLabel="Appuyez sur les touches…" onChange={() => record(b)} />
                     </span>
                   </div>
                 );

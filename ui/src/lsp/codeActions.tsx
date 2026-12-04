@@ -7,8 +7,8 @@ import { EditorView, GutterMarker, closeHoverTooltips, gutter, hoverTooltip, key
 import { forEachDiagnostic, type Diagnostic } from "@codemirror/lint";
 import { LSPPlugin, type LSPClient } from "@codemirror/lsp-client";
 import { applyEdit } from "./applyEdit";
-import { isMac, shortcutLabel } from "../workbench/keymap";
-import { editorShortcuts } from "../workbench/shortcuts";
+import { bindingOf, comboKeys, isMac, shortcutLabel } from "../workbench/keymap";
+import { editorShortcuts } from "../workbench/editorKeys";
 import { contextCommands } from "../commands/quickActions";
 import type { Command as QuickCommand, Ctx } from "../commands/registry";
 import { copyButton, originOf, type LspDiagnostic } from "./diagnostics";
@@ -110,7 +110,8 @@ function ActionList({ actions, commands = [], selected, apply, runCommand }: {
   actions: Action[]; commands?: QuickCommand[]; selected: number; apply: (a: Action) => void; runCommand?: (c: QuickCommand) => void;
 }) {
   // The keys of the first correction (as the hover card applies it): Alt+Entrée unless the user changed them.
-  const keys = shortcutLabel("quickFix", isMac).split(isMac ? "" : "+").map((k) => (k === "Entrée" ? "↵" : k));
+  const b = bindingOf("quickFix");
+  const keys = b ? comboKeys(b, isMac).map((k) => (k === "Entrée" ? "↵" : k)) : [];
   return (
     <div className="cm-lsp-actions" role="listbox" aria-label="Corrections et actions">
       {!actions.length && !commands.length && <div className="cm-lsp-action">Aucune action disponible</div>}
@@ -265,7 +266,10 @@ class BulbMarker extends GutterMarker {
   elementClass = "cm-lsp-bulb";
   toDOM(view: EditorView) {
     const el = document.createElement("span");
-    el.title = `Afficher les corrections (${shortcutLabel("quickFix", isMac)})`;
+    // Read when pointed at: the keys in use, even changed since the marker was drawn.
+    const title = () => { el.title = `Afficher les corrections (${shortcutLabel("quickFix", isMac)})`; };
+    title();
+    el.addEventListener("mouseenter", title);
     el.addEventListener("mousedown", (e) => { e.preventDefault(); quickFix(view); });
     return el;
   }

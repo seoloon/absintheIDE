@@ -1,7 +1,7 @@
 import { RangeSet, StateEffect, type Range, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, gutter, GutterMarker, ViewPlugin, type DecorationSet } from "@codemirror/view";
 import type { Breakpoint } from "../lib/core";
-import { editorShortcuts } from "../workbench/shortcuts";
+import { editorShortcuts } from "../workbench/editorKeys";
 import { debugView, samePath, subscribeDebug, verification, type DebugView } from "./session";
 
 // Breakpoints in the gutter (a click or F9 adds / removes one; right-click: its menu) and the line where the program

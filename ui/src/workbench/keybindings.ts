@@ -1,4 +1,4 @@
-import { sameKeys, type Binding, type KeyLike, type Scope, type ShortcutId } from "./keymap.ts";
+import { QWERTY, sameKeys, type Binding, type KeyLike, type Scope, type ShortcutId } from "./keymap.ts";
 
 // The user's shortcuts (conception phase 3 §5): `<config>/keybindings.json`, `{ "palette": "Ctrl+Maj+K" }`, over
 // `BINDINGS`; an empty combination disables the shortcut. Combinations are written with French or English names
@@ -17,14 +17,7 @@ const NAMED: string[][] = [
   ["arrowup", "Haut", "up"], ["arrowdown", "Bas", "down"], ["arrowleft", "Gauche", "left"], ["arrowright", "Droite", "right"],
 ];
 const named = (name: string) => NAMED.find((n) => n.some((x) => x.toLowerCase() === name.toLowerCase()));
-/** Keys that type something: never a shortcut without Ctrl, Cmd or Alt. */
-const TYPES = [" ", "enter", "tab", "backspace"];
 
-/** The QWERTY character of a physical key (its label when the layout is unknown). */
-const QWERTY: Record<string, string> = {
-  Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
-  Comma: ",", Period: ".", Slash: "/", IntlBackslash: "<",
-};
 const charOf = (code: string) => QWERTY[code] ?? /^Digit(\d)$/.exec(code)?.[1] ?? /^Key([A-Z])$/.exec(code)?.[1].toLowerCase();
 
 const ALTGR = "Ctrl+Alt est AltGr sous Windows (il tape @ # { [ | sur un clavier AZERTY) : choisissez une autre combinaison, par exemple Ctrl+Maj ou Maj+Alt";
@@ -60,8 +53,9 @@ export function parseCombo(text: string, isMac: boolean): Combo | string {
     return main ? `« ${text} » : touche inconnue « ${main} »` : `« ${text} » : il manque la touche`;
   }
   if (!isMac && (c.mod || c.ctrl) && c.alt) return `« ${text} » refusé : ${ALTGR}`;
-  if (!c.mod && !c.ctrl && !c.alt && (c.code || [...c.key].length === 1 || TYPES.includes(c.key)))
-    return `« ${text} » : cette touche seule ne pourrait plus être tapée, ajoutez Ctrl ou Alt`;
+  // Alone (or with Maj), a key that types, moves the cursor or closes a dialog would be taken from every field.
+  if (!c.mod && !c.ctrl && !c.alt && !/^f\d+$/.test(c.key))
+    return `« ${text} » : seule (ou avec Maj), cette touche ne servirait plus à écrire ni à se déplacer, ajoutez Ctrl ou Alt`;
   return c;
 }
 
@@ -96,14 +90,20 @@ const EDITOR_KEYS: [string, string, string?][] = [
   ["Mot précédent", "Mod+Gauche", "Alt+Gauche"], ["Mot suivant", "Mod+Droite", "Alt+Droite"],
   ["Supprimer le mot précédent", "Mod+Retour arrière", "Alt+Retour arrière"], ["Supprimer le mot suivant", "Mod+Suppr", "Alt+Suppr"],
   ["Début du document", "Mod+Début", "Mod+Haut"], ["Fin du document", "Mod+Fin", "Mod+Bas"], ["Mode tabulation", "Ctrl+M", "Maj+Alt+M"],
+  ["Occurrence suivante", "F3"], ["Occurrence précédente", "Maj+F3"], ["Insérer une ligne vide", "Mod+Entrée"],
 ];
+/** Editor bindings of fields, not of the code editor: CodeMirror's keys are no conflict for them. */
+const FIELDS: ShortcutId[] = ["commit", "searchCase", "searchWord", "searchRegex"];
 
 /** Window shortcuts come before everything; the editor and a terminal never have the focus together. */
 const overlap = (a: Scope = "window", b: Scope = "window") => a === b || a === "window" || b === "window";
 
 /** The bindings in use: `defaults` with the user's `keybindings.json` (`user`, as read: anything may be in it),
- * the conflicts among them (and with CodeMirror's keys), and why entries were ignored (French). */
-export function effectiveBindings(defaults: Binding[], user: Record<string, unknown>, isMac: boolean): { bindings: Binding[]; conflicts: Conflict[]; errors: string[] } {
+ * the conflicts among them (and with CodeMirror's keys), and why entries were ignored (French). `layout` (physical
+ * key → character typed without Maj): a character written in the file that this keyboard types only with Maj or AltGr
+ * could never be pressed as written, it is refused with its physical key to write instead. */
+export function effectiveBindings(defaults: Binding[], user: Record<string, unknown>, isMac: boolean, layout?: ReadonlyMap<string, string>): { bindings: Binding[]; conflicts: Conflict[]; errors: string[] } {
+  const typed = layout && new Set(layout.values());
   const errors: string[] = [];
   const over = new Map<string, Combo | null>();
   for (const [id, text] of Object.entries(user)) {
@@ -112,7 +112,10 @@ export function effectiveBindings(defaults: Binding[], user: Record<string, unkn
     else if (!text.trim()) over.set(id, null);
     else {
       const c = parseCombo(text, isMac);
+      const qwerty = typeof c !== "string" && Object.keys(QWERTY).find((k) => QWERTY[k] === c.key);
       if (typeof c === "string") errors.push(`« ${id} » : ${c}`);
+      else if (typed && !c.code && !/^[a-z0-9]$/.test(c.key) && [...c.key].length === 1 && !typed.has(c.key))
+        errors.push(`« ${id} » : « ${c.key} » demande Maj ou AltGr sur ce clavier, écrivez la touche physique${qwerty ? `, par exemple [${qwerty}]` : " entre crochets ([Digit1], [Slash]…)"}`);
       else over.set(id, c);
     }
   }
@@ -126,7 +129,7 @@ export function effectiveBindings(defaults: Binding[], user: Record<string, unkn
     for (const b of bindings.slice(i + 1)) {
       if (overlap(a.scope, b.scope) && sameKeys(a, b, isMac)) conflicts.push({ id: a.id, with: b.label }, { id: b.id, with: a.label });
     }
-    if (a.scope === "terminal") return;
+    if (a.scope === "terminal" || FIELDS.includes(a.id)) return;
     for (const [name, keys, mac] of EDITOR_KEYS) {
       const c = parseCombo((isMac && mac) || keys, isMac) as Combo;
       if (sameKeys(a, c, isMac)) conflicts.push({ id: a.id, with: `${name} (éditeur)` });
