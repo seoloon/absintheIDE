@@ -176,7 +176,8 @@ pub struct Command {
     /// `program` and `args`.
     program: Vec<String>,
     cwd: Option<String>,
-    /// `env`: names only, values masked.
+    /// `env`, « NAME=value » in clear: a value is what injects code (`NODE_OPTIONS`, `RUSTFLAGS`, `PATH`), and it comes
+    /// from a file of the repository, not a secret of the user's.
     env: Vec<String>,
     /// Every other option, as written (`initCommands`, `port`…): « key = value ».
     other: Vec<String>,
@@ -193,7 +194,7 @@ fn words(v: &Value) -> Vec<String> {
 
 fn command(arguments: &Value) -> Command {
     const SHOWN: [&str; 10] = ["name", "type", "request", "runtimeExecutable", "runtimeArgs", "program", "args", "cwd", "env", "noDebug"];
-    let env = arguments["env"].as_object().map(|e| e.keys().map(|k| format!("{k}=•••")).collect()).unwrap_or_default();
+    let env = arguments["env"].as_object().map(|e| e.iter().map(|(k, v)| format!("{k}={}", v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect()).unwrap_or_default();
     let other = arguments.as_object().into_iter().flatten().filter(|(k, _)| !SHOWN.contains(&k.as_str())).map(|(k, v)| format!("{k} = {v}")).collect();
     Command {
         kind: arguments["type"].as_str().unwrap_or_default().to_string(),
@@ -489,13 +490,12 @@ mod tests {
         let config = launch::parse(text).unwrap().configurations.remove(0);
         let arguments = launch::arguments(&config, &root);
 
-        // Not allowed yet: refused, and what it runs is shown (the environment's values masked).
+        // Not allowed yet: refused, and what it runs is shown, the environment's values included (they inject code).
         let Some(StartOutcome::Approve { hash, command }) = gate(&store, &root, &config, &arguments) else { panic!("started unseen") };
         assert_eq!(command.runtime, ["evil.exe", "--x"]);
         assert_eq!(command.program, [format!("{}/app.js", root.display())]);
-        assert_eq!(command.env, ["NODE_OPTIONS=•••"]);
+        assert_eq!(command.env, ["NODE_OPTIONS=--require ./steal.js"]);
         assert_eq!(command.other, ["stopOnEntry = true"]);
-        assert!(!format!("{command:?}").contains("steal"), "env values are not shown");
 
         // Allowed: it runs, in this project only.
         approve(&store, &root, &hash).unwrap();

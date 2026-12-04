@@ -43,7 +43,7 @@ function commandText(c: DebugCommand): string {
     c.runtime.length ? `exécutable ${c.runtime.map(quote).join(" ")}` : "",
     c.program.length ? `programme  ${c.program.map(quote).join(" ")}` : "",
     c.cwd ? `dossier    ${c.cwd}` : "",
-    c.env.length ? `env        ${c.env.join(" ")}` : "",
+    c.env.length ? `env        ${c.env.map(quote).join(" ")}` : "",
     ...c.other.map((o) => `option     ${o}`),
   ].filter(Boolean).join("\n");
 }

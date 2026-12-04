@@ -53,7 +53,7 @@ export interface DebugState {
   configurations: LaunchConfig[]; error: string | null; file: boolean; sessions: SessionInfo[];
   breakpoints: { files: Record<string, Breakpoint[]> };
 }
-/** What a `.absinthe/launch.toml` configuration runs, shown before it first does (`env`: names, values masked). */
+/** What a `.absinthe/launch.toml` configuration runs, shown before it first does (`env`: « NAME=value », in clear). */
 export interface DebugCommand { kind: string; request: string; runtime: string[]; program: string[]; cwd: string | null; env: string[]; other: string[] }
 /** `debug_start`: started, or not allowed in this project yet (or changed since): show `command`, then `debugApprove`. */
 export type StartOutcome = { kind: "started"; session: number } | { kind: "approve"; hash: string; command: DebugCommand };
