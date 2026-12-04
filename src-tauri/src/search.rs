@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use absinthe_core::document::decode;
 use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{WindowId, WorkspaceId};
 use absinthe_core::project::is_within;
@@ -84,37 +85,43 @@ pub async fn search_start(app: AppHandle, core: State<'_, Core>, window: WindowI
     let found: Arc<Mutex<Vec<FileMatches>>> = Arc::default();
     let send = {
         let (app, window, found) = (app.clone(), window.clone(), found.clone());
-        move |done: bool, truncated: bool| {
+        move |done: bool, truncated: bool, error: Option<String>| {
             let files = std::mem::take(&mut *found.lock().unwrap());
             if files.is_empty() && !done {
                 return;
             }
             let files = serde_json::to_value(files).unwrap_or_default();
-            app.state::<Core>().sink.to_window(&window, CoreEvent::SearchResults { search: id, files, done, truncated });
+            app.state::<Core>().sink.to_window(&window, CoreEvent::SearchResults { search: id, files, done, truncated, error });
         }
     };
     let search = {
         let (cancel, found) = (cancel.clone(), found.clone());
         tauri::async_runtime::spawn_blocking(move || {
             if query.pattern.is_empty() {
-                return Default::default();
+                return Ok(Default::default());
             }
             let overlay = |p: &std::path::Path| overlay.get(p).cloned();
-            absinthe_search::search(&root, &query, &overlay, cancel, |f| found.lock().unwrap().push(f)).unwrap_or_default()
+            absinthe_search::search(&root, &query, &overlay, cancel, |f| found.lock().unwrap().push(f)).map_err(|e| e.to_string())
         })
     };
     tauri::async_runtime::spawn(async move {
         let mut search = search;
         let mut tick = tokio::time::interval(Duration::from_millis(50));
-        let summary = loop {
+        let result = loop {
             tokio::select! {
-                s = &mut search => break s.unwrap_or_default(),
-                _ = tick.tick() => send(false, false),
+                s = &mut search => break s.unwrap_or_else(|e| Err(format!("la recherche s'est arrêtée sur une erreur interne : {e}"))),
+                _ = tick.tick() => send(false, false, None),
             }
         };
         // Cancelled: replaced by a newer search (or stopped); its last results are of no use.
         if !cancel.is_cancelled() {
-            send(true, summary.truncated);
+            match result {
+                Ok(summary) => send(true, summary.truncated, None),
+                Err(e) => {
+                    eprintln!("search {id}: {e}");
+                    send(true, false, Some(e));
+                }
+            }
         }
         app.state::<Core>().search.end(&window.0, id);
     });
@@ -154,10 +161,14 @@ pub struct Plan {
     skipped: Vec<String>,
 }
 
+/// A file's current text: the open document's (with its version), else the disk's decoded as a document would be
+/// (BOM dropped, CRLF → LF); `None`: not readable as text.
+type Current = Option<(String, Option<u64>)>;
+
 /// Each chosen match checked again on the file's current text (the open document's, else the disk's).
 async fn plan(core: &Core, window: &WindowId, query: &Query, files: Vec<FileChoice>, replacement: &str) -> Result<(WorkspaceId, Plan), String> {
     let (ws, root) = project(core, window)?;
-    let mut plan = Plan { files: Vec::new(), skipped: Vec::new() };
+    let mut texts: Vec<(FileChoice, Current)> = Vec::new();
     for f in files {
         let path = PathBuf::from(&f.path);
         if !is_within(&root, &path) {
@@ -165,17 +176,25 @@ async fn plan(core: &Core, window: &WindowId, query: &Query, files: Vec<FileChoi
         }
         let open = {
             let a = core.app.lock().unwrap();
-            a.workspace(ws).and_then(|w| w.docs.get(w.docs.id_for(&path)?)).map(|d| (d.rope().to_string(), d.version()))
+            a.workspace(ws).and_then(|w| w.docs.get(w.docs.id_for(&path)?)).map(|d| (d.rope().to_string(), Some(d.version())))
         };
-        let (text, version) = match open {
-            Some((text, version)) => (text, Some(version)),
-            None => match core.fs.read(&path).await.ok().and_then(|b| String::from_utf8(b).ok()) {
-                Some(text) => (text, None),
-                None => {
-                    plan.skipped.push(f.path);
-                    continue;
-                }
-            },
+        let current = match open {
+            Some(open) => Some(open),
+            None => core.fs.read(&path).await.ok().and_then(|b| decode(&b).ok()).map(|(text, ..)| (text, None)),
+        };
+        texts.push((f, current));
+    }
+    Ok((ws, plan_files(texts, query, replacement)?))
+}
+
+/// The plan of files whose current text is known: a file whose chosen matches are no longer all there (or that
+/// cannot be read) is left out and listed; the others are planned all the same.
+fn plan_files(texts: Vec<(FileChoice, Current)>, query: &Query, replacement: &str) -> Result<Plan, String> {
+    let mut plan = Plan { files: Vec::new(), skipped: Vec::new() };
+    for (f, current) in texts {
+        let Some((text, version)) = current else {
+            plan.skipped.push(f.path);
+            continue;
         };
         match plan_replace(&text, query, &f.selected, replacement) {
             Ok(edits) => plan.files.push(FilePlan { path: f.path, version, edits }),
@@ -183,7 +202,7 @@ async fn plan(core: &Core, window: &WindowId, query: &Query, files: Vec<FileChoi
             Err(ReplaceError::Query(e)) => return Err(e.to_string()),
         }
     }
-    Ok((ws, plan))
+    Ok(plan)
 }
 
 /// The aperçu of « Remplacer » (`ReplacePreview`): nothing changes.
@@ -263,5 +282,40 @@ mod tests {
         assert_eq!(change["textDocument"]["version"], 3);
         assert_eq!(change["edits"][0], json!({ "range": { "start": { "line": 1, "character": 4 }, "end": { "line": 1, "character": 10 } }, "newText": "pin" }));
         assert_eq!(absinthe_lsp::uri::uri_to_path(change["textDocument"]["uri"].as_str().unwrap()).unwrap().display().to_string(), path);
+    }
+
+    #[test]
+    fn changed_file_is_skipped_and_listed_the_others_replaced() {
+        let root = std::env::temp_dir().join("absinthe-search-replace-test");
+        let mut app = absinthe_core::app::App::new();
+        let ws = app.open_workspace(root.clone());
+        let w = app.workspace_mut(ws).unwrap();
+        let a = w.docs.open(root.join("a.rs"), b"let needle = 1;\n").unwrap();
+        let b = w.docs.open(root.join("b.rs"), b"needle();\n").unwrap();
+        let text = |w: &absinthe_core::app::Workspace, d| w.docs.get(d).unwrap().rope().to_string();
+        let path = |n: &str| root.join(n).display().to_string();
+        // `a.rs` was typed in since the search: its match moved from column 4.
+        let typed = (text(w, a).replace("let ", "let mut "), Some(w.docs.get(a).unwrap().version()));
+        let fresh = (text(w, b), Some(w.docs.get(b).unwrap().version()));
+        let choice = |n: &str, at: (u32, u32)| FileChoice { path: path(n), selected: vec![at] };
+        let plan = plan_files(vec![(choice("a.rs", (0, 4)), Some(typed)), (choice("b.rs", (0, 0)), Some(fresh)), (choice("c.rs", (0, 0)), None)], &Query { pattern: "needle".into(), ..Query::default() }, "pin").unwrap();
+        assert_eq!(plan.skipped, [path("a.rs"), path("c.rs")], "changed, and unreadable");
+        assert_eq!(plan.files.len(), 1);
+        crate::documents::apply_edit_in(w, &workspace_edit(&plan), &[]).unwrap();
+        assert_eq!(text(w, b), "pin();\n", "the other file is replaced");
+        assert_eq!(text(w, a), "let needle = 1;\n");
+    }
+
+    #[test]
+    fn bom_file_matches_on_its_first_line() {
+        // The search reads past the BOM (grep-searcher); the plan must read the file the same way.
+        let bytes = b"\xEF\xBB\xBFneedle\r\nneedle\r\n";
+        let q = Query { pattern: "needle".into(), ..Query::default() };
+        let raw = std::str::from_utf8(bytes).unwrap();
+        assert_eq!(plan_replace(raw, &q, &[(0, 0)], "pin"), Err(ReplaceError::Changed), "read raw, the BOM shifts line 0");
+        let (text, ..) = decode(bytes).unwrap();
+        let plan = plan_files(vec![(FileChoice { path: "x".into(), selected: vec![(0, 0), (1, 0)] }, Some((text, None)))], &q, "pin").unwrap();
+        assert!(plan.skipped.is_empty());
+        assert_eq!(plan.files[0].edits.len(), 2);
     }
 }

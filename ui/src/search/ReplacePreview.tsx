@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
-import { Button, Modal, useDialogs } from "@coresys/cscl-ui";
+import { Button, Modal, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { flushAll } from "../editor/collab";
+import { copyText, useFail } from "../lib/clipboard";
 import { relativePath, uriToPath } from "../lib/paths";
 import { applyLocally, type EditOutcome } from "../lsp/applyEdit";
 import { openUris } from "../lsp/workspace";
@@ -20,8 +21,21 @@ const key = (path: string, e: { line: number; start: number }) => `${path}\n${e.
  * groups `$1` expanded), a box per match and per file; « Remplacer » applies the chosen ones in one edit (or none), the
  * editors of this window taking theirs as an undoable change. */
 export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClose: () => void }) {
-  const { windowLabel, workspace } = useWorkbench();
+  const { windowLabel, workspace, openFile } = useWorkbench();
   const dialogs = useDialogs();
+  const menu = useContextMenu();
+  const fail = useFail();
+  // Each list's menu (the file behind the preview opens in this window; the preview stays).
+  const onMenu = (e: React.MouseEvent, path: string, line?: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const items: MenuEntry[] = [
+      { type: "item", key: "open", label: "Ouvrir", onSelect: () => openFile(path) },
+      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
+    ];
+    if (line !== undefined) items.push({ type: "item", key: "line", label: "Copier la ligne", onSelect: () => void copyText(line, fail) });
+    menu.open(e, items);
+  };
   const s = useSearch();
   // What the preview shows is what gets replaced, even if the fields change behind it.
   const [{ query, replacement }] = useState(() => ({ query: currentQuery(), replacement: s.replace }));
@@ -89,7 +103,7 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
             const on = keys.filter((k) => !off.has(k)).length;
             return (
               <div key={f.path} className="mb-1.5">
-                <label className="flex h-[var(--absinthe-row)] items-center gap-2 rounded-[6px] px-2 text-[12.5px] font-medium hover:bg-surface-hover">
+                <label onContextMenu={(ev) => onMenu(ev, f.path)} className="flex h-[var(--absinthe-row)] items-center gap-2 rounded-[6px] px-2 text-[12.5px] font-medium hover:bg-surface-hover">
                   <input type="checkbox" className="accent-[var(--color-accent)]" checked={on === keys.length} ref={(el) => { if (el) el.indeterminate = on > 0 && on < keys.length; }} onChange={(e) => flip(keys, e.target.checked)} />
                   <span className="min-w-0 truncate">{rel(f.path)}</span>
                   <span className="flex h-4 shrink-0 items-center rounded-full border border-border px-1.5 text-[10px] font-semibold text-text-muted">{on}/{keys.length}</span>
@@ -99,7 +113,7 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
                   const from = snippetStart(text, e.start);
                   const k = key(f.path, e);
                   return (
-                    <label key={k} className="flex h-[var(--absinthe-row)] items-center gap-2 whitespace-nowrap rounded-[6px] pl-6 pr-2 font-mono text-[12px] hover:bg-surface-hover">
+                    <label key={k} onContextMenu={(ev) => onMenu(ev, f.path, text)} className="flex h-[var(--absinthe-row)] items-center gap-2 whitespace-nowrap rounded-[6px] pl-6 pr-2 font-mono text-[12px] hover:bg-surface-hover">
                       <input type="checkbox" className="shrink-0 accent-[var(--color-accent)]" checked={!off.has(k)} onChange={(ev) => flip([k], ev.target.checked)} />
                       <span className="w-8 shrink-0 text-right text-[11px] text-text-muted">{e.line + 1}</span>
                       <span className="min-w-0 truncate">
@@ -124,6 +138,7 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
           </Button>
         </div>
       </div>
+      {menu.element}
     </Modal>
   );
 }

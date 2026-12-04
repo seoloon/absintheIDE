@@ -97,24 +97,65 @@ impl Pattern {
             .map_err(|e| QueryError::Regex(e.to_string()))
     }
 
-    /// The matches of `line` (without its line end), in order; empty matches are not matches.
+    /// The matches of `line` (without its line end), in order; empty matches are not matches. A match refused as a
+    /// whole word does not hide one starting inside it (`a a` in `ba a a`): the search goes on from its next character.
     pub fn find<'t>(&self, line: &'t str) -> Vec<Found<'t>> {
-        let (mut byte, mut unit) = (0, 0);
+        let (mut byte, mut unit, mut at) = (0, 0, 0);
         let mut found = Vec::new();
-        for caps in self.re.captures_iter(line) {
+        while let Some(caps) = self.re.captures_at(line, at) {
             let m = caps.get(0).expect("group 0 always matches");
-            if m.is_empty() {
-                continue;
-            }
-            if self.whole_word && (line[..m.start()].chars().next_back().is_some_and(is_word) || line[m.end()..].chars().next().is_some_and(is_word)) {
+            let refused = m.is_empty()
+                || (self.whole_word && (line[..m.start()].chars().next_back().is_some_and(is_word) || line[m.end()..].chars().next().is_some_and(is_word)));
+            if refused {
+                match line[m.start()..].chars().next() {
+                    Some(c) => at = m.start() + c.len_utf8(),
+                    None => break,
+                }
                 continue;
             }
             unit += utf16_len(&line[byte..m.start()]);
             let start = unit;
             unit += utf16_len(m.as_str());
             byte = m.end();
+            at = m.end();
             found.push(Found { caps, start, end: unit });
         }
         found
     }
+}
+
+/// A line break other than `\n` and `\r\n`, which the core's documents also take as one (ropey's `unicode_lines`).
+fn other_break(c: char) -> bool {
+    matches!(c, '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+/// The lines of `text` as the core's documents number them (ropey: `\n`, `\r\n`, a lone `\r`, VT, FF, NEL, U+2028,
+/// U+2029), without their break: the positions of the search are the ones `apply_workspace_edit` applies.
+pub fn split_lines(text: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '\n' || other_break(c) {
+            lines.push(&text[start..i]);
+            start = i + c.len_utf8();
+            if c == '\r' && chars.peek().is_some_and(|&(_, n)| n == '\n') {
+                chars.next();
+                start += 1;
+            }
+        }
+    }
+    lines.push(&text[start..]);
+    lines
+}
+
+/// Whether `text` has a line break `split_lines` sees and grep (`\n` only) does not.
+pub fn has_other_breaks(text: &str) -> bool {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if other_break(c) && !(c == '\r' && chars.peek() == Some(&'\n')) {
+            return true;
+        }
+    }
+    false
 }

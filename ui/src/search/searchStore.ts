@@ -13,7 +13,8 @@ export interface Query {
   include: string[]; exclude: string[]; includeIgnored: boolean; maxMatches: number;
 }
 export interface Results { id: number; files: FileMatches[]; fileCount: number; matchCount: number; done: boolean; truncated: boolean }
-export interface ResultsEvent { search: number; files: FileMatches[]; done: boolean; truncated: boolean }
+/** `error`: why the search stopped short (with `done`). */
+export interface ResultsEvent { search: number; files: FileMatches[]; done: boolean; truncated: boolean; error?: string | null }
 
 export const emptyResults: Results = { id: 0, files: [], fileCount: 0, matchCount: 0, done: true, truncated: false };
 const fresh = (id: number): Results => ({ ...emptyResults, id, done: false });
@@ -38,7 +39,8 @@ export function merge(r: Results, e: ResultsEvent): Results {
   }
   return {
     id: base.id, files, fileCount: files.length, matchCount: files.reduce((n, f) => n + count(f), 0),
-    done: e.done, truncated: base.truncated || e.truncated,
+    // Done stays done: « Arrêter » marks it here, and the core never sends `done` for a cancelled search.
+    done: e.done || base.done, truncated: base.truncated || e.truncated,
   };
 }
 
@@ -111,6 +113,9 @@ export function setSearch(patch: Partial<SearchState>): void {
   timer = setTimeout(() => void runSearch(), 120);
 }
 
+/** Changes fields that do not change what is searched (« Remplacer » and its folding). */
+export const patchSearch = (patch: Pick<Partial<SearchState>, "replace" | "showReplace">): void => set(patch);
+
 /** « Arrêter »: what was found stays. */
 export function stopSearch(): void {
   const r = state.results;
@@ -129,7 +134,9 @@ export function focusSearch(selection: string | null): void {
 export function bindSearch(label: string): () => void {
   windowLabel = label;
   const off = listen<{ type: string } & ResultsEvent>("core", (e) => {
-    if (e.payload.type === "searchResults") set({ results: merge(state.results, e.payload) });
+    if (e.payload.type !== "searchResults") return;
+    const results = merge(state.results, e.payload);
+    set(e.payload.error && results.id === e.payload.search ? { results, error: e.payload.error } : { results });
   }, { target: label });
   return () => void off.then((f) => f());
 }

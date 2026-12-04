@@ -1,7 +1,7 @@
 //! « Remplacer » (conception §4): the chosen matches, checked again on the file's current text, become text edits.
 use serde::Serialize;
 
-use crate::query::{Pattern, Query, QueryError};
+use crate::query::{split_lines, Pattern, Query, QueryError};
 
 /// A replacement on one line; `start` / `end` in UTF-16 units (LSP positions, as `LineMatch::ranges`).
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -37,12 +37,11 @@ pub fn plan_replace(text: &str, q: &Query, selected: &[(u32, u32)], replacement:
     wanted.sort_unstable();
     wanted.dedup();
     let mut edits = Vec::new();
-    for (n, line) in text.split('\n').enumerate() {
+    for (n, line) in split_lines(text).into_iter().enumerate() {
         let n = n as u32;
         if wanted.binary_search_by(|&(l, _)| l.cmp(&n)).is_err() {
             continue;
         }
-        let line = line.strip_suffix('\r').unwrap_or(line);
         for f in pattern.find(line) {
             if wanted.binary_search(&(n, f.start)).is_err() {
                 continue;

@@ -82,17 +82,46 @@ pub fn search(
                 return WalkState::Continue;
             }
             let path = entry.path();
-            let mut sink = Collect { shared, lines: Vec::new(), binary: false };
-            let read = match overlay(path) {
+            let mut sink = Collect { shared, lines: Vec::new(), count: 0, over: false, binary: false };
+            let doc = overlay(path);
+            let read = match &doc {
                 Some(text) => searcher.search_slice(&shared.matcher, text.as_bytes(), &mut sink),
                 None => searcher.search_path(&shared.matcher, path, &mut sink),
             };
-            // An unreadable file is skipped, as ripgrep does.
-            if read.is_ok() && !sink.binary && !sink.lines.is_empty() {
+            // An unreadable file is skipped, as ripgrep does; a binary one even if it matched before its NUL byte.
+            if read.is_err() || sink.binary {
+                return WalkState::Continue;
+            }
+            if sink.lines.is_empty() {
+                // No room left before its first match.
+                if sink.over {
+                    shared.truncated.store(true, Ordering::Relaxed);
+                }
+                return WalkState::Continue;
+            }
+            let (mut lines, mut over) = (sink.lines, sink.over);
+            // grep numbers lines by `\n` only. shortcut: a matching file is read a second time to look for other breaks
+            // (from the system's cache); fold it into the first read if Task 13 measures a cost.
+            if let Some(text) = doc.or_else(|| read_text(path))
+                && query::has_other_breaks(&text)
+            {
+                lines = renumber(&shared.pattern, &text);
+                over = false; // the whole text was searched; the cap is applied below
+            }
+            let n = count(&lines);
+            let room = shared.max.saturating_sub(shared.reserved.fetch_add(n, Ordering::Relaxed));
+            if n > room {
+                keep(&mut lines, room);
+                over = true;
+            }
+            if over {
+                shared.truncated.store(true, Ordering::Relaxed);
+            }
+            if !lines.is_empty() {
                 let mut out = out.lock().unwrap();
                 out.1.files += 1;
-                out.1.matches += sink.lines.iter().map(|l| l.ranges.len()).sum::<usize>();
-                (out.0)(FileMatches { path: path.display().to_string(), matches: sink.lines });
+                out.1.matches += count(&lines);
+                (out.0)(FileMatches { path: path.display().to_string(), matches: lines });
             }
             WalkState::Continue
         })
@@ -139,10 +168,56 @@ impl Shared {
     }
 }
 
-/// One file's lines with matches.
+/// The text shown for a line (cut at `MAX_LINE_CHARS`).
+fn shown(text: &str) -> String {
+    if text.chars().count() > MAX_LINE_CHARS { text.chars().take(MAX_LINE_CHARS).collect() } else { text.to_string() }
+}
+
+fn ranges(pattern: &Pattern, line: &str) -> Vec<(u32, u32)> {
+    pattern.find(line).iter().map(|f| (f.start, f.end)).collect()
+}
+
+fn count(lines: &[LineMatch]) -> usize {
+    lines.iter().map(|l| l.ranges.len()).sum()
+}
+
+/// Keeps the first `room` matches of `lines`.
+fn keep(lines: &mut Vec<LineMatch>, mut room: usize) {
+    lines.retain_mut(|l| {
+        l.ranges.truncate(room);
+        room -= l.ranges.len();
+        !l.ranges.is_empty()
+    });
+}
+
+/// The matches of a file whose text has line breaks grep does not see (a lone `\r`, a form feed…): found again line by
+/// line as the core's documents number them, so that a replacement lands where the search showed it.
+fn renumber(pattern: &Pattern, text: &str) -> Vec<LineMatch> {
+    query::split_lines(text)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(n, line)| {
+            let ranges = ranges(pattern, line);
+            (!ranges.is_empty()).then(|| LineMatch { line: n as u32, text: shown(line), ranges })
+        })
+        .collect()
+}
+
+/// A file's text as the core would open it (UTF-8, BOM dropped); `None`: not UTF-8 (the core cannot edit it).
+fn read_text(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let body = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    String::from_utf8(body.to_vec()).ok()
+}
+
+/// One file's lines with matches. The cap is taken once the file is known not to be binary (its matches are then
+/// reserved); meanwhile `matched` only stops early when the matches already reserved leave no room.
 struct Collect<'a> {
     shared: &'a Shared,
     lines: Vec<LineMatch>,
+    count: usize,
+    /// Stopped at the cap: the file may have more matches.
+    over: bool,
     binary: bool,
 }
 
@@ -153,27 +228,29 @@ impl Sink for Collect<'_> {
         if self.shared.stopped() {
             return Ok(false);
         }
+        // At the cap, the rest of the file is still read: a NUL byte further on makes it binary (and its matches void).
+        if self.over {
+            return Ok(true);
+        }
         let bytes = m.bytes();
         let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
         let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
         let text = String::from_utf8_lossy(bytes);
-        let mut ranges: Vec<(u32, u32)> = self.shared.pattern.find(&text).iter().map(|f| (f.start, f.end)).collect();
+        let mut ranges = ranges(&self.shared.pattern, &text);
         // A line grep found but no match survives (whole word): not a match.
         if ranges.is_empty() {
             return Ok(true);
         }
-        let before = self.shared.reserved.fetch_add(ranges.len(), Ordering::Relaxed);
-        let room = self.shared.max.saturating_sub(before);
-        if room < ranges.len() {
-            self.shared.truncated.store(true, Ordering::Relaxed);
+        let room = self.shared.max.saturating_sub(self.shared.reserved.load(Ordering::Relaxed) + self.count);
+        if ranges.len() > room {
             ranges.truncate(room);
-            if ranges.is_empty() {
-                return Ok(false);
-            }
+            self.over = true;
         }
-        let shown = if text.chars().count() > MAX_LINE_CHARS { text.chars().take(MAX_LINE_CHARS).collect() } else { text.into_owned() };
-        let line = m.line_number().unwrap_or(1).saturating_sub(1) as u32;
-        self.lines.push(LineMatch { line, text: shown, ranges });
+        if !ranges.is_empty() {
+            self.count += ranges.len();
+            let line = m.line_number().unwrap_or(1).saturating_sub(1) as u32;
+            self.lines.push(LineMatch { line, text: shown(&text), ranges });
+        }
         Ok(!self.shared.stopped())
     }
 

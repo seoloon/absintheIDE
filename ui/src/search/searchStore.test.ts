@@ -25,6 +25,10 @@ test("merges_batches_and_counts", () => {
   const newer = merge(r, { search: 5, files: [file("/p/z.rs", 1)], done: false, truncated: false });
   assert.deepEqual([newer.id, newer.fileCount, newer.matchCount, newer.truncated], [5, 1, 1, false]);
   assert.equal(started(newer, 5), newer, "its id, when it comes back, changes nothing");
+  // « Arrêter » marks the search done; a batch of it already on its way (the core's last tick) does not undo that.
+  const stopped = { ...newer, done: true };
+  const late = merge(stopped, { search: 5, files: [file("/p/y.rs", 2)], done: false, truncated: false });
+  assert.deepEqual([late.done, late.fileCount, late.matchCount], [true, 2, 3]);
   assert.equal(summaryText({ ...emptyResults, id: 1, fileCount: 1, matchCount: 1, done: true }), "1 résultat dans 1 fichier");
   assert.equal(summaryText({ ...emptyResults, id: 1, done: true }), "Aucun résultat");
 });

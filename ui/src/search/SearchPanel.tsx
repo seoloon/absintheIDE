@@ -12,7 +12,7 @@ import { useWorkbench } from "../workbench/context";
 import { isMac, matchShortcut, type ShortcutId } from "../workbench/keymap";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { ReplacePreview } from "./ReplacePreview";
-import { runSearch, setSearch, snippetStart, stopSearch, summaryText, useSearch, type FileMatches, type LineMatch, type SearchState } from "./searchStore";
+import { patchSearch, runSearch, setSearch, snippetStart, stopSearch, summaryText, useSearch, type FileMatches, type LineMatch, type SearchState } from "./searchStore";
 
 const field = "flex h-[30px] min-w-0 items-center gap-0.5 rounded-md border border-border bg-surface-raised pl-2.5 pr-1 focus-within:border-accent";
 const input = "min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted";
@@ -130,7 +130,7 @@ export function SearchPanel(_: IDockviewPanelProps) {
       <div className="flex flex-col gap-1.5 px-3 pb-2" onKeyDown={onKeyDown}>
         <div className="flex gap-1">
           <Tooltip label={s.showReplace ? "Masquer le remplacement" : "Remplacer"} side="bottom">
-            <button type="button" aria-expanded={s.showReplace} aria-label="Remplacer" onClick={() => setSearch({ showReplace: !s.showReplace })} className="flex h-[30px] w-5 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text">
+            <button type="button" aria-expanded={s.showReplace} aria-label="Remplacer" onClick={() => patchSearch({ showReplace: !s.showReplace })} className="flex h-[30px] w-5 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text">
               <ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${s.showReplace ? "" : "-rotate-90"}`} />
             </button>
           </Tooltip>
@@ -148,7 +148,7 @@ export function SearchPanel(_: IDockviewPanelProps) {
             </div>
             {s.showReplace && (
               <div className={field}>
-                <input aria-label="Remplacer par" placeholder={s.regex ? "Remplacer ($1 : premier groupe)" : "Remplacer"} spellCheck={false} value={s.replace} onChange={(e) => setSearch({ replace: e.target.value })} className={input} />
+                <input aria-label="Remplacer par" placeholder={s.regex ? "Remplacer ($1 : premier groupe)" : "Remplacer"} spellCheck={false} value={s.replace} onChange={(e) => patchSearch({ replace: e.target.value })} className={input} />
                 <Tooltip label="Remplacer tout… (aperçu d’abord)" side="bottom">
                   <button type="button" aria-label="Remplacer tout" disabled={running || !r.files.length} onClick={() => setPreview(r.files)} className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-40">
                     <ReplaceAll size={14} strokeWidth={1.75} />

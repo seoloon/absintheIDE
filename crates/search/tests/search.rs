@@ -133,6 +133,42 @@ fn whole_word_and_case() {
     assert_eq!(ranges(Query { regex: true, ..query("o.f") }), [(2, 5), (6, 9)]);
     let bad = search(root, &Query { regex: true, ..query("foo(") }, &|_| None, CancellationToken::new(), |_| {});
     assert!(bad.unwrap_err().to_string().contains("Expression régulière invalide"));
+    // A match refused as a whole word does not hide the one that starts inside it.
+    write(root, "a.txt", b"ba a a\n");
+    assert_eq!(ranges(Query { whole_word: true, ..query("a a") }), [(3, 6)]);
+}
+
+#[test]
+fn lines_are_numbered_as_the_core_numbers_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // A form feed and a lone CR are line breaks for the core's documents (ropey), not for grep.
+    write(root, "ff.c", b"a\x0cb needle\nc\rneedle d\r\nneedle\n");
+    let (found, summary) = run(root, &query("needle"));
+    let lines: Vec<_> = found[0].matches.iter().map(|m| (m.line, m.text.as_str(), m.ranges.clone())).collect();
+    assert_eq!(lines, [(1, "b needle", vec![(2, 8)]), (3, "needle d", vec![(0, 6)]), (4, "needle", vec![(0, 6)])]);
+    assert_eq!(summary.matches, 3);
+    // The replacement plans on the same lines.
+    let text = "a\x0cb needle\nc\rneedle d\r\nneedle\n";
+    let edits = plan_replace(text, &query("needle"), &[(1, 2), (3, 0), (4, 0)], "pin").unwrap();
+    assert_eq!(edits.iter().map(|e| (e.line, e.start, e.end)).collect::<Vec<_>>(), [(1, 2, 8), (3, 0, 6), (4, 0, 6)]);
+}
+
+#[test]
+fn binary_file_found_late_leaves_the_cap_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // Five matches, then a NUL byte past grep's first 64 KiB buffer: binary, found only after its matches.
+    let mut bin = b"needle\n".repeat(5);
+    bin.extend(std::iter::repeat_n(b'x', 100_000));
+    bin.push(0);
+    write(root, "late.bin", &bin);
+    for i in 0..3 {
+        write(root, &format!("t{i}.txt"), b"needle\n");
+    }
+    let (found, summary) = run(root, &Query { max_matches: 4, ..query("needle") });
+    assert_eq!(paths(&found), ["t0.txt", "t1.txt", "t2.txt"]);
+    assert_eq!((summary.matches, summary.truncated), (3, false));
 }
 
 #[test]

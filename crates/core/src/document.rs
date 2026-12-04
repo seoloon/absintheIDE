@@ -90,7 +90,7 @@ fn hash(bytes: &[u8]) -> [u8; 32] {
 }
 
 /// Text normalized to `\n`, with the original line ending and BOM.
-fn decode(bytes: &[u8]) -> Result<(String, LineEnding, bool), DocError> {
+pub fn decode(bytes: &[u8]) -> Result<(String, LineEnding, bool), DocError> {
     let bom = bytes.starts_with(BOM);
     let body = if bom { &bytes[BOM.len()..] } else { bytes };
     if body.contains(&0) {

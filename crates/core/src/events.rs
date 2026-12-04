@@ -65,7 +65,8 @@ pub enum CoreEvent {
     TaskState { workspace: WorkspaceId, task: String, term: TermId, running: bool, url: Option<String> },
     /// Files found by the window's search `search` since the last event (`absinthe_search::FileMatches[]`), gathered
     /// for 50 ms; `done`: the search ended (`truncated`: at its cap of matches).
-    SearchResults { search: u64, files: serde_json::Value, done: bool, truncated: bool },
+    /// `error`: why the search stopped short (sent with `done`).
+    SearchResults { search: u64, files: serde_json::Value, done: bool, truncated: bool, error: Option<String> },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
