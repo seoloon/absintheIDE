@@ -75,6 +75,7 @@ async fn quit_now(app: &AppHandle) {
         }
     })
     .await;
+    app.state::<Core>().git.cancel_all();
     crate::cargo::stop_all(app).await;
     app.state::<Core>().dap.stop_all().await;
     app.state::<Core>().lsp.shutdown_all().await;

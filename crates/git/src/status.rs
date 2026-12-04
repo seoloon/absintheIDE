@@ -1,6 +1,8 @@
 //! `git status --porcelain=v2 -z` (conception §2.3), and the operation in progress read from the git dir.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde::Serialize;
 
@@ -78,7 +80,12 @@ pub enum ConflictKind {
 }
 
 impl Repo {
+    /// Never two at once for a work tree (conception §2.3), whoever asks (the refresh, a loss to name): the second
+    /// waits for the first.
     pub async fn status(&self) -> Result<Status, GitError> {
+        static IN_FLIGHT: LazyLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
+        let line = IN_FLIGHT.lock().unwrap().entry(self.root.clone()).or_default().clone();
+        let _turn = line.lock().await;
         let args = ["status", "--porcelain=v2", "-z", "--branch", "--show-stash", "--untracked-files=all", "--ignore-submodules=dirty"];
         let out = self.read(&args).await?;
         let git_dir = self.git_dir.clone();

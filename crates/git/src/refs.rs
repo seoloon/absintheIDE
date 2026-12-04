@@ -63,6 +63,13 @@ pub enum Rev {
 }
 
 impl Repo {
+    /// Which of `paths` are untracked and not ignored (« Mettre à la corbeille » trashes only those).
+    pub async fn untracked(&self, paths: &[String]) -> Result<Vec<String>, GitError> {
+        let args: Vec<&str> = ["--literal-pathspecs", "ls-files", "-z", "--others", "--exclude-standard", "--"].into_iter().chain(paths.iter().map(String::as_str)).collect();
+        let out = self.read(&args).await?;
+        Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
+    }
+
     pub async fn branches(&self) -> Result<Vec<Branch>, GitError> {
         let format = "--format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(HEAD)%00%(committerdate:unix)%00%(symref)";
         let out = self.read(&["for-each-ref", format, "refs/heads", "refs/remotes"]).await?;
@@ -149,6 +156,23 @@ impl Repo {
     }
 }
 
+/// Every URL of `text` (a command line, git's output) without its password: what the IDE logs or shows.
+pub fn redact(text: &str) -> String {
+    let stop = |c: char| c.is_whitespace() || "'\"`<>()".contains(c);
+    let flush = |token: &str| if token.contains("://") { without_password(token) } else { token.to_string() };
+    let (mut out, mut token) = (String::with_capacity(text.len()), String::new());
+    for c in text.chars() {
+        if stop(c) {
+            out.push_str(&flush(&token));
+            token.clear();
+            out.push(c);
+        } else {
+            token.push(c);
+        }
+    }
+    out + &flush(&token)
+}
+
 /// `https://user:token@host/…` → `https://user@host/…`: the IDE never shows nor keeps a credential.
 fn without_password(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else { return url.into() };
@@ -200,5 +224,10 @@ mod tests {
         assert_eq!(without_password("https://user@host/a:b@c"), "https://user@host/a:b@c");
         assert_eq!(without_password("git@github.com:o/r.git"), "git@github.com:o/r.git");
         assert_eq!(without_password("ssh://git@host:22/r"), "ssh://git@host:22/r");
+        // Command lines and git's output: every URL, wherever it sits.
+        assert_eq!(redact("git remote add o https://u:ghp_x@h/r.git"), "git remote add o https://u@h/r.git");
+        assert_eq!(redact("fatal: unable to access 'https://u:ghp_x@h/r.git/': 403\n"), "fatal: unable to access 'https://u@h/r.git/': 403\n");
+        assert_eq!(redact("To https://:tok@h/r\n ! [rejected]"), "To https://h/r\n ! [rejected]");
+        assert_eq!(redact("Auto-merging a:b@c.rs"), "Auto-merging a:b@c.rs", "not a URL");
     }
 }

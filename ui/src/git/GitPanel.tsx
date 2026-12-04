@@ -16,9 +16,9 @@ import { GitBanner } from "./GitBanner";
 import { StashList } from "./StashList";
 import { WorktreeList } from "./WorktreeList";
 import { useRunOp } from "./confirmLoss";
-import { GIT_OUTPUT, groups, refreshGit, useGit, type GitInfo } from "./gitStore";
+import { cancelRunning, GIT_OUTPUT, groups, refreshGit, useGit, type GitInfo } from "./gitStore";
 
-const small = "flex h-7 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text whitespace-nowrap hover:bg-surface-hover";
+const small = "flex h-7 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text whitespace-nowrap hover:bg-surface-hover disabled:opacity-50";
 
 /** « Git n'est pas installé » (conception §2.1): MinGit for the IDE (Windows), or the system's install command typed
  * in a visible terminal, each after confirmation. */
@@ -80,6 +80,8 @@ export function GitPanel(_: IDockviewPanelProps) {
   const [remotes, setRemotes] = useState<GitRemote[]>([]);
   const [amend, setAmend] = useState(false);
   const status = info?.status ?? null;
+  // One write at a time from the panel (a double click would queue a second commit or push).
+  const busy = running > 0;
   const hasRepo = status !== null;
   useEffect(() => { if (hasRepo) void core.gitRemotes(windowLabel).then(setRemotes, () => {}); }, [hasRepo, status?.upstream, windowLabel]);
   const g = status ? groups(status.entries) : null;
@@ -122,8 +124,9 @@ export function GitPanel(_: IDockviewPanelProps) {
   ];
 
   let body: React.ReactNode;
-  if (!info) body = <p className="px-3.5 py-2 text-xs text-text-muted">Chargement…</p>;
+  if (!info?.ready) body = <p className="px-3.5 py-2 text-xs text-text-muted">Chargement…</p>;
   else if (info.missing) body = <GitMissingView info={info} />;
+  else if (info.error) body = <p className="selectable whitespace-pre-wrap break-words px-3.5 py-2 text-xs text-danger">Git refuse ce dépôt : {info.error}</p>;
   else if (!status || !g || !info.root) body = <p className="px-3.5 py-2 text-xs text-text-muted">Ce projet n’est pas dans un dépôt Git.</p>;
   else {
     body = (
@@ -139,16 +142,16 @@ export function GitPanel(_: IDockviewPanelProps) {
           )} />
           <div className="grid grid-cols-3 gap-1.5">
             <Tooltip label={status.behind ? `Pull (${status.behind} commit${status.behind > 1 ? "s" : ""} à récupérer)` : "Pull"}>
-              <button type="button" onClick={pull} className={small}><ArrowDown size={14} strokeWidth={1.75} className="shrink-0" />Pull{status.behind > 0 && <Count n={status.behind} />}</button>
+              <button type="button" disabled={busy} onClick={pull} className={small}><ArrowDown size={14} strokeWidth={1.75} className="shrink-0" />Pull{status.behind > 0 && <Count n={status.behind} />}</button>
             </Tooltip>
-            <Tooltip label={status.upstream ? "Push" : "Push (la branche sera publiée)"}>
-              <button type="button" onClick={push} className={small}><ArrowUp size={14} strokeWidth={1.75} className="shrink-0" />Push{status.ahead > 0 && <Count n={status.ahead} />}</button>
+            <Tooltip label={status.upstream ? "Push" : "Push (pas encore de branche distante : le panneau proposera de la publier)"}>
+              <button type="button" disabled={busy} onClick={push} className={small}><ArrowUp size={14} strokeWidth={1.75} className="shrink-0" />Push{status.ahead > 0 && <Count n={status.ahead} />}</button>
             </Tooltip>
             <Tooltip label="Remiser les modifications (stash)">
-              <button type="button" onClick={() => stash(false)} className={small}>Stash</button>
+              <button type="button" disabled={busy} onClick={() => stash(false)} className={small}>Stash</button>
             </Tooltip>
           </div>
-          <CommitBox staged={g.staged.length} amend={amend} setAmend={setAmend} />
+          <CommitBox staged={g.staged.length} amend={amend} setAmend={setAmend} busy={busy} />
         </div>
         <GitBanner status={status} />
         <div className="min-h-0 flex-1 overflow-auto border-t border-border px-1.5 py-2">
@@ -164,7 +167,13 @@ export function GitPanel(_: IDockviewPanelProps) {
     <div className="flex h-full flex-col bg-surface">
       <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Git</span>
-        {running > 0 && <LoaderCircle aria-label="Opération Git en cours" size={14} strokeWidth={1.75} className="animate-spin" />}
+        {running > 0 && (
+          <Tooltip label="Arrêter l’opération Git en cours" side="bottom">
+            <button type="button" onClick={() => void cancelRunning().catch(fail)} className="flex h-6 items-center gap-1 rounded-md px-1.5 normal-case tracking-normal text-text-muted hover:bg-surface-hover hover:text-text">
+              <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />Annuler
+            </button>
+          </Tooltip>
+        )}
         <Tooltip label="Actualiser" side="bottom">
           <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={refreshGit}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>

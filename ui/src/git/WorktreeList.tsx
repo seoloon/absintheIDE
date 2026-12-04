@@ -17,9 +17,9 @@ export function WorktreeList({ status, root }: { status: GitStatus; root: string
   const fail = useFail();
   const menu = useContextMenu();
   const [worktrees, setWorktrees] = useState<GitWorktree[]>([]);
-  // Adding or removing a worktree leaves this status as it was: read again when writes end too.
-  const { running } = useGit();
-  useEffect(() => void core.gitWorktrees(windowLabel).then(setWorktrees, () => setWorktrees([])), [status, running, windowLabel]);
+  // Only a write (add, remove) or a branch change moves them: read again then, not on each status.
+  const { done } = useGit();
+  useEffect(() => void core.gitWorktrees(windowLabel).then(setWorktrees, () => setWorktrees([])), [done, status.branch, windowLabel]);
 
   const add = async () => {
     const branch = await dialogs.prompt({ title: "Ajouter un worktree", body: "Une nouvelle branche, extraite dans un dossier à côté du dépôt.", label: "Branche", confirmLabel: "Suivant" });

@@ -148,9 +148,10 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
         tauri::async_runtime::spawn_blocking(move || store.save_layout(&root, &layout));
     }
     crate::watcher::unwatch(app, ws);
-    crate::git::close(&core, ws);
     let windows = core.app.lock().unwrap().windows_of(ws);
     let closed = core.app.lock().unwrap().close_workspace(ws);
+    // After the workspace is gone: a Git still opening then finds it closed (`git::open`).
+    crate::git::close(&core, ws);
     if let Some(closed) = closed {
         // The documents left with the workspace: their servers are told here.
         for d in closed.docs.iter() {

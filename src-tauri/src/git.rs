@@ -14,7 +14,7 @@ use absinthe_core::terminal::Terminals;
 use absinthe_core::watch::git_dir_signal;
 use absinthe_git::locate::{self, GitMissing, Located};
 use absinthe_git::refresh::Refresher;
-use absinthe_git::refs::{Branch, Remote, Stash, Worktree};
+use absinthe_git::refs::{redact, Branch, Remote, Stash, Worktree};
 use absinthe_git::status::Status;
 use absinthe_git::{GitError, GitOp, LocalGit, Loss, Repo};
 use notify::{RecursiveMode, Watcher};
@@ -44,28 +44,82 @@ struct ProjectGit {
     _watcher: Option<notify::RecommendedWatcher>,
     /// Each opening gets its own: the periodic fetch of an older one stops.
     generation: u64,
+    /// Why git refused the repository (« dubious ownership », a damaged `.git`), shown by the panel.
+    error: Option<String>,
+}
+
+/// The writes under way of a project: cancelled one by one (« Annuler ») or all with the project (or the app).
+#[derive(Default)]
+struct ProjectOps {
+    project: CancellationToken,
+    ops: HashMap<u64, CancellationToken>,
 }
 
 /// Each open project's Git.
 #[derive(Default)]
 pub struct Gits {
     projects: Mutex<HashMap<WorkspaceId, ProjectGit>>,
+    /// Separate from `projects`: a reopening (git found again) keeps the writes under way.
+    ops: Mutex<HashMap<WorkspaceId, ProjectOps>>,
     next_id: AtomicU64,
+}
+
+impl Gits {
+    /// A new write of `ws`: its id and its token (a child of the project's).
+    fn begin(&self, ws: WorkspaceId) -> (u64, CancellationToken) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut all = self.ops.lock().unwrap();
+        let project = all.entry(ws).or_default();
+        let token = project.project.child_token();
+        project.ops.insert(id, token.clone());
+        (id, token)
+    }
+
+    fn end(&self, ws: WorkspaceId, id: u64) {
+        if let Some(p) = self.ops.lock().unwrap().get_mut(&ws) {
+            p.ops.remove(&id);
+        }
+    }
+
+    /// « Annuler »: git is killed, the write fails with `Cancelled`. `false`: it had already ended.
+    fn cancel(&self, ws: WorkspaceId, id: u64) -> bool {
+        self.ops.lock().unwrap().get(&ws).and_then(|p| p.ops.get(&id)).inspect(|t| t.cancel()).is_some()
+    }
+
+    /// The project closed: every write under way, and every one waiting its turn, is cancelled.
+    fn cancel_project(&self, ws: WorkspaceId) {
+        if let Some(p) = self.ops.lock().unwrap().remove(&ws) {
+            p.project.cancel();
+        }
+    }
+
+    /// The app quits.
+    pub fn cancel_all(&self) {
+        for (_, p) in self.ops.lock().unwrap().drain() {
+            p.project.cancel();
+        }
+    }
 }
 
 /// What a window shows of its project's Git (`git_status`).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitInfo {
+    /// `false` while git and the repository are being looked for.
+    ready: bool,
     status: Value,
     missing: Option<GitMissing>,
     root: Option<PathBuf>,
+    /// Why git refused the repository.
+    error: Option<String>,
     system_install: &'static str,
+    /// The writes under way (« Annuler »).
+    running: Vec<u64>,
 }
 
-/// The message of an error, for « Sortie › Git » and the commands' errors.
+/// The message of an error, for « Sortie › Git » and the commands' errors; never a password of a URL.
 fn describe(e: &GitError) -> String {
-    match e {
+    redact(&match e {
         GitError::NotARepo => "Ce dossier n'est pas dans un dépôt Git.".into(),
         GitError::Missing => "Git est introuvable.".into(),
         GitError::Locked { output } => format!("Une autre opération Git est en cours (index.lock).\n{output}"),
@@ -75,7 +129,7 @@ fn describe(e: &GitError) -> String {
         GitError::NoUpstream => "La branche n'a pas de branche distante.".into(),
         GitError::Failed { stderr, .. } => stderr.clone(),
         GitError::Cancelled => "Annulé.".into(),
-    }
+    })
 }
 
 /// Finds git and the project's repository, then reads its status (again after « Réglages › Git » or an install of
@@ -88,13 +142,13 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     let user = settings.git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
     let modules = core.servers.updated.clone().unwrap_or_default();
     // A repository git refuses (« dubious ownership », a damaged `.git`) is said in « Sortie › Git ».
-    let mut note = String::new();
+    let mut refused = None;
     let (repo, missing) = match locate::find_git(user.as_deref(), &modules).await {
         Err(missing) => (None, Some(missing)),
         Ok(found) => match Repo::discover(Arc::new(LocalGit { program: found.program }), &root).await {
             Ok(repo) => (repo, None),
             Err(e) => {
-                note = format!("Dépôt Git illisible : {}\n", describe(&e));
+                refused = Some(describe(&e));
                 (None, None)
             }
         },
@@ -105,16 +159,20 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     });
     let watcher = repo.as_ref().and_then(|r| watch_git_dir(&app, ws, &root, r));
     let generation = core.git.next_id.fetch_add(1, Ordering::Relaxed);
-    // The project may have closed meanwhile.
-    if core.app.lock().unwrap().workspace(ws).is_none() {
-        return;
-    }
     let old = {
+        // Checked and inserted under `app` (lock order `app`, then `git`): a project closing meanwhile either is gone
+        // here, or closes its Git after this (`close_workspace_now` closes the workspace first).
+        let a = core.app.lock().unwrap();
+        if a.workspace(ws).is_none() {
+            return;
+        }
         let mut projects = core.git.projects.lock().unwrap();
         let mut old = projects.remove(&ws);
         let mut log = old.as_mut().map(|p| std::mem::take(&mut p.log)).unwrap_or_default();
-        crate::cargo::push_capped(&mut log, &note);
-        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation };
+        if let Some(e) = &refused {
+            crate::cargo::push_capped(&mut log, &format!("Dépôt Git refusé : {e}\n"));
+        }
+        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused };
         if let Some(r) = &entry.refresher {
             r.request();
         }
@@ -125,8 +183,9 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     drop(old);
     if repo.is_none() {
         emit_ws(&core, ws, CoreEvent::GitStatus { workspace: ws, status: Value::Null });
-    } else {
-        tauri::async_runtime::spawn(fetch_periodically(app.clone(), ws, generation));
+    } else if settings.git_fetch_minutes > 0 {
+        // Settings changed: every project is opened again (`set_settings`), this loop stops (`generation`).
+        tauri::async_runtime::spawn(fetch_periodically(app.clone(), ws, generation, settings.git_fetch_minutes));
     }
 }
 
@@ -138,8 +197,10 @@ pub fn reopen_all(app: &AppHandle) {
     }
 }
 
-/// The project closed: its refresh, watcher and periodic fetch end.
+/// The project closed: its writes are cancelled (git killed, the repository's queue freed); its refresh, watcher and
+/// periodic fetch end.
 pub fn close(core: &Core, ws: WorkspaceId) {
+    core.git.cancel_project(ws);
     let closed = core.git.projects.lock().unwrap().remove(&ws);
     // Dropped unlocked: a git dir watcher's thread may be waiting for the lock (`request`).
     drop(closed);
@@ -190,24 +251,19 @@ fn watch_git_dir(app: &AppHandle, ws: WorkspaceId, root: &Path, repo: &Repo) -> 
 }
 
 /// « Récupérer toutes les n min » (« Réglages › Git », off by default): a `fetch`, shown in « Sortie › Git » only.
-async fn fetch_periodically(app: AppHandle, ws: WorkspaceId, generation: u64) {
-    let mut minutes = 0;
+/// Ends when the project closes or its Git is opened again (`generation`).
+async fn fetch_periodically(app: AppHandle, ws: WorkspaceId, generation: u64, minutes: u32) {
     loop {
-        tokio::time::sleep(Duration::from_secs(60)).await;
+        tokio::time::sleep(Duration::from_secs(60 * u64::from(minutes))).await;
         let core = app.state::<Core>();
         let Some(repo) = core.git.projects.lock().unwrap().get(&ws).filter(|p| p.generation == generation).and_then(|p| p.repo.clone()) else { return };
-        let store = core.store.clone();
-        let every = tauri::async_runtime::spawn_blocking(move || store.load_settings().git_fetch_minutes).await.unwrap_or(0);
-        minutes += 1;
-        if every > 0 && minutes >= every {
-            minutes = 0;
-            run(&app, ws, repo, None, GitOp::Fetch { remote: None, prune: false }).await;
-        }
+        run(&app, ws, repo, false, GitOp::Fetch { remote: None, prune: false }).await;
     }
 }
 
-/// Appends to « Sortie › Git »; the windows get it at most every 200 ms.
+/// Appends to « Sortie › Git » (no password of a URL); the windows get it at most every 200 ms.
 fn log(app: &AppHandle, ws: WorkspaceId, text: String) {
+    let text = redact(&text);
     let core = app.state::<Core>();
     let first = {
         let mut projects = core.git.projects.lock().unwrap();
@@ -228,20 +284,36 @@ fn log(app: &AppHandle, ws: WorkspaceId, text: String) {
     }
 }
 
-/// Runs `op`; `id`: its `GitOp` events (none for the periodic fetch). Then the status is read again.
-async fn run(app: &AppHandle, ws: WorkspaceId, repo: Repo, id: Option<u64>, op: GitOp) {
-    let command = repo.command_line(&op).await.unwrap_or_else(|_| "git".into());
-    let result = repo.apply(op, CancellationToken::new()).await;
-    let (text, state) = match result {
-        Ok(out) => (out, GitOpState::Done),
-        Err(e) => (describe(&e), GitOpState::Failed { error: serde_json::to_value(&e).unwrap_or(Value::Null) }),
-    };
-    log(app, ws, format!("$ {command}\n{text}{}", if text.ends_with('\n') || text.is_empty() { "" } else { "\n" }));
+/// Runs `op` as a write of the project (cancellable: « Annuler », closing the project, quitting). `events`: its
+/// `GitOp` events (none for the periodic fetch). Then the status is read again.
+async fn run(app: &AppHandle, ws: WorkspaceId, repo: Repo, events: bool, op: GitOp) -> u64 {
     let core = app.state::<Core>();
-    if let Some(id) = id {
-        emit_ws(&core, ws, CoreEvent::GitOp { workspace: ws, id, state });
+    let (id, token) = core.git.begin(ws);
+    if events {
+        emit_ws(&core, ws, CoreEvent::GitOp { workspace: ws, id, state: GitOpState::Running });
     }
-    request(&core, ws);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let command = repo.command_line(&op).await.unwrap_or_else(|_| "git".into());
+        let result = repo.apply(op, token).await;
+        let core = app.state::<Core>();
+        core.git.end(ws, id);
+        let (text, state) = match result {
+            Ok(out) => (out, GitOpState::Done),
+            Err(e) => (describe(&e), GitOpState::Failed { error: serde_json::to_value(e.redacted()).unwrap_or(Value::Null) }),
+        };
+        log(&app, ws, logged(&command, &text));
+        if events {
+            emit_ws(&core, ws, CoreEvent::GitOp { workspace: ws, id, state });
+        }
+        request(&core, ws);
+    });
+    id
+}
+
+/// An operation in « Sortie › Git »: its command, then git's output (`log` redacts both).
+fn logged(command: &str, text: &str) -> String {
+    format!("$ {command}\n{text}{}", if text.ends_with('\n') || text.is_empty() { "" } else { "\n" })
 }
 
 /// The window's project and its repository.
@@ -260,12 +332,23 @@ fn repo_of(core: &Core, window: &WindowId) -> Result<(WorkspaceId, Repo), String
 #[tauri::command]
 pub async fn git_status(core: State<'_, Core>, window: WindowId) -> Result<GitInfo, String> {
     let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let running = core.git.ops.lock().unwrap().get(&ws).map(|p| p.ops.keys().copied().collect()).unwrap_or_default();
     let projects = core.git.projects.lock().unwrap();
-    let Some(p) = projects.get(&ws) else { return Ok(GitInfo { status: Value::Null, missing: None, root: None, system_install: SYSTEM_INSTALL }) };
+    let Some(p) = projects.get(&ws) else {
+        return Ok(GitInfo { ready: false, status: Value::Null, missing: None, root: None, error: None, system_install: SYSTEM_INSTALL, running });
+    };
     if let Some(r) = &p.refresher {
         r.request();
     }
-    Ok(GitInfo { status: p.status.clone(), missing: p.missing.clone(), root: p.repo.as_ref().map(|r| r.root.components().collect()), system_install: SYSTEM_INSTALL })
+    Ok(GitInfo {
+        ready: true,
+        status: p.status.clone(),
+        missing: p.missing.clone(),
+        root: p.repo.as_ref().map(|r| r.root.components().collect()),
+        error: p.error.clone(),
+        system_install: SYSTEM_INSTALL,
+        running,
+    })
 }
 
 /// « Sortie › Git » so far; then `gitLog` events.
@@ -279,10 +362,14 @@ pub async fn git_output(core: State<'_, Core>, window: WindowId) -> Result<Strin
 #[tauri::command]
 pub async fn git_op(app: AppHandle, core: State<'_, Core>, window: WindowId, op: GitOp) -> Result<u64, String> {
     let (ws, repo) = repo_of(&core, &window)?;
-    let id = core.git.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-    emit_ws(&core, ws, CoreEvent::GitOp { workspace: ws, id, state: GitOpState::Running });
-    tauri::async_runtime::spawn(async move { run(&app, ws, repo, Some(id), op).await });
-    Ok(id)
+    Ok(run(&app, ws, repo, true, op).await)
+}
+
+/// « Annuler » a write of the window's project (git is killed; it fails with `Cancelled`).
+#[tauri::command]
+pub async fn git_cancel(core: State<'_, Core>, window: WindowId, id: u64) -> Result<bool, String> {
+    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    Ok(core.git.cancel(ws, id))
 }
 
 /// What `op` would lose, named by the confirmation; `null`: nothing.
@@ -296,7 +383,8 @@ pub async fn git_loss(core: State<'_, Core>, window: WindowId, op: GitOp) -> Res
 #[tauri::command]
 pub async fn git_command_line(core: State<'_, Core>, window: WindowId, op: GitOp) -> Result<String, String> {
     let (_, repo) = repo_of(&core, &window)?;
-    repo.command_line(&op).await
+    // Shown: no password of a URL.
+    repo.command_line(&op).await.map(|c| redact(&c))
 }
 
 /// « Réessayer dans un terminal » (credentials, an unknown SSH host): the same command typed in a new terminal of
@@ -337,19 +425,39 @@ fn in_repo(repo: &Repo, path: &str) -> Result<PathBuf, String> {
     absinthe_core::project::confine(&repo.root, &repo.root.join(path)).filter(|p| *p != repo.root).ok_or_else(|| format!("{path} est hors du dépôt"))
 }
 
-/// Untracked files to the system trash (recoverable), after the window's confirmation.
+/// Untracked files to the system trash (recoverable), after the window's confirmation. Every path is checked first
+/// (inside the repository, untracked and not ignored): one that is not refuses the whole request, nothing trashed.
 #[tauri::command]
 pub async fn git_discard_untracked(core: State<'_, Core>, window: WindowId, paths: Vec<String>) -> Result<(), String> {
     let (ws, repo) = repo_of(&core, &window)?;
+    let files = paths.iter().map(|p| in_repo(&repo, p)).collect::<Result<Vec<_>, _>>()?;
+    let untracked = repo.untracked(&paths).await.map_err(|e| describe(&e))?;
+    if let Some(p) = paths.iter().find(|p| !untracked.contains(p)) {
+        return Err(format!("{p} n'est pas un fichier non suivi : rien n'a été mis à la corbeille."));
+    }
     let mut errors = Vec::new();
-    for path in &paths {
-        let p = in_repo(&repo, path)?;
-        if let Err(e) = core.fs.remove_to_trash(&p).await {
+    for (path, file) in paths.iter().zip(&files) {
+        if let Err(e) = core.fs.remove_to_trash(file).await {
             errors.push(format!("{path} : {e}"));
         }
     }
     request(&core, ws);
-    if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
+    if errors.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} fichier(s) sur {} mis à la corbeille ; échecs :\n{}", paths.len() - errors.len(), paths.len(), errors.join("\n")))
+}
+
+/// `existing` (a `.gitignore`, any bytes) with `line` appended, in the file's line ending, and nothing else changed.
+fn with_line(existing: &[u8], line: &str) -> Vec<u8> {
+    let eol: &[u8] = if existing.windows(2).any(|w| w == b"\r\n") { b"\r\n" } else { b"\n" };
+    let mut out = existing.to_vec();
+    if !out.is_empty() && !out.ends_with(b"\n") {
+        out.extend_from_slice(eol);
+    }
+    out.extend_from_slice(line.as_bytes());
+    out.extend_from_slice(eol);
+    out
 }
 
 /// `path` as a `.gitignore` line matching only it: anchored at the root, its special characters escaped.
@@ -364,17 +472,12 @@ pub async fn git_ignore(core: State<'_, Core>, window: WindowId, path: String) -
     let (ws, repo) = repo_of(&core, &window)?;
     in_repo(&repo, &path)?;
     let file = repo.root.join(".gitignore");
-    let mut text = match tokio::fs::read(&file).await {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+    let existing = match tokio::fs::read(&file).await {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(format!(".gitignore : {e}")),
     };
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&ignore_line(&path));
-    text.push('\n');
-    core.fs.write_atomic(&file, text.as_bytes()).await.map_err(|e| format!(".gitignore : {e}"))?;
+    core.fs.write_atomic(&file, &with_line(&existing, &ignore_line(&path))).await.map_err(|e| format!(".gitignore : {e}"))?;
     request(&core, ws);
     Ok(())
 }
@@ -420,5 +523,92 @@ mod tests {
         assert_eq!(ignore_line("dist/app.js"), "/dist/app.js");
         assert_eq!(ignore_line("a[1]*.txt"), "/a\\[1\\]\\*.txt");
         assert_eq!(ignore_line("#notes"), "/\\#notes");
+    }
+
+    #[test]
+    fn gitignore_only_gets_a_line_appended() {
+        assert_eq!(with_line(b"", "/a"), b"/a\n");
+        assert_eq!(with_line(b"target\r\nnode_modules\r\n", "/a"), b"target\r\nnode_modules\r\n/a\r\n", "CRLF kept");
+        assert_eq!(with_line(b"target\r\n# \xff\xfe", "/a"), b"target\r\n# \xff\xfe\r\n/a\r\n", "bytes untouched, line ended first");
+        assert_eq!(with_line(b"target", "/a"), b"target\n/a\n");
+    }
+
+    #[test]
+    fn a_remote_url_s_password_never_reaches_the_log() {
+        let args = ["remote", "add", "o", "https://me:ghp_secret@github.com/o/r.git"];
+        let line = redact(&logged(&format!("git {}", args.join(" ")), "fatal: unable to access 'https://me:ghp_secret@github.com/o/r.git/'\n"));
+        assert!(!line.contains("ghp_secret"), "{line}");
+        assert!(line.contains("https://me@github.com/o/r.git"));
+        let e = GitError::AuthRequired { command: "git push https://me:ghp_secret@h/r".into(), output: "x https://me:ghp_secret@h/r".into() };
+        assert!(!describe(&e).contains("ghp_secret") && !serde_json::to_string(&e.redacted()).unwrap().contains("ghp_secret"));
+    }
+
+    /// `rev-parse` answers like git; a `fetch` stalls until it is cancelled; anything else succeeds at once.
+    struct StallingGit;
+
+    impl absinthe_git::GitRunner for StallingGit {
+        fn run(&self, cwd: &Path, args: &[std::ffi::OsString], _: Option<Vec<u8>>, _: bool, cancel: CancellationToken) -> absinthe_git::runner::BoxFuture<'static, std::io::Result<absinthe_git::GitOutput>> {
+            let first = args.iter().find(|a| !a.to_string_lossy().starts_with('-') && *a != "core.editor=true").map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
+            let root = cwd.to_string_lossy().replace('\\', "/");
+            Box::pin(async move {
+                let ok = |stdout: String| Ok(absinthe_git::GitOutput { status: 0, stdout: stdout.into_bytes(), stderr: String::new() });
+                match first.as_str() {
+                    "rev-parse" => ok(format!("{root}\n{root}/.git\n{root}/.git\n{root}/.git\n")),
+                    "fetch" => {
+                        cancel.cancelled().await;
+                        Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+                    }
+                    _ => ok(String::new()),
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn closing_the_project_cancels_a_stalled_write_and_frees_the_queue() {
+        let dir = std::env::temp_dir().join(format!("absinthe-git-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        let repo = Repo::discover(Arc::new(StallingGit), &dir).await.unwrap().unwrap();
+        let gits = Gits::default();
+        let ws = WorkspaceId(7);
+        let (id, token) = gits.begin(ws);
+        let stalled = tokio::spawn({
+            let repo = repo.clone();
+            async move { repo.apply(GitOp::Fetch { remote: None, prune: false }, token).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // The next write waits its turn behind the stalled fetch.
+        let (_, next_token) = gits.begin(ws);
+        let next = tokio::spawn({
+            let repo = repo.clone();
+            async move { repo.apply(GitOp::StageAll, next_token).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!stalled.is_finished() && !next.is_finished(), "the fetch holds the queue");
+        // The project closes: every write is cancelled, the fetch's git killed, the queue freed.
+        gits.cancel_project(ws);
+        let fetched = tokio::time::timeout(Duration::from_secs(5), stalled).await.expect("cancelled in time").unwrap();
+        assert_eq!(fetched, Err(GitError::Cancelled));
+        let staged = tokio::time::timeout(Duration::from_secs(5), next).await.expect("the queue moved on").unwrap();
+        assert_eq!(staged, Err(GitError::Cancelled), "a write waiting its turn is cancelled too");
+        assert!(!gits.cancel(ws, id), "nothing left to cancel");
+        // A new project's write runs: the repository's queue is free.
+        let (_, fresh) = gits.begin(ws);
+        assert!(tokio::time::timeout(Duration::from_secs(5), repo.apply(GitOp::StageAll, fresh)).await.expect("queue free").is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn annuler_cancels_one_write_only() {
+        let gits = Gits::default();
+        let ws = WorkspaceId(8);
+        let (a, ta) = gits.begin(ws);
+        let (_, tb) = gits.begin(ws);
+        assert!(gits.cancel(ws, a));
+        assert!(ta.is_cancelled() && !tb.is_cancelled());
+        gits.end(ws, a);
+        assert!(!gits.cancel(ws, a), "ended");
+        gits.cancel_all();
+        assert!(tb.is_cancelled(), "quitting cancels the rest");
     }
 }

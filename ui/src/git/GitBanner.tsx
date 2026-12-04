@@ -26,12 +26,12 @@ function message(e: GitError): string {
 }
 
 /** A banner of the panel (narrow: the message above its buttons). */
-function Banner({ tone, message, children }: { tone: "warning" | "error"; message: React.ReactNode; children: React.ReactNode }) {
+function Banner({ tone, message, children }: { tone: "warning" | "error"; message: React.ReactNode; children?: React.ReactNode }) {
   const colors = tone === "error" ? "border-danger/45 bg-danger-muted" : "border-accent-2/45 bg-accent-2-muted";
   return (
     <div role={tone === "error" ? "alert" : "status"} className={`mx-3 mb-2 flex flex-col gap-2 rounded-lg border px-2.5 py-2 text-[12px] ${colors}`}>
       <div className={tone === "error" ? "text-danger" : "text-accent-2"}>{message}</div>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
+      {children && <div className="flex flex-wrap gap-1.5">{children}</div>}
     </div>
   );
 }
@@ -48,8 +48,10 @@ export function GitBanner({ status }: { status: GitStatus }) {
   // « Réessayer dans un terminal » shows the command it types.
   const [command, setCommand] = useState<string | null>(null);
   useEffect(() => {
-    setCommand(null);
-    if (failure?.error.kind === "authRequired" && op) void core.gitCommandLine(windowLabel, op).then(setCommand, () => {});
+    const e = failure?.error;
+    // Another window's write: the command the error carries (redacted by the core).
+    setCommand(e?.kind === "authRequired" && !op ? e.command : null);
+    if (e?.kind === "authRequired" && op) void core.gitCommandLine(windowLabel, op).then(setCommand, () => {});
   }, [failure, op, windowLabel]);
 
   const output = () => { selectOutput(GIT_OUTPUT); showPanel("output"); };
@@ -75,13 +77,17 @@ export function GitBanner({ status }: { status: GitStatus }) {
   const shown = failure && !(failure.error.kind === "conflict" && stateLine) ? failure : null;
   return (
     <>
-      {stateLine && (
+      {stateLine && (st.kind === "bisecting" ? (
+        // No write of the panel ends a bisect (`git bisect reset`, in a terminal).
+        <Banner tone="warning" message={<>{stateLine}. Terminez-le dans un terminal : <code className="font-mono">git bisect reset</code></>} />
+      ) : (
         <Banner tone="warning" message={stateLine}>
           {sm("Continuer", () => void run({ kind: "continue" }))}
           {sm("Abandonner", () => void run({ kind: "abort" }))}
-          {st.kind === "rebasing" && sm("Passer", () => void run({ kind: "skip" }))}
+          {/* `--skip`: rebase, cherry-pick and revert (not merge). */}
+          {st.kind !== "merging" && sm("Passer", () => void run({ kind: "skip" }))}
         </Banner>
-      )}
+      ))}
       {shown && (
         <Banner
           tone={shown.error.kind === "diverged" || shown.error.kind === "noUpstream" ? "warning" : "error"}

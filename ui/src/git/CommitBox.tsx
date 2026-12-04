@@ -20,7 +20,7 @@ export const amendEntry = (amend: boolean, setAmend: (a: boolean) => void): Menu
   ({ type: "checkbox-item", key: "amend", label: "Amend (modifier le dernier commit)", checked: amend, onSelect: () => setAmend(!amend) });
 
 /** « Message du commit » (`Ctrl+Entrée` commits), « Commit (n fichiers) » (« Amend » in its menu), « Commit et push ». */
-export function CommitBox({ staged, amend, setAmend }: { staged: number; amend: boolean; setAmend: (a: boolean) => void }) {
+export function CommitBox({ staged, amend, setAmend, busy }: { staged: number; amend: boolean; setAmend: (a: boolean) => void; busy: boolean }) {
   const [message, setMessage] = useState("");
   const amendItem = amendEntry(amend, setAmend);
   const run = useRunOp();
@@ -28,7 +28,7 @@ export function CommitBox({ staged, amend, setAmend }: { staged: number; amend: 
   const menu = useContextMenu();
   const fail = useFail();
   const subject = message.split("\n")[0].length;
-  const can = message.trim() !== "" && (staged > 0 || amend);
+  const can = message.trim() !== "" && (staged > 0 || amend) && !busy;
 
   const commit = async (push: boolean) => {
     if (!can) return;

@@ -116,8 +116,17 @@ mod tests {
         assert_eq!(counter.most.load(Ordering::SeqCst), 1, "never two statuses at once");
         assert_eq!(*published.lock().unwrap(), vec![Ok(Some("main".to_string())), Ok(Some("main".to_string()))]);
 
+        // A status asked elsewhere (a loss to name) while the refresh reads one waits for it: still one at a time.
+        let repo = Repo { root: dir.clone(), git_dir: dir.join(".git"), common_dir: dir.join(".git"), runner: Arc::new(FakeGit(counter.clone())) };
+        refresher.request();
+        sleep(QUIET.as_millis() as u64 + 10).await;
+        let _ = repo.status().await;
+        sleep(500).await;
+        assert_eq!(counter.calls.load(Ordering::SeqCst), 4);
+        assert_eq!(counter.most.load(Ordering::SeqCst), 1, "a second status waited for the refresh's");
+
         // Nothing requested: nothing runs.
         sleep(10_000).await;
-        assert_eq!(counter.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(counter.calls.load(Ordering::SeqCst), 4);
     }
 }

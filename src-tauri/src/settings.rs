@@ -26,7 +26,8 @@ pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Setti
     if before.clippy_check != settings.clippy_check {
         apply_to_servers(&core.lsp, &settings);
     }
-    let git_changed = before.git_path != settings.git_path;
+    // The git to run, or the periodic fetch (its loop is started with each project's Git).
+    let git_changed = before.git_path != settings.git_path || before.git_fetch_minutes != settings.git_fetch_minutes;
     core.sink.to_all(CoreEvent::SettingsChanged { settings });
     if git_changed {
         crate::git::reopen_all(&app);

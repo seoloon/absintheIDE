@@ -44,7 +44,16 @@ export type GitOp =
 export type GitMissing = { kind: "notFound" } | { kind: "tooOld"; program: string; version: [number, number, number] };
 /** `git_status`: the latest status (`null`: no repository), why git cannot run, the repository root, and the exact
  * command « Installer Git sur le système » types. */
-export interface GitInfo { status: GitStatus | null; missing: GitMissing | null; root: string | null; systemInstall: string }
+export interface GitInfo {
+  /** `false` while the core still looks for git and the repository. */
+  ready: boolean;
+  status: GitStatus | null; missing: GitMissing | null; root: string | null;
+  /** Why git refused the repository (« dubious ownership »…). */
+  error: string | null;
+  systemInstall: string;
+  /** Writes under way (« Annuler »). */
+  running: number[];
+}
 
 export interface Groups { conflicts: GitEntry[]; staged: GitEntry[]; unstaged: GitEntry[]; untracked: GitEntry[] }
 
@@ -80,11 +89,14 @@ export interface GitView {
   /** `undefined`: not known yet. */
   info: GitInfo | undefined;
   running: number;
+  /** Writes ended since the window opened (lists that a write may change read again). */
+  done: number;
   /** The last write that failed (the banner), until dismissed or another write starts. */
   failure: { id: number; error: GitError } | null;
 }
 
-let view: GitView = { info: undefined, running: 0, failure: null };
+const EMPTY: GitView = { info: undefined, running: 0, done: 0, failure: null };
+let view: GitView = EMPTY;
 const watchers = new Set<() => void>();
 const running = new Set<number>();
 /** Writes of this window, by id (the banner retries them). */
@@ -99,7 +111,10 @@ function set(next: Partial<GitView>) {
   watchers.forEach((w) => w());
 }
 
-const refetch = () => invoke<GitInfo>("git_status", { window: window_ }).then((info) => set({ info }), () => {});
+const refetch = () => invoke<GitInfo>("git_status", { window: window_ }).then((info) => {
+  info.running.forEach((id) => running.add(id));
+  set({ info, running: running.size });
+}, () => {});
 
 type GitEvent =
   | { type: "gitStatus"; workspace: number; status: GitStatus | null }
@@ -109,11 +124,14 @@ type GitEvent =
 /** Follows the project's Git state in this window (from `Workbench`); returns the unbinding. */
 export function bindGit(windowLabel: string, workspace: number): () => void {
   window_ = windowLabel;
+  // Another project (or the same, again): nothing of the previous one stays.
+  running.clear(); ops.clear(); ended.clear(); waiting.clear();
+  view = EMPTY;
   const off = listen<GitEvent>("core", ({ payload: e }) => {
     if (e.workspace !== workspace) return;
     if (e.type === "gitStatus" && "status" in e) {
       // No repository, or no git (or no longer: git found again): the reason and the root come with `git_status`.
-      if (e.status === null || !view.info?.root || view.info.missing) void refetch();
+      if (e.status === null || !view.info?.ready || !view.info.root || view.info.missing) void refetch();
       else set({ info: { ...view.info, status: e.status } });
     } else if (e.type === "gitOp" && "state" in e) {
       if (e.state.kind === "running") {
@@ -123,11 +141,12 @@ export function bindGit(windowLabel: string, workspace: number): () => void {
       }
       running.delete(e.id);
       const error = e.state.kind === "failed" ? e.state.error : null;
-      ended.set(e.id, error);
-      waiting.get(e.id)?.(error);
-      waiting.delete(e.id);
+      const waiter = waiting.get(e.id);
+      if (waiter) { waiter(error); waiting.delete(e.id); } else ended.set(e.id, error);
+      // Kept for a `waitOp` that has not asked yet; never more than a few.
+      if (ended.size > 50) ended.delete(ended.keys().next().value!);
       // Cancelled by the user: nothing to tell.
-      set({ running: running.size, failure: error && error.kind !== "cancelled" ? { id: e.id, error } : view.failure });
+      set({ running: running.size, done: view.done + 1, failure: error && error.kind !== "cancelled" ? { id: e.id, error } : view.failure });
     }
   }, { target: windowLabel });
   void off.then(refetch);
@@ -142,14 +161,23 @@ export function useGit(): GitView {
 export async function startOp(op: GitOp): Promise<number> {
   const id = await invoke<number>("git_op", { window: window_, op });
   ops.set(id, op);
+  // It may have failed already: the banner renders again with its op (its action needs it).
+  if (view.failure?.id === id) set({});
   return id;
 }
 
 /** How write `id` ended: `null` when it succeeded. */
 export function waitOp(id: number): Promise<GitError | null> {
-  if (ended.has(id)) return Promise.resolve(ended.get(id)!);
+  if (ended.has(id)) {
+    const error = ended.get(id)!;
+    ended.delete(id);
+    return Promise.resolve(error);
+  }
   return new Promise((resolve) => waiting.set(id, resolve));
 }
+
+/** « Annuler »: every write under way in the project (git killed; each fails as cancelled). */
+export const cancelRunning = () => Promise.all([...running].map((id) => invoke<boolean>("git_cancel", { window: window_, id })));
 
 /** The write of this window that has `id`, if it was this window's. */
 export const opOf = (id: number): GitOp | undefined => ops.get(id);

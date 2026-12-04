@@ -95,7 +95,8 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
 
 /** The branch (click: the branch menu) and how far it is from its upstream (click: Pull / Push), as in jet-01. */
 function GitStatusItems() {
-  const status = useGit().info?.status;
+  const { info, running } = useGit();
+  const status = info?.status;
   const run = useRunOp();
   if (!status) return null;
   const button = `${item} hover:bg-surface-hover hover:text-text`;
@@ -112,8 +113,8 @@ function GitStatusItems() {
         <DropdownMenu
           align="start"
           items={[
-            { type: "item", key: "pull", label: `Pull (${status.behind} à récupérer)`, onSelect: () => void run({ kind: "pull", remote: null, strategy: null }) },
-            { type: "item", key: "push", label: `Push (${status.ahead} à envoyer)`, onSelect: () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease }) },
+            { type: "item", key: "pull", label: `Pull (${status.behind} à récupérer)`, disabled: running > 0, onSelect: () => void run({ kind: "pull", remote: null, strategy: null }) },
+            { type: "item", key: "push", label: `Push (${status.ahead} à envoyer)`, disabled: running > 0, onSelect: () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease }) },
           ]}
           trigger={(open) => (
             <Tooltip label={`${status.ahead} commit(s) à envoyer, ${status.behind} à récupérer (${status.upstream})`}>

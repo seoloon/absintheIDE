@@ -27,6 +27,19 @@ pub enum GitError {
 }
 
 impl GitError {
+    /// The same error without any password of a URL it quotes (the IDE shows and logs errors).
+    pub fn redacted(self) -> Self {
+        use crate::refs::redact;
+        match self {
+            GitError::Locked { output } => GitError::Locked { output: redact(&output) },
+            GitError::AuthRequired { command, output } => GitError::AuthRequired { command: redact(&command), output: redact(&output) },
+            GitError::Rejected { reason } => GitError::Rejected { reason: redact(&reason) },
+            GitError::Conflict { output } => GitError::Conflict { output: redact(&output) },
+            GitError::Failed { command, stderr, code } => GitError::Failed { command: redact(&command), stderr: redact(&stderr), code },
+            other => other,
+        }
+    }
+
     /// git could not be run or waited for.
     pub fn io(command: String, e: io::Error) -> Self {
         match e.kind() {
@@ -77,6 +90,8 @@ mod tests {
         assert_eq!(classify(REJECTED, 1), GitError::Rejected { reason: REJECTED.trim().into() });
         assert_eq!(classify(CONFLICT, 1), GitError::Conflict { output: CONFLICT.into() });
         assert_eq!(classify(LOCKED, 128), GitError::Locked { output: LOCKED.into() });
+        let leaked = GitError::Failed { command: "git remote add o https://u:tok@h/r".into(), stderr: "fatal: 'https://u:tok@h/r' x".into(), code: 1 };
+        assert_eq!(leaked.redacted(), GitError::Failed { command: "git remote add o https://u@h/r".into(), stderr: "fatal: 'https://u@h/r' x".into(), code: 1 });
         // A server that cannot be reached is not a question of credentials.
         assert_eq!(classify(REFUSED, 128), GitError::Failed { command: "git push".into(), stderr: REFUSED.into(), code: 128 });
     }

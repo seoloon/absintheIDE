@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Kbd, Switch, TextField } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
+import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
 import { BINDINGS } from "../workbench/keymap";
 import { useShortcutLabel } from "../workbench/shortcuts";
@@ -94,13 +95,16 @@ function GitSettings() {
   const [path, setPath] = useState(s.gitPath ?? "");
   const [minutes, setMinutes] = useState(String(s.gitFetchMinutes));
   const [found, setFound] = useState("…");
+  // MinGit installed or removed, or the path changed: the projects found git again.
+  const git = useGit().info;
+  const located = `${git?.missing?.kind}:${git?.root}`;
   useEffect(() => setPath(s.gitPath ?? ""), [s.gitPath]);
   useEffect(() => {
     void core.gitLocate().then(
       (g) => setFound(`git ${g.version.join(".")} (${SOURCE[g.source]}) : ${g.program}`),
       (e: { kind?: string; version?: number[] }) => setFound(e.kind === "tooOld" ? `git ${e.version?.join(".")} : trop ancien (2.40 minimum)` : "Aucun git trouvé"),
     );
-  }, [s.gitPath]);
+  }, [s.gitPath, located]);
   const savePath = () => { const p = path.trim() || null; if (p !== s.gitPath) void updateSettings({ gitPath: p }); };
   const saveMinutes = () => {
     const n = Math.max(0, Math.min(1440, Math.round(Number(minutes) || 0)));

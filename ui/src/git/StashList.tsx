@@ -13,7 +13,8 @@ export function StashList({ status }: { status: GitStatus }) {
   const run = useRunOp();
   const menu = useContextMenu();
   const [stashes, setStashes] = useState<GitStash[]>([]);
-  useEffect(() => void core.gitStashes(windowLabel).then(setStashes, () => setStashes([])), [status, windowLabel]);
+  // The status counts them: read again only when that changes.
+  useEffect(() => void core.gitStashes(windowLabel).then(setStashes, () => setStashes([])), [status.stashCount, windowLabel]);
   if (!stashes.length) return null;
   const items = (s: GitStash): MenuEntry[] => [
     { type: "item", key: "apply", label: "Appliquer", onSelect: () => void run({ kind: "stashApply", index: s.index, pop: false }) },

@@ -27,6 +27,13 @@ pub trait GitRunner: Send + Sync {
     fn run(&self, cwd: &Path, args: &[OsString], stdin: Option<Vec<u8>>, read_only: bool, cancel: CancellationToken) -> BoxFuture<'static, io::Result<GitOutput>>;
 }
 
+/// The arguments `git` gets. A read (a status the IDE starts by itself) never runs a program the repository's config
+/// names: `core.fsmonitor` can be a hook path in an untrusted clone.
+fn command_args(args: &[OsString], read_only: bool) -> Vec<OsString> {
+    let fixed: &[&str] = if read_only { &["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false"] } else { &["-c", "core.quotepath=false", "-c", "color.ui=false"] };
+    fixed.iter().map(OsString::from).chain(args.iter().cloned()).collect()
+}
+
 #[cfg(unix)]
 unsafe extern "C" {
     fn setsid() -> i32;
@@ -40,7 +47,7 @@ pub struct LocalGit {
 impl GitRunner for LocalGit {
     fn run(&self, cwd: &Path, args: &[OsString], stdin: Option<Vec<u8>>, read_only: bool, cancel: CancellationToken) -> BoxFuture<'static, io::Result<GitOutput>> {
         let mut cmd = process::command(&self.program);
-        cmd.args(["-c", "core.quotepath=false", "-c", "color.ui=false"]).args(args).current_dir(cwd);
+        cmd.args(command_args(args, read_only)).current_dir(cwd);
         // Never a prompt nobody sees; LC_ALL/LANG untouched: messages stay in the user's language.
         cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat");
         if read_only {
@@ -80,5 +87,20 @@ impl GitRunner for LocalGit {
                 () = cancel.cancelled() => Err(io::Error::from(io::ErrorKind::Interrupted)),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_never_run_the_repository_fsmonitor() {
+        let args = [OsString::from("status")];
+        let read = command_args(&args, true);
+        assert!(read.windows(2).any(|w| w[0] == "-c" && w[1] == "core.fsmonitor=false"), "{read:?}");
+        assert_eq!(read.last().unwrap(), "status", "git's own arguments after the -c options");
+        // A write is the user's: their fsmonitor applies, as on the command line.
+        assert!(!command_args(&args, false).iter().any(|a| a == "core.fsmonitor=false"));
     }
 }

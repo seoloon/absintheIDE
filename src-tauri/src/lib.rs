@@ -232,6 +232,7 @@ pub fn run() {
             git::git_status,
             git::git_output,
             git::git_op,
+            git::git_cancel,
             git::git_loss,
             git::git_command_line,
             git::git_retry_in_terminal,
@@ -259,6 +260,8 @@ pub fn run() {
             if quits_when_no_window(Platform::current()) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
+                    // Git writes under way (a stalled push) are killed with their job; cancelled first, cleanly.
+                    app.state::<Core>().git.cancel_all();
                     cargo::stop_all(&app).await;
                     app.state::<Core>().dap.stop_all().await;
                     app.state::<Core>().lsp.shutdown_all().await;
