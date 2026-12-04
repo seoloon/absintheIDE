@@ -122,6 +122,7 @@ test("debugging_keys_are_the_window_s_and_f9_the_editor_s", () => {
   assert.equal(matchShortcut(key("F5", { shiftKey: true }), false), "debugStop");
   assert.equal(matchShortcut(key("F5", { ctrlKey: true }), false), "debugRun");
   assert.equal(matchShortcut(key("F5", { ctrlKey: true }), true), "debugRun", "macOS too: Ctrl+F5");
+  assert.equal(matchShortcut(key("F6"), false), "debugPause");
   assert.equal(matchShortcut(key("F10"), false), "stepOver");
   assert.equal(matchShortcut(key("F11"), false), "stepInto");
   assert.equal(matchShortcut(key("F11", { shiftKey: true }), false), "stepOut");
@@ -131,7 +132,7 @@ test("debugging_keys_are_the_window_s_and_f9_the_editor_s", () => {
   assert.equal(shortcutLabel("debugStop", false), "Maj+F5");
   assert.equal(shortcutLabel("stepOut", true), "⇧F11");
   // A focused terminal does not keep them.
-  for (const id of ["debugStart", "debugRun", "debugStop", "stepOver", "stepInto", "stepOut"] as const) assert.equal(terminalKeeps(id, false), false, id);
+  for (const id of ["debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut"] as const) assert.equal(terminalKeeps(id, false), false, id);
 });
 
 test("no_two_bindings_share_a_key", () => {

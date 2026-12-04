@@ -233,7 +233,8 @@ enum Pending {
     Initialize,
     /// `launch` or `attach`.
     Start,
-    Breakpoints(PathBuf),
+    /// The file, and the lines asked for in order (the answer is 1:1 with them).
+    Breakpoints(PathBuf, Vec<u32>),
     Other,
 }
 
@@ -281,7 +282,10 @@ fn drain(mut r: Box<dyn AsyncRead + Send + Unpin>, tail: Arc<Mutex<String>>, con
         let mut buf = vec![0; 4096];
         while let Ok(n @ 1..) = r.read(&mut buf).await {
             let text = String::from_utf8_lossy(&buf[..n]);
-            push_capped(&mut tail.lock().unwrap(), &text, STDERR_CAP);
+            // The tail explains an adapter's failure: its stderr, not the program's output.
+            if console.as_ref().is_none_or(|(_, category)| *category == "stderr") {
+                push_capped(&mut tail.lock().unwrap(), &text, STDERR_CAP);
+            }
             if let Some((tx, category)) = &console {
                 let _ = tx.send(Cmd::Program(category, text.into_owned()));
             }
@@ -387,6 +391,7 @@ impl Actor {
         if !crate::launch::debugs(&self.start.adapter.id, path) {
             return;
         }
+        let lines: Vec<u32> = self.start.breakpoints.of(path).iter().map(|b| b.line).collect();
         let breakpoints: Vec<Value> = self
             .start
             .breakpoints
@@ -398,7 +403,7 @@ impl Actor {
             })
             .collect();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        self.send("setBreakpoints", json!({ "source": { "name": name, "path": path }, "breakpoints": breakpoints }), Pending::Breakpoints(path.to_path_buf())).await;
+        self.send("setBreakpoints", json!({ "source": { "name": name, "path": path }, "breakpoints": breakpoints }), Pending::Breakpoints(path.to_path_buf(), lines)).await;
     }
 
     /// What the adapter made of `path`'s breakpoints (verified or not, moved), for the gutters.
@@ -508,8 +513,14 @@ impl Actor {
                             self.configuration_done().await;
                         }
                     }
-                    Pending::Breakpoints(path) if ok => {
-                        let list = msg.pointer("/body/breakpoints").and_then(Value::as_array).cloned().unwrap_or_default();
+                    Pending::Breakpoints(path, lines) if ok => {
+                        let mut list = msg.pointer("/body/breakpoints").and_then(Value::as_array).cloned().unwrap_or_default();
+                        // `requested`: the line it answers for, as the adapter may move it (a blank line) or omit `line`.
+                        for (b, line) in list.iter_mut().zip(lines) {
+                            if let Some(b) = b.as_object_mut() {
+                                b.insert("requested".into(), line.into());
+                            }
+                        }
                         self.verified(&path, list);
                     }
                     Pending::Start if !ok => return Err(Some(format!("L'adaptateur de débogage a refusé de démarrer le programme : {}", error()))),
@@ -520,7 +531,7 @@ impl Actor {
                         }
                         let _ = reply.send(if ok { Ok(msg.get("body").cloned().unwrap_or(Value::Null)) } else { Err(error()) });
                     }
-                    Pending::Start | Pending::Breakpoints(_) | Pending::Other => {}
+                    Pending::Start | Pending::Breakpoints(..) | Pending::Other => {}
                 }
             }
             Some("event") => {
@@ -585,6 +596,9 @@ impl Actor {
                     Cmd::FromAdapter(m) if m["type"] == "response" && m["request_seq"] == seq => return,
                     Cmd::Exited(_) => return,
                     Cmd::Request { reply, .. } => drop(reply.send(Err(ENDED.into()))),
+                    // The program's last words, printed as it ends.
+                    Cmd::Program(category, output) => self.output(json!({ "category": category, "output": output })),
+                    Cmd::FromAdapter(m) if m["event"] == "output" && m["body"]["category"] != "telemetry" => self.output(m["body"].clone()),
                     _ => {}
                 }
             }
@@ -818,6 +832,7 @@ mod tests {
                             send(&mut w, event("output", json!({ "category": "telemetry", "output": "rien" }))).await;
                         }
                         "disconnect" => {
+                            send(&mut w, event("output", json!({ "category": "stdout", "output": "adieu" }))).await;
                             send(&mut w, ok(json!({}))).await;
                             return;
                         }
@@ -911,6 +926,8 @@ mod tests {
         until("terminée", || !terminated(&sink).is_empty()).await;
         assert_eq!(terminated(&sink), [json!([id, null])]);
         assert_eq!(fake.request(1, "disconnect")["arguments"], json!({ "terminateDebuggee": true }));
+        let last = events(&sink, |e| if let CoreEvent::DebugOutput { items, .. } = e { Some(Value::Array(items.clone())) } else { None });
+        assert_eq!(last.last(), Some(&json!([{ "category": "stdout", "output": "bonjour\nadieu" }])), "printed while it stopped: kept");
         assert!(dap.sessions().is_empty());
         assert_eq!(dap.request(id, "threads", json!({})).await.unwrap_err(), ENDED);
         assert_eq!(fake.launches.load(Ordering::SeqCst), 1);
@@ -973,8 +990,8 @@ mod tests {
         // The gutter learns what the adapter made of them: verified, then not (a `breakpoint` event).
         let path = main_rs().display().to_string();
         until("vérifiés", || verified(&sink).len() == 3).await;
-        assert_eq!(verified(&sink)[0], json!([path, [{ "id": 3, "verified": true, "line": 3 }]]));
-        let unverified = json!({ "id": 3, "verified": false, "line": 3, "message": "pas encore chargé" });
+        assert_eq!(verified(&sink)[0], json!([path, [{ "id": 3, "verified": true, "line": 3, "requested": 3 }]]));
+        let unverified = json!({ "id": 3, "verified": false, "line": 3, "requested": 3, "message": "pas encore chargé" });
         assert_eq!(verified(&sink)[1], json!([path, [unverified]]));
         assert_eq!(verified(&sink)[2], json!([path, [unverified, { "id": 9, "verified": true, "line": 3, "source": { "path": main_rs() } }]]));
         assert_eq!(dap.sessions()[0].breakpoints[&main_rs()][0]["verified"], false, "for windows that open later");

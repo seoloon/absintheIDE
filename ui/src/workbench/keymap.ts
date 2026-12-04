@@ -3,7 +3,7 @@
 export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems" | "cargoBuild"
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
-  | "debugStart" | "debugRun" | "debugStop" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint";
+  | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -41,6 +41,7 @@ export const BINDINGS: Binding[] = [
   { id: "debugStart", label: "Déboguer / Continuer", key: "f5", display: "F5" },
   { id: "debugRun", label: "Lancer sans débogage", key: "f5", display: "F5", ctrl: true },
   { id: "debugStop", label: "Arrêter le débogage", key: "f5", display: "F5", shift: true },
+  { id: "debugPause", label: "Mettre en pause", key: "f6", display: "F6" },
   { id: "stepOver", label: "Pas à pas principal", key: "f10", display: "F10" },
   { id: "stepInto", label: "Pas à pas détaillé (entrer)", key: "f11", display: "F11" },
   { id: "stepOut", label: "Pas à pas sortant (sortir)", key: "f11", display: "F11", shift: true },
@@ -89,5 +90,5 @@ export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.pl
  * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build and the
  * debugging keys stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "debugStart", "debugRun", "debugStop", "stepOver", "stepInto", "stepOut"].includes(id);
+  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut"].includes(id);
 }

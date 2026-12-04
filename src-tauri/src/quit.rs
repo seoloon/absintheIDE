@@ -60,9 +60,14 @@ pub fn request_quit(app: &AppHandle) {
 /// Saves every project's layout, then exits (the user confirmed, or nothing would be lost).
 async fn quit_now(app: &AppHandle) {
     let wss: Vec<_> = app.state::<Core>().app.lock().unwrap().workspaces().map(|w| w.id).collect();
-    let layouts: Vec<_> = wss.into_iter().filter_map(|ws| snapshot_layout(app, ws)).collect();
+    let layouts: Vec<_> = wss.iter().filter_map(|ws| snapshot_layout(app, *ws)).collect();
     let store = app.state::<Core>().store.clone();
+    let breakpoints = app.state::<Core>().breakpoints.clone();
+    for ws in &wss {
+        breakpoints.close(*ws);
+    }
     let _ = tauri::async_runtime::spawn_blocking(move || {
+        breakpoints.save_closed();
         for (root, layout) in layouts {
             if let Err(e) = store.save_layout(&root, &layout) {
                 eprintln!("layout not saved for {}: {e}", root.display());

@@ -160,8 +160,10 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
     }
     tauri::async_runtime::spawn(crate::cargo::stop_project(app.clone(), ws));
     core.dap.stop_project(ws);
+    // Forgotten now (a quick reopen reads this state, not the file being written), written in the background.
+    core.breakpoints.close(ws);
     let breakpoints = core.breakpoints.clone();
-    tauri::async_runtime::spawn_blocking(move || breakpoints.close(ws));
+    tauri::async_runtime::spawn_blocking(move || breakpoints.save_closed());
     for w in windows {
         core.docks.lock().unwrap().remove(&w);
         if Some(&w) == keep.as_ref() {

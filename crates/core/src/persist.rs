@@ -79,6 +79,11 @@ pub struct Store {
     dir: PathBuf,
 }
 
+/// SHA-256 of `data`, in hex.
+pub fn fingerprint(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Writes `data` to a temporary file beside `p`, then renames it: `p` is never left half-written.
 pub fn write_atomic_sync(p: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(dir) = p.parent() {
@@ -134,9 +139,7 @@ impl Store {
     fn project_file(&self, root: &Path, folder: &str) -> PathBuf {
         let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let key = canonical.to_string_lossy().replace('\\', "/");
-        let hash = Sha256::digest(key.as_bytes());
-        let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.join(folder).join(format!("{hex}.json"))
+        self.dir.join(folder).join(format!("{}.json", fingerprint(key.as_bytes())))
     }
 
     pub fn load_layout(&self, root: &Path) -> Option<WorkspaceLayout> {

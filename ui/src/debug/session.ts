@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { core, onCore, type Breakpoint, type DapStopped, type DebugOutput, type LaunchConfig, type SessionInfo } from "../lib/core";
+import { core, onCore, type Breakpoint, type StartOutcome, type DapStopped, type DebugOutput, type LaunchConfig, type SessionInfo } from "../lib/core";
 
 // The window's view of the project's debugging (conception §9): sessions belong to the core and outlive the window;
 // this store only mirrors them (`debug_state` when the window opens, then the `debug*` events) and asks the core.
@@ -74,9 +74,11 @@ export const current = (v: DebugView = view): SessionInfo | undefined =>
 export function verification(v: DebugView, path: string, line: number): { state: "idle" | "verified" | "unverified"; message?: string } {
   const lists = v.sessions.flatMap((s) => Object.entries(s.breakpoints).filter(([p]) => samePath(p, path)).map(([, l]) => l));
   if (!lists.length) return { state: "idle" };
-  const all = lists.flat();
-  if (all.some((b) => b.verified && b.line === line)) return { state: "verified" };
-  return { state: "unverified", message: all.find((b) => b.line === line)?.message };
+  // The core tags each answer with the line it was asked for (the adapter may move it, or omit `line`).
+  const mine = lists.flat().filter((b) => (b.requested ?? b.line) === line);
+  const taken = mine.find((b) => b.verified);
+  if (taken) return { state: "verified", message: taken.line && taken.line !== line ? `déplacé ligne ${taken.line}` : undefined };
+  return { state: "unverified", message: mine.find((b) => b.message)?.message };
 }
 
 const CAP = 256 * 1024;
@@ -205,10 +207,24 @@ export const chooseConfig = (name: string) => set({ chosen: name });
 export const setBusy = (busy: string | null) => set({ busy });
 export const clearConsole = () => set({ console: [] });
 
-/** Starts configuration `name` (`noDebug`: « Lancer »); the console starts afresh. */
-export async function startConfig(windowLabel: string, name: string, noDebug: boolean) {
-  set({ chosen: name, console: [] });
-  markStarted(await core.debugStart(windowLabel, name, noDebug));
+/** Starts configuration `name` (`noDebug`: « Lancer »); the console starts afresh. Not allowed yet in this project:
+ * the outcome says what it runs (the caller asks, then `debugApprove`). */
+export async function startConfig(windowLabel: string, name: string, noDebug: boolean): Promise<StartOutcome> {
+  set({ chosen: name });
+  const r = await core.debugStart(windowLabel, name, noDebug);
+  if (r.kind === "started") {
+    set({ console: [] });
+    markStarted(r.session);
+  }
+  return r;
+}
+
+/** « Pause » (`F6`): the running program stops where it is (the first thread for adapters that want one). */
+export async function pause() {
+  const s = current();
+  if (!s || view.active != null) return;
+  const { threads } = await core.debugRequest<{ threads: { id: number }[] }>(s.id, "threads", {});
+  await core.debugRequest(s.id, "pause", { threadId: threads[0]?.id ?? 0 });
 }
 
 /** « Continuer », « Pas à pas »…: the stopped session's thread. */

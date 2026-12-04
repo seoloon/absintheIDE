@@ -1,16 +1,16 @@
 import { useEffect, useRef } from "react";
-import { ArrowDownToDot, ArrowUpFromDot, ChevronDown, LoaderCircle, Play, Redo2 } from "lucide-react";
+import { ArrowDownToDot, ArrowUpFromDot, ChevronDown, LoaderCircle, Pause, Play, Redo2 } from "lucide-react";
 import { DropdownMenu, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import type { DockviewApi } from "dockview-react";
 import { Tooltip } from "../lib/Tooltip";
-import { core, type CargoTarget, type DebugProposal } from "../lib/core";
+import { core, type CargoTarget, type DebugCommand, type DebugProposal } from "../lib/core";
 import { useFail } from "../lib/clipboard";
 import { baseName } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import type { ShortcutId } from "../workbench/keymap";
 import { bindShortcuts } from "../workbench/shortcuts";
-import { chooseConfig, current, debugView, refreshDebug, setBusy, startConfig, step, stopCurrent, useDebug } from "./session";
+import { chooseConfig, current, debugView, pause, refreshDebug, setBusy, startConfig, step, stopCurrent, useDebug } from "./session";
 
 /** Files js-debug runs with Node (a script of the project, debugged without writing a configuration by hand). */
 export const nodeScript = (path: string) => /\.(m|c)?(j|t)s$/i.test(path);
@@ -21,6 +21,33 @@ export function activeEditorPath(dock: DockviewApi | null): string | null {
   return kind?.type === "editor" ? kind.path ?? null : null;
 }
 
+/** A start, a proposal or a dialog of this window is under way: F5 and the buttons do not start a second one. */
+let inFlight = false;
+async function once(run: () => Promise<unknown>) {
+  if (inFlight) return;
+  inFlight = true;
+  try {
+    await run();
+  } finally {
+    inFlight = false;
+  }
+}
+
+const pre = "selectable max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px] text-text";
+
+/** What a configuration runs, as the core resolved it (one line per part). */
+function commandText(c: DebugCommand): string {
+  const quote = (w: string) => (/\s/.test(w) ? `"${w}"` : w);
+  return [
+    `type       ${c.kind} (${c.request})`,
+    c.runtime.length ? `exécutable ${c.runtime.map(quote).join(" ")}` : "",
+    c.program.length ? `programme  ${c.program.map(quote).join(" ")}` : "",
+    c.cwd ? `dossier    ${c.cwd}` : "",
+    c.env.length ? `env        ${c.env.join(" ")}` : "",
+    ...c.other.map((o) => `option     ${o}`),
+  ].filter(Boolean).join("\n");
+}
+
 /** Everything that starts, drives and stops debugging, for the toolbar, the shortcuts and the editors' menus. */
 export function useDebugActions() {
   const { windowLabel, dock, showPanel } = useWorkbench();
@@ -28,12 +55,33 @@ export function useDebugActions() {
   const fail = useFail();
   const show = () => { showPanel("debugConsole"); showPanel("debug"); };
 
-  const start = (name: string, noDebug: boolean) => {
+  /** Starts `name`. A configuration of `.absinthe/launch.toml` not allowed in this project yet (a cloned repository's,
+   * or changed since) first shows what it runs; once allowed, it starts without asking until it changes. */
+  const start = async (name: string, noDebug: boolean) => {
+    let r = await startConfig(windowLabel, name, noDebug);
+    if (r.kind === "approve") {
+      const ok = await dialogs.confirm({
+        title: `Autoriser « ${name} » à s’exécuter ?`,
+        body: (
+          <div className="flex flex-col gap-2">
+            <span>Cette configuration de .absinthe/launch.toml lance :</span>
+            <pre className={pre}>{commandText(r.command)}</pre>
+            <span className="text-text-muted">Elle sera redemandée si elle change.</span>
+          </div>
+        ),
+        confirmLabel: noDebug ? "Autoriser et lancer" : "Autoriser et déboguer",
+        destructive: false,
+      });
+      if (ok !== true) return;
+      await core.debugApprove(windowLabel, r.hash);
+      r = await startConfig(windowLabel, name, noDebug);
+      if (r.kind !== "started") return;
+    }
     show();
-    startConfig(windowLabel, name, noDebug).catch(fail);
   };
 
-  /** Asks before writing `.absinthe/launch.toml` (its exact new text), then starts the configuration. */
+  /** Asks before writing `.absinthe/launch.toml` (its exact new text), then starts the configuration. A configuration
+   * of that name already there goes through `start`'s own check. */
   const confirmAndStart = async (p: DebugProposal, noDebug: boolean) => {
     if (!p.exists) {
       const ok = await dialogs.confirm({
@@ -41,7 +89,7 @@ export function useDebugActions() {
         body: (
           <div className="flex flex-col gap-2">
             <span>{p.creates ? "Ce fichier sera créé dans le projet :" : "Ces lignes seront ajoutées à la fin du fichier :"}</span>
-            <pre className="selectable max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px] text-text">{p.text}</pre>
+            <pre className={pre}>{p.text}</pre>
           </div>
         ),
         confirmLabel: noDebug ? "Écrire et lancer" : "Écrire et déboguer",
@@ -51,17 +99,20 @@ export function useDebugActions() {
       await core.debugAddConfiguration(windowLabel, p.config);
       await refreshDebug(windowLabel);
     }
-    start(p.config.name, noDebug);
+    await start(p.config.name, noDebug);
   };
 
-  const debugFile = (path: string, noDebug = false) => void core.debugPropose(windowLabel, { path }).then((p) => confirmAndStart(p, noDebug)).catch(fail);
+  const debugFile = (path: string, noDebug = false) =>
+    void once(() => core.debugPropose(windowLabel, { path }).then((p) => confirmAndStart(p, noDebug))).catch(fail);
 
-  /** « Déboguer » of a rust-analyzer runnable: built for the debugger, then its configuration. */
+  /** « Déboguer » of a rust-analyzer runnable: built as the project's Cargo run (its panel shows it, ■ stops it), then
+   * its configuration. */
   const debugCargo = (target: CargoTarget) => {
+    showPanel("cargo");
     setBusy("Compilation…");
-    void core.debugPropose(windowLabel, { cargo: target })
+    void once(() => core.debugPropose(windowLabel, { cargo: target })
       .finally(() => setBusy(null))
-      .then((p) => confirmAndStart(p, false))
+      .then((p) => confirmAndStart(p, false)))
       .catch((e) => dialogs.confirm({
         title: "Débogage impossible",
         body: <pre className="selectable max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] text-text">{String(e)}</pre>,
@@ -74,16 +125,16 @@ export function useDebugActions() {
   const debugOrContinue = (noDebug = false) => {
     const v = debugView();
     if (!noDebug && v.active != null) return void step("continue").catch(fail);
-    if (v.sessions.length || v.busy) return;
-    if (v.chosen) return start(v.chosen, noDebug);
+    if (v.sessions.length || v.busy || inFlight) return;
+    if (v.chosen) return void once(() => start(v.chosen!, noDebug)).catch(fail);
     const path = activeEditorPath(dock);
     if (path && nodeScript(path)) return debugFile(path, noDebug);
-    void dialogs.confirm({
+    void once(() => dialogs.confirm({
       title: "Aucune configuration de débogage",
       body: v.configError ?? "Ouvrez un script Node (.js, .ts) puis « Déboguer », ou utilisez « Déboguer » du ▶ d’une fonction Rust dans la marge. Les configurations vont dans .absinthe/launch.toml.",
       confirmLabel: "Fermer",
       destructive: false,
-    });
+    }));
   };
 
   return {
@@ -91,6 +142,7 @@ export function useDebugActions() {
     debugFile,
     debugCargo,
     step: (command: "next" | "stepIn" | "stepOut") => void step(command).catch(fail),
+    pause: () => void pause().catch(fail),
     stop: stopCurrent,
   };
 }
@@ -126,6 +178,7 @@ export function DebugToolbar({ className }: { className: string }) {
     if (id === "debugStart") a.debugOrContinue();
     else if (id === "debugRun") a.debugOrContinue(true);
     else if (id === "debugStop") a.stop();
+    else if (id === "debugPause") a.pause();
     else if (id === "stepOver") a.step("next");
     else if (id === "stepInto") a.step("stepIn");
     else if (id === "stepOut") a.step("stepOut");
@@ -172,7 +225,10 @@ export function DebugToolbar({ className }: { className: string }) {
       />
       {session ? (
         <>
-          {button("debugStart", "Continuer", <Play size={16} strokeWidth={1.75} />, () => actions.debugOrContinue(), { disabled: !stopped, color: "text-accent" })}
+          {/* Continuer while stopped, Pause while it runs (same place, as in VS Code). */}
+          {stopped
+            ? button("debugStart", "Continuer", <Play size={16} strokeWidth={1.75} />, () => actions.debugOrContinue(), { color: "text-accent" })
+            : button("debugPause", "Mettre en pause", <Pause size={16} strokeWidth={1.75} />, actions.pause, { color: "text-accent" })}
           {button("stepOver", "Pas à pas principal", <Redo2 size={16} strokeWidth={1.75} />, () => actions.step("next"), { disabled: !stopped })}
           {button("stepInto", "Entrer", <ArrowDownToDot size={16} strokeWidth={1.75} />, () => actions.step("stepIn"), { disabled: !stopped })}
           {button("stepOut", "Sortir", <ArrowUpFromDot size={16} strokeWidth={1.75} />, () => actions.step("stepOut"), { disabled: !stopped })}

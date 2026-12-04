@@ -211,6 +211,7 @@ pub fn run() {
             cargo::cargo_terminal,
             debug::debug_state,
             debug::debug_start,
+            debug::debug_approve,
             debug::debug_request,
             debug::debug_stop,
             debug::debug_toggle_breakpoint,

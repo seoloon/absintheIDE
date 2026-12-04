@@ -35,7 +35,7 @@ export type CoreEvent =
 /** A project breakpoint (`line`: 1-based). */
 export interface Breakpoint { line: number; condition?: string }
 /** What an adapter made of a breakpoint (DAP `Breakpoint`). */
-export interface DapBreakpoint { id?: number; verified: boolean; line?: number; message?: string }
+export interface DapBreakpoint { id?: number; verified: boolean; line?: number; message?: string; /** The line it answers for (core). */ requested?: number }
 /** DAP `stopped` body. */
 export interface DapStopped { reason: string; threadId?: number; description?: string; text?: string; allThreadsStopped?: boolean }
 /** A piece of a session's console (`category`: `stdout`, `stderr`, `console`…). */
@@ -51,6 +51,10 @@ export interface DebugState {
   configurations: LaunchConfig[]; error: string | null; file: boolean; sessions: SessionInfo[];
   breakpoints: { files: Record<string, Breakpoint[]> };
 }
+/** What a `.absinthe/launch.toml` configuration runs, shown before it first does (`env`: names, values masked). */
+export interface DebugCommand { kind: string; request: string; runtime: string[]; program: string[]; cwd: string | null; env: string[]; other: string[] }
+/** `debug_start`: started, or not allowed in this project yet (or changed since): show `command`, then `debugApprove`. */
+export type StartOutcome = { kind: "started"; session: number } | { kind: "approve"; hash: string; command: DebugCommand };
 /** A configuration to add to `.absinthe/launch.toml`: `text` is exactly what gets written. */
 export interface DebugProposal { config: LaunchConfig; text: string; creates: boolean; exists: boolean }
 /** What « Déboguer » of a rust-analyzer runnable builds. */
@@ -142,7 +146,8 @@ export const core = {
   cargoTerminal: (window: string, args: string[], cwd?: string) => invoke<PanelInfo>("cargo_terminal", { window, args, cwd: cwd ?? null }),
   debugState: (window: string) => invoke<DebugState>("debug_state", { window }),
   /** `noDebug`: « Lancer », without the debugger. */
-  debugStart: (window: string, name: string, noDebug: boolean) => invoke<number>("debug_start", { window, name, noDebug }),
+  debugStart: (window: string, name: string, noDebug: boolean) => invoke<StartOutcome>("debug_start", { window, name, noDebug }),
+  debugApprove: (window: string, hash: string) => invoke<void>("debug_approve", { window, hash }),
   debugRequest: <T>(session: number, command: string, args: object) => invoke<T>("debug_request", { session, command, arguments: args }),
   debugStop: (session: number) => invoke<void>("debug_stop", { session }),
   debugToggleBreakpoint: (window: string, path: string, line: number) => invoke<void>("debug_toggle_breakpoint", { window, path, line }),

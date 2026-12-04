@@ -82,6 +82,7 @@ pub async fn open_document(core: State<'_, Core>, workspace: WorkspaceId, doc: D
 /// `false` = refused (not on the current version): the view pulls, rebases and pushes again.
 #[tauri::command]
 pub async fn push_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId, version: u64, updates: Vec<Update>) -> Result<bool, String> {
+    let mut moved = None;
     let result = {
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
@@ -90,10 +91,11 @@ pub async fn push_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: Do
         let result = d.push(version, updates).map(|v| (v, was_dirty != d.is_dirty()));
         if result.is_ok() {
             crate::lsp::changed(&core, workspace, d, version);
-            crate::debug::changed(&core, workspace, d, before, version);
+            moved = crate::debug::changed(&core, workspace, d, before, version);
         }
         result
     };
+    crate::debug::notify(&core, workspace, moved);
     match result {
         Ok((version, dirty_changed)) => {
             emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });
@@ -125,6 +127,7 @@ pub async fn save_doc(core: &Core, workspace: WorkspaceId, doc: DocId) -> Result
     };
     // Read back just before writing: an external change the watcher has not reported yet is not overwritten.
     let disk = core.fs.read(&path).await.ok();
+    let mut moved = None;
     let prepared = {
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
@@ -133,10 +136,11 @@ pub async fn save_doc(core: &Core, workspace: WorkspaceId, doc: DocId) -> Result
         let prepared = d.prepare_save(disk.as_deref()).map_err(|change| (change, d.version()));
         if matches!(prepared, Err((DiskChange::Reloaded, _))) {
             crate::lsp::changed(core, workspace, d, since);
-            crate::debug::changed(core, workspace, d, before, since);
+            moved = crate::debug::changed(core, workspace, d, before, since);
         }
         prepared
     };
+    crate::debug::notify(core, workspace, moved);
     let snap = match prepared {
         Ok(snap) => snap,
         // The document was clean: it now shows the disk version, nothing to write.
@@ -166,6 +170,7 @@ pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc
         a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or("document fermé")?
     };
     let disk = core.fs.read(&path).await.map_err(|e| format!("{} : {e}", path.display()))?;
+    let moved;
     let version = {
         let mut a = core.app.lock().unwrap();
         let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
@@ -173,9 +178,10 @@ pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc
         let before = crate::debug::before(&core, workspace, d);
         d.resolve_conflict(keep_mine, &disk).map_err(|_| format!("{} n'est plus un fichier texte UTF-8 : rechargement impossible", path.display()))?;
         crate::lsp::changed(&core, workspace, d, since);
-        crate::debug::changed(&core, workspace, d, before, since);
+        moved = crate::debug::changed(&core, workspace, d, before, since);
         d.version()
     };
+    crate::debug::notify(&core, workspace, moved);
     emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });
     status(&core, workspace, doc);
     Ok(())
@@ -212,6 +218,7 @@ pub async fn on_disk_changes(app: &AppHandle, ws: WorkspaceId, paths: Vec<PathBu
     for (doc, path) in open {
         // A deleted file keeps its document (the user can save it again).
         let Ok(bytes) = core.fs.read(&path).await else { continue };
+        let mut moved = None;
         let change = {
             let mut a = core.app.lock().unwrap();
             let Some(d) = a.workspace_mut(ws).and_then(|w| w.docs.get_mut(doc)) else { continue };
@@ -220,10 +227,11 @@ pub async fn on_disk_changes(app: &AppHandle, ws: WorkspaceId, paths: Vec<PathBu
             let change = d.on_disk(&bytes);
             if change == DiskChange::Reloaded {
                 crate::lsp::changed(&core, ws, d, since);
-                crate::debug::changed(&core, ws, d, before, since);
+                moved = crate::debug::changed(&core, ws, d, before, since);
             }
             (change, d.version())
         };
+        crate::debug::notify(&core, ws, moved);
         match change {
             (DiskChange::Unchanged, _) => {}
             (DiskChange::Reloaded, version) => {
@@ -377,6 +385,7 @@ pub async fn apply_workspace_edit(core: &Core, ws: WorkspaceId, window: Option<&
 }
 
 async fn apply_to_documents(core: &Core, ws: WorkspaceId, window: Option<&WindowId>, edit: &Value, local: &[String]) -> Result<EditOutcome, String> {
+    let mut moved = Vec::new();
     let (applied, to_save) = {
         let mut a = core.app.lock().unwrap();
         let w = a.workspace_mut(ws).ok_or("projet fermé")?;
@@ -386,13 +395,16 @@ async fn apply_to_documents(core: &Core, ws: WorkspaceId, window: Option<&Window
         for &(id, since) in &applied.pushed {
             if let Some(d) = w.docs.get(id) {
                 crate::lsp::changed(core, ws, d, since);
-                crate::debug::changed(core, ws, d, befores.iter().find(|(b, _)| *b == id).map(|(_, r)| r.clone()), since);
+                moved.push(crate::debug::changed(core, ws, d, befores.iter().find(|(b, _)| *b == id).map(|(_, r)| r.clone()), since));
             }
         }
         // No editor shows them (opened for this edit, or by another edit meanwhile): written now.
         let to_save: Vec<DocId> = applied.pushed.iter().map(|&(id, _)| id).filter(|&id| !shown(w, id)).collect();
         (applied, to_save)
     };
+    for m in moved {
+        crate::debug::notify(core, ws, m);
+    }
     for &(doc, _) in &applied.pushed {
         let version = core.app.lock().unwrap().workspace(ws).and_then(|w| w.docs.get(doc)).map(|d| d.version());
         if let Some(version) = version {

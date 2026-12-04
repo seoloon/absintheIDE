@@ -107,6 +107,17 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
         return Err(format!("commande Cargo inconnue : {command}"));
     }
     let (ws, root) = project(&core, &window)?;
+    run(&app, &core, ws, cargo_dir(&root), vec![command], None)
+}
+
+/// How a run ended: whether it succeeded, and the executables it built (`cargo build`, `cargo test --no-run`).
+pub type Built = (bool, Vec<PathBuf>);
+
+/// `cargo <args>` in `dir` (`None`: the project has no `Cargo.toml`), as the project's one Cargo run: piped, its
+/// output in the Cargo panels, its diagnostics in « Problèmes », stopped by « Arrêter » or with the project or the
+/// app (Windows job). `done` learns how it ended (dropped if it could not start).
+pub fn run(app: &AppHandle, core: &Core, ws: WorkspaceId, dir: Option<PathBuf>, args: Vec<String>, done: Option<oneshot::Sender<Built>>) -> Result<(), String> {
+    let command = args.join(" ");
     let (stop_tx, stop_rx) = oneshot::channel();
     let id = {
         let mut jobs = core.cargo.0.lock().unwrap();
@@ -121,17 +132,18 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
     };
     // From here on, a failure is the run's: shown in the Cargo panels.
     let fail = |why: String| {
-        emit_output(&core, ws, id, &format!("{why}\n"));
-        finish(&core, ws, id, false);
+        emit_output(core, ws, id, &format!("{why}\n"));
+        finish(core, ws, id, false);
         Ok(())
     };
-    let Some(dir) = cargo_dir(&root) else { return fail("Aucun Cargo.toml dans le projet.".into()) };
+    let Some(dir) = dir else { return fail("Aucun Cargo.toml dans le projet.".into()) };
     let source = format!("{CARGO}{}", dir.display());
     core.lsp.clear_diagnostics(&source);
-    emit_output(&core, ws, id, &format!("\x1b[1m> cargo {command}\x1b[0m  \x1b[2m{}\x1b[0m\n", dir.display()));
+    emit_output(core, ws, id, &format!("\x1b[1m> cargo {command}\x1b[0m  \x1b[2m{}\x1b[0m\n", dir.display()));
     let mut cargo = tokio::process::Command::new("cargo");
     cargo
-        .args([command.as_str(), "--message-format=json-diagnostic-rendered-ansi"])
+        .args(&args)
+        .arg("--message-format=json-diagnostic-rendered-ansi")
         .current_dir(&dir)
         .env("CARGO_TERM_COLOR", "always")
         // Its progress bar rewrites a line sized for 80 columns: garbled in a narrower panel, and not in the design.
@@ -150,7 +162,7 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
         Err(e) => return fail(format!("cargo n'a pas pu démarrer : {e}")),
     };
     let tree = Tree::of(child);
-    let task = tauri::async_runtime::spawn(watch(app, ws, id, dir, source.clone(), tree, stop_rx));
+    let task = tauri::async_runtime::spawn(watch(app.clone(), ws, id, dir, source.clone(), tree, stop_rx, done));
     if let Some(job) = core.cargo.0.lock().unwrap().get_mut(&ws).filter(|j| j.run.id == id) {
         job.task = Some(task);
         job.source = Some(source);
@@ -200,7 +212,8 @@ impl Tree {
 }
 
 /// Reads the run's output until cargo exits (or « Arrêter »), then reports how it ended.
-async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: String, mut tree: Tree, mut stop: oneshot::Receiver<()>) {
+#[allow(clippy::too_many_arguments)]
+async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: String, mut tree: Tree, mut stop: oneshot::Receiver<()>, done: Option<oneshot::Sender<Built>>) {
     let core = app.state::<Core>();
     let (Some(out), Some(err)) = (tree.child.stdout.take(), tree.child.stderr.take()) else { return };
     let (mut out, mut err) = (BufReader::new(out).lines(), BufReader::new(err).lines());
@@ -210,6 +223,7 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
     let mut texts: HashMap<PathBuf, String> = HashMap::new();
     let mut finished = None;
     let mut stopped = false;
+    let mut built = Vec::new();
     while out_open || err_open {
         tokio::select! {
             line = out.next_line(), if out_open => match line {
@@ -232,7 +246,8 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
                         core.lsp.publish_diagnostics(&source, &uri, Value::Array(list.clone()));
                     }
                     Some(CargoMessage::Finished { success }) => finished = Some(success),
-                    Some(CargoMessage::Executable { .. }) | None => {}
+                    Some(CargoMessage::Executable { path, .. }) => built.push(PathBuf::from(path)),
+                    None => {}
                 },
                 _ => out_open = false,
             },
@@ -252,6 +267,9 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
     }
     let success = !stopped && finished.unwrap_or_else(|| status.is_ok_and(|s| s.success()));
     finish(&core, ws, id, success);
+    if let Some(done) = done {
+        let _ = done.send((success, built));
+    }
 }
 
 fn count(core: &Core, ws: WorkspaceId, id: u64, severity: Option<u64>) {
