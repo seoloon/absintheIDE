@@ -76,10 +76,20 @@ pub async fn term_complete(core: State<'_, Core>, terms: State<'_, Terminals>, w
 /// started since the menu opened: its keys are never typed into it).
 #[tauri::command]
 pub async fn term_accept(app: AppHandle, id: TermId, data: String) -> Result<(), String> {
+    typeable(&data)?;
     if app.state::<Terminals>().shell_state(id)? != ShellState::Input {
         return Err("le shell n'attend plus de saisie".into());
     }
     crate::terminals::write_terminal(app, id, data).await
+}
+
+/// An accepted suggestion is DEL (erasing the word) and text: any other control byte (Enter, ESC…) would act in the
+/// shell, it is refused.
+fn typeable(data: &str) -> Result<(), String> {
+    match data.bytes().find(|&b| b < 0x20) {
+        Some(b) => Err(format!("suggestion refusée : caractère de contrôle 0x{b:02X}")),
+        None => Ok(()),
+    }
 }
 
 /// Where the shell of terminal `id` is (a view that opens, or moves to another window, starts from it).
@@ -91,7 +101,7 @@ pub async fn terminal_state(terms: State<'_, Terminals>, id: TermId) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use absinthe_core::fs::LocalFs;
+    use absinthe_core::fs::{DirEntry, LocalFs};
     use absinthe_project::complete::{GitNames, Kind, Spec};
     use absinthe_project::detect::{CargoInfo, Script, ScriptSource, Target};
     use absinthe_project::ProjectProfile;
@@ -220,20 +230,24 @@ mod tests {
         std::fs::create_dir_all(root.join("docs").join("sub dir")).unwrap();
         std::fs::create_dir_all(root.join("docs").join("design")).unwrap();
         std::fs::write(root.join("docs").join("readme.md"), "").unwrap();
-        // POSIX: single quotes (nothing expands in them), `'\''` for a quote.
-        let c = at(ShellKind::Bash, &root, &root, "cat my").await;
-        assert_eq!(inserts(&c), ["'my dir/'", "'my file.txt'"]);
-        assert_eq!(c.items[0].kind, Kind::Path);
-        // (A fuzzy match follows the prefix ones: « my fIle.Txt ».)
-        assert_eq!(inserts(&at(ShellKind::Bash, &root, &root, "cat it").await)[0], r"'it'\''s.txt'");
-        // PowerShell: single quotes, `''` for a quote.
-        assert_eq!(inserts(&at(ShellKind::PowerShell, &root, &root, "cat my").await), ["'my dir/'", "'my file.txt'"]);
-        assert_eq!(inserts(&at(ShellKind::PowerShell, &root, &root, "cat it").await)[0], "'it''s.txt'");
-        // A quote the user opened is kept: `cd "docs/` lists docs' folders only (`cd`).
+        std::fs::write(root.join("l’été.txt"), "").unwrap();
+        // Single quotes (`shell_quote`: nothing expands in them, in either shell).
+        for shell in [ShellKind::Bash, ShellKind::PowerShell] {
+            let c = at(shell, &root, &root, "cat my").await;
+            assert_eq!(inserts(&c), ["'my dir/'", "'my file.txt'"], "{shell:?}");
+            assert_eq!(c.items[0].kind, Kind::Path);
+            // (A fuzzy match follows the prefix ones: « my fIle.Txt ».)
+            let quoted = if cfg!(windows) { "'it''s.txt'" } else { r"'it'\''s.txt'" };
+            assert_eq!(inserts(&at(shell, &root, &root, "cat it").await)[0], quoted);
+        }
+        // PowerShell closes a quoted word on ’ too: doubled, the name stays one word.
+        let typographic = if cfg!(windows) { "'l’’été.txt'" } else { "'l’été.txt'" };
+        assert_eq!(inserts(&at(ShellKind::PowerShell, &root, &root, "cat l").await)[0], typographic);
+        // `cd "docs/`: docs' folders only (`cd`), replacing the word as typed.
         for shell in [ShellKind::Bash, ShellKind::PowerShell] {
             let c = at(shell, &root, &root, "cd \"docs/").await;
             assert_eq!(c.word, "\"docs/");
-            assert_eq!(inserts(&c), ["\"docs/design/\"", "\"docs/sub dir/\""], "{shell:?}");
+            assert_eq!(inserts(&c), ["docs/design/", "'docs/sub dir/'"], "{shell:?}");
         }
         // Inside an already quoted folder.
         assert_eq!(inserts(&at(ShellKind::Bash, &root, &root, "cat 'my dir/'").await), Vec::<&str>::new());
@@ -253,6 +267,28 @@ mod tests {
         assert_ne!(listed_dir(&root, "/c/Users/", ShellKind::PowerShell), PathBuf::from("C:/Users/"), "PowerShell's own paths");
         let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap());
         assert_eq!(listed_dir(&root, "~/x/", ShellKind::Bash), home.join("x/"));
+    }
+
+    #[tokio::test]
+    async fn control_characters_are_never_typed() {
+        let (_d, root) = tmp();
+        let evil = ["evil\nrm -rf ~", "evil\x1b[2J", "evil\rcalc", "evil\x7f"];
+        let git = GitNames { branches: evil.iter().map(|s| s.to_string()).chain(["evil-ok".into()]).collect(), ..git() };
+        let entries: Vec<DirEntry> = evil.iter().map(|n| DirEntry { name: n.to_string(), is_dir: false, is_symlink: false }).collect();
+        let history: Vec<String> = evil.iter().map(|n| format!("git checkout {n}")).collect();
+        let ctx = CompletionCtx { root: &root, cwd: &root, profile: None, git: Some(&git), history: &history, entries: &entries, sources: SOURCES };
+        for (line, shell) in [("git checkout ev", ShellKind::Bash), ("git checkout ev", ShellKind::PowerShell), ("cat ev", ShellKind::PowerShell), ("mytool ev", ShellKind::Bash), ("git checkout e", ShellKind::Bash)] {
+            let got = complete::complete(line, line.len(), shell, &ctx);
+            assert!(got.iter().all(|s| !s.insert.chars().any(|c| c < ' ' || c == '\x7f')), "{line}: {got:?}");
+            if line.starts_with("git") {
+                assert!(got.iter().any(|s| s.insert == "evil-ok"), "the others stay: {got:?}");
+            }
+        }
+        // The core refuses to type any control byte but DEL, whatever the view sends.
+        assert!(typeable("\x7f\x7ftest").is_ok());
+        for bad in ["test\r", "\x1b[2J", "a\nb", "\x03"] {
+            assert!(typeable(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[tokio::test]

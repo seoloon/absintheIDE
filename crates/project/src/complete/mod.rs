@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use absinthe_core::fs::DirEntry;
+use absinthe_core::process::shell_quote;
 use absinthe_core::terminal::launch::ShellKind;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -232,6 +233,20 @@ fn argument(a: &Arg, words: &[String], l: &Line, ctx: &CompletionCtx, out: &mut 
     out.extend(sources::paths(&templates, l, ctx));
 }
 
+/// `value` as one word for the shell (`shell_quote`: PowerShell's typographic quotes, POSIX); `None` with a control
+/// character (a file or branch named so would type keys into the shell). POSIX: `~/` stays outside the quotes.
+fn quote(value: &str, shell: ShellKind) -> Option<String> {
+    match value.strip_prefix("~/") {
+        Some(rest) if shell != ShellKind::PowerShell && !rest.is_empty() => Some(format!("~/{}", shell_quote(rest).ok()?)),
+        _ => shell_quote(value).ok(),
+    }
+}
+
+/// `value` unless it holds a control character.
+fn typeable(value: String) -> Option<String> {
+    (!value.chars().any(|c| c < ' ' || c == '\x7f')).then_some(value)
+}
+
 /// Keeps the candidates that match the word typed, best first: the same, then extended by it, then the same ignoring
 /// case, then fuzzy (by score); each kind in the order the sources gave. Once each, `MAX` at most.
 fn rank(candidates: Vec<Candidate>, l: &Line, shell: ShellKind) -> Vec<Suggestion> {
@@ -261,7 +276,7 @@ fn rank(candidates: Vec<Candidate>, l: &Line, shell: ShellKind) -> Vec<Suggestio
     let mut seen = HashSet::new();
     ranked
         .into_iter()
-        .map(|(.., c)| Suggestion { insert: if c.quoted { parse::quote_word(&c.insert, shell, l.word.quote) } else { c.insert }, label: c.label, kind: c.kind, detail: c.detail })
+        .filter_map(|(.., c)| Some(Suggestion { insert: if c.quoted { quote(&c.insert, shell)? } else { typeable(c.insert)? }, label: c.label, kind: c.kind, detail: c.detail }))
         .filter(|s| seen.insert(s.insert.clone()))
         .take(MAX)
         .collect()
@@ -286,6 +301,14 @@ mod tests {
         assert!(labels("cargo.exe t").first().is_some_and(|l| l == "test"));
         // The command itself.
         assert!(labels("pn").contains(&"pnpm".to_string()));
+    }
+
+    #[test]
+    fn home_stays_outside_the_quotes() {
+        assert_eq!(quote("~/my dir/", ShellKind::Bash).as_deref(), Some("~/'my dir/'"));
+        assert_eq!(quote("~/docs/", ShellKind::Bash).as_deref(), Some("~/docs/"));
+        assert_eq!(quote("a b", ShellKind::PowerShell).as_deref(), Some("'a b'"));
+        assert_eq!(quote("a\nb", ShellKind::PowerShell), None);
     }
 
     #[test]
