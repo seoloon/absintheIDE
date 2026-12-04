@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Activity, Cpu, Monitor } from "lucide-react";
-import { core } from "../lib/core";
+import { core, type AppMemory } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
 import { editorStatus, subscribeEditorStatus } from "../editor/editorStatus";
 import { maxFrameGap, resetFrameGap } from "../lib/frameGap";
@@ -12,9 +12,12 @@ const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2
  * language, screen and window, memory. The branch arrives with phase 3. */
 export interface WindowStatus { windowIndex: number; windowCount: number; monitorIndex: number | null; monitorCount: number }
 
+/** « 350 Mo », « 3,4 Go ». */
+const megabytes = (mb: number) => (mb < 1024 ? `${mb} Mo` : `${(mb / 1024).toFixed(1).replace(".", ",")} Go`);
+
 export function StatusBar({ win }: { win: WindowStatus | null }) {
   const ed = useSyncExternalStore(subscribeEditorStatus, editorStatus);
-  const [memory, setMemory] = useState<number | null>(null);
+  const [memory, setMemory] = useState<AppMemory | null>(null);
   const [perf, setPerf] = useState(false);
   const [gap, setGap] = useState(0);
 
@@ -67,9 +70,16 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
         </span>
       )}
       {memory !== null && (
-        <Tooltip label="Mémoire de l’application et des processus qu’elle a lancés">
+        <Tooltip
+          label={
+            <>
+              <div>{memory.parts.map(([name, mb]) => `${name} ${megabytes(mb)}`).join(" · ")}</div>
+              <div className="text-text-muted">Mémoire privée de l’application et des processus qu’elle a lancés</div>
+            </>
+          }
+        >
           <span className={item}>
-            <Cpu size={14} strokeWidth={1.75} /> {memory} Mo
+            <Cpu size={14} strokeWidth={1.75} /> {memory.total} Mo
           </span>
         </Tooltip>
       )}

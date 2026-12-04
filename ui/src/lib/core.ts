@@ -10,6 +10,8 @@ export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; do
 export interface RecentProject { path: string; name: string; openedAt: number }
 export interface DirEntry { name: string; isDir: boolean; isSymlink: boolean }
 export interface CloseCheck { dirty: string[]; running: string[] }
+/** Private memory in MB: total, and by group (« IDE », « Interface », each server…), largest first. */
+export interface AppMemory { total: number; parts: [string, number][] }
 
 export type CoreEvent =
   | { type: "panelAdded"; panel: PanelInfo; drop: DropTarget | null }
@@ -102,7 +104,7 @@ export const core = {
   movePanel: (id: string, from: string, to: string, drop: DropTarget | null) => invoke<void>("move_panel", { id, from, to, drop }),
   newWindow: (window: string, welcome = true) => invoke<string>("new_window", { window, welcome }),
   windowStatus: (window: string) => invoke<{ windowIndex: number; windowCount: number; monitorIndex: number | null; monitorCount: number }>("window_status", { window }),
-  appMemory: () => invoke<number>("app_memory"),
+  appMemory: () => invoke<AppMemory>("app_memory"),
   openHomeWindow: () => invoke<string>("open_home_window"),
   perfMode: () => invoke<boolean>("perf_mode"),
   siblingWindows: (window: string) => invoke<string[]>("sibling_windows", { window }),

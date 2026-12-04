@@ -54,23 +54,73 @@ fn private_bytes(_pid: u32) -> Option<u64> {
     None
 }
 
-/// Resident memory of the app and every process it started (WebView2 on Windows, shells), in MB.
+/// The app's memory in MB: the total, and by group, largest first (the status bar's tooltip).
+#[derive(Serialize)]
+pub struct AppMemory {
+    total: u64,
+    parts: Vec<(String, u64)>,
+}
+
+/// The group a direct child of the IDE, and everything it started, is counted in: « Interface » (WebView2),
+/// « Terminaux » (shells), else its program's name (`rust-analyzer`, `cargo`) or, for Node, its script's (`vtsls`).
+fn group_of(name: &str, cmd: &[std::ffi::OsString]) -> String {
+    let stem = |s: &str| {
+        let file = s.rsplit(['/', '\\']).next().unwrap_or(s);
+        file.strip_suffix(".exe").or_else(|| file.strip_suffix(".js")).or_else(|| file.strip_suffix(".cjs")).or_else(|| file.strip_suffix(".mjs")).unwrap_or(file).to_string()
+    };
+    match stem(name).to_lowercase().as_str() {
+        "msedgewebview2" => "Interface".into(),
+        "powershell" | "pwsh" | "cmd" | "bash" | "sh" | "zsh" | "fish" | "nu" | "wsl" | "conhost" | "openconsole" => "Terminaux".into(),
+        "node" => match cmd.get(1).map(|s| stem(&s.to_string_lossy())) {
+            Some(s) if s == "dapDebugServer" => "js-debug".into(),
+            Some(s) => s,
+            None => "node".into(),
+        },
+        _ => stem(name),
+    }
+}
+
+/// Kept between calls (polled every 3 s): command lines are read once per process.
+static SYSTEM: std::sync::Mutex<Option<sysinfo::System>> = std::sync::Mutex::new(None);
+
+/// Private memory of the app and every process it started (WebView2 on Windows, shells, servers).
 /// shortcut: on macOS WebKit's XPC processes are not our children and are not counted.
 #[tauri::command]
-pub async fn app_memory() -> Result<u64, String> {
+pub async fn app_memory() -> Result<AppMemory, String> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
     tauri::async_runtime::spawn_blocking(|| {
-        let mut sys = sysinfo::System::new().map_err(|e| e.to_string())?;
-        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-        let me = sysinfo::Pid::from_u32(std::process::id());
-        let mut tree = vec![me];
+        let mut guard = SYSTEM.lock().unwrap();
+        if guard.is_none() {
+            *guard = Some(sysinfo::System::new().map_err(|e| e.to_string())?);
+        }
+        let sys = guard.as_mut().unwrap();
+        // Names and parents only (the process snapshot), then memory and command line of our tree alone.
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let mut tree = vec![Pid::from_u32(std::process::id())];
+        // Index in `tree` of the IDE's direct child heading each process's group (0: the IDE itself).
+        let mut head = vec![0];
         let mut i = 0;
         while i < tree.len() {
             let parent = tree[i];
-            tree.extend(sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(pid, _)| *pid));
+            for pid in sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(pid, _)| *pid) {
+                head.push(if i == 0 { tree.len() } else { head[i] });
+                tree.push(pid);
+            }
             i += 1;
         }
-        let bytes: u64 = tree.iter().filter_map(|p| private_bytes(p.as_u32()).or_else(|| sys.process(*p).map(|p| p.memory()))).sum();
-        Ok(bytes / (1024 * 1024))
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&tree), false, ProcessRefreshKind::nothing().with_memory().with_cmd(UpdateKind::OnlyIfNotSet));
+        let mut groups: Vec<(String, u64)> = Vec::new();
+        for (pid, &h) in tree.iter().zip(&head) {
+            let Some(bytes) = private_bytes(pid.as_u32()).or_else(|| sys.process(*pid).map(|p| p.memory())) else { continue };
+            let name = if h == 0 { "IDE".to_string() } else { sys.process(tree[h]).map_or_else(|| "?".into(), |p| group_of(&p.name().to_string_lossy(), p.cmd())) };
+            match groups.iter_mut().find(|(n, _)| *n == name) {
+                Some(g) => g.1 += bytes,
+                None => groups.push((name, bytes)),
+            }
+        }
+        let total = groups.iter().map(|g| g.1).sum::<u64>() / (1024 * 1024);
+        groups.sort_by_key(|g| std::cmp::Reverse(g.1));
+        Ok(AppMemory { total, parts: groups.into_iter().map(|(n, b)| (n, b / (1024 * 1024))).collect() })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -80,4 +130,20 @@ pub async fn app_memory() -> Result<u64, String> {
 #[tauri::command]
 pub fn perf_mode() -> bool {
     std::env::var("ABSINTHE_PERF").is_ok_and(|v| v == "1")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_of;
+
+    #[test]
+    fn processes_are_grouped_by_what_they_are() {
+        let cmd = |a: &[&str]| a.iter().map(Into::into).collect::<Vec<std::ffi::OsString>>();
+        assert_eq!(group_of("msedgewebview2.exe", &[]), "Interface");
+        assert_eq!(group_of("powershell.exe", &[]), "Terminaux");
+        assert_eq!(group_of("rust-analyzer.exe", &[]), "rust-analyzer");
+        assert_eq!(group_of("node.exe", &cmd(&["node.exe", "C:/s/npm/node_modules/@vtsls/language-server/bin/vtsls.js", "--stdio"])), "vtsls");
+        assert_eq!(group_of("node.exe", &cmd(&["node.exe", "C:/s/js-debug/src/dapDebugServer.js", "0"])), "js-debug");
+        assert_eq!(group_of("node", &cmd(&["node", "/s/bin/tailwindcss-language-server", "--stdio"])), "tailwindcss-language-server");
+    }
 }
