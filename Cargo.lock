@@ -41,6 +41,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "trash",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -57,6 +58,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "absinthe-git"
+version = "0.1.0"
+dependencies = [
+ "absinthe-core",
+ "serde",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "absinthe-lsp"
 version = "0.1.0"
 dependencies = [
@@ -67,7 +79,6 @@ dependencies = [
  "tokio",
  "toml",
  "url",
- "windows-sys 0.59.0",
 ]
 
 [[package]]

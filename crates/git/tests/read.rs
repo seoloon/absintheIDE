@@ -1,0 +1,140 @@
+//! Reads on real temporary repositories, with the machine's `git`.
+
+mod common;
+
+use absinthe_git::log::{LogQuery, RefKind, RefLabel};
+use absinthe_git::refs::Rev;
+use absinthe_git::status::{Change, ConflictKind, RepoState};
+use absinthe_git::Repo;
+use common::{commit, git, git_in, init, open, runner, same};
+
+#[tokio::test]
+async fn status_detects_rebase_in_progress() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    init(dir, false);
+    commit(dir, "f.txt", "base\n", "base");
+    git(dir, &["checkout", "-q", "-b", "feature"]);
+    commit(dir, "f.txt", "feature\n", "feature");
+    git(dir, &["checkout", "-q", "main"]);
+    commit(dir, "f.txt", "main\n", "main");
+    git(dir, &["checkout", "-q", "feature"]);
+    git_in(dir, &["rebase", "main"], true);
+
+    let repo = open(dir).await;
+    let status = repo.status().await.unwrap();
+    assert_eq!(status.state, RepoState::Rebasing { step: 1, total: 1 });
+    assert_eq!(status.branch, None);
+    let conflicts: Vec<_> = status.entries.iter().map(|e| (e.path.as_str(), e.conflict)).collect();
+    assert_eq!(conflicts, [("f.txt", Some(ConflictKind::BothModified))]);
+    // While rebasing, « ours » is the branch rebased onto.
+    assert_eq!(repo.file_at(Rev::Stage(2), "f.txt").await.unwrap().as_deref(), Some(&b"main\n"[..]));
+    assert_eq!(repo.file_at(Rev::Stage(3), "f.txt").await.unwrap().as_deref(), Some(&b"feature\n"[..]));
+}
+
+#[tokio::test]
+async fn status_on_detached_head() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    init(dir, false);
+    commit(dir, "a.txt", "1\n", "one");
+    let first = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    commit(dir, "a.txt", "2\n", "two");
+    git(dir, &["checkout", "-q", "--detach", "HEAD~1"]);
+    std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
+    std::fs::write(dir.join("new é.txt"), "").unwrap();
+
+    let repo = open(dir).await;
+    let status = repo.status().await.unwrap();
+    assert_eq!((status.branch, status.oid.as_deref(), status.state), (None, Some(first.as_str()), RepoState::Clean));
+    let entries: Vec<_> = status.entries.iter().map(|e| (e.path.as_str(), e.index, e.worktree)).collect();
+    assert_eq!(entries, [("a.txt", Change::None, Change::Modified), ("new é.txt", Change::None, Change::Untracked)]);
+
+    let log = repo.log(LogQuery { all: true, limit: 10, ..LogQuery::default() }).await.unwrap();
+    let subjects: Vec<_> = log.iter().map(|c| (c.subject.as_str(), c.refs.clone())).collect();
+    let label = |name: &str, kind| vec![RefLabel { name: name.into(), kind }];
+    assert_eq!(subjects, [("two", label("main", RefKind::Branch)), ("one", label("HEAD", RefKind::Head))]);
+    assert_eq!(log[0].parents, [first]);
+}
+
+#[tokio::test]
+async fn file_at_applies_eol_filters() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    init(dir, true);
+    commit(dir, "f.txt", "a\r\nb\r\n", "crlf");
+    // Stored with LF: without the filters, HEAD would differ from the working copy on every line.
+    assert_eq!(git(dir, &["cat-file", "-p", "HEAD:f.txt"]), "a\nb\n");
+
+    let repo = open(dir).await;
+    let working = std::fs::read(dir.join("f.txt")).unwrap();
+    assert_eq!(repo.file_at(Rev::Head, "f.txt").await.unwrap(), Some(working.clone()));
+    assert_eq!(repo.file_at(Rev::Index, "f.txt").await.unwrap(), Some(working));
+    assert_eq!(repo.file_at(Rev::Head, "absent.txt").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn worktrees_and_stashes_are_listed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, wt) = (tmp.path().join("main"), tmp.path().join("wt"));
+    init(&dir, false);
+    commit(&dir, "a.txt", "1\n", "one");
+    git(&dir, &["worktree", "add", "-q", "-b", "feat", "../wt"]);
+    git(&dir, &["worktree", "lock", "../wt"]);
+    git(&dir, &["branch", "-q", "-u", "main", "feat"]);
+    commit(&dir, "a.txt", "2\n", "two");
+    std::fs::write(dir.join("a.txt"), "3\n").unwrap();
+    git(&dir, &["stash", "push", "-q", "-m", "wip one"]);
+    git(&dir, &["remote", "add", "origin", "https://example.invalid/repo.git"]);
+    git(&dir, &["remote", "set-url", "--push", "origin", "https://example.invalid/push.git"]);
+
+    let repo = open(&dir).await;
+    let worktrees = repo.worktrees().await.unwrap();
+    let summary: Vec<_> = worktrees.iter().map(|w| (w.branch.as_deref(), w.locked, w.prunable, w.current)).collect();
+    assert_eq!(summary, [(Some("main"), false, false, true), (Some("feat"), true, false, false)]);
+    assert!(same(&worktrees[1].path, &wt));
+    assert_eq!(worktrees[0].head.as_deref(), Some(git(&dir, &["rev-parse", "HEAD"]).trim()));
+
+    let stashes = repo.stashes().await.unwrap();
+    assert_eq!(stashes.len(), 1);
+    assert_eq!((stashes[0].index, stashes[0].message.as_str(), stashes[0].oid.len()), (0, "On main: wip one", 40));
+
+    let branches = repo.branches().await.unwrap();
+    let summary: Vec<_> = branches.iter().map(|b| (b.name.as_str(), b.upstream.as_deref(), b.ahead, b.behind, b.head)).collect();
+    assert_eq!(summary, [("feat", Some("main"), 0, 1, false), ("main", None, 0, 0, true)]);
+    assert!(branches[1].last_commit_time > 0);
+
+    let remotes = repo.remotes().await.unwrap();
+    assert_eq!(remotes.len(), 1);
+    let r = &remotes[0];
+    assert_eq!((r.name.as_str(), r.fetch_url.as_str(), r.push_url.as_str()), ("origin", "https://example.invalid/repo.git", "https://example.invalid/push.git"));
+}
+
+#[tokio::test]
+async fn discover_from_subfolder_and_from_worktree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, wt) = (tmp.path().join("main"), tmp.path().join("wt"));
+    init(&dir, false);
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    commit(&dir, "sub/a.txt", "1\n", "one");
+    git(&dir, &["worktree", "add", "-q", "-b", "feat", "../wt"]);
+
+    let repo = open(&dir.join("sub")).await;
+    assert!(same(&repo.root, &dir) && same(&repo.git_dir, &dir.join(".git")) && same(&repo.common_dir, &dir.join(".git")));
+
+    let linked = open(&wt).await;
+    assert!(same(&linked.root, &wt));
+    assert!(same(&linked.git_dir, &dir.join(".git/worktrees/wt")));
+    assert!(same(&linked.common_dir, &dir.join(".git")));
+
+    let outside = tempfile::tempdir().unwrap();
+    assert!(Repo::discover(runner().await, outside.path()).await.unwrap().is_none());
+
+    // A commit's message body and files.
+    git(&dir, &["mv", "sub/a.txt", "sub/b.txt"]);
+    git(&dir, &["commit", "-q", "-m", "move", "-m", "why it moved"]);
+    let detail = repo.show("HEAD").await.unwrap();
+    assert_eq!(detail.body, "why it moved");
+    let files: Vec<_> = detail.files.iter().map(|f| (f.path.as_str(), f.orig_path.as_deref(), f.added, f.removed, f.binary)).collect();
+    assert_eq!(files, [("sub/b.txt", Some("sub/a.txt"), 0, 0, false)]);
+}

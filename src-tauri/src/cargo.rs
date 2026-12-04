@@ -187,7 +187,7 @@ struct Tree {
     /// Windows: a job object holding the tree. Closing it (also when the app exits or crashes) ends every process
     /// in it; `None` if it could not be set up (then `taskkill /T` ends the tree on « Arrêter »).
     #[cfg(windows)]
-    job: Option<absinthe_lsp::job::KillOnClose>,
+    job: Option<absinthe_core::process::KillOnClose>,
 }
 
 impl Tree {
@@ -196,7 +196,7 @@ impl Tree {
         {
             // shortcut: assigned just after the spawn; a compiler cargo started in between (it reads its manifests
             // first, tens of ms) would be outside the job, still reached by `taskkill /T`. Spawn suspended to close it.
-            let job = child.raw_handle().and_then(absinthe_lsp::job::KillOnClose::holding);
+            let job = absinthe_core::process::hold(&child);
             Tree { child, job }
         }
         #[cfg(not(windows))]

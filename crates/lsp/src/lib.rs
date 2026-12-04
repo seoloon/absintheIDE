@@ -7,8 +7,6 @@ pub mod channel;
 pub mod config;
 pub mod edit;
 pub mod framing;
-#[cfg(windows)]
-pub mod job;
 pub mod mux;
 pub mod prettier;
 pub mod process;
@@ -18,4 +16,6 @@ pub mod supervisor;
 pub mod text;
 pub mod uri;
 
+/// Moved to `absinthe_core::process` (Phase 3).
+pub use absinthe_core::process as job;
 pub use supervisor::{BoxFuture, EditHandler, Lsp, ServerKey};

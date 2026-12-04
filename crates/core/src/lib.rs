@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod ids;
 pub mod next_routes;
 pub mod persist;
+pub mod process;
 pub mod project;
 pub mod registry;
 pub mod settings;

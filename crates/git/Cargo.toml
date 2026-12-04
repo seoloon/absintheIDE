@@ -1,0 +1,16 @@
+[package]
+name = "absinthe-git"
+description = "AbsintheIDE Git: drives the user's `git` command (porcelain output), never a library. No Tauri dependency."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+absinthe-core = { version = "0.1.0", path = "../core" }
+serde = { version = "1.0.229", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "process", "rt"] }
+tokio-util = "0.7.20"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }

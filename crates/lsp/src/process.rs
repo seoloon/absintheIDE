@@ -52,17 +52,12 @@ impl Launcher for LocalLauncher {
     }
 
     fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process> {
-        let mut cmd = tokio::process::Command::new(command);
-        cmd.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        let mut cmd = absinthe_core::process::command(Path::new(command));
+        cmd.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn()?;
         // Windows: the server (and what it starts: slint-lsp's preview, Node's children) also ends if the IDE crashes
         // or is killed; `kill_on_drop` only covers a normal exit.
-        #[cfg(windows)]
-        let job = child.raw_handle().and_then(crate::job::KillOnClose::holding);
-        #[cfg(not(windows))]
-        let job: Option<()> = None;
+        let job = absinthe_core::process::hold(&child);
         let missing = || io::Error::other("tube absent");
         Ok(Process {
             stdin: Box::new(child.stdin.take().ok_or_else(missing)?),
