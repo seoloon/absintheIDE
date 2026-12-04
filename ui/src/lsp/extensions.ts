@@ -8,12 +8,12 @@ import { closeReferences, findReferences, referencesPanel } from "./references";
 import { lspDialogs, renameSymbol } from "./rename";
 import { codeActions, quickFix } from "./codeActions";
 import { inlayHints } from "./inlayHints";
-import { cmKey } from "../workbench/keymap";
+import { editorShortcuts } from "../workbench/shortcuts";
 import { lspReport, type LspReport } from "./clients";
 
 export type LspCommandId = "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix";
 
-/** Editor commands bound to `BINDINGS` (keys) and to the menus. */
+/** Editor commands bound to `BINDINGS` (keys) and to the menus (Alt+Entrée is every editor's: `quickActions`). */
 export const lspCommands: Record<LspCommandId, Command> = {
   completion: startCompletion,
   signature: showSignatureHelp,
@@ -86,9 +86,7 @@ export function lspExtensions(client: LSPClient, uri: string, servers: string[],
     signatureHelp({ keymap: false }),
     referencesPanel,
     // Before the default keymaps (Ctrl+Space, Escape…).
-    Prec.high(keymap.of([
-      ...(Object.keys(lspCommands) as LspCommandId[]).map((id) => ({ key: cmKey(id), run: lspCommands[id], preventDefault: true })),
-      { key: "Escape", run: closeReferences },
-    ])),
+    editorShortcuts({ ...lspCommands, quickFix: undefined }),
+    Prec.high(keymap.of([{ key: "Escape", run: closeReferences }])),
   ];
 }

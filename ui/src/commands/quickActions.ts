@@ -1,0 +1,87 @@
+import { conflictField, resolveConflict } from "../git/conflicts.ts";
+import { baseName, parentPath, relativePath } from "../lib/paths.ts";
+import { commands, getCommand, registerCommand, type Command, type Ctx } from "./registry.ts";
+
+// Quick actions (conception phase 3 §5): `Alt+Entrée` lists, after the language server's corrections, the registry's
+// commands marked `quick` whose `when` holds where the cursor is. Each needs the editor it was asked from
+// (`ctx.editor`): the palette never lists them. A dependency's « Mettre à jour vers x.y » is Task 10's (registered
+// there the same way).
+
+/** The commands `Alt+Entrée` offers in `ctx`, in the order they were declared. */
+export const contextCommands = (ctx: Ctx): Command[] => commands(ctx).filter((c) => c.quick);
+
+/** What the window does for a quick action (set by the workbench's `BuiltinCommands`). */
+export interface QuickWindow { runTask: (id: string) => void; compareWithClipboard: (text: string) => void }
+let win: QuickWindow | null = null;
+export function setQuickWindow(w: QuickWindow): () => void {
+  win = w;
+  return () => { if (win === w) win = null; };
+}
+
+const head = (ctx: Ctx) => ctx.editor?.view?.state.selection.main.head ?? 0;
+const quick = (c: Omit<Command, "category" | "quick">) => registerCommand({ ...c, category: "Actions rapides", quick: true });
+
+// A modified Git block under the cursor (the margin's marks): the actions of its mini-diff.
+for (const [op, title] of [["discard", "Rejeter le bloc"], ["stage", "Indexer le bloc"], ["diff", "Afficher le diff"]] as const) {
+  quick({ id: `quick.hunk.${op}`, title, when: (ctx) => Boolean(ctx.gitHunk && ctx.editor?.hunk), run: (ctx) => ctx.editor?.hunk?.(op) });
+}
+
+/** The script named on `pos`'s line inside `"scripts": { … }` of a package.json, if any. */
+export function packageScriptAt(text: string, pos: number): string | null {
+  const open = /"scripts"\s*:\s*\{/.exec(text);
+  if (!open) return null;
+  const start = open.index + open[0].length;
+  let end = start;
+  // Its closing brace (braces inside the commands' strings do not count).
+  for (let depth = 1, inString = false; end < text.length && depth > 0; end++) {
+    const ch = text[end];
+    if (inString) {
+      if (ch === "\\") end++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") depth--;
+  }
+  if (pos < start || pos >= end) return null;
+  const from = text.lastIndexOf("\n", pos - 1) + 1;
+  const to = text.indexOf("\n", pos);
+  const m = /^\s*"((?:[^"\\]|\\.)*)"\s*:/.exec(text.slice(from, to < 0 ? text.length : to));
+  return m ? (JSON.parse(`"${m[1]}"`) as string) : null;
+}
+
+/** The project's task of the script under the cursor (`npm:<folder>:<name>`, as the core detects it). */
+function scriptTask(ctx: Ctx): string | null {
+  const view = ctx.editor?.view;
+  if (!view || !ctx.file || !ctx.workspace || baseName(ctx.file) !== "package.json") return null;
+  const name = packageScriptAt(view.state.doc.toString(), head(ctx));
+  const folder = parentPath(ctx.file);
+  const dir = folder === ctx.workspace.root ? "" : relativePath(folder, ctx.workspace.root).replace(/\\/g, "/");
+  const id = `npm:${dir}:${name}`;
+  return name !== null && ctx.profile?.scripts.some((s) => s.id === id) ? id : null;
+}
+quick({ id: "quick.runScript", title: "Exécuter le script", when: (ctx) => scriptTask(ctx) !== null, run: (ctx) => { const id = scriptTask(ctx); if (id) win?.runTask(id); } });
+
+// A conflict under the cursor: the same choices as above its markers (one undoable change).
+const conflictAt = (ctx: Ctx) => {
+  const state = ctx.editor?.view?.state;
+  const at = head(ctx);
+  return state?.field(conflictField, false)?.conflicts.find((c) => c.from <= at && at < c.to);
+};
+for (const [keep, title] of [["ours", "Garder la nôtre"], ["theirs", "Garder la leur"], ["both", "Garder les deux"]] as const) {
+  quick({
+    id: `quick.conflict.${keep}`, title, when: (ctx) => Boolean(conflictAt(ctx)),
+    run: (ctx) => {
+      const view = ctx.editor?.view;
+      const c = conflictAt(ctx);
+      if (view && c) view.dispatch({ changes: resolveConflict(view.state.doc.toString(), c, keep), userEvent: "input.resolve", scrollIntoView: true });
+    },
+  });
+}
+
+// A selection: « Rechercher dans le projet » takes it as its pattern (one line, as Ctrl+Maj+F); compare it.
+const selected = (ctx: Ctx) => (ctx.editor ? ctx.selection?.text : undefined);
+quick({
+  id: "quick.searchSelection", title: "Rechercher dans le projet", when: (ctx) => Boolean(selected(ctx) && !selected(ctx)!.includes("\n")),
+  run: (ctx) => getCommand("shortcut.searchPanel")?.run(ctx),
+});
+quick({ id: "quick.compareClipboard", title: "Comparer avec le presse-papiers", when: (ctx) => Boolean(selected(ctx)), run: (ctx) => win?.compareWithClipboard(selected(ctx)!) });

@@ -4,8 +4,11 @@ import type { LspCommandId } from "../lsp/extensions";
 
 /** Commands of each open editor, by panel id: menus and window shortcuts reach the editor of a tab.
  * `servers`: the language servers of the file (none: its LSP actions cannot run); `view`: its code editor (the
- * palette's line, symbols and context). */
-export interface EditorCommands { save: () => void; find: () => void; lsp: (id: LspCommandId) => void; slintPreview: () => void; servers: string[]; view?: EditorView }
+ * palette's line, symbols and context); `hunk`: the Git block at the cursor rejected, staged or shown in a diff. */
+export interface EditorCommands {
+  save: () => void; find: () => void; lsp: (id: LspCommandId) => void; slintPreview: () => void; servers: string[]; view?: EditorView;
+  hunk?: (op: "discard" | "stage" | "diff") => void;
+}
 
 const editors = new Map<string, EditorCommands>();
 const listeners = new Set<() => void>();

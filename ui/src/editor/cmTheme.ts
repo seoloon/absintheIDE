@@ -76,6 +76,9 @@ const base = EditorView.theme({
   ".cm-lsp-action-title": { flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis" },
   ".cm-lsp-action-title code": { fontFamily: "var(--font-mono)", fontSize: "12px" },
   ".cm-lsp-action-keys": { display: "flex", gap: "4px" },
+  // « Actions »: the quick actions after the corrections.
+  ".cm-lsp-actions-group": { padding: "6px 8px 2px", fontSize: "11px", color: "var(--color-text-muted)" },
+  ".cm-lsp-actions-group:not(:first-child)": { marginTop: "4px", borderTop: "1px solid var(--color-border)" },
   ".cm-lsp-actions-popup > ul": { margin: "0", padding: "0", listStyle: "none", borderBottom: "1px solid var(--color-border)" },
   ".cm-lsp-bulb-gutter .cm-gutterElement": { width: "16px", display: "flex", alignItems: "center", justifyContent: "flex-end" },
   ".cm-lsp-bulb-gutter .cm-gutterElement span": {

@@ -64,7 +64,7 @@ export function SearchPanel(props: IDockviewPanelProps) {
   const toggle = (o: Option) => setSearch({ [o]: !s[o] } as Partial<SearchState>);
   // Alt+C / Alt+W / Alt+R in the fields; Entrée searches at once.
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const id = matchShortcut(e.nativeEvent, isMac, true);
+    const id = matchShortcut(e.nativeEvent, isMac, "editor");
     const option = id ? OPTION_OF[id] : undefined;
     if (option) { e.preventDefault(); toggle(option); }
     else if (e.key === "Enter") { e.preventDefault(); void runSearch(); }

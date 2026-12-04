@@ -81,7 +81,7 @@ export function CommitDetails({ commit, onClose }: { commit: GitCommit; onClose:
                   title={f.origPath ? `${f.origPath} → ${f.path}` : `${f.path} : ouvrir le diff`}
                   onClick={() => diff(f)}
                   onContextMenu={(e) => fileMenu(e, f)}
-                  onKeyDown={(e) => { if (matchShortcut(e, isMac, true) === "copy") { e.preventDefault(); void copyText(f.path, fail); } }}
+                  onKeyDown={(e) => { if (matchShortcut(e, isMac, "editor") === "copy") { e.preventDefault(); void copyText(f.path, fail); } }}
                   className="flex h-[var(--absinthe-row)] w-full items-center gap-1.5 whitespace-nowrap rounded-[6px] pl-2 pr-2.5 text-left text-[12.5px] hover:bg-surface-hover"
                 >
                   <span className="w-3.5 shrink-0 font-mono text-[10px] font-semibold" style={{ color: type?.color ?? "var(--color-text-muted)" }}>{type?.label ?? "·"}</span>

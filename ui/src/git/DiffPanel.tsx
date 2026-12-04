@@ -364,7 +364,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const id = matchShortcut(e.nativeEvent, isMac, true);
+    const id = matchShortcut(e.nativeEvent, isMac, "editor");
     if (id !== "nextChange" && id !== "prevChange") return;
     e.preventDefault();
     e.stopPropagation();

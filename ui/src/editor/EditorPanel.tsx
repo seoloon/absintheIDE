@@ -15,8 +15,11 @@ import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { cmTheme } from "./cmTheme";
 import { coreCollab } from "./collab";
-import { registerEditor } from "./commands";
+import { editorCommands, registerEditor } from "./commands";
 import { commandEntry } from "../commands/builtin";
+import type { Ctx } from "../commands/registry";
+import { quickActions } from "../lsp/codeActions";
+import { projectView } from "../project/projectStore";
 import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { isSlint, languageFor, languageName } from "./languages";
@@ -31,8 +34,7 @@ import { registerView } from "../lsp/workspace";
 import { runnableCommand, runnables, runnableVerb, type Runnable } from "../lsp/runnables";
 import { InstallPrompt } from "../lsp/InstallPrompt";
 import { buildWithCargo } from "../lsp/CargoPanel";
-import { useShortcutLabel } from "../workbench/shortcuts";
-import { isMac, matchShortcut } from "../workbench/keymap";
+import { editorShortcuts, useShortcutLabel } from "../workbench/shortcuts";
 import { breakpointsGutter } from "../debug/Breakpoints";
 import { useDebugActions } from "../debug/DebugToolbar";
 import { debugView, samePath } from "../debug/session";
@@ -146,6 +148,9 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const openDiff = useOpenDiff();
   const runOp = useRunOp();
   const blockRef = useRef((_v: EditorView, _pos: number, _e: MouseEvent) => {});
+  // Alt+Entrée's quick actions: where the cursor is, and the Git block's actions at the cursor (read when used).
+  const quickCtxRef = useRef((_v: EditorView): Ctx => ({ windowLabel }));
+  const hunkRef = useRef((_op: "discard" | "stage" | "diff") => {});
   blockRef.current = (_v, pos, e) => setBlock({ pos, x: e.clientX, y: e.clientY });
   const status = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc));
 
@@ -204,7 +209,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
               keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...editorKeymap, ...historyKeymap, ...searchKeymap]),
               // « Commenter la ligne » follows its physical key in BINDINGS (CodeMirror matches characters).
-              EditorView.domEventHandlers({ keydown: (e, v) => matchShortcut(e, isMac, true) === "toggleComment" && (e.preventDefault(), toggleComment(v)) }),
+              editorShortcuts({ toggleComment }),
+              quickActions((qv) => quickCtxRef.current(qv)),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
               snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.servers, dialogsRef.current, setLspError) : [],
@@ -234,6 +240,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           },
           servers: snap.servers,
           view: v,
+          hunk: (op) => hunkRef.current(op),
         });
         void onCore(windowLabel, (e) => {
           if (e.type === "docChanged" && e.doc === doc) collab.pull(v);
@@ -286,18 +293,18 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     window.addEventListener("keydown", esc, true);
     return () => { window.removeEventListener("mousedown", close, true); window.removeEventListener("keydown", esc, true); };
   }, [block]);
-  const discardBlock = () => {
+  const discardBlock = (at = blockAt) => {
     const v = viewRef.current;
-    if (!v || !blockAt) return;
-    v.dispatch({ changes: discardHunk(blockAt.original.toString(), v.state.doc, blockAt.chunk), userEvent: "revert", scrollIntoView: true });
+    if (!v || !at) return;
+    v.dispatch({ changes: discardHunk(at.original.toString(), v.state.doc, at.chunk), userEvent: "revert", scrollIntoView: true });
     setBlock(null);
     v.focus();
   };
-  const stageBlock = async () => {
+  const stageBlock = async (at = blockAt) => {
     const v = viewRef.current;
-    if (!v || !blockAt || !rel || indexRaw.current === null) return;
+    if (!v || !at || !rel || indexRaw.current === null) return;
     const index = indexRaw.current;
-    const content = stageHunk(index, v.state.doc.toString(), blockAt.chunk);
+    const content = stageHunk(index, v.state.doc.toString(), at.chunk);
     setBlock(null);
     // Staged meanwhile elsewhere (a terminal): that would be overwritten; the marks are read again instead.
     const now = await core.gitFileAt(windowLabel, "INDEX", rel).catch(() => null);
@@ -311,6 +318,21 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const diffWithIndex = () => {
     setBlock(null);
     if (rel) openDiff({ kind: "rev", rev: "INDEX", path: rel }, { kind: "worktree", path: filePath });
+  };
+  hunkRef.current = (op) => {
+    const v = viewRef.current;
+    const at = v && gitBlockAt(v.state, v.state.selection.main.head);
+    if (op === "discard") discardBlock(at);
+    else if (op === "stage") void stageBlock(at);
+    else diffWithIndex();
+  };
+  quickCtxRef.current = (v) => {
+    const sel = v.state.selection.main;
+    return {
+      windowLabel, workspace, file: filePath, language: languageName(path), profile: projectView().profile ?? undefined,
+      selection: sel.empty ? undefined : { from: sel.from, to: sel.to, text: v.state.sliceDoc(sel.from, sel.to) },
+      gitHunk: gitBlockAt(v.state, sel.head)?.chunk, editor: editorCommands(props.api.id),
+    };
   };
 
   // A conflicted file (the status says so): its banner. « Marquer comme résolu » saves it first (git reads the disk).
@@ -356,10 +378,10 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "item", key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
       { type: "item", key: "comment", label: "Commenter la ligne", shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
       { type: "item", key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? "Supprimer le point d’arrêt" : "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
-      ...(servers.length ? [
-        { type: "separator", key: "s-lsp" } as const,
-        item("quickFix"), item("rename"), item("definition"), item("references"), item("format"),
-      ] : []),
+      { type: "separator", key: "s-lsp" },
+      // Alt+Entrée: the quick actions also without a language server.
+      item("quickFix"),
+      ...(servers.length ? [item("rename"), item("definition"), item("references"), item("format")] : []),
       ...(isSlint(path) ? [
         { type: "separator", key: "s-slint" } as const,
         { type: "item", key: "slint", label: "Aperçu Slint", shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
@@ -447,8 +469,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
             <span className="px-1 text-text-muted">Index</span>
             <span className="flex-1" />
-            <Button size="sm" variant="ghost" onClick={discardBlock}>Rejeter le bloc</Button>
-            <Button size="sm" variant="secondary" disabled={indexRaw.current === null} onClick={stageBlock}>Indexer le bloc</Button>
+            <Button size="sm" variant="ghost" onClick={() => discardBlock()}>Rejeter le bloc</Button>
+            <Button size="sm" variant="secondary" disabled={indexRaw.current === null} onClick={() => void stageBlock()}>Indexer le bloc</Button>
             <Button size="sm" variant="secondary" onClick={diffWithIndex}>Ouvrir le diff</Button>
           </div>
         </div>

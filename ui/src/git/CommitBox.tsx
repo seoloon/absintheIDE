@@ -53,7 +53,7 @@ export function CommitBox({ staged, amend, setAmend, busy }: { staged: number; a
         value={message}
         onChange={(e) => setMessage(e.target.value)}
         onKeyDown={(e) => {
-          if (matchShortcut(e, isMac, true) === "commit") { e.preventDefault(); void commit(false); }
+          if (matchShortcut(e, isMac, "editor") === "commit") { e.preventDefault(); void commit(false); }
         }}
         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); menu.open(e, textMenu(e.currentTarget, fail)); }}
         placeholder={`Message (${label("commit")} pour valider)`}

@@ -29,6 +29,7 @@ import { useWorkbench, type WorkbenchValue } from "../workbench/context";
 import { closeProjectAsking } from "../workbench/openProject";
 import { BINDINGS, type ShortcutId } from "../workbench/keymap";
 import { getCommand, registerCommand, type Command, type Ctx } from "./registry";
+import { setQuickWindow } from "./quickActions";
 
 // The actions the IDE already had (fichiers, éditeur, onglets, fenêtres, terminal, réglages, affichage, langage, Cargo,
 // débogage, Git, recherche, tâches), declared once in the registry: the palette lists them, menus read their title and
@@ -124,9 +125,9 @@ define({ id: "view.routes", title: "Routes Next.js", category: "Affichage", icon
 define({ id: "view.debug", title: "Exécuter et déboguer", category: "Affichage", icon: Bug, run: (d) => d.wb.showPanel("debug") });
 define({ id: "view.debugConsole", title: "Console de débogage", category: "Affichage", icon: PanelBottom, run: (d) => d.wb.showPanel("debugConsole") });
 define({ id: "view.cargo", title: "Panneau Cargo", category: "Affichage", icon: Hammer, when: cargoProject, run: (d) => d.wb.showPanel("cargo") });
-// Langage (the active editor's servers)
+// Langage (the active editor's servers; Alt+Entrée's list also has the quick actions, in every editor)
 for (const [id, icon] of [["quickFix", Wand], ["rename", Pencil], ["definition", Crosshair], ["references", Link], ["format", AlignLeft]] as const) {
-  define({ id: `lsp.${id}`, category: "Langage", shortcut: id, icon, when: (_, d) => hasServers(d), run: (d) => activeEditor(d)?.lsp(id) });
+  define({ id: `lsp.${id}`, category: "Langage", shortcut: id, icon, when: id === "quickFix" ? inEditor : (_, d) => hasServers(d), run: (d) => activeEditor(d)?.lsp(id) });
 }
 // Cargo (« Valider » is also Slint's: `cargo check` of the project)
 shortcut("cargoBuild", "Cargo", Hammer, cargoProject);
@@ -193,7 +194,18 @@ export function BuiltinCommands(): null {
   deps = current;
   useEffect(() => {
     deps = current;
-    return () => { if (deps === current) deps = null; };
+    // The quick actions' window side: a detected script (its task), a selection against the clipboard.
+    const offQuick = setQuickWindow({
+      runTask: (id) => {
+        const item = runItems(projectView().profile, projectView().runs).find((i) => i.id === id);
+        if (item) void current.tasks.run(item);
+      },
+      compareWithClipboard: (text) => void navigator.clipboard.readText().then(
+        (clip) => core.openDiff(current.wb.windowLabel, { kind: "text", label: "Presse-papiers", text: clip }, { kind: "text", label: "Sélection", text })
+          .then((p) => current.wb.dock?.getPanel(p.id)?.api.setActive()),
+      ).catch(current.fail),
+    });
+    return () => { offQuick(); if (deps === current) deps = null; };
   });
   return null;
 }

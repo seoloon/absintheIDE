@@ -8,10 +8,14 @@ import { forEachDiagnostic, type Diagnostic } from "@codemirror/lint";
 import { LSPPlugin, type LSPClient } from "@codemirror/lsp-client";
 import { applyEdit } from "./applyEdit";
 import { isMac, shortcutLabel } from "../workbench/keymap";
+import { editorShortcuts } from "../workbench/shortcuts";
+import { contextCommands } from "../commands/quickActions";
+import type { Command as QuickCommand, Ctx } from "../commands/registry";
 import { copyButton, originOf, type LspDiagnostic } from "./diagnostics";
 
 // Code actions (jet-01 Main: the corrections under the diagnostic, a light bulb, `Alt ↵` on the first).
-// The library has none: the list is ours and edits are applied by the core (`lsp_apply_edit`).
+// The library has none: the list is ours and edits are applied by the core (`lsp_apply_edit`). Alt+Entrée's list
+// also has the registry's quick actions (`contextCommands`), after the corrections, in every editor.
 
 interface LspCommand { title: string; command: string; arguments?: unknown[] }
 interface CodeAction { title: string; kind?: string; isPreferred?: boolean; disabled?: { reason: string }; edit?: unknown; command?: LspCommand; data?: unknown }
@@ -101,16 +105,28 @@ function CopyButton({ d }: { d: Diagnostic }) {
   return <span ref={(el) => { if (el && b.parentNode !== el) el.replaceChildren(b); }} />;
 }
 
-function ActionList({ actions, selected, apply }: { actions: Action[]; selected: number; apply: (a: Action) => void }) {
+/** The corrections, then the quick actions under « Actions »; `selected` counts through both. */
+function ActionList({ actions, commands = [], selected, apply, runCommand }: {
+  actions: Action[]; commands?: QuickCommand[]; selected: number; apply: (a: Action) => void; runCommand?: (c: QuickCommand) => void;
+}) {
+  // The keys of the first correction (as the hover card applies it): Alt+Entrée unless the user changed them.
+  const keys = shortcutLabel("quickFix", isMac).split(isMac ? "" : "+").map((k) => (k === "Entrée" ? "↵" : k));
   return (
-    <div className="cm-lsp-actions" role="listbox" aria-label="Corrections">
-      {!actions.length && <div className="cm-lsp-action">Aucune correction disponible</div>}
+    <div className="cm-lsp-actions" role="listbox" aria-label="Corrections et actions">
+      {!actions.length && !commands.length && <div className="cm-lsp-action">Aucune action disponible</div>}
       {actions.map((a, i) => (
         // mousedown: the editor keeps the focus (and the hover tooltip stays until applied).
         <div key={i} role="option" aria-selected={i === selected} className="cm-lsp-action" onMouseDown={(e) => { e.preventDefault(); apply(a); }}>
           {i === 0 ? <Lightbulb size={14} strokeWidth={1.75} className="cm-lsp-action-bulb" /> : <span className="cm-lsp-action-bulb" />}
           <Title text={a.title} />
-          {i === 0 && <span className="cm-lsp-action-keys"><Kbd keys={["Alt"]} /><Kbd keys={["↵"]} /></span>}
+          {i === 0 && keys[0] && <span className="cm-lsp-action-keys">{keys.map((k, j) => <Kbd key={j} keys={[k]} />)}</span>}
+        </div>
+      ))}
+      {commands.length > 0 && <div className="cm-lsp-actions-group" role="presentation">Actions</div>}
+      {commands.map((c, i) => (
+        <div key={c.id} role="option" aria-selected={actions.length + i === selected} className="cm-lsp-action" onMouseDown={(e) => { e.preventDefault(); runCommand?.(c); }}>
+          <span className="cm-lsp-action-bulb" />
+          <span className="cm-lsp-action-title">{c.title}</span>
         </div>
       ))}
     </div>
@@ -126,8 +142,9 @@ function reactTooltip(className: string, content: React.ReactNode): ReturnType<T
   return { dom, destroy: () => queueMicrotask(() => root.unmount()) };
 }
 
-// The list opened by Alt+Enter, the menu or the gutter's light bulb, at the selection.
-interface Popup { pos: number; actions: Action[]; diagnostics: Diagnostic[]; selected: number }
+// The list opened by Alt+Enter, the menu or the gutter's light bulb, at the selection. `commands`: the quick actions
+// of `ctx` (where it was opened).
+interface Popup { pos: number; actions: Action[]; commands: QuickCommand[]; ctx: Ctx | null; diagnostics: Diagnostic[]; selected: number }
 const setPopup = StateEffect.define<Popup | null>();
 
 const popupField = StateField.define<Popup | null>({
@@ -150,7 +167,7 @@ const popupField = StateField.define<Popup | null>({
             ))}
           </ul>
         )}
-        <ActionList actions={p.actions} selected={p.selected} apply={(a) => apply(view, a)} />
+        <ActionList actions={p.actions} commands={p.commands} selected={p.selected} apply={(a) => apply(view, a)} runCommand={(c) => runCommand(view, p, c)} />
       </>
     )),
   }),
@@ -161,19 +178,27 @@ function apply(view: EditorView, action: Action) {
   void run(view, action);
 }
 
+function runCommand(view: EditorView, p: Popup, c: QuickCommand) {
+  view.dispatch({ effects: setPopup.of(null) });
+  if (p.ctx) void c.run(p.ctx);
+}
+
 const popupOf = (view: EditorView) => view.state.field(popupField, false) ?? null;
 
 const move = (by: number): Command => (view) => {
   const p = popupOf(view);
-  if (!p?.actions.length) return false;
-  view.dispatch({ effects: setPopup.of({ ...p, selected: (p.selected + by + p.actions.length) % p.actions.length }) });
+  const count = (p?.actions.length ?? 0) + (p?.commands.length ?? 0);
+  if (!p || !count) return false;
+  view.dispatch({ effects: setPopup.of({ ...p, selected: (p.selected + by + count) % count }) });
   return true;
 };
 
 const applySelected: Command = (view) => {
   const p = popupOf(view);
   if (!p) return false;
+  const command = p.commands[p.selected - p.actions.length];
   if (p.actions[p.selected]) apply(view, p.actions[p.selected]);
+  else if (command) runCommand(view, p, command);
   else view.dispatch({ effects: setPopup.of(null) });
   return true;
 };
@@ -187,8 +212,12 @@ const closePopup: Command = (view) => {
 /** The corrections of the hover card open in each editor (its first one shows `Alt ↵`). */
 const hoverActions = new WeakMap<EditorView, Action[]>();
 
+/** How an editor describes where its cursor is to the quick actions (file, project, Git block…). */
+const quickCtx = Facet.define<(view: EditorView) => Ctx, ((view: EditorView) => Ctx) | null>({ combine: (v) => v[0] ?? null });
+
 /** Alt+Enter: applies the first correction of the open hover card (as the card shows), or the highlighted
- * one of the list, or opens the list for the selection. */
+ * one of the list, or opens the list for the selection: the server's corrections (if the file has one), then the
+ * quick actions. */
 export const quickFix: Command = (view) => {
   if (popupOf(view)) return applySelected(view);
   const shown = hoverActions.get(view);
@@ -197,17 +226,40 @@ export const quickFix: Command = (view) => {
     apply(view, shown[0]);
     return true;
   }
-  if (!LSPPlugin.get(view)) return false;
+  const ctx = view.state.facet(quickCtx)?.(view) ?? null;
+  const commands = ctx ? contextCommands(ctx) : [];
   const { from, to } = view.state.selection.main;
+  // The list replaces a hover card showing the same diagnostic.
+  const open = (actions: Action[], found: Found[]) =>
+    view.dispatch({ effects: [setPopup.of({ pos: from, actions, commands, ctx, diagnostics: found.map((f) => f.diagnostic), selected: 0 }), closeHoverTooltips] });
+  if (!LSPPlugin.get(view)) {
+    open([], []);
+    return true;
+  }
   const found = diagnosticsIn(view.state, from, to);
   const doc = view.state.doc;
   void fetchActions(view, from, to, found.map((f) => f.lsp), true).then((actions) => {
     if (view.state.doc !== doc) return; // typed meanwhile: these actions describe another text
-    // The list replaces a hover card showing the same diagnostic.
-    view.dispatch({ effects: [setPopup.of({ pos: from, actions, diagnostics: found.map((f) => f.diagnostic), selected: 0 }), closeHoverTooltips] });
+    open(actions, found);
   });
   return true;
 };
+
+/** Alt+Entrée and its list, in every editor (with or without a language server); `ctxOf`: where the cursor is. */
+export function quickActions(ctxOf: (view: EditorView) => Ctx): Extension {
+  return [
+    quickCtx.of(ctxOf),
+    popupField,
+    Prec.highest(keymap.of([
+      { key: "ArrowDown", run: move(1) },
+      { key: "ArrowUp", run: move(-1) },
+      { key: "Enter", run: applySelected },
+      { key: "Escape", run: closePopup },
+    ])),
+    EditorView.domEventHandlers({ blur: (_, view) => { closePopup(view); } }),
+    editorShortcuts({ quickFix }),
+  ];
+}
 
 class BulbMarker extends GutterMarker {
   elementClass = "cm-lsp-bulb";
@@ -220,19 +272,11 @@ class BulbMarker extends GutterMarker {
 }
 const bulb = new BulbMarker();
 
-/** Corrections in the diagnostic's hover card, the Alt+Enter list, and a light bulb in the gutter on the
- * cursor's line when it has a diagnostic. */
+/** Corrections in the diagnostic's hover card and in the Alt+Enter list (`quickActions`), and a light bulb in the
+ * gutter on the cursor's line when it has a diagnostic. */
 export function codeActions(servers: string[]): Extension {
   return [
     channelServers.of(servers),
-    popupField,
-    Prec.highest(keymap.of([
-      { key: "ArrowDown", run: move(1) },
-      { key: "ArrowUp", run: move(-1) },
-      { key: "Enter", run: applySelected },
-      { key: "Escape", run: closePopup },
-    ])),
-    EditorView.domEventHandlers({ blur: (_, view) => { closePopup(view); } }),
     // The bulb's column takes the line numbers' right padding: the code stays where it is without a server.
     Prec.highest(EditorView.theme({ ".cm-lineNumbers .cm-gutterElement": { paddingRight: "0" } })),
     gutter({

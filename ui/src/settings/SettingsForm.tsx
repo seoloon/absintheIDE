@@ -1,9 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Kbd, Switch, TextField } from "@coresys/cscl-ui";
+import { Switch, TextField } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
-import { BINDINGS } from "../workbench/keymap";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Density, type Theme } from "../lib/settings";
 
@@ -19,7 +18,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-/** Settings (Phase 1: appearance, and the list of keyboard shortcuts). Changes apply at once to every window. */
+/** Settings: appearance, editor, formatting, Git (the shortcuts have their own tab). Changes apply at once to every window. */
 export function SettingsForm() {
   const s = useSyncExternalStore(subscribeSettings, settings);
   const shortcut = useShortcutLabel();
@@ -73,16 +72,6 @@ export function SettingsForm() {
         })}
       </div>
       <GitSettings />
-      {/* Read-only in Phase 1 (customization: Phase 3); generated from the bindings the app actually uses. */}
-      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Raccourcis clavier</h2>
-      <dl aria-label="Raccourcis clavier" className="divide-y divide-border">
-        {BINDINGS.map((b) => (
-          <div key={b.id} className="flex items-center gap-6 py-2">
-            <dt className="min-w-0 flex-1 text-[13px]">{b.label}</dt>
-            <dd><Kbd keys={[shortcut(b.id)]} /></dd>
-          </div>
-        ))}
-      </dl>
     </div>
   );
 }

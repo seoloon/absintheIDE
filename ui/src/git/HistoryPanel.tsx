@@ -168,7 +168,7 @@ export function HistoryPanel(props: IDockviewPanelProps) {
       e.preventDefault();
       select(Math.min(count - 1, Math.max(0, n + (e.key === "ArrowDown" ? 1 : -1))));
     } else if (e.key === "Escape") setSelected(null);
-    else if (selectedCommit && matchShortcut(e, isMac, true) === "copy") {
+    else if (selectedCommit && matchShortcut(e, isMac, "editor") === "copy") {
       e.preventDefault();
       void copyText(selectedCommit.oid, fail);
     }

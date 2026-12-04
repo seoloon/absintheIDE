@@ -3,6 +3,7 @@ import type { Chunk } from "@codemirror/merge";
 import type { ProjectProfile, WorkspaceInfo } from "../lib/core.ts";
 import type { LspDiagnostic } from "../lsp/diagnostics.ts";
 import type { ShortcutId } from "../workbench/keymap.ts";
+import type { EditorCommands } from "../editor/commands.ts";
 
 // The command registry (conception phase 3 §5): an action is declared once; the palette, the menus and the quick
 // actions read it. Its keys stay in `BINDINGS` (`shortcut` names one), the single source of the combinations.
@@ -17,6 +18,8 @@ export interface Ctx {
   diagnostics?: LspDiagnostic[];
   gitHunk?: Chunk;
   profile?: ProjectProfile;
+  /** The code editor `Alt+Entrée` was pressed in: its view (text, cursor) and its panel's actions. */
+  editor?: EditorCommands;
 }
 
 export interface Command {
@@ -27,6 +30,8 @@ export interface Command {
   icon?: LucideIcon;
   /** Offered only where this holds (default: everywhere). */
   when?: (ctx: Ctx) => boolean;
+  /** A quick action: listed by `Alt+Entrée` after the language server's corrections (`contextCommands`). */
+  quick?: boolean;
   run: (ctx: Ctx) => void | Promise<void>;
 }
 

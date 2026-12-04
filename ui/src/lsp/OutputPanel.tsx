@@ -7,7 +7,11 @@ import { baseName } from "../lib/paths";
 import { copyText, useFail } from "../lib/clipboard";
 import { useWorkbench } from "../workbench/context";
 import { GIT_OUTPUT } from "../git/gitStore";
+import { useKeybindings } from "../workbench/shortcuts";
 import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, stateLabel, useOutputEntry, useServers } from "./ServerStatus";
+
+/** The « Sortie » entry of a `keybindings.json` the IDE could not use (entirely or in part). */
+const KEYBINDINGS = "keybindings.json";
 
 /** Like the core's log (256 KiB). */
 const CAP = 256 * 1024;
@@ -24,7 +28,7 @@ function useServerLog(windowLabel: string, server: string | null): [string, () =
   const [text, setText] = useState("");
   useEffect(() => {
     setText("");
-    if (!server || server === CONFIG) return;
+    if (!server || server === CONFIG || server === KEYBINDINGS) return;
     let alive = true;
     let early: string[] | null = []; // events received before the log itself
     const git = server === GIT_OUTPUT;
@@ -50,16 +54,17 @@ export function OutputPanel(props: IDockviewPanelProps) {
   const servers = useServers(windowLabel);
   const chosen = useOutputEntry();
   const keys = projectServers(servers, workspace.root).map(([k]) => k);
-  const entries = [...(servers.configError ? [CONFIG] : []), ...keys, GIT_OUTPUT];
+  const keysError = useKeybindings().error;
+  const entries = [...(servers.configError ? [CONFIG] : []), ...(keysError ? [KEYBINDINGS] : []), ...keys, GIT_OUTPUT];
   const entry = chosen && entries.includes(chosen) ? chosen : entries[0] ?? null;
   const [log, clearLog] = useServerLog(windowLabel, entry);
   const menu = useContextMenu();
   const fail = useFail();
-  const text = entry === CONFIG ? servers.configError ?? "" : log;
-  const state = entry && entry !== CONFIG && entry !== GIT_OUTPUT ? servers.states.get(entry) : undefined;
+  const text = entry === CONFIG ? servers.configError ?? "" : entry === KEYBINDINGS ? keysError ?? "" : log;
+  const state = entry && entry !== CONFIG && entry !== KEYBINDINGS && entry !== GIT_OUTPUT ? servers.states.get(entry) : undefined;
 
   // Several roots of one server: the root's folder tells them apart.
-  const name = (k: string) => (k === CONFIG || k === GIT_OUTPUT ? k : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
+  const name = (k: string) => (k === CONFIG || k === KEYBINDINGS || k === GIT_OUTPUT ? k : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
   const items: MenuEntry[] = entries.map((k) => ({ type: "checkbox-item", key: k, label: name(k), checked: k === entry, onSelect: () => selectOutput(k) }));
 
   // Follows the end of the log unless the user scrolled up (also after lines arrived while the tab was hidden).

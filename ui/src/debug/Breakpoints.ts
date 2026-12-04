@@ -1,7 +1,7 @@
 import { RangeSet, StateEffect, type Range, StateField, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, gutter, GutterMarker, keymap, ViewPlugin, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, gutter, GutterMarker, ViewPlugin, type DecorationSet } from "@codemirror/view";
 import type { Breakpoint } from "../lib/core";
-import { cmKey } from "../workbench/keymap";
+import { editorShortcuts } from "../workbench/shortcuts";
 import { debugView, samePath, subscribeDebug, verification, type DebugView } from "./session";
 
 // Breakpoints in the gutter (a click or F9 adds / removes one; right-click: its menu) and the line where the program
@@ -87,7 +87,7 @@ export function breakpointsGutter(path: string, toggle: (line: number) => void, 
   return [
     marks,
     sync,
-    keymap.of([{ key: cmKey("toggleBreakpoint"), preventDefault: true, run: (v) => { toggle(lineOf(v, v.state.selection.main.head)); return true; } }]),
+    editorShortcuts({ toggleBreakpoint: (v) => toggle(lineOf(v, v.state.selection.main.head)) }),
     gutter({
       class: "cm-breakpoints",
       markers: (v) => v.state.field(marks).dots,

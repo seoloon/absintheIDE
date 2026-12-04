@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::ids::{DocId, PanelId, TermId, WindowId, WorkspaceId};
 use crate::registry::{DropTarget, PanelInfo};
-use crate::settings::Settings;
+use crate::settings::{Keybindings, Settings};
 
 pub trait EventSink: Send + Sync {
     fn to_window(&self, window: &WindowId, ev: CoreEvent);
@@ -24,6 +24,9 @@ pub enum CoreEvent {
     ConfirmClose { workspace: Option<WorkspaceId>, dirty: Vec<String>, running: Vec<String> },
     /// Settings changed (in any window): every window applies them.
     SettingsChanged { settings: Settings },
+    /// `keybindings.json` changed (written by « Réglages › Raccourcis » or by hand): every window applies it; `error`:
+    /// why it was ignored.
+    KeybindingsChanged { bindings: Keybindings, error: Option<String> },
     /// A language server message for this window's LSP client of `server` (`absinthe_lsp::ServerKey`).
     LspMessage { server: String, message: serde_json::Value },
     /// A language server changed state (status bar, « Sortie »).

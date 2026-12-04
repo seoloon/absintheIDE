@@ -2,10 +2,13 @@
 //! Unknown fields are ignored and missing ones take their default, so a file written by another
 //! version still loads.
 
+use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fs::Fs;
 use crate::persist::Store;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
@@ -76,9 +79,44 @@ impl Store {
     }
 }
 
+/// The user's shortcuts file, in the config folder (conception phase 3 §5).
+pub const KEYBINDINGS: &str = "keybindings.json";
+
+/// `keybindings.json`: shortcut id → combination (`""` disables it), over the interface's defaults. Values are kept as
+/// written: the interface checks them and says what it ignored.
+pub type Keybindings = BTreeMap<String, serde_json::Value>;
+
+/// The user's shortcuts. Missing file → none; unreadable or not a JSON object → none, and why (for « Sortie »). The
+/// file is left as it is: the user fixes it.
+pub async fn load_keybindings(fs: &dyn Fs, file: &Path) -> (Keybindings, Option<String>) {
+    let bytes = match fs.read(file).await {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Keybindings::new(), None),
+        Err(e) => return (Keybindings::new(), Some(format!("{} illisible : {e}
+Les raccourcis par défaut sont utilisés.", file.display()))),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(k) => (k, None),
+        Err(e) => (Keybindings::new(), Some(format!("{} invalide : {e}
+Les raccourcis par défaut sont utilisés.", file.display()))),
+    }
+}
+
+/// Writes the user's shortcuts (its folder created if needed).
+pub async fn save_keybindings(fs: &dyn Fs, file: &Path, k: &Keybindings) -> io::Result<()> {
+    if let Some(dir) = file.parent() {
+        match fs.create_dir(dir).await {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+    }
+    fs.write_atomic(file, &serde_json::to_vec_pretty(k).map_err(io::Error::other)?).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fs::LocalFs;
 
     #[test]
     fn settings_roundtrip() {
@@ -101,6 +139,21 @@ mod tests {
         let store = Store::new(dir.path().to_path_buf());
         std::fs::write(store.settings_file(), r#"{"theme":"light","futureOption":42}"#).unwrap();
         assert_eq!(store.load_settings(), Settings { theme: Theme::Light, ..Settings::default() });
+    }
+
+    #[tokio::test]
+    async fn keybindings_roundtrip_missing_and_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config").join(KEYBINDINGS);
+        assert_eq!(load_keybindings(&LocalFs, &file).await, (Keybindings::new(), None), "missing: none");
+        let k = Keybindings::from([("palette".to_string(), serde_json::json!("Ctrl+Maj+J")), ("quickOpen".to_string(), serde_json::json!(""))]);
+        save_keybindings(&LocalFs, &file, &k).await.unwrap();
+        assert_eq!(load_keybindings(&LocalFs, &file).await, (k, None), "written in a folder created for it");
+        std::fs::write(&file, "{ \"palette\": ").unwrap();
+        let (none, error) = load_keybindings(&LocalFs, &file).await;
+        assert!(none.is_empty());
+        assert!(error.unwrap().contains("keybindings.json"), "says which file, for « Sortie »");
+        assert!(file.exists(), "an invalid file is left for the user to fix");
     }
 
     #[test]

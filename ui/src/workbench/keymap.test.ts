@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BINDINGS, CONTEXT_MENU_OWNERS, cmKey, keepsShiftF10, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
+import { BINDINGS, CONTEXT_MENU_OWNERS, keepsShiftF10, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
 
 const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({
   key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods,
@@ -55,10 +55,10 @@ test("search_panel_is_ctrl_shift_f_and_its_options_alt_letters", () => {
   assert.equal(matchShortcut(key("F", { ctrlKey: true, shiftKey: true }), false), "searchPanel");
   assert.equal(shortcutLabel("searchPanel", false), "Ctrl+Maj+F");
   assert.equal(matchShortcut(key("f", { ctrlKey: true }), false), "find", "Ctrl+F stays the file's search");
-  assert.equal(matchShortcut(key("F", { shiftKey: true, altKey: true }), false, true), "format", "Maj+Alt+F stays format");
-  assert.equal(matchShortcut(key("c", { altKey: true }), false, true), "searchCase");
-  assert.equal(matchShortcut(key("w", { altKey: true }), false, true), "searchWord");
-  assert.equal(matchShortcut(key("r", { altKey: true }), false, true), "searchRegex");
+  assert.equal(matchShortcut(key("F", { shiftKey: true, altKey: true }), false, "editor"), "format", "Maj+Alt+F stays format");
+  assert.equal(matchShortcut(key("c", { altKey: true }), false, "editor"), "searchCase");
+  assert.equal(matchShortcut(key("w", { altKey: true }), false, "editor"), "searchWord");
+  assert.equal(matchShortcut(key("r", { altKey: true }), false, "editor"), "searchRegex");
   assert.equal(matchShortcut(key("c", { altKey: true }), false), null, "only in the panel's fields");
   assert.equal(shortcutLabel("searchRegex", false), "Alt+R");
   assert.equal(terminalKeeps("searchPanel", false), false);
@@ -67,7 +67,7 @@ test("search_panel_is_ctrl_shift_f_and_its_options_alt_letters", () => {
 test("git_panel_is_ctrl_shift_g", () => {
   assert.equal(matchShortcut(key("G", { ctrlKey: true, shiftKey: true }), false), "gitPanel");
   assert.equal(shortcutLabel("gitPanel", false), "Ctrl+Maj+G");
-  assert.equal(matchShortcut(key("Enter", { ctrlKey: true }), false, true), "commit", "in the commit message field");
+  assert.equal(matchShortcut(key("Enter", { ctrlKey: true }), false, "editor"), "commit", "in the commit message field");
   assert.equal(matchShortcut(key("Enter", { ctrlKey: true }), false), null, "not a window shortcut");
   assert.equal(matchShortcut(key("H", { ctrlKey: true, shiftKey: true }), false), "gitHistory");
   assert.equal(shortcutLabel("gitHistory", false), "Ctrl+Maj+H");
@@ -100,14 +100,14 @@ test("every_binding_has_a_label_for_the_settings_list", () => {
 });
 
 test("language_server_shortcuts_belong_to_the_editor", () => {
-  // Handled by CodeMirror's keymap: the window must not swallow them.
+  // Handled by the code editor: the window must not swallow them.
   assert.equal(matchShortcut(key("F12"), false), null);
   assert.equal(matchShortcut(key(" ", { ctrlKey: true }), false), null);
-  assert.equal(cmKey("completion"), "Ctrl-Space");
-  assert.equal(cmKey("signature"), "Ctrl-Shift-Space");
-  assert.equal(cmKey("definition"), "F12");
-  assert.equal(cmKey("references"), "Shift-F12");
-  assert.equal(cmKey("format"), "Alt-Shift-f");
+  assert.equal(matchShortcut(key(" ", { ctrlKey: true }), false, "editor"), "completion");
+  assert.equal(matchShortcut(key(" ", { ctrlKey: true, shiftKey: true }), false, "editor"), "signature");
+  assert.equal(matchShortcut(key("F12"), false, "editor"), "definition");
+  assert.equal(matchShortcut(key("F12", { shiftKey: true }), false, "editor"), "references");
+  assert.equal(matchShortcut(key("F", { shiftKey: true, altKey: true }), false, "editor"), "format");
   assert.equal(shortcutLabel("format", false), "Maj+Alt+F");
   assert.equal(shortcutLabel("references", false), "Maj+F12");
   assert.equal(shortcutLabel("completion", false), "Ctrl+Espace");
@@ -115,18 +115,18 @@ test("language_server_shortcuts_belong_to_the_editor", () => {
   // Rename and quick fix: F2 and Alt+Enter (neither AltGr nor Shift on AZERTY).
   assert.equal(matchShortcut(key("F2"), false), null);
   assert.equal(matchShortcut(key("Enter", { altKey: true }), false), null);
-  assert.equal(cmKey("rename"), "F2");
-  assert.equal(cmKey("quickFix"), "Alt-Enter");
+  assert.equal(matchShortcut(key("F2"), false, "editor"), "rename");
+  assert.equal(matchShortcut(key("Enter", { altKey: true }), false, "editor"), "quickFix");
   assert.equal(shortcutLabel("rename", false), "F2");
   assert.equal(shortcutLabel("quickFix", false), "Alt+Entrée");
 });
 
 test("toggle_comment_follows_the_physical_slash_key", () => {
   // AZERTY: that key types « ! » (« / » would need Maj+:); QWERTY: « / ». The editor matches it, the window never does.
-  assert.equal(matchShortcut(key("!", { ctrlKey: true, code: "Slash" }), false, true), "toggleComment");
-  assert.equal(matchShortcut(key("/", { ctrlKey: true, code: "Slash" }), false, true), "toggleComment", "QWERTY");
-  assert.equal(matchShortcut(key("/", { metaKey: true, code: "Slash" }), true, true), "toggleComment", "macOS: Cmd");
-  assert.equal(matchShortcut(key("/", { ctrlKey: true, shiftKey: true, code: "Period" }), false, true), null, "AZERTY Ctrl+Maj+: is not it");
+  assert.equal(matchShortcut(key("!", { ctrlKey: true, code: "Slash" }), false, "editor"), "toggleComment");
+  assert.equal(matchShortcut(key("/", { ctrlKey: true, code: "Slash" }), false, "editor"), "toggleComment", "QWERTY");
+  assert.equal(matchShortcut(key("/", { metaKey: true, code: "Slash" }), true, "editor"), "toggleComment", "macOS: Cmd");
+  assert.equal(matchShortcut(key("/", { ctrlKey: true, shiftKey: true, code: "Period" }), false, "editor"), null, "AZERTY Ctrl+Maj+: is not it");
   assert.equal(matchShortcut(key("!", { ctrlKey: true, code: "Slash" }), false), null, "not a window shortcut");
   assert.equal(shortcutLabel("toggleComment", false, new Map([["Slash", "!"]])), "Ctrl+!", "label from the AZERTY layout");
   assert.equal(shortcutLabel("toggleComment", false), "Ctrl+/");
@@ -150,8 +150,7 @@ test("debugging_keys_are_the_window_s_and_f9_the_editor_s", () => {
   assert.equal(matchShortcut(key("F11"), false), "stepInto");
   assert.equal(matchShortcut(key("F11", { shiftKey: true }), false), "stepOut");
   // F9 toggles a breakpoint in the focused editor (Ctrl+F9 stays Cargo's).
-  assert.equal(matchShortcut(key("F9", { code: "F9" }), false, true), null, "CodeMirror's keymap matches it");
-  assert.equal(cmKey("toggleBreakpoint"), "F9");
+  assert.equal(matchShortcut(key("F9", { code: "F9" }), false, "editor"), "toggleBreakpoint");
   assert.equal(shortcutLabel("debugStop", false), "Maj+F5");
   assert.equal(shortcutLabel("stepOut", true), "⇧F11");
   // A focused terminal does not keep them.
@@ -161,15 +160,15 @@ test("debugging_keys_are_the_window_s_and_f9_the_editor_s", () => {
 test("no_two_bindings_share_a_key", () => {
   const seen = new Map<string, string>();
   for (const b of BINDINGS) {
-    const k = [b.editor, b.code ?? b.key.toLowerCase(), b.mod, b.ctrl, b.shift, b.alt].join("|");
+    const k = [b.scope, b.code ?? b.key.toLowerCase(), b.mod, b.ctrl, b.shift, b.alt].join("|");
     assert.equal(seen.get(k), undefined, `${b.id} = ${seen.get(k)}`);
     seen.set(k, b.id);
   }
 });
 
 test("f7_moves_between_diff_blocks", () => {
-  assert.equal(matchShortcut(key("F7"), false, true), "nextChange");
-  assert.equal(matchShortcut(key("F7", { shiftKey: true }), false, true), "prevChange");
+  assert.equal(matchShortcut(key("F7"), false, "editor"), "nextChange");
+  assert.equal(matchShortcut(key("F7", { shiftKey: true }), false, "editor"), "prevChange");
   assert.equal(matchShortcut(key("F7"), false), null, "the diff's own, not the window's");
   assert.equal(shortcutLabel("prevChange", false), "Maj+F7");
 });

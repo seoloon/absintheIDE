@@ -1,7 +1,13 @@
-//! Settings commands: read, and write + broadcast to every window.
+//! Settings commands: read, and write + broadcast to every window. Also `<config>/keybindings.json` (the user's
+//! shortcuts), reloaded when it changes on disk.
+use std::path::PathBuf;
+use std::time::Duration;
+
 use absinthe_core::events::CoreEvent;
-use absinthe_core::settings::Settings;
-use tauri::{AppHandle, State};
+use absinthe_core::settings::{load_keybindings, save_keybindings, Keybindings, Settings};
+use notify::{RecursiveMode, Watcher};
+use serde::Serialize;
+use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
 
@@ -39,4 +45,81 @@ pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Setti
 pub fn apply_to_servers(lsp: &absinthe_lsp::Lsp, settings: &Settings) {
     let command = if settings.clippy_check { "clippy" } else { "check" };
     lsp.set_settings("rust-analyzer", serde_json::json!({ "rust-analyzer": { "check": { "command": command } } }));
+}
+
+/// `<config>/keybindings.json`, and the watcher that reloads it (kept with the app).
+pub struct KeybindingsFile {
+    pub file: PathBuf,
+    _watcher: Option<notify::RecommendedWatcher>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeybindingsState {
+    bindings: Keybindings,
+    /// Why the file was ignored (« Sortie »).
+    error: Option<String>,
+    path: String,
+}
+
+/// Watches `file`'s folder: each change of `file` (written here or by hand) is read again and sent to every window.
+pub fn watch_keybindings(app: &AppHandle, file: PathBuf) -> KeybindingsFile {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let name = file.file_name().map(|n| n.to_owned());
+    let watcher = file.parent().and_then(|dir| {
+        // The config folder may not exist yet: it is watched from the start.
+        std::fs::create_dir_all(dir).ok()?;
+        let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if res.is_ok_and(|ev| ev.paths.iter().any(|p| p.file_name() == name.as_deref())) {
+                let _ = tx.send(());
+            }
+        })
+        .ok()?;
+        w.watch(dir, RecursiveMode::NonRecursive).ok()?;
+        Some(w)
+    });
+    if watcher.is_none() {
+        eprintln!("keybindings.json not watched: {}", file.display());
+    }
+    let (app, path) = (app.clone(), file.clone());
+    // Ends with the app (the watcher, and so the sender, lives as long).
+    tauri::async_runtime::spawn(async move {
+        while rx.recv().await.is_some() {
+            // A save is a burst of events (a temporary file renamed over it): read once it has settled.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            while rx.try_recv().is_ok() {}
+            let core = app.state::<Core>();
+            let (bindings, error) = load_keybindings(&*core.fs, &path).await;
+            core.sink.to_all(CoreEvent::KeybindingsChanged { bindings, error });
+        }
+    });
+    KeybindingsFile { file, _watcher: watcher }
+}
+
+#[tauri::command]
+pub async fn get_keybindings(core: State<'_, Core>, keys: State<'_, KeybindingsFile>) -> Result<KeybindingsState, String> {
+    let (bindings, error) = load_keybindings(&*core.fs, &keys.file).await;
+    Ok(KeybindingsState { bindings, error, path: keys.file.display().to_string() })
+}
+
+/// « Réglages › Raccourcis »: the whole file, written and sent to every window.
+#[tauri::command]
+pub async fn set_keybindings(core: State<'_, Core>, keys: State<'_, KeybindingsFile>, bindings: Keybindings) -> Result<(), String> {
+    save_keybindings(&*core.fs, &keys.file, &bindings).await.map_err(|e| e.to_string())?;
+    core.sink.to_all(CoreEvent::KeybindingsChanged { bindings, error: None });
+    Ok(())
+}
+
+/// « Ouvrir keybindings.json »: in the system's editor for JSON (an empty one is created first); saved, it is
+/// reloaded by the watcher.
+#[tauri::command]
+pub async fn open_keybindings(core: State<'_, Core>, keys: State<'_, KeybindingsFile>) -> Result<(), String> {
+    if let Err(e) = core.fs.read(&keys.file).await {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e.to_string());
+        }
+        save_keybindings(&*core.fs, &keys.file, &Keybindings::new()).await.map_err(|e| e.to_string())?;
+    }
+    let file = keys.file.clone();
+    tauri::async_runtime::spawn_blocking(move || tauri_plugin_opener::open_path(file, None::<&str>)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }

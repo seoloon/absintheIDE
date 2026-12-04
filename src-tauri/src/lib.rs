@@ -138,6 +138,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let config_dir = lsp::config_dir(app.path().app_config_dir()?);
             app.manage(Core::new(app.handle().clone(), data_dir, &config_dir));
+            app.manage(settings::watch_keybindings(app.handle(), config_dir.join(absinthe_core::settings::KEYBINDINGS)));
             // Built here rather than by tauri.conf.json (`create: false`): « Coller » in the menus reads the clipboard.
             let home = app.config().app.windows.iter().find(|w| w.label == "home").cloned().ok_or("fenêtre home absente de la configuration")?;
             tauri::WebviewWindowBuilder::from_config(app.handle(), &home)?.enable_clipboard_access().build()?;
@@ -280,6 +281,9 @@ pub fn run() {
             search::search_replace,
             settings::get_settings,
             settings::set_settings,
+            settings::get_keybindings,
+            settings::set_keybindings,
+            settings::open_keybindings,
             quit::quit_app,
         ])
         .build(tauri::generate_context!())

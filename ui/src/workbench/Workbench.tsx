@@ -227,6 +227,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     if (!api) return;
     return bindShortcuts((id, e) => {
       const target = e.target as HTMLElement | null;
+      // « Réglages › Raccourcis » records the keys pressed there: none of them runs.
+      if (target?.closest?.("[data-keys-recorder]")) return;
       if ((id === "save" || id === "find") && target?.closest?.(".cm-editor")) return;
       if (target?.closest?.(".xterm") && terminalKeeps(id, isMac)) return;
       // Maj+F10 in a list, a tree or a field: its own context menu (the keyboard's), not the task.
