@@ -33,6 +33,22 @@ async fn status_detects_rebase_in_progress() {
 }
 
 #[tokio::test]
+async fn changed_from_lists_files_differing_from_a_branch() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, false);
+    commit(dir, "a.txt", "1\n", "one");
+    git(dir, &["branch", "old"]);
+    commit(dir, "b é.txt", "b\n", "two");
+    std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
+
+    let repo = open(dir).await;
+    assert_eq!(repo.changed_from("old").await.unwrap(), ["a.txt", "b é.txt"]);
+    assert_eq!(repo.changed_from("HEAD").await.unwrap(), ["a.txt"]);
+    assert!(repo.changed_from("--output=x").await.is_err());
+}
+
+#[tokio::test]
 async fn status_on_detached_head() {
     let tmp = tempdir();
     let dir = tmp.path();

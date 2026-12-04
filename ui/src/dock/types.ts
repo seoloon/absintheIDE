@@ -1,3 +1,5 @@
+import type { DiffSide } from "../git/diffSides";
+
 export type PanelKind =
   | { type: "editor"; doc: number; path: string }
   | { type: "terminal"; termId: number }
@@ -11,7 +13,8 @@ export type PanelKind =
   | { type: "routes" }
   | { type: "debug" }
   | { type: "debugConsole" }
-  | { type: "git" };
+  | { type: "git" }
+  | { type: "diff"; left: DiffSide; right: DiffSide };
 export interface PanelInfo { id: string; title: string; kind: PanelKind }
 export type DropPosition = "left" | "right" | "top" | "bottom" | "center";
 export interface DropTarget { groupId: string | null; position: DropPosition }

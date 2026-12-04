@@ -30,6 +30,7 @@ import { editorCommands } from "../editor/commands";
 import { DebugConsole, DebugPanel } from "../debug/DebugConsole";
 import { bindDebug } from "../debug/session";
 import { GitPanel } from "../git/GitPanel";
+import { DiffPanel } from "../git/DiffPanel";
 import { bindGit } from "../git/gitStore";
 
 function Welcome(_: IDockviewPanelProps) {
@@ -47,7 +48,7 @@ function Welcome(_: IDockviewPanelProps) {
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
-  git: GitPanel,
+  git: GitPanel, diff: DiffPanel,
 };
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;

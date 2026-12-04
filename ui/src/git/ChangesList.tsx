@@ -7,6 +7,8 @@ import { fileType } from "../lib/fileType";
 import { joinPath, withRootSeparator } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
+import { useOpenDiff } from "./compare";
+import type { DiffSide } from "./diffSides";
 import { changeColor, changeLetter, groups, splitPath, type GitEntry, type GitStatus } from "./gitStore";
 
 type List = "conflicts" | "staged" | "unstaged" | "untracked";
@@ -46,6 +48,16 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
   const g = groups(status.entries);
   const abs = (path: string) => joinPath(root, withRootSeparator(path, root));
   const paths = (list: GitEntry[]) => list.map((e) => e.path);
+  const openDiff = useOpenDiff();
+  // « Indexés »: HEAD ↔ index; a conflict: ours ↔ theirs; the others: index ↔ working copy (editable).
+  const diff = (entry: GitEntry, list: List) => {
+    const rev = (r: string): DiffSide => ({ kind: "rev", rev: r, path: entry.path });
+    if (list === "staged") return openDiff(rev("HEAD"), rev("INDEX"));
+    if (list === "conflicts") return openDiff(rev(":2"), rev(":3"));
+    openDiff(rev("INDEX"), entry.worktree === "deleted" ? { kind: "text", label: "supprimé", text: "" } : { kind: "worktree", path: abs(entry.path) });
+  };
+  // Double-click and Entrée: the diff; a conflict opens its file, where it is resolved.
+  const activate = (entry: GitEntry, list: List) => (list === "conflicts" ? openFile(abs(entry.path)) : diff(entry, list));
 
   const discardUntracked = async (list: string[]) => {
     const title = list.length === 1 ? `Mettre « ${list[0]} » à la corbeille ?` : `Mettre ${list.length} fichiers non suivis à la corbeille ?`;
@@ -64,6 +76,7 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
     if (list === "untracked") items.push({ type: "item", key: "trash", label: "Mettre à la corbeille", danger: true, onSelect: () => void discardUntracked([entry.path]) });
     items.push(
       { type: "separator", key: "s" },
+      { type: "item", key: "diff", label: list === "conflicts" ? "Comparer les versions" : "Ouvrir le diff", onSelect: () => diff(entry, list) },
       { type: "item", key: "open", label: "Ouvrir", disabled: entry.worktree === "deleted", onSelect: () => openFile(abs(entry.path)) },
       { type: "item", key: "copy", label: "Copier le chemin", onSelect: () => void copyText(abs(entry.path), fail) },
       { type: "item", key: "reveal", label: "Afficher dans l’explorateur", disabled: entry.worktree === "deleted", onSelect: () => revealFile(abs(entry.path)) },
@@ -85,9 +98,8 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
         tabIndex={0}
         title={entry.origPath ? `${entry.origPath} → ${entry.path}` : entry.path}
         onClick={() => setSelected(key)}
-        // The diff view arrives with the next task: the file opens meanwhile.
-        onDoubleClick={() => entry.worktree !== "deleted" && openFile(abs(entry.path))}
-        onKeyDown={(e) => { if (e.key === "Enter" && entry.worktree !== "deleted") openFile(abs(entry.path)); }}
+        onDoubleClick={() => activate(entry, list)}
+        onKeyDown={(e) => { if (e.key === "Enter") activate(entry, list); }}
         onContextMenu={(e) => rowMenu(e, entry, list)}
         className={`flex h-[var(--absinthe-row)] cursor-default items-center gap-1.5 whitespace-nowrap rounded-[6px] pl-7 pr-2.5 text-[12.5px] ${selected === key ? "bg-accent-muted" : "hover:bg-surface-hover"}`}
       >

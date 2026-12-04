@@ -7,7 +7,7 @@ use absinthe_core::document::{DiskChange, Update};
 use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
 use absinthe_core::project::is_within;
-use absinthe_core::registry::{PanelInfo, PanelKind};
+use absinthe_core::registry::{DiffSide, PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
 use absinthe_lsp::edit::{plan_workspace_edit, text_edits_to_changeset};
 use absinthe_lsp::uri::uri_to_path;
@@ -71,6 +71,45 @@ pub async fn open_file(app: AppHandle, core: State<'_, Core>, window: WindowId, 
     let info = add_panel_to(&core, ws, &window, None, PanelKind::Editor { doc, path: path.display().to_string() })?;
     schedule_save(&app, ws);
     Ok(info)
+}
+
+/// A diff panel's kind: each working-copy side gets its core document (paths relative to `root` are resolved). A side
+/// the core cannot open as a document (outside the project, not UTF-8 text) is shown read-only as a file.
+pub async fn diff_kind(core: &Core, ws: WorkspaceId, root: &Path, left: DiffSide, right: DiffSide) -> PanelKind {
+    async fn side(core: &Core, ws: WorkspaceId, root: &Path, side: DiffSide) -> DiffSide {
+        match side {
+            DiffSide::Worktree { path, .. } => {
+                let path = root.join(path).display().to_string();
+                match open_doc(core, ws, Path::new(&path)).await {
+                    Ok(doc) => DiffSide::Worktree { path, doc: Some(doc) },
+                    Err(_) => DiffSide::File { path },
+                }
+            }
+            DiffSide::File { path } => DiffSide::File { path: root.join(path).display().to_string() },
+            other => other,
+        }
+    }
+    PanelKind::Diff { left: side(core, ws, root, left).await, right: side(core, ws, root, right).await }
+}
+
+/// Opens a diff panel in `window` (« Ouvrir le diff », « Comparer avec… »).
+#[tauri::command]
+pub async fn open_diff(app: AppHandle, core: State<'_, Core>, window: WindowId, left: DiffSide, right: DiffSide) -> Result<PanelInfo, String> {
+    let (ws, root) = {
+        let a = core.app.lock().unwrap();
+        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
+        (ws, a.workspace(ws).ok_or("projet fermé")?.root.clone())
+    };
+    let kind = diff_kind(&core, ws, &root, left, right).await;
+    let info = add_panel_to(&core, ws, &window, None, kind.clone());
+    if info.is_err() {
+        // The project closed meanwhile: nothing holds the documents opened for it.
+        for doc in kind.docs() {
+            release_doc(&core, ws, doc);
+        }
+    }
+    schedule_save(&app, ws);
+    info
 }
 
 #[tauri::command]
@@ -198,9 +237,12 @@ pub async fn panel_close_risk(app: AppHandle, core: State<'_, Core>, window: Win
         let a = core.app.lock().unwrap();
         let Some(ws) = a.workspace_of(&window).and_then(|ws| a.workspace(ws)) else { return Ok(None) };
         match ws.registry.info(&id).map(|p| p.kind.clone()) {
-            Some(PanelKind::Editor { doc, .. }) => {
-                let others = ws.registry.panels().filter(|(p, _)| p.id != id && matches!(p.kind, PanelKind::Editor { doc: d, .. } if d == doc)).count();
-                return Ok((others == 0 && ws.docs.get(doc).is_some_and(|d| d.is_dirty())).then_some("unsaved"));
+            Some(kind @ (PanelKind::Editor { .. } | PanelKind::Diff { .. })) => {
+                // The last panel that edits a modified document.
+                let lost = kind.docs().into_iter().filter(|&doc| kind.edits(doc)).any(|doc| {
+                    !ws.registry.panels().any(|(p, _)| p.id != id && p.kind.edits(doc)) && ws.docs.get(doc).is_some_and(|d| d.is_dirty())
+                });
+                return Ok(lost.then_some("unsaved"));
             }
             Some(PanelKind::Terminal { term_id }) => term_id,
             _ => return Ok(None),
@@ -250,7 +292,7 @@ pub async fn on_disk_changes(app: &AppHandle, ws: WorkspaceId, paths: Vec<PathBu
 }
 
 fn shown(w: &Workspace, doc: DocId) -> bool {
-    w.registry.panels().any(|(p, _)| matches!(p.kind, PanelKind::Editor { doc: d, .. } | PanelKind::MarkdownPreview { doc: d, .. } if d == doc))
+    w.registry.panels().any(|(p, _)| p.kind.docs().contains(&doc))
 }
 
 /// Closes the document unless an editor (or preview) still shows it.

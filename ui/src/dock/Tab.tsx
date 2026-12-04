@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
-import { Eye, FolderTree, Settings2, Terminal, X } from "lucide-react";
+import { Eye, FolderTree, GitCompareArrows, Settings2, Terminal, X } from "lucide-react";
 import { Badge, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
@@ -12,6 +12,7 @@ import type { PanelInfo } from "./types";
 import { closePanelSafely } from "./closePanel";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
+import { useCompareWith } from "../git/compare";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { countProblems } from "../lsp/problems";
 
@@ -34,6 +35,7 @@ function ProblemCounts() {
  * Right-click "Envoyer vers la fenêtre…" is always available (fallback B of ADR 0004). */
 export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
   const menu = useContextMenu();
+  const compare = useCompareWith();
   const dialogs = useDialogs();
   const { revealFile, workspace } = useWorkbench();
   const shortcut = useShortcutLabel();
@@ -63,6 +65,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
     const tabs = props.api.group.panels;
     const editorItems = (path: string): MenuEntry[] => [
       { type: "separator", key: "s-path" },
+      compare.menu(path),
       { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
       { type: "item", key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(path) },
     ];
@@ -98,6 +101,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       {info?.kind.type === "settings" && <Settings2 size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "markdownPreview" && <Eye size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "files" && <FolderTree size={14} strokeWidth={1.75} className="shrink-0" />}
+      {info?.kind.type === "diff" && <GitCompareArrows size={14} strokeWidth={1.75} className="shrink-0" />}
       <span className="truncate">{title}</span>
       {info?.kind.type === "problems" && <ProblemCounts />}
       <button
@@ -111,6 +115,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
         <X size={12} strokeWidth={1.75} className={dirty ? "hidden group-hover/tab:block" : "opacity-0 group-hover/tab:opacity-100"} />
       </button>
       {menu.element}
+      {compare.element}
     </div>
   );
 }

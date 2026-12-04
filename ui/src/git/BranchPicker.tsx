@@ -4,6 +4,7 @@ import { core, type GitBranch } from "../lib/core";
 import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
 import { useGit } from "./gitStore";
+import { repoAbsolute, useCompareFiles } from "./compare";
 
 /** The branch menu (panel, status bar, title bar): local and remote branches, each with Basculer, Fusionner dans la
  * courante, Rebaser la courante sur, Renommer, Supprimer; « Nouvelle branche… ». Branches are read again each time
@@ -15,6 +16,15 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
   const dialogs = useDialogs();
   const run = useRunOp();
   const [branches, setBranches] = useState<GitBranch[]>([]);
+  const { compare, element } = useCompareFiles();
+  const root = useGit().info?.root ?? "";
+  const compareEntry = (name: string): MenuEntry => ({
+    type: "item", key: "cmp", label: "Comparer avec la copie de travail",
+    onSelect: () => void compare(`${name} ↔ copie de travail`, () => core.gitChangedFrom(windowLabel, name), (path) => [
+      { kind: "rev", rev: name, path },
+      { kind: "worktree", path: repoAbsolute(path, root) },
+    ]),
+  });
   const load = useCallback(() => void core.gitBranches(windowLabel).then(setBranches, () => setBranches([])), [windowLabel]);
   // Read when the menu opens (three pickers per window: never on each status).
   const current = status?.branch ?? null;
@@ -48,6 +58,7 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
       items: [
         ...(b.head ? [] : [{ type: "item", key: "co", label: "Basculer", onSelect: () => void run({ kind: "checkout", target: b.name, create: null }) } as MenuEntry]),
         ...joins(b.name),
+        ...(b.head ? [] : [compareEntry(b.name)]),
         { type: "separator", key: "s" },
         { type: "item", key: "rn", label: "Renommer…", onSelect: () => void rename(b.name) },
         ...(b.head ? [] : [{ type: "item", key: "rm", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "deleteBranch", name: b.name, force: true }) } as MenuEntry]),
@@ -62,6 +73,7 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
         items: [
           { type: "item", key: "co", label: exists ? `Basculer sur ${local}` : `Basculer (nouvelle branche ${local})`, onSelect: () => void run(exists ? { kind: "checkout", target: local, create: null } : { kind: "checkout", target: b.name, create: local }) },
           ...joins(b.name),
+          compareEntry(b.name),
           { type: "separator", key: "s" },
           { type: "item", key: "rm", label: `Supprimer sur ${b.remote}…`, danger: true, onSelect: () => void deleteRemote(b) },
         ],
@@ -69,5 +81,5 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
     }),
   ];
 
-  return <DropdownMenu items={items} align={align} trigger={(open) => trigger((e) => { load(); open(e); })} />;
+  return <><DropdownMenu items={items} align={align} trigger={(open) => trigger((e) => { load(); open(e); })} />{element}</>;
 }

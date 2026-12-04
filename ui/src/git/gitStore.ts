@@ -40,7 +40,10 @@ export type GitOp =
   | { kind: "addRemote"; name: string; url: string } | { kind: "removeRemote"; name: string }
   | { kind: "stashPush"; message: string | null; includeUntracked: boolean; paths: string[] }
   | { kind: "stashApply"; index: number; pop: boolean } | { kind: "stashDrop"; index: number }
-  | { kind: "worktreeAdd"; path: string; branch: string; create: boolean } | { kind: "worktreeRemove"; path: string; force: boolean };
+  | { kind: "worktreeAdd"; path: string; branch: string; create: boolean } | { kind: "worktreeRemove"; path: string; force: boolean }
+  /** A block staged: the index's new content (bytes), written like `git add` would. */
+  | { kind: "stageContent"; path: string; content: number[] }
+  | { kind: "takeSide"; paths: string[]; side: "ours" | "theirs" } | { kind: "markResolved"; paths: string[] };
 export type GitMissing = { kind: "notFound" } | { kind: "tooOld"; program: string; version: [number, number, number] };
 /** `git_status`: the latest status (`null`: no repository), why git cannot run, the repository root, and the exact
  * command « Installer Git sur le système » types. */

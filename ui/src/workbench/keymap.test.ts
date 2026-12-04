@@ -150,3 +150,10 @@ test("no_two_bindings_share_a_key", () => {
     seen.set(k, b.id);
   }
 });
+
+test("f7_moves_between_diff_blocks", () => {
+  assert.equal(matchShortcut(key("F7"), false, true), "nextChange");
+  assert.equal(matchShortcut(key("F7", { shiftKey: true }), false, true), "prevChange");
+  assert.equal(matchShortcut(key("F7"), false), null, "the diff's own, not the window's");
+  assert.equal(shortcutLabel("prevChange", false), "Maj+F7");
+});

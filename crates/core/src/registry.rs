@@ -27,6 +27,53 @@ pub enum PanelKind {
     DebugConsole,
     /// The project's Git changes, branches, stashes and worktrees (« Git »).
     Git,
+    /// Two versions of a file side by side (« Diff », conception §3).
+    Diff { left: DiffSide, right: DiffSide },
+}
+
+/// One side of a diff.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum DiffSide {
+    /// `rev`: `HEAD`, `INDEX`, `:1` / `:2` / `:3` (a conflict's base, ours, theirs) or a commit. `path`: from the
+    /// repository root, `/`-separated.
+    Rev { rev: String, path: String },
+    /// The working copy, editable: the core document `doc`, opened with the panel and held as long as it shows.
+    Worktree {
+        path: String,
+        #[serde(default)]
+        doc: Option<DocId>,
+    },
+    /// Any file, read-only.
+    File { path: String },
+    /// A text (the clipboard): never saved with the layout.
+    Text { label: String, text: String },
+}
+
+impl PanelKind {
+    /// The document this panel can edit (an editor, or the working-copy side of a diff).
+    pub fn edits(&self, doc: DocId) -> bool {
+        match self {
+            PanelKind::Editor { doc: d, .. } => *d == doc,
+            PanelKind::Diff { left, right } => [left, right].into_iter().any(|s| matches!(s, DiffSide::Worktree { doc: Some(d), .. } if *d == doc)),
+            _ => false,
+        }
+    }
+
+    /// The documents this panel keeps open.
+    pub fn docs(&self) -> Vec<DocId> {
+        match self {
+            PanelKind::Editor { doc, .. } | PanelKind::MarkdownPreview { doc, .. } => vec![*doc],
+            PanelKind::Diff { left, right } => [left, right]
+                .into_iter()
+                .filter_map(|s| match s {
+                    DiffSide::Worktree { doc, .. } => *doc,
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl PanelKind {
@@ -34,7 +81,7 @@ impl PanelKind {
     pub fn one_per_window(&self) -> bool {
         // No `_` arm: a new kind must choose.
         match self {
-            PanelKind::Editor { .. } | PanelKind::Terminal { .. } | PanelKind::MarkdownPreview { .. } => false,
+            PanelKind::Editor { .. } | PanelKind::Terminal { .. } | PanelKind::MarkdownPreview { .. } | PanelKind::Diff { .. } => false,
             PanelKind::Files
             | PanelKind::Welcome
             | PanelKind::Settings
@@ -285,6 +332,19 @@ mod tests {
         r.add(term("p1", 1), &w("main"));
         assert_eq!(r.remove(&"p1".into()).map(|p| p.id), Some("p1".into()));
         assert_eq!(r.window_of(&"p1".into()), None);
+    }
+
+    #[test]
+    fn diff_holds_its_working_copy_document() {
+        let kind: PanelKind = serde_json::from_value(json!({
+            "type": "diff",
+            "left": {"kind": "rev", "rev": ":2", "path": "src/a.rs"},
+            "right": {"kind": "worktree", "path": "C:/p/src/a.rs", "doc": 4}
+        }))
+        .unwrap();
+        assert_eq!(kind.docs(), vec![DocId(4)]);
+        assert!(kind.edits(DocId(4)) && !kind.edits(DocId(5)));
+        assert!(!kind.one_per_window());
     }
 
     #[test]

@@ -5,6 +5,7 @@ import type { DropTarget, PanelInfo, PanelKind } from "../dock/types";
 import type { LspDiagnostic } from "../lsp/diagnostics";
 import { isMac } from "../workbench/keymap";
 import type { GitError, GitInfo, GitOp, GitStatus } from "../git/gitStore";
+import type { DiffSide } from "../git/diffSides";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
@@ -43,6 +44,8 @@ export interface GitBranch { name: string; remote: string | null; upstream: stri
 export interface GitRemote { name: string; fetchUrl: string; pushUrl: string }
 export interface GitStash { index: number; message: string; oid: string }
 export interface GitWorktree { path: string; branch: string | null; head: string | null; locked: boolean; prunable: boolean; current: boolean }
+/** A file's content for the diff view (`text`: UTF-8 without NUL; `exists: false`: absent from that revision). */
+export interface FileText { text: string | null; binary: boolean; size: number; exists: boolean }
 /** What a destructive write would lose (`git_loss`). */
 export interface GitLoss { files: string[]; commits: number; description: string }
 
@@ -178,6 +181,12 @@ export const core = {
   gitRemotes: (window: string) => invoke<GitRemote[]>("git_remotes", { window }),
   gitStashes: (window: string) => invoke<GitStash[]>("git_stashes", { window }),
   gitWorktrees: (window: string) => invoke<GitWorktree[]>("git_worktrees", { window }),
+  /** `rev`: `HEAD`, `INDEX`, `:1`…`:3` or a commit; `path` from the repository root. */
+  gitFileAt: (window: string, rev: string, path: string) => invoke<FileText>("git_file_at", { window, rev, path }),
+  fileTextAt: (path: string) => invoke<FileText>("file_text_at", { path }),
+  gitChangedFrom: (window: string, rev: string) => invoke<string[]>("git_changed_from", { window, rev }),
+  gitShow: (window: string, oid: string) => invoke<{ body: string; files: { path: string; origPath: string | null; added: number; removed: number; binary: boolean }[] }>("git_show", { window, oid }),
+  openDiff: (window: string, left: DiffSide, right: DiffSide) => invoke<PanelInfo>("open_diff", { window, left, right }),
   /** Untracked files (relative to the repository root) to the system trash. */
   gitDiscardUntracked: (window: string, paths: string[]) => invoke<void>("git_discard_untracked", { window, paths }),
   gitIgnore: (window: string, path: string) => invoke<void>("git_ignore", { window, path }),

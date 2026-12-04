@@ -103,6 +103,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::MarkdownPreview { path } => crate::restore_preview(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),
+                        SavedPanelKind::Diff { left, right } => Some(crate::documents::diff_kind(&core, ws, &root, left, right).await),
                     };
                     if let Some(kind) = kind {
                         add_panel_to(&core, ws, &label, Some(PanelId(p.id)), kind)?;

@@ -74,8 +74,8 @@ pub(crate) fn on_panel_closed(app: &AppHandle, ws: WorkspaceId, panel: PanelInfo
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || app.state::<absinthe_core::terminal::Terminals>().kill(term_id));
     }
-    if let PanelKind::Editor { doc, .. } | PanelKind::MarkdownPreview { doc, .. } = panel.kind {
-        // The document lives as long as one editor shows it.
+    // The document lives as long as one editor (or diff) shows it.
+    for doc in panel.kind.docs() {
         documents::release_doc(&app.state::<Core>(), ws, doc);
     }
 }
@@ -187,6 +187,7 @@ pub fn run() {
             projects::delete_path,
             projects::reveal_path,
             documents::open_file,
+            documents::open_diff,
             documents::open_document,
             documents::push_updates,
             documents::pull_updates,
@@ -240,6 +241,10 @@ pub fn run() {
             git::git_remotes,
             git::git_stashes,
             git::git_worktrees,
+            git::git_file_at,
+            git::file_text_at,
+            git::git_changed_from,
+            git::git_show,
             git::git_discard_untracked,
             git::git_ignore,
             git::git_install_module,

@@ -36,6 +36,12 @@ import { breakpointsGutter } from "../debug/Breakpoints";
 import { useDebugActions } from "../debug/DebugToolbar";
 import { debugView, samePath } from "../debug/session";
 import type { Breakpoint } from "../lib/core";
+import { useGit } from "../git/gitStore";
+import { repoPath, useOpenDiff } from "../git/compare";
+import { useRunOp } from "../git/confirmLoss";
+import { gitBlockAt, gitGutter, setGitBase } from "../git/gutter";
+import { conflictField, conflictMarks } from "../git/conflicts";
+import { discardHunk, stageHunk, toText } from "../git/hunks";
 
 /** CodeMirror's keys, minus its Mod-/ comment: ours is bound in BINDINGS (AZERTY-safe). */
 const editorKeymap = defaultKeymap.filter((k) => k.key !== "Mod-/");
@@ -126,6 +132,20 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const [servers, setServers] = useState<string[]>([]);
   // Bumped when the core no longer has the updates this view misses: the view is rebuilt from the snapshot.
   const [epoch, setEpoch] = useState(0);
+  // Git (conception §2.6, §3): the file from the repository root, the index's text, the conflicts left in it.
+  const git = useGit().info;
+  const rel = repoPath(path, git?.root);
+  const entry = rel ? git?.status?.entries.find((e) => e.path === rel) : undefined;
+  const [viewReady, setViewReady] = useState(0);
+  const [conflicts, setConflicts] = useState(0);
+  const [block, setBlock] = useState<{ pos: number; x: number; y: number } | null>(null);
+  const indexRaw = useRef<string | null>(null);
+  const baseKey = useRef("");
+  const saveRef = useRef<(() => Promise<void>) | null>(null);
+  const openDiff = useOpenDiff();
+  const runOp = useRunOp();
+  const blockRef = useRef((_v: EditorView, _pos: number, _e: MouseEvent) => {});
+  blockRef.current = (_v, pos, e) => setBlock({ pos, x: e.clientX, y: e.clientY });
   const status = useSyncExternalStore(subscribeDocStatus, () => docStatus(doc));
 
   useEffect(() => {
@@ -151,16 +171,18 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       }, me);
     };
     // Local edits not yet pushed would otherwise be missing from the file (and wrongly marked saved).
+    let saving: Promise<void> = Promise.resolve();
     const save = () => {
       if (view && sync) {
         const [v, s] = [view, sync];
-        void (formatsOnSave(path) ? formatBeforeSave(v) : Promise.resolve())
+        saving = (formatsOnSave(path) ? formatBeforeSave(v) : Promise.resolve())
           .then(() => s.flush(v))
           .then(() => invoke("save_document", { workspace: workspace.id, doc }))
           .then(() => setError(null), (e) => setError(String(e)));
       }
       return true;
     };
+    saveRef.current = () => { save(); return saving; };
     invoke<Snapshot>("open_document", { workspace: workspace.id, doc })
       .then((snap) => {
         if (cancelled || !host.current) return;
@@ -175,7 +197,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
             doc: snap.text,
             extensions: [
               breakpointsGutter(path, (line) => breakpointRef.current.toggle(line), (e, line, bp) => breakpointRef.current.menu(e, line, bp)),
-              lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
+              lineNumbers(), gitGutter((v, pos, e) => blockRef.current(v, pos, e)), conflictMarks,
+              highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
               indentOnInput(), bracketMatching(), search({ top: true }), highlightSelectionMatches(),
               keymap.of([{ key: "Mod-s", run: save, preventDefault: true }, indentWithTab, ...editorKeymap, ...historyKeymap, ...searchKeymap]),
               // « Commenter la ligne » follows its physical key in BINDINGS (CodeMirror matches characters).
@@ -184,13 +207,19 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
               snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.servers, dialogsRef.current, setLspError) : [],
               snap.servers.some((s) => s.startsWith("rust-analyzer@")) ? runnables((e, list) => runMenuRef.current(e, list)) : [],
-              EditorView.updateListener.of((u) => { if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view); }),
+              EditorView.updateListener.of((u) => {
+                if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view);
+                if (u.docChanged) setConflicts(u.state.field(conflictField).conflicts.length);
+              }),
             ],
           }),
         });
         const v = view;
         viewRef.current = v;
         report(v);
+        setConflicts(v.state.field(conflictField).conflicts.length);
+        baseKey.current = "";
+        setViewReady((n) => n + 1);
         unregisterView = registerView(snap.uri, v);
         unregister = registerEditor(props.api.id, {
           save, find: () => { v.focus(); openSearchPanel(v); },
@@ -220,6 +249,73 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     });
     return () => { cancelled = true; active.dispose(); unlisten?.(); unregister?.(); unregisterView?.(); view?.destroy(); viewRef.current = null; clearEditorStatus(me); };
   }, [doc, path, windowLabel, workspace.id, props.api, epoch]);
+
+  // The margin's marks compare with the index: read again when the status says this file (or HEAD) changed.
+  useEffect(() => {
+    const v = viewRef.current;
+    if (!v) return;
+    // A changed file is read with each status (a block staged elsewhere keeps it « modified »); a clean one when HEAD moves.
+    const key = !rel || !git?.status ? "none" : entry ? null : `clean:${git.status.oid}`;
+    if (key !== null && key === baseKey.current) return;
+    baseKey.current = key ?? "";
+    if (!rel || !git?.status) {
+      indexRaw.current = null;
+      return void v.dispatch({ effects: setGitBase.of(null) });
+    }
+    let cancelled = false;
+    core.gitFileAt(windowLabel, "INDEX", rel).then((t) => {
+      if (cancelled || viewRef.current !== v) return;
+      const known = t.exists && !t.binary && t.text !== null;
+      indexRaw.current = known ? t.text : null;
+      v.dispatch({ effects: setGitBase.of(known ? toText(t.text!) : null) });
+    }, () => {});
+    return () => { cancelled = true; };
+  }, [git?.status, rel, entry, viewReady, windowLabel]);
+
+  // A margin mark's block: « Rejeter », « Indexer », « Ouvrir le diff ».
+  const blockAt = block && viewRef.current ? gitBlockAt(viewRef.current.state, block.pos) : null;
+  useEffect(() => {
+    if (!block) return;
+    const close = (e: Event) => { if (!(e.target as Element).closest?.(".git-block")) setBlock(null); };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setBlock(null);
+    window.addEventListener("mousedown", close, true);
+    window.addEventListener("keydown", esc, true);
+    return () => { window.removeEventListener("mousedown", close, true); window.removeEventListener("keydown", esc, true); };
+  }, [block]);
+  const discardBlock = () => {
+    const v = viewRef.current;
+    if (!v || !blockAt) return;
+    v.dispatch({ changes: discardHunk(blockAt.original.toString(), v.state.doc, blockAt.chunk), userEvent: "revert", scrollIntoView: true });
+    setBlock(null);
+    v.focus();
+  };
+  const stageBlock = () => {
+    const v = viewRef.current;
+    if (!v || !blockAt || !rel || indexRaw.current === null) return;
+    const content = stageHunk(indexRaw.current, v.state.doc.toString(), blockAt.chunk);
+    setBlock(null);
+    void runOp({ kind: "stageContent", path: rel, content: Array.from(new TextEncoder().encode(content)) });
+  };
+  const diffWithIndex = () => {
+    setBlock(null);
+    if (rel) openDiff({ kind: "rev", rev: "INDEX", path: rel }, { kind: "worktree", path: filePath });
+  };
+
+  // A conflicted file (the status says so): its banner. « Marquer comme résolu » saves it first (git reads the disk).
+  const conflicted = !!entry?.conflict;
+  const markResolved = async () => {
+    if (!rel) return;
+    if (conflicts > 0) {
+      const ok = await dialogs.confirm({
+        title: `Il reste ${conflicts} conflit${conflicts > 1 ? "s" : ""} dans ce fichier`,
+        body: "Ses marqueurs <<<<<<< ======= >>>>>>> seraient enregistrés dans le commit.",
+        confirmLabel: "Marquer quand même",
+      });
+      if (ok !== true) return;
+    }
+    if (status.dirty) await saveRef.current?.();
+    void runOp({ kind: "markResolved", paths: [rel] });
+  };
 
   // Right-click: editing, the language server actions at the clicked symbol (unless it is inside the selection),
   // the file's path; on an error card, its diagnostic.
@@ -261,6 +357,11 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         { type: "item", key: "slint", label: "Aperçu Slint", shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
         { type: "item", key: "check", label: "Valider (cargo check)", onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
       ] : []),
+      { type: "separator", key: "s-git" },
+      {
+        type: "item", key: "cmpHead", label: "Comparer avec HEAD", disabled: !rel || !git?.status,
+        onSelect: () => rel && openDiff({ kind: "rev", rev: "HEAD", path: rel }, { kind: "worktree", path: filePath }),
+      },
       { type: "separator", key: "s-path" },
       { type: "item", key: "path", label: "Copier le chemin", onSelect: () => copy(filePath) },
       { type: "item", key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(rel) },
@@ -288,6 +389,21 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           }
         />
       )}
+      {conflicted && rel && (
+        <InlineBanner
+          variant="warning"
+          className="m-2"
+          message={conflicts ? `${conflicts} conflit${conflicts > 1 ? "s" : ""} dans ce fichier` : "Conflit Git : plus aucun marqueur dans ce fichier"}
+          action={
+            <span className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => openDiff({ kind: "rev", rev: ":2", path: rel }, { kind: "rev", rev: ":3", path: rel })}>Comparer les versions</Button>
+              <Button size="sm" variant="secondary" onClick={() => void runOp({ kind: "takeSide", paths: [rel], side: "ours" })}>Prendre la nôtre</Button>
+              <Button size="sm" variant="secondary" onClick={() => void runOp({ kind: "takeSide", paths: [rel], side: "theirs" })}>Prendre la leur</Button>
+              <Button size="sm" variant="secondary" onClick={() => void markResolved()}>Marquer comme résolu</Button>
+            </span>
+          }
+        />
+      )}
       {error && <div className="px-4 py-1 text-xs text-danger">{error}</div>}
       {lspError && (
         <InlineBanner
@@ -301,6 +417,30 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       <PathCrumbs root={workspace.root} path={path} />
       <div ref={host} className="selectable min-h-0 flex-1" onContextMenu={onContextMenu} />
       {menu.element}
+      {block && blockAt && (
+        <div
+          role="dialog"
+          aria-label="Bloc modifié"
+          className="git-block fixed z-50 flex w-[min(560px,80vw)] flex-col overflow-hidden rounded-[10px] border border-border bg-surface-raised text-[12px] shadow-[var(--shadow-float)]"
+          // Below the clicked mark, or above it near the bottom of the window.
+          style={{ left: Math.max(8, Math.min(block.x + 8, window.innerWidth - 570)), ...(block.y + 260 < window.innerHeight ? { top: block.y + 8 } : { bottom: window.innerHeight - block.y + 8 }) }}
+        >
+          {blockAt.chunk.fromA === blockAt.chunk.toA ? (
+            <p className="px-3 py-2 text-text-muted">Lignes ajoutées : absentes de l’index.</p>
+          ) : (
+            <pre className="selectable max-h-48 overflow-auto px-3 py-2 font-mono text-[12px]" style={{ background: "color-mix(in srgb, var(--color-danger) 10%, transparent)" }}>
+              {blockAt.original.sliceString(blockAt.chunk.fromA, Math.max(blockAt.chunk.fromA, blockAt.chunk.toA - 1))}
+            </pre>
+          )}
+          <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
+            <span className="px-1 text-text-muted">Index</span>
+            <span className="flex-1" />
+            <Button size="sm" variant="ghost" onClick={discardBlock}>Rejeter le bloc</Button>
+            <Button size="sm" variant="secondary" disabled={indexRaw.current === null} onClick={stageBlock}>Indexer le bloc</Button>
+            <Button size="sm" variant="secondary" onClick={diffWithIndex}>Ouvrir le diff</Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

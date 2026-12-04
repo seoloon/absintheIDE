@@ -37,7 +37,7 @@ const SIDE = ["files", "git", "routes", "debug"];
 function defaultPosition(api: DockviewApi, panel: PanelInfo) {
   const groupWith = (...types: string[]) => api.groups.find((g) => g.panels.some((p) => types.includes(kindOf(p) ?? "")));
   const same = (g: { id: string } | undefined) => (g ? { referenceGroup: g.id, direction: "within" as const } : undefined);
-  const center = groupWith("editor", "welcome");
+  const center = groupWith("editor", "diff", "welcome");
   switch (panel.kind.type) {
     case "files":
     case "git": // « Git », « Routes » and « Débogage » next to the explorer
@@ -67,7 +67,7 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
 
 /** No saved arrangement: tree, then editors, then bottom panels, each in its default place, at the design's sizes. */
 function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
-  const order = [...SIDE, "welcome", "editor", ...BOTTOM];
+  const order = [...SIDE, "welcome", "editor", "diff", ...BOTTOM];
   [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
   // Sizes only stick once the neighbours exist and the dock has its real size (a freshly loaded window lays out at 0 first).
   const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));

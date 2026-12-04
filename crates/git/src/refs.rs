@@ -70,6 +70,16 @@ impl Repo {
         Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
     }
 
+    /// Tracked files (from the root, `/`-separated) whose working copy differs from `rev` (« Comparer avec la copie de
+    /// travail » of a branch).
+    pub async fn changed_from(&self, rev: &str) -> Result<Vec<String>, GitError> {
+        if rev.starts_with('-') {
+            return Err(GitError::Failed { command: format!("git diff {rev}"), stderr: format!("Révision invalide : {rev}"), code: -1 });
+        }
+        let out = self.read(&["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", rev, "--"]).await?;
+        Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
+    }
+
     pub async fn branches(&self) -> Result<Vec<Branch>, GitError> {
         let format = "--format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(HEAD)%00%(committerdate:unix)%00%(symref)";
         let out = self.read(&["for-each-ref", format, "refs/heads", "refs/remotes"]).await?;

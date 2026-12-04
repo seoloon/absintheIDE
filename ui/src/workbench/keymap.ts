@@ -4,7 +4,7 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
-  | "gitPanel" | "commit";
+  | "gitPanel" | "commit" | "nextChange" | "prevChange";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -33,6 +33,9 @@ export const BINDINGS: Binding[] = [
   { id: "gitPanel", label: "Panneau Git", key: "g", mod: true, shift: true },
   // In the commit message field (« Git »).
   { id: "commit", label: "Valider le commit", key: "enter", display: "Entrée", mod: true, editor: true },
+  // In a diff (JetBrains' keys; F-keys are the same on every layout).
+  { id: "nextChange", label: "Bloc suivant (diff)", key: "f7", display: "F7", editor: true },
+  { id: "prevChange", label: "Bloc précédent (diff)", key: "f7", display: "F7", shift: true, editor: true },
   // Language servers. Ctrl (not Cmd) for the Space ones: Cmd+Space is Spotlight on macOS. Shift+Alt is not AltGr.
   { id: "completion", label: "Suggestions de complétion", key: " ", display: "Espace", ctrl: true, editor: true },
   { id: "signature", label: "Signature de la fonction", key: " ", display: "Espace", ctrl: true, shift: true, editor: true },

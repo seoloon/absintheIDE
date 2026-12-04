@@ -14,7 +14,8 @@ use absinthe_core::terminal::Terminals;
 use absinthe_core::watch::git_dir_signal;
 use absinthe_git::locate::{self, GitMissing, Located};
 use absinthe_git::refresh::Refresher;
-use absinthe_git::refs::{redact, Branch, Remote, Stash, Worktree};
+use absinthe_git::log::CommitDetail;
+use absinthe_git::refs::{redact, Branch, Remote, Rev, Stash, Worktree};
 use absinthe_git::status::Status;
 use absinthe_git::{GitError, GitOp, LocalGit, Loss, Repo};
 use notify::{RecursiveMode, Watcher};
@@ -420,6 +421,75 @@ pub async fn git_worktrees(core: State<'_, Core>, window: WindowId) -> Result<Ve
     repo_of(&core, &window)?.1.worktrees().await.map_err(|e| describe(&e))
 }
 
+/// A file's content for the diff view: `text` when it is UTF-8 without a NUL in its first 8 KiB (git's test), else
+/// binary; `exists: false` when absent from that revision.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileText {
+    text: Option<String>,
+    binary: bool,
+    size: u64,
+    exists: bool,
+}
+
+fn file_text(bytes: Option<Vec<u8>>) -> FileText {
+    let Some(bytes) = bytes else { return FileText { text: Some(String::new()), binary: false, size: 0, exists: false } };
+    let size = bytes.len() as u64;
+    let text = if bytes[..bytes.len().min(8192)].contains(&0) { None } else { String::from_utf8(bytes).ok() };
+    FileText { binary: text.is_none(), text, size, exists: true }
+}
+
+/// `HEAD`, `INDEX`, `:1` / `:2` / `:3` (stages of a conflict), else a commit.
+fn rev_of(rev: &str) -> Rev {
+    match rev {
+        "HEAD" => Rev::Head,
+        "INDEX" => Rev::Index,
+        ":1" => Rev::Stage(1),
+        ":2" => Rev::Stage(2),
+        ":3" => Rev::Stage(3),
+        other => Rev::Commit(other.into()),
+    }
+}
+
+/// `path` (from the repository root) at `rev`, as the diff view compares it with the working copy (git's output
+/// filters applied: no false difference of line endings).
+#[tauri::command]
+pub async fn git_file_at(core: State<'_, Core>, window: WindowId, rev: String, path: String) -> Result<FileText, String> {
+    let (_, repo) = repo_of(&core, &window)?;
+    in_repo(&repo, &path)?;
+    repo.file_at(rev_of(&rev), &path).await.map(file_text).map_err(|e| describe(&e))
+}
+
+/// Any file chosen by the user (« Comparer avec… › Un fichier »), read-only.
+#[tauri::command]
+pub async fn file_text_at(core: State<'_, Core>, path: String) -> Result<FileText, String> {
+    const MAX: u64 = 64 << 20;
+    let path = PathBuf::from(path);
+    if !path.is_absolute() {
+        return Err(format!("{} : chemin relatif", path.display()));
+    }
+    let meta = tokio::fs::metadata(&path).await.map_err(|e| format!("{} : {e}", path.display()))?;
+    if meta.len() > MAX {
+        return Err(format!("{} : fichier trop volumineux pour être comparé ({} Mio)", path.display(), meta.len() >> 20));
+    }
+    core.fs.read(&path).await.map(|b| file_text(Some(b))).map_err(|e| format!("{} : {e}", path.display()))
+}
+
+/// Tracked files whose working copy differs from `rev` (a branch, a commit).
+#[tauri::command]
+pub async fn git_changed_from(core: State<'_, Core>, window: WindowId, rev: String) -> Result<Vec<String>, String> {
+    repo_of(&core, &window)?.1.changed_from(&rev).await.map_err(|e| describe(&e))
+}
+
+/// A commit's message body and changed files (a stash: against the commit it was made on).
+#[tauri::command]
+pub async fn git_show(core: State<'_, Core>, window: WindowId, oid: String) -> Result<CommitDetail, String> {
+    if oid.starts_with('-') {
+        return Err(format!("Révision invalide : {oid}"));
+    }
+    repo_of(&core, &window)?.1.show(&oid).await.map_err(|e| describe(&e))
+}
+
 /// A path of the repository sent by a window (relative to its root): never outside it, never the root itself.
 fn in_repo(repo: &Repo, path: &str) -> Result<PathBuf, String> {
     absinthe_core::project::confine(&repo.root, &repo.root.join(path)).filter(|p| *p != repo.root).ok_or_else(|| format!("{path} est hors du dépôt"))
@@ -517,6 +587,15 @@ pub async fn git_locate(core: State<'_, Core>) -> Result<Located, GitMissing> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_text_tells_text_binary_and_absent() {
+        assert_eq!(file_text(Some(b"a\r\n".to_vec())), FileText { text: Some("a\r\n".into()), binary: false, size: 3, exists: true });
+        assert_eq!(file_text(Some(vec![b'a', 0, b'b'])), FileText { text: None, binary: true, size: 3, exists: true });
+        assert!(file_text(Some(vec![0xff, 0xfe])).binary); // not UTF-8
+        assert_eq!(file_text(None), FileText { text: Some(String::new()), binary: false, size: 0, exists: false });
+        assert_eq!((rev_of(":2"), rev_of("INDEX"), rev_of("abc^")), (Rev::Stage(2), Rev::Index, Rev::Commit("abc^".into())));
+    }
 
     #[test]
     fn ignore_line_matches_only_that_path() {

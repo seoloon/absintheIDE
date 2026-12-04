@@ -11,6 +11,7 @@ import { useWorkbench } from "../workbench/context";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { errorCounts, isUnder } from "../lsp/problems";
 import { changeColor, useGit } from "../git/gitStore";
+import { useCompareWith } from "../git/compare";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -33,6 +34,7 @@ export function FileTree(_: IDockviewPanelProps) {
   const [selected, setSelected] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const menu = useContextMenu();
+  const compare = useCompareWith();
   const dialogs = useDialogs();
   const tree = useRef<HTMLDivElement>(null);
   const diagnostics = useDiagnosticsVersion(windowLabel);
@@ -146,6 +148,7 @@ export function FileTree(_: IDockviewPanelProps) {
       { type: "separator", key: "s0" },
       { type: "item", key: "cp", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
     );
+    if (!isDir) items.splice(2, 0, { type: "separator", key: "s-cmp" }, compare.menu(path));
     if (path !== root) items.push({ type: "item", key: "cr", label: "Copier le chemin relatif", onSelect: () => void copyText(relativePath(path, root), fail) });
     items.push(
       { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, path).catch(fail) },
@@ -319,6 +322,7 @@ export function FileTree(_: IDockviewPanelProps) {
         {rows.map((r) => r())}
       </div>
       {menu.element}
+      {compare.element}
     </div>
   );
 }

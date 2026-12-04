@@ -7,7 +7,7 @@ use absinthe_core::events::CoreEvent;
 use absinthe_core::geometry::{clamp_to_monitors, cursor_over, drag_end, Bounds, DragEnd, WinRect};
 use absinthe_core::ids::{PanelId, WindowId, WorkspaceId};
 use absinthe_core::persist::{SavedPanel, SavedPanelKind, WindowLayout, WorkspaceLayout, LAYOUT_VERSION};
-use absinthe_core::registry::{DropTarget, PanelInfo, PanelKind};
+use absinthe_core::registry::{DiffSide, DropTarget, PanelInfo, PanelKind};
 use serde::Serialize;
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Position, State, WebviewUrl,
@@ -132,6 +132,13 @@ pub fn panel_title(kind: &PanelKind) -> String {
         PanelKind::MarkdownPreview { path, .. } => {
             format!("Aperçu · {}", Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()))
         }
+        PanelKind::Diff { right, .. } => {
+            let path = match right {
+                DiffSide::Rev { path, .. } | DiffSide::Worktree { path, .. } | DiffSide::File { path } => path.as_str(),
+                DiffSide::Text { label, .. } => label.as_str(),
+            };
+            format!("Diff · {}", path.rsplit(['/', '\\']).next().unwrap_or(path))
+        }
     }
 }
 
@@ -200,6 +207,7 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
                                 let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
                                 SavedPanelKind::MarkdownPreview { path: rel }
                             }
+                            PanelKind::Diff { left, right } => SavedPanelKind::Diff { left: saved_side(left, &w.root)?, right: saved_side(right, &w.root)? },
                         };
                         Some(SavedPanel { id: p.id.0, kind })
                     })
@@ -223,6 +231,17 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
         })
         .collect();
     Some((root, WorkspaceLayout { version: LAYOUT_VERSION, windows }))
+}
+
+/// A diff side as saved: no document id, paths inside the project relative to it; a text side is not saved.
+fn saved_side(side: DiffSide, root: &Path) -> Option<DiffSide> {
+    let rel = |path: String| Path::new(&path).strip_prefix(root).map_or(path.clone(), |r| r.to_string_lossy().replace('\\', "/"));
+    match side {
+        DiffSide::Worktree { path, .. } => Some(DiffSide::Worktree { path: rel(path), doc: None }),
+        DiffSide::File { path } => Some(DiffSide::File { path: rel(path) }),
+        DiffSide::Text { .. } => None,
+        rev @ DiffSide::Rev { .. } => Some(rev),
+    }
 }
 
 fn write_layout(app: &AppHandle, ws: WorkspaceId) {
