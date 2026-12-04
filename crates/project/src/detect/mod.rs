@@ -12,6 +12,7 @@ mod tauri;
 use std::path::{Path, PathBuf};
 
 use absinthe_core::fs::{DirEntry, Fs};
+use absinthe_core::process::shell_quote;
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
@@ -196,6 +197,19 @@ impl ProjectProfile {
     }
 }
 
+/// `name`, taken from a manifest or a file name, as one word of the line a task types into the shell (`shell_quote`:
+/// a cloned project's names can never add a statement). A name with a control character is not offered: the profile's
+/// warnings say which.
+pub(crate) fn word(p: &mut ProjectProfile, what: &str, name: &str) -> Option<String> {
+    match shell_quote(name) {
+        Ok(w) => Some(w),
+        Err(_) => {
+            p.warnings.push(format!("{what} « {} » ignoré : son nom contient un caractère de contrôle.", name.escape_debug()));
+            None
+        }
+    }
+}
+
 /// The major version of a dependency requirement (`^2.5.0`, `~1.8`, `2`, `>=3.12`): `2`, `1`, `3`.
 pub(crate) fn major(spec: &str) -> Option<String> {
     let digits: String = spec.trim_start_matches(|c: char| !c.is_ascii_digit()).chars().take_while(char::is_ascii_digit).collect();
@@ -237,10 +251,12 @@ fn tool_hint(id: &str) -> ToolHint {
 pub async fn detect(fs: &dyn Fs, root: &Path) -> ProjectProfile {
     let scan = Scan::new(fs, root).await;
     let mut p = ProjectProfile::default();
+    // Read once for the three detectors that look at `package.json`.
+    let packages = node::packages(&scan).await;
     cargo::detect(&scan, &mut p).await;
-    tauri::detect(&scan, &mut p).await;
-    node::detect(&scan, &mut p).await;
-    slint::detect(&scan, &mut p).await;
+    tauri::detect(&scan, &mut p, &packages).await;
+    node::detect(&scan, &mut p, &packages).await;
+    slint::detect(&scan, &mut p, &packages).await;
     python::detect(&scan, &mut p).await;
     compose::detect(&scan, &mut p).await;
     if scan.has("", ".env.example") && !scan.has("", ".env") {
@@ -412,6 +428,33 @@ mod tests {
         );
         assert!(p.scripts.iter().all(|s| s.cwd.is_empty() && s.source == ScriptSource::Cargo), "run from the workspace");
         assert_eq!(p.scripts[1].id, "cargo:test:demo-core:layout");
+    }
+
+    #[tokio::test]
+    async fn manifest_names_are_one_quoted_word_or_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let w = |rel: &str, text: &str| {
+            let p = dir.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        // A cloned repository's names, made to add a statement to the task's shell line.
+        w("package.json", r#"{ "scripts": { "dev": "vite", "build; calc": "x", "x$(calc)": "x", "fix l’erreur": "x", "a\nb": "x" } }"#);
+        w("Cargo.toml", "[package]\nname = \"demo\"\n");
+        w("src/bin/x$(calc).rs", "");
+        let p = detect(&LocalFs, dir.path()).await;
+        let command = |id: &str| p.scripts.iter().find(|s| s.id == id).map(|s| s.command.clone()).unwrap_or_else(|| panic!("no {id}: {:#?}", p.scripts));
+        assert_eq!(command("npm::dev"), "npm run dev", "a plain name stays as it is");
+        for key in ["build; calc", "x$(calc)", "fix l’erreur"] {
+            let quoted = shell_quote(key).unwrap();
+            assert!(quoted.starts_with('\'') && quoted.ends_with('\''), "{quoted}");
+            assert_eq!(command(&format!("npm::{key}")), format!("npm run {quoted}"));
+        }
+        assert_eq!(command("cargo:bin:demo:x$(calc)"), "cargo run -p demo --bin 'x$(calc)'");
+        assert!(p.cargo.as_ref().unwrap().targets.iter().any(|t| t.name == "x$(calc)"));
+        // A control character cannot be quoted for a typed line: not offered, and said.
+        assert!(!p.scripts.iter().any(|s| s.id.contains('\n')));
+        assert_eq!(p.warnings, ["Script « a\\nb » ignoré : son nom contient un caractère de contrôle."]);
     }
 
     #[test]

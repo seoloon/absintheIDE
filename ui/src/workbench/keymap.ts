@@ -59,7 +59,7 @@ export const BINDINGS: Binding[] = [
   { id: "toggleBreakpoint", label: "Point d’arrêt (ajouter / retirer)", key: "F9", editor: true },
   // Tasks, as in JetBrains. Maj+F10 is also the keyboard's context menu: lists, trees and fields keep it (`keepsShiftF10`).
   { id: "runTask", label: "Exécuter la tâche choisie", key: "f10", display: "F10", shift: true },
-  { id: "stopTask", label: "Arrêter la tâche", key: "f2", display: "F2", ctrl: true },
+  { id: "stopTask", label: "Arrêter la tâche (ou le débogage)", key: "f2", display: "F2", ctrl: true },
   // Editing: the platform's and CodeMirror's own keys, listed for the menus and « Réglages ».
   { id: "cut", label: "Couper", key: "x", mod: true, editor: true },
   { id: "copy", label: "Copier", key: "c", mod: true, editor: true },

@@ -63,13 +63,15 @@ fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), Str
 async fn detect(core: &Core, ws: WorkspaceId, root: &Path) -> ProjectProfile {
     let n = core.project.detections.fetch_add(1, Ordering::Relaxed) + 1;
     let profile = absinthe_project::detect(core.fs.as_ref(), root).await;
-    if root_of(core, ws).is_some() {
-        let mut all = core.project.profiles.lock().unwrap();
-        if all.get(&ws).is_none_or(|(seen, _)| *seen < n) {
-            all.insert(ws, (n, profile.clone()));
-        }
+    if root_of(core, ws).is_none() {
+        return profile;
     }
-    profile
+    // The newest detection's profile, whichever ended last: an older one never replaces it, nor is it sent after it.
+    let mut all = core.project.profiles.lock().unwrap();
+    if all.get(&ws).is_none_or(|(seen, _)| *seen < n) {
+        all.insert(ws, (n, profile));
+    }
+    all[&ws].1.clone()
 }
 
 /// Detects the project's profile again, then tells the windows (not blocking: reads in the background).
@@ -104,7 +106,11 @@ pub struct ProjectState {
 pub async fn project_profile(core: State<'_, Core>, window: WindowId) -> Result<ProjectState, String> {
     let (ws, root) = project(&core, &window)?;
     let (runs, run_error) = match RunConfigs::load(core.fs.as_ref(), &root).await {
-        Ok(r) => (r.runs, None),
+        Ok(r) => {
+            let twice = r.duplicates().iter().map(|n| format!("« {n} »")).collect::<Vec<_>>().join(", ");
+            let error = (!twice.is_empty()).then(|| format!("{twice} apparaît plusieurs fois dans {} : seule la première est utilisée.", run_config::FILE));
+            (r.runs, error)
+        }
         Err(e) => (Vec::new(), Some(e)),
     };
     Ok(ProjectState { profile: core.project.profile(ws), runs, run_error, tasks: core.project.tasks.of(ws) })

@@ -3,7 +3,7 @@
 
 use toml::Table;
 
-use super::{join, PackageManager, PmKind, ProjectProfile, Scan, Script, ScriptSource};
+use super::{join, word, PackageManager, PmKind, ProjectProfile, Scan, Script, ScriptSource};
 
 pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
     let dirs: Vec<String> = s.dirs.iter().map(|(d, _)| d.clone()).filter(|d| s.has(d, "pyproject.toml") || s.has(d, "requirements.txt")).collect();
@@ -24,7 +24,8 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
             p.tool("uv");
             let scripts = project.as_ref().and_then(|t| t.get("project")?.get("scripts")?.as_table().cloned()).unwrap_or_default();
             for name in scripts.keys() {
-                let command = format!("uv run {name}");
+                let Some(quoted) = word(p, "Script", name) else { continue };
+                let command = format!("uv run {quoted}");
                 p.scripts.push(Script { id: format!("uv:{dir}:{name}"), label: command.clone(), command, cwd: dir.clone(), source: ScriptSource::Uv });
             }
         } else {

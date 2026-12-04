@@ -52,7 +52,8 @@ export function bindProject(windowLabel: string, workspace: number, root: string
   storageKey = `absinthe.run.${root}`;
   let saved: RunChoice | null = null;
   try { saved = JSON.parse(localStorage.getItem(storageKey) ?? "null") as RunChoice | null; } catch { /* a bad entry: none */ }
-  set({ chosen: saved });
+  // A window that switches project shows nothing of the previous one while the new one loads.
+  set({ profile: null, runs: [], runError: null, tasks: [], chosen: saved });
   const off = onCore(windowLabel, (e) => {
     if (e.type === "projectProfile" && e.workspace === workspace) {
       set({ profile: e.profile });

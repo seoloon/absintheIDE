@@ -4,7 +4,7 @@ use toml::{Table, Value};
 
 use super::{join, major, node, ProjectProfile, Scan};
 
-pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
+pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile, packages: &[(String, node::PackageJson)]) {
     let mut version = None;
     for dir in s.dirs_with("Cargo.toml") {
         let Some(t) = s.read(&join(dir, "Cargo.toml")).await.and_then(|t| t.parse::<Table>().ok()) else { continue };
@@ -17,7 +17,7 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
         }
     }
     if version.is_none()
-        && let Some((_, pkg)) = node::packages(s).await.into_iter().find(|(_, p)| p.dep("slint-ui").is_some())
+        && let Some((_, pkg)) = packages.iter().find(|(_, p)| p.dep("slint-ui").is_some())
     {
         version = Some(pkg.dep("slint-ui").and_then(major));
     }

@@ -27,7 +27,7 @@ test("chips_follow_the_mockup", () => {
 });
 
 test("run_configs_first_and_same_labels_told_apart", () => {
-  const items = runItems(absinthe, [{ name: "Serveur", command: "pnpm dev", cwd: "ui", debug: "Chrome" }]);
+  const items = runItems(absinthe, [{ name: "Serveur", command: "pnpm dev", cwd: "ui", debug: "Chrome" }, { name: "Serveur", command: "autre" }]);
   assert.deepEqual(items.map((i) => [i.id, i.display]), [
     ["run:Serveur", "Serveur"], ["tauri::dev", "tauri dev"], ["npm::test", "pnpm test"], ["npm:ui:test", "pnpm test · ui"],
   ]);

@@ -48,7 +48,9 @@ pub fn find_local_url(text: &str) -> Option<String> {
         let Some(host) = HOSTS.iter().find(|h| after.starts_with(*h)) else { continue };
         let Some(port) = after[host.len()..].strip_prefix(':') else { continue };
         let digits = port.chars().take_while(char::is_ascii_digit).count();
-        if digits == 0 {
+        // The port ends the authority: `http://localhost:80@evil.com/` is another host.
+        let after_port = port[digits..].chars().next();
+        if digits == 0 || after_port.is_some_and(|c| !(c == '/' || c.is_whitespace() || c.is_control() || "\"'<>`.,);".contains(c))) {
             continue;
         }
         let end = candidate.find(|c: char| c.is_whitespace() || c.is_control() || "\"'<>`".contains(c)).unwrap_or(candidate.len());
@@ -78,6 +80,8 @@ mod tests {
         assert_eq!(find_local_url("Listening on http://127.0.0.1:8000/api (Ctrl+C)").as_deref(), Some("http://127.0.0.1:8000/api"));
         // A title (OSC) before it, and a remote or port-less address: not local ones.
         assert_eq!(find_local_url("\x1b]0;pnpm dev\x07see https://vitejs.dev or http://localhost/ then http://example.com:80"), None);
+        assert_eq!(find_local_url("see http://localhost:80@evil.com/ or http://localhost:8080x"), None, "not a local address");
+        assert_eq!(find_local_url("(http://localhost:4321)."), Some("http://localhost:4321".into()));
         assert_eq!(port("http://localhost:1420/"), Some(1420));
         assert_eq!(port("http://localhost:3000"), Some(3000));
     }

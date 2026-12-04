@@ -50,7 +50,11 @@ export function useRunActions() {
       if (!(await approve(r.command))) return;
       await core.taskApprove(windowLabel, r.hash);
       r = await core.taskRun(windowLabel, item.id);
-      if (r.kind !== "started") return;
+      if (r.kind !== "started") {
+        // The file changed between the question and the answer: what was allowed is not what it runs now.
+        await dialogs.confirm({ title: `« ${item.display} » a changé`, body: "La configuration a été modifiée pendant la confirmation : relancez-la pour voir ce qu’elle exécute maintenant.", confirmLabel: "Fermer", destructive: false });
+        return;
+      }
     }
     const id = r.panel.id;
     requestAnimationFrame(() => dock?.getPanel(id)?.api.setActive());

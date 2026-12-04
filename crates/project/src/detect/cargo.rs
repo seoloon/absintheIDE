@@ -3,7 +3,7 @@
 
 use toml::{Table, Value};
 
-use super::{join, CargoInfo, PackageManager, PmKind, ProjectProfile, Scan, Script, ScriptSource, Target};
+use super::{join, word, CargoInfo, PackageManager, PmKind, ProjectProfile, Scan, Script, ScriptSource, Target};
 
 struct Package {
     name: String,
@@ -177,20 +177,22 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
 
     let mut info = CargoInfo::default();
     for pk in &packages {
+        // Names from the manifests and from file names: quoted, they stay one word of the line.
+        let Some(package) = word(p, "Paquet Cargo", &pk.name) else { continue };
         info.members.push(pk.name.clone());
-        let ts = targets(s, pk).await;
         let script = |id: String, command: String| Script { id, label: command.clone(), command, cwd: pk.run_dir.clone(), source: ScriptSource::Cargo };
-        p.scripts.push(script(format!("cargo:test:{}", pk.name), format!("cargo test -p {}", pk.name)));
-        for t in &ts {
+        p.scripts.push(script(format!("cargo:test:{}", pk.name), format!("cargo test -p {package}")));
+        for t in targets(s, pk).await {
+            let Some(target) = word(p, "Cible Cargo", &t.name) else { continue };
             let (sub, flag) = match t.kind.as_str() {
                 "bin" => ("run", "--bin"),
                 "example" => ("run", "--example"),
                 "test" => ("test", "--test"),
                 _ => ("bench", "--bench"),
             };
-            p.scripts.push(script(format!("cargo:{}:{}:{}", t.kind, pk.name, t.name), format!("cargo {sub} -p {} {flag} {}", pk.name, t.name)));
+            p.scripts.push(script(format!("cargo:{}:{}:{}", t.kind, pk.name, t.name), format!("cargo {sub} -p {package} {flag} {target}")));
+            info.targets.push(t);
         }
-        info.targets.extend(ts);
     }
     p.cargo = Some(info);
 }

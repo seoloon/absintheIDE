@@ -12,8 +12,9 @@ export const runId = (name: string) => `run:${name}`;
 
 /** `.absinthe/run.toml`'s configurations first (the user's own), then the detected scripts. */
 export function runItems(profile: ProjectProfile | null, runs: RunConfig[]): RunItem[] {
+  // A name written twice in `run.toml` runs its first entry only (the core says so): listed once.
   const items: RunItem[] = [
-    ...runs.map((r): RunItem => ({ id: runId(r.name), label: r.name, display: r.name, command: r.command, cwd: r.cwd ?? "", source: "run", debug: r.debug ?? null })),
+    ...runs.filter((r, i) => runs.findIndex((o) => o.name === r.name) === i).map((r): RunItem => ({ id: runId(r.name), label: r.name, display: r.name, command: r.command, cwd: r.cwd ?? "", source: "run", debug: r.debug ?? null })),
     ...(profile?.scripts ?? []).map((s): RunItem => ({ id: s.id, label: s.label, display: s.label, command: s.command, cwd: s.cwd, source: s.source, debug: null })),
   ];
   for (const it of items) {

@@ -8,7 +8,7 @@ use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use super::{join, major, parent, PackageManager, PmKind, ProjectProfile, Scan, Script, ScriptSource};
+use super::{join, major, parent, word, PackageManager, PmKind, ProjectProfile, Scan, Script, ScriptSource};
 
 /// `package.json`'s scripts, in the file's order (a JSON object's order is otherwise lost).
 #[derive(Default)]
@@ -116,19 +116,19 @@ pub(super) fn exec(kind: PmKind) -> &'static str {
     }
 }
 
-fn run(kind: PmKind, name: &str) -> (String, String) {
+/// The label (as written) and the command (the name quoted: one word of the line).
+fn run(kind: PmKind, name: &str, quoted: &str) -> (String, String) {
     let pm = kind.name();
     let label = if kind == PmKind::Npm { format!("npm run {name}") } else { format!("{pm} {name}") };
-    (label, format!("{pm} run {name}"))
+    (label, format!("{pm} run {quoted}"))
 }
 
-pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
-    let all = packages(s).await;
+pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile, all: &[(String, PackageJson)]) {
     if all.is_empty() {
         return;
     }
     // Managers: one entry per folder that says or locks one; several lockfiles are all listed and reported.
-    for (dir, pkg) in &all {
+    for (dir, pkg) in all {
         let locks = lockfiles(s, dir);
         let declared = pkg.package_manager.as_deref().and_then(declared);
         let mut kinds: Vec<(PmKind, Option<&str>)> = Vec::new();
@@ -156,18 +156,19 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
         }
     }
 
-    for (dir, pkg) in &all {
+    for (dir, pkg) in all {
         for (id, label, dep) in [("next", "Next.js", "next"), ("react", "React", "react"), ("vite", "Vite", "vite"), ("tailwind", "Tailwind CSS", "tailwindcss")] {
             if let Some(spec) = pkg.dep(dep) {
                 p.tech(id, label, if id == "next" { major(spec) } else { None });
             }
         }
-        let kind = manager_of(s, &all, dir);
+        let kind = manager_of(s, all, dir);
         if !p.package_managers.iter().any(|m| m.kind == kind) {
             p.tool(if kind == PmKind::Npm { "node" } else { kind.name() });
         }
         for (name, _) in &pkg.scripts.0 {
-            let (label, command) = run(kind, name);
+            let Some(quoted) = word(p, "Script", name) else { continue };
+            let (label, command) = run(kind, name, &quoted);
             p.scripts.push(Script { id: format!("npm:{dir}:{name}"), label, command, cwd: dir.clone(), source: ScriptSource::PackageJson });
         }
     }

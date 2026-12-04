@@ -48,6 +48,17 @@ impl RunConfigs {
         toml::from_str(text).map_err(|e| format!("{FILE} : {e}"))
     }
 
+    /// Names written more than once (only the first of each runs): what the window reports.
+    pub fn duplicates(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for (i, r) in self.runs.iter().enumerate() {
+            if self.runs[..i].iter().any(|o| o.name == r.name) && !out.contains(&r.name.as_str()) {
+                out.push(&r.name);
+            }
+        }
+        out
+    }
+
     /// The file's text ("" when absent).
     pub async fn read(fs: &dyn Fs, root: &Path) -> Result<String, String> {
         match fs.read(&root.join(FILE)).await {
@@ -134,6 +145,9 @@ mod tests {
         assert_eq!(RunConfigs::load(&LocalFs, &root).await.unwrap().runs.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["a", "Serveur"]);
         assert!(RunConfigs::save(&LocalFs, &root, &dev()).await.is_err(), "same name refused");
         assert!(RunConfigs::parse("[[run]]\nname = 1\n").is_err());
+        let twice = RunConfigs::parse("[[run]]\nname = \"a\"\ncommand = \"x\"\n[[run]]\nname = \"a\"\ncommand = \"y\"\n").unwrap();
+        assert_eq!(twice.duplicates(), ["a"], "a hand-written file can repeat a name");
+        assert!(RunConfigs { runs: vec![dev()] }.duplicates().is_empty());
 
         // Trust: by fingerprint of what runs, per project.
         assert!(!is_trusted(&store, &root, &dev()));
