@@ -28,3 +28,23 @@ Colonne **Windows (assistant)** : vérifié par l'assistant en pilotant l'app vi
 | codelldb sur macOS (`.vsix` extrait : bit exécutable, `--port`) | non vérifiable (Windows) | | |
 | Déboguer un test Rust (▶ › Déboguer d'un `#[test]`) | non vérifié | | |
 | Configuration Rust lancée depuis la barre de titre : le binaire n'est pas recompilé avant (pas de `preLaunchTask`) — à juger | à juger | | |
+
+## Langages, Problèmes, Sortie (Tasks 3–7)
+| Vérification | Windows (assistant) | Windows souris | Mac |
+|---|---|---|---|
+| Rust (rust-analyzer livré) : soulignés + carte d'erreur, complétion, survol, signature, F12, Maj+F12 (fichiers fermés compris), F2 avec aperçu, Alt+Entrée, Maj+Alt+F | OK (Tasks 3–4) | | |
+| TypeScript / TSX (vtsls) dans `ui/` : mêmes fonctions ; ESLint et Tailwind dans un `.tsx` ; Prettier au formatage | OK (Task 7) | | |
+| HTML, CSS, JSON, TOML : diagnostics, complétion ; survol `.json` / `.toml` absent (schémas non configurés) | OK, survol à juger (Phase 7) | | |
+| Panneaux Problèmes (pastilles) et Sortie (journal par serveur), compteurs dans l'explorateur, état des serveurs dans la barre d'état, « Redémarrer » d'un serveur en échec | OK (Task 5) | | |
+| Serveur absent (hors modules livrés) : commande d'installation montrée, exécutée dans un terminal visible après accord | OK (Task 5) | | |
+| Cargo : build / check / clippy dans le panneau Cargo, diagnostics `cargo`, runnables ▶ (Exécuter, Tester, Déboguer) | OK (Task 6) | | |
+| « Vérifier avec Clippy » appliqué dès le démarrage de rust-analyzer (avant la Task 11 : seulement après un changement du réglage) | corrigé (Task 11), à revoir à l'usage | | |
+| Réglages › Modules : versions livrées, « Mettre à jour », « Revenir à la version livrée » | OK (Task 5b) | | |
+| Premier lancement sur le Mac : serveurs livrés lancés depuis le `.app` (bit exécutable, quarantaine), Node livré | non vérifiable (Windows) | | |
+
+## Mémoire et mesures (Task 11)
+| Vérification | Windows (assistant) | Windows souris | Mac |
+|---|---|---|---|
+| Barre d'état : infobulle de la mémoire détaillée (« IDE · Interface · rust-analyzer · vtsls · Terminaux… ») | OK (Task 11) | | |
+| Mémoire IDE + serveurs sur ce dépôt (rust-analyzer + vtsls + Tailwind) < 2,5 Go | **KO** : voir `docs/perf/phase2-windows.md` | | |
+| Mesures Mac 8 Go : `docs/perf/PROCEDURE-macos.md`, section « Phase 2 », résultats dans `docs/perf/phase2-macos.md` | — | | |

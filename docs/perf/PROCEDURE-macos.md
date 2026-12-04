@@ -88,3 +88,36 @@ Fermer Safari et Mail, puis `scripts/perf/measure-macos.sh ~/big.rs`. Recopier �
 
 ## 6. Liste de vérification
 Dérouler `docs/checklists/phase1.md`, colonne Mac, avec deux écrans branchés (préciser l'échelle de chacun). **En priorité : `Cmd+Q` avec un document modifié** — l'assistant n'a pas pu vérifier si `Cmd+Q` demande confirmation, quitte sans rien demander, ou ne fait rien.
+
+---
+
+# Procédure de vérification — Phase 2
+
+Résultats dans `docs/perf/phase2-macos.md` ; colonne Mac de `docs/checklists/phase2.md`. Mesures Windows de
+référence : `docs/perf/phase2-windows.md`.
+
+## 1. Compiler et installer
+Dépôt à jour (`git bundle` comme en Phase 1), puis `pnpm install` et `pnpm tauri build` (le script de build télécharge
+les serveurs livrés pour le Mac, environ 150 Mo). Noter la taille du `.dmg` / `.app` produit. Lancer l'app depuis le
+`.app` (les serveurs sont dans ses ressources).
+
+## 2. Mémoire, projet Tauri (ce dépôt)
+1. Fermer Safari et Mail. Ouvrir le dossier du dépôt dans AbsintheIDE, ouvrir `src-tauri/src/status.rs`, puis
+   `ui/src/workbench/StatusBar.tsx` (démarre rust-analyzer, vtsls et Tailwind).
+2. Attendre que les pastilles des serveurs de la barre d'état passent à ✓, puis **3 minutes** sans rien toucher.
+3. Survoler la mémoire (à droite de la barre d'état) : recopier le total et le détail de l'infobulle. Sur le Mac,
+   c'est la mémoire résidente (RSS) de chaque processus, et les processus WebKit ne sont pas comptés : relever aussi,
+   dans le Moniteur d'activité (colonne « Mémoire »), `rust-analyzer`, `node` (×n), `Absinthe` et
+   « Absinthe Web Content » / « Networking ».
+4. Noter si le Mac a utilisé le swap (Moniteur d'activité › Mémoire › « Mémoire swap utilisée ») et si l'IDE reste
+   fluide (frappe, défilement) pendant ces 3 minutes.
+
+## 3. Complétion
+Pas de sonde automatique sur le Mac (la mesure Windows passe par le protocole de débogage de WebView2). Dans
+`status.rs` et `StatusBar.tsx`, taper `sys.` / `core.` une dizaine de fois : noter si la liste paraît instantanée ou
+si un retard se voit.
+
+## 4. Liste de vérification
+Dérouler `docs/checklists/phase2.md`, colonne Mac, en priorité : aperçu Slint (fenêtre native, focus, fermeture avec
+l'IDE), codelldb (« Installer » dans Réglages › Modules, puis ▶ › Déboguer de `fn main`), serveurs livrés lancés depuis
+le `.app` (bit exécutable, quarantaine).

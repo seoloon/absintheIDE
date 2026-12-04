@@ -97,3 +97,25 @@ confirmer par la méthode ci-dessus (deux installateurs) lors des mesures de la 
   `.app` devront être signés avec l'application pour la notarisation (non traité ici).
 - Le premier `pnpm tauri dev` après la Task 5b télécharge ~82 Mo et lance `npm ci` (24 s ici) ; ensuite le script
   rend la main en 0,1 s.
+
+## Task 11 (2026-12-04) : vrais installateurs, fin de la phase 2
+
+Les estimations LZMA des Tasks 7 et 9 confirmées par la méthode de la Task 5b (même binaire release, trois
+installateurs NSIS). Binaire `absinthe.exe` 8,1 Mo (build release après la Task 10 et la Task 11), serveurs livrés :
+Node 26.14.0, serveurs npm (un seul TypeScript 5.9.3), rust-analyzer, slint-lsp, taplo, js-debug 1.140.1.
+
+| Installateur NSIS | Taille | Création |
+|---|---|---|
+| Sans les serveurs | 3,30 Mo (3 298 022 octets) | 3 s |
+| **Avec les serveurs livrés (configuration du dépôt)** | **65,43 Mo** (65 429 673 octets) | 1 min 21 s |
+| Avec en plus codelldb 1.12.3 (`servers/windows-x64/codelldb/`, 138 Mo installés) | 100,25 Mo (100 248 387 octets) | 2 min 03 s |
+
+- **Surcoût des serveurs : +62,1 Mo** (Task 7 : +61,1 Mo ; l'écart est js-debug, estimé à ≈ +1,1 Mo).
+- **codelldb : +34,8 Mo réels** (estimation LZMA : ≈ +33,2 Mo) : au-dessus du seuil de 25 Mo, il reste un module
+  « Installer » (Réglages › Modules). Décision de la Task 9 confirmée.
+- TypeScript dédoublonné confirmé : un seul `typescript/package.json` (5.9.3) dans `npm/node_modules`.
+- L'installateur prend les ressources de `src-tauri/resources/servers/`, pas la copie de `target/*/servers` (qui
+  garde des fichiers périmés, Tauri copiant sans supprimer).
+
+Commande du troisième installateur (mesure seulement) : `pnpm tauri bundle --bundles nsis --config` avec
+`bundle.resources` = celles du dépôt plus `"<dossier codelldb installé>/": "servers/windows-x64/codelldb/"`.
