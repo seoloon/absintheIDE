@@ -119,7 +119,7 @@ pub type Built = (bool, Vec<PathBuf>);
 pub fn run(app: &AppHandle, core: &Core, ws: WorkspaceId, dir: Option<PathBuf>, args: Vec<String>, done: Option<oneshot::Sender<Built>>) -> Result<(), String> {
     let command = args.join(" ");
     let (stop_tx, stop_rx) = oneshot::channel();
-    let id = {
+    let run = {
         let mut jobs = core.cargo.0.lock().unwrap();
         if jobs.get(&ws).is_some_and(|j| j.running) {
             return Err(ALREADY_RUNNING.into());
@@ -127,9 +127,10 @@ pub fn run(app: &AppHandle, core: &Core, ws: WorkspaceId, dir: Option<PathBuf>, 
         let id = jobs.get(&ws).map_or(1, |j| j.run.id + 1);
         let run = CargoRun { id, command: format!("cargo {command}"), success: None, errors: 0, warnings: 0 };
         jobs.insert(ws, Job { run: run.clone(), output: String::new(), running: true, stop: Some(stop_tx), task: None, source: None });
-        core.sink.to_all(CoreEvent::CargoRun { workspace: ws, run });
-        id
+        run
     };
+    let id = run.id;
+    core.sink.to_all(CoreEvent::CargoRun { workspace: ws, run });
     // From here on, a failure is the run's: shown in the Cargo panels.
     let fail = |why: String| {
         emit_output(core, ws, id, &format!("{why}\n"));
@@ -282,13 +283,17 @@ fn count(core: &Core, ws: WorkspaceId, id: u64, severity: Option<u64>) {
     }
 }
 
+/// Emitted after the lock: a next run may start in between, windows drop an older run's event (`CargoPanel`).
 fn finish(core: &Core, ws: WorkspaceId, id: u64, success: bool) {
-    let mut jobs = core.cargo.0.lock().unwrap();
-    let Some(job) = jobs.get_mut(&ws).filter(|j| j.run.id == id) else { return };
-    job.running = false;
-    job.stop = None;
-    job.run.success = Some(success);
-    core.sink.to_all(CoreEvent::CargoRun { workspace: ws, run: job.run.clone() });
+    let run = {
+        let mut jobs = core.cargo.0.lock().unwrap();
+        let Some(job) = jobs.get_mut(&ws).filter(|j| j.run.id == id) else { return };
+        job.running = false;
+        job.stop = None;
+        job.run.success = Some(success);
+        job.run.clone()
+    };
+    core.sink.to_all(CoreEvent::CargoRun { workspace: ws, run });
 }
 
 /// Asks the project's run to stop; its task, to await (it ends once the tree is gone).
@@ -307,7 +312,8 @@ pub async fn stop_project(app: AppHandle, ws: WorkspaceId) {
     if let Some(task) = request_stop(&core, ws) {
         let _ = tokio::time::timeout(STOP_GRACE, task).await;
     }
-    if let Some(source) = core.cargo.0.lock().unwrap().remove(&ws).and_then(|j| j.source) {
+    let source = core.cargo.0.lock().unwrap().remove(&ws).and_then(|j| j.source);
+    if let Some(source) = source {
         core.lsp.clear_diagnostics(&source);
     }
 }

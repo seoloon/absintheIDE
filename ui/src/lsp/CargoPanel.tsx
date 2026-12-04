@@ -58,6 +58,7 @@ export function CargoPanel(props: IDockviewPanelProps) {
     };
     let shown = -1; // id of the run on screen
     const show = (r: CargoRun) => {
+      if (r.id < shown) return; // an older run's end, emitted after the next one started
       if (r.id !== shown) {
         shown = r.id;
         term.reset();

@@ -99,14 +99,25 @@ pub async fn attach(core: &Core, ws: WorkspaceId, doc: DocId) {
 
 /// The document accepted the updates made since version `since`. Call it under the `core.app` lock that
 /// accepted them, so servers get changes in the order the document took them (posting never blocks).
-pub fn changed(core: &Core, ws: WorkspaceId, d: &Document, since: u64) {
-    core.lsp.forget_cargo_diagnostics(&d.path);
+/// Returns the document's path: give it to `forget_cargo` once the lock is released.
+#[must_use]
+pub fn changed(core: &Core, ws: WorkspaceId, d: &Document, since: u64) -> PathBuf {
     let servers = core.doc_servers.lock().unwrap();
-    let Some(keys) = servers.get(&(ws, d.id)).filter(|k| !k.is_empty()) else { return };
-    // No longer in the log (cannot happen right after accepting): no changes = the whole text is resent.
-    let changes: Vec<serde_json::Value> = d.pull(since).unwrap_or_default().into_iter().map(|u| u.changes).collect();
-    for k in keys {
-        core.lsp.change(k, &d.path, d.version(), changes.clone(), d.rope().clone());
+    if let Some(keys) = servers.get(&(ws, d.id)).filter(|k| !k.is_empty()) {
+        // No longer in the log (cannot happen right after accepting): no changes = the whole text is resent.
+        let changes: Vec<serde_json::Value> = d.pull(since).unwrap_or_default().into_iter().map(|u| u.changes).collect();
+        for k in keys {
+            core.lsp.change(k, &d.path, d.version(), changes.clone(), d.rope().clone());
+        }
+    }
+    d.path.clone()
+}
+
+/// Cargo's diagnostics of files that changed describe an older text: they go. It notifies windows, so never under
+/// a `Core` lock (the `changed` / `forget_cargo` pair, like `debug::changed` / `debug::notify`).
+pub fn forget_cargo(core: &Core, paths: impl IntoIterator<Item = PathBuf>) {
+    for p in paths {
+        core.lsp.forget_cargo_diagnostics(&p);
     }
 }
 
