@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
-import { Eye, FolderTree, GitBranch, GitCompareArrows, History, Play, Route, Search, Settings2, Terminal, X } from "lucide-react";
+import { Eye, FolderTree, GitBranch, GitCompareArrows, History, Package, Play, Route, Search, Settings2, Terminal, X } from "lucide-react";
 import { Badge, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
@@ -108,6 +108,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       {info?.kind.type === "diff" && <GitCompareArrows size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "history" && <History size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "search" && <Search size={14} strokeWidth={1.75} className="shrink-0" />}
+      {info?.kind.type === "dependencies" && <Package size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "git" && <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "routes" && <Route size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "debug" && <Play size={14} strokeWidth={1.75} className="shrink-0" />}

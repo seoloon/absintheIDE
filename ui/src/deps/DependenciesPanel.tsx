@@ -1,0 +1,281 @@
+import { useEffect, useState } from "react";
+import type { IDockviewPanelProps } from "dockview-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { CloudDownload, LoaderCircle, Plus, RefreshCw } from "lucide-react";
+import { IconButton, useContextMenu, useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui";
+import type { DockviewApi } from "dockview-react";
+import { core } from "../lib/core";
+import { copyText, useFail, type Fail } from "../lib/clipboard";
+import { joinPath, pathToUri, withRootSeparator } from "../lib/paths";
+import { Segmented } from "../lib/Segmented";
+import { Tooltip } from "../lib/Tooltip";
+import { viewFor } from "../lsp/workspace";
+import { PanelHeading } from "../dock/PanelHeading";
+import { useWorkbench } from "../workbench/context";
+import {
+  dependencyKeyAt, deps, level, loadDeps, updatesOf, useDeps, visibleSections,
+  type DepAction, type DepSection, type Dependency, type DepsFilter, type Issue, type Manager,
+} from "./depsStore";
+
+const pre = "selectable whitespace-pre-wrap break-all rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px] text-text";
+const KIND: Record<Dependency["kind"], string> = { normal: "", dev: "dev", build: "build", optional: "opt.", peer: "peer" };
+const PAGE: Record<Manager, ((n: string) => string) | null> = {
+  cargo: (n) => `https://crates.io/crates/${encodeURIComponent(n)}`,
+  npm: (n) => `https://www.npmjs.com/package/${n.split("/").map(encodeURIComponent).join("/")}`,
+  pnpm: (n) => `https://www.npmjs.com/package/${n.split("/").map(encodeURIComponent).join("/")}`,
+  yarn: (n) => `https://www.npmjs.com/package/${n.split("/").map(encodeURIComponent).join("/")}`,
+  bun: (n) => `https://www.npmjs.com/package/${n.split("/").map(encodeURIComponent).join("/")}`,
+  uv: (n) => `https://pypi.org/project/${encodeURIComponent(n)}/`,
+  pip: null,
+};
+const PAGE_NAME: Record<Manager, string> = { cargo: "crates.io", npm: "npmjs", pnpm: "npmjs", yarn: "npmjs", bun: "npmjs", uv: "PyPI", pip: "PyPI" };
+const DOT = { major: "bg-danger", minor: "bg-accent-2", patch: "bg-accent" };
+const grid = "grid grid-cols-[minmax(0,1fr)_32px_56px_52px_60px_14px] items-center gap-x-1";
+
+/** What the window needs to run a manager's command. */
+export interface DepsRunner { windowLabel: string; dialogs: DialogsValue; dock: DockviewApi | null; fail: Fail }
+
+/** Shows the exact command of `action` (computed by the core) and the files it changes, then, once confirmed, types it
+ * in a new terminal of the section's folder (focused). The IDE writes nothing itself. */
+export async function runDepAction(r: DepsRunner, manager: Manager, dir: string, action: DepAction): Promise<void> {
+  let cmd;
+  try {
+    cmd = await deps.command(r.windowLabel, manager, dir, action);
+  } catch (e) {
+    r.fail(e);
+    return;
+  }
+  const title = action.kind === "add" ? `Ajouter ${action.name} ?` : action.kind === "update" ? `Mettre à jour ${action.name} vers ${action.to} ?` : `Supprimer ${action.name} ?`;
+  const ok = await r.dialogs.confirm({
+    title,
+    body: (
+      <div className="flex flex-col gap-2">
+        <span>Cette commande sera tapée dans un nouveau terminal, dossier « {cmd.cwd || "racine du projet"} » :</span>
+        <pre className={pre}>{cmd.line}</pre>
+        <span className="text-text-muted">Fichiers modifiés par {manager} : {cmd.touches.join(", ")}.</span>
+      </div>
+    ),
+    confirmLabel: action.kind === "remove" ? "Supprimer" : "Exécuter",
+    destructive: action.kind === "remove",
+  });
+  if (ok !== true) return;
+  try {
+    const panel = await deps.run(r.windowLabel, manager, dir, action);
+    r.dock?.getPanel(panel.id)?.api.setActive();
+  } catch (e) {
+    r.fail(e);
+  }
+}
+
+/** `name` or `name@version` (`@scope/name@1.2`) as typed in « Ajouter… ». */
+function parseSpec(text: string): { name: string; version: string | null } {
+  const t = text.trim();
+  const at = t.lastIndexOf("@");
+  return at > 0 ? { name: t.slice(0, at), version: t.slice(at + 1) || null } : { name: t, version: null };
+}
+
+function severityClass(issues: Issue[]): string {
+  const s = issues.map((i) => i.severity.toLowerCase());
+  if (s.some((x) => ["critical", "high", "vulnerability"].includes(x))) return "text-danger";
+  if (s.some((x) => ["moderate", "medium"].includes(x))) return "text-accent-2";
+  return "text-text-muted";
+}
+
+/** « Dépendances » (side panel): one section per package manager and folder (name, type, requested, installed,
+ * latest with a badge coloured by how far it is, problems from the audits); filters and search. Listed when it opens
+ * (no network); « Vérifier les mises à jour » asks the registries. Every change is the manager's own command, shown with
+ * the files it touches and confirmed, then run in a visible terminal. */
+export function DependenciesPanel(props: IDockviewPanelProps) {
+  const { windowLabel, workspace, dock, openFile } = useWorkbench();
+  const { view, failure } = useDeps();
+  const dialogs = useDialogs();
+  const fail = useFail();
+  const menu = useContextMenu();
+  const [filter, setFilter] = useState<DepsFilter>("all");
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const root = workspace.root;
+  const abs = (rel: string) => (rel ? joinPath(root, withRootSeparator(rel, root)) : root);
+  const runner: DepsRunner = { windowLabel, dialogs, dock, fail };
+
+  const load = () => { setLoading(true); void loadDeps(windowLabel).finally(() => setLoading(false)); };
+  useEffect(load, [windowLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const check = () => void deps.check(windowLabel).catch(fail);
+  const copy = (text: string) => void copyText(text, fail);
+  const where = (s: { manager: Manager; dir: string }) => `${s.manager} · ${s.dir || "racine"}`;
+
+  const add = async (s: DepSection, dev: boolean) => {
+    const text = await dialogs.prompt({ title: `${dev ? "Ajouter une dépendance de développement" : "Ajouter une dépendance"} (${where(s)})`, label: "Paquet (nom, ou nom@version)", confirmLabel: "Continuer" });
+    if (!text?.trim()) return;
+    const { name, version } = parseSpec(text);
+    await runDepAction(runner, s.manager, s.dir, { kind: "add", name, version, dev });
+  };
+  const addEntries = (sections: DepSection[]): MenuEntry[] =>
+    sections.filter((s) => s.manager !== "pip" && !s.missing).flatMap((s, i) => [
+      ...(i ? [{ type: "separator", key: `s${i}` } as MenuEntry] : []),
+      { type: "item", key: `a${i}`, label: `Ajouter à ${where(s)}…`, onSelect: () => void add(s, false) },
+      { type: "item", key: `d${i}`, label: `Ajouter à ${where(s)} (développement)…`, onSelect: () => void add(s, true) },
+    ]);
+  const openAdd = (e: React.MouseEvent) => menu.open(e, addEntries(view.sections));
+
+  const showInManifest = async (d: Dependency, s: DepSection) => {
+    const path = abs(s.manifest);
+    openFile(path);
+    const v = await viewFor(pathToUri(path), 10_000);
+    if (!v) return;
+    const text = v.state.doc.toString();
+    const file = s.manifest.endsWith("Cargo.toml") ? "Cargo.toml" : "package.json";
+    const key = d.rename ?? d.name;
+    let at = -1;
+    if (s.manager === "uv") at = text.search(new RegExp(`["']${d.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i")) + 1;
+    else for (let p = 0; p < text.length && at < 0; p = text.indexOf("\n", p) + 1 || text.length) if (dependencyKeyAt(file, text, p) === key) at = p;
+    v.focus();
+    if (at >= 0) v.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+  };
+
+  const panelItems = (): MenuEntry[] => [
+    { type: "item", key: "check", label: "Vérifier les mises à jour", disabled: view.checking, onSelect: check },
+    { type: "item", key: "refresh", label: "Actualiser", onSelect: load },
+    { type: "separator", key: "s" },
+    ...addEntries(view.sections),
+  ];
+  const rowMenu = (e: React.MouseEvent, d: Dependency, s: DepSection) => {
+    const { compatible, latest } = updatesOf(d);
+    const update = (to: string) => void runDepAction(runner, s.manager, s.dir, { kind: "update", name: d.name, to });
+    const page = d.registry ? PAGE[d.manager] : null;
+    menu.open(e, [
+      { type: "item", key: "compat", label: compatible ? `Mettre à jour vers ${compatible} (compatible)` : "Mettre à jour (compatible)", disabled: !compatible, onSelect: () => compatible && update(compatible) },
+      { type: "item", key: "latest", label: latest ? `Mettre à jour vers ${latest} (dernière)` : "Mettre à jour (dernière)", disabled: !latest, onSelect: () => latest && update(latest) },
+      { type: "item", key: "remove", label: "Supprimer…", onSelect: () => void runDepAction(runner, s.manager, s.dir, { kind: "remove", name: d.name }) },
+      { type: "separator", key: "s1" },
+      { type: "item", key: "page", label: `Ouvrir la page (${PAGE_NAME[d.manager]})`, disabled: !page, onSelect: () => page && void openUrl(page(d.name)).catch(fail) },
+      ...d.issues.filter((i) => i.url).slice(0, 5).map((i): MenuEntry => ({ type: "item", key: `i:${i.id}`, label: `Ouvrir l’avis ${i.id}`, onSelect: () => void openUrl(i.url!).catch(fail) })),
+      { type: "item", key: "name", label: "Copier le nom", onSelect: () => copy(d.name) },
+      { type: "item", key: "manifest", label: "Afficher dans le manifeste", onSelect: () => void showInManifest(d, s) },
+      { type: "separator", key: "s2" },
+      ...panelItems().slice(0, 2),
+    ]);
+  };
+
+  const install = async (s: DepSection) => {
+    const t = s.missing!;
+    const ok = await dialogs.confirm({
+      title: `Installer ${t.label} ?`,
+      body: (
+        <div className="flex flex-col gap-2">
+          <span>Cette commande sera tapée dans un nouveau terminal du projet :</span>
+          <pre className={pre}>{t.install}</pre>
+          <span className="text-text-muted">Elle installe l’outil sur votre système (hors du projet).</span>
+        </div>
+      ),
+      confirmLabel: "Installer",
+      destructive: false,
+    });
+    if (ok !== true) return;
+    const panel = await core.toolInstall(windowLabel, t.id).catch((e) => { fail(e); return null; });
+    if (panel) dock?.getPanel(panel.id)?.api.setActive();
+  };
+
+  const sections = visibleSections(view.sections, filter, query);
+  const updates = view.sections.flatMap((s) => s.deps).filter((d) => updatesOf(d).compatible || updatesOf(d).latest).length;
+  const problems = view.sections.flatMap((s) => s.deps).filter((d) => d.issues.length).length;
+
+  return (
+    <div className="flex h-full flex-col bg-surface">
+      <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+        <span className="flex-1 truncate">Dépendances</span>
+        <Tooltip label={view.checking ? "Vérification en cours…" : "Vérifier les mises à jour (réseau)"} side="bottom">
+          <IconButton aria-label="Vérifier les mises à jour" size="sm" variant="ghost" disabled={view.checking} onClick={check}>
+            {view.checking ? <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" /> : <CloudDownload size={14} strokeWidth={1.75} />}
+          </IconButton>
+        </Tooltip>
+        <Tooltip label="Ajouter…" side="bottom">
+          <IconButton aria-label="Ajouter une dépendance" size="sm" variant="ghost" onClick={openAdd}><Plus size={14} strokeWidth={1.75} /></IconButton>
+        </Tooltip>
+        <Tooltip label="Actualiser" side="bottom">
+          <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={load}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
+        </Tooltip>
+      </PanelHeading>
+      <div className="flex flex-col gap-1.5 px-3 pb-2">
+        <Segmented<DepsFilter>
+          ariaLabel="Filtrer les dépendances"
+          value={filter}
+          onChange={setFilter}
+          options={[{ value: "all", label: "Tout" }, { value: "updates", label: `À mettre à jour${updates ? ` (${updates})` : ""}` }, { value: "issues", label: `Problèmes${problems ? ` (${problems})` : ""}` }]}
+        />
+        <div className="flex h-[30px] items-center rounded-md border border-border bg-surface-raised px-2.5 focus-within:border-accent">
+          <input aria-label="Rechercher une dépendance" placeholder="Rechercher une dépendance" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted" />
+        </div>
+        {!view.checked && !view.checking && view.sections.length > 0 && (
+          <p className="text-[11.5px] text-text-muted">Dernières versions et problèmes : « Vérifier les mises à jour » (réseau).</p>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-2 pb-2" onContextMenu={(e) => { if (e.target === e.currentTarget) menu.open(e, panelItems()); }}>
+        {failure && <p role="alert" className="px-2 py-1 text-xs text-danger">{failure}</p>}
+        {loading && !view.sections.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">Lecture des dépendances…</p>}
+        {!loading && !failure && !view.sections.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">Aucun gestionnaire de paquets détecté (Cargo, npm, pnpm, yarn, bun, uv).</p>}
+        {sections.map((s) => (
+          <div key={`${s.manager}:${s.dir}`} role="group" aria-label={where(s)} className="mb-2">
+            <div className="flex h-[var(--absinthe-row)] items-center gap-2 px-2 text-[12.5px] font-semibold" onContextMenu={(e) => menu.open(e, [
+              { type: "item", key: "manifest", label: `Ouvrir ${s.manifest}`, onSelect: () => openFile(abs(s.manifest)) },
+              ...(s.lockfile ? [{ type: "item", key: "lock", label: `Ouvrir ${s.lockfile}`, onSelect: () => openFile(abs(s.lockfile!)) } as MenuEntry] : []),
+              { type: "separator", key: "s" },
+              ...addEntries([s]),
+              { type: "separator", key: "s2" },
+              ...panelItems().slice(0, 2),
+            ])}>
+              <span className="truncate">{where(s)}</span>
+              <span className="text-[11px] font-normal text-text-muted">{s.deps.length}</span>
+            </div>
+            {s.missing && (
+              <div role="status" className="mx-1 mb-1 flex flex-col gap-1.5 rounded-lg border border-accent-2/45 bg-accent-2-muted px-2.5 py-2 text-[12px]">
+                <span className="text-accent-2">{s.missing.label} est introuvable dans le PATH : la liste et les commandes en ont besoin.</span>
+                {s.missing.install && (
+                  <button type="button" onClick={() => void install(s)} className="self-start rounded-md border border-border bg-surface px-2 py-0.5 text-[12px] hover:bg-surface-hover">Installer…</button>
+                )}
+              </div>
+            )}
+            {s.error && <p role="alert" className="mx-1 mb-1 rounded-lg border border-danger/45 bg-danger-muted px-2.5 py-2 text-[12px] text-danger selectable">{s.error}</p>}
+            {s.note && <p role="status" className="mx-1 mb-1 px-1.5 text-[11.5px] text-text-muted">{s.note}</p>}
+            {s.deps.length > 0 && (
+              <div className={`${grid} px-2 text-[11px] text-text-muted [&>span]:truncate`} aria-hidden>
+                <span>Nom</span><span>Type</span><span>Demandé</span><span>Installé</span><span>Dernière</span><span title="Problèmes">!</span>
+              </div>
+            )}
+            <div role="list">
+              {s.deps.map((d) => {
+                const { compatible, latest } = updatesOf(d);
+                const next = latest ?? compatible;
+                const lvl = next && d.resolved ? level(d.resolved, next) : null;
+                return (
+                  <button
+                    key={`${d.kind}:${d.target ?? ""}:${d.name}`}
+                    type="button"
+                    role="listitem"
+                    onClick={() => void showInManifest(d, s)}
+                    onContextMenu={(e) => rowMenu(e, d, s)}
+                    title={`${d.rename ? `${d.rename} → ` : ""}${d.name}${d.inherited ? " (hérité du workspace)" : ""}${d.target ? ` · ${d.target}` : ""}`}
+                    className={`${grid} h-[var(--absinthe-row)] w-full rounded-[6px] px-2 text-left text-[12.5px] [contain-intrinsic-size:auto_24px] [content-visibility:auto] hover:bg-surface-hover`}
+                  >
+                    <span className="truncate">{d.rename ?? d.name}</span>
+                    <span className="truncate text-[11px] text-text-muted">{KIND[d.kind]}</span>
+                    <span className="truncate font-mono text-[11.5px] text-text-muted">{d.requirement || "—"}</span>
+                    <span className="truncate font-mono text-[11.5px]">{d.resolved ?? "—"}</span>
+                    <span className="flex min-w-0 items-center gap-1 font-mono text-[11.5px]" title={compatible && latest ? `compatible : ${compatible} · dernière : ${latest}` : undefined}>
+                      {lvl && <span aria-label={`mise à jour ${lvl === "major" ? "majeure" : lvl === "minor" ? "mineure" : "corrective"}`} className={`size-1.5 shrink-0 rounded-full ${DOT[lvl]}`} />}
+                      <span className="truncate">{d.latest ?? (view.checked ? "—" : "")}</span>
+                    </span>
+                    <span className={`text-center text-[11px] font-semibold ${severityClass(d.issues)}`} title={d.issues.map((i) => `${i.severity} · ${i.id} : ${i.title}`).join("\n") || undefined}>
+                      {d.issues.length || ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      {menu.element}
+    </div>
+  );
+}

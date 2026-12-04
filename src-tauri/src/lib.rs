@@ -1,6 +1,7 @@
 mod cargo;
 mod chrome;
 mod debug;
+mod deps;
 mod documents;
 mod git;
 mod lsp;
@@ -275,6 +276,10 @@ pub fn run() {
             project::task_stop,
             project::run_config_save,
             project::tool_install,
+            deps::deps_list,
+            deps::deps_check,
+            deps::deps_command,
+            deps::deps_run,
             search::search_start,
             search::search_cancel,
             search::search_preview,

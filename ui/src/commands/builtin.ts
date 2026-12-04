@@ -5,7 +5,7 @@ import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
   CircleAlert, CircleDot, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitCommitHorizontal, Hammer, History, House, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
-  PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, Square, SquareArrowOutUpRight,
+  Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
 } from "lucide-react";
 import { core } from "../lib/core";
@@ -30,6 +30,7 @@ import { closeProjectAsking } from "../workbench/openProject";
 import { BINDINGS, type ShortcutId } from "../workbench/keymap";
 import { getCommand, registerCommand, type Command, type Ctx } from "./registry";
 import { setQuickWindow } from "./quickActions";
+import { runDepAction } from "../deps/DependenciesPanel";
 
 // The actions the IDE already had (fichiers, éditeur, onglets, fenêtres, terminal, réglages, affichage, langage, Cargo,
 // débogage, Git, recherche, tâches), declared once in the registry: the palette lists them, menus read their title and
@@ -119,6 +120,7 @@ shortcut("newTerminal", "Terminal", SquareTerminal);
 shortcut("settings", "Réglages", Settings2);
 define({ id: "view.files", title: "Explorateur", category: "Affichage", icon: Files, run: (d) => d.wb.showPanel("files") });
 shortcut("searchPanel", "Recherche", Search);
+shortcut("depsPanel", "Affichage", Package);
 shortcut("problems", "Affichage", CircleAlert);
 define({ id: "view.output", title: "Sortie des serveurs de langage", category: "Affichage", icon: ScrollText, run: (d) => d.wb.showPanel("output") });
 define({ id: "view.routes", title: "Routes Next.js", category: "Affichage", icon: Route, run: (d) => d.wb.showPanel("routes") });
@@ -204,6 +206,9 @@ export function BuiltinCommands(): null {
         (clip) => core.openDiff(current.wb.windowLabel, { kind: "text", label: "Presse-papiers", text: clip }, { kind: "text", label: "Sélection", text })
           .then((p) => current.wb.dock?.getPanel(p.id)?.api.setActive()),
       ).catch(current.fail),
+      updateDependency: (dep, to) => void runDepAction(
+        { windowLabel: current.wb.windowLabel, dialogs: current.dialogs, dock: current.wb.dock, fail: current.fail }, dep.manager, dep.dir, { kind: "update", name: dep.name, to },
+      ),
     });
     return () => { offQuick(); if (deps === current) deps = null; };
   });

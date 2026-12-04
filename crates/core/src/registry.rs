@@ -31,6 +31,8 @@ pub enum PanelKind {
     History,
     /// Search and replace in the project's files (« Rechercher »).
     Search,
+    /// The project's dependencies, by package manager and folder (« Dépendances »).
+    Dependencies,
     /// Two versions of a file side by side (« Diff », conception §3).
     Diff { left: DiffSide, right: DiffSide },
 }
@@ -97,7 +99,8 @@ impl PanelKind {
             | PanelKind::DebugConsole
             | PanelKind::Git
             | PanelKind::History
-            | PanelKind::Search => true,
+            | PanelKind::Search
+            | PanelKind::Dependencies => true,
         }
     }
 }

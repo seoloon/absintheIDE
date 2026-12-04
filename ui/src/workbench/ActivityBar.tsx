@@ -1,4 +1,4 @@
-import { Files, GitBranch, Play, Route, Search, Settings2, SquareTerminal } from "lucide-react";
+import { Files, GitBranch, Package, Play, Route, Search, Settings2, SquareTerminal } from "lucide-react";
 import { IconButton } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { useShortcutLabel } from "./shortcuts";
@@ -7,11 +7,11 @@ import { useGit } from "../git/gitStore";
 const active = "bg-accent-muted text-accent hover:bg-accent-muted hover:text-accent";
 
 /** Activity bar (48 px, design jet-01). Shows only what exists: the explorer, search, Git (with its number of changes),
- * the Next.js routes, run and debug, a new terminal, and settings at the bottom. Agents, databases, Docker, SSH and
+ * the dependencies, the Next.js routes, run and debug, a new terminal, and settings at the bottom. Agents, databases, Docker, SSH and
  * plugins arrive with their phases. */
-export function ActivityBar({ filesActive, searchActive, gitActive, routesActive, debugActive, onFiles, onSearch, onGit, onRoutes, onDebug, onTerminal, onSettings }: {
-  filesActive: boolean; searchActive: boolean; gitActive: boolean; routesActive: boolean; debugActive: boolean;
-  onFiles: () => void; onSearch: () => void; onGit: () => void; onRoutes: () => void; onDebug: () => void; onTerminal: () => void; onSettings: () => void;
+export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, routesActive, debugActive, onFiles, onSearch, onGit, onDeps, onRoutes, onDebug, onTerminal, onSettings }: {
+  filesActive: boolean; searchActive: boolean; gitActive: boolean; depsActive: boolean; routesActive: boolean; debugActive: boolean;
+  onFiles: () => void; onSearch: () => void; onGit: () => void; onDeps: () => void; onRoutes: () => void; onDebug: () => void; onTerminal: () => void; onSettings: () => void;
 }) {
   const label = useShortcutLabel();
   const changes = useGit().info?.status?.entries.length ?? 0;
@@ -36,6 +36,11 @@ export function ActivityBar({ filesActive, searchActive, gitActive, routesActive
               {changes > 99 ? "99+" : changes}
             </span>
           )}
+        </IconButton>
+      </Tooltip>
+      <Tooltip label="Dépendances" shortcut={label("depsPanel")} side="right">
+        <IconButton aria-label="Dépendances" aria-pressed={depsActive} onClick={onDeps} className={depsActive ? active : ""}>
+          <Package size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label="Routes Next.js" side="right">

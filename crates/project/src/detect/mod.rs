@@ -4,7 +4,7 @@
 
 mod cargo;
 mod compose;
-mod node;
+pub(crate) mod node;
 mod python;
 mod slint;
 mod tauri;
@@ -35,7 +35,7 @@ pub struct Tech {
     pub version: Option<String>,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 pub enum PmKind {
     Cargo,
@@ -142,7 +142,7 @@ pub(crate) fn parent(dir: &str) -> Option<&str> {
 }
 
 impl<'a> Scan<'a> {
-    async fn new(fs: &'a dyn Fs, root: &Path) -> Scan<'a> {
+    pub(crate) async fn new(fs: &'a dyn Fs, root: &Path) -> Scan<'a> {
         let mut dirs = Vec::new();
         let mut queue = vec![(String::new(), 0)];
         while let Some((rel, depth)) = queue.pop() {
@@ -218,18 +218,23 @@ pub(crate) fn major(spec: &str) -> Option<String> {
 
 /// `name` is a program of the `PATH` (with `PATHEXT` on Windows). Looked up only: nothing is started.
 pub fn on_path(name: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else { return false };
+    which(name).is_some()
+}
+
+/// The program `name` of the `PATH` (with `PATHEXT` on Windows: `pnpm.cmd`), as a process can be started from it.
+pub fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
     let exts: Vec<String> = if cfg!(windows) {
         std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into()).split(';').filter(|e| !e.is_empty()).map(str::to_lowercase).collect()
     } else {
         vec![String::new()]
     };
-    std::env::split_paths(&path).any(|dir| exts.iter().any(|ext| dir.join(format!("{name}{ext}")).is_file()))
+    std::env::split_paths(&path).find_map(|dir| exts.iter().map(|ext| dir.join(format!("{name}{ext}"))).find(|p| p.is_file()))
 }
 
 /// The tools a detector may recommend, and how to install each (the user's own system: shown, confirmed, typed in a
 /// visible terminal; never run by the detection).
-fn tool_hint(id: &str) -> ToolHint {
+pub(crate) fn tool_hint(id: &str) -> ToolHint {
     let win = cfg!(windows);
     let (label, program, install): (&str, &str, Option<&str>) = match id {
         "cargo" => ("Rust (rustup)", "cargo", Some(if win { "winget install --id Rustlang.Rustup -e" } else { "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" })),

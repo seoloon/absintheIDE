@@ -70,6 +70,9 @@ pub enum CoreEvent {
     /// for 50 ms; `done`: the search ended (`truncated`: at its cap of matches).
     /// `error`: why the search stopped short (sent with `done`).
     SearchResults { search: u64, files: serde_json::Value, done: bool, truncated: bool, error: Option<String> },
+    /// The project's dependencies were listed again or checked (`{ sections: absinthe_project::deps::Section[],
+    /// checking }`), after « Vérifier les mises à jour » or a change of a manifest or a lockfile.
+    DepsUpdated { workspace: WorkspaceId, deps: serde_json::Value },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

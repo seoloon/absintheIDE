@@ -180,6 +180,26 @@ async function licenses(root, manifest, lock) {
   for (const [path, p] of Object.entries(JSON.parse(lock).packages)) {
     if (path) md.push(`| ${path.replace(/^.*node_modules\//, "")} | ${p.version} | ${p.license ?? "non précisée"} |`);
   }
+  // Compiled into the app (not shipped as programs): kept by hand with `crates/project/Cargo.toml`.
+  md.push(
+    "",
+    "## Bibliothèques Rust de la vérification des dépendances",
+    "",
+    "Compilées dans l'application (`crates/project`, index de crates.io en HTTPS par le TLS du système : schannel sous Windows, Security.framework sous macOS).",
+    "",
+    "| Crate | Version | Licence |",
+    "|---|---|---|",
+    "| reqwest | 0.13.5 | MIT OR Apache-2.0 |",
+    "| semver | 1.0.28 | MIT OR Apache-2.0 |",
+    "| native-tls | 0.2.18 | MIT OR Apache-2.0 |",
+    "| hyper-tls | 0.6.0 | MIT OR Apache-2.0 |",
+    "| tokio-native-tls | 0.3.1 | MIT |",
+    "| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |",
+    "| zeroize | 1.9.2 | Apache-2.0 OR MIT |",
+    "| schannel (Windows) | 0.1.30 | MIT |",
+    "| security-framework (macOS) | 3.7.0 | MIT OR Apache-2.0 |",
+    "| security-framework-sys (macOS) | 2.17.0 | MIT OR Apache-2.0 |",
+  );
   writeIfChanged(join(root, "THIRD_PARTY_LICENSES.md"), md.join("\n") + "\n");
 }
 

@@ -1,0 +1,23 @@
+{
+  "minimist": {
+    "current": "1.2.0",
+    "latest": "1.2.8",
+    "wanted": "1.2.0",
+    "isDeprecated": false,
+    "dependencyType": "dependencies"
+  },
+  "left-pad": {
+    "current": "1.1.0",
+    "latest": "1.3.0",
+    "wanted": "1.1.0",
+    "isDeprecated": true,
+    "dependencyType": "devDependencies"
+  },
+  "is-number": {
+    "current": "6.0.0",
+    "latest": "7.0.0",
+    "wanted": "6.0.0",
+    "isDeprecated": false,
+    "dependencyType": "dependencies"
+  }
+}

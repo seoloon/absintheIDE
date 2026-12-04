@@ -25,6 +25,8 @@ export interface Ctx {
 export interface Command {
   id: string;
   title: string;
+  /** The title where it is offered, when it says more there (« Mettre à jour vers 1.0.229 »). */
+  titleIn?: (ctx: Ctx) => string;
   category: string;
   shortcut?: ShortcutId;
   icon?: LucideIcon;

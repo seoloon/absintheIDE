@@ -8,6 +8,7 @@ import type { ProjectProfile } from "../lib/core.ts";
 import { conflictField } from "../git/conflicts.ts";
 import { contextCommands, packageScriptAt, setQuickWindow } from "./quickActions.ts";
 import type { Ctx } from "./registry.ts";
+import { setDepsView, type Dependency } from "../deps/depsStore.ts";
 
 /** An editor on `doc` with the cursor at `pos` (or `pos..to` selected): its state, and dispatch. */
 function editor(doc: string, pos: number, to = pos, hunk?: EditorCommands["hunk"]): EditorCommands {
@@ -29,7 +30,7 @@ test("git_hunk_and_package_script_actions", async () => {
   assert.equal(packageScriptAt(pkg, on('"name"')), null);
   const file = "D:\\p\\ui\\package.json";
   const ran: string[] = [];
-  const off = setQuickWindow({ runTask: (id) => ran.push(id), compareWithClipboard: () => {} });
+  const off = setQuickWindow({ runTask: (id) => ran.push(id), compareWithClipboard: () => {}, updateDependency: () => {} });
   try {
     const script = { windowLabel: "w", workspace, file, profile, editor: editor(pkg, on('"test"')) };
     assert.deepEqual(titles(script), ["Exécuter le script"]);
@@ -66,4 +67,27 @@ test("git_hunk_and_package_script_actions", async () => {
   const selected = { windowLabel: "w", file: "D:\\p\\a.ts", editor: sel, selection: { from: 4, to: 9, text: "total" } };
   assert.deepEqual(titles(selected), ["Rechercher dans le projet", "Comparer avec le presse-papiers"]);
   assert.deepEqual(titles({ ...selected, selection: { from: 0, to: 14, text: "a\nb" } }), ["Comparer avec le presse-papiers"], "one line only for the search");
+});
+
+test("dependency_update_quick_action", async () => {
+  const toml = '[package]\nname = "app"\n\n[dependencies]\njson = { package = "serde_json", version = "1.0" }\nitoa = "0.4"\n';
+  const json: Dependency = {
+    name: "serde_json", manager: "cargo", dir: "app", kind: "normal", requirement: "^1.0", resolved: "1.0.140", latest: "1.0.150", latestCompatible: "1.0.150",
+    issues: [], rename: "json", inherited: false, target: null, registry: true,
+  };
+  const itoa: Dependency = { ...json, name: "itoa", rename: null, requirement: "^0.4", resolved: "0.4.8", latest: "0.4.8", latestCompatible: "0.4.8" };
+  setDepsView({ sections: [{ manager: "cargo", dir: "app", manifest: "app/Cargo.toml", lockfile: "Cargo.lock", deps: [json, itoa], error: null, note: null, missing: null }], checking: false, checked: true });
+  const asked: [string, string][] = [];
+  const off = setQuickWindow({ runTask: () => {}, compareWithClipboard: () => {}, updateDependency: (d, to) => asked.push([d.name, to]) });
+  try {
+    const ctx = { windowLabel: "w", workspace, file: "D:\\p\\app\\Cargo.toml", editor: editor(toml, toml.indexOf("json") + 1) };
+    assert.deepEqual(titles(ctx), ["Mettre à jour vers 1.0.150"]);
+    await contextCommands(ctx)[0].run(ctx);
+    assert.deepEqual(asked, [["serde_json", "1.0.150"]], "the crate, not the manifest's key");
+    assert.deepEqual(titles({ ...ctx, editor: editor(toml, toml.indexOf("itoa") + 1) }), [], "up to date: not offered");
+    assert.deepEqual(titles({ ...ctx, file: "D:\\p\\Cargo.toml" }), [], "another manifest");
+  } finally {
+    off();
+    setDepsView({ sections: [], checking: false, checked: false });
+  }
 });

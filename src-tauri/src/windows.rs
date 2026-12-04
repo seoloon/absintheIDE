@@ -131,6 +131,7 @@ pub fn panel_title(kind: &PanelKind) -> String {
         PanelKind::Git => "Git".into(),
         PanelKind::History => "Historique".into(),
         PanelKind::Search => "Rechercher".into(),
+        PanelKind::Dependencies => "Dépendances".into(),
         PanelKind::MarkdownPreview { path, .. } => {
             format!("Aperçu · {}", Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()))
         }
@@ -213,6 +214,7 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
                             PanelKind::Git => SavedPanelKind::Git,
                             PanelKind::History => SavedPanelKind::History,
                             PanelKind::Search => SavedPanelKind::Search,
+                            PanelKind::Dependencies => SavedPanelKind::Dependencies,
                             PanelKind::MarkdownPreview { path, .. } => {
                                 let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
                                 SavedPanelKind::MarkdownPreview { path: rel }

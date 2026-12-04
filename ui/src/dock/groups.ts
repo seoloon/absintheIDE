@@ -3,7 +3,7 @@ import type { DropTarget } from "./types";
 /** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Cargo », « Sortie », then « Console de débogage ». */
 export const BOTTOM = ["terminal", "problems", "cargo", "output", "debugConsole"];
 /** The side panels, shown one at a time by the activity bar. */
-export const SIDE = ["files", "git", "search", "routes", "debug"];
+export const SIDE = ["files", "git", "search", "dependencies", "routes", "debug"];
 
 /** How a dock group looks, from its panels' kinds. `side`: jet-01's side column (side panels only, switched by the
  * activity bar) or « Historique » alone (`historyOnly`): no tab strip (the panel's own heading is its drag handle,

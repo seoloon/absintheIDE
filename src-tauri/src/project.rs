@@ -28,7 +28,7 @@ pub struct Projects {
 }
 
 impl Projects {
-    fn profile(&self, ws: WorkspaceId) -> Option<ProjectProfile> {
+    pub(crate) fn profile(&self, ws: WorkspaceId) -> Option<ProjectProfile> {
         self.profiles.lock().unwrap().get(&ws).map(|(_, p)| p.clone())
     }
 
@@ -54,13 +54,13 @@ fn root_of(core: &Core, ws: WorkspaceId) -> Option<PathBuf> {
     core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone())
 }
 
-fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
+pub(crate) fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
     let a = core.app.lock().unwrap();
     let ws = a.workspace_of(window).ok_or("fenêtre sans projet")?;
     Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?))
 }
 
-async fn detect(core: &Core, ws: WorkspaceId, root: &Path) -> ProjectProfile {
+pub(crate) async fn detect(core: &Core, ws: WorkspaceId, root: &Path) -> ProjectProfile {
     let n = core.project.detections.fetch_add(1, Ordering::Relaxed) + 1;
     let profile = absinthe_project::detect(core.fs.as_ref(), root).await;
     if root_of(core, ws).is_none() {

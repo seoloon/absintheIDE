@@ -7,7 +7,7 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
   | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange"
   | "runTask" | "stopTask"
-  | "searchPanel" | "searchCase" | "searchWord" | "searchRegex"
+  | "searchPanel" | "searchCase" | "searchWord" | "searchRegex" | "depsPanel"
   | "palette" | "quickOpen" | "commands" | "goToLine";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -43,6 +43,8 @@ export const BINDINGS: Binding[] = [
   { id: "gitHistory", label: "Historique Git", key: "h", mod: true, shift: true },
   // A letter (no AltGr on any layout); CodeMirror binds nothing on it.
   { id: "searchPanel", label: "Rechercher dans le projet", key: "f", mod: true, shift: true },
+  // A letter (no AltGr on any layout); CodeMirror binds Mod-d alone, not with Shift.
+  { id: "depsPanel", label: "Panneau des dépendances", key: "d", mod: true, shift: true },
   // The palette (letters: no AltGr on any layout). Ctrl+G is taken before CodeMirror's « occurrence suivante » (F3).
   { id: "palette", label: "Rechercher ou lancer une commande", key: "k", mod: true },
   { id: "quickOpen", label: "Aller au fichier", key: "p", mod: true },

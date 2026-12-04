@@ -6,6 +6,7 @@ import type { LspDiagnostic } from "../lsp/diagnostics";
 import { isMac } from "../workbench/keymap";
 import type { GitError, GitInfo, GitOp, GitStatus } from "../git/gitStore";
 import type { DiffSide } from "../git/diffSides";
+import type { DepsView } from "../deps/depsStore";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
@@ -39,7 +40,8 @@ export type CoreEvent =
   | { type: "gitOp"; workspace: number; id: number; state: { kind: "running" } | { kind: "done" } | { kind: "failed"; error: GitError } }
   | { type: "gitLog"; workspace: number; text: string }
   | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
-  | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null };
+  | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
+  | { type: "depsUpdated"; workspace: number; deps: DepsView };
 
 /** What the project is made of (`absinthe_project::ProjectProfile`); `dir` / `cwd` relative to the root (`""`: the root). */
 export interface ProjectProfile {

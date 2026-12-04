@@ -12,7 +12,7 @@ use super::{join, major, parent, word, PackageManager, PmKind, ProjectProfile, S
 
 /// `package.json`'s scripts, in the file's order (a JSON object's order is otherwise lost).
 #[derive(Default)]
-pub(super) struct Scripts(pub Vec<(String, String)>);
+pub(crate) struct Scripts(pub Vec<(String, String)>);
 
 impl<'de> Deserialize<'de> for Scripts {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -38,7 +38,7 @@ impl<'de> Deserialize<'de> for Scripts {
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct PackageJson {
+pub(crate) struct PackageJson {
     #[serde(default)]
     pub scripts: Scripts,
     #[serde(default)]
@@ -56,7 +56,7 @@ impl PackageJson {
 }
 
 /// Every readable `package.json` of the scanned folders, root first.
-pub(super) async fn packages(s: &Scan<'_>) -> Vec<(String, PackageJson)> {
+pub(crate) async fn packages(s: &Scan<'_>) -> Vec<(String, PackageJson)> {
     let mut out = Vec::new();
     for dir in s.dirs_with("package.json") {
         if let Some(p) = s.read(&join(dir, "package.json")).await.and_then(|t| serde_json::from_str::<PackageJson>(&t).ok()) {
@@ -67,7 +67,7 @@ pub(super) async fn packages(s: &Scan<'_>) -> Vec<(String, PackageJson)> {
 }
 
 /// In the order a choice falls back to (when nothing says which).
-const LOCKFILES: [(PmKind, &str); 6] = [
+pub(crate) const LOCKFILES: [(PmKind, &str); 6] = [
     (PmKind::Pnpm, "pnpm-lock.yaml"),
     (PmKind::Yarn, "yarn.lock"),
     (PmKind::Bun, "bun.lock"),
@@ -92,7 +92,7 @@ fn declared(field: &str) -> Option<PmKind> {
 }
 
 /// The manager of the package in `dir`: `packageManager`, else a lockfile, from `dir` up to the root; npm otherwise.
-pub(super) fn manager_of(s: &Scan<'_>, all: &[(String, PackageJson)], dir: &str) -> PmKind {
+pub(crate) fn manager_of(s: &Scan<'_>, all: &[(String, PackageJson)], dir: &str) -> PmKind {
     let mut at = Some(dir);
     while let Some(d) = at {
         if let Some(kind) = all.iter().find(|(p, _)| p == d).and_then(|(_, p)| p.package_manager.as_deref()).and_then(declared) {

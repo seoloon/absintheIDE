@@ -36,6 +36,8 @@ import { HistoryPanel } from "../git/HistoryPanel";
 import { bindGit } from "../git/gitStore";
 import { bindProject } from "../project/projectStore";
 import { SearchPanel } from "../search/SearchPanel";
+import { DependenciesPanel } from "../deps/DependenciesPanel";
+import { bindDeps } from "../deps/depsStore";
 import { bindSearch, focusSearch } from "../search/searchStore";
 import { Palette } from "../palette/Palette";
 import type { Tab as PaletteTab } from "../palette/sources";
@@ -56,7 +58,7 @@ function Welcome(_: IDockviewPanelProps) {
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
-  git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel,
+  git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel, dependencies: DependenciesPanel,
 };
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;
@@ -65,7 +67,7 @@ const isFiles = (p: { params?: unknown }) => kindOf(p) === "files";
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
   // Side panels shown in the window (their activity bar buttons look pressed).
-  const [shown, setShown] = useState({ files: false, search: false, git: false, routes: false, debug: false });
+  const [shown, setShown] = useState({ files: false, search: false, git: false, dependencies: false, routes: false, debug: false });
   const [win, setWin] = useState<WindowStatus | null>(null);
   // The palette, when open: the tab it opened on and what was typed (`key` makes a second shortcut start afresh).
   const [palette, setPalette] = useState<{ tab: PaletteTab; text: string; key: number } | null>(null);
@@ -84,7 +86,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     if (!api) return;
     const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
     const visible = (type: string) => api.panels.some((p) => kindOf(p) === type && p.api.isVisible);
-    const track = () => setShown({ files: visible("files"), search: visible("search"), git: visible("git"), routes: visible("routes"), debug: visible("debug") });
+    const track = () => setShown({ files: visible("files"), search: visible("search"), git: visible("git"), dependencies: visible("dependencies"), routes: visible("routes"), debug: visible("debug") });
     const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track), api.onDidActivePanelChange(track), api.onDidLayoutChange(track)];
     track();
     return () => { unbind.forEach((u) => u()); subs.forEach((s) => s.dispose()); };
@@ -116,7 +118,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   // Activity bar: show the project tree (or the routes), focus it, or hide it when it is already focused. They share
   // the side group: showing one hides the other.
-  const toggle = useCallback((type: "files" | "search" | "git" | "routes" | "debug" | "history") => {
+  const toggle = useCallback((type: "files" | "search" | "git" | "dependencies" | "routes" | "debug" | "history") => {
     if (!api) return;
     const panel = api.panels.find((p) => kindOf(p) === type);
     if (!panel) void core.addPanel(windowLabel, { type }).then((p) => api.getPanel(p.id)?.api.setActive());
@@ -124,13 +126,13 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     else panel.api.setActive();
   }, [api, windowLabel]);
 
-  // « Git » is 300 px wide in jet-01 (the explorer 256), and so is « Rechercher » (its fields and results): their side
-  // column widens when they show (never narrows).
+  // « Git » is 300 px wide in jet-01 (the explorer 256), and so is « Rechercher » (its fields and results); the
+  // dependencies' columns need 360: their side column widens when they show (never narrows).
   useEffect(() => {
-    const type = shown.git ? "git" : shown.search ? "search" : null;
+    const [type, width] = shown.git ? ["git", 300] : shown.search ? ["search", 300] : shown.dependencies ? ["dependencies", 360] : [null, 0];
     const group = type ? api?.panels.find((p) => kindOf(p) === type)?.group : undefined;
-    if (group && group.api.width > 0 && group.api.width < 300) group.api.setSize({ width: 300 });
-  }, [api, shown.git, shown.search]);
+    if (group && group.api.width > 0 && group.api.width < width) group.api.setSize({ width });
+  }, [api, shown.git, shown.search, shown.dependencies]);
 
   // « Rechercher » (Ctrl+Maj+F): shown and focused, never hidden by the shortcut; the editor's selection is the pattern.
   const showSearch = useCallback(() => {
@@ -145,7 +147,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   }, [api, windowLabel]);
 
   // One « Réglages », « Problèmes », « Cargo » and « Sortie » panel per window: focus it, or open it in its place.
-  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history" | "files" | "routes") => {
+  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history" | "files" | "routes" | "dependencies") => {
     if (!api) return;
     const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === type);
     if (existing) existing.api.setActive();
@@ -193,6 +195,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       case "searchPanel":
         showSearch();
         break;
+      case "depsPanel":
+        toggle("dependencies");
+        break;
       case "cargoBuild":
         showPanel("cargo");
         buildWithCargo(windowLabel, (e) => failRef.current(e));
@@ -238,6 +243,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   // Git: the core's status of the project, mirrored here (activity bar, status bar, title bar, tree, panel).
   useEffect(() => bindGit(windowLabel, workspace.id), [windowLabel, workspace.id]);
 
+  // The project's dependencies, once listed (« Dépendances », the quick action « Mettre à jour vers x.y »).
+  useEffect(() => bindDeps(windowLabel, workspace.id), [windowLabel, workspace.id]);
+
   // The project's profile and tasks (run island, « Projet détecté », status bar).
   useEffect(() => bindProject(windowLabel, workspace.id, workspace.root), [windowLabel, workspace.id, workspace.root]);
 
@@ -279,8 +287,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         <TitleRow windowCount={win?.windowCount ?? 1} />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
           <ActivityBar
-            filesActive={shown.files} searchActive={shown.search} gitActive={shown.git} routesActive={shown.routes} debugActive={shown.debug}
-            onFiles={() => toggle("files")} onSearch={() => toggle("search")} onGit={() => toggle("git")} onRoutes={() => toggle("routes")} onDebug={() => toggle("debug")} onTerminal={openTerminal} onSettings={openSettings}
+            filesActive={shown.files} searchActive={shown.search} gitActive={shown.git} depsActive={shown.dependencies} routesActive={shown.routes} debugActive={shown.debug}
+            onFiles={() => toggle("files")} onSearch={() => toggle("search")} onGit={() => toggle("git")} onDeps={() => toggle("dependencies")} onRoutes={() => toggle("routes")} onDebug={() => toggle("debug")} onTerminal={openTerminal} onSettings={openSettings}
           />
           <div className="min-w-0 flex-1">
             <DockviewReact

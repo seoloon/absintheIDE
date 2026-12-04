@@ -103,6 +103,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::Git => Some(PanelKind::Git),
                         SavedPanelKind::History => Some(PanelKind::History),
                         SavedPanelKind::Search => Some(PanelKind::Search),
+                        SavedPanelKind::Dependencies => Some(PanelKind::Dependencies),
                         SavedPanelKind::MarkdownPreview { path } => crate::restore_preview(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),
@@ -157,6 +158,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
     // After the workspace is gone: a Git still opening then finds it closed (`git::open`).
     crate::git::close(&core, ws);
     core.project.close(ws);
+    core.deps.close(ws);
     core.palette.close(ws);
     if let Some(closed) = closed {
         // The documents left with the workspace: their servers are told here.

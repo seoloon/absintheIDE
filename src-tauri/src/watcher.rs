@@ -52,6 +52,7 @@ pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
                         if batch.iter().any(|p| crate::project::is_manifest(p)) {
                             crate::project::refresh(&app, ws);
                         }
+                        crate::deps::on_changes(&app, ws, &batch);
                         if !batch.is_empty() {
                             crate::documents::on_disk_changes(&app, ws, batch).await;
                         }

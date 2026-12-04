@@ -40,6 +40,8 @@ pub struct Core {
     pub search: crate::search::Searches,
     /// Each open project's file list for the palette.
     pub palette: crate::palette::FileIndexes,
+    /// Each project's dependencies, once a window listed them (« Dépendances »).
+    pub deps: crate::deps::Deps,
 }
 
 impl Core {
@@ -68,6 +70,7 @@ impl Core {
             project: Default::default(),
             search: Default::default(),
             palette: Default::default(),
+            deps: Default::default(),
         }
     }
 }
