@@ -304,17 +304,28 @@ pub async fn lsp_restart(core: State<'_, Core>, server: String) -> Result<(), St
     Ok(())
 }
 
-/// « Installer… », after the user confirmed: the server's `install` command (from `languages.toml`, never from
-/// the window) is typed in a new terminal of `window`, at the project root. Resolves once it is typed (the
-/// window focuses the terminal then); an error is the window's to show.
+/// What « Installer… » types: exactly the command the banner shows (the server's `Failed` state, made by the core:
+/// `languages.toml`'s `install`, or what `LocalLauncher::prepare` found missing, e.g. the Rust toolchain).
+/// `shown`: the command the user confirmed; a state changed meanwhile is refused (the user must see what runs).
+fn install_command(state: Option<LspState>, shown: &str) -> Result<String, String> {
+    match state {
+        Some(LspState::Failed { install: Some(cmd), .. }) if cmd == shown => Ok(cmd),
+        Some(LspState::Failed { install: Some(_), .. }) => Err("La commande d'installation a changé : relisez-la avant de l'exécuter.".into()),
+        _ => Err("Rien à installer pour ce serveur.".into()),
+    }
+}
+
+/// « Installer… », after the user confirmed `command`: typed in a new terminal of `window`, in the server's root (where
+/// it was probed: a `rust-toolchain.toml` there picks the toolchain), confined to the window's project. Resolves once
+/// it is typed (the window focuses the terminal then); an error is the window's to show.
 #[tauri::command]
-pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, server: String) -> Result<PanelInfo, String> {
-    let id = key(&server)?.server;
-    let command = core.lsp.registry().server(&id).and_then(|s| s.install.clone()).ok_or_else(|| format!("{id} n'a pas de commande d'installation"))?;
-    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, None).await?;
+pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, server: String, command: String) -> Result<PanelInfo, String> {
+    let key = key(&server)?;
+    let command = install_command(core.lsp.state(&key), &command)?;
+    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, Some(key.root.display().to_string())).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
-            eprintln!("installation de {id} : commande non tapée : {e}");
+            eprintln!("installation de {} : commande non tapée : {e}", key.server);
             format!("La commande d'installation n'a pas pu être tapée dans le terminal : {e}")
         })?;
     }
@@ -473,6 +484,18 @@ pub async fn lsp_apply_edit(core: State<'_, Core>, window: WindowId, edit: Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_types_the_command_the_banner_shows() {
+        // rust-analyzer has no `install` in languages.toml: the command comes from the toolchain probe's `Failed` state.
+        assert!(Registry::load(None).0.server("rust-analyzer").is_some_and(|s| s.install.is_none()));
+        let failed = |install: &str| Some(LspState::Failed { message: "La chaîne Rust du projet n'est pas installée".into(), install: Some(install.into()) });
+        assert_eq!(install_command(failed("rustup toolchain install"), "rustup toolchain install").unwrap(), "rustup toolchain install");
+        assert!(install_command(failed("rustup component add rust-src"), "rustup toolchain install").is_err(), "changed since shown");
+        assert!(install_command(Some(LspState::Failed { message: "x".into(), install: None }), "").is_err());
+        assert!(install_command(Some(LspState::Running { busy: false }), "rustup toolchain install").is_err());
+        assert!(install_command(None, "rustup toolchain install").is_err(), "server not running");
+    }
 
     #[test]
     fn module_update_and_reset_swap_folders() {
