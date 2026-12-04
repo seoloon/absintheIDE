@@ -103,7 +103,11 @@ mod git {
         commit(dir, "f.txt", "1\n", "base");
         git(dir, &["config", "core.hooksPath", ".git/hooks"]);
         std::fs::create_dir_all(dir.join(".git/hooks")).unwrap();
-        std::fs::write(dir.join(".git/hooks/pre-commit"), "#!/bin/sh\necho 'lint: 2 problems' >&2\nexit 1\n").unwrap();
+        // Words git uses for conflicts and rejections, printed by the hook: still the hook's failure.
+        let hook = dir.join(".git/hooks/pre-commit");
+        std::fs::write(&hook, "#!/bin/sh\necho 'lint: 2 problems (CONFLICT, non-fast-forward)' >&2\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         std::fs::write(dir.join("f.txt"), "2\n").unwrap();
         git(dir, &["add", "f.txt"]);
 
@@ -130,7 +134,7 @@ mod git {
         let dir = tmp.path();
         diverging(dir);
         let repo = open(dir).await;
-        assert_eq!(apply(&repo, GitOp::Merge { from: "feature".into() }).await, Err(GitError::Conflict));
+        assert!(matches!(apply(&repo, GitOp::Merge { from: "feature".into() }).await, Err(GitError::Conflict { .. })));
         assert_eq!(repo.status().await.unwrap().state, RepoState::Merging);
 
         apply(&repo, GitOp::Abort).await.unwrap();
@@ -145,7 +149,7 @@ mod git {
         diverging(dir);
         git(dir, &["checkout", "-q", "feature"]);
         let repo = open(dir).await;
-        assert_eq!(apply(&repo, GitOp::Rebase { onto: "main".into() }).await, Err(GitError::Conflict));
+        assert!(matches!(apply(&repo, GitOp::Rebase { onto: "main".into() }).await, Err(GitError::Conflict { .. })));
         assert!(matches!(repo.status().await.unwrap().state, RepoState::Rebasing { .. }));
 
         // While rebasing, « theirs » is the commit being replayed.
@@ -228,6 +232,9 @@ mod git {
         assert_eq!(apply(&repo, push(false)).await, Err(GitError::NoUpstream));
         apply(&repo, push(true)).await.unwrap();
         assert_eq!(repo.status().await.unwrap().upstream.as_deref(), Some("origin/feature"));
+        git(&a, &["checkout", "-q", "--detach"]);
+        let detached = apply(&repo, push(false)).await;
+        assert!(matches!(detached, Err(GitError::Failed { .. })), "{detached:?}");
     }
 
     /// Answers each command (its arguments, joined) from a script: exit code and stdout.
@@ -251,20 +258,124 @@ mod git {
     }
 
     #[tokio::test]
-    async fn pull_on_diverged_branches_asks_for_a_strategy() {
+    async fn conflict_in_another_language_is_recognized() {
         let tmp = tempdir();
-        // The machine's own `pull.rebase` cannot be unset from a repository: git is scripted.
+        // A git translated in French, scripted: its conflict is read from the index, not from its words.
         let script = |line: &str| match line {
-            l if l.starts_with("pull") => (128, ""),
-            l if l.starts_with("config --get pull.") => (1, ""),
-            l if l.starts_with("rev-list --left-right --count HEAD...@{u}") => (0, "1\t2\n"),
+            l if l.starts_with("merge") || l.starts_with("commit") => (1, "CONFLIT (contenu) : Conflit de fusion dans f.txt\n"),
+            l if l.starts_with("ls-files -u") => (0, "100644 0123 1\tf.txt\0"),
             _ => (0, ""),
         };
         let runner = Arc::new(Scripted { root: tmp.path().to_path_buf(), script });
         let repo = Repo::discover(runner, tmp.path()).await.unwrap().unwrap();
-        assert_eq!(apply(&repo, GitOp::Pull { remote: None, strategy: None }).await, Err(GitError::Diverged));
-        let merge = apply(&repo, GitOp::Pull { remote: None, strategy: Some(PullStrategy::Merge) }).await;
-        assert!(matches!(merge, Err(GitError::Failed { .. })), "{merge:?}");
+        let merge = apply(&repo, GitOp::Merge { from: "feature".into() }).await;
+        assert!(matches!(&merge, Err(GitError::Conflict { output }) if output.contains("CONFLIT")), "{merge:?}");
+        // Not an operation that merges: a plain failure.
+        let commit = apply(&repo, GitOp::Commit { message: "m".into(), amend: false, sign_off: false }).await;
+        assert!(matches!(commit, Err(GitError::Failed { .. })), "{commit:?}");
+    }
+
+    #[tokio::test]
+    async fn pull_on_diverged_branches_asks_for_a_strategy() {
+        let tmp = tempdir();
+        let (a, b) = two_clones(tmp.path());
+        commit(&b, "b.txt", "b\n", "b");
+        git(&b, &["push", "-q"]);
+        commit(&a, "a.txt", "a\n", "a");
+        git(&a, &["fetch", "-q"]);
+        let repo = open(&a).await;
+        let pull = |strategy| GitOp::Pull { remote: None, strategy };
+
+        // Diverged already, but the remote cannot be reached: not a question of strategy.
+        let url = git(&a, &["remote", "get-url", "origin"]);
+        git(&a, &["remote", "set-url", "origin", &format!("{}-missing", url.trim())]);
+        let unreachable = apply(&repo, pull(None)).await;
+        assert!(matches!(unreachable, Err(GitError::Failed { .. })), "{unreachable:?}");
+        git(&a, &["remote", "set-url", "origin", url.trim()]);
+
+        assert_eq!(apply(&repo, pull(None)).await, Err(GitError::Diverged));
+        apply(&repo, pull(Some(PullStrategy::Merge))).await.unwrap();
+        assert_eq!(git(&a, &["log", "-1", "--format=%P"]).split(' ').count(), 2, "a merge commit");
+    }
+
+    #[tokio::test]
+    async fn skip_and_continue_each_operation() {
+        let tmp = tempdir();
+        let dir = tmp.path();
+        diverging(dir);
+        let repo = open(dir).await;
+        let theirs = |paths: &[&str]| GitOp::TakeSide { paths: strings(paths), side: Side::Theirs };
+
+        let feature = git(dir, &["rev-parse", "feature"]).trim().to_string();
+
+        // Rebase: the conflicting commit skipped, the next one replayed.
+        git(dir, &["checkout", "-q", "feature"]);
+        commit(dir, "g.txt", "g\n", "g");
+        assert!(matches!(apply(&repo, GitOp::Rebase { onto: "main".into() }).await, Err(GitError::Conflict { .. })));
+        apply(&repo, GitOp::Skip).await.unwrap();
+        assert_eq!(repo.status().await.unwrap().state, RepoState::Clean);
+        assert_eq!(git(dir, &["log", "--format=%s"]), "g\nmain\nbase\n");
+
+        // Cherry-pick: conflict, theirs, continue (no editor, whatever GIT_EDITOR says).
+        git(dir, &["checkout", "-q", "main"]);
+        assert!(matches!(apply(&repo, GitOp::CherryPick { oid: feature }).await, Err(GitError::Conflict { .. })));
+        assert_eq!(repo.status().await.unwrap().state, RepoState::CherryPicking);
+        apply(&repo, theirs(&["f.txt"])).await.unwrap();
+        apply(&repo, GitOp::MarkResolved { paths: strings(&["f.txt"]) }).await.unwrap();
+        apply(&repo, GitOp::Continue).await.unwrap();
+        assert_eq!(git(dir, &["log", "--format=%s"]), "feature\nmain\nbase\n");
+
+        // Revert of `main` under `feature`'s content: conflict, theirs (main's parent), continue.
+        assert!(matches!(apply(&repo, GitOp::Revert { oid: "HEAD~1".into() }).await, Err(GitError::Conflict { .. })));
+        assert_eq!(repo.status().await.unwrap().state, RepoState::Reverting);
+        apply(&repo, theirs(&["f.txt"])).await.unwrap();
+        apply(&repo, GitOp::MarkResolved { paths: strings(&["f.txt"]) }).await.unwrap();
+        apply(&repo, GitOp::Continue).await.unwrap();
+        assert_eq!(repo.status().await.unwrap().state, RepoState::Clean);
+        assert_eq!(std::fs::read_to_string(dir.join("f.txt")).unwrap(), "base\n");
+    }
+
+    /// The arguments `line` gives `git` in the terminal's shell, with `git` a shell function that prints them.
+    fn words_in_shell(line: &str) -> Vec<String> {
+        let tmp = tempdir();
+        #[cfg(windows)]
+        let out = {
+            let script = tmp.path().join("line.ps1");
+            // PowerShell 5.1 reads a script as UTF-8 only with a BOM. Each argument as its UTF-16 code units.
+            let function = "function git { foreach ($a in $args) { ($a.ToCharArray() | ForEach-Object { [int]$_ }) -join ',' } }";
+            std::fs::write(&script, format!("\u{feff}{function}\n{line}\n")).unwrap();
+            let out = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).output().unwrap();
+            let codes = String::from_utf8_lossy(&out.stdout).into_owned();
+            codes.lines().map(|l| char::decode_utf16(l.split(',').filter(|n| !n.is_empty()).map(|n| n.parse().unwrap())).map(Result::unwrap).collect()).collect()
+        };
+        #[cfg(not(windows))]
+        let out = {
+            let _ = &tmp;
+            let script = format!("git() {{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; }}\n{line}\n");
+            let out = std::process::Command::new("sh").args(["-c", &script]).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).lines().map(String::from).collect()
+        };
+        out
+    }
+
+    #[tokio::test]
+    async fn command_line_keeps_each_argument_one_word() {
+        let tmp = tempdir();
+        let dir = tmp.path();
+        init(dir, false);
+        let repo = open(dir).await;
+        // ’ closes a quoted word in PowerShell: an injected `calc` if it were not doubled.
+        let line = repo.command_line(&GitOp::Merge { from: "fix l’erreur; calc; ’".into() }).await.unwrap();
+        assert_eq!(words_in_shell(&line), ["merge", "--no-edit", "fix l’erreur; calc; ’"]);
+        let line = repo.command_line(&GitOp::Push { remote: Some("origin".into()), set_upstream: false, force_with_lease: false }).await.unwrap();
+        assert_eq!(line, "git push origin");
+        let line = repo.command_line(&GitOp::DeleteRemoteBranch { remote: "origin".into(), name: "l’essai".into() }).await.unwrap();
+        assert_eq!(words_in_shell(&line), ["push", "origin", "--delete", "l’essai"]);
+        // The message is written in the editor: never typed on the command line.
+        let commit = GitOp::Commit { message: "line\nbreak".into(), amend: true, sign_off: false };
+        assert_eq!(repo.command_line(&commit).await.unwrap(), "git commit --amend");
+        let stash = GitOp::StashPush { message: Some("line\nbreak".into()), include_untracked: false, paths: Vec::new() };
+        assert!(repo.command_line(&stash).await.is_err(), "a control character is refused");
     }
 
     /// An HTTP remote that asks for credentials on every request.
@@ -295,7 +406,9 @@ mod git {
         let fetch = apply(&repo, GitOp::Fetch { remote: Some("origin".into()), prune: false });
         // No prompt waited for: well under the bound.
         let result = tokio::time::timeout(Duration::from_secs(5), fetch).await.expect("no wait for a prompt");
-        assert_eq!(result, Err(GitError::AuthRequired { command: "git fetch origin".into() }));
+        let Err(GitError::AuthRequired { command, output }) = result else { panic!("{result:?}") };
+        assert_eq!(command, "git fetch origin");
+        assert!(output.contains("could not read Username"), "git's output kept: {output}");
     }
 
     #[tokio::test]
@@ -307,18 +420,30 @@ mod git {
         commit(&a, "h.txt", "1\n", "h1");
         commit(&a, "h.txt", "2\n", "h2");
         git(&a, &["checkout", "-q", "main"]);
+        commit(&a, "a1.txt", "1\n", "a1");
+        commit(&a, "a[1].txt", "1\n", "a[1]");
         std::fs::write(a.join("f.txt"), "changed\n").unwrap();
         std::fs::write(a.join("g.txt"), "staged\n").unwrap();
         git(&a, &["add", "g.txt"]);
         std::fs::write(a.join("untracked.txt"), "\n").unwrap();
+        std::fs::write(a.join("a1.txt"), "changed\n").unwrap();
+        std::fs::write(a.join("a[1].txt"), "changed\n").unwrap();
         let repo = open(&a).await;
 
         let hard = repo.loss(&GitOp::Reset { to: "HEAD".into(), mode: ResetMode::Hard }).await.unwrap().unwrap();
-        assert_eq!((hard.files, hard.commits), (strings(&["f.txt", "g.txt"]), 0));
+        assert_eq!((hard.files, hard.commits), (strings(&["a1.txt", "a[1].txt", "f.txt", "g.txt"]), 0));
         assert_eq!(repo.loss(&GitOp::Reset { to: "HEAD~1".into(), mode: ResetMode::Mixed }).await.unwrap(), None);
         let discard = repo.loss(&GitOp::Discard { paths: strings(&["f.txt", "g.txt"]) }).await.unwrap().unwrap();
         // The staged change of g.txt stays.
         assert_eq!(discard.files, strings(&["f.txt"]));
+        // Paths, not patterns: `a[1].txt` is not `a1.txt`; `.` is everything.
+        let one = GitOp::Discard { paths: strings(&["a[1].txt"]) };
+        assert_eq!(repo.loss(&one).await.unwrap().unwrap().files, strings(&["a[1].txt"]));
+        let all = repo.loss(&GitOp::Discard { paths: strings(&["."]) }).await.unwrap().unwrap();
+        assert_eq!(all.files, strings(&["a1.txt", "a[1].txt", "f.txt"]));
+        super::apply(&repo, one).await.unwrap();
+        assert_eq!(std::fs::read_to_string(a.join("a1.txt")).unwrap(), "changed\n", "the other file kept");
+        assert_eq!(std::fs::read_to_string(a.join("a[1].txt")).unwrap(), "1\n");
 
         let branch = repo.loss(&GitOp::DeleteBranch { name: "gone".into(), force: true }).await.unwrap().unwrap();
         assert_eq!((branch.files.len(), branch.commits), (0, 2));
@@ -330,7 +455,21 @@ mod git {
         git(&a, &["fetch", "-q"]);
         let push = repo.loss(&GitOp::Push { remote: None, set_upstream: false, force_with_lease: true }).await.unwrap();
         assert!(matches!(push, Some(Loss { commits: 1, .. })), "{push:?}");
+        let named = repo.loss(&GitOp::Push { remote: Some("origin".into()), set_upstream: false, force_with_lease: true }).await.unwrap();
+        assert!(matches!(named, Some(Loss { commits: 1, .. })), "{named:?}");
         assert_eq!(repo.loss(&GitOp::Push { remote: None, set_upstream: false, force_with_lease: false }).await.unwrap(), None);
+
+        // A detached HEAD is announced; a branch, local or from one remote, is not.
+        git(&b, &["push", "-q", "origin", "HEAD:refs/heads/other"]);
+        git(&a, &["fetch", "-q"]);
+        let checkout = |target: &str| GitOp::Checkout { target: target.into(), create: None };
+        assert!(repo.loss(&checkout("origin/main")).await.unwrap().is_some());
+        assert!(repo.loss(&checkout("HEAD~1")).await.unwrap().is_some());
+        assert_eq!(repo.loss(&checkout("gone")).await.unwrap(), None);
+        assert_eq!(repo.loss(&checkout("other")).await.unwrap(), None);
+
+        // A stash that is not there is an error, not an empty name.
+        assert!(matches!(repo.loss(&GitOp::StashDrop { index: 3 }).await, Err(GitError::Failed { .. })));
     }
 }
 
@@ -396,9 +535,9 @@ mod queue {
             apply(&one, GitOp::StageAll),
             apply(&two, GitOp::UnstageAll),
             apply(&one, GitOp::StageAll),
-            one.status(),
-            two.status(),
-            one.status(),
+            one.stashes(),
+            two.stashes(),
+            one.stashes(),
         );
         assert!(w1.is_ok() && w2.is_ok() && w3.is_ok() && r1.is_ok() && r2.is_ok() && r3.is_ok());
         assert_eq!(counts.max_writes.load(Ordering::SeqCst), 1);
@@ -416,7 +555,7 @@ mod queue {
         std::fs::write(&lock, "").unwrap();
 
         let repo = open(dir).await;
-        assert_eq!(apply(&repo, GitOp::StageAll).await, Err(GitError::Locked));
+        assert!(matches!(apply(&repo, GitOp::StageAll).await, Err(GitError::Locked { .. })));
         assert!(lock.exists(), "never removed");
         // Reads still work.
         assert_eq!(repo.status().await.unwrap().entries.len(), 1);

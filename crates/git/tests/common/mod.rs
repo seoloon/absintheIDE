@@ -20,6 +20,10 @@ pub fn tempdir() -> tempfile::TempDir {
             std::env::set_var("GIT_CEILING_DIRECTORIES", ceiling);
             // Git Credential Manager never opens a window during the tests.
             std::env::set_var("GCM_INTERACTIVE", "never");
+            // The machine's system config (`pull.rebase`, `autocrlf`, its credential manager) is not read.
+            std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+            // An editor that fails: an operation that opened one would fail instead of passing.
+            std::env::set_var("GIT_EDITOR", "false");
         }
     });
     tempfile::tempdir().unwrap()

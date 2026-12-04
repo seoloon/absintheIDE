@@ -10,12 +10,14 @@ pub enum GitError {
     NotARepo,
     /// No usable `git` (absent or too old).
     Missing,
-    /// Another git process holds `index.lock`: never removed by the IDE.
-    Locked,
+    /// Another git process holds `index.lock`: never removed by the IDE. `output`: git's, empty when the IDE saw
+    /// the lock before starting git (« Sortie › Git »).
+    Locked { output: String },
     /// git needs credentials no manager gave: `command` is retried in a visible terminal.
-    AuthRequired { command: String },
+    AuthRequired { command: String, output: String },
+    /// git's whole output.
     Rejected { reason: String },
-    Conflict,
+    Conflict { output: String },
     /// Pull on diverged branches without `pull.rebase` / `pull.ff`.
     Diverged,
     /// Push of a branch without upstream.
@@ -40,13 +42,13 @@ impl GitError {
 pub fn classify(output: &str, code: i32, command: String) -> GitError {
     let has = |needles: &[&str]| needles.iter().any(|n| output.contains(n));
     if has(&["terminal prompts disabled", "could not read Username", "Permission denied (publickey)", "Host key verification failed"]) {
-        GitError::AuthRequired { command }
+        GitError::AuthRequired { command, output: output.to_string() }
     } else if has(&["index.lock': File exists"]) {
-        GitError::Locked
+        GitError::Locked { output: output.to_string() }
     } else if has(&["[rejected]", "non-fast-forward", "fetch first"]) {
         GitError::Rejected { reason: output.trim().to_string() }
     } else if has(&["CONFLICT", "Automatic merge failed"]) {
-        GitError::Conflict
+        GitError::Conflict { output: output.to_string() }
     } else {
         GitError::Failed { command, stderr: output.to_string(), code }
     }
@@ -68,13 +70,13 @@ mod tests {
     #[test]
     fn classifies_auth_rejected_conflict_and_lock() {
         let classify = |output: &str, code| classify(output, code, "git push".into());
-        let auth = GitError::AuthRequired { command: "git push".into() };
-        assert_eq!(classify(AUTH_HTTP, 128), auth);
-        assert_eq!(classify(AUTH_SSH, 128), auth);
-        assert_eq!(classify(HOST_KEY, 128), auth);
+        let auth = |output: &str| GitError::AuthRequired { command: "git push".into(), output: output.into() };
+        assert_eq!(classify(AUTH_HTTP, 128), auth(AUTH_HTTP));
+        assert_eq!(classify(AUTH_SSH, 128), auth(AUTH_SSH));
+        assert_eq!(classify(HOST_KEY, 128), auth(HOST_KEY));
         assert_eq!(classify(REJECTED, 1), GitError::Rejected { reason: REJECTED.trim().into() });
-        assert_eq!(classify(CONFLICT, 1), GitError::Conflict);
-        assert_eq!(classify(LOCKED, 128), GitError::Locked);
+        assert_eq!(classify(CONFLICT, 1), GitError::Conflict { output: CONFLICT.into() });
+        assert_eq!(classify(LOCKED, 128), GitError::Locked { output: LOCKED.into() });
         // A server that cannot be reached is not a question of credentials.
         assert_eq!(classify(REFUSED, 128), GitError::Failed { command: "git push".into(), stderr: REFUSED.into(), code: 128 });
     }

@@ -4,7 +4,9 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
+use absinthe_core::process::shell_quote;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -98,37 +100,37 @@ impl Repo {
     /// Runs `op` when the repository's previous write is done. Its whole output (hooks included), for « Sortie › Git ».
     pub async fn apply(&self, op: GitOp, cancel: CancellationToken) -> Result<String, GitError> {
         let _turn = RepoQueue::global().write(self, &cancel).await?;
-        let command = self.command_line(&op);
+        let args = self.args(&op, self.sequencer(&op).await);
+        // Named in an error even when it cannot be typed in a terminal (a control character).
+        let command = typed(&op, &args).unwrap_or_else(|_| format!("git {}", args.join(" ")));
         if let GitOp::StageContent { path, content } = &op {
-            let index = String::from_utf8_lossy(&self.read(&["ls-files", "-s", "--", path]).await?).into_owned();
+            let index = String::from_utf8_lossy(&self.read(&["--literal-pathspecs", "ls-files", "-s", "--", path]).await?).into_owned();
             let mode = index.split(' ').next().filter(|m| !m.is_empty()).unwrap_or("100644");
-            let hashed = self.write(&self.args(&op), Some(content.clone()), command, &cancel).await?;
+            let hashed = self.checked(&op, &args, Some(content.clone()), &command, &cancel).await?;
             let oid = String::from_utf8_lossy(&hashed.stdout).trim().to_string();
-            let args = ["update-index", "--add", "--cacheinfo", &format!("{mode},{oid},{path}")].map(String::from);
-            let staged = self.write(&args, None, display(&args), &cancel).await?;
+            let update = ["update-index", "--add", "--cacheinfo", &format!("{mode},{oid},{path}")].map(String::from);
+            let staged = self.checked(&op, &update, None, &command, &cancel).await?;
             return Ok(text(&hashed) + &text(&staged));
         }
         let stdin = if let GitOp::Commit { message, .. } = &op { Some(message.clone().into_bytes()) } else { None };
-        match self.write(&self.args(&op), stdin, command, &cancel).await {
-            Ok(out) => Ok(text(&out)),
-            // git words these in the user's language: recognized from the repository instead.
-            Err(e @ GitError::Failed { .. }) => Err(match op {
-                GitOp::Pull { strategy: None, .. } if self.diverged_without_strategy().await => GitError::Diverged,
-                GitOp::Push { set_upstream: false, .. } if self.resolves("@{u}").await == Ok(false) => GitError::NoUpstream,
-                _ => e,
-            }),
-            Err(e) => Err(e),
-        }
+        Ok(text(&self.checked(&op, &args, stdin, &command, &cancel).await?))
+    }
+
+    /// The command `op` runs, as typed in a terminal (« Réessayer dans un terminal ») and shown. Refused when an
+    /// argument holds a control character (typed as keystrokes, it would edit the prompt).
+    pub async fn command_line(&self, op: &GitOp) -> Result<String, String> {
+        typed(op, &self.args(op, self.sequencer(op).await))
     }
 
     /// What `op` would lose; `None` when nothing.
     pub async fn loss(&self, op: &GitOp) -> Result<Option<Loss>, GitError> {
+        let only = |description: String| Ok(Some(Loss { files: Vec::new(), commits: 0, description }));
         let (files, commits) = match op {
             // Untracked files stay.
             GitOp::Reset { mode: ResetMode::Hard, .. } => (self.changed(&self.root, |e| e.worktree != Change::Untracked).await?, 0),
             // Staged changes stay.
             GitOp::Discard { paths } => {
-                let lost = |e: &Entry| !matches!(e.worktree, Change::None | Change::Untracked) && paths.iter().any(|p| e.path == *p || e.path.starts_with(&format!("{p}/")));
+                let lost = |e: &Entry| !matches!(e.worktree, Change::None | Change::Untracked) && paths.iter().any(|p| covers(p, &e.path));
                 (self.changed(&self.root, lost).await?, 0)
             }
             GitOp::WorktreeRemove { path, force: true } => (self.changed(path, |_| true).await?, 0),
@@ -137,11 +139,24 @@ impl Repo {
                 let args = ["rev-list", "--count", &format!("refs/heads/{name}"), "--not", &format!("--exclude={name}"), "--branches", "--remotes", "--tags"];
                 (Vec::new(), self.count(&args).await?)
             }
-            // No upstream: nothing known to replace (the lease refuses what it does not know).
-            GitOp::Push { force_with_lease: true, .. } => (Vec::new(), self.count(&["rev-list", "--count", "HEAD..@{push}"]).await.unwrap_or(0)),
+            // The remote branch as last fetched (what the lease expects); none known: nothing to replace.
+            GitOp::Push { remote, force_with_lease: true, .. } => {
+                let target = match remote {
+                    Some(remote) => format!("refs/remotes/{remote}/{}", self.current_branch().await?),
+                    None => "@{push}".to_string(),
+                };
+                let commits = if self.resolves(&target).await? { self.count(&["rev-list", "--count", &format!("HEAD..{target}")]).await? } else { 0 };
+                (Vec::new(), commits)
+            }
             GitOp::StashDrop { index } => {
-                let message = self.stashes().await?.into_iter().find(|s| s.index == *index).map(|s| s.message).unwrap_or_default();
-                return Ok(Some(Loss { files: Vec::new(), commits: 0, description: format!("La remise « {message} » sera supprimée.") }));
+                let Some(stash) = self.stashes().await?.into_iter().find(|s| s.index == *index) else {
+                    let stderr = format!("La remise stash@{{{index}}} n'existe plus.");
+                    return Err(GitError::Failed { command: format!("git stash drop stash@{{{index}}}"), stderr, code: -1 });
+                };
+                return only(format!("La remise « {} » sera supprimée.", stash.message));
+            }
+            GitOp::Checkout { target, create: None } if self.detaches(target).await? => {
+                return only(format!("{target} n'est pas une branche : HEAD sera détaché, les commits faits ensuite ne seront sur aucune branche."));
             }
             _ => return Ok(None),
         };
@@ -154,53 +169,10 @@ impl Repo {
         Ok(Some(Loss { files, commits, description }))
     }
 
-    /// `git <args>` as a write; `command` names it in an error.
-    async fn write(&self, args: &[String], stdin: Option<Vec<u8>>, command: String, cancel: &CancellationToken) -> Result<GitOutput, GitError> {
-        let os: Vec<OsString> = args.iter().map(OsString::from).collect();
-        let out = self.runner.run(&self.root, &os, stdin, false, cancel.clone()).await.map_err(|e| GitError::io(command.clone(), e))?;
-        if out.status != 0 {
-            return Err(classify(&text(&out), out.status, command));
-        }
-        Ok(out)
-    }
-
-    /// Pull's divergent branches without `pull.rebase` / `pull.ff`: git refuses to choose.
-    async fn diverged_without_strategy(&self) -> bool {
-        for key in ["pull.rebase", "pull.ff"] {
-            // `config --get` exits 1 for a key not set.
-            if !matches!(self.output(&["config", "--get", key], true).await, Ok(out) if out.status == 1) {
-                return false;
-            }
-        }
-        let Ok(counts) = self.read(&["rev-list", "--left-right", "--count", "HEAD...@{u}"]).await else { return false };
-        let counts = String::from_utf8_lossy(&counts);
-        let mut counts = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
-        counts.next() > Some(0) && counts.next() > Some(0)
-    }
-
-    /// The changed files of the work tree at `root` (this one, or another worktree) that `keep` keeps.
-    async fn changed(&self, root: &Path, keep: impl Fn(&Entry) -> bool) -> Result<Vec<String>, GitError> {
-        let worktree = Repo { root: root.to_path_buf(), ..self.clone() };
-        Ok(worktree.status().await?.entries.into_iter().filter(|e| keep(e)).map(|e| e.path).collect())
-    }
-
-    async fn count(&self, args: &[&str]) -> Result<usize, GitError> {
-        Ok(String::from_utf8_lossy(&self.read(args).await?).trim().parse().unwrap_or(0))
-    }
-
-    /// The command `op` runs, as typed in a terminal (« Réessayer dans un terminal ») and shown.
-    pub fn command_line(&self, op: &GitOp) -> String {
-        let args = match op {
-            // In a terminal the message is an argument: `-F -` would wait for it.
-            GitOp::Commit { message, .. } => [&["commit".to_string(), "-m".into(), message.clone()][..], &self.args(op)[3..]].concat(),
-            _ => self.args(op),
-        };
-        display(&args)
-    }
-
-    fn args(&self, op: &GitOp) -> Vec<String> {
+    fn args(&self, op: &GitOp, sequencer: &str) -> Vec<String> {
         let v = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
-        let with_paths = |parts: &[&str], paths: &[String]| [v(parts), v(&["--"]), paths.to_vec()].concat();
+        // The UI's paths are file names, not patterns (`a[1].txt`).
+        let with_paths = |parts: &[&str], paths: &[String]| [v(&["--literal-pathspecs"]), v(parts), v(&["--"]), paths.to_vec()].concat();
         let opt = |o: &Option<String>| o.iter().cloned().collect::<Vec<_>>();
         let flag = |on: bool, f: &str| if on { v(&[f]) } else { Vec::new() };
         match op {
@@ -230,10 +202,10 @@ impl Repo {
                 };
                 v(&["reset", mode, to])
             }
-            // The prepared message is kept: no editor.
-            GitOp::Continue => v(&["-c", "core.editor=true", self.sequencer(), "--continue"]),
-            GitOp::Abort => v(&[self.sequencer(), "--abort"]),
-            GitOp::Skip => v(&[self.sequencer(), "--skip"]),
+            // The prepared message is kept: no editor (the runner's GIT_EDITOR too).
+            GitOp::Continue => v(&["-c", "core.editor=true", sequencer, "--continue"]),
+            GitOp::Abort => v(&[sequencer, "--abort"]),
+            GitOp::Skip => v(&[sequencer, "--skip"]),
             GitOp::Fetch { remote, prune } => [v(&["fetch"]), flag(*prune, "--prune"), opt(remote)].concat(),
             GitOp::Pull { remote, strategy } => {
                 let strategy = match strategy {
@@ -253,8 +225,9 @@ impl Repo {
             GitOp::SetRemoteUrl { name, url } => v(&["remote", "set-url", name, url]),
             GitOp::StashPush { message, include_untracked, paths } => {
                 let message = message.as_ref().map(|m| v(&["-m", m])).unwrap_or_default();
-                let paths = if paths.is_empty() { Vec::new() } else { with_paths(&[], paths) };
-                [v(&["stash", "push"]), flag(*include_untracked, "-u"), message, paths].concat()
+                // No paths: no literal pathspecs either (`stash -u` then uses a `:/` pattern of its own).
+                let (literal, paths) = if paths.is_empty() { (Vec::new(), Vec::new()) } else { (v(&["--literal-pathspecs"]), [v(&["--"]), paths.clone()].concat()) };
+                [literal, v(&["stash", "push"]), flag(*include_untracked, "-u"), message, paths].concat()
             }
             GitOp::StashApply { index, pop } => v(&["stash", if *pop { "pop" } else { "apply" }, &format!("stash@{{{index}}}")]),
             GitOp::StashDrop { index } => v(&["stash", "drop", &format!("stash@{{{index}}}")]),
@@ -266,28 +239,127 @@ impl Repo {
         }
     }
 
-    /// The command of the operation in progress; none: `merge`, whose own message then says so.
-    fn sequencer(&self) -> &'static str {
-        match repo_state(&self.git_dir) {
+    /// For Continue / Abort / Skip, the command of the operation in progress; none: `merge`, whose own message
+    /// then says so. Read off the async threads.
+    async fn sequencer(&self, op: &GitOp) -> &'static str {
+        if !matches!(op, GitOp::Continue | GitOp::Abort | GitOp::Skip) {
+            return "";
+        }
+        let git_dir = self.git_dir.clone();
+        tokio::task::spawn_blocking(move || match repo_state(&git_dir) {
+            // `rebase-apply` is also `git am`'s.
+            RepoState::Rebasing { .. } if git_dir.join("rebase-apply/applying").exists() => "am",
             RepoState::Rebasing { .. } => "rebase",
             RepoState::CherryPicking => "cherry-pick",
             RepoState::Reverting => "revert",
             _ => "merge",
+        })
+        .await
+        .unwrap_or("merge")
+    }
+
+    /// `git <args>` as a write; `command` names it in an error.
+    async fn checked(&self, op: &GitOp, args: &[String], stdin: Option<Vec<u8>>, command: &str, cancel: &CancellationToken) -> Result<GitOutput, GitError> {
+        let fetch_head = modified(&self.git_dir.join("FETCH_HEAD")).await;
+        let os: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let out = self.runner.run(&self.root, &os, stdin, false, cancel.clone()).await.map_err(|e| GitError::io(command.to_string(), e))?;
+        if out.status == 0 {
+            return Ok(out);
         }
+        Err(self.failure(op, &out, command.to_string(), fetch_head).await)
+    }
+
+    /// Why `op` failed. git's words count only where `op` can produce them (a hook prints anything); the messages
+    /// git translates (conflicts, divergent branches, no upstream) are read from the repository instead.
+    /// `fetch_head`: when FETCH_HEAD was last written before `op`.
+    async fn failure(&self, op: &GitOp, out: &GitOutput, command: String, fetch_head: Option<SystemTime>) -> GitError {
+        let output = text(out);
+        let remote = matches!(op, GitOp::Fetch { .. } | GitOp::Pull { .. } | GitOp::Push { .. } | GitOp::DeleteRemoteBranch { .. });
+        let merging = matches!(
+            op,
+            GitOp::Merge { .. } | GitOp::Rebase { .. } | GitOp::CherryPick { .. } | GitOp::Revert { .. } | GitOp::Pull { .. } | GitOp::StashApply { .. } | GitOp::Continue | GitOp::Skip
+        );
+        match classify(&output, out.status, command.clone()) {
+            e @ GitError::Locked { .. } => return e,
+            e @ (GitError::AuthRequired { .. } | GitError::Rejected { .. }) if remote => return e,
+            e @ GitError::Conflict { .. } if merging => return e,
+            _ => {}
+        }
+        if merging && self.read(&["ls-files", "-u", "-z"]).await.is_ok_and(|unmerged| !unmerged.is_empty()) {
+            return GitError::Conflict { output };
+        }
+        match op {
+            // git refuses after fetching: FETCH_HEAD rewritten with what was fetched (a fetch that failed leaves it
+            // as it was, or empty).
+            GitOp::Pull { strategy: None, .. } if self.fetched_since(fetch_head).await && self.diverged_without_strategy().await => GitError::Diverged,
+            GitOp::Push { set_upstream: false, .. } if self.on_branch_without_upstream().await => GitError::NoUpstream,
+            _ => GitError::Failed { command, stderr: output, code: out.status },
+        }
+    }
+
+    async fn fetched_since(&self, before: Option<SystemTime>) -> bool {
+        let Ok(meta) = tokio::fs::metadata(self.git_dir.join("FETCH_HEAD")).await else { return false };
+        meta.len() > 0 && meta.modified().ok() > before
+    }
+
+    /// Divergent branches without `pull.rebase` / `pull.ff`: git refuses to choose.
+    async fn diverged_without_strategy(&self) -> bool {
+        for key in ["pull.rebase", "pull.ff"] {
+            // `config --get` exits 1 for a key not set.
+            if !matches!(self.output(&["config", "--get", key], true).await, Ok(out) if out.status == 1) {
+                return false;
+            }
+        }
+        let Ok(counts) = self.read(&["rev-list", "--left-right", "--count", "HEAD...@{u}"]).await else { return false };
+        let counts = String::from_utf8_lossy(&counts);
+        let mut counts = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
+        counts.next() > Some(0) && counts.next() > Some(0)
+    }
+
+    /// On a branch (not a detached HEAD) that has no upstream.
+    async fn on_branch_without_upstream(&self) -> bool {
+        self.current_branch().await.is_ok() && self.resolves("@{u}").await == Ok(false)
+    }
+
+    async fn current_branch(&self) -> Result<String, GitError> {
+        Ok(String::from_utf8_lossy(&self.read(&["symbolic-ref", "--short", "-q", "HEAD"]).await?).trim().to_string())
+    }
+
+    /// Whether checking out `target` detaches HEAD: neither a local branch nor a remote one git turns into a branch.
+    async fn detaches(&self, target: &str) -> Result<bool, GitError> {
+        if self.output(&["show-ref", "--verify", "--quiet", &format!("refs/heads/{target}")], true).await?.status == 0 {
+            return Ok(false);
+        }
+        Ok(self.read(&["for-each-ref", "--format=%(refname)", &format!("refs/remotes/*/{target}")]).await?.is_empty())
+    }
+
+    /// The changed files of the work tree at `root` (this one, or another worktree) that `keep` keeps.
+    async fn changed(&self, root: &Path, keep: impl Fn(&Entry) -> bool) -> Result<Vec<String>, GitError> {
+        let worktree = Repo { root: root.to_path_buf(), ..self.clone() };
+        Ok(worktree.status().await?.entries.into_iter().filter(|e| keep(e)).map(|e| e.path).collect())
+    }
+
+    async fn count(&self, args: &[&str]) -> Result<usize, GitError> {
+        Ok(String::from_utf8_lossy(&self.read(args).await?).trim().parse().unwrap_or(0))
     }
 }
 
-/// `git <args>`, quoted where a shell would split or interpret.
-/// shortcut: PowerShell quoting (`'` doubled), the default Windows terminal; a POSIX shell reads `'it''s'` as `its`.
-fn display(args: &[String]) -> String {
-    let quote = |a: &String| {
-        if !a.is_empty() && a.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:=,+".contains(c)) {
-            a.clone()
-        } else {
-            format!("'{}'", a.replace('\'', "''"))
-        }
-    };
-    std::iter::once("git".to_string()).chain(args.iter().map(quote)).collect::<Vec<_>>().join(" ")
+/// `git <args>` as typed in the terminal's shell (`shell_quote`: PowerShell on Windows, POSIX elsewhere).
+fn typed(op: &GitOp, args: &[String]) -> Result<String, String> {
+    // The message is written in the user's editor: on a command line its line breaks would be keystrokes.
+    let args = if let GitOp::Commit { .. } = op { [&args[..1], &args[3..]].concat() } else { args.to_vec() };
+    let words = args.iter().map(|a| shell_quote(a)).collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("git {}", words.join(" ")))
+}
+
+/// Whether `p`, a path given to git (a file, a folder, `.` for all), covers `path`.
+fn covers(p: &str, path: &str) -> bool {
+    let p = p.trim_end_matches('/');
+    p.is_empty() || p == "." || path == p || path.strip_prefix(p).is_some_and(|rest| rest.starts_with('/'))
+}
+
+async fn modified(path: &Path) -> Option<SystemTime> {
+    tokio::fs::metadata(path).await.and_then(|m| m.modified()).ok()
 }
 
 /// stdout then stderr, as « Sortie › Git » shows them.

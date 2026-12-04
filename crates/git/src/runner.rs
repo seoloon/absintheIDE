@@ -27,6 +27,11 @@ pub trait GitRunner: Send + Sync {
     fn run(&self, cwd: &Path, args: &[OsString], stdin: Option<Vec<u8>>, read_only: bool, cancel: CancellationToken) -> BoxFuture<'static, io::Result<GitOutput>>;
 }
 
+#[cfg(unix)]
+unsafe extern "C" {
+    fn setsid() -> i32;
+}
+
 /// The local `git` (`locate::find_git`): the user's own config, credential manager and hooks apply.
 pub struct LocalGit {
     pub program: PathBuf,
@@ -40,6 +45,19 @@ impl GitRunner for LocalGit {
         cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat");
         if read_only {
             cmd.env("GIT_OPTIONAL_LOCKS", "0");
+        } else {
+            // No editor nobody sees: wins over the user's GIT_EDITOR (`--continue`, a revert's message).
+            cmd.env("GIT_EDITOR", "true").env("GIT_SEQUENCE_EDITOR", "true");
+        }
+        // No controlling terminal: ssh (host key, passphrase) fails instead of waiting on the tty the IDE was
+        // started from. The user's GIT_SSH_COMMAND / core.sshCommand stay as they are.
+        #[cfg(unix)]
+        // SAFETY: `setsid` is async-signal-safe; it runs in the child between fork and exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                setsid();
+                Ok(())
+            });
         }
         cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
         Box::pin(async move {

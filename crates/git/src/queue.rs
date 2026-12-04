@@ -32,7 +32,7 @@ impl RepoQueue {
             () = cancel.cancelled() => return Err(GitError::Cancelled),
         };
         if tokio::fs::try_exists(repo.git_dir.join("index.lock")).await.unwrap_or(false) {
-            return Err(GitError::Locked);
+            return Err(GitError::Locked { output: String::new() });
         }
         Ok(turn)
     }
