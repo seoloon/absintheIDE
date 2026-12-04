@@ -528,6 +528,8 @@ struct Actor {
     progress: HashSet<String>,
     /// rust-analyzer's `experimental/serverStatus`: false while it loads the workspace.
     quiescent: bool,
+    /// Commands received while `stop_process` waited for the old process: handled next, in order.
+    backlog: VecDeque<Cmd>,
 }
 
 impl Actor {
@@ -561,6 +563,7 @@ impl Actor {
             idle_since: None,
             progress: HashSet::new(),
             quiescent: true,
+            backlog: VecDeque::new(),
         };
         tokio::spawn(actor.run());
         Handle { tx, state, log }
@@ -766,7 +769,8 @@ impl Actor {
                     match cmd {
                         Cmd::FromServer { launch_no: g, msg } if g == launch_no && msg.get("id") == Some(&json!(SHUTDOWN_ID)) => return,
                         Cmd::Exited { launch_no: g, .. } if g == launch_no => return,
-                        _ => {}
+                        Cmd::FromServer { .. } | Cmd::Exited { .. } | Cmd::Answer { .. } => {}
+                        cmd => self.backlog.push_back(cmd),
                     }
                 }
             })
@@ -774,8 +778,10 @@ impl Actor {
             self.route(vec![Route::Server(exit)]).await;
             let _ = tokio::time::timeout(GRACE, async {
                 while let Some(cmd) = self.rx.recv().await {
-                    if matches!(cmd, Cmd::Exited { launch_no: g, .. } if g == launch_no) {
-                        return;
+                    match cmd {
+                        Cmd::Exited { launch_no: g, .. } if g == launch_no => return,
+                        Cmd::FromServer { .. } | Cmd::Exited { .. } | Cmd::Answer { .. } => {}
+                        cmd => self.backlog.push_back(cmd),
                     }
                 }
             })
@@ -800,7 +806,7 @@ impl Actor {
         self.launch().await;
         loop {
             let idle_at = self.idle_since.filter(|_| self.mux.open_documents() == 0).map(|t| t + IDLE);
-            let cmd = tokio::select! {
+            let cmd = if let Some(cmd) = self.backlog.pop_front() { Some(cmd) } else { tokio::select! {
                 cmd = self.rx.recv() => cmd,
                 _ = tokio::time::sleep_until(idle_at.unwrap_or_else(Instant::now)), if idle_at.is_some() => {
                     if self.retire() {
@@ -814,7 +820,7 @@ impl Actor {
                     self.launch().await;
                     continue;
                 }
-            };
+            } };
             let Some(cmd) = cmd else { return };
             match cmd {
                 Cmd::Open { uri, language_id, version, text } => {
@@ -862,7 +868,10 @@ impl Actor {
                 Cmd::Restart => {
                     self.crashes.clear();
                     self.stop_process().await;
-                    self.launch().await;
+                    // Asked to shut down meanwhile: not relaunched (the backlog's `Shutdown` comes next).
+                    if !self.backlog.iter().any(|c| matches!(c, Cmd::Shutdown(_))) {
+                        self.launch().await;
+                    }
                 }
                 Cmd::StopIfIdle => {
                     if self.mux.open_documents() == 0 && self.retire() {
@@ -1130,6 +1139,34 @@ mod tests {
         assert_eq!(labels.len(), 2, "one item from each server: {labels:?}");
         assert_eq!(on_channel()[1]["id"], 2);
         assert!(lsp.channel_message("inconnu", &w1, json!({})).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn commands_sent_during_restart_reach_the_new_process() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        // Both queued before the actor runs: the open arrives while it waits for the old process to stop.
+        lsp.restart(&key());
+        let other = key().root.join("src").join("lib.rs");
+        lsp.open(&key(), &other, 1, Rope::from_str("pub fn f() {}"));
+        until("relancé", || fake.launches() == 2 && lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        let uri = json!(path_to_uri(&other));
+        until("ouvert dans le nouveau processus", || fake.received(2).iter().any(|m| m["method"] == "textDocument/didOpen" && m["params"]["textDocument"]["uri"] == uri)).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_during_restart_is_not_lost() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        lsp.restart(&key());
+        lsp.shutdown_all().await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(fake.launches(), 1, "not relaunched after the shutdown");
+        assert_eq!(states(&sink).last(), Some(&LspState::Stopped));
     }
 
     #[tokio::test(start_paused = true)]
