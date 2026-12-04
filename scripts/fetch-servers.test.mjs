@@ -42,11 +42,12 @@ test("a wrong SHA-256 fails and installs nothing", async () => {
 
 test("the manifest pins every program for every platform", () => {
   const manifest = parseManifest(readFileSync(new URL("../servers/manifest.toml", import.meta.url), "utf8"));
-  assert.deepEqual(Object.keys(manifest), ["node", "rust-analyzer", "taplo", "slint-lsp", "js-debug", "codelldb"]);
-  assert.deepEqual(Object.keys(manifest).filter((id) => manifest[id].optional), ["codelldb"], "not in the installer");
+  assert.deepEqual(Object.keys(manifest), ["node", "rust-analyzer", "taplo", "slint-lsp", "js-debug", "codelldb", "git"]);
+  assert.deepEqual(Object.keys(manifest).filter((id) => manifest[id].optional), ["codelldb", "git"], "not in the installer");
   for (const [id, m] of Object.entries(manifest)) {
     assert.ok(m.version && m.license, id);
-    for (const p of PLATFORMS) {
+    // `platforms`: a module offered on some platforms only (MinGit: Windows).
+    for (const p of m.platforms ?? PLATFORMS) {
       assert.match(m[p]?.url ?? "", /^https:\/\//, `${id} ${p}`);
       assert.match(m[p].sha256, /^[0-9a-f]{64}$/, `${id} ${p}`);
     }

@@ -51,6 +51,21 @@ pub enum CoreEvent {
     DebugBreakpoints { workspace: WorkspaceId, path: String, breakpoints: serde_json::Value },
     /// The session ended; `error`: why, when it did not end normally (adapter missing, launch refused, crash).
     DebugTerminated { workspace: WorkspaceId, session: u64, error: Option<String> },
+    /// The project's latest Git status (`absinthe_git::status::Status`); `null`: no repository (or no usable git).
+    GitStatus { workspace: WorkspaceId, status: serde_json::Value },
+    /// A Git write of the project (`git_op` returned `id`) started or ended.
+    GitOp { workspace: WorkspaceId, id: u64, state: GitOpState },
+    /// New text of the project's Git output (« Sortie › Git »), sent at most every 200 ms.
+    GitLog { workspace: WorkspaceId, text: String },
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum GitOpState {
+    Running,
+    Done,
+    /// `error`: an `absinthe_git::GitError` (its `kind` tells the banner what to offer).
+    Failed { error: serde_json::Value },
 }
 
 /// A `cargo build | check | clippy` of a project. `id` grows with each run: a new one empties the panels.
@@ -96,6 +111,20 @@ impl EventSink for RecordingSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_status_serializes_with_kind() {
+        let status = serde_json::json!({ "branch": "main", "state": { "kind": "rebasing", "step": 2, "total": 5 } });
+        let ev = CoreEvent::GitStatus { workspace: WorkspaceId(3), status: status.clone() };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "gitStatus", "workspace": 3, "status": status }));
+        let none = CoreEvent::GitStatus { workspace: WorkspaceId(3), status: serde_json::Value::Null };
+        assert_eq!(serde_json::to_value(none).unwrap()["status"], serde_json::Value::Null, "no repository");
+        let error = serde_json::json!({ "kind": "noUpstream" });
+        let ev = CoreEvent::GitOp { workspace: WorkspaceId(3), id: 7, state: GitOpState::Failed { error: error.clone() } };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "gitOp", "workspace": 3, "id": 7, "state": { "kind": "failed", "error": error } }));
+        let ev = CoreEvent::GitOp { workspace: WorkspaceId(3), id: 8, state: GitOpState::Running };
+        assert_eq!(serde_json::to_value(ev).unwrap()["state"], serde_json::json!({ "kind": "running" }));
+    }
 
     #[test]
     fn lsp_status_serializes_with_kind() {

@@ -1,15 +1,20 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Activity, Cpu, Monitor } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Cpu, GitBranch, Monitor } from "lucide-react";
+import { DropdownMenu } from "@coresys/cscl-ui";
 import { core, type AppMemory } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
 import { editorStatus, subscribeEditorStatus } from "../editor/editorStatus";
 import { maxFrameGap, resetFrameGap } from "../lib/frameGap";
 import { ServerStatus } from "../lsp/ServerStatus";
+import { BranchPicker } from "../git/BranchPicker";
+import { useRunOp } from "../git/confirmLoss";
+import { useGit } from "../git/gitStore";
+import { settings } from "../lib/settings";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
-/** Status bar (design jet-01): problems and language servers; cursor, indentation, encoding, line ending,
- * language, screen and window, memory. The branch arrives with phase 3. */
+/** Status bar (design jet-01): Git branch (its menu) and `↑n ↓m` (Pull / Push), problems and language servers; cursor,
+ * indentation, encoding, line ending, language, screen and window, memory. */
 export interface WindowStatus { windowIndex: number; windowCount: number; monitorIndex: number | null; monitorCount: number }
 
 /** « 350 Mo », « 3,4 Go ». */
@@ -38,6 +43,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
 
   return (
     <footer className="mx-3 flex h-8 shrink-0 items-center gap-1 overflow-hidden">
+      <GitStatusItems />
       <ServerStatus />
       {perf && (
         <>
@@ -84,5 +90,40 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
         </Tooltip>
       )}
     </footer>
+  );
+}
+
+/** The branch (click: the branch menu) and how far it is from its upstream (click: Pull / Push), as in jet-01. */
+function GitStatusItems() {
+  const status = useGit().info?.status;
+  const run = useRunOp();
+  if (!status) return null;
+  const button = `${item} hover:bg-surface-hover hover:text-text`;
+  return (
+    <>
+      <BranchPicker align="start" trigger={(open) => (
+        <Tooltip label="Branche : basculer, créer, fusionner…">
+          <button type="button" className={button} onClick={open}>
+            <GitBranch size={14} strokeWidth={1.75} />{status.branch ?? `HEAD détaché (${status.oid?.slice(0, 7) ?? "?"})`}
+          </button>
+        </Tooltip>
+      )} />
+      {status.upstream && (
+        <DropdownMenu
+          align="start"
+          items={[
+            { type: "item", key: "pull", label: `Pull (${status.behind} à récupérer)`, onSelect: () => void run({ kind: "pull", remote: null, strategy: null }) },
+            { type: "item", key: "push", label: `Push (${status.ahead} à envoyer)`, onSelect: () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease }) },
+          ]}
+          trigger={(open) => (
+            <Tooltip label={`${status.ahead} commit(s) à envoyer, ${status.behind} à récupérer (${status.upstream})`}>
+              <button type="button" className={button} onClick={open} aria-label={`En avance de ${status.ahead}, en retard de ${status.behind}`}>
+                <ArrowUp size={14} strokeWidth={1.75} />{status.ahead}<ArrowDown size={14} strokeWidth={1.75} />{status.behind}
+              </button>
+            </Tooltip>
+          )}
+        />
+      )}
+    </>
   );
 }

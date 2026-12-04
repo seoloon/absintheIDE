@@ -51,7 +51,7 @@ export function ModulesPanel() {
   const reset = (m: LspModule) => void change(m.id, "Retour à la version livrée…", core.lspResetModule, "Retour à la version livrée impossible");
   // Not in the installer (codelldb): removing the installed version leaves nothing, so it says so.
   const uninstall = async (m: LspModule) => {
-    const ok = await dialogs.confirm({ title: `Désinstaller ${m.id} ?`, body: "Il faudra le réinstaller depuis cet onglet pour déboguer à nouveau.", confirmLabel: "Désinstaller" });
+    const ok = await dialogs.confirm({ title: `Désinstaller ${m.id} ?`, body: m.id === "git" ? "Le git du système reste utilisé s’il y en a un ; sinon le panneau Git proposera de le réinstaller." : "Il faudra le réinstaller depuis cet onglet pour déboguer à nouveau.", confirmLabel: "Désinstaller" });
     if (ok === true) void change(m.id, "Désinstallation…", core.lspResetModule, `Désinstallation de ${m.id} impossible`);
   };
   const updateLabel = (m: LspModule) => (m.shipped ? "Mettre à jour" : "Réinstaller la version de l’IDE");
@@ -89,7 +89,7 @@ export function ModulesPanel() {
       <p className="pb-2 text-xs text-text-muted">
         Livrés avec l’IDE. « Mettre à jour » installe la dernière version publiée dans le dossier des données de l’IDE ;
         elle remplace la version livrée jusqu’à « Revenir à la version livrée ». « Installer » télécharge un module
-        que l’installateur ne contient pas (codelldb, pour déboguer Rust), toujours dans la version figée de l’IDE, vérifiée
+        que l’installateur ne contient pas (codelldb, pour déboguer Rust ; MinGit, quand aucun git n’est installé), toujours dans la version figée de l’IDE, vérifiée
         par son empreinte SHA-256 ; « Désinstaller » le retire.
       </p>
       {modules === null ? (

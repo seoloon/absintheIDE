@@ -6,6 +6,7 @@ pub mod graph;
 pub mod locate;
 pub mod log;
 pub mod queue;
+pub mod refresh;
 pub mod refs;
 pub mod repo;
 pub mod runner;

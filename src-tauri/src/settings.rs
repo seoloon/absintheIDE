@@ -1,7 +1,7 @@
 //! Settings commands: read, and write + broadcast to every window.
 use absinthe_core::events::CoreEvent;
 use absinthe_core::settings::Settings;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::state::Core;
 
@@ -12,7 +12,7 @@ pub async fn get_settings(core: State<'_, Core>) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-pub async fn set_settings(core: State<'_, Core>, settings: Settings) -> Result<(), String> {
+pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Settings) -> Result<(), String> {
     let store = core.store.clone();
     let saved = settings.clone();
     let before = tauri::async_runtime::spawn_blocking(move || {
@@ -26,7 +26,11 @@ pub async fn set_settings(core: State<'_, Core>, settings: Settings) -> Result<(
     if before.clippy_check != settings.clippy_check {
         apply_to_servers(&core.lsp, &settings);
     }
+    let git_changed = before.git_path != settings.git_path;
     core.sink.to_all(CoreEvent::SettingsChanged { settings });
+    if git_changed {
+        crate::git::reopen_all(&app);
+    }
     Ok(())
 }
 

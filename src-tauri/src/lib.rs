@@ -2,6 +2,7 @@ mod cargo;
 mod chrome;
 mod debug;
 mod documents;
+mod git;
 mod lsp;
 mod perf;
 mod projects;
@@ -228,6 +229,21 @@ pub fn run() {
             status::app_memory,
             status::perf_mode,
             perf::mark_interactive,
+            git::git_status,
+            git::git_output,
+            git::git_op,
+            git::git_loss,
+            git::git_command_line,
+            git::git_retry_in_terminal,
+            git::git_branches,
+            git::git_remotes,
+            git::git_stashes,
+            git::git_worktrees,
+            git::git_discard_untracked,
+            git::git_ignore,
+            git::git_install_module,
+            git::git_install_system,
+            git::git_locate,
             settings::get_settings,
             settings::set_settings,
             quit::quit_app,

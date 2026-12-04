@@ -128,6 +128,7 @@ pub fn panel_title(kind: &PanelKind) -> String {
         PanelKind::Routes => "Routes".into(),
         PanelKind::Debug => "Débogage".into(),
         PanelKind::DebugConsole => "Console de débogage".into(),
+        PanelKind::Git => "Git".into(),
         PanelKind::MarkdownPreview { path, .. } => {
             format!("Aperçu · {}", Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()))
         }
@@ -194,6 +195,7 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
                             PanelKind::Routes => SavedPanelKind::Routes,
                             PanelKind::Debug => SavedPanelKind::Debug,
                             PanelKind::DebugConsole => SavedPanelKind::DebugConsole,
+                            PanelKind::Git => SavedPanelKind::Git,
                             PanelKind::MarkdownPreview { path, .. } => {
                                 let rel = Path::new(&path).strip_prefix(&w.root).ok()?.to_string_lossy().replace('\\', "/");
                                 SavedPanelKind::MarkdownPreview { path: rel }

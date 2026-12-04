@@ -44,6 +44,7 @@ pub enum SavedPanelKind {
     Routes,
     Debug,
     DebugConsole,
+    Git,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

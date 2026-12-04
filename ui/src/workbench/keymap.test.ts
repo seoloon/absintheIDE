@@ -46,9 +46,16 @@ test("terminal_keeps_ctrl_keys_shells_use_off_mac", () => {
   for (const id of ["closeTab", "openProject", "save", "find", "settings", "preview", "newWindow"] as const) {
     assert.equal(terminalKeeps(id, false), true, id);
   }
-  for (const id of ["nextTab", "prevTab", "newTerminal", "cargoBuild"] as const) assert.equal(terminalKeeps(id, false), false, id);
+  for (const id of ["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel"] as const) assert.equal(terminalKeeps(id, false), false, id);
   // On macOS the shortcuts use Cmd, which shells do not receive.
   assert.equal(terminalKeeps("closeTab", true), false);
+});
+
+test("git_panel_is_ctrl_shift_g", () => {
+  assert.equal(matchShortcut(key("G", { ctrlKey: true, shiftKey: true }), false), "gitPanel");
+  assert.equal(shortcutLabel("gitPanel", false), "Ctrl+Maj+G");
+  assert.equal(matchShortcut(key("Enter", { ctrlKey: true }), false, true), "commit", "in the commit message field");
+  assert.equal(matchShortcut(key("Enter", { ctrlKey: true }), false), null, "not a window shortcut");
 });
 
 test("new_terminal_follows_the_physical_key_left_of_1", () => {

@@ -351,7 +351,8 @@ const ASIDE: &str = ".ancien-";
 /// is refused.
 fn module_servers(module: &str) -> Result<Vec<absinthe_lsp::config::ServerConfig>, String> {
     let servers: Vec<_> = Registry::load(None).0.servers().iter().filter(|s| s.module.as_deref() == Some(module)).cloned().collect();
-    if servers.is_empty() && !ADAPTERS.iter().any(|a| a.module == module) { Err(format!("module inconnu : {module}")) } else { Ok(servers) }
+    let known = ADAPTERS.iter().any(|a| a.module == module) || (cfg!(windows) && module == crate::git::MODULE);
+    if servers.is_empty() && !known { Err(format!("module inconnu : {module}")) } else { Ok(servers) }
 }
 
 /// Makes `new` (`None`: nothing, back to the shipped version) the module `id` in `updated`. The current folder
@@ -398,10 +399,27 @@ pub async fn lsp_modules(core: State<'_, Core>) -> Result<Vec<Module>, String> {
         }
         let mut all = resolve::modules(&registry, &dirs);
         all.extend(absinthe_dap::launch::modules(&dirs));
+        all.extend(git_module(&dirs));
         all
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// MinGit (Windows), when the IDE installs it (« Installer Git pour AbsintheIDE »): never shipped, pinned version.
+fn git_module(dirs: &Dirs) -> Option<Module> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let dir = dirs.updated.as_ref().map(|d| d.join(crate::git::MODULE)).filter(|d| d.join("cmd").join("git.exe").is_file());
+    Some(Module {
+        id: crate::git::MODULE.into(),
+        servers: vec![crate::git::MODULE.into()],
+        version: dir.as_ref().and_then(|d| Some(std::fs::read_to_string(d.join("version")).ok()?.trim().to_string())),
+        source: if dir.is_some() { resolve::Source::Updated } else { resolve::Source::Missing },
+        size: dir.as_ref().map_or(0, |d| resolve::dir_size(d)),
+        shipped: false,
+    })
 }
 
 /// « Ouvrir le dossier du module »: the folder is found here from the id (a path sent by a window is not trusted).
@@ -410,6 +428,7 @@ pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<()
     let (cfg, dirs) = (module_servers(&id)?.into_iter().next(), core.servers.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let found = match &cfg {
+            None if id == crate::git::MODULE => dirs.updated.as_ref().map(|d| d.join(&id)).filter(|d| d.is_dir()),
             Some(cfg) => resolve::installed(cfg, &dirs).map(|(dir, _, _)| dir),
             None => ADAPTERS.iter().find(|a| a.module == id).and_then(|a| absinthe_dap::launch::module_dir(a, &dirs)).map(|(dir, _)| dir),
         };
@@ -427,21 +446,32 @@ pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<()
 /// SHA-256 when there is one) into `<data>/servers/<id>`; it then wins over the shipped one and its running
 /// servers relaunch. Resolves with the error to show, the end of the script's output.
 #[tauri::command]
-pub async fn lsp_update_module(core: State<'_, Core>, id: String) -> Result<(), String> {
-    // A module the installer does not ship (codelldb) stays at the version this IDE pins, checked against its SHA-256.
-    let mode = if ADAPTERS.iter().any(|a| a.module == id && !a.shipped) { "install" } else { "update" };
-    change_module(&core, id, mode).await
+pub async fn lsp_update_module(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
+    // A module the installer does not ship (codelldb, MinGit) stays at the version this IDE pins, checked against its SHA-256.
+    let pinned = ADAPTERS.iter().any(|a| a.module == id && !a.shipped) || id == crate::git::MODULE;
+    change_module(&core, id.clone(), if pinned { "install" } else { "update" }).await?;
+    git_changed(&app, &id);
+    Ok(())
+}
+
+/// MinGit installed or removed: each project finds its git again.
+fn git_changed(app: &AppHandle, id: &str) {
+    if id == crate::git::MODULE {
+        crate::git::reopen_all(app);
+    }
 }
 
 /// « Installer » (the user's click is the consent): a module the installer does not ship (codelldb), at the version
 /// of the shipped manifest, checked against its SHA-256, into `<data>/servers/<id>`.
 #[tauri::command]
-pub async fn lsp_install_module(core: State<'_, Core>, id: String) -> Result<(), String> {
-    change_module(&core, id, "install").await
+pub async fn lsp_install_module(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
+    change_module(&core, id.clone(), "install").await?;
+    git_changed(&app, &id);
+    Ok(())
 }
 
 /// `fetch-servers.mjs <mode>` installs module `id` into `<data>/servers/<id>`.
-async fn change_module(core: &Core, id: String, mode: &str) -> Result<(), String> {
+pub(crate) async fn change_module(core: &Core, id: String, mode: &str) -> Result<(), String> {
     let servers = module_servers(&id)?;
     let _one = MODULE_CHANGE.lock().await;
     let (Some(updated), Some(bundled), Some(node)) = (core.servers.updated.clone(), core.servers.bundled.clone(), core.servers.node()) else {
@@ -471,7 +501,7 @@ async fn change_module(core: &Core, id: String, mode: &str) -> Result<(), String
 
 /// « Revenir à la version livrée »: the update is set aside (deleted later) and the module's servers relaunch.
 #[tauri::command]
-pub async fn lsp_reset_module(core: State<'_, Core>, id: String) -> Result<(), String> {
+pub async fn lsp_reset_module(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
     let servers = module_servers(&id)?;
     let _one = MODULE_CHANGE.lock().await;
     let updated = core.servers.updated.clone().ok_or("dossier des données introuvable")?;
@@ -481,6 +511,7 @@ pub async fn lsp_reset_module(core: State<'_, Core>, id: String) -> Result<(), S
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{id} : {e}"))?;
     restart_servers(&core, &servers);
+    git_changed(&app, &id);
     Ok(())
 }
 

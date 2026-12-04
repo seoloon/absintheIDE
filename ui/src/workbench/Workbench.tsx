@@ -29,6 +29,8 @@ import { bindShortcuts } from "./shortcuts";
 import { editorCommands } from "../editor/commands";
 import { DebugConsole, DebugPanel } from "../debug/DebugConsole";
 import { bindDebug } from "../debug/session";
+import { GitPanel } from "../git/GitPanel";
+import { bindGit } from "../git/gitStore";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -45,6 +47,7 @@ function Welcome(_: IDockviewPanelProps) {
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
+  git: GitPanel,
 };
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;
@@ -53,7 +56,7 @@ const isFiles = (p: { params?: unknown }) => kindOf(p) === "files";
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
   // Side panels shown in the window (their activity bar buttons look pressed).
-  const [shown, setShown] = useState({ files: false, routes: false, debug: false });
+  const [shown, setShown] = useState({ files: false, git: false, routes: false, debug: false });
   const [win, setWin] = useState<WindowStatus | null>(null);
   const dialogs = useDialogs();
   // A new function each render: read through a ref, so the shortcuts are not bound again each time.
@@ -66,7 +69,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     if (!api) return;
     const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
     const visible = (type: string) => api.panels.some((p) => kindOf(p) === type && p.api.isVisible);
-    const track = () => setShown({ files: visible("files"), routes: visible("routes"), debug: visible("debug") });
+    const track = () => setShown({ files: visible("files"), git: visible("git"), routes: visible("routes"), debug: visible("debug") });
     const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track), api.onDidActivePanelChange(track), api.onDidLayoutChange(track)];
     track();
     return () => { unbind.forEach((u) => u()); subs.forEach((s) => s.dispose()); };
@@ -98,13 +101,19 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   // Activity bar: show the project tree (or the routes), focus it, or hide it when it is already focused. They share
   // the side group: showing one hides the other.
-  const toggle = useCallback((type: "files" | "routes" | "debug") => {
+  const toggle = useCallback((type: "files" | "git" | "routes" | "debug") => {
     if (!api) return;
     const panel = api.panels.find((p) => kindOf(p) === type);
     if (!panel) void core.addPanel(windowLabel, { type }).then((p) => api.getPanel(p.id)?.api.setActive());
     else if (api.activePanel?.id === panel.id) panel.api.close();
     else panel.api.setActive();
   }, [api, windowLabel]);
+
+  // « Git » is 300 px wide in jet-01 (the explorer 256): its side column widens when it shows (never narrows).
+  useEffect(() => {
+    const group = shown.git ? api?.panels.find((p) => kindOf(p) === "git")?.group : undefined;
+    if (group && group.api.width > 0 && group.api.width < 300) group.api.setSize({ width: 300 });
+  }, [api, shown.git]);
 
   // One « Réglages », « Problèmes », « Cargo » and « Sortie » panel per window: focus it, or open it in its place.
   const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole") => {
@@ -151,6 +160,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         case "problems":
           showPanel("problems");
           break;
+        case "gitPanel":
+          toggle("git");
+          break;
         case "cargoBuild":
           showPanel("cargo");
           buildWithCargo(windowLabel, (e) => failRef.current(e));
@@ -167,7 +179,10 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           break;
       }
     });
-  }, [api, dialogs, openSettings, openTerminal, showPanel, windowLabel]);
+  }, [api, dialogs, openSettings, openTerminal, showPanel, toggle, windowLabel]);
+
+  // Git: the core's status of the project, mirrored here (activity bar, status bar, title bar, tree, panel).
+  useEffect(() => bindGit(windowLabel, workspace.id), [windowLabel, workspace.id]);
 
   // Debugging: the core's sessions, mirrored here; a stop opens its file in this window (if it started it or has focus).
   const openRef = useRef<(path: string) => void>(() => {});
@@ -205,8 +220,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         <TitleRow windowCount={win?.windowCount ?? 1} />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
           <ActivityBar
-            filesActive={shown.files} routesActive={shown.routes} debugActive={shown.debug}
-            onFiles={() => toggle("files")} onRoutes={() => toggle("routes")} onDebug={() => toggle("debug")} onTerminal={openTerminal} onSettings={openSettings}
+            filesActive={shown.files} gitActive={shown.git} routesActive={shown.routes} debugActive={shown.debug}
+            onFiles={() => toggle("files")} onGit={() => toggle("git")} onRoutes={() => toggle("routes")} onDebug={() => toggle("debug")} onTerminal={openTerminal} onSettings={openSettings}
           />
           <div className="min-w-0 flex-1">
             <DockviewReact

@@ -32,6 +32,8 @@ pub struct Core {
     pub dap: absinthe_dap::Dap,
     /// Each open project's breakpoints (lock order: `app`, then these).
     pub breakpoints: Arc<crate::debug::ProjectBreakpoints>,
+    /// Each open project's Git (lock order: `app`, then this; never both held).
+    pub git: crate::git::Gits,
 }
 
 impl Core {
@@ -56,6 +58,7 @@ impl Core {
             cargo: Default::default(),
             dap: absinthe_dap::Dap::new(sink.clone(), Arc::new(absinthe_lsp::process::LocalLauncher::default())),
             breakpoints: crate::debug::ProjectBreakpoints::new(store.clone()),
+            git: Default::default(),
         }
     }
 }

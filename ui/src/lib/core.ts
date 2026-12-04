@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { DropTarget, PanelInfo, PanelKind } from "../dock/types";
 import type { LspDiagnostic } from "../lsp/diagnostics";
 import { isMac } from "../workbench/keymap";
+import type { GitError, GitInfo, GitOp, GitStatus } from "../git/gitStore";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
@@ -32,7 +33,18 @@ export type CoreEvent =
   | { type: "debugOutput"; workspace: number; session: number; items: DebugOutput[] }
   | { type: "debugTerminated"; workspace: number; session: number; error: string | null }
   | { type: "debugVerified"; workspace: number; session: number; path: string; breakpoints: DapBreakpoint[] }
-  | { type: "debugBreakpoints"; workspace: number; path: string; breakpoints: Breakpoint[] };
+  | { type: "debugBreakpoints"; workspace: number; path: string; breakpoints: Breakpoint[] }
+  | { type: "gitStatus"; workspace: number; status: GitStatus | null }
+  | { type: "gitOp"; workspace: number; id: number; state: { kind: "running" } | { kind: "done" } | { kind: "failed"; error: GitError } }
+  | { type: "gitLog"; workspace: number; text: string };
+
+/** A branch (`origin/main` for a remote one); `lastCommitTime`: Unix seconds. */
+export interface GitBranch { name: string; remote: string | null; upstream: string | null; ahead: number; behind: number; head: boolean; lastCommitTime: number }
+export interface GitRemote { name: string; fetchUrl: string; pushUrl: string }
+export interface GitStash { index: number; message: string; oid: string }
+export interface GitWorktree { path: string; branch: string | null; head: string | null; locked: boolean; prunable: boolean; current: boolean }
+/** What a destructive write would lose (`git_loss`). */
+export interface GitLoss { files: string[]; commits: number; description: string }
 
 /** A project breakpoint (`line`: 1-based). */
 export interface Breakpoint { line: number; condition?: string }
@@ -157,4 +169,20 @@ export const core = {
   /** For a Node script (`path`) or a Cargo runnable (`cargo`: built first). */
   debugPropose: (window: string, target: { path: string } | { cargo: CargoTarget }) => invoke<DebugProposal>("debug_propose", { window, path: null, cargo: null, ...target }),
   debugAddConfiguration: (window: string, config: LaunchConfig) => invoke<void>("debug_add_configuration", { window, config }),
+  gitStatus: (window: string) => invoke<GitInfo>("git_status", { window }),
+  gitOutput: (window: string) => invoke<string>("git_output", { window }),
+  gitLoss: (window: string, op: GitOp) => invoke<GitLoss | null>("git_loss", { window, op }),
+  gitCommandLine: (window: string, op: GitOp) => invoke<string>("git_command_line", { window, op }),
+  gitRetryInTerminal: (window: string, op: GitOp) => invoke<PanelInfo>("git_retry_in_terminal", { window, op }),
+  gitBranches: (window: string) => invoke<GitBranch[]>("git_branches", { window }),
+  gitRemotes: (window: string) => invoke<GitRemote[]>("git_remotes", { window }),
+  gitStashes: (window: string) => invoke<GitStash[]>("git_stashes", { window }),
+  gitWorktrees: (window: string) => invoke<GitWorktree[]>("git_worktrees", { window }),
+  /** Untracked files (relative to the repository root) to the system trash. */
+  gitDiscardUntracked: (window: string, paths: string[]) => invoke<void>("git_discard_untracked", { window, paths }),
+  gitIgnore: (window: string, path: string) => invoke<void>("git_ignore", { window, path }),
+  gitInstallModule: () => invoke<void>("git_install_module"),
+  gitInstallSystem: (window: string, command: string) => invoke<PanelInfo>("git_install_system", { window, command }),
+  /** Rejects with a `GitMissing`. */
+  gitLocate: () => invoke<{ program: string; version: [number, number, number]; source: "user" | "system" | "module" }>("git_locate"),
 };

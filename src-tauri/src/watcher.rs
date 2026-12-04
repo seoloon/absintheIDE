@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use absinthe_core::ids::WorkspaceId;
-use absinthe_core::watch::{is_noise, Debouncer, Instant};
+use absinthe_core::watch::{is_git_signal, is_noise, Debouncer, Instant};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Manager};
 
@@ -44,8 +44,13 @@ pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
                     None => break,
                 },
                 _ = tick.tick() => {
-                    if let Some(batch) = d.take_ready(Instant::now()) {
-                        crate::documents::on_disk_changes(&app, ws, batch).await;
+                    if let Some(mut batch) = d.take_ready(Instant::now()) {
+                        // Any change may change the Git status; the git dir's own (`is_git_signal`) only that.
+                        crate::git::request(&app.state::<crate::state::Core>(), ws);
+                        batch.retain(|p| !is_git_signal(p));
+                        if !batch.is_empty() {
+                            crate::documents::on_disk_changes(&app, ws, batch).await;
+                        }
                     }
                 }
             }

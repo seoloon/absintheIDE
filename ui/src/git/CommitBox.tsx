@@ -1,0 +1,76 @@
+import { useState } from "react";
+import { Check } from "lucide-react";
+import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { Tooltip } from "../lib/Tooltip";
+import { textMenu } from "../lib/textMenu";
+import { useFail } from "../lib/clipboard";
+import { isMac, matchShortcut } from "../workbench/keymap";
+import { useShortcutLabel } from "../workbench/shortcuts";
+import { settings } from "../lib/settings";
+import { useRunOp } from "./confirmLoss";
+import { waitOp } from "./gitStore";
+
+/** The subject line git tools show whole (jet-01: the first line past 72 characters is pointed out). */
+const SUBJECT = 72;
+// jet-01 fits « Commit (2 fichiers) » and « Commit et push » side by side in the 300 px column: tight padding and tracking.
+const button = "flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-[12px] font-medium tracking-[-0.01em] whitespace-nowrap disabled:opacity-50";
+
+/** The « Amend » checkbox: in the commit buttons' menu (right click) and the panel's « … » menu. */
+export const amendEntry = (amend: boolean, setAmend: (a: boolean) => void): MenuEntry =>
+  ({ type: "checkbox-item", key: "amend", label: "Amend (modifier le dernier commit)", checked: amend, onSelect: () => setAmend(!amend) });
+
+/** « Message du commit » (`Ctrl+Entrée` commits), « Commit (n fichiers) » (« Amend » in its menu), « Commit et push ». */
+export function CommitBox({ staged, amend, setAmend }: { staged: number; amend: boolean; setAmend: (a: boolean) => void }) {
+  const [message, setMessage] = useState("");
+  const amendItem = amendEntry(amend, setAmend);
+  const run = useRunOp();
+  const label = useShortcutLabel();
+  const menu = useContextMenu();
+  const fail = useFail();
+  const subject = message.split("\n")[0].length;
+  const can = message.trim() !== "" && (staged > 0 || amend);
+
+  const commit = async (push: boolean) => {
+    if (!can) return;
+    const id = await run({ kind: "commit", message, amend, signOff: false });
+    if (id === null) return;
+    const error = await waitOp(id);
+    if (error) return;
+    setMessage("");
+    setAmend(false);
+    // An amended commit already pushed replaces the remote one: only with --force-with-lease, confirmed.
+    if (push) void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: amend || settings().gitForceWithLease });
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor="git-commit-message" className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+        Message du commit{amend && <span className="ml-1.5 normal-case tracking-normal text-accent-2">· modifie le dernier commit</span>}
+      </label>
+      <textarea
+        id="git-commit-message"
+        rows={3}
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        onKeyDown={(e) => {
+          if (matchShortcut(e, isMac, true) === "commit") { e.preventDefault(); void commit(false); }
+        }}
+        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); menu.open(e, textMenu(e.currentTarget, fail)); }}
+        placeholder={`Message (${label("commit")} pour valider)`}
+        className="resize-none rounded-lg border border-border bg-surface-raised px-2.5 py-2 text-[12.5px] leading-[1.26] text-text outline-none placeholder:text-text-muted focus:border-accent"
+      />
+      {subject > SUBJECT && <span className="-mt-1 text-[11px] text-accent-2">Première ligne : {subject} caractères ({SUBJECT} conseillés).</span>}
+      <div className="flex gap-1.5" onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); menu.open(e, [amendItem]); }}>
+        <Tooltip label={amend ? "Modifier le dernier commit (Amend)" : "Valider les fichiers indexés"} shortcut={label("commit")}>
+          <button type="button" disabled={!can} onClick={() => void commit(false)} className={`${button} min-w-0 flex-1 bg-accent text-bg`}>
+            <Check size={14} strokeWidth={1.75} className="shrink-0" /><span className="truncate">{amend ? "Amend" : "Commit"} ({staged} fichier{staged > 1 ? "s" : ""})</span>
+          </button>
+        </Tooltip>
+        <button type="button" disabled={!can} onClick={() => void commit(true)} className={`${button} min-w-0 shrink border border-border bg-surface-raised text-text hover:bg-surface-hover`}>
+          <span className="truncate">Commit et push</span>
+        </button>
+      </div>
+      {menu.element}
+    </div>
+  );
+}

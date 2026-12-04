@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, ChevronDown, Copy } from "lucide-react";
+import { AppWindow, ChevronDown, Copy, GitBranch } from "lucide-react";
 import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { TitleBar } from "@coresys/cscl-ui/tauri";
@@ -10,6 +10,8 @@ import { chooseAndOpenProject, confirmLoss } from "./openProject";
 import { resetLayout } from "../dock/sync";
 import { useShortcutLabel } from "./shortcuts";
 import { DebugToolbar } from "../debug/DebugToolbar";
+import { BranchPicker } from "../git/BranchPicker";
+import { useGit } from "../git/gitStore";
 
 const island = "flex h-9 items-center gap-1 rounded-lg border border-border bg-surface px-2 shadow-float";
 
@@ -19,6 +21,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
   const dialogs = useDialogs();
   const label = useShortcutLabel();
   const [recent, setRecent] = useState<RecentProject[]>([]);
+  const git = useGit().info?.status;
   useEffect(() => void core.recentProjects().then(setRecent), []);
 
   const projectItems: MenuEntry[] = [
@@ -65,6 +68,17 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
               </span>
             )}
           />
+          {git && (
+            <BranchPicker trigger={(open) => (
+              <Tooltip label="Branche : basculer, créer, fusionner…" side="bottom">
+                <button type="button" onClick={open} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text max-[900px]:hidden">
+                  <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
+                  <span className="truncate">{git.branch ?? `HEAD détaché (${git.oid?.slice(0, 7) ?? "?"})`}</span>
+                  <ChevronDown size={14} strokeWidth={1.75} className="shrink-0" />
+                </button>
+              </Tooltip>
+            )} />
+          )}
         </div>
         <DebugToolbar className={`${island} min-w-0`} />
         <div data-tauri-drag-region className="flex-1 self-stretch" />

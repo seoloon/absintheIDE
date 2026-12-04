@@ -3,7 +3,8 @@
 export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems" | "cargoBuild"
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
-  | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint";
+  | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
+  | "gitPanel" | "commit";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -28,6 +29,10 @@ export const BINDINGS: Binding[] = [
   { id: "problems", label: "Problèmes", key: "m", mod: true, shift: true },
   // `key` is `KeyboardEvent.key` lowercased, as matched.
   { id: "cargoBuild", label: "Compiler avec Cargo", key: "f9", display: "F9", mod: true },
+  // A letter (no AltGr on any layout); CodeMirror's Shift-Mod-g (previous match) yields to the window.
+  { id: "gitPanel", label: "Panneau Git", key: "g", mod: true, shift: true },
+  // In the commit message field (« Git »).
+  { id: "commit", label: "Valider le commit", key: "enter", display: "Entrée", mod: true, editor: true },
   // Language servers. Ctrl (not Cmd) for the Space ones: Cmd+Space is Spotlight on macOS. Shift+Alt is not AltGr.
   { id: "completion", label: "Suggestions de complétion", key: " ", display: "Espace", ctrl: true, editor: true },
   { id: "signature", label: "Signature de la fonction", key: " ", display: "Espace", ctrl: true, shift: true, editor: true },
@@ -87,8 +92,8 @@ export function cmKey(id: ShortcutId): string {
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /** Shortcuts the app leaves to a focused terminal. Off macOS they use Ctrl, which shells need
- * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build and the
- * debugging keys stay global. */
+ * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build, the Git panel
+ * and the debugging keys stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut"].includes(id);
+  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut"].includes(id);
 }

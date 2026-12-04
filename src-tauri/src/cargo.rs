@@ -51,7 +51,7 @@ struct Job {
 #[derive(Default)]
 pub struct CargoJobs(Mutex<HashMap<WorkspaceId, Job>>);
 
-fn push_capped(log: &mut String, text: &str) {
+pub(crate) fn push_capped(log: &mut String, text: &str) {
     log.push_str(text);
     if log.len() > OUTPUT_CAP {
         let mut cut = log.len() - OUTPUT_CAP;

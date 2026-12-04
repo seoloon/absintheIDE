@@ -5,11 +5,12 @@ import { IconButton, InlineRenameInput, useContextMenu, useDialogs, type MenuEnt
 import { Tooltip } from "../lib/Tooltip";
 import { copyText, useFail } from "../lib/clipboard";
 import { core, onCore, revealLabel, type DirEntry } from "../lib/core";
-import { baseName, createTarget, joinPath, parentPath, relativePath } from "../lib/paths";
+import { baseName, createTarget, joinPath, parentPath, relativePath, withRootSeparator } from "../lib/paths";
 import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { errorCounts, isUnder } from "../lsp/problems";
+import { changeColor, useGit } from "../git/gitStore";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -36,6 +37,17 @@ export function FileTree(_: IDockviewPanelProps) {
   const tree = useRef<HTMLDivElement>(null);
   const diagnostics = useDiagnosticsVersion(windowLabel);
   const errors = useMemo(() => errorCounts(diagnosticsStore, root), [diagnostics, root]);
+  // Each changed file's Git colour (modified, added or untracked, conflicted), by absolute path.
+  const git = useGit().info;
+  const gitColors = useMemo(() => {
+    const colors = new Map<string, string>();
+    if (!git?.status || !git.root) return colors;
+    for (const e of git.status.entries) {
+      const change = e.conflict ? "conflict" : e.worktree !== "none" ? e.worktree : e.index;
+      colors.set(joinPath(git.root, withRootSeparator(e.path, git.root)), changeColor(change));
+    }
+    return colors;
+  }, [git]);
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -207,7 +219,12 @@ export function FileTree(_: IDockviewPanelProps) {
             className="min-w-0 flex-1"
           />
         ) : (
-          <span className={`min-w-0 truncate ${bold ? "font-semibold" : ""} ${n && !isDir ? "text-danger" : ""}`}>{name}</span>
+          <span
+            className={`min-w-0 truncate ${bold ? "font-semibold" : ""} ${n && !isDir ? "text-danger" : ""}`}
+            style={n || isDir ? undefined : { color: gitColors.get(path) }}
+          >
+            {name}
+          </span>
         )}
         {n > 0 && <span className={`ml-auto shrink-0 pl-1.5 text-[11px] text-danger ${isDir ? "" : "font-mono"}`}>{n}</span>}
       </div>

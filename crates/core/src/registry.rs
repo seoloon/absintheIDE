@@ -25,6 +25,8 @@ pub enum PanelKind {
     Debug,
     /// The debugging sessions' output and expressions (« Console de débogage »).
     DebugConsole,
+    /// The project's Git changes, branches, stashes and worktrees (« Git »).
+    Git,
 }
 
 impl PanelKind {
@@ -41,7 +43,8 @@ impl PanelKind {
             | PanelKind::Cargo
             | PanelKind::Routes
             | PanelKind::Debug
-            | PanelKind::DebugConsole => true,
+            | PanelKind::DebugConsole
+            | PanelKind::Git => true,
         }
     }
 }

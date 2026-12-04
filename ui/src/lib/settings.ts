@@ -5,9 +5,15 @@ import { listen } from "@tauri-apps/api/event";
 export type Theme = "dark" | "light" | "system";
 export type Density = "comfortable" | "compact";
 /** `formatOnSave`: the `FORMAT_LANGUAGES` formatted before saving. */
-export interface Settings { theme: Theme; density: Density; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[] }
+/** `gitPath`: the `git` to run (`null`: the PATH's, then the IDE's MinGit); `gitFetchMinutes`: 0 = never. */
+export interface Settings {
+  theme: Theme; density: Density; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[];
+  gitPath: string | null; gitFetchMinutes: number; gitForceWithLease: boolean;
+}
 
-let current: Settings = { theme: "dark", density: "comfortable", inlayHints: true, clippyCheck: false, formatOnSave: [] };
+let current: Settings = {
+  theme: "dark", density: "comfortable", inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
+};
 
 /** « Formater à l'enregistrement », by language: the files of each. */
 export const FORMAT_LANGUAGES = [

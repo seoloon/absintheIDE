@@ -138,3 +138,17 @@ root = "extension"
 url = "https://github.com/vadimcn/codelldb/releases/download/v1.12.3/codelldb-darwin-x64.vsix"
 sha256 = "e25cc716b94c62c07fec268ff2785d2b797245b160502baef8b9c970a0c4d8e8"
 root = "extension"
+
+# MinGit (Git pour Windows minimal, conception §2.1) : « Installer Git pour AbsintheIDE » quand aucun git n'est trouvé,
+# dans <données>/servers/git (cmd/git.exe). Le git du système passe avant. Windows seulement (`platforms`) : macOS
+# propose les outils Xcode. Empreinte relevée le 2026-12-04 : identique à celle publiée par GitHub.
+[git]
+version = "2.56.1.2"
+license = "GPL-2.0-only"
+repo = "git-for-windows/git"
+optional = true
+platforms = ["windows-x64"]
+
+[git.windows-x64]
+url = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip"
+sha256 = "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28"

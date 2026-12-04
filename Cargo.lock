@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "absinthe-core",
  "absinthe-dap",
+ "absinthe-git",
  "absinthe-lsp",
  "dunce",
  "notify",
@@ -24,6 +25,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
+ "tokio-util",
  "windows-sys 0.59.0",
 ]
 

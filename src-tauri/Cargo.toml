@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 absinthe-core = { version = "0.1.0", path = "../crates/core" }
 absinthe-dap = { version = "0.1.0", path = "../crates/dap" }
+absinthe-git = { version = "0.1.0", path = "../crates/git" }
 absinthe-lsp = { version = "0.1.0", path = "../crates/lsp" }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
@@ -26,6 +27,7 @@ dunce = "1.0.5"
 notify = "8"
 sysinfo = "0.40.5"
 tauri-plugin-opener = "2"
+tokio-util = "0.7.20"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

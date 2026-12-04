@@ -31,7 +31,7 @@ const kindOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | 
 /** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Cargo », « Sortie », then « Console de débogage ». */
 export const BOTTOM = ["terminal", "problems", "cargo", "output", "debugConsole"];
 /** The side panels, shown one at a time by the activity bar. */
-const SIDE = ["files", "routes", "debug"];
+const SIDE = ["files", "git", "routes", "debug"];
 
 /** Where a panel goes when nothing says otherwise: tree on the left, editors in the middle, bottom panels below the editors. */
 function defaultPosition(api: DockviewApi, panel: PanelInfo) {
@@ -40,7 +40,8 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
   const center = groupWith("editor", "welcome");
   switch (panel.kind.type) {
     case "files":
-    case "routes": // « Routes » and « Débogage » next to the explorer
+    case "git": // « Git », « Routes » and « Débogage » next to the explorer
+    case "routes":
     case "debug":
       return same(groupWith(...SIDE)) ?? (api.groups.length ? { direction: "left" as const } : undefined);
     case "terminal":

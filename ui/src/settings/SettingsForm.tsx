@@ -1,5 +1,6 @@
-import { useSyncExternalStore, type ReactNode } from "react";
-import { Kbd, Switch } from "@coresys/cscl-ui";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Kbd, Switch, TextField } from "@coresys/cscl-ui";
+import { core } from "../lib/core";
 import { Segmented } from "../lib/Segmented";
 import { BINDINGS } from "../workbench/keymap";
 import { useShortcutLabel } from "../workbench/shortcuts";
@@ -70,6 +71,7 @@ export function SettingsForm() {
           );
         })}
       </div>
+      <GitSettings />
       {/* Read-only in Phase 1 (customization: Phase 3); generated from the bindings the app actually uses. */}
       <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Raccourcis clavier</h2>
       <dl aria-label="Raccourcis clavier" className="divide-y divide-border">
@@ -81,5 +83,44 @@ export function SettingsForm() {
         ))}
       </dl>
     </div>
+  );
+}
+
+const SOURCE = { user: "chemin réglé", system: "PATH", module: "MinGit de l’IDE" };
+
+/** « Git »: which git runs (conception §2.1), periodic fetch, « Toujours --force-with-lease ». */
+function GitSettings() {
+  const s = useSyncExternalStore(subscribeSettings, settings);
+  const [path, setPath] = useState(s.gitPath ?? "");
+  const [minutes, setMinutes] = useState(String(s.gitFetchMinutes));
+  const [found, setFound] = useState("…");
+  useEffect(() => setPath(s.gitPath ?? ""), [s.gitPath]);
+  useEffect(() => {
+    void core.gitLocate().then(
+      (g) => setFound(`git ${g.version.join(".")} (${SOURCE[g.source]}) : ${g.program}`),
+      (e: { kind?: string; version?: number[] }) => setFound(e.kind === "tooOld" ? `git ${e.version?.join(".")} : trop ancien (2.40 minimum)` : "Aucun git trouvé"),
+    );
+  }, [s.gitPath]);
+  const savePath = () => { const p = path.trim() || null; if (p !== s.gitPath) void updateSettings({ gitPath: p }); };
+  const saveMinutes = () => {
+    const n = Math.max(0, Math.min(1440, Math.round(Number(minutes) || 0)));
+    setMinutes(String(n));
+    if (n !== s.gitFetchMinutes) void updateSettings({ gitFetchMinutes: n });
+  };
+  return (
+    <>
+      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Git</h2>
+      <div className="divide-y divide-border">
+        <Row label="Chemin de git" hint={`Vide : le git du PATH, puis celui installé par l’IDE. Utilisé : ${found}`}>
+          <TextField aria-label="Chemin de git" mono className="w-72" placeholder="git du PATH" value={path} onChange={(e) => setPath(e.target.value)} onBlur={savePath} onKeyDown={(e) => e.key === "Enter" && savePath()} />
+        </Row>
+        <Row label="Récupérer automatiquement" hint="git fetch toutes les n minutes ; 0 : jamais.">
+          <TextField aria-label="Minutes entre deux récupérations" type="number" min={0} className="w-24" value={minutes} onChange={(e) => setMinutes(e.target.value)} onBlur={saveMinutes} onKeyDown={(e) => e.key === "Enter" && saveMinutes()} trailing="min" />
+        </Row>
+        <Row label="Toujours --force-with-lease" hint="Push remplace les commits distants s’il le faut (jamais --force nu), après une confirmation qui les compte.">
+          <Switch label="Toujours --force-with-lease" checked={s.gitForceWithLease} onChange={(gitForceWithLease) => void updateSettings({ gitForceWithLease })} />
+        </Row>
+      </div>
+    </>
   );
 }

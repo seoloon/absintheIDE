@@ -6,6 +6,7 @@ import { core, onCore } from "../lib/core";
 import { baseName } from "../lib/paths";
 import { copyText, useFail } from "../lib/clipboard";
 import { useWorkbench } from "../workbench/context";
+import { GIT_OUTPUT } from "../git/gitStore";
 import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, stateLabel, useOutputEntry, useServers } from "./ServerStatus";
 
 /** Like the core's log (256 KiB). */
@@ -17,7 +18,8 @@ export function appendNew(log: string, text: string): string {
   return log + text;
 }
 
-/** One server's log as it grows: `lsp_log`, then the `lspLog` events; `clear` empties the view (not the core's log). */
+/** One server's log as it grows: `lsp_log`, then the `lspLog` events; or the project's Git output (`git_output`, then
+ * `gitLog`). `clear` empties the view (not the core's log). */
 function useServerLog(windowLabel: string, server: string | null): [string, () => void] {
   const [text, setText] = useState("");
   useEffect(() => {
@@ -25,12 +27,14 @@ function useServerLog(windowLabel: string, server: string | null): [string, () =
     if (!server || server === CONFIG) return;
     let alive = true;
     let early: string[] | null = []; // events received before the log itself
+    const git = server === GIT_OUTPUT;
     const off = onCore(windowLabel, (e) => {
-      if (e.type !== "lspLog" || e.server !== server) return;
-      if (early) early.push(e.text);
-      else setText((t) => (t + e.text).slice(-CAP));
+      if (git ? e.type !== "gitLog" : e.type !== "lspLog" || e.server !== server) return;
+      const text = (e as { text: string }).text;
+      if (early) early.push(text);
+      else setText((t) => (t + text).slice(-CAP));
     });
-    void off.then(() => core.lspLog(server)).then((log) => {
+    void off.then(() => (git ? core.gitOutput(windowLabel) : core.lspLog(server))).then((log) => {
       if (!alive) return;
       setText(early!.reduce(appendNew, log).slice(-CAP));
       early = null;
@@ -46,16 +50,16 @@ export function OutputPanel(props: IDockviewPanelProps) {
   const servers = useServers(windowLabel);
   const chosen = useOutputEntry();
   const keys = projectServers(servers, workspace.root).map(([k]) => k);
-  const entries = servers.configError ? [CONFIG, ...keys] : keys;
+  const entries = [...(servers.configError ? [CONFIG] : []), ...keys, GIT_OUTPUT];
   const entry = chosen && entries.includes(chosen) ? chosen : entries[0] ?? null;
   const [log, clearLog] = useServerLog(windowLabel, entry);
   const menu = useContextMenu();
   const fail = useFail();
   const text = entry === CONFIG ? servers.configError ?? "" : log;
-  const state = entry && entry !== CONFIG ? servers.states.get(entry) : undefined;
+  const state = entry && entry !== CONFIG && entry !== GIT_OUTPUT ? servers.states.get(entry) : undefined;
 
   // Several roots of one server: the root's folder tells them apart.
-  const name = (k: string) => (k === CONFIG ? CONFIG : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
+  const name = (k: string) => (k === CONFIG || k === GIT_OUTPUT ? k : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
   const items: MenuEntry[] = entries.map((k) => ({ type: "checkbox-item", key: k, label: name(k), checked: k === entry, onSelect: () => selectOutput(k) }));
 
   // Follows the end of the log unless the user scrolled up (also after lines arrived while the tab was hidden).
@@ -74,6 +78,7 @@ export function OutputPanel(props: IDockviewPanelProps) {
     menu.open(e, [
       { type: "item", key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
       { type: "item", key: "all", label: "Copier tout le journal", disabled: !text, onSelect: () => void copyText(text, fail) },
+      ...(entry === GIT_OUTPUT ? [{ type: "item", key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const] : []),
       ...(state ? [
         { type: "item", key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const,
         { type: "separator", key: "s" } as const,
@@ -90,7 +95,7 @@ export function OutputPanel(props: IDockviewPanelProps) {
             className="shrink-0"
             items={items}
             trigger={(open) => (
-              <button type="button" aria-label="Choisir le serveur" onClick={open} className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
+              <button type="button" aria-label="Choisir la sortie" onClick={open} className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
                 {name(entry)}<ChevronDown size={14} strokeWidth={1.75} className="text-text-muted" />
               </button>
             )}
