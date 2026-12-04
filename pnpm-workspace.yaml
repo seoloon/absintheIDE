@@ -1,4 +1,5 @@
 packages:
   - ui
-patchedDependencies:
-  '@coresys/cscl-ui@2.1.0': patches/@coresys__cscl-ui@2.1.0.patch
+# Dependances Git : pnpm demande la cle exacte (adresse de l'archive) pour lancer leur build (prepare).
+allowBuilds:
+  '@coresys/cscl-ui@https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/8072f8a4555e9724d742d07a5bbb8be39a0ed306': true
