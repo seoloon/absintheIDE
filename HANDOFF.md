@@ -77,6 +77,9 @@ et revues de chaque tâche dans le même dossier. Reprendre avec le skill `super
   rust-analyzer dans `slint! { }`, configuration Rust lancée depuis la barre de titre sans recompilation).
 - Survol `.json` / `.toml` absent (schémas non configurés) → Phase 7 Task 2.
 - Plan phase 3, autocomplétion du terminal : ne jamais exécuter les « générateurs » des spécifications Fig.
+- **Code du projet lancé à l'ouverture** (risque accepté, conception phase 2 §13 : tsserver du projet via vtsls,
+  Prettier du projet, configurations JS d'ESLint et Tailwind, `build.rs` et macros procédurales via rust-analyzer) :
+  « Ajouter une confiance par projet (comme VS Code) avant de lancer le code du projet ? »
 
 ## Méthode qui marche (à réutiliser)
 

@@ -194,3 +194,17 @@ Fidélité à jet-01 (`docs/design/jet-01/screens/Main.png`) : soulignés ondul�
 - Serveurs livrés (§7) : le script de build les télécharge en versions figées (empreintes vérifiées) dans un dossier
   ignoré par git ; rien n'est installé en global ni par `cargo install`.
 - Non vérifiables ici : codelldb (adaptateur DAP, livraison décidée en Task 9), macOS et la mémoire sur le Mac 8 Go → point de passage de l'auteur.
+
+## 13. Risques acceptés
+
+- **Ouvrir un projet exécute du code du projet, sans décision de confiance** (revue finale de la phase 2, I3). Seul
+  `.absinthe/launch.toml` est montré et autorisé avant de s'exécuter (§9) ; le reste part sans rien afficher :
+  - vtsls lance le `node_modules/typescript/lib/tsserver.js` du projet dès l'ouverture d'un `.ts`
+    (`autoUseWorkspaceTsdk`, tsdk du paquet le plus proche en monorepo) ;
+  - « Formater » lance le Prettier du projet (§8) ;
+  - ESLint et Tailwind chargent les configurations JS du projet (`eslint.config.js`, `tailwind.config.js`…) ;
+  - rust-analyzer lance les `build.rs` et les macros procédurales du projet.
+
+  Ouvrir un dépôt cloné non lu revient donc à exécuter son code, comme dans un IDE sans « mode restreint ». Accepté
+  pour la phase 2 (décision de l'auteur : pas de modèle de confiance ici) ; une confiance par projet, comme celle de
+  VS Code, est une question ouverte de `HANDOFF.md` (« à valider par l'auteur »).
