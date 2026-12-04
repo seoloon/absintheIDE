@@ -25,13 +25,13 @@ impl Repo {
     pub async fn discover(runner: Arc<dyn GitRunner>, path: &Path) -> Result<Option<Repo>, GitError> {
         let args = ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir", "--absolute-git-dir"];
         let out = output(&*runner, path, &args, true).await?;
-        // shortcut: 128 is any fatal error (also « dubious ownership »), shown as « not a repository »; its message is
-        // in the user's language. Tell them apart if users get confused.
-        if out.status == 128 {
-            return Ok(None);
-        }
         let failed = || failed(&args, &out);
         if out.status != 0 {
+            // git's message is in the user's language: no `.git` above `path` tells « not a repository » from one git
+            // refuses (« dubious ownership », a damaged `.git`), whose message the UI shows.
+            if out.status == 128 && !under_git(path).await {
+                return Ok(None);
+            }
             return Err(failed());
         }
         let text = String::from_utf8_lossy(&out.stdout);
@@ -53,6 +53,17 @@ impl Repo {
         }
         Ok(out.stdout)
     }
+
+    /// Whether `rev` names an object (`rev-parse --verify --quiet` exits 1 when it does not).
+    pub(crate) async fn resolves(&self, rev: &str) -> Result<bool, GitError> {
+        let args = ["rev-parse", "--verify", "--quiet", "--end-of-options", rev];
+        let out = self.output(&args, true).await?;
+        match out.status {
+            0 => Ok(true),
+            1 => Ok(false),
+            _ => Err(failed(&args, &out)),
+        }
+    }
 }
 
 async fn output(runner: &dyn GitRunner, cwd: &Path, args: &[&str], read_only: bool) -> Result<GitOutput, GitError> {
@@ -61,7 +72,17 @@ async fn output(runner: &dyn GitRunner, cwd: &Path, args: &[&str], read_only: bo
     runner.run(cwd, &os, None, read_only, CancellationToken::new()).await.map_err(|e| GitError::io(command_line(args), e))
 }
 
-fn failed(args: &[&str], out: &GitOutput) -> GitError {
+/// A `.git` (folder, or file of a linked worktree) in `path` or one of its parents.
+async fn under_git(path: &Path) -> bool {
+    for dir in path.ancestors() {
+        if tokio::fs::try_exists(dir.join(".git")).await.unwrap_or(false) {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn failed(args: &[&str], out: &GitOutput) -> GitError {
     GitError::Failed { command: command_line(args), stderr: out.stderr.clone(), code: out.status }
 }
 

@@ -5,12 +5,12 @@ mod common;
 use absinthe_git::log::{LogQuery, RefKind, RefLabel};
 use absinthe_git::refs::Rev;
 use absinthe_git::status::{Change, ConflictKind, RepoState};
-use absinthe_git::Repo;
-use common::{commit, git, git_in, init, open, runner, same};
+use absinthe_git::{GitError, Repo};
+use common::{commit, git, git_in, init, open, runner, same, tempdir};
 
 #[tokio::test]
 async fn status_detects_rebase_in_progress() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempdir();
     let dir = tmp.path();
     init(dir, false);
     commit(dir, "f.txt", "base\n", "base");
@@ -34,7 +34,7 @@ async fn status_detects_rebase_in_progress() {
 
 #[tokio::test]
 async fn status_on_detached_head() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempdir();
     let dir = tmp.path();
     init(dir, false);
     commit(dir, "a.txt", "1\n", "one");
@@ -59,7 +59,7 @@ async fn status_on_detached_head() {
 
 #[tokio::test]
 async fn file_at_applies_eol_filters() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempdir();
     let dir = tmp.path();
     init(dir, true);
     commit(dir, "f.txt", "a\r\nb\r\n", "crlf");
@@ -71,11 +71,73 @@ async fn file_at_applies_eol_filters() {
     assert_eq!(repo.file_at(Rev::Head, "f.txt").await.unwrap(), Some(working.clone()));
     assert_eq!(repo.file_at(Rev::Index, "f.txt").await.unwrap(), Some(working));
     assert_eq!(repo.file_at(Rev::Head, "absent.txt").await.unwrap(), None);
+    assert_eq!(repo.file_at(Rev::Stage(2), "f.txt").await.unwrap(), None);
+    // An unknown commit is an error, not « absent ».
+    for oid in ["0".repeat(40), "-x".into()] {
+        let read = repo.file_at(Rev::Commit(oid), "f.txt").await;
+        assert!(matches!(read, Err(GitError::Failed { .. })), "{read:?}");
+    }
+}
+
+#[tokio::test]
+async fn file_at_reports_a_failing_filter() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, false);
+    git(dir, &["config", "filter.broken.clean", "cat"]);
+    git(dir, &["config", "filter.broken.smudge", "false"]);
+    git(dir, &["config", "filter.broken.required", "true"]);
+    commit(dir, ".gitattributes", "f.txt filter=broken
+", "attributes");
+    commit(dir, "f.txt", "content
+", "f");
+
+    let read = open(dir).await.file_at(Rev::Head, "f.txt").await;
+    assert!(matches!(&read, Err(GitError::Failed { stderr, .. }) if !stderr.is_empty()), "{read:?}");
+}
+
+#[tokio::test]
+async fn status_detects_merge_conflict() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, false);
+    commit(dir, "f.txt", "base
+", "base");
+    git(dir, &["checkout", "-q", "-b", "other"]);
+    commit(dir, "f.txt", "other
+", "other");
+    git(dir, &["checkout", "-q", "main"]);
+    commit(dir, "f.txt", "main
+", "main");
+    git_in(dir, &["merge", "other"], true);
+
+    let status = open(dir).await.status().await.unwrap();
+    assert_eq!((status.state, status.branch.as_deref()), (RepoState::Merging, Some("main")));
+    let conflicts: Vec<_> = status.entries.iter().map(|e| (e.path.as_str(), e.conflict)).collect();
+    assert_eq!(conflicts, [("f.txt", Some(ConflictKind::BothModified))]);
+}
+
+#[tokio::test]
+async fn log_of_an_unborn_branch_is_empty() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, false);
+    let repo = open(dir).await;
+    let subjects = async |all| repo.log(LogQuery { all, limit: 10, ..LogQuery::default() }).await.unwrap().into_iter().map(|c| c.subject).collect::<Vec<_>>();
+    assert_eq!(subjects(false).await, Vec::<String>::new());
+    assert_eq!(subjects(true).await, Vec::<String>::new());
+
+    // Another branch has commits: « Toutes les branches » shows them.
+    commit(dir, "a.txt", "1
+", "one");
+    git(dir, &["checkout", "-q", "--orphan", "new"]);
+    assert_eq!(subjects(false).await, Vec::<String>::new());
+    assert_eq!(subjects(true).await, ["one"]);
 }
 
 #[tokio::test]
 async fn worktrees_and_stashes_are_listed() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempdir();
     let (dir, wt) = (tmp.path().join("main"), tmp.path().join("wt"));
     init(&dir, false);
     commit(&dir, "a.txt", "1\n", "one");
@@ -112,7 +174,7 @@ async fn worktrees_and_stashes_are_listed() {
 
 #[tokio::test]
 async fn discover_from_subfolder_and_from_worktree() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempdir();
     let (dir, wt) = (tmp.path().join("main"), tmp.path().join("wt"));
     init(&dir, false);
     std::fs::create_dir(dir.join("sub")).unwrap();
@@ -127,8 +189,14 @@ async fn discover_from_subfolder_and_from_worktree() {
     assert!(same(&linked.git_dir, &dir.join(".git/worktrees/wt")));
     assert!(same(&linked.common_dir, &dir.join(".git")));
 
-    let outside = tempfile::tempdir().unwrap();
+    let outside = tempdir();
     assert!(Repo::discover(runner().await, outside.path()).await.unwrap().is_none());
+    // A repository git refuses is not « no repository »: git's own message is kept for the UI.
+    let broken = tempdir();
+    std::fs::write(broken.path().join(".git"), "gitdir: nowhere
+").unwrap();
+    let refused = Repo::discover(runner().await, broken.path()).await.err();
+    assert!(matches!(&refused, Some(GitError::Failed { stderr, .. }) if !stderr.is_empty()), "{refused:?}");
 
     // A commit's message body and files.
     git(&dir, &["mv", "sub/a.txt", "sub/b.txt"]);

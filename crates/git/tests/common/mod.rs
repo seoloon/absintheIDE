@@ -3,10 +3,22 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 
 use absinthe_git::locate::find_git;
 use absinthe_git::{GitRunner, LocalGit, Repo};
+
+/// A temporary folder. git (here and in the crate's runner) looks for no repository above the temporary folders,
+/// whatever the machine has there.
+pub fn tempdir() -> tempfile::TempDir {
+    static CEILING: Once = Once::new();
+    CEILING.call_once(|| {
+        let ceiling = std::env::temp_dir();
+        // SAFETY: every test calls this before starting a process; nothing else in them reads the environment.
+        unsafe { std::env::set_var("GIT_CEILING_DIRECTORIES", ceiling) };
+    });
+    tempfile::tempdir().unwrap()
+}
 
 /// `git <args>` in `dir`; panics if it fails unless `may_fail`. Its stdout.
 pub fn git_in(dir: &Path, args: &[&str], may_fail: bool) -> String {

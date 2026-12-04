@@ -71,14 +71,26 @@ impl Repo {
         let (skip, limit) = (format!("--skip={}", query.skip), format!("--max-count={}", query.limit));
         // Full ref names tell a local `feature/x` from a remote `origin/x`; a user's `log.showSignature` would
         // insert gpg's lines.
-        let mut args = vec!["log", "-z", "--topo-order", "--decorate=full", "--no-show-signature", FORMAT, &skip, &limit];
-        if query.all {
-            args.extend(["--branches", "--remotes", "--tags", "HEAD"]);
+        let args = |head: bool| {
+            let mut args = vec!["log", "-z", "--topo-order", "--decorate=full", "--no-show-signature", FORMAT, &skip, &limit];
+            if query.all {
+                args.extend(["--branches", "--remotes", "--tags"]);
+                args.extend(head.then_some("HEAD"));
+            }
+            if let Some(path) = &query.path {
+                args.extend(["--follow", "--", path]);
+            }
+            args
+        };
+        let out = self.output(&args(true), true).await?;
+        if out.status == 0 {
+            return Ok(parse_log(&out.stdout));
         }
-        if let Some(path) = &query.path {
-            args.extend(["--follow", "--", path]);
+        // No commit yet on the current branch: nothing on it, the other refs without HEAD.
+        if !self.resolves("HEAD").await? {
+            return if query.all { Ok(parse_log(&self.read(&args(false)).await?)) } else { Ok(vec![]) };
         }
-        Ok(parse_log(&self.read(&args).await?))
+        Err(crate::repo::failed(&args(true), &out))
     }
 
     /// The message body and changed files of `oid` (a merge: against its first parent).

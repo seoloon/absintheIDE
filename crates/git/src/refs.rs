@@ -84,7 +84,7 @@ impl Repo {
                 }
             };
             let slot = if kind == "(push)" { &mut remotes[i].push_url } else { &mut remotes[i].fetch_url };
-            *slot = url.into();
+            *slot = without_password(url);
         }
         Ok(remotes)
     }
@@ -120,17 +120,45 @@ impl Repo {
     }
 
     /// `path` (from the root, `/`-separated) at `rev`, through the output filters (end of lines, LFS) so it compares
-    /// with the working copy. `None` when it does not exist there.
+    /// with the working copy. `None` when it does not exist there; an error when git fails to read it (a filter that
+    /// fails, a damaged object, an unknown commit).
     pub async fn file_at(&self, rev: Rev, path: &str) -> Result<Option<Vec<u8>>, GitError> {
-        let object = match rev {
+        let object = match &rev {
             Rev::Head => format!("HEAD:{path}"),
             Rev::Index => format!(":{path}"),
+            Rev::Commit(oid) if oid.starts_with('-') => {
+                return Err(GitError::Failed { command: format!("git cat-file --filters {oid}:{path}"), stderr: format!("Révision invalide : {oid}"), code: -1 });
+            }
             Rev::Commit(oid) => format!("{oid}:{path}"),
             Rev::Stage(n) => format!(":{n}:{path}"),
         };
-        let out = self.output(&["cat-file", "--filters", &object], true).await?;
-        // shortcut: any failure reads as « absent » (git says why only in the user's language).
-        Ok((out.status == 0).then_some(out.stdout))
+        let args = ["cat-file", "--filters", "--end-of-options", &object];
+        let out = self.output(&args, true).await?;
+        if out.status == 0 {
+            return Ok(Some(out.stdout));
+        }
+        // Absent: the object does not resolve, from a commit that does (an unknown commit is an error).
+        let commit_known = match &rev {
+            Rev::Commit(oid) => self.resolves(&format!("{oid}^{{commit}}")).await?,
+            _ => true,
+        };
+        if commit_known && !self.resolves(&object).await? {
+            return Ok(None);
+        }
+        Err(crate::repo::failed(&args, &out))
+    }
+}
+
+/// `https://user:token@host/…` → `https://user@host/…`: the IDE never shows nor keeps a credential.
+fn without_password(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else { return url.into() };
+    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
+    match authority.rsplit_once('@') {
+        Some((userinfo, _)) if userinfo.contains(':') => {
+            let (user, host) = (userinfo.split(':').next().unwrap_or_default(), &rest[userinfo.len() + 1..]);
+            if user.is_empty() { format!("{scheme}://{host}") } else { format!("{scheme}://{user}@{host}") }
+        }
+        _ => url.into(),
     }
 }
 
@@ -159,4 +187,18 @@ fn branch(line: &str) -> Option<Branch> {
         head: head == "*",
         last_commit_time: time.parse().unwrap_or(0),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_urls_lose_their_password() {
+        assert_eq!(without_password("https://user:ghp_secret@github.com/o/r.git"), "https://user@github.com/o/r.git");
+        assert_eq!(without_password("https://:token@host/r"), "https://host/r");
+        assert_eq!(without_password("https://user@host/a:b@c"), "https://user@host/a:b@c");
+        assert_eq!(without_password("git@github.com:o/r.git"), "git@github.com:o/r.git");
+        assert_eq!(without_password("ssh://git@host:22/r"), "ssh://git@host:22/r");
+    }
 }
