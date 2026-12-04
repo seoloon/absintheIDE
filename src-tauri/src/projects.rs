@@ -61,6 +61,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
     let ws = core.app.lock().unwrap().open_workspace(root.clone());
     crate::watcher::watch(&app, ws, root.clone());
     tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
+    crate::project::refresh(&app, ws);
     let name = core.app.lock().unwrap().workspace(ws).map(|w| w.name.clone()).unwrap_or_default();
     let store = core.store.clone();
     let (recent_root, recent_name) = (root.display().to_string(), name.clone());
@@ -154,6 +155,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
     let closed = core.app.lock().unwrap().close_workspace(ws);
     // After the workspace is gone: a Git still opening then finds it closed (`git::open`).
     crate::git::close(&core, ws);
+    core.project.close(ws);
     if let Some(closed) = closed {
         // The documents left with the workspace: their servers are told here.
         for d in closed.docs.iter() {
@@ -239,12 +241,12 @@ fn movable(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> 
 
 /// « Routes »: the pages of the window's project's Next.js apps (folders with a `next.config.*`).
 #[tauri::command]
-pub async fn next_routes(core: State<'_, Core>, window: WindowId) -> Result<Vec<absinthe_core::next_routes::App>, String> {
+pub async fn next_routes(core: State<'_, Core>, window: WindowId) -> Result<Vec<absinthe_project::next_routes::App>, String> {
     let root = {
         let a = core.app.lock().unwrap();
         a.workspace_of(&window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or("fenêtre sans projet")?
     };
-    tauri::async_runtime::spawn_blocking(move || absinthe_core::next_routes::scan(&root)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || absinthe_project::next_routes::scan(&root)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

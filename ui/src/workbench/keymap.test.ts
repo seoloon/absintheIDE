@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BINDINGS, cmKey, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
+import { BINDINGS, CONTEXT_MENU_OWNERS, cmKey, keepsShiftF10, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
 
 const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({
   key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods,
@@ -159,4 +159,27 @@ test("f7_moves_between_diff_blocks", () => {
   assert.equal(matchShortcut(key("F7", { shiftKey: true }), false, true), "prevChange");
   assert.equal(matchShortcut(key("F7"), false), null, "the diff's own, not the window's");
   assert.equal(shortcutLabel("prevChange", false), "Maj+F7");
+});
+
+test("run_task_is_shift_f10_and_stop_is_ctrl_f2", () => {
+  assert.equal(matchShortcut(key("F10", { shiftKey: true }), false), "runTask");
+  assert.equal(matchShortcut(key("F10"), false), "stepOver", "F10 alone still steps");
+  assert.equal(matchShortcut(key("F2", { ctrlKey: true }), false), "stopTask");
+  assert.equal(matchShortcut(key("F2"), false), null, "F2 alone is the editor's rename");
+  assert.equal(shortcutLabel("runTask", false), "Maj+F10");
+  assert.equal(shortcutLabel("stopTask", false), "Ctrl+F2");
+  assert.equal(terminalKeeps("runTask", false), false, "global, even in a terminal");
+  assert.equal(terminalKeeps("stopTask", false), false);
+});
+
+test("shift_f10_stays_the_context_menu_of_lists_trees_and_fields", () => {
+  // A fake element: `closest` answers for the selectors it is inside of.
+  const inside = (...matches: string[]) => ({ closest: (sel: string) => (sel.split(",").some((s) => matches.includes(s)) ? {} : null) });
+  assert.equal(keepsShiftF10(inside('[role="tree"]')), true, "the explorer");
+  assert.equal(keepsShiftF10(inside("input")), true, "a field");
+  assert.equal(keepsShiftF10(inside('[contenteditable="true"]')), true, "a code editor");
+  assert.equal(keepsShiftF10(inside("textarea", ".xterm")), false, "a terminal's hidden field: the task key wins");
+  assert.equal(keepsShiftF10(inside()), false, "a button, the window");
+  assert.equal(keepsShiftF10(null), false);
+  assert.ok(CONTEXT_MENU_OWNERS.includes('[role="listbox"]'));
 });

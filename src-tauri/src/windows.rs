@@ -150,10 +150,16 @@ pub fn add_panel_to(core: &Core, ws: WorkspaceId, window: &WindowId, id: Option<
 
 /// Same, with a placement hint (`group_id: None` = relative to the whole window).
 pub fn add_panel_at(core: &Core, ws: WorkspaceId, window: &WindowId, id: Option<PanelId>, kind: PanelKind, drop: Option<DropTarget>) -> Result<PanelInfo, String> {
+    let title = panel_title(&kind);
+    add_titled_panel(core, ws, window, id, kind, drop, title)
+}
+
+/// Same, with its own tab title (a task's terminal: the task's name).
+pub fn add_titled_panel(core: &Core, ws: WorkspaceId, window: &WindowId, id: Option<PanelId>, kind: PanelKind, drop: Option<DropTarget>, title: String) -> Result<PanelInfo, String> {
     let info = {
         let mut a = core.app.lock().unwrap();
         let id = id.unwrap_or_else(|| a.new_panel_id());
-        let info = PanelInfo { id, title: panel_title(&kind), kind };
+        let info = PanelInfo { id, title, kind };
         let shown = a.workspace_mut(ws).ok_or("projet fermé")?.registry.add(info.clone(), window);
         if shown != info {
             return Ok(shown); // the window already has this one-per-window panel

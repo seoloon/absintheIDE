@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowDownToDot, ArrowUpFromDot, ChevronDown, LoaderCircle, Pause, Play, Redo2 } from "lucide-react";
 import { DropdownMenu, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import type { DockviewApi } from "dockview-react";
@@ -8,9 +8,12 @@ import { useFail } from "../lib/clipboard";
 import { baseName } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
-import type { ShortcutId } from "../workbench/keymap";
+import { keepsShiftF10, type ShortcutId } from "../workbench/keymap";
 import { bindShortcuts } from "../workbench/shortcuts";
 import { chooseConfig, current, debugView, pause, refreshDebug, setBusy, startConfig, step, stopCurrent, useDebug } from "./session";
+import { useProject } from "../project/projectStore";
+import { resolveChoice, runItems } from "../project/runConfigs";
+import { choiceEntries, runTooltip, useRunActions } from "../project/RunWidget";
 
 /** Files js-debug runs with Node (a script of the project, debugged without writing a configuration by hand). */
 export const nodeScript = (path: string) => /\.(m|c)?(j|t)s$/i.test(path);
@@ -159,58 +162,105 @@ function Bug({ size = 16 }: { size?: number }) {
   );
 }
 
-/** Title bar island (jet-01 Main: configuration ▾, ▶ Lancer, insect Déboguer, ■ Arrêter). While a session runs, the
- * stepping buttons join it: Continuer `F5`, Pas à pas principal `F10`, Entrer `F11`, Sortir `Maj+F11`. */
+/** Title bar run island (jet-01: configuration ▾, ▶ Exécuter, insect Déboguer, ■ Arrêter), one for tasks and debugging:
+ * the selector lists detected scripts, `.absinthe/run.toml` and `.absinthe/launch.toml` configurations. ▶ runs the
+ * chosen task (`Maj+F10`), or a launch configuration without the debugger (`Ctrl+F5`); the insect debugs (`F5`: the
+ * launch configuration chosen, or the one the task links to); ■ stops whatever runs (`Ctrl+F2`, `Maj+F5`). While a
+ * session runs, the stepping buttons join it: Continuer `F5`, Pas à pas principal `F10`, Entrer `F11`, Sortir `Maj+F11`. */
 export function DebugToolbar({ className }: { className: string }) {
   const { dock, windowLabel } = useWorkbench();
   const v = useDebug();
+  const project = useProject();
   const label = useShortcutLabel();
   const actions = useDebugActions();
+  const tasks = useRunActions();
+  const dialogs = useDialogs();
   const menu = useContextMenu();
   const session = current(v);
   const stopped = v.active != null;
   const script = activeEditorPath(dock);
-  // The debugging keys, from anywhere in the window (the workbench already keeps them from the webview: F5 reloads).
-  const ref = useRef(actions);
-  ref.current = actions;
-  useEffect(() => bindShortcuts((id) => {
-    const a = ref.current;
-    if (id === "debugStart") a.debugOrContinue();
-    else if (id === "debugRun") a.debugOrContinue(true);
+
+  const items = runItems(project.profile, project.runs);
+  const launches = v.configs.map((c) => c.name);
+  const choice = resolveChoice(project.chosen, items, launches);
+  const task = choice?.kind === "task" ? items.find((i) => i.id === choice.id) : undefined;
+  const taskRunning = task ? project.tasks.some((t) => t.task === task.id && t.running) : false;
+  const anyTask = [...project.tasks].reverse().find((t) => t.running);
+  // The debugger's configuration follows the selection (a launch configuration, or the one the task links to).
+  const debugName = choice?.kind === "launch" ? choice.name : task?.debug ?? null;
+  useEffect(() => {
+    if (debugName && debugName !== debugView().chosen) chooseConfig(debugName);
+  }, [debugName]);
+
+  /** ▶: the chosen task, or the chosen launch configuration without the debugger. */
+  const play = () => (task ? tasks.run(task) : actions.debugOrContinue(true));
+  /** The insect: debugs the chosen launch configuration, or the task's; a task without one says how to make one. */
+  const bug = () => {
+    if (!task || debugName) return actions.debugOrContinue();
+    void dialogs.confirm({
+      title: "Aucune configuration de débogage liée",
+      body: `« ${task.display} » ne désigne aucune configuration de .absinthe/launch.toml (clé « debug » d’une configuration de .absinthe/run.toml). Créez-en une, puis liez-la, ou choisissez une configuration de débogage dans la liste.`,
+      confirmLabel: "Créer une configuration de débogage",
+      destructive: false,
+    }).then((ok) => ok === true && createDebug());
+  };
+  /** « Créer une configuration de débogage » : the open Node script's, else `.absinthe/launch.toml` to write by hand. */
+  const createDebug = () => (script && nodeScript(script) ? actions.debugFile(script) : tasks.editFile("launch.toml"));
+  /** ■: the debugging session, else the chosen task, else the last task started. */
+  const stopTarget = session ? null : taskRunning ? task!.id : anyTask?.task ?? null;
+  const stop = () => (session ? actions.stop() : stopTarget && tasks.stop(stopTarget));
+
+  // The debugging and task keys, from anywhere in the window (the workbench already keeps them from the webview: F5
+  // reloads). Maj+F10 stays the context menu of lists, trees and fields.
+  const ref = useRef({ actions, play, bug, stop });
+  ref.current = { actions, play, bug, stop };
+  useEffect(() => bindShortcuts((id, e) => {
+    const { actions: a, play, bug, stop } = ref.current;
+    if (id === "debugStart") return debugView().sessions.length ? a.debugOrContinue() : bug();
+    if (id === "debugRun") a.debugOrContinue(true);
     else if (id === "debugStop") a.stop();
     else if (id === "debugPause") a.pause();
     else if (id === "stepOver") a.step("next");
     else if (id === "stepInto") a.step("stepIn");
     else if (id === "stepOut") a.step("stepOut");
+    else if (id === "runTask" && !keepsShiftF10(e.target as HTMLElement | null)) play();
+    else if (id === "stopTask") stop();
   }), []);
 
-  const items: MenuEntry[] = [
-    ...(v.configs.length ? [{ type: "label", key: "l", label: "Configurations" } as MenuEntry] : []),
-    ...v.configs.map((c): MenuEntry => ({ type: "checkbox-item", key: `c:${c.name}`, label: c.name, checked: c.name === v.chosen, onSelect: () => chooseConfig(c.name) })),
-    ...(v.configs.length ? [{ type: "separator", key: "s" } as MenuEntry] : []),
+  const items_: MenuEntry[] = [
+    ...choiceEntries(items, launches, choice),
+    { type: "separator", key: "s" },
+    ...(task ? [{ type: "item", key: "run", label: `Exécuter « ${task.display} »`, shortcut: label("runTask"), onSelect: () => tasks.run(task) } as MenuEntry] : []),
+    { type: "item", key: "stop", label: "Arrêter", shortcut: label(session ? "debugStop" : "stopTask"), disabled: !session && !stopTarget, onSelect: stop },
+    { type: "separator", key: "s2" },
+    ...(task && task.source !== "run" ? [{ type: "item", key: "save", label: "Enregistrer comme configuration…", onSelect: () => tasks.saveAs(task) } as MenuEntry] : []),
+    { type: "item", key: "edit", label: "Modifier les configurations…", onSelect: () => tasks.editFile("run.toml") },
+    { type: "item", key: "debug", label: "Créer une configuration de débogage…", onSelect: createDebug },
     ...(script && nodeScript(script) ? [{ type: "item", key: "file", label: `Déboguer ${baseName(script)}…`, onSelect: () => actions.debugFile(script) } as MenuEntry] : []),
     { type: "item", key: "reload", label: "Relire .absinthe/launch.toml", onSelect: () => void refreshDebug(windowLabel) },
   ];
 
-  const button = (id: ShortcutId, text: string, icon: React.ReactNode, onClick: () => void, opts: { disabled?: boolean; color?: string } = {}) => (
+  const button = (id: ShortcutId, text: ReactNode, aria: string, icon: React.ReactNode, onClick: () => void, opts: { disabled?: boolean; color?: string } = {}) => (
     <Tooltip label={text} shortcut={label(id)} side="bottom">
-      <button type="button" aria-label={text} onClick={onClick} disabled={opts.disabled} className={`${iconBtn} ${opts.color ?? "text-text-muted hover:text-text"}`}>
+      <button type="button" aria-label={aria} onClick={onClick} disabled={opts.disabled} className={`${iconBtn} ${opts.color ?? "text-text-muted hover:text-text"}`}>
         {icon}
       </button>
     </Tooltip>
   );
 
-  const name = session ? session.name : v.chosen ?? (v.configError ? "launch.toml illisible" : "Aucune configuration");
+  const error = project.runError ?? v.configError;
+  const name = session ? session.name : task?.display ?? (choice?.kind === "launch" ? choice.name : error ? "Configuration illisible" : "Aucune configuration");
+  const hint = error ?? (session ? (stopped ? "Session arrêtée" : "Session en cours") : taskRunning ? "En cours d’exécution" : "Configuration d’exécution");
   return (
-    <div className={className} onContextMenu={(e) => menu.open(e, items)}>
+    <div className={className} onContextMenu={(e) => menu.open(e, items_)}>
       <DropdownMenu
-        items={items}
+        items={items_}
         trigger={(open) => (
-          <Tooltip label={v.configError ?? (session ? (stopped ? "Session arrêtée" : "Session en cours") : "Configuration de débogage")} side="bottom">
+          <Tooltip label={hint} side="bottom">
             <button type="button" onClick={open} className="flex h-7 max-w-[220px] items-center gap-1.5 rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
               {v.busy ? (
                 <LoaderCircle size={14} strokeWidth={1.75} className="shrink-0 animate-spin text-text-muted" />
-              ) : session ? (
+              ) : session || taskRunning ? (
                 <span className={`size-1.5 shrink-0 rounded-full ${stopped ? "bg-accent-2" : "bg-accent"}`} />
               ) : (
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" className="shrink-0 text-[var(--absinthe-syntax-type)]" aria-hidden="true">
@@ -227,23 +277,23 @@ export function DebugToolbar({ className }: { className: string }) {
         <>
           {/* Continuer while stopped, Pause while it runs (same place, as in VS Code). */}
           {stopped
-            ? button("debugStart", "Continuer", <Play size={16} strokeWidth={1.75} />, () => actions.debugOrContinue(), { color: "text-accent" })
-            : button("debugPause", "Mettre en pause", <Pause size={16} strokeWidth={1.75} />, actions.pause, { color: "text-accent" })}
-          {button("stepOver", "Pas à pas principal", <Redo2 size={16} strokeWidth={1.75} />, () => actions.step("next"), { disabled: !stopped })}
-          {button("stepInto", "Entrer", <ArrowDownToDot size={16} strokeWidth={1.75} />, () => actions.step("stepIn"), { disabled: !stopped })}
-          {button("stepOut", "Sortir", <ArrowUpFromDot size={16} strokeWidth={1.75} />, () => actions.step("stepOut"), { disabled: !stopped })}
+            ? button("debugStart", "Continuer", "Continuer", <Play size={16} strokeWidth={1.75} />, () => actions.debugOrContinue(), { color: "text-accent" })
+            : button("debugPause", "Mettre en pause", "Mettre en pause", <Pause size={16} strokeWidth={1.75} />, actions.pause, { color: "text-accent" })}
+          {button("stepOver", "Pas à pas principal", "Pas à pas principal", <Redo2 size={16} strokeWidth={1.75} />, () => actions.step("next"), { disabled: !stopped })}
+          {button("stepInto", "Entrer", "Entrer", <ArrowDownToDot size={16} strokeWidth={1.75} />, () => actions.step("stepIn"), { disabled: !stopped })}
+          {button("stepOut", "Sortir", "Sortir", <ArrowUpFromDot size={16} strokeWidth={1.75} />, () => actions.step("stepOut"), { disabled: !stopped })}
         </>
       ) : (
         <>
-          {button("debugRun", "Lancer sans débogage",
+          {button(task ? "runTask" : "debugRun", task ? runTooltip(task) : "Lancer sans débogage", "Exécuter",
             <svg width={16} height={16} viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z" fill="currentColor" /></svg>,
-            () => actions.debugOrContinue(true), { disabled: !!v.busy, color: "text-accent" })}
-          {button("debugStart", "Déboguer", <Bug />, () => actions.debugOrContinue(), { disabled: !!v.busy })}
+            play, { disabled: !!v.busy || !choice, color: "text-accent" })}
+          {button("debugStart", task && !debugName ? `Aucune configuration de débogage liée à « ${task.display} » : menu ▾ › Créer une configuration de débogage` : "Déboguer", "Déboguer", <Bug />, bug, { disabled: !!v.busy })}
         </>
       )}
-      {button("debugStop", "Arrêter",
+      {button(session ? "debugStop" : "stopTask", "Arrêter", "Arrêter",
         <svg width={16} height={16} viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>,
-        actions.stop, { disabled: !session, color: "text-danger" })}
+        stop, { disabled: !session && !stopTarget, color: "text-danger" })}
       {menu.element}
     </div>
   );

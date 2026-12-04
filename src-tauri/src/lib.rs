@@ -5,6 +5,7 @@ mod documents;
 mod git;
 mod lsp;
 mod perf;
+mod project;
 mod projects;
 mod quit;
 mod settings;
@@ -261,6 +262,12 @@ pub fn run() {
             git::git_install_module,
             git::git_install_system,
             git::git_locate,
+            project::project_profile,
+            project::task_run,
+            project::task_approve,
+            project::task_stop,
+            project::run_config_save,
+            project::tool_install,
             settings::get_settings,
             settings::set_settings,
             quit::quit_app,

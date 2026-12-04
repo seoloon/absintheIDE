@@ -6,6 +6,7 @@ import { Tooltip } from "../lib/Tooltip";
 import { editorStatus, subscribeEditorStatus } from "../editor/editorStatus";
 import { maxFrameGap, resetFrameGap } from "../lib/frameGap";
 import { ServerStatus } from "../lsp/ServerStatus";
+import { TaskStatus } from "../project/TaskStatus";
 import { BranchPicker } from "../git/BranchPicker";
 import { useRunOp } from "../git/confirmLoss";
 import { useGit } from "../git/gitStore";
@@ -14,7 +15,7 @@ import { settings } from "../lib/settings";
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
 /** Status bar (design jet-01): Git branch (its menu) and `↑n ↓m` (Pull / Push), problems and language servers; cursor,
- * indentation, encoding, line ending, language, screen and window, memory. */
+ * the running tasks (« tauri dev · :1420 »); cursor, indentation, encoding, line ending, language, screen and window, memory. */
 export interface WindowStatus { windowIndex: number; windowCount: number; monitorIndex: number | null; monitorCount: number }
 
 /** « 350 Mo », « 3,4 Go ». */
@@ -45,6 +46,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
     <footer className="mx-3 flex h-8 shrink-0 items-center gap-1 overflow-hidden">
       <GitStatusItems />
       <ServerStatus />
+      <TaskStatus />
       {perf && (
         <>
           <Tooltip label="Mode mesure (ABSINTHE_PERF=1) : latence frappe → affichage">

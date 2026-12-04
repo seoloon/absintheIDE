@@ -4,7 +4,8 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
-  | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange";
+  | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange"
+  | "runTask" | "stopTask";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -56,6 +57,9 @@ export const BINDINGS: Binding[] = [
   { id: "stepInto", label: "Pas à pas détaillé (entrer)", key: "f11", display: "F11" },
   { id: "stepOut", label: "Pas à pas sortant (sortir)", key: "f11", display: "F11", shift: true },
   { id: "toggleBreakpoint", label: "Point d’arrêt (ajouter / retirer)", key: "F9", editor: true },
+  // Tasks, as in JetBrains. Maj+F10 is also the keyboard's context menu: lists, trees and fields keep it (`keepsShiftF10`).
+  { id: "runTask", label: "Exécuter la tâche choisie", key: "f10", display: "F10", shift: true },
+  { id: "stopTask", label: "Arrêter la tâche", key: "f2", display: "F2", ctrl: true },
   // Editing: the platform's and CodeMirror's own keys, listed for the menus and « Réglages ».
   { id: "cut", label: "Couper", key: "x", mod: true, editor: true },
   { id: "copy", label: "Copier", key: "c", mod: true, editor: true },
@@ -100,5 +104,13 @@ export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.pl
  * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build, the Git panel
  * and the debugging keys stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut"].includes(id);
+  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut", "runTask", "stopTask"].includes(id);
+}
+
+/** Where Maj+F10 opens the focused element's own context menu (the keyboard's way, Windows convention) instead of
+ * running the task: a list, a tree, a menu, a field or a code editor. A terminal is not one (its key stays global). */
+export const CONTEXT_MENU_OWNERS = '[role="tree"],[role="treeitem"],[role="list"],[role="listbox"],[role="grid"],[role="menu"],input,textarea,select,[contenteditable="true"]';
+export function keepsShiftF10(target: { closest?: (selector: string) => unknown } | null): boolean {
+  if (!target?.closest || target.closest(".xterm")) return false;
+  return Boolean(target.closest(CONTEXT_MENU_OWNERS));
 }

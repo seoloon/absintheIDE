@@ -10,6 +10,7 @@ dependencies = [
  "absinthe-dap",
  "absinthe-git",
  "absinthe-lsp",
+ "absinthe-project",
  "dunce",
  "notify",
  "objc2",
@@ -82,6 +83,19 @@ dependencies = [
  "tokio",
  "toml",
  "url",
+]
+
+[[package]]
+name = "absinthe-project"
+version = "0.1.0"
+dependencies = [
+ "absinthe-core",
+ "portable-pty",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
 ]
 
 [[package]]

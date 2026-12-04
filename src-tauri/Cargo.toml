@@ -17,6 +17,7 @@ absinthe-core = { version = "0.1.0", path = "../crates/core" }
 absinthe-dap = { version = "0.1.0", path = "../crates/dap" }
 absinthe-git = { version = "0.1.0", path = "../crates/git" }
 absinthe-lsp = { version = "0.1.0", path = "../crates/lsp" }
+absinthe-project = { version = "0.1.0", path = "../crates/project" }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"

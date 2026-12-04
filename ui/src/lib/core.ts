@@ -37,7 +37,32 @@ export type CoreEvent =
   | { type: "debugBreakpoints"; workspace: number; path: string; breakpoints: Breakpoint[] }
   | { type: "gitStatus"; workspace: number; status: GitStatus | null }
   | { type: "gitOp"; workspace: number; id: number; state: { kind: "running" } | { kind: "done" } | { kind: "failed"; error: GitError } }
-  | { type: "gitLog"; workspace: number; text: string };
+  | { type: "gitLog"; workspace: number; text: string }
+  | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
+  | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null };
+
+/** What the project is made of (`absinthe_project::ProjectProfile`); `dir` / `cwd` relative to the root (`""`: the root). */
+export interface ProjectProfile {
+  technologies: { id: string; label: string; version: string | null }[];
+  packageManagers: { kind: "cargo" | "npm" | "pnpm" | "yarn" | "bun" | "uv" | "pip"; dir: string; lockfile: string | null }[];
+  scripts: Script[];
+  cargo: { members: string[]; targets: { package: string; name: string; kind: string }[] } | null;
+  services: { name: string; image: string | null }[];
+  recommendedTools: ToolHint[];
+  warnings: string[];
+}
+/** A task found in the manifests (`id`: `npm:ui:test`, `tauri::dev`, `cargo:test:absinthe-core`…). */
+export interface Script { id: string; label: string; command: string; cwd: string; source: "packageJson" | "cargo" | "tauri" | "uv" }
+/** A tool the project needs; `install`: the command proposed when it is missing. */
+export interface ToolHint { id: string; label: string; present: boolean; install: string | null }
+/** A `.absinthe/run.toml` configuration; `debug`: the `launch.toml` configuration its insect starts. */
+export interface RunConfig { name: string; command: string; cwd?: string | null; env?: Record<string, string>; debug?: string | null }
+/** A task of the project: its terminal, whether it runs, the local address its output showed. */
+export interface TaskState { task: string; term: number; running: boolean; url: string | null }
+/** What a task runs (`cwd` absolute), shown before a `run.toml` configuration first runs. */
+export interface TaskCommand { id: string; name: string; command: string; cwd: string; env: Record<string, string> }
+export type TaskOutcome = { kind: "started"; panel: PanelInfo } | { kind: "approve"; hash: string; command: TaskCommand };
+export interface ProjectState { profile: ProjectProfile | null; runs: RunConfig[]; runError: string | null; tasks: TaskState[] }
 
 /** A branch (`origin/main` for a remote one); `lastCommitTime`: Unix seconds. */
 export interface GitBranch { name: string; remote: string | null; upstream: string | null; ahead: number; behind: number; head: boolean; lastCommitTime: number }
@@ -214,5 +239,13 @@ export const core = {
   gitInstallModule: () => invoke<void>("git_install_module"),
   gitInstallSystem: (window: string, command: string) => invoke<PanelInfo>("git_install_system", { window, command }),
   /** Rejects with a `GitMissing`. */
+  projectProfile: (window: string) => invoke<ProjectState>("project_profile", { window }),
+  /** A detected script's id, or `run:<name>` for a `.absinthe/run.toml` configuration. */
+  taskRun: (window: string, id: string) => invoke<TaskOutcome>("task_run", { window, id }),
+  taskApprove: (window: string, hash: string) => invoke<void>("task_approve", { window, hash }),
+  taskStop: (window: string, id: string) => invoke<void>("task_stop", { window, id }),
+  runConfigSave: (window: string, config: RunConfig) => invoke<void>("run_config_save", { window, config }),
+  /** A recommended tool's install command (the core's), typed in a new terminal once the user confirmed. */
+  toolInstall: (window: string, id: string) => invoke<PanelInfo>("tool_install", { window, id }),
   gitLocate: () => invoke<{ program: string; version: [number, number, number]; source: "user" | "system" | "module" }>("git_locate"),
 };

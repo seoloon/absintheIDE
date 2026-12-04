@@ -19,6 +19,10 @@ use scrollback::Scrollback;
 
 pub const SCROLLBACK_BYTES: usize = 1 << 20;
 
+/// Sees every chunk of a terminal's output as it is read, before any view (a task's address finder): called on the
+/// PTY reader's thread, with no lock held. Keep it quick, it delays the output.
+pub type Observer = Box<dyn FnMut(&[u8]) + Send>;
+
 /// Where a terminal's output goes (a window's channel). `false` = the view is gone.
 pub trait TermOutput: Send {
     fn send(&self, bytes: Vec<u8>) -> bool;
@@ -59,7 +63,7 @@ pub fn default_shell_name() -> String {
     std::path::Path::new(&prog).file_stem().map_or(prog.clone(), |s| s.to_string_lossy().into_owned())
 }
 
-fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Condvar)>) {
+fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Condvar)>, mut observer: Option<Observer>) {
     let (lock, cvar) = &*shared;
     let mut buf = [0u8; 16 * 1024];
     loop {
@@ -67,6 +71,9 @@ fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Con
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
+        if let Some(see) = observer.as_mut() {
+            see(&buf[..n]);
+        }
         let mut s = lock.lock().unwrap();
         s.history.push(&buf[..n]);
         s.total += n as u64;
@@ -96,10 +103,11 @@ impl Terminals {
     }
 
     pub fn spawn(&self, cwd: &Path, cols: u16, rows: u16) -> Result<TermId, String> {
-        self.spawn_cmd(default_shell(), cwd, cols, rows)
+        self.spawn_cmd(default_shell(), cwd, cols, rows, None)
     }
 
-    pub fn spawn_cmd(&self, mut cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16) -> Result<TermId, String> {
+    /// `cmd` in a new PTY (its environment: `CommandBuilder::env`); `observer` sees its output first.
+    pub fn spawn_cmd(&self, mut cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
         cmd.cwd(cwd);
         let pair = native_pty_system().openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
         let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
@@ -111,7 +119,7 @@ impl Terminals {
             Condvar::new(),
         ));
         let for_reader = shared.clone();
-        std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader)).map_err(|e| e.to_string())?;
+        std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader, observer)).map_err(|e| e.to_string())?;
         let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let term = Term { writer: Mutex::new(writer), master: Mutex::new(pair.master), child: Mutex::new(child), shared };
         self.map.lock().unwrap().insert(id, Arc::new(term));
@@ -163,6 +171,39 @@ impl Terminals {
         }
     }
 
+    /// `None` while the terminal's process runs; then whether it succeeded. Unknown terminal (closed): an error.
+    pub fn exit_status(&self, id: TermId) -> Result<Option<bool>, String> {
+        let term = self.get(id)?;
+        let status = term.child.lock().unwrap().try_wait().map_err(|e| e.to_string())?;
+        Ok(status.map(|s| s.success()))
+    }
+
+    /// Ends the terminal's process and every process it started (a dev server under `pnpm` under the shell), keeping
+    /// the terminal and its output. Blocking (reads the process table): call from a blocking task.
+    pub fn stop(&self, id: TermId) -> Result<(), String> {
+        let term = self.get(id)?;
+        let mut child = term.child.lock().unwrap();
+        if let Some(pid) = child.process_id()
+            && let Ok(mut sys) = sysinfo::System::new()
+        {
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            // Children first, found from the shell down, before the shell itself is gone.
+            let mut tree = vec![sysinfo::Pid::from_u32(pid)];
+            let mut i = 0;
+            while i < tree.len() {
+                let parent = tree[i];
+                tree.extend(sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(pid, _)| *pid));
+                i += 1;
+            }
+            for pid in tree.iter().skip(1).rev() {
+                if let Some(p) = sys.process(*pid) {
+                    p.kill();
+                }
+            }
+        }
+        child.kill().or_else(|e| if child.try_wait().ok().flatten().is_some() { Ok(()) } else { Err(e) }).map_err(|e| e.to_string())
+    }
+
     /// Bytes received from the PTY since spawn.
     pub fn bytes(&self, id: TermId) -> Result<u64, String> {
         Ok(self.get(id)?.shared.0.lock().unwrap().total)
@@ -206,7 +247,9 @@ mod tests {
     fn terminal_output_reaches_attached_view_and_history() {
         let terms = Terminals::default();
         let (tx, rx) = mpsc::channel();
-        let id = terms.spawn_cmd(echo_cmd(), &std::env::temp_dir(), 80, 24).unwrap();
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let observer: Observer = Box::new(move |b: &[u8]| { let _ = seen_tx.send(b.len()); });
+        let id = terms.spawn_cmd(echo_cmd(), &std::env::temp_dir(), 80, 24, Some(observer)).unwrap();
         terms.attach(id, Box::new(Collector(tx))).unwrap();
         let mut got = Vec::new();
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -221,6 +264,7 @@ mod tests {
         }
         assert!(String::from_utf8_lossy(&got).contains("absinthe-ok"), "got: {:?}", String::from_utf8_lossy(&got));
         assert!(terms.bytes(id).unwrap() > 0);
+        assert!(seen_rx.try_iter().sum::<usize>() > 0, "the observer saw the output");
         terms.kill(id);
         assert!(terms.bytes(id).is_err(), "killed terminal is forgotten");
     }

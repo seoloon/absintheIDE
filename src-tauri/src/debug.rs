@@ -10,7 +10,7 @@ use absinthe_core::changeset::{apply, Rope};
 use absinthe_core::document::Document;
 use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{WindowId, WorkspaceId};
-use absinthe_core::persist::Store;
+use absinthe_core::persist::{Store, DEBUG_APPROVED};
 use absinthe_core::project::is_within;
 use absinthe_dap::breakpoints::STATE;
 use absinthe_dap::launch::{self, LaunchConfig};
@@ -146,27 +146,16 @@ pub fn changed(core: &Core, ws: WorkspaceId, d: &Document, before: Option<Rope>,
     Some((d.path.clone(), list))
 }
 
-/// Configurations of `.absinthe/launch.toml` the user has seen and allowed, by fingerprint, per project: a file that
-/// came with the project (a clone) runs nothing before its command is shown.
-const APPROVED: &str = "debug-approved";
-
 /// The fingerprint of a configuration: of its TOML as the IDE writes it (keys sorted), so any change is asked again.
+/// Allowed ones are kept per project under `DEBUG_APPROVED`: a file that came with the project (a clone) runs nothing
+/// before its command is shown.
 pub fn fingerprint(config: &LaunchConfig) -> Result<String, String> {
     let text = launch::to_toml(&launch::LaunchFile { configurations: vec![config.clone()] })?;
     Ok(absinthe_core::persist::fingerprint(text.as_bytes()))
 }
 
-fn approved(store: &Store, root: &Path) -> Vec<String> {
-    store.load_project::<Vec<String>>(root, APPROVED).unwrap_or_default()
-}
-
 fn approve(store: &Store, root: &Path, hash: &str) -> Result<(), String> {
-    let mut all = approved(store, root);
-    if !all.iter().any(|h| h == hash) {
-        all.push(hash.to_string());
-        store.save_project(root, APPROVED, &all).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    store.approve(root, DEBUG_APPROVED, hash).map_err(|e| e.to_string())
 }
 
 /// What a configuration runs, shown before it first does: the resolved `launch` / `attach` arguments.
@@ -222,7 +211,7 @@ pub enum StartOutcome {
 /// `Some(outcome)`: the configuration is not allowed in this project (yet, or any more since it changed).
 fn gate(store: &Store, root: &Path, config: &LaunchConfig, arguments: &Value) -> Option<StartOutcome> {
     let hash = fingerprint(config).unwrap_or_default();
-    if !hash.is_empty() && approved(store, root).contains(&hash) {
+    if store.is_approved(root, DEBUG_APPROVED, &hash) {
         return None;
     }
     Some(StartOutcome::Approve { hash, command: command(arguments) })

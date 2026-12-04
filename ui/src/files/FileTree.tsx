@@ -12,6 +12,7 @@ import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { errorCounts, isUnder } from "../lsp/problems";
 import { changeColor, useGit } from "../git/gitStore";
 import { useCompareWith } from "../git/compare";
+import { DetectedProject } from "../project/DetectedProject";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -321,6 +322,7 @@ export function FileTree(_: IDockviewPanelProps) {
       >
         {rows.map((r) => r())}
       </div>
+      <DetectedProject />
       {menu.element}
       {compare.element}
     </div>

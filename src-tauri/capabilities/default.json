@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Every Absinthe window: window chrome, events, file dialog, opening web links in the system browser.",
+  "description": "Every Absinthe window: window chrome, events, file dialog, opening web links in the system browser (and a task's local address, any port).",
   "windows": [
     "*"
   ],
@@ -13,6 +13,10 @@
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
     "dialog:allow-open",
-    "opener:allow-default-urls"
+    "opener:allow-default-urls",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "http://localhost:*" }, { "url": "http://127.0.0.1:*" }, { "url": "https://localhost:*" }, { "url": "https://127.0.0.1:*" }]
+    }
   ]
 }

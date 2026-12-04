@@ -24,7 +24,7 @@ import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
-import { isMac, terminalKeeps } from "./keymap";
+import { isMac, keepsShiftF10, terminalKeeps } from "./keymap";
 import { bindShortcuts } from "./shortcuts";
 import { editorCommands } from "../editor/commands";
 import { DebugConsole, DebugPanel } from "../debug/DebugConsole";
@@ -33,6 +33,7 @@ import { GitPanel } from "../git/GitPanel";
 import { DiffPanel } from "../git/DiffPanel";
 import { HistoryPanel } from "../git/HistoryPanel";
 import { bindGit } from "../git/gitStore";
+import { bindProject } from "../project/projectStore";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -133,6 +134,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       const target = e.target as HTMLElement | null;
       if ((id === "save" || id === "find") && target?.closest?.(".cm-editor")) return;
       if (target?.closest?.(".xterm") && terminalKeeps(id, isMac)) return;
+      // Maj+F10 in a list, a tree or a field: its own context menu (the keyboard's), not the task.
+      if (id === "runTask" && keepsShiftF10(target)) return;
       e.preventDefault();
       const active = api.activePanel;
       switch (id) {
@@ -188,6 +191,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   // Git: the core's status of the project, mirrored here (activity bar, status bar, title bar, tree, panel).
   useEffect(() => bindGit(windowLabel, workspace.id), [windowLabel, workspace.id]);
+
+  // The project's profile and tasks (run island, « Projet détecté », status bar).
+  useEffect(() => bindProject(windowLabel, workspace.id, workspace.root), [windowLabel, workspace.id, workspace.root]);
 
   // Debugging: the core's sessions, mirrored here; a stop opens its file in this window (if it started it or has focus).
   const openRef = useRef<(path: string) => void>(() => {});

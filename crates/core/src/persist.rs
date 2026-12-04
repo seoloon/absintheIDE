@@ -83,6 +83,11 @@ pub struct Store {
     dir: PathBuf,
 }
 
+/// What a file that came with the project (a clone) would run, allowed by the user once its command was shown: by
+/// fingerprint, per project. `.absinthe/launch.toml` configurations, and `.absinthe/run.toml` ones.
+pub const DEBUG_APPROVED: &str = "debug-approved";
+pub const RUN_APPROVED: &str = "run-approved";
+
 /// SHA-256 of `data`, in hex.
 pub fn fingerprint(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
@@ -144,6 +149,21 @@ impl Store {
         let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let key = canonical.to_string_lossy().replace('\\', "/");
         self.dir.join(folder).join(format!("{}.json", fingerprint(key.as_bytes())))
+    }
+
+    /// Whether the user allowed what `hash` fingerprints in this project (`kind`: `DEBUG_APPROVED`, `RUN_APPROVED`).
+    pub fn is_approved(&self, root: &Path, kind: &str, hash: &str) -> bool {
+        !hash.is_empty() && self.load_project::<Vec<String>>(root, kind).unwrap_or_default().iter().any(|h| h == hash)
+    }
+
+    /// The user saw what `hash` fingerprints and allowed it in this project.
+    pub fn approve(&self, root: &Path, kind: &str, hash: &str) -> io::Result<()> {
+        let mut all = self.load_project::<Vec<String>>(root, kind).unwrap_or_default();
+        if !all.iter().any(|h| h == hash) {
+            all.push(hash.to_string());
+            self.save_project(root, kind, &all)?;
+        }
+        Ok(())
     }
 
     pub fn load_layout(&self, root: &Path) -> Option<WorkspaceLayout> {
@@ -242,6 +262,21 @@ mod tests {
         assert_eq!(r.len(), 20);
         assert_eq!(r[0].path, "/p10");
         assert_eq!(r.iter().filter(|p| p.path == "/p10").count(), 1);
+    }
+
+    #[test]
+    fn approvals_are_per_project_and_per_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let (a, b) = (Path::new("C:/a"), Path::new("C:/b"));
+        assert!(!store.is_approved(a, RUN_APPROVED, "h"));
+        store.approve(a, RUN_APPROVED, "h").unwrap();
+        store.approve(a, RUN_APPROVED, "h").unwrap();
+        assert!(store.is_approved(a, RUN_APPROVED, "h"));
+        assert!(!store.is_approved(b, RUN_APPROVED, "h"), "another project");
+        assert!(!store.is_approved(a, DEBUG_APPROVED, "h"), "another kind");
+        assert!(!store.is_approved(a, RUN_APPROVED, ""), "no fingerprint, never allowed");
+        assert_eq!(store.load_project::<Vec<String>>(a, RUN_APPROVED).unwrap(), ["h"]);
     }
 
     #[test]

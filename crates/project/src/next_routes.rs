@@ -1,5 +1,5 @@
 //! The pages of a Next.js app (« Routes » panel): `app/**/page.tsx` (App Router) and `pages/**` (Pages
-//! Router), with or without `src/`. To move to `crates/project` in Phase 3.
+//! Router), with or without `src/`.
 
 use std::path::{Path, PathBuf};
 

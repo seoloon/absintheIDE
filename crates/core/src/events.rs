@@ -3,7 +3,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 
-use crate::ids::{DocId, PanelId, WindowId, WorkspaceId};
+use crate::ids::{DocId, PanelId, TermId, WindowId, WorkspaceId};
 use crate::registry::{DropTarget, PanelInfo};
 use crate::settings::Settings;
 
@@ -57,6 +57,12 @@ pub enum CoreEvent {
     GitOp { workspace: WorkspaceId, id: u64, state: GitOpState },
     /// New text of the project's Git output (« Sortie › Git »), sent at most every 200 ms.
     GitLog { workspace: WorkspaceId, text: String },
+    /// What the project is made of (`absinthe_project::ProjectProfile`), detected again when a manifest changes
+    /// (also `.absinthe/run.toml`: the window reads its configurations again).
+    ProjectProfile { workspace: WorkspaceId, profile: serde_json::Value },
+    /// A task of the project (`task`: its id) runs in terminal `term`, or ended; `url`: the local address its output
+    /// showed (`http://localhost:1420/`).
+    TaskState { workspace: WorkspaceId, task: String, term: TermId, running: bool, url: Option<String> },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -124,6 +130,15 @@ mod tests {
         assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "gitOp", "workspace": 3, "id": 7, "state": { "kind": "failed", "error": error } }));
         let ev = CoreEvent::GitOp { workspace: WorkspaceId(3), id: 8, state: GitOpState::Running };
         assert_eq!(serde_json::to_value(ev).unwrap()["state"], serde_json::json!({ "kind": "running" }));
+    }
+
+    #[test]
+    fn task_state_serializes_flat() {
+        let ev = CoreEvent::TaskState { workspace: WorkspaceId(2), task: "npm:ui:dev".into(), term: TermId(4), running: true, url: Some("http://localhost:5173/".into()) };
+        assert_eq!(
+            serde_json::to_value(ev).unwrap(),
+            serde_json::json!({ "type": "taskState", "workspace": 2, "task": "npm:ui:dev", "term": 4, "running": true, "url": "http://localhost:5173/" })
+        );
     }
 
     #[test]
