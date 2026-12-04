@@ -553,11 +553,16 @@ pub async fn git_show(core: State<'_, Core>, window: WindowId, oid: String) -> R
     repo_of(&core, &window)?.1.show(&oid).await.map_err(|e| describe(&e))
 }
 
+/// The most commits one `git_log` call reads (the UI's pages are 500).
+pub const MAX_LOG_PAGE: usize = 5000;
+
 /// A page of the window's history (« Historique »), its graph continuing the previous page's: `skip` 0 starts again
 /// (another query, the refs moved). `path`: one file's history (from the repository root).
 #[tauri::command]
-pub async fn git_log(core: State<'_, Core>, window: WindowId, query: LogQuery) -> Result<LogPage, String> {
+pub async fn git_log(core: State<'_, Core>, window: WindowId, mut query: LogQuery) -> Result<LogPage, String> {
     let (_, repo) = repo_of(&core, &window)?;
+    // A window asks pages; never the whole history at once.
+    query.limit = query.limit.clamp(1, MAX_LOG_PAGE);
     if let Some(path) = &query.path {
         in_repo(&repo, path)?;
     }
@@ -777,7 +782,7 @@ mod tests {
         let args = ["remote", "add", "o", "https://me:ghp_secret@github.com/o/r.git"];
         let line = redact(&logged(&format!("git {}", args.join(" ")), "fatal: unable to access 'https://me:ghp_secret@github.com/o/r.git/'\n"));
         assert!(!line.contains("ghp_secret"), "{line}");
-        assert!(line.contains("https://me@github.com/o/r.git"));
+        assert!(line.contains("https://•••@github.com/o/r.git"));
         let e = GitError::AuthRequired { command: "git push https://me:ghp_secret@h/r".into(), output: "x https://me:ghp_secret@h/r".into() };
         assert!(!describe(&e).contains("ghp_secret") && !serde_json::to_string(&e.redacted()).unwrap().contains("ghp_secret"));
     }

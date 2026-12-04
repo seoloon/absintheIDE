@@ -27,8 +27,11 @@ pub struct Branch {
 #[serde(rename_all = "camelCase")]
 pub struct Remote {
     pub name: String,
+    /// Without credentials (`redact`).
     pub fetch_url: String,
     pub push_url: String,
+    /// Its web page (« Ouvrir sur GitHub »), `None` for a local one (`forge::remote_web_url`).
+    pub web: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -96,12 +99,16 @@ impl Repo {
             let i = match remotes.iter().position(|r| r.name == name) {
                 Some(i) => i,
                 None => {
-                    remotes.push(Remote { name: name.into(), fetch_url: String::new(), push_url: String::new() });
+                    remotes.push(Remote { name: name.into(), fetch_url: String::new(), push_url: String::new(), web: None });
                     remotes.len() - 1
                 }
             };
-            let slot = if kind == "(push)" { &mut remotes[i].push_url } else { &mut remotes[i].fetch_url };
-            *slot = without_password(url);
+            if kind == "(push)" {
+                remotes[i].push_url = without_password(url);
+            } else {
+                remotes[i].fetch_url = without_password(url);
+                remotes[i].web = crate::forge::remote_web_url(url);
+            }
         }
         Ok(remotes)
     }
@@ -174,7 +181,7 @@ impl Repo {
     }
 }
 
-/// Every URL of `text` (a command line, git's output) without its password: what the IDE logs or shows.
+/// Every URL of `text` (a command line, git's output) without its credentials: what the IDE logs or shows.
 pub fn redact(text: &str) -> String {
     let stop = |c: char| c.is_whitespace() || "'\"`<>()".contains(c);
     let flush = |token: &str| if token.contains("://") { without_password(token) } else { token.to_string() };
@@ -191,16 +198,23 @@ pub fn redact(text: &str) -> String {
     out + &flush(&token)
 }
 
-/// `https://user:token@host/…` → `https://user@host/…`: the IDE never shows nor keeps a credential.
+/// The IDE never shows nor keeps a credential. HTTP(S): the whole user part is masked, a token is often the user
+/// (`https://ghp_…@host`, `https://user:token@host` → `https://•••@host`). Other schemes (`ssh://git@host`) keep their
+/// user, never a password; scp-style `git@host:o/r` has no `://` and stays as it is.
 fn without_password(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else { return url.into() };
     let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
-    match authority.rsplit_once('@') {
-        Some((userinfo, _)) if userinfo.contains(':') => {
-            let (user, host) = (userinfo.split(':').next().unwrap_or_default(), &rest[userinfo.len() + 1..]);
-            if user.is_empty() { format!("{scheme}://{host}") } else { format!("{scheme}://{user}@{host}") }
-        }
-        _ => url.into(),
+    let Some((userinfo, _)) = authority.rsplit_once('@') else { return url.into() };
+    let host = &rest[userinfo.len() + 1..];
+    // `ends_with`: a token of `redact` may hold text before the scheme (`url=https://…`).
+    let lower = scheme.to_ascii_lowercase();
+    if lower.ends_with("http") || lower.ends_with("https") {
+        return format!("{scheme}://•••@{host}");
+    }
+    match userinfo.split_once(':') {
+        Some(("", _)) => format!("{scheme}://{host}"),
+        Some((user, _)) => format!("{scheme}://{user}@{host}"),
+        None => url.into(),
     }
 }
 
@@ -237,15 +251,23 @@ mod tests {
 
     #[test]
     fn remote_urls_lose_their_password() {
-        assert_eq!(without_password("https://user:ghp_secret@github.com/o/r.git"), "https://user@github.com/o/r.git");
-        assert_eq!(without_password("https://:token@host/r"), "https://host/r");
-        assert_eq!(without_password("https://user@host/a:b@c"), "https://user@host/a:b@c");
+        // HTTP(S): the whole user part, a token being often the user.
+        assert_eq!(without_password("https://user:ghp_secret@github.com/o/r.git"), "https://•••@github.com/o/r.git");
+        assert_eq!(without_password("https://ghp_secret@github.com/o/r.git"), "https://•••@github.com/o/r.git", "token as the user");
+        assert_eq!(without_password("https://:token@host/r"), "https://•••@host/r");
+        assert_eq!(without_password("HTTP://u:p@host:8080/r"), "HTTP://•••@host:8080/r");
+        assert_eq!(without_password("https://user@host/a:b@c"), "https://•••@host/a:b@c", "an @ in the path is not userinfo");
+        assert_eq!(without_password("https://github.com/o/r.git"), "https://github.com/o/r.git", "no userinfo");
+        // ssh and scp-style keep their user, never a password.
         assert_eq!(without_password("git@github.com:o/r.git"), "git@github.com:o/r.git");
         assert_eq!(without_password("ssh://git@host:22/r"), "ssh://git@host:22/r");
+        assert_eq!(without_password("ssh://git:secret@host/r"), "ssh://git@host/r");
         // Command lines and git's output: every URL, wherever it sits.
-        assert_eq!(redact("git remote add o https://u:ghp_x@h/r.git"), "git remote add o https://u@h/r.git");
-        assert_eq!(redact("fatal: unable to access 'https://u:ghp_x@h/r.git/': 403\n"), "fatal: unable to access 'https://u@h/r.git/': 403\n");
-        assert_eq!(redact("To https://:tok@h/r\n ! [rejected]"), "To https://h/r\n ! [rejected]");
+        assert_eq!(redact("git remote add o https://u:ghp_x@h/r.git"), "git remote add o https://•••@h/r.git");
+        assert_eq!(redact("git remote add o https://ghp_x@h/r.git"), "git remote add o https://•••@h/r.git");
+        assert_eq!(redact("fatal: unable to access 'https://u:ghp_x@h/r.git/': 403\n"), "fatal: unable to access 'https://•••@h/r.git/': 403\n");
+        assert_eq!(redact("To https://:tok@h/r\n ! [rejected]"), "To https://•••@h/r\n ! [rejected]");
+        assert_eq!(redact("url=https://ghp_x@h/r"), "url=https://•••@h/r");
         assert_eq!(redact("Auto-merging a:b@c.rs"), "Auto-merging a:b@c.rs", "not a URL");
     }
 }

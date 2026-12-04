@@ -4,6 +4,11 @@ import type { GitCommit, GraphRow, PullRequest } from "../lib/core";
 /** A row's height (jet-01 Git: 6 px padding around the subject and its line) and the lanes' spacing. */
 export const ROW = 46;
 export const LANE = 14;
+/** Commits read per page, and at most per `git_log` call (the core's `MAX_LOG_PAGE`). */
+export const PAGE = 500;
+const MAX = 5000;
+/** A reload reads as many commits as were shown, by whole pages and bounded (the list keeps its scroll). */
+export const reloadLimit = (loaded: number) => Math.min(MAX, Math.max(PAGE, Math.ceil(loaded / PAGE) * PAGE));
 /** The lanes' colors (accent, then the syntax hues), by `GraphRow.color` modulo their number. */
 export const GRAPH_COLORS = [
   "var(--color-accent)", "var(--absinthe-syntax-type)", "var(--absinthe-syntax-keyword)", "var(--absinthe-syntax-function)",

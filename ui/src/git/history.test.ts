@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checksText, edgePath, lanesOf, matches, prBadge, prCreateCommand, relativeDate } from "./history.ts";
+import { checksText, edgePath, lanesOf, matches, prBadge, prCreateCommand, relativeDate, reloadLimit } from "./history.ts";
+
+test("a_reload_reads_the_pages_shown_never_more_than_the_core_gives", () => {
+  assert.equal(reloadLimit(0), 500);
+  assert.equal(reloadLimit(501), 1000);
+  assert.equal(reloadLimit(12_345), 5000, "the core's cap: the rest comes back by scrolling");
+});
 
 test("relative_dates_as_in_jet01", () => {
   const now = new Date(2026, 11, 4, 15, 0).getTime() / 1000; // a Friday

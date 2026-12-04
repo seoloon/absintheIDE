@@ -41,7 +41,8 @@ export type CoreEvent =
 
 /** A branch (`origin/main` for a remote one); `lastCommitTime`: Unix seconds. */
 export interface GitBranch { name: string; remote: string | null; upstream: string | null; ahead: number; behind: number; head: boolean; lastCommitTime: number }
-export interface GitRemote { name: string; fetchUrl: string; pushUrl: string }
+/** URLs without credentials; `web`: its page (`null` for a local remote). */
+export interface GitRemote { name: string; fetchUrl: string; pushUrl: string; web: string | null }
 export interface GitStash { index: number; message: string; oid: string }
 export interface GitWorktree { path: string; branch: string | null; head: string | null; locked: boolean; prunable: boolean; current: boolean }
 /** A file's content for the diff view (`text`: UTF-8 without NUL; `exists: false`: absent from that revision). */
@@ -199,7 +200,7 @@ export const core = {
   gitChangedFrom: (window: string, rev: string) => invoke<string[]>("git_changed_from", { window, rev }),
   gitShow: (window: string, oid: string) => invoke<{ body: string; files: { path: string; origPath: string | null; added: number; removed: number; binary: boolean }[] }>("git_show", { window, oid }),
   /** A page of history; `skip: 0` starts again (the core continues the graph from page to page). */
-  gitLog: (window: string, query: LogQuery) => invoke<{ commits: GitCommit[]; graph: GraphRow[] }>("git_log", { window, query }),
+  gitLog: (window: string, query: LogQuery) => invoke<{ commits: GitCommit[]; graph: GraphRow[]; stale: boolean }>("git_log", { window, query }),
   gitWebUrl: (window: string) => invoke<string | null>("git_web_url", { window }),
   gitPr: (window: string) => invoke<PrInfo>("git_pr", { window }),
   /** `gh pr create`; the new pull request's URL. */

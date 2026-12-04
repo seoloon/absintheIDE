@@ -1,5 +1,6 @@
 import type { DockviewApi, Direction } from "dockview-react";
 import { core, onCore } from "../lib/core";
+import { closeIfGone } from "./removal";
 import type { DropTarget, PanelInfo } from "./types";
 
 const direction: Record<DropTarget["position"], Direction> = {
@@ -86,18 +87,11 @@ function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
   requestAnimationFrame(apply);
 }
 
-/** Docks being rebuilt by resetLayout: their panels leave dockview but stay open in the core. */
-const resetting = new WeakSet<DockviewApi>();
-
 /** « Réinitialiser la disposition » (cahier §3.2): same panels, default arrangement. Terminals and documents keep running. */
 export async function resetLayout(api: DockviewApi, windowLabel: string) {
   const panels = await core.listPanels(windowLabel);
-  resetting.add(api);
-  try {
-    api.clear();
-  } finally {
-    resetting.delete(api);
-  }
+  // The same panels come back in this task: they stay open in the core (`closeIfGone`).
+  api.clear();
   buildDefault(api, panels);
 }
 
@@ -142,8 +136,8 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
     else panels.forEach((p) => place(api, p, null));
 
     const removed = api.onDidRemovePanel((p) => {
-      if (movedAway.delete(p.id) || resetting.has(api)) return;
-      void core.closePanel(windowLabel, p.id);
+      if (movedAway.delete(p.id)) return;
+      closeIfGone(p.id, (id) => !!api.getPanel(id), (id) => void core.closePanel(windowLabel, id));
     });
     // Design jet-01: the explorer (and « Routes ») are side panels without a tab bar when alone in their group: the
     // activity bar switches between them.

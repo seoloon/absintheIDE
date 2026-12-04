@@ -96,8 +96,7 @@ async fn file_at_applies_eol_filters() {
     // The left side of a root commit's diff: absent, not an error; a later commit's parent has the file.
     let root = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
     assert_eq!(repo.file_at(Rev::Commit(format!("{root}^")), "f.txt").await.unwrap(), None);
-    commit(dir, "f.txt", "c
-", "second");
+    commit(dir, "f.txt", "c\n", "second");
     assert!(repo.file_at(Rev::Commit("HEAD^".into()), "f.txt").await.unwrap().is_some());
 }
 
@@ -109,10 +108,8 @@ async fn file_at_reports_a_failing_filter() {
     git(dir, &["config", "filter.broken.clean", "cat"]);
     git(dir, &["config", "filter.broken.smudge", "false"]);
     git(dir, &["config", "filter.broken.required", "true"]);
-    commit(dir, ".gitattributes", "f.txt filter=broken
-", "attributes");
-    commit(dir, "f.txt", "content
-", "f");
+    commit(dir, ".gitattributes", "f.txt filter=broken\n", "attributes");
+    commit(dir, "f.txt", "content\n", "f");
 
     let read = open(dir).await.file_at(Rev::Head, "f.txt").await;
     assert!(matches!(&read, Err(GitError::Failed { stderr, .. }) if !stderr.is_empty()), "{read:?}");
@@ -123,14 +120,11 @@ async fn status_detects_merge_conflict() {
     let tmp = tempdir();
     let dir = tmp.path();
     init(dir, false);
-    commit(dir, "f.txt", "base
-", "base");
+    commit(dir, "f.txt", "base\n", "base");
     git(dir, &["checkout", "-q", "-b", "other"]);
-    commit(dir, "f.txt", "other
-", "other");
+    commit(dir, "f.txt", "other\n", "other");
     git(dir, &["checkout", "-q", "main"]);
-    commit(dir, "f.txt", "main
-", "main");
+    commit(dir, "f.txt", "main\n", "main");
     git_in(dir, &["merge", "other"], true);
 
     let status = open(dir).await.status().await.unwrap();
@@ -150,8 +144,7 @@ async fn log_of_an_unborn_branch_is_empty() {
     assert_eq!(subjects(true).await, Vec::<String>::new());
 
     // Another branch has commits: « Toutes les branches » shows them.
-    commit(dir, "a.txt", "1
-", "one");
+    commit(dir, "a.txt", "1\n", "one");
     git(dir, &["checkout", "-q", "--orphan", "new"]);
     assert_eq!(subjects(false).await, Vec::<String>::new());
     assert_eq!(subjects(true).await, ["one"]);
@@ -215,8 +208,7 @@ async fn discover_from_subfolder_and_from_worktree() {
     assert!(Repo::discover(runner().await, outside.path()).await.unwrap().is_none());
     // A repository git refuses is not « no repository »: git's own message is kept for the UI.
     let broken = tempdir();
-    std::fs::write(broken.path().join(".git"), "gitdir: nowhere
-").unwrap();
+    std::fs::write(broken.path().join(".git"), "gitdir: nowhere\n").unwrap();
     let refused = Repo::discover(runner().await, broken.path()).await.err();
     assert!(matches!(&refused, Some(GitError::Failed { stderr, .. }) if !stderr.is_empty()), "{refused:?}");
 
@@ -272,6 +264,18 @@ mod git {
 
         let out_of_turn = LogPages::default().page(&repo, query(3, 3)).await.unwrap();
         assert_eq!((out_of_turn.commits, out_of_turn.graph), (second.commits, second.graph));
+
+        // The history moves between two pages (a commit on another branch, as a fetch would bring): the next page
+        // says so instead of overlapping, and a read from the first commit starts again.
+        assert!(!pages.page(&repo, query(6, 3)).await.unwrap().stale);
+        git(dir, &["checkout", "-q", "-b", "later", "f"]);
+        commit(dir, "l.txt", "1\n", "later");
+        git(dir, &["checkout", "-q", "main"]);
+        let moved = pages.page(&repo, query(8, 3)).await.unwrap();
+        assert!(moved.stale && moved.commits.is_empty());
+        let again = pages.page(&repo, query(0, 3)).await.unwrap();
+        assert!(!again.stale);
+        assert_eq!(again.commits[0].subject, "later", "the newest tip first");
 
         // One file's history: one straight lane, whatever its commits' parents.
         let file = LogPages::default().page(&repo, LogQuery { path: Some("a.txt".into()), limit: 10, ..LogQuery::default() }).await.unwrap();

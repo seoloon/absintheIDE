@@ -1,20 +1,27 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { IconButton } from "@coresys/cscl-ui";
+import { IconButton, useContextMenu } from "@coresys/cscl-ui";
 import { core, type GitCommit } from "../lib/core";
+import { copyText, useFail } from "../lib/clipboard";
 import { fileType } from "../lib/fileType";
 import { Tooltip } from "../lib/Tooltip";
 import { useWorkbench } from "../workbench/context";
-import { useOpenDiff } from "./compare";
-import { splitPath } from "./gitStore";
+import { isMac, matchShortcut } from "../workbench/keymap";
+import { useShortcutLabel } from "../workbench/shortcuts";
+import { repoAbsolute, useOpenDiff } from "./compare";
+import { setHistoryPath, splitPath, useGit } from "./gitStore";
 
 type Detail = Awaited<ReturnType<typeof core.gitShow>>;
 
 /** A commit of « Historique »: its message, author and date, and its files with `+a −b` (a merge: against its first
  * parent); a click on a file opens its diff `commit^ ↔ commit`. */
 export function CommitDetails({ commit, onClose }: { commit: GitCommit; onClose: () => void }) {
-  const { windowLabel } = useWorkbench();
+  const { windowLabel, openFile, revealFile } = useWorkbench();
+  const root = useGit().info?.root ?? "";
   const openDiff = useOpenDiff();
+  const menu = useContextMenu();
+  const fail = useFail();
+  const shortcut = useShortcutLabel();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -26,6 +33,20 @@ export function CommitDetails({ commit, onClose }: { commit: GitCommit; onClose:
   }, [commit.oid, windowLabel]);
   // The left side of a root commit's diff is empty (the core answers « absent » for `<root>^`).
   const diff = (f: Detail["files"][number]) => openDiff({ kind: "rev", rev: `${commit.oid}^`, path: f.origPath ?? f.path }, { kind: "rev", rev: commit.oid, path: f.path });
+  const fileMenu = (e: React.MouseEvent, f: Detail["files"][number]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const abs = repoAbsolute(f.path, root);
+    menu.open(e, [
+      { type: "item", key: "diff", label: "Ouvrir le diff", shortcut: "Entrée", onSelect: () => diff(f) },
+      { type: "item", key: "open", label: "Ouvrir le fichier", onSelect: () => openFile(abs) },
+      { type: "item", key: "cmp", label: "Comparer avec la copie de travail", onSelect: () => openDiff({ kind: "rev", rev: commit.oid, path: f.path }, { kind: "worktree", path: abs }) },
+      { type: "item", key: "history", label: "Historique du fichier", onSelect: () => setHistoryPath(f.path) },
+      { type: "separator", key: "s" },
+      { type: "item", key: "copy", label: "Copier le chemin", shortcut: shortcut("copy"), onSelect: () => void copyText(f.path, fail) },
+      { type: "item", key: "reveal", label: "Afficher dans l’explorateur", onSelect: () => revealFile(abs) },
+    ]);
+  };
   const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(commit.time * 1000));
 
   return (
@@ -59,6 +80,8 @@ export function CommitDetails({ commit, onClose }: { commit: GitCommit; onClose:
                   role="listitem"
                   title={f.origPath ? `${f.origPath} → ${f.path}` : `${f.path} : ouvrir le diff`}
                   onClick={() => diff(f)}
+                  onContextMenu={(e) => fileMenu(e, f)}
+                  onKeyDown={(e) => { if (matchShortcut(e, isMac, true) === "copy") { e.preventDefault(); void copyText(f.path, fail); } }}
                   className="flex h-[var(--absinthe-row)] w-full items-center gap-1.5 whitespace-nowrap rounded-[6px] pl-2 pr-2.5 text-left text-[12.5px] hover:bg-surface-hover"
                 >
                   <span className="w-3.5 shrink-0 font-mono text-[10px] font-semibold" style={{ color: type?.color ?? "var(--color-text-muted)" }}>{type?.label ?? "·"}</span>
@@ -74,6 +97,7 @@ export function CommitDetails({ commit, onClose }: { commit: GitCommit; onClose:
           </div>
         )}
       </div>
+      {menu.element}
     </div>
   );
 }

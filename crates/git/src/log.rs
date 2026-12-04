@@ -72,6 +72,9 @@ pub struct FileStat {
 pub struct LogPage {
     pub commits: Vec<Commit>,
     pub graph: Vec<GraphRow>,
+    /// The history moved since the previous page (a commit, a fetch, a checkout): nothing given, read it again from
+    /// its first commit.
+    pub stale: bool,
 }
 
 /// A history read page by page: the core keeps where the graph stands, so each page's graph continues the last one's.
@@ -82,20 +85,37 @@ pub struct LogPages {
     /// The `skip` of the page that continues it.
     next: usize,
     state: LayoutState,
+    /// The last commit given: the next page must start right after it.
+    last: Option<String>,
 }
 
 impl LogPages {
     pub async fn page(&mut self, repo: &Repo, query: LogQuery) -> Result<LogPage, GitError> {
         let key = LogQuery { skip: 0, limit: 0, ..query.clone() };
-        if self.query.as_ref() != Some(&key) || self.next != query.skip {
-            // Another history, or not the page after the last one: laid out again from its first commit.
-            *self = LogPages { query: Some(key), next: query.skip, state: LayoutState::default() };
-            if query.skip > 0 && query.path.is_none() {
-                let before = repo.log(LogQuery { skip: 0, limit: query.skip, ..query.clone() }).await?;
-                layout_continue(&mut self.state, &before);
+        let commits = if query.skip > 0 && self.query.as_ref() == Some(&key) && self.next == query.skip {
+            // The page after the last one, read with the commit before it: still the last one given, or the history
+            // moved (its pages would overlap or skip commits, its graph would not join).
+            let mut commits = repo.log(LogQuery { skip: query.skip - 1, limit: query.limit + 1, ..query.clone() }).await?;
+            if commits.first().map(|c| &c.oid) != self.last.as_ref() {
+                *self = LogPages::default();
+                return Ok(LogPage { commits: Vec::new(), graph: Vec::new(), stale: true });
             }
-        }
-        let commits = repo.log(query.clone()).await?;
+            commits.remove(0);
+            commits
+        } else {
+            // Another history, or not the page after the last one: laid out again from its first commit. Kept only
+            // once read: a failed read leaves the previous state, never a half-primed one.
+            let mut state = LayoutState::default();
+            let mut last = None;
+            if query.skip > 0 {
+                let before = repo.log(LogQuery { skip: 0, limit: query.skip, ..query.clone() }).await?;
+                layout_continue(&mut state, &before);
+                last = before.last().map(|c| c.oid.clone());
+            }
+            let commits = repo.log(query.clone()).await?;
+            *self = LogPages { query: Some(key), next: query.skip, state, last };
+            commits
+        };
         let graph = if query.path.is_some() {
             // `--follow`: the parents are outside the list; one straight lane.
             let straight = Edge { from_lane: 0, to_lane: 0, kind: EdgeKind::Straight, color: 0 };
@@ -104,7 +124,10 @@ impl LogPages {
             layout_continue(&mut self.state, &commits)
         };
         self.next += commits.len();
-        Ok(LogPage { commits, graph })
+        if let Some(c) = commits.last() {
+            self.last = Some(c.oid.clone());
+        }
+        Ok(LogPage { commits, graph, stale: false })
     }
 }
 

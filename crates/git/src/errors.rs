@@ -91,7 +91,7 @@ mod tests {
         assert_eq!(classify(CONFLICT, 1), GitError::Conflict { output: CONFLICT.into() });
         assert_eq!(classify(LOCKED, 128), GitError::Locked { output: LOCKED.into() });
         let leaked = GitError::Failed { command: "git remote add o https://u:tok@h/r".into(), stderr: "fatal: 'https://u:tok@h/r' x".into(), code: 1 };
-        assert_eq!(leaked.redacted(), GitError::Failed { command: "git remote add o https://u@h/r".into(), stderr: "fatal: 'https://u@h/r' x".into(), code: 1 });
+        assert_eq!(leaked.redacted(), GitError::Failed { command: "git remote add o https://•••@h/r".into(), stderr: "fatal: 'https://•••@h/r' x".into(), code: 1 });
         // A server that cannot be reached is not a question of credentials.
         assert_eq!(classify(REFUSED, 128), GitError::Failed { command: "git push".into(), stderr: REFUSED.into(), code: 128 });
     }

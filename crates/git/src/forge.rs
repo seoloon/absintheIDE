@@ -158,16 +158,30 @@ async fn run_gh(gh: &Path, root: &Path, args: &[&str], stdin: Option<Vec<u8>>, l
     cmd.args(args).current_dir(root);
     cmd.env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env("GH_SPINNER_DISABLED", "1").env("NO_COLOR", "1");
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("gh : {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| spawn_error(gh, &e))?;
     let _job = absinthe_core::process::hold(&child);
-    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), stdin) {
-        // gh may exit before reading it all: its exit code tells.
-        let _ = pipe.write_all(&input).await;
-    }
-    match tokio::time::timeout(limit, child.wait_with_output()).await {
+    let pipe = child.stdin.take();
+    // The input written within the same limit: a gh that does not read it cannot hold the IDE.
+    let run = async move {
+        if let (Some(mut pipe), Some(input)) = (pipe, stdin) {
+            // gh may exit before reading it all: its exit code tells.
+            let _ = pipe.write_all(&input).await;
+        }
+        child.wait_with_output().await
+    };
+    match tokio::time::timeout(limit, run).await {
         Ok(out) => out.map_err(|e| format!("gh : {e}")),
         Err(_) => Err(format!("gh n’a pas répondu en {} s.", limit.as_secs())),
     }
+}
+
+/// Why gh did not start. Through a `.cmd` shim, Rust refuses arguments cmd.exe could misread (`"`, `%`, line breaks…).
+fn spawn_error(gh: &Path, e: &std::io::Error) -> String {
+    let batch = gh.extension().is_some_and(|x| x.eq_ignore_ascii_case("cmd") || x.eq_ignore_ascii_case("bat"));
+    if batch && e.kind() == std::io::ErrorKind::InvalidInput {
+        return format!("Titre ou branche refusés par {} : un script batch ne peut pas recevoir certains caractères (guillemets, %, retours à la ligne). Simplifiez le titre ou installez gh.exe.", gh.display());
+    }
+    format!("gh : {e}")
 }
 
 impl Repo {
@@ -232,23 +246,11 @@ mod tests {
         std::fs::write(dir.join(format!("{name}.err")), stderr).unwrap();
         if cfg!(windows) {
             let script = dir.join(format!("{name}.cmd"));
-            std::fs::write(&script, format!("@echo off
-
-type \"%~dp0{name}.out\"
-
-type \"%~dp0{name}.err\" 1>&2
-
-exit /b {code}
-
-")).unwrap();
+            std::fs::write(&script, format!("@echo off\r\ntype \"%~dp0{name}.out\"\r\ntype \"%~dp0{name}.err\" 1>&2\r\nexit /b {code}\r\n")).unwrap();
             script
         } else {
             let script = dir.join(name);
-            std::fs::write(&script, format!("#!/bin/sh
-cat \"$(dirname \"$0\")/{name}.out\"
-cat \"$(dirname \"$0\")/{name}.err\" >&2
-exit {code}
-")).unwrap();
+            std::fs::write(&script, format!("#!/bin/sh\ncat \"$(dirname \"$0\")/{name}.out\"\ncat \"$(dirname \"$0\")/{name}.err\" >&2\nexit {code}\n")).unwrap();
             #[cfg(unix)]
             std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             script
@@ -261,14 +263,23 @@ exit {code}
         let dir = tmp.path();
         let found = stub_gh(dir, "found", include_str!("../tests/fixtures/gh-pr-view.json"), "", 0);
         assert!(matches!(pr_view(&found, dir).await, PrLookup::Found { pr } if pr.number == 12));
-        let none = stub_gh(dir, "none", "", "no pull requests found for branch \"feat/x\"
-", 1);
+        let none = stub_gh(dir, "none", "", "no pull requests found for branch \"feat/x\"\n", 1);
         assert_eq!(pr_view(&none, dir).await, PrLookup::NoPullRequest);
-        let out = stub_gh(dir, "out", "", "To get started with GitHub CLI, please run:  gh auth login
-", 4);
+        let out = stub_gh(dir, "out", "", "To get started with GitHub CLI, please run:  gh auth login\n", 4);
         assert_eq!(pr_view(&out, dir).await, PrLookup::LoggedOut);
-        let other = stub_gh(dir, "other", "", "fatal: https://me:ghp_secret@github.com/o/r unreachable
-", 1);
-        assert_eq!(pr_view(&other, dir).await, PrLookup::Failed { message: "fatal: https://me@github.com/o/r unreachable".into() });
+        let other = stub_gh(dir, "other", "", "fatal: https://me:ghp_secret@github.com/o/r unreachable\n", 1);
+        assert_eq!(pr_view(&other, dir).await, PrLookup::Failed { message: "fatal: https://•••@github.com/o/r unreachable".into() });
+    }
+
+    /// A title a `.cmd` shim cannot receive is refused by Rust before any process starts: said in French.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_title_refused_by_a_batch_shim_is_explained() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let gh = stub_gh(dir, "create", "https://github.com/o/r/pull/1\n", "", 0);
+        let refused = pr_create(&gh, dir, "fix \"quoted\" 100%\nsecond line", "body", "main", false).await;
+        assert!(refused.as_ref().is_err_and(|e| e.contains("script batch")), "{refused:?}");
+        assert_eq!(pr_create(&gh, dir, "fix", "body", "main", true).await.as_deref(), Ok("https://github.com/o/r/pull/1"));
     }
 }

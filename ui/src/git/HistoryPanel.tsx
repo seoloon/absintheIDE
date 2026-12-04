@@ -15,9 +15,8 @@ import { PullRequestCard } from "./PullRequestCard";
 import { repoAbsolute, useCompareFiles } from "./compare";
 import { useRunOp } from "./confirmLoss";
 import { setHistoryPath, splitPath, useGit } from "./gitStore";
-import { forgeName, lanesOf, laneColor, matches, relativeDate, ROW } from "./history";
+import { forgeName, lanesOf, laneColor, matches, PAGE, relativeDate, reloadLimit, ROW } from "./history";
 
-const PAGE = 500;
 /** Rows drawn above and below the visible ones. */
 const OVERSCAN = 8;
 const chip = "inline-flex h-[22px] items-center gap-1 rounded-md border border-border px-2 text-[11px] normal-case tracking-normal whitespace-nowrap";
@@ -30,7 +29,7 @@ interface Log { commits: GitCommit[]; graph: GraphRow[]; more: boolean }
  * row's menu acts on it; « Pull request » at the bottom. The list is virtual (thousands of commits). */
 export function HistoryPanel({ api }: IDockviewPanelProps) {
   const { windowLabel } = useWorkbench();
-  const { info, historyPath } = useGit();
+  const { info, historyPath, done } = useGit();
   const status = info?.status ?? null;
   const fail = useFail();
   const dialogs = useDialogs();
@@ -58,6 +57,8 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
     setLoading(true);
     core.gitLog(windowLabel, { all, path: historyPath, skip, limit }).then((page) => {
       if (id !== request.current) return;
+      // The history moved since the last page (a fetch from a terminal…): read again from its first commit.
+      if (page.stale) return fetchPage(0, reloadLimit(skip + limit));
       setError(null);
       setLoading(false);
       setLog((l) => ({
@@ -73,11 +74,11 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
   }, [all, historyPath, windowLabel]);
 
   const hasRepo = status !== null;
-  // From the first commit again when the query changes or the refs move (a commit, a checkout, a fetch, a push),
-  // as many commits as were shown.
+  // From the first commit again when the query changes, the refs move (a commit, a checkout, a push) or a write ends
+  // (a fetch moves only remote branches: « Toutes les branches » shows them), as many commits as were shown.
   useEffect(() => {
-    if (hasRepo) fetchPage(0, Math.max(PAGE, Math.ceil(loaded.current / PAGE) * PAGE));
-  }, [hasRepo, fetchPage, status?.oid, status?.branch, status?.ahead, status?.behind]);
+    if (hasRepo) fetchPage(0, reloadLimit(loaded.current));
+  }, [hasRepo, fetchPage, status?.oid, status?.branch, status?.ahead, status?.behind, done]);
   useEffect(() => { if (hasRepo) void core.gitWebUrl(windowLabel).then(setWeb, () => setWeb(null)); }, [hasRepo, status?.upstream, windowLabel]);
   useEffect(() => { list.current?.scrollTo({ top: 0 }); setSelected(null); }, [all, historyPath]);
 
@@ -97,11 +98,13 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [hasRepo]);
-  // The next page when the end comes near (with a filter: until enough rows match).
+  // The next page when the end comes near. Not with a filter: one matching nothing would read the whole history
+  // (« Chercher dans les commits suivants » at the end of the list).
+  const filtered = shown !== null;
   useEffect(() => {
     const end = Math.ceil((view.top + view.height) / ROW) + 40;
-    if (log.more && !loading && !error && end >= count) fetchPage(log.commits.length, PAGE);
-  }, [view, count, log.more, log.commits.length, loading, error, fetchPage]);
+    if (!filtered && log.more && !loading && !error && end >= count) fetchPage(log.commits.length, PAGE);
+  }, [view, count, filtered, log.more, log.commits.length, loading, error, fetchPage]);
 
   const indexOf = (n: number) => (shown ? shown[n] : n);
   const commitAt = (n: number) => log.commits[indexOf(n)];
@@ -147,8 +150,8 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
       {
         type: "submenu", key: "reset", label: `Réinitialiser ${branch} ici`,
         items: [
-          reset("soft", "Soft (garde l’index et les fichiers)"),
-          reset("mixed", "Mixed (garde les fichiers)"),
+          reset("soft", "Soft (garde l’index et les fichiers)…"),
+          reset("mixed", "Mixed (garde les fichiers)…"),
           reset("hard", "Hard (rejette les modifications)…"),
         ],
       },
@@ -247,6 +250,11 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
           className="relative min-h-0 flex-1 overflow-y-auto outline-none"
         >
           <div style={{ height: count * ROW }}>{rows}</div>
+          {shown && log.more && (
+            <button type="button" disabled={loading} onClick={() => fetchPage(log.commits.length, PAGE)} className="mx-3.5 my-2 text-[12px] text-text-muted hover:text-text disabled:opacity-50">
+              {loading ? "Lecture…" : `Chercher dans les ${PAGE} commits suivants (${log.commits.length} lus)`}
+            </button>
+          )}
           {error && <p className="selectable absolute inset-x-3.5 top-2 whitespace-pre-wrap text-[12px] text-danger">{error}</p>}
           {!error && !loading && count === 0 && <p className="absolute inset-x-3.5 top-2 text-[12px] text-text-muted">{filter ? "Aucun commit ne correspond." : "Aucun commit."}</p>}
         </div>
@@ -266,7 +274,7 @@ export function HistoryPanel({ api }: IDockviewPanelProps) {
               <IconButton aria-label="Filtrer l’historique" aria-pressed={filtering} size="sm" variant="ghost" onClick={() => { setFiltering(!filtering); if (filtering) setFilter(""); }}><Search size={14} strokeWidth={1.75} /></IconButton>
             </Tooltip>
             <Tooltip label="Actualiser" side="bottom">
-              <IconButton aria-label="Actualiser l’historique" size="sm" variant="ghost" onClick={() => fetchPage(0, Math.max(PAGE, Math.ceil(loaded.current / PAGE) * PAGE))}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
+              <IconButton aria-label="Actualiser l’historique" size="sm" variant="ghost" onClick={() => fetchPage(0, reloadLimit(loaded.current))}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
             </Tooltip>
             <Tooltip label={all ? "Afficher seulement HEAD" : "Afficher toutes les branches, distantes et tags"} side="bottom">
               <button type="button" aria-pressed={all} onClick={() => setAll(!all)} className={`${chip} ${all ? "bg-accent-muted text-accent" : "bg-surface-raised hover:text-text"}`}>Toutes les branches</button>

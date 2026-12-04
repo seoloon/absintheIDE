@@ -33,9 +33,10 @@ export function CreatePrDialog({ branch, defaultTitle, defaultBase, onClose, onC
         <TextArea label="Description" rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
         <div className="flex items-end gap-4">
           <TextField label="Branche de base" mono value={base} onChange={(e) => setBase(e.target.value)} className="flex-1" />
-          <label className="flex h-9 items-center gap-2 text-[12.5px]">
-            <Switch label="Brouillon" checked={draft} onChange={setDraft} />Brouillon
-          </label>
+          <div className="flex h-9 items-center gap-2 text-[12.5px]">
+            <Switch label="Brouillon" checked={draft} onChange={setDraft} />
+            <span aria-hidden="true" onClick={() => setDraft(!draft)} className="cursor-default">Brouillon</span>
+          </div>
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-[12px] text-text-muted">Commande exécutée (la description passe par son entrée) :</span>

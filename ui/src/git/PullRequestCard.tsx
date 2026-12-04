@@ -54,7 +54,8 @@ export function PullRequestCard({ headSubject }: { headSubject: string }) {
   // GitHub's page for the branch (`git push` prints it): compare and create, or « View pull request ».
   const browse = () => web && void openUrl(/^https:\/\/github\.com\//.test(web) && branch ? `${web}/pull/new/${branch.split("/").map(encodeURIComponent).join("/")}` : web).catch(fail);
   const found = pr?.lookup?.kind === "found" ? pr.lookup.pr : null;
-  const open = () => found && void openUrl(found.url).catch(fail);
+  // gh's answer: only a web page is opened.
+  const open = () => found && /^https:\/\//.test(found.url) && void openUrl(found.url).catch(fail);
   const repo = web ? repoLabel(web) : null;
 
   let line: React.ReactNode;

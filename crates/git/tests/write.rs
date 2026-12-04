@@ -202,17 +202,14 @@ mod git {
         let (a, _) = two_clones(tmp.path());
         let repo = open(&a).await;
         let base = git(&a, &["rev-parse", "HEAD"]).trim().to_string();
-        commit(&a, "f.txt", "two
-", "two");
-        commit(&a, "f.txt", "three
-", "three");
+        commit(&a, "f.txt", "two\n", "two");
+        commit(&a, "f.txt", "three\n", "three");
         let reset = |mode| GitOp::Reset { to: base.clone(), mode };
         for mode in [ResetMode::Soft, ResetMode::Mixed] {
             let loss = repo.loss(&reset(mode)).await.unwrap().unwrap();
             assert_eq!((loss.commits, loss.files.len()), (2, 0), "{}", loss.description);
         }
-        std::fs::write(a.join("f.txt"), "edited
-").unwrap();
+        std::fs::write(a.join("f.txt"), "edited\n").unwrap();
         let hard = repo.loss(&reset(ResetMode::Hard)).await.unwrap().unwrap();
         assert_eq!((hard.commits, hard.files.clone()), (2, strings(&["f.txt"])));
         assert!(hard.description.contains("1 fichier") && hard.description.contains("2 commit"), "{}", hard.description);
