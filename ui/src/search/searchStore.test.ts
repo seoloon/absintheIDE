@@ -1,0 +1,30 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { emptyResults, merge, started, summaryText } from "./searchStore.ts";
+import type { FileMatches } from "./searchStore.ts";
+
+const file = (path: string, ...ranges: number[]): FileMatches => ({ path, matches: ranges.map((n, line) => ({ line, text: "x", ranges: Array.from({ length: n }, (_, i) => [i, i + 1] as [number, number]) })) });
+
+test("merges_batches_and_counts", () => {
+  let r = started(emptyResults, 4);
+  assert.equal(r.id, 4);
+  assert.equal(r.done, false);
+  r = merge(r, { search: 4, files: [file("/p/src/b.rs", 2), file("/p/a.rs", 1, 3)], done: false, truncated: false });
+  r = merge(r, { search: 4, files: [file("/p/src/a.rs", 1)], done: false, truncated: false });
+  assert.deepEqual(r.files.map((f) => f.path), ["/p/a.rs", "/p/src/a.rs", "/p/src/b.rs"], "sorted by path across batches");
+  assert.equal(r.fileCount, 3);
+  assert.equal(r.matchCount, 7);
+  assert.equal(summaryText(r), "7 résultats dans 3 fichiers");
+  // An older search's late batch: ignored.
+  assert.equal(merge(r, { search: 3, files: [file("/p/old.rs", 1)], done: true, truncated: false }), r);
+  r = merge(r, { search: 4, files: [], done: true, truncated: true });
+  assert.equal(r.done, true);
+  assert.equal(r.truncated, true);
+  assert.equal(r.matchCount, 7);
+  // A newer search's results may arrive before `search_start` answered: they replace the old ones.
+  const newer = merge(r, { search: 5, files: [file("/p/z.rs", 1)], done: false, truncated: false });
+  assert.deepEqual([newer.id, newer.fileCount, newer.matchCount, newer.truncated], [5, 1, 1, false]);
+  assert.equal(started(newer, 5), newer, "its id, when it comes back, changes nothing");
+  assert.equal(summaryText({ ...emptyResults, id: 1, fileCount: 1, matchCount: 1, done: true }), "1 résultat dans 1 fichier");
+  assert.equal(summaryText({ ...emptyResults, id: 1, done: true }), "Aucun résultat");
+});

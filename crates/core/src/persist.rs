@@ -46,6 +46,7 @@ pub enum SavedPanelKind {
     DebugConsole,
     Git,
     History,
+    Search,
     /// Paths of `worktree` / `file` sides relative to the project root when inside it; no `text` side, no document.
     Diff { left: crate::registry::DiffSide, right: crate::registry::DiffSide },
 }

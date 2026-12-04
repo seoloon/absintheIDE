@@ -51,6 +51,19 @@ test("terminal_keeps_ctrl_keys_shells_use_off_mac", () => {
   assert.equal(terminalKeeps("closeTab", true), false);
 });
 
+test("search_panel_is_ctrl_shift_f_and_its_options_alt_letters", () => {
+  assert.equal(matchShortcut(key("F", { ctrlKey: true, shiftKey: true }), false), "searchPanel");
+  assert.equal(shortcutLabel("searchPanel", false), "Ctrl+Maj+F");
+  assert.equal(matchShortcut(key("f", { ctrlKey: true }), false), "find", "Ctrl+F stays the file's search");
+  assert.equal(matchShortcut(key("F", { shiftKey: true, altKey: true }), false, true), "format", "Maj+Alt+F stays format");
+  assert.equal(matchShortcut(key("c", { altKey: true }), false, true), "searchCase");
+  assert.equal(matchShortcut(key("w", { altKey: true }), false, true), "searchWord");
+  assert.equal(matchShortcut(key("r", { altKey: true }), false, true), "searchRegex");
+  assert.equal(matchShortcut(key("c", { altKey: true }), false), null, "only in the panel's fields");
+  assert.equal(shortcutLabel("searchRegex", false), "Alt+R");
+  assert.equal(terminalKeeps("searchPanel", false), false);
+});
+
 test("git_panel_is_ctrl_shift_g", () => {
   assert.equal(matchShortcut(key("G", { ctrlKey: true, shiftKey: true }), false), "gitPanel");
   assert.equal(shortcutLabel("gitPanel", false), "Ctrl+Maj+G");

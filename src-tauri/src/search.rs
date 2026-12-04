@@ -1,0 +1,267 @@
+//! « Rechercher » (conception phase 3 §4): a window's search runs in the core, its results reach that window in
+//! batches every 50 ms; a new search of the window cancels the one before. « Remplacer » goes through the edit path of
+//! renames (`apply_workspace_edit`): whole or not at all, undoable in the window that replaces.
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use absinthe_core::events::CoreEvent;
+use absinthe_core::ids::{WindowId, WorkspaceId};
+use absinthe_core::project::is_within;
+use absinthe_search::{plan_replace, FileMatches, Query, ReplaceError, TextEdit};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, State};
+use tokio_util::sync::CancellationToken;
+
+use crate::documents::EditOutcome;
+use crate::state::Core;
+
+/// The searches under way, one per window.
+#[derive(Default)]
+pub struct Searches {
+    next: AtomicU64,
+    running: Mutex<HashMap<String, (u64, CancellationToken)>>,
+}
+
+impl Searches {
+    /// A new search for `window`: the one it had is cancelled.
+    fn begin(&self, window: &str) -> (u64, CancellationToken) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let token = CancellationToken::new();
+        if let Some((_, old)) = self.running.lock().unwrap().insert(window.to_string(), (id, token.clone())) {
+            old.cancel();
+        }
+        (id, token)
+    }
+
+    fn end(&self, window: &str, id: u64) {
+        let mut running = self.running.lock().unwrap();
+        if running.get(window).is_some_and(|(i, _)| *i == id) {
+            running.remove(window);
+        }
+    }
+
+    fn cancel(&self, id: u64) {
+        self.running.lock().unwrap().retain(|_, (i, token)| {
+            if *i == id {
+                token.cancel();
+            }
+            *i != id
+        });
+    }
+
+    /// The window closed: its search stops.
+    pub fn forget_window(&self, window: &str) {
+        if let Some((_, token)) = self.running.lock().unwrap().remove(window) {
+            token.cancel();
+        }
+    }
+}
+
+fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
+    let a = core.app.lock().unwrap();
+    let ws = a.workspace_of(window).ok_or("fenêtre sans projet")?;
+    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?))
+}
+
+/// Starts a search in `window`'s project; its results come as `searchResults` events with the returned id. An empty
+/// pattern searches nothing: it only cancels the window's search (and ends at once). A bad pattern or glob is refused.
+#[tauri::command]
+pub async fn search_start(app: AppHandle, core: State<'_, Core>, window: WindowId, query: Query) -> Result<u64, String> {
+    let (ws, root) = project(&core, &window)?;
+    if !query.pattern.is_empty() {
+        absinthe_search::check(&root, &query).map_err(|e| e.to_string())?;
+    }
+    let (id, cancel) = core.search.begin(&window.0);
+    // The open documents modified since saved are searched as the editor shows them.
+    let overlay: HashMap<PathBuf, String> = {
+        let a = core.app.lock().unwrap();
+        a.workspace(ws).map(|w| w.docs.iter().filter(|d| d.is_dirty()).map(|d| (d.path.clone(), d.rope().to_string())).collect()).unwrap_or_default()
+    };
+    let found: Arc<Mutex<Vec<FileMatches>>> = Arc::default();
+    let send = {
+        let (app, window, found) = (app.clone(), window.clone(), found.clone());
+        move |done: bool, truncated: bool| {
+            let files = std::mem::take(&mut *found.lock().unwrap());
+            if files.is_empty() && !done {
+                return;
+            }
+            let files = serde_json::to_value(files).unwrap_or_default();
+            app.state::<Core>().sink.to_window(&window, CoreEvent::SearchResults { search: id, files, done, truncated });
+        }
+    };
+    let search = {
+        let (cancel, found) = (cancel.clone(), found.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            if query.pattern.is_empty() {
+                return Default::default();
+            }
+            let overlay = |p: &std::path::Path| overlay.get(p).cloned();
+            absinthe_search::search(&root, &query, &overlay, cancel, |f| found.lock().unwrap().push(f)).unwrap_or_default()
+        })
+    };
+    tauri::async_runtime::spawn(async move {
+        let mut search = search;
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        let summary = loop {
+            tokio::select! {
+                s = &mut search => break s.unwrap_or_default(),
+                _ = tick.tick() => send(false, false),
+            }
+        };
+        // Cancelled: replaced by a newer search (or stopped); its last results are of no use.
+        if !cancel.is_cancelled() {
+            send(true, summary.truncated);
+        }
+        app.state::<Core>().search.end(&window.0, id);
+    });
+    Ok(id)
+}
+
+/// « Arrêter » the search `id` (what it found stays shown).
+#[tauri::command]
+pub async fn search_cancel(core: State<'_, Core>, id: u64) -> Result<(), String> {
+    core.search.cancel(id);
+    Ok(())
+}
+
+/// A file's chosen matches: 0-based line and UTF-16 column of their start (`LineMatch`).
+#[derive(Deserialize)]
+pub struct FileChoice {
+    path: String,
+    selected: Vec<(u32, u32)>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilePlan {
+    path: String,
+    /// The open document's version the edits were made on (`None`: the file on disk).
+    #[serde(skip)]
+    version: Option<u64>,
+    edits: Vec<TextEdit>,
+}
+
+/// What a replacement would do: the edits per file, and the files left out because they changed since the search
+/// (or cannot be read as text).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    files: Vec<FilePlan>,
+    skipped: Vec<String>,
+}
+
+/// Each chosen match checked again on the file's current text (the open document's, else the disk's).
+async fn plan(core: &Core, window: &WindowId, query: &Query, files: Vec<FileChoice>, replacement: &str) -> Result<(WorkspaceId, Plan), String> {
+    let (ws, root) = project(core, window)?;
+    let mut plan = Plan { files: Vec::new(), skipped: Vec::new() };
+    for f in files {
+        let path = PathBuf::from(&f.path);
+        if !is_within(&root, &path) {
+            return Err(format!("{} est hors du projet", path.display()));
+        }
+        let open = {
+            let a = core.app.lock().unwrap();
+            a.workspace(ws).and_then(|w| w.docs.get(w.docs.id_for(&path)?)).map(|d| (d.rope().to_string(), d.version()))
+        };
+        let (text, version) = match open {
+            Some((text, version)) => (text, Some(version)),
+            None => match core.fs.read(&path).await.ok().and_then(|b| String::from_utf8(b).ok()) {
+                Some(text) => (text, None),
+                None => {
+                    plan.skipped.push(f.path);
+                    continue;
+                }
+            },
+        };
+        match plan_replace(&text, query, &f.selected, replacement) {
+            Ok(edits) => plan.files.push(FilePlan { path: f.path, version, edits }),
+            Err(ReplaceError::Changed) => plan.skipped.push(f.path),
+            Err(ReplaceError::Query(e)) => return Err(e.to_string()),
+        }
+    }
+    Ok((ws, plan))
+}
+
+/// The aperçu of « Remplacer » (`ReplacePreview`): nothing changes.
+#[tauri::command]
+pub async fn search_preview(core: State<'_, Core>, window: WindowId, query: Query, files: Vec<FileChoice>, replacement: String) -> Result<Plan, String> {
+    Ok(plan(&core, &window, &query, files, &replacement).await?.1)
+}
+
+/// The LSP `WorkspaceEdit` of a plan (UTF-16 positions); open documents carry their version, so that a document
+/// typed in since the plan refuses the whole edit.
+fn workspace_edit(plan: &Plan) -> Value {
+    let changes: Vec<Value> = plan
+        .files
+        .iter()
+        .map(|f| {
+            let edits: Vec<Value> = f
+                .edits
+                .iter()
+                .map(|e| json!({ "range": { "start": { "line": e.line, "character": e.start }, "end": { "line": e.line, "character": e.end } }, "newText": e.new_text }))
+                .collect();
+            json!({ "textDocument": { "uri": absinthe_lsp::uri::path_to_uri(std::path::Path::new(&f.path)), "version": f.version }, "edits": edits })
+        })
+        .collect();
+    json!({ "documentChanges": changes })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replaced {
+    #[serde(flatten)]
+    outcome: EditOutcome,
+    /// Changed since the search: not replaced.
+    skipped: Vec<String>,
+}
+
+/// « Remplacer »: the chosen matches, checked again, replaced in every file at once (or none). `local`: URIs of the
+/// documents `window` has an editor for; their changes come back for the window to apply (Ctrl+Z there).
+#[tauri::command]
+pub async fn search_replace(
+    core: State<'_, Core>,
+    window: WindowId,
+    query: Query,
+    files: Vec<FileChoice>,
+    replacement: String,
+    local: Vec<String>,
+) -> Result<Replaced, String> {
+    let (ws, plan) = plan(&core, &window, &query, files, &replacement).await?;
+    let outcome = crate::documents::apply_workspace_edit(&core, ws, Some(&window), &workspace_edit(&plan), &local).await?;
+    Ok(Replaced { outcome, skipped: plan.skipped })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_search_cancels_the_windows_previous_one() {
+        let s = Searches::default();
+        let (a, first) = s.begin("main");
+        let (b, second) = s.begin("main");
+        assert!(b > a);
+        assert!(first.is_cancelled() && !second.is_cancelled());
+        let (_, other) = s.begin("other");
+        s.end("main", a); // the old one ending does not forget the new one
+        s.cancel(b);
+        assert!(second.is_cancelled() && !other.is_cancelled());
+        s.forget_window("other");
+        assert!(other.is_cancelled());
+    }
+
+    #[test]
+    fn plan_becomes_a_versioned_workspace_edit() {
+        let path = std::env::temp_dir().join("a.rs").display().to_string();
+        let plan = Plan { files: vec![FilePlan { path: path.clone(), version: Some(3), edits: vec![TextEdit { line: 1, start: 4, end: 10, new_text: "pin".into() }] }], skipped: vec![] };
+        let edit = workspace_edit(&plan);
+        let change = &edit["documentChanges"][0];
+        assert_eq!(change["textDocument"]["version"], 3);
+        assert_eq!(change["edits"][0], json!({ "range": { "start": { "line": 1, "character": 4 }, "end": { "line": 1, "character": 10 } }, "newText": "pin" }));
+        assert_eq!(absinthe_lsp::uri::uri_to_path(change["textDocument"]["uri"].as_str().unwrap()).unwrap().display().to_string(), path);
+    }
+}

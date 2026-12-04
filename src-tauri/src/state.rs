@@ -36,6 +36,8 @@ pub struct Core {
     pub git: crate::git::Gits,
     /// Each open project's profile and tasks.
     pub project: crate::project::Projects,
+    /// Each window's search under way.
+    pub search: crate::search::Searches,
 }
 
 impl Core {
@@ -62,6 +64,7 @@ impl Core {
             breakpoints: crate::debug::ProjectBreakpoints::new(store.clone()),
             git: Default::default(),
             project: Default::default(),
+            search: Default::default(),
         }
     }
 }

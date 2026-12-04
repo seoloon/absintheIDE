@@ -29,6 +29,8 @@ pub enum PanelKind {
     Git,
     /// The project's history: commits, their graph, the current branch's pull request (« Historique »).
     History,
+    /// Search and replace in the project's files (« Rechercher »).
+    Search,
     /// Two versions of a file side by side (« Diff », conception §3).
     Diff { left: DiffSide, right: DiffSide },
 }
@@ -94,7 +96,8 @@ impl PanelKind {
             | PanelKind::Debug
             | PanelKind::DebugConsole
             | PanelKind::Git
-            | PanelKind::History => true,
+            | PanelKind::History
+            | PanelKind::Search => true,
         }
     }
 }

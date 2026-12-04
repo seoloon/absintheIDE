@@ -23,6 +23,14 @@ export function uriToPath(uri: string): string {
   return /^\/[A-Z]:/.test(path) ? path.slice(1).replace(/\//g, "\\") : path;
 }
 
+/** `D:\a b\c.rs` → `file:///D:/a%20b/c.rs`: the core's spelling (`absinthe_lsp::uri::path_to_uri`, the URL path
+ * segment set: `$&+,:;=@[]^|` stay as they are). */
+export function pathToUri(path: string): string {
+  const parts = path.replace(/\\/g, "/").split("/").map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s) ? s :
+    encodeURIComponent(s).replace(/%(24|26|2B|2C|3A|3B|3D|40|5B|5D|5E|7C)/gi, (m) => decodeURIComponent(m))));
+  return normalizeUri(`file://${path.startsWith("/") ? "" : "/"}${parts.join("/")}`);
+}
+
 /** `path` from `root` (« src\main.rs »), or `path` itself when it is not inside `root`. */
 export function relativePath(path: string, root: string): string {
   const base = /[\\/]$/.test(root) ? root : root + (root.includes("\\") ? "\\" : "/");

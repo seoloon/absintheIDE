@@ -5,7 +5,8 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
   | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange"
-  | "runTask" | "stopTask";
+  | "runTask" | "stopTask"
+  | "searchPanel" | "searchCase" | "searchWord" | "searchRegex";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -34,6 +35,12 @@ export const BINDINGS: Binding[] = [
   { id: "gitPanel", label: "Panneau Git", key: "g", mod: true, shift: true },
   // A letter as well (no AltGr on any layout).
   { id: "gitHistory", label: "Historique Git", key: "h", mod: true, shift: true },
+  // A letter (no AltGr on any layout); CodeMirror binds nothing on it.
+  { id: "searchPanel", label: "Rechercher dans le projet", key: "f", mod: true, shift: true },
+  // In the fields of « Rechercher »: Alt and a letter (never AltGr, which is Ctrl+Alt).
+  { id: "searchCase", label: "Respecter la casse (recherche)", key: "c", alt: true, editor: true },
+  { id: "searchWord", label: "Mot entier (recherche)", key: "w", alt: true, editor: true },
+  { id: "searchRegex", label: "Expression régulière (recherche)", key: "r", alt: true, editor: true },
   // In the commit message field (« Git »).
   { id: "commit", label: "Valider le commit", key: "enter", display: "Entrée", mod: true, editor: true },
   // In a diff (JetBrains' keys; F-keys are the same on every layout).
@@ -104,7 +111,7 @@ export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.pl
  * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build, the Git panel
  * and the debugging keys stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut", "runTask", "stopTask"].includes(id);
+  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "searchPanel", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut", "runTask", "stopTask"].includes(id);
 }
 
 /** Where Maj+F10 opens the focused element's own context menu (the keyboard's way, Windows convention) instead of

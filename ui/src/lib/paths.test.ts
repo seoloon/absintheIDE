@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { baseName, createTarget, joinPath, parentPath, relativePath } from "./paths.ts";
+import { baseName, createTarget, joinPath, parentPath, pathToUri, relativePath, uriToPath } from "./paths.ts";
+
+test("pathToUri spells URIs as the core does", () => {
+  assert.equal(pathToUri("d:\\a b\\c#1.rs"), "file:///D:/a%20b/c%231.rs");
+  assert.equal(pathToUri("/home/me/é+x.rs"), "file:///home/me/%C3%A9+x.rs");
+  for (const p of ["D:\\DEV\\x (1)\\a@b.ts", "/p/[id]/page.tsx"]) assert.equal(uriToPath(pathToUri(p)), p);
+});
 
 test("relativePath is from the root, never from a sibling sharing its prefix", () => {
   assert.equal(relativePath("C:\\proj\\src\\a.rs", "C:\\proj"), "src\\a.rs");

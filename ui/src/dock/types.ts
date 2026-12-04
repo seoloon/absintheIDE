@@ -15,6 +15,7 @@ export type PanelKind =
   | { type: "debugConsole" }
   | { type: "git" }
   | { type: "history" }
+  | { type: "search" }
   | { type: "diff"; left: DiffSide; right: DiffSide };
 export interface PanelInfo { id: string; title: string; kind: PanelKind }
 export type DropPosition = "left" | "right" | "top" | "bottom" | "center";

@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { IDockviewPanelProps } from "dockview-react";
+import { ChevronDown, ChevronsDownUp, LoaderCircle, RefreshCw, ReplaceAll } from "lucide-react";
+import { IconButton, Switch, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { copyText, useFail } from "../lib/clipboard";
+import { fileType } from "../lib/fileType";
+import { baseName, parentPath, pathToUri, relativePath } from "../lib/paths";
+import { Tooltip } from "../lib/Tooltip";
+import { offsetOf } from "../lsp/diagnostics";
+import { viewFor } from "../lsp/workspace";
+import { useWorkbench } from "../workbench/context";
+import { isMac, matchShortcut, type ShortcutId } from "../workbench/keymap";
+import { useShortcutLabel } from "../workbench/shortcuts";
+import { ReplacePreview } from "./ReplacePreview";
+import { runSearch, setSearch, snippetStart, stopSearch, summaryText, useSearch, type FileMatches, type LineMatch, type SearchState } from "./searchStore";
+
+const field = "flex h-[30px] min-w-0 items-center gap-0.5 rounded-md border border-border bg-surface-raised pl-2.5 pr-1 focus-within:border-accent";
+const input = "min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted";
+const row = "flex h-[var(--absinthe-row)] cursor-default items-center gap-1.5 whitespace-nowrap rounded-[6px] pr-2.5 text-[12.5px] hover:bg-surface-hover focus:bg-accent-muted focus:outline-none";
+
+type Option = "caseSensitive" | "wholeWord" | "regex";
+const OPTIONS: { key: Option; label: string; text: string; shortcut: ShortcutId }[] = [
+  { key: "caseSensitive", label: "Respecter la casse", text: "Aa", shortcut: "searchCase" },
+  { key: "wholeWord", label: "Mot entier", text: "ab|", shortcut: "searchWord" },
+  { key: "regex", label: "Expression régulière", text: ".*", shortcut: "searchRegex" },
+];
+const OPTION_OF: Partial<Record<ShortcutId, Option>> = { searchCase: "caseSensitive", searchWord: "wholeWord", searchRegex: "regex" };
+
+/** The line's text with its matches marked, from `snippetStart`. */
+function Highlighted({ m }: { m: LineMatch }) {
+  const from = snippetStart(m.text, m.ranges[0]?.[0] ?? 0);
+  const parts: ReactNode[] = [from > 0 && !/^\s*$/.test(m.text.slice(0, from)) ? "…" : ""];
+  let at = from;
+  for (const [s, e] of m.ranges) {
+    const [start, end] = [Math.max(s, at), Math.min(e, m.text.length)];
+    if (end <= start) continue;
+    parts.push(m.text.slice(at, start), <mark key={start} className="rounded-[3px] bg-accent-muted text-accent">{m.text.slice(start, end)}</mark>);
+    at = end;
+  }
+  parts.push(m.text.slice(at));
+  return <span className="min-w-0 truncate">{parts}</span>;
+}
+
+/** « Rechercher » (side panel, `Ctrl+Maj+F`, the Git panel's look): the pattern and its options, « Remplacer »
+ * (folding), include / exclude globs, ignored files; results by file, each line with its matches marked, a click
+ * opens the file there; « Remplacer tout » shows the preview first. */
+export function SearchPanel(_: IDockviewPanelProps) {
+  const { workspace, openFile } = useWorkbench();
+  const s = useSearch();
+  const label = useShortcutLabel();
+  const menu = useContextMenu();
+  const fail = useFail();
+  const patternRef = useRef<HTMLInputElement>(null);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const [preview, setPreview] = useState<FileMatches[] | null>(null);
+  const r = s.results;
+  const running = !r.done;
+
+  useEffect(() => { patternRef.current?.focus(); patternRef.current?.select(); }, [s.focus]);
+
+  const rel = (path: string) => relativePath(path, workspace.root).replace(/\\/g, "/");
+  const exclude = (glob: string) => setSearch({ exclude: [...s.exclude.split(",").map((g) => g.trim()).filter(Boolean), glob].join(", ") });
+  const toggle = (o: Option) => setSearch({ [o]: !s[o] } as Partial<SearchState>);
+  // Alt+C / Alt+W / Alt+R in the fields; Entrée searches at once.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const id = matchShortcut(e.nativeEvent, isMac, true);
+    const option = id ? OPTION_OF[id] : undefined;
+    if (option) { e.preventDefault(); toggle(option); }
+    else if (e.key === "Enter") { e.preventDefault(); void runSearch(); }
+  };
+
+  const go = async (path: string, m: LineMatch) => {
+    openFile(path);
+    const view = await viewFor(pathToUri(path), 10_000);
+    if (!view) return;
+    const [start, end] = m.ranges[0] ?? [0, 0];
+    view.focus();
+    view.dispatch({ selection: { anchor: offsetOf(view.state.doc, { line: m.line, character: start }), head: offsetOf(view.state.doc, { line: m.line, character: end }) }, scrollIntoView: true });
+  };
+
+  const fileItems = (f: FileMatches): MenuEntry[] => {
+    const dir = parentPath(rel(f.path));
+    return [
+      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(f.path, fail) },
+      { type: "separator", key: "s1" },
+      { type: "item", key: "exFile", label: "Exclure ce fichier", onSelect: () => exclude(rel(f.path)) },
+      { type: "item", key: "exDir", label: "Exclure ce dossier", disabled: dir === rel(f.path), onSelect: () => exclude(`${dir}/`) },
+      { type: "separator", key: "s2" },
+      { type: "item", key: "replace", label: "Remplacer dans ce fichier…", onSelect: () => setPreview([f]) },
+    ];
+  };
+  const onFileMenu = (e: React.MouseEvent, f: FileMatches) => {
+    e.preventDefault();
+    e.stopPropagation();
+    menu.open(e, [{ type: "item", key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) }, ...fileItems(f)]);
+  };
+  const onLineMenu = (e: React.MouseEvent, f: FileMatches, m: LineMatch) => {
+    e.preventDefault();
+    e.stopPropagation();
+    menu.open(e, [
+      { type: "item", key: "open", label: "Ouvrir", onSelect: () => void go(f.path, m) },
+      { type: "item", key: "line", label: "Copier la ligne", onSelect: () => void copyText(m.text, fail) },
+      ...fileItems(f),
+    ]);
+  };
+
+  const allFolded = r.files.length > 0 && r.files.every((f) => folded.has(f.path));
+  const status = s.error ? null : running ? "Recherche…" : s.pattern ? summaryText(r) : null;
+
+  return (
+    <div className="flex h-full flex-col bg-surface">
+      <div className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
+        <span className="flex-1 truncate">Rechercher</span>
+        {running && (
+          <Tooltip label="Arrêter la recherche" side="bottom">
+            <button type="button" onClick={stopSearch} className="flex h-6 items-center gap-1 rounded-md px-1.5 normal-case tracking-normal text-text-muted hover:bg-surface-hover hover:text-text">
+              <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />Arrêter
+            </button>
+          </Tooltip>
+        )}
+        <Tooltip label={allFolded ? "Tout développer" : "Tout réduire"} side="bottom">
+          <IconButton aria-label={allFolded ? "Tout développer" : "Tout réduire"} size="sm" variant="ghost" disabled={!r.files.length} onClick={() => setFolded(allFolded ? new Set() : new Set(r.files.map((f) => f.path)))}>
+            <ChevronsDownUp size={14} strokeWidth={1.75} />
+          </IconButton>
+        </Tooltip>
+        <Tooltip label="Actualiser" side="bottom">
+          <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={() => void runSearch()}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
+        </Tooltip>
+      </div>
+      <div className="flex flex-col gap-1.5 px-3 pb-2" onKeyDown={onKeyDown}>
+        <div className="flex gap-1">
+          <Tooltip label={s.showReplace ? "Masquer le remplacement" : "Remplacer"} side="bottom">
+            <button type="button" aria-expanded={s.showReplace} aria-label="Remplacer" onClick={() => setSearch({ showReplace: !s.showReplace })} className="flex h-[30px] w-5 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text">
+              <ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${s.showReplace ? "" : "-rotate-90"}`} />
+            </button>
+          </Tooltip>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className={field}>
+              <input ref={patternRef} aria-label="Rechercher" placeholder="Rechercher" spellCheck={false} value={s.pattern} onChange={(e) => setSearch({ pattern: e.target.value })} className={input} />
+              {OPTIONS.map((o) => (
+                <Tooltip key={o.key} label={o.label} shortcut={label(o.shortcut)} side="bottom">
+                  <button type="button" aria-label={o.label} aria-pressed={s[o.key]} onClick={() => toggle(o.key)}
+                    className={`flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-[6px] px-1 font-mono text-[11px] ${s[o.key] ? "bg-accent-muted text-accent" : "text-text-muted hover:bg-surface-hover hover:text-text"}`}>
+                    {o.text}
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+            {s.showReplace && (
+              <div className={field}>
+                <input aria-label="Remplacer par" placeholder={s.regex ? "Remplacer ($1 : premier groupe)" : "Remplacer"} spellCheck={false} value={s.replace} onChange={(e) => setSearch({ replace: e.target.value })} className={input} />
+                <Tooltip label="Remplacer tout… (aperçu d’abord)" side="bottom">
+                  <button type="button" aria-label="Remplacer tout" disabled={running || !r.files.length} onClick={() => setPreview(r.files)} className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-40">
+                    <ReplaceAll size={14} strokeWidth={1.75} />
+                  </button>
+                </Tooltip>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className={`${field} ml-6`}>
+          <input aria-label="Fichiers à inclure" placeholder="Inclure (ex. *.ts, src/**)" spellCheck={false} value={s.include} onChange={(e) => setSearch({ include: e.target.value })} className={input} />
+        </div>
+        <div className={`${field} ml-6`}>
+          <input aria-label="Fichiers à exclure" placeholder="Exclure (ex. *.test.ts, docs/)" spellCheck={false} value={s.exclude} onChange={(e) => setSearch({ exclude: e.target.value })} className={input} />
+        </div>
+        <div className="ml-6 flex h-6 items-center gap-2 text-[12px] text-text-muted">
+          <Switch label="Chercher aussi dans les fichiers ignorés" checked={s.includeIgnored} onChange={(v) => setSearch({ includeIgnored: v })} />
+          <span aria-hidden="true" className="cursor-default" onClick={() => setSearch({ includeIgnored: !s.includeIgnored })}>Fichiers ignorés (.gitignore)</span>
+        </div>
+      </div>
+      {s.error && <p className="selectable whitespace-pre-wrap break-words px-3.5 pb-2 font-mono text-[11.5px] text-danger">{s.error}</p>}
+      {status && (
+        <p className="px-3.5 pb-1 text-[11.5px] text-text-muted">
+          {status}{r.truncated && <span className="text-accent-2"> · résultats tronqués (plus de 10 000)</span>}
+        </p>
+      )}
+      <div role="list" aria-label="Résultats de la recherche" className="min-h-0 flex-1 overflow-auto border-t border-border px-1.5 py-2">
+        {r.files.map((f) => {
+          const name = baseName(f.path);
+          const dir = parentPath(rel(f.path));
+          const type = fileType(name);
+          const open = !folded.has(f.path);
+          const n = f.matches.reduce((k, m) => k + m.ranges.length, 0);
+          return (
+            <div key={f.path}>
+              <div role="listitem" tabIndex={0} title={rel(f.path)} aria-expanded={open}
+                onClick={() => setFolded((x) => { const y = new Set(x); if (open) y.add(f.path); else y.delete(f.path); return y; })}
+                onKeyDown={(e) => { if (e.key === "Enter") openFile(f.path); }}
+                onContextMenu={(e) => onFileMenu(e, f)}
+                className={`${row} pl-1`}>
+                <ChevronDown size={14} strokeWidth={1.75} className={`shrink-0 text-text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
+                <span className="w-3.5 shrink-0 font-mono text-[10px] font-semibold" style={{ color: type?.color ?? "var(--color-text-muted)" }}>{type?.label ?? "·"}</span>
+                <span className="shrink-0">{name}</span>
+                <span className="min-w-0 truncate text-[11px] text-text-muted">{dir === rel(f.path) ? "" : dir}</span>
+                <span className="flex-1" />
+                <span className="flex h-4 shrink-0 items-center rounded-full border border-border px-1.5 text-[10px] font-semibold text-text-muted">{n}</span>
+              </div>
+              {open && f.matches.map((m) => (
+                <div key={m.line} role="listitem" tabIndex={0} title={`Ligne ${m.line + 1}`}
+                  onClick={() => void go(f.path, m)}
+                  onKeyDown={(e) => { if (e.key === "Enter") void go(f.path, m); }}
+                  onContextMenu={(e) => onLineMenu(e, f, m)}
+                  className={`${row} pl-7`}>
+                  <span className="w-7 shrink-0 text-right font-mono text-[11px] text-text-muted">{m.line + 1}</span>
+                  <Highlighted m={m} />
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      {preview && <ReplacePreview files={preview} onClose={() => setPreview(null)} />}
+      {menu.element}
+    </div>
+  );
+}

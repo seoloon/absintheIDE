@@ -8,6 +8,7 @@ mod perf;
 mod project;
 mod projects;
 mod quit;
+mod search;
 mod settings;
 mod state;
 mod status;
@@ -163,6 +164,7 @@ pub fn run() {
                     chrome::forget(w.label(), &w.state::<chrome::TrafficLights>());
                     w.state::<git::Picked>().forget(w.label());
                     w.state::<state::Core>().git.forget_window(w.label());
+                    w.state::<state::Core>().search.forget_window(w.label());
                 }
                 _ => {}
             }
@@ -268,6 +270,10 @@ pub fn run() {
             project::task_stop,
             project::run_config_save,
             project::tool_install,
+            search::search_start,
+            search::search_cancel,
+            search::search_preview,
+            search::search_replace,
             settings::get_settings,
             settings::set_settings,
             quit::quit_app,

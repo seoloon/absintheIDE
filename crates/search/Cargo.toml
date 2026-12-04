@@ -1,0 +1,18 @@
+[package]
+name = "absinthe-search"
+description = "AbsintheIDE project search and replace: ripgrep's engine (ignore, grep-searcher, grep-regex) over the local disk, open documents' text first. No Tauri dependency."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+ignore = "0.4.35"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+tokio-util = "0.7.20"
+
+[dev-dependencies]
+tempfile = "3.27.0"

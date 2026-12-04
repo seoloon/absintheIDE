@@ -9,15 +9,15 @@ import { flushAll } from "../editor/collab";
 import { openUris, openView, uriToPath } from "./workspace";
 
 /** Changes the core validated for a document this window shows: applied here, so that Ctrl+Z undoes them. */
-interface LocalEdit { workspace: number; doc: number; uri: string; version: number; changes: unknown[] }
-interface EditOutcome { files: number; edits: number; local: LocalEdit[]; unsaved: string[] }
+export interface LocalEdit { workspace: number; doc: number; uri: string; version: number; changes: unknown[] }
+export interface EditOutcome { files: number; edits: number; local: LocalEdit[]; unsaved: string[] }
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Applies `l` to this window's editor as one local, undoable transaction (then pushed like typing). The
  * change sets were made on version `l.version`: moved over what the document took since (another window,
  * keystrokes pushed meanwhile) and over local edits not yet pushed. `false`: no editor, or never caught up. */
-async function applyLocally(l: LocalEdit): Promise<boolean> {
+export async function applyLocally(l: LocalEdit): Promise<boolean> {
   const made = l.changes.map((c) => ChangeSet.fromJSON(c)).reduce((a, b) => a.compose(b));
   for (let tries = 0; tries < 50; tries++) {
     const view = openView(l.uri);

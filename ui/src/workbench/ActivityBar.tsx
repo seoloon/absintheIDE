@@ -1,4 +1,4 @@
-import { Files, GitBranch, Play, Route, Settings2, SquareTerminal } from "lucide-react";
+import { Files, GitBranch, Play, Route, Search, Settings2, SquareTerminal } from "lucide-react";
 import { IconButton } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { useShortcutLabel } from "./shortcuts";
@@ -6,12 +6,12 @@ import { useGit } from "../git/gitStore";
 
 const active = "bg-accent-muted text-accent hover:bg-accent-muted hover:text-accent";
 
-/** Activity bar (48 px, design jet-01). Shows only what exists: the explorer, Git (with its number of changes), the
- * Next.js routes, run and debug, a new terminal, and settings at the bottom. Search, agents, databases, Docker, SSH and
+/** Activity bar (48 px, design jet-01). Shows only what exists: the explorer, search, Git (with its number of changes),
+ * the Next.js routes, run and debug, a new terminal, and settings at the bottom. Agents, databases, Docker, SSH and
  * plugins arrive with their phases. */
-export function ActivityBar({ filesActive, gitActive, routesActive, debugActive, onFiles, onGit, onRoutes, onDebug, onTerminal, onSettings }: {
-  filesActive: boolean; gitActive: boolean; routesActive: boolean; debugActive: boolean;
-  onFiles: () => void; onGit: () => void; onRoutes: () => void; onDebug: () => void; onTerminal: () => void; onSettings: () => void;
+export function ActivityBar({ filesActive, searchActive, gitActive, routesActive, debugActive, onFiles, onSearch, onGit, onRoutes, onDebug, onTerminal, onSettings }: {
+  filesActive: boolean; searchActive: boolean; gitActive: boolean; routesActive: boolean; debugActive: boolean;
+  onFiles: () => void; onSearch: () => void; onGit: () => void; onRoutes: () => void; onDebug: () => void; onTerminal: () => void; onSettings: () => void;
 }) {
   const label = useShortcutLabel();
   const changes = useGit().info?.status?.entries.length ?? 0;
@@ -21,6 +21,11 @@ export function ActivityBar({ filesActive, gitActive, routesActive, debugActive,
       <Tooltip label="Explorateur" side="right">
         <IconButton aria-label="Explorateur" aria-pressed={filesActive} onClick={onFiles} className={filesActive ? active : ""}>
           <Files size={20} strokeWidth={1.75} />
+        </IconButton>
+      </Tooltip>
+      <Tooltip label="Rechercher dans le projet" shortcut={label("searchPanel")} side="right">
+        <IconButton aria-label="Rechercher dans le projet" aria-pressed={searchActive} onClick={onSearch} className={searchActive ? active : ""}>
+          <Search size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label={gitLabel} shortcut={label("gitPanel")} side="right">
