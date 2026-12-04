@@ -71,8 +71,8 @@ dossier. Reprendre avec le skill `superpowers:subagent-driven-development` (le r
   à 1440×900 avant de déclarer fini.
 
 - **Réponses du 2026-12-04 (session 2)** :
-  - Conceptions des phases 2 à 6 et choix d'exécution de la phase 3 : **validés**, sauf la phase 4 (agents), en attente
-    d'une explication concrète demandée par l'auteur.
+  - Conceptions des phases 2 à 6 et choix d'exécution de la phase 3 : **validés**, phase 4 (agents : ACP, copie de
+    session en worktree, propositions relues, permissions tenues par l'IDE) comprise.
   - **Mémoire** : budget « IDE + serveurs hors rust-analyzer » (tenu, ~965 Mo) ; rust-analyzer suivi à part, rien de
     coupé (`docs/perf/phase2-windows.md`).
   - **Confiance par projet : oui** → mode restreint, conception phase 3 §12, plan phase 3 **Task 14** (avant la 13).
