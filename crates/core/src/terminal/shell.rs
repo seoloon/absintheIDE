@@ -54,9 +54,20 @@ pub struct ShellTracker {
     changes: Vec<Change>,
     last_command: Option<String>,
     exit_code: Option<i32>,
+    /// The terminal's secret, known to its integration script only: `B` and `E` without it are not the shell's
+    /// (a program's output could forge them). `None`: any (tests).
+    nonce: Option<String>,
 }
 
 impl ShellTracker {
+    pub fn new(nonce: Option<String>) -> Self {
+        Self { nonce, ..Self::default() }
+    }
+
+    fn signed(&self, nonce: Option<&[u8]>) -> bool {
+        self.nonce.as_ref().is_none_or(|n| nonce == Some(n.as_bytes()))
+    }
+
     /// Reads a chunk of output; the state after it, if it changed during it.
     pub fn feed(&mut self, bytes: &[u8]) -> Option<ShellState> {
         self.changes.clear();
@@ -167,14 +178,15 @@ impl ShellTracker {
             let (kind, arg) = split(mark);
             match kind {
                 b"A" => self.shell = ShellState::Prompt,
-                b"B" => self.shell = ShellState::Input,
+                // `B;<nonce>`: typed input may follow, and a `C` will end it.
+                b"B" if self.signed(arg.map(|a| split(a).0)) => self.shell = ShellState::Input,
                 b"C" => self.shell = ShellState::Running,
                 b"D" => {
                     self.exit_code = arg.and_then(|a| std::str::from_utf8(split(a).0).ok()?.parse().ok());
                     self.shell = ShellState::Prompt;
                 }
-                b"E" => {
-                    // `E;<line>[;<nonce>]`: the line's own `;` are escaped.
+                // `E;<line>;<nonce>` (the line's own `;` escaped), sent when the typed line runs.
+                b"E" if self.shell == ShellState::Input && self.signed(split(arg.unwrap_or_default()).1.map(|n| split(n).0)) => {
                     let line = decode(split(arg.unwrap_or_default()).0);
                     self.last_command = Some(line.clone());
                     self.changes.push(Change::Command(line));
@@ -319,7 +331,7 @@ mod tests {
     #[test]
     fn exit_code_and_command_line() {
         let mut t = ShellTracker::default();
-        t.feed(b"\x1b]633;E;echo a\\x3bb \\\\ \\x1b[31m \\xc3\\xa9t\\xc3\\xa9;nonce\x07\x1b]633;C\x07");
+        t.feed(b"\x1b]633;B\x07\x1b]633;E;echo a\\x3bb \\\\ \\x1b[31m \\xc3\\xa9t\\xc3\\xa9;nonce\x07\x1b]633;C\x07");
         assert_eq!(t.last_command().as_deref(), Some("echo a;b \\ \x1b[31m été"), "\\xHH and \\\\ decoded, the nonce dropped");
         assert!(t.changes().contains(&Change::Command("echo a;b \\ \x1b[31m été".into())));
         t.feed(b"\x1b]133;D;127\x07");
@@ -340,5 +352,22 @@ mod tests {
         long.extend(b"\x07\x1b]633;B\x07");
         t.feed(&long);
         assert_eq!(t.changes(), [Change::State(Input)]);
+    }
+
+    #[test]
+    fn nonce_guards_input_and_command_lines() {
+        let mut t = ShellTracker::new(Some("4f2a".into()));
+        t.feed(b"\x1b]633;A\x07");
+        // A program's output (or a prompt of the user's) without the terminal's nonce: never typed input.
+        assert_eq!(t.feed(b"\x1b]133;B\x07\x1b]633;B\x07\x1b]633;B;bad\x07"), None);
+        assert_eq!(t.feed(b"\x1b]633;B;4f2a\x07"), Some(Input));
+        assert_eq!(t.feed(b"\x1b]633;E;rm -rf x;bad\x07\x1b]633;E;ls\x07"), None);
+        assert!(t.changes().is_empty() && t.last_command().is_none(), "unsigned lines are not the user's");
+        t.feed(b"\x1b]633;E;ls;4f2a\x07\x1b]633;C\x07");
+        assert_eq!(t.changes(), [Change::Command("ls".into()), Change::State(Running)]);
+        // Signed, but not at the prompt: a program replaying the shell's marks.
+        t.feed(b"\x1b]633;E;evil;4f2a\x07");
+        assert!(t.changes().is_empty());
+        assert_eq!(t.last_command().as_deref(), Some("ls"));
     }
 }

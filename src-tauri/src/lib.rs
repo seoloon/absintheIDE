@@ -96,10 +96,10 @@ pub(crate) async fn restore_preview(app: &AppHandle, ws: WorkspaceId, path: &Pat
     Some(PanelKind::MarkdownPreview { doc, path: path.display().to_string() })
 }
 
-/// Re-creates a saved terminal panel with a fresh shell.
-pub(crate) fn restore_terminal(app: &AppHandle, ws: WorkspaceId, root: &Path) -> Option<PanelKind> {
-    let term_id = terminals::spawn_shell(&app.state::<Core>(), &app.state::<Terminals>(), ws, root, true).ok()?;
-    Some(PanelKind::Terminal { term_id })
+/// Re-creates a saved terminal panel with a fresh shell; and its tab's title.
+pub(crate) fn restore_terminal(app: &AppHandle, ws: WorkspaceId, root: &Path) -> Option<(PanelKind, String)> {
+    let (term_id, title) = terminals::spawn_shell(&app.state::<Core>(), &app.state::<Terminals>(), ws, root, true).ok()?;
+    Some((PanelKind::Terminal { term_id }, title))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

@@ -4,13 +4,14 @@ use std::path::Path;
 use absinthe_core::ids::{TermId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::launch::{shells, ShellChoice};
-use absinthe_core::terminal::{TermOutput, Terminals};
+use absinthe_core::terminal::shell::ShellState;
+use absinthe_core::terminal::{default_shell_name, shell_name, TermOutput, Terminals};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 use crate::state::Core;
-use crate::windows::{add_panel_to, schedule_save};
+use crate::windows::{add_titled_panel, schedule_save};
 
 /// Raw bytes (an `ArrayBuffer` in JS): a `Vec<u8>` would be serialized as a JSON number array.
 struct ChannelOutput(Channel<InvokeResponseBody>);
@@ -23,10 +24,12 @@ impl TermOutput for ChannelOutput {
 
 /// A new shell of project `ws` in `dir`, as « Réglages › Terminal » says (integration on or off). `chosen`: the shell
 /// chosen there (when its program is still there); else the default one, for a line the IDE types (quoted for it).
-pub fn spawn_shell(core: &Core, terms: &Terminals, ws: WorkspaceId, dir: &Path, chosen: bool) -> Result<TermId, String> {
+/// Also the tab's title: the shell's name.
+pub fn spawn_shell(core: &Core, terms: &Terminals, ws: WorkspaceId, dir: &Path, chosen: bool) -> Result<(TermId, String), String> {
     let settings = core.store.load_settings();
     let shell = settings.terminal_shell.as_deref().map(Path::new).filter(|p| chosen && p.is_file());
-    terms.spawn(ws, shell, settings.shell_integration, dir, 80, 24)
+    let title = shell.map_or_else(default_shell_name, shell_name);
+    Ok((terms.spawn(ws, shell, settings.shell_integration, dir, 80, 24)?, title))
 }
 
 /// New terminal in the project root, or in `cwd` (« Ouvrir un terminal ici »: a folder of the project), shown in `window`.
@@ -46,23 +49,28 @@ pub async fn open_in(app: AppHandle, core: State<'_, Core>, terms: State<'_, Ter
         Some(c) => crate::projects::confined(&core, ws, &c)?,
         None => root,
     };
-    let term_id = spawn_shell(&core, &terms, ws, &dir, chosen)?;
-    let info = add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
+    let (term_id, title) = spawn_shell(&core, &terms, ws, &dir, chosen)?;
+    let info = add_titled_panel(&core, ws, &window, None, PanelKind::Terminal { term_id }, None, title)?;
     schedule_save(&app, ws);
     Ok(info)
 }
 
-/// Types `line` then Enter in the terminal, visibly, once its shell is up: after its first output, when it has
-/// been quiet for 500 ms (at most 15 s), so the keys reach the prompt and not ConPTY's start-up exchange.
+/// Types `line` then Enter in the terminal, visibly, once its shell is up: as soon as its integration says it waits
+/// for input; without integration, after its first output, when it has been quiet for 500 ms (at most 15 s), so the
+/// keys reach the prompt and not ConPTY's start-up exchange.
 /// Whatever was typed meanwhile is cleared first: only `line` runs. The window focuses the terminal afterwards.
-// shortcut: "quiet for 500 ms" guesses that the prompt is up; a shell profile that prints after a longer pause gets
-// the line early (still shown and run). Upgrade to shell integration (prompt marks, OSC 133) when terminals get it.
+// shortcut: without integration (setting off, no PSReadLine), "quiet for 500 ms" guesses that the prompt is up; a
+// shell profile that prints after a longer pause gets the line early (still shown and run).
 pub async fn type_when_ready(app: AppHandle, id: TermId, line: String) -> Result<(), String> {
     let start = std::time::Instant::now();
     let (mut seen, mut quiet_since) = (0, start);
     while start.elapsed() < Duration::from_secs(15) {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let n = app.state::<Terminals>().bytes(id).map_err(|_| "le terminal a été fermé avant que la commande soit tapée".to_string())?;
+        let terms = app.state::<Terminals>();
+        let n = terms.bytes(id).map_err(|_| "le terminal a été fermé avant que la commande soit tapée".to_string())?;
+        if terms.shell_state(id) == Ok(ShellState::Input) {
+            break;
+        }
         if n != seen {
             (seen, quiet_since) = (n, std::time::Instant::now());
         } else if n > 0 && quiet_since.elapsed() >= Duration::from_millis(500) {

@@ -402,7 +402,7 @@ pub async fn git_command_line(core: State<'_, Core>, window: WindowId, op: GitOp
 pub async fn git_retry_in_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, op: GitOp) -> Result<PanelInfo, String> {
     let (ws, repo) = repo_of(&core, &window)?;
     let command = repo.command_line(&op).await?;
-    let term_id = crate::terminals::spawn_shell(&core, &terms, ws, &repo.root, false)?;
+    let term_id = crate::terminals::spawn_shell(&core, &terms, ws, &repo.root, false)?.0;
     let info = crate::windows::add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
     crate::windows::schedule_save(&app, ws);
     crate::terminals::type_when_ready(app, term_id, command).await?;

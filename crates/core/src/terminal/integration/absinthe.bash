@@ -1,5 +1,7 @@
 # AbsintheIDE : intégration du shell (marques OSC 633, conception phase 3 §7). Lu par `bash --init-file` à la place
 # de ~/.bashrc, qu'il lit d'abord ; aucun fichier de l'utilisateur n'est modifié.
+# The terminal's secret (B and E marks carry it), kept from the commands this shell runs.
+__absinthe_nonce=$ABSINTHE_NONCE; unset ABSINTHE_NONCE
 if [ -r ~/.bashrc ]; then . ~/.bashrc; fi
 
 # \, ; and control characters as \xHH: the IDE decodes them, it never runs them.
@@ -22,10 +24,10 @@ __absinthe_precmd() {
     __absinthe_cwd=$__absinthe_out
   fi
   printf '\e]633;P;Cwd=%s\a' "$__absinthe_cwd"
-  # A prompt that marks itself (starship) is not marked twice.
+  # Marked again when the user's PROMPT_COMMAND rebuilt PS1.
   case $PS1 in
-    *']133;B'* | *']633;B'*) ;;
-    *) PS1='\[\e]633;A\a\]'"$PS1"'\[\e]633;B\a\]' ;;
+    *"633;B;$__absinthe_nonce"*) ;;
+    *) PS1='\[\e]633;A\a\]'"$PS1"'\[\e]633;B;'"$__absinthe_nonce"'\a\]' ;;
   esac
   __absinthe_waiting=1
 }
@@ -39,12 +41,13 @@ __absinthe_preexec() {
   local line
   line=$(HISTTIMEFORMAT= builtin history 1)
   [[ $line =~ ^[[:space:]]*[0-9]+[*]?[[:space:]]+(.*)$ ]] && line=${BASH_REMATCH[1]}
-  __absinthe_esc "$line"; printf '\e]633;E;%s\a\e]633;C\a' "$__absinthe_out"
+  __absinthe_esc "$line"; printf '\e]633;E;%s;%s\a\e]633;C\a' "$__absinthe_out" "$__absinthe_nonce"
   __absinthe_ran=1
 }
 
-# The user's PROMPT_COMMAND runs between the two, as it is (it may end with a `;`).
-__absinthe_user_prompt_command=$PROMPT_COMMAND
+# The user's PROMPT_COMMAND runs between the two, as it is (it may end with a `;`; bash 5.1: an array, joined).
+printf -v __absinthe_user_prompt_command '%s\n' "${PROMPT_COMMAND[@]}"
+unset PROMPT_COMMAND
 PROMPT_COMMAND='__absinthe_status; eval "$__absinthe_user_prompt_command"; __absinthe_precmd'
 # A DEBUG trap of the user's (starship, bash-preexec) runs first, as before.
 eval "__absinthe_trap=($(trap -p DEBUG))"

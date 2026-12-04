@@ -70,18 +70,34 @@ pub struct Terminals {
 }
 
 /// PowerShell on Windows, `$SHELL` (else zsh) elsewhere.
-pub fn default_shell() -> CommandBuilder {
+pub fn default_shell_path() -> PathBuf {
     if cfg!(windows) {
-        CommandBuilder::new("powershell.exe")
+        "powershell.exe".into()
     } else {
-        CommandBuilder::new(std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into()))
+        std::env::var_os("SHELL").map_or_else(|| "/bin/zsh".into(), PathBuf::from)
     }
 }
 
-/// Name shown on terminal tabs: the shell's program name ("powershell", "zsh").
+pub fn default_shell() -> CommandBuilder {
+    CommandBuilder::new(default_shell_path())
+}
+
+/// Name shown on a terminal's tab: its shell's program name ("powershell", "bash", "zsh").
+pub fn shell_name(shell: &Path) -> String {
+    shell.file_stem().map_or_else(|| shell.to_string_lossy().into_owned(), |s| s.to_string_lossy().into_owned())
+}
+
 pub fn default_shell_name() -> String {
-    let prog = default_shell().get_argv().first().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
-    std::path::Path::new(&prog).file_stem().map_or(prog.clone(), |s| s.to_string_lossy().into_owned())
+    shell_name(&default_shell_path())
+}
+
+/// A secret per terminal, given to its integration script only: the marks that carry it are the shell's.
+fn nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    // Random keys per process, a new state (other keys) per call.
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    format!("{:016x}", h.finish())
 }
 
 fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Condvar)>, mut observer: Observer) {
@@ -92,21 +108,24 @@ fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Con
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
-        observer(&buf[..n]);
-        let mut s = lock.lock().unwrap();
-        s.history.push(&buf[..n]);
-        s.total += n as u64;
-        let sent = s.out.as_ref().map(|o| o.send(buf[..n].to_vec()));
-        match sent {
-            Some(false) => s.out = None,
-            // Wait for the view to catch up; a detach or a re-attach ends the wait too.
-            Some(true) if s.flow.on_sent(n as u64) => {
-                while s.flow.paused() && s.out.is_some() {
-                    s = cvar.wait_timeout(s, Duration::from_millis(500)).unwrap().0;
+        {
+            let mut s = lock.lock().unwrap();
+            s.history.push(&buf[..n]);
+            s.total += n as u64;
+            let sent = s.out.as_ref().map(|o| o.send(buf[..n].to_vec()));
+            match sent {
+                Some(false) => s.out = None,
+                // Wait for the view to catch up; a detach or a re-attach ends the wait too.
+                Some(true) if s.flow.on_sent(n as u64) => {
+                    while s.flow.paused() && s.out.is_some() {
+                        s = cvar.wait_timeout(s, Duration::from_millis(500)).unwrap().0;
+                    }
                 }
+                _ => {}
             }
-            _ => {}
         }
+        // After the view got these bytes: a state it hears of matches what it shows.
+        observer(&buf[..n]);
     }
     let mut s = lock.lock().unwrap();
     let msg = "\r\n[processus terminé]\r\n".as_bytes();
@@ -152,21 +171,32 @@ impl Terminals {
     /// A shell for project `ws`: `shell` (« Réglages › Terminal »; `None`: `default_shell`), with its integration
     /// script when `integration`, else started as in Phase 1.
     pub fn spawn(&self, ws: WorkspaceId, shell: Option<&Path>, integration: bool, cwd: &Path, cols: u16, rows: u16) -> Result<TermId, String> {
-        let shell = shell.map_or_else(|| PathBuf::from(default_shell().get_argv()[0].clone()), Path::to_path_buf);
+        let shell = shell.map_or_else(default_shell_path, Path::to_path_buf);
+        let kind = launch::ShellKind::of(&shell);
+        let nonce = nonce();
         let cmd = match &self.scripts {
-            Some(dir) => launch::shell_command(&shell, launch::ShellKind::of(&shell), integration, dir),
-            None => CommandBuilder::new(&shell),
+            Some(dir) if integration && kind != launch::ShellKind::Other => {
+                let mut cmd = launch::shell_command(&shell, kind, true, dir);
+                cmd.env("ABSINTHE_NONCE", &nonce);
+                cmd
+            }
+            _ => CommandBuilder::new(&shell),
         };
-        self.spawn_cmd(ws, cmd, cwd, cols, rows, None)
+        self.spawn_with(ws, cmd, cwd, cols, rows, None, nonce)
     }
 
     /// `cmd` in a new PTY for project `ws` (its environment: `CommandBuilder::env`); `observer` sees its output
-    /// first, after the shell's marks are read.
-    pub fn spawn_cmd(&self, ws: WorkspaceId, mut cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
+    /// after the view, once the shell's marks are read. No integration: it never reaches `Input`.
+    pub fn spawn_cmd(&self, ws: WorkspaceId, cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
+        self.spawn_with(ws, cmd, cwd, cols, rows, observer, nonce())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_with(&self, ws: WorkspaceId, mut cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>, nonce: String) -> Result<TermId, String> {
         cmd.cwd(cwd);
         let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let shell = Arc::new(Mutex::new(ShellInfo::default()));
-        let observer = self.shell_observer(id, ws, shell.clone(), observer);
+        let observer = self.shell_observer(id, ws, shell.clone(), observer, nonce);
         let pair = native_pty_system().openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
         let child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
         drop(pair.slave);
@@ -184,9 +214,9 @@ impl Terminals {
     }
 
     /// Reads the shell's marks in each chunk, then hands it to `then`: one call per read, nothing copied.
-    fn shell_observer(&self, id: TermId, ws: WorkspaceId, info: Arc<Mutex<ShellInfo>>, mut then: Option<Observer>) -> Observer {
+    fn shell_observer(&self, id: TermId, ws: WorkspaceId, info: Arc<Mutex<ShellInfo>>, mut then: Option<Observer>, nonce: String) -> Observer {
         let (sink, history) = (self.sink.clone(), self.history.clone());
-        let mut tracker = ShellTracker::default();
+        let mut tracker = ShellTracker::new(Some(nonce));
         Box::new(move |bytes: &[u8]| {
             tracker.feed(bytes);
             for change in tracker.changes() {
@@ -213,6 +243,11 @@ impl Terminals {
     /// The shell's folder, as its integration last said.
     pub fn cwd(&self, id: TermId) -> Result<Option<PathBuf>, String> {
         Ok(self.get(id)?.shell.lock().unwrap().cwd.clone())
+    }
+
+    /// The project closed: its history goes.
+    pub fn forget_history(&self, ws: WorkspaceId) {
+        self.history.lock().unwrap().remove(&ws);
     }
 
     /// The commands run in the project's terminals, oldest first (`HISTORY_LINES` at most, memory only).
@@ -384,8 +419,9 @@ mod tests {
         let (terms, sink, dir) = terminals();
         let mut cmd = launch::shell_command(Path::new("powershell.exe"), launch::ShellKind::PowerShell, true, &dir.path().join("shell"));
         cmd.env("PSExecutionPolicyPreference", "Restricted");
+        cmd.env("ABSINTHE_NONCE", "5eed");
         let ws = WorkspaceId(7);
-        let id = terms.spawn_cmd(ws, cmd, dir.path(), 120, 30, None).unwrap();
+        let id = terms.spawn_with(ws, cmd, dir.path(), 120, 30, None, "5eed".into()).unwrap();
         let (tx, rx) = mpsc::channel();
         terms.attach(id, Box::new(Collector(tx))).unwrap();
         let states = || -> Vec<ShellState> {
@@ -396,7 +432,7 @@ mod tests {
         assert_eq!(terms.shell_state(id), Ok(ShellState::Input), "prompt shown; output: {:?}", String::from_utf8_lossy(&got));
         // The prompt's text lies between its marks, in the order of the output.
         let text = String::from_utf8_lossy(&got).into_owned();
-        let (a, b) = (text.find("\x1b]633;A\x07").unwrap(), text.find("\x1b]633;B\x07").unwrap());
+        let (a, b) = (text.find("\x1b]633;A\x07").unwrap(), text.find("\x1b]633;B;5eed\x07").unwrap());
         assert!(text[a..b].contains("PS ") && text[a..b].contains('>'), "prompt between A and B: {:?}", &text[a..b]);
         assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap()), Some(dir.path().canonicalize().unwrap()));
 
@@ -408,6 +444,20 @@ mod tests {
         assert_eq!(seen[seen.len() - 3..], [ShellState::Running, ShellState::Prompt, ShellState::Input], "all: {seen:?}");
         assert_eq!(terms.history(ws), ["Get-ExecutionPolicy"]);
         assert!(terms.history(WorkspaceId(8)).is_empty(), "per project");
+
+        // Non-ASCII command line (PowerShell 5.1 writes the console in its OEM code page): sent as UTF-8 \xHH.
+        let before = got.len();
+        terms.write(id, "echo 'été €'\r".as_bytes()).unwrap();
+        read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(&g[before..]).contains("\x1b]633;D") && terms.shell_state(id) == Ok(ShellState::Input));
+        assert_eq!(terms.history(ws), ["Get-ExecutionPolicy", "echo 'été €'"]);
+
+        // A running command printing the shell's marks without the terminal's nonce: still running.
+        let before = got.len();
+        terms.write(id, b"[Console]::Write(\"$([char]27)]633;B$([char]7)$([char]27)]633;B;bad$([char]7)\"); Start-Sleep 2\r").unwrap();
+        read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(&g[before..]).contains("\x1b]633;B;bad"));
+        assert_eq!(terms.shell_state(id), Ok(ShellState::Running), "output: {:?}", String::from_utf8_lossy(&got[before..]));
+        terms.forget_history(ws);
+        assert!(terms.history(ws).is_empty(), "the project closed");
         terms.kill(id);
     }
 
@@ -444,6 +494,38 @@ mod tests {
         read_until(&terms, id, &rx, &mut got, 30, |_| terms.shell_state(id) == Ok(ShellState::Input));
         assert_eq!(terms.shell_state(id), Ok(ShellState::Input), "output: {:?}", String::from_utf8_lossy(&got[before..]));
         assert_eq!(terms.history(ws), ["echo 'a;b' | cat", "vim"]);
+        terms.kill(id);
+    }
+
+    /// Without PSReadLine (a screen reader, `Remove-Module PSReadLine` in a profile), no `C` can follow the prompt:
+    /// the shell never says `Input`, so nothing is offered or intercepted while a command runs.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_without_enter_hook_never_reports_input() {
+        let (terms, sink, dir) = terminals();
+        let mut cmd = CommandBuilder::new("powershell.exe");
+        let script = format!("Remove-Module PSReadLine\n{}", launch::POWERSHELL);
+        cmd.args(["-NoProfile", "-NoLogo", "-NoExit", "-EncodedCommand", &launch::encoded(&script)]);
+        cmd.env("ABSINTHE_NONCE", "1234abcd");
+        let ws = WorkspaceId(9);
+        let id = terms.spawn_with(ws, cmd, dir.path(), 120, 30, None, "1234abcd".into()).unwrap();
+        let (tx, rx) = mpsc::channel();
+        terms.attach(id, Box::new(Collector(tx))).unwrap();
+        let states = || -> Vec<ShellState> {
+            sink.0.lock().unwrap().iter().filter_map(|(_, e)| match e { CoreEvent::TerminalShell { term, state } if *term == id => Some(*state), _ => None }).collect()
+        };
+        let mut got = Vec::new();
+        read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(g).contains("PS "));
+        read_until(&terms, id, &rx, &mut got, 2, |_| false);
+        let before = got.len();
+        terms.write(id, b"echo ('do'+'ne')\r").unwrap();
+        read_until(&terms, id, &rx, &mut got, 30, |g| String::from_utf8_lossy(&g[before..]).matches("PS ").count() >= 1 && String::from_utf8_lossy(&g[before..]).contains("done"));
+        read_until(&terms, id, &rx, &mut got, 2, |_| false);
+        assert!(String::from_utf8_lossy(&got[before..]).contains("done"), "output: {:?}", String::from_utf8_lossy(&got));
+        let seen = states();
+        assert!(seen.contains(&ShellState::Prompt), "the prompt is marked: {seen:?}");
+        assert!(!seen.contains(&ShellState::Input), "no Enter hook, no input state: {seen:?}");
+        assert!(terms.history(ws).is_empty());
         terms.kill(id);
     }
 }

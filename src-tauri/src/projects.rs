@@ -90,6 +90,8 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                 };
                 let mut restored = 0;
                 for p in wl.panels {
+                    // A terminal's title: its shell's name.
+                    let mut title = None;
                     let kind = match p.kind {
                         SavedPanelKind::Files => Some(PanelKind::Files),
                         SavedPanelKind::Welcome => Some(PanelKind::Welcome),
@@ -106,11 +108,17 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::Dependencies => Some(PanelKind::Dependencies),
                         SavedPanelKind::MarkdownPreview { path } => crate::restore_preview(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
-                        SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root),
+                        SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root).map(|(kind, t)| {
+                            title = Some(t);
+                            kind
+                        }),
                         SavedPanelKind::Diff { left, right } => Some(crate::documents::diff_kind(&core, ws, &root, left, right).await),
                     };
                     if let Some(kind) = kind {
-                        add_panel_to(&core, ws, &label, Some(PanelId(p.id)), kind)?;
+                        match title.take() {
+                            Some(t) => crate::windows::add_titled_panel(&core, ws, &label, Some(PanelId(p.id)), kind, None, t)?,
+                            None => add_panel_to(&core, ws, &label, Some(PanelId(p.id)), kind)?,
+                        };
                         restored += 1;
                     }
                 }
@@ -158,6 +166,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
     // After the workspace is gone: a Git still opening then finds it closed (`git::open`).
     crate::git::close(&core, ws);
     core.project.close(ws);
+    app.state::<absinthe_core::terminal::Terminals>().forget_history(ws);
     core.deps.close(ws);
     core.palette.close(ws);
     if let Some(closed) = closed {

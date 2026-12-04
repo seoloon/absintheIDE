@@ -29,7 +29,7 @@ impl ShellKind {
     }
 }
 
-const POWERSHELL: &str = include_str!("integration/absinthe.ps1");
+pub(crate) const POWERSHELL: &str = include_str!("integration/absinthe.ps1");
 const BASH: &str = include_str!("integration/absinthe.bash");
 const ZSH: &str = include_str!("integration/zshrc");
 const FISH: &str = include_str!("integration/absinthe.fish");
@@ -57,8 +57,7 @@ pub fn shell_command(shell: &Path, kind: ShellKind, integration: bool, dir: &Pat
     }
     match kind {
         ShellKind::PowerShell => {
-            let utf16: Vec<u8> = POWERSHELL.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            cmd.args(["-NoLogo", "-NoExit", "-EncodedCommand", &base64(&utf16)]);
+            cmd.args(["-NoLogo", "-NoExit", "-EncodedCommand", &encoded(POWERSHELL)]);
         }
         ShellKind::Bash => {
             cmd.arg("--init-file");
@@ -92,7 +91,7 @@ pub struct ShellChoice {
 /// The shells offered in « Réglages › Terminal »: the default one first, then those found on this machine.
 pub fn shells() -> Vec<ShellChoice> {
     let on_path = |exe: &str| std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(exe)).find(|f| f.is_file());
-    let default = PathBuf::from(super::default_shell().get_argv()[0].clone());
+    let default = super::default_shell_path();
     let name = if cfg!(windows) { "PowerShell".to_string() } else { default.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()) };
     let mut list = vec![(name, default)];
     list.extend(on_path(if cfg!(windows) { "pwsh.exe" } else { "pwsh" }).map(|p| ("PowerShell 7".to_string(), p)));
@@ -103,6 +102,11 @@ pub fn shells() -> Vec<ShellChoice> {
         list.extend([beside_git, program_files].into_iter().flatten().find(|b| b.is_file()).map(|b| ("Git Bash".to_string(), b)));
     }
     list.into_iter().map(|(label, path)| ShellChoice { label, path: path.to_string_lossy().into_owned() }).collect()
+}
+
+/// `script` for PowerShell's `-EncodedCommand`: base64 of its UTF-16LE.
+pub(crate) fn encoded(script: &str) -> String {
+    base64(&script.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -160,10 +164,28 @@ mod tests {
         let dir = Path::new("/data/shell");
         let args = argv(&shell_command(Path::new("/bin/bash"), ShellKind::Bash, true, dir));
         assert_eq!(args, ["/bin/bash".to_string(), "--init-file".into(), dir.join("absinthe.bash").to_string_lossy().into_owned()]);
-        let first = BASH.lines().find(|l| !l.starts_with('#')).unwrap();
-        assert_eq!(first, "if [ -r ~/.bashrc ]; then . ~/.bashrc; fi", "the user's ~/.bashrc first");
+        let code: Vec<&str> = BASH.lines().filter(|l| !l.starts_with('#')).take(2).collect();
+        assert_eq!(code, ["__absinthe_nonce=$ABSINTHE_NONCE; unset ABSINTHE_NONCE", "if [ -r ~/.bashrc ]; then . ~/.bashrc; fi"], "the user's ~/.bashrc first (the nonce hidden from it)");
         assert_eq!(argv(&shell_command(Path::new("/bin/bash"), ShellKind::Bash, false, dir)), ["/bin/bash"]);
         assert_eq!(ShellKind::of(Path::new("C:/Program Files/Git/bin/bash.exe")), ShellKind::Bash);
+    }
+
+    /// A PROMPT_COMMAND array (bash 5.1): every element runs before our marks, none after.
+    #[test]
+    fn bash_prompt_command_array_is_kept() {
+        let bash = if cfg!(windows) { PathBuf::from(r"C:\Program Files\Git\bin\bash.exe") } else { PathBuf::from("/bin/bash") };
+        if !bash.is_file() {
+            eprintln!("bash absent: test skipped");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        install(dir.path()).unwrap();
+        let script = dir.path().join("absinthe.bash").to_string_lossy().replace('\\', "/");
+        let probe = format!("HOME=/nonexistent; PROMPT_COMMAND=('echo one' 'echo two'); source '{script}'; declare -p PROMPT_COMMAND; eval \"$__absinthe_user_prompt_command\"");
+        let out = std::process::Command::new(&bash).args(["--norc", "-c", &probe]).output().unwrap();
+        let out = String::from_utf8_lossy(&out.stdout);
+        assert!(out.contains("declare -- PROMPT_COMMAND=\"__absinthe_status;"), "one string again: {out}");
+        assert!(out.contains("one\ntwo\n"), "both elements kept: {out}");
     }
 
     #[test]
@@ -177,7 +199,13 @@ mod tests {
         let restore = ZSH.find("unset ZDOTDIR").unwrap();
         let theirs = ZSH.find("source \"${ZDOTDIR:-$HOME}/.zshrc\"").unwrap();
         assert!(restore < theirs);
-        assert_eq!(ZSH.lines().find(|l| !l.starts_with('#')), Some("if [[ -n ${ABSINTHE_USER_ZDOTDIR+set} ]]; then"));
+        // macOS's /etc/zshrc already set HISTFILE inside the IDE's folder: the user's history file comes back
+        // before their files are read (only when it points there: no history file where the user had none).
+        let histfile = ZSH.find("HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history").expect("HISTFILE restored");
+        assert!(restore < histfile && histfile < ZSH.find("/.zshenv\"").unwrap(), "after ZDOTDIR, before the user's files");
+        assert!(ZSH[..histfile].contains("[[ $HISTFILE == \"$__absinthe_zdotdir/.zsh_history\" ]]"), "only the IDE's history file is replaced");
+        let code: Vec<&str> = ZSH.lines().filter(|l| !l.starts_with('#')).take(2).collect();
+        assert_eq!(code, ["__absinthe_zdotdir=$ZDOTDIR", "if [[ -n ${ABSINTHE_USER_ZDOTDIR+set} ]]; then"], "ZDOTDIR given back first");
         assert!(shell_command(Path::new("/bin/zsh"), ShellKind::Zsh, false, dir).get_env("ZDOTDIR").is_none_or(|z| z != dir.join("zsh").as_os_str()));
     }
 
@@ -195,7 +223,7 @@ mod tests {
     #[test]
     fn shells_start_with_the_default() {
         let list = shells();
-        assert_eq!(Path::new(&list[0].path), Path::new(&super::super::default_shell().get_argv()[0]));
+        assert_eq!(Path::new(&list[0].path), super::super::default_shell_path());
         assert!(list[1..].iter().all(|s| Path::new(&s.path).is_file()), "{list:?}");
         assert!(list.iter().all(|s| !s.path.to_lowercase().contains("windowsapps")), "never WSL's bash: {list:?}");
     }
