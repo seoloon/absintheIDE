@@ -148,7 +148,7 @@ export function FileTree(_: IDockviewPanelProps) {
       { type: "separator", key: "s0" },
       { type: "item", key: "cp", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
     );
-    if (!isDir) items.splice(2, 0, { type: "separator", key: "s-cmp" }, compare.menu(path));
+    if (!isDir) items.splice(2, 0, { type: "separator", key: "s-cmp" }, compare.menu(path), compare.history(path));
     if (path !== root) items.push({ type: "item", key: "cr", label: "Copier le chemin relatif", onSelect: () => void copyText(relativePath(path, root), fail) });
     items.push(
       { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, path).catch(fail) },

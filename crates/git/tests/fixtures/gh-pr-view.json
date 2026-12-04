@@ -1,0 +1,62 @@
+{
+  "isDraft": true,
+  "number": 12,
+  "state": "OPEN",
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-03T10:12:40Z",
+      "conclusion": "SUCCESS",
+      "detailsUrl": "https://github.com/seoloon/absintheIDE/actions/runs/1/job/1",
+      "name": "build",
+      "startedAt": "2026-12-03T10:02:11Z",
+      "status": "COMPLETED",
+      "workflowName": "CI"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-03T10:14:02Z",
+      "conclusion": "FAILURE",
+      "detailsUrl": "https://github.com/seoloon/absintheIDE/actions/runs/1/job/2",
+      "name": "clippy",
+      "startedAt": "2026-12-03T10:02:11Z",
+      "status": "COMPLETED",
+      "workflowName": "CI"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "0001-01-01T00:00:00Z",
+      "conclusion": "",
+      "detailsUrl": "https://github.com/seoloon/absintheIDE/actions/runs/1/job/3",
+      "name": "test (macos)",
+      "startedAt": "2026-12-03T10:02:11Z",
+      "status": "IN_PROGRESS",
+      "workflowName": "CI"
+    },
+    {
+      "__typename": "CheckRun",
+      "completedAt": "2026-12-03T10:02:12Z",
+      "conclusion": "SKIPPED",
+      "detailsUrl": "https://github.com/seoloon/absintheIDE/actions/runs/1/job/4",
+      "name": "release",
+      "startedAt": "2026-12-03T10:02:12Z",
+      "status": "COMPLETED",
+      "workflowName": "CI"
+    },
+    {
+      "__typename": "StatusContext",
+      "context": "ci/legacy",
+      "startedAt": "2026-12-03T10:05:00Z",
+      "state": "SUCCESS",
+      "targetUrl": "https://ci.example.invalid/1"
+    },
+    {
+      "__typename": "StatusContext",
+      "context": "ci/pending",
+      "startedAt": "2026-12-03T10:05:00Z",
+      "state": "PENDING",
+      "targetUrl": "https://ci.example.invalid/2"
+    }
+  ],
+  "url": "https://github.com/seoloon/absintheIDE/pull/12"
+}

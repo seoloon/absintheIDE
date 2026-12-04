@@ -1,11 +1,13 @@
 //! History (conception §2.7): `git log -z` with NUL-separated fields, and a commit's files (`git show --numstat -z`).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::errors::GitError;
+use crate::graph::{Edge, EdgeKind, GraphRow, LayoutState, layout_continue};
 use crate::repo::Repo;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
 pub struct LogQuery {
     /// Every branch, remote branch and tag (and HEAD), not only HEAD.
     pub all: bool,
@@ -62,6 +64,48 @@ pub struct FileStat {
     pub added: u32,
     pub removed: u32,
     pub binary: bool,
+}
+
+/// A page of history and its graph rows (`git_log`).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LogPage {
+    pub commits: Vec<Commit>,
+    pub graph: Vec<GraphRow>,
+}
+
+/// A history read page by page: the core keeps where the graph stands, so each page's graph continues the last one's.
+#[derive(Default)]
+pub struct LogPages {
+    /// The history being read (`skip` and `limit` cleared).
+    query: Option<LogQuery>,
+    /// The `skip` of the page that continues it.
+    next: usize,
+    state: LayoutState,
+}
+
+impl LogPages {
+    pub async fn page(&mut self, repo: &Repo, query: LogQuery) -> Result<LogPage, GitError> {
+        let key = LogQuery { skip: 0, limit: 0, ..query.clone() };
+        if self.query.as_ref() != Some(&key) || self.next != query.skip {
+            // Another history, or not the page after the last one: laid out again from its first commit.
+            *self = LogPages { query: Some(key), next: query.skip, state: LayoutState::default() };
+            if query.skip > 0 && query.path.is_none() {
+                let before = repo.log(LogQuery { skip: 0, limit: query.skip, ..query.clone() }).await?;
+                layout_continue(&mut self.state, &before);
+            }
+        }
+        let commits = repo.log(query.clone()).await?;
+        let graph = if query.path.is_some() {
+            // `--follow`: the parents are outside the list; one straight lane.
+            let straight = Edge { from_lane: 0, to_lane: 0, kind: EdgeKind::Straight, color: 0 };
+            (0..commits.len()).map(|i| GraphRow { lane: 0, color: 0, edges: if self.next + i > 0 { vec![straight] } else { Vec::new() } }).collect()
+        } else {
+            layout_continue(&mut self.state, &commits)
+        };
+        self.next += commits.len();
+        Ok(LogPage { commits, graph })
+    }
 }
 
 const FORMAT: &str = "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%D%x00%s";

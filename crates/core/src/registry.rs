@@ -27,6 +27,8 @@ pub enum PanelKind {
     DebugConsole,
     /// The project's Git changes, branches, stashes and worktrees (« Git »).
     Git,
+    /// The project's history: commits, their graph, the current branch's pull request (« Historique »).
+    History,
     /// Two versions of a file side by side (« Diff », conception §3).
     Diff { left: DiffSide, right: DiffSide },
 }
@@ -91,7 +93,8 @@ impl PanelKind {
             | PanelKind::Routes
             | PanelKind::Debug
             | PanelKind::DebugConsole
-            | PanelKind::Git => true,
+            | PanelKind::Git
+            | PanelKind::History => true,
         }
     }
 }

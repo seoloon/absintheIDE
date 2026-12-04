@@ -23,6 +23,8 @@ pub struct Edge {
     pub from_lane: usize,
     pub to_lane: usize,
     pub kind: EdgeKind,
+    /// The color of the lane it draws (a merge's: its parent's lane).
+    pub color: usize,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +60,7 @@ struct Line {
     from: usize,
     slot: usize,
     kind: EdgeKind,
+    color: usize,
 }
 
 /// `commits` in `git log --topo-order` order.
@@ -84,7 +87,7 @@ impl LayoutState {
             .map(|l| {
                 let to_lane = if waits(&self.lanes[l.slot]) { lane } else { l.slot };
                 let kind = if l.kind == EdgeKind::Straight && to_lane != l.from { EdgeKind::Branch } else { l.kind };
-                Edge { from_lane: l.from, to_lane, kind }
+                Edge { from_lane: l.from, to_lane, kind, color: l.color }
             })
             .collect();
         edges.sort_by_key(|e| (e.from_lane, e.to_lane));
@@ -94,7 +97,7 @@ impl LayoutState {
                 *l = None;
             }
         }
-        let mut lines: Vec<Line> = (0..self.lanes.len()).filter(|i| self.lanes[*i].is_some()).map(|i| Line { from: i, slot: i, kind: EdgeKind::Straight }).collect();
+        let mut lines: Vec<Line> = (0..self.lanes.len()).filter_map(|i| Some(Line { from: i, slot: i, kind: EdgeKind::Straight, color: self.lanes[i].as_ref()?.color })).collect();
         for (n, parent) in commit.parents.iter().enumerate() {
             let waiting = self.lanes.iter().position(|l| l.as_ref().is_some_and(|l| &l.oid == parent));
             let slot = match (n, waiting) {
@@ -102,14 +105,15 @@ impl LayoutState {
                 // join when it comes).
                 (0, _) => lane,
                 (_, Some(slot)) => {
-                    lines.push(Line { from: lane, slot, kind: EdgeKind::Merge });
+                    let color = self.lanes[slot].as_ref().map_or(0, |l| l.color);
+                    lines.push(Line { from: lane, slot, kind: EdgeKind::Merge, color });
                     continue;
                 }
                 (_, None) => self.free(),
             };
             let color = if n == 0 { color } else { self.new_color() };
             self.lanes[slot] = Some(Lane { oid: parent.clone(), color });
-            lines.push(Line { from: lane, slot, kind: if n == 0 { EdgeKind::Straight } else { EdgeKind::Merge } });
+            lines.push(Line { from: lane, slot, kind: if n == 0 { EdgeKind::Straight } else { EdgeKind::Merge }, color });
         }
         self.lines = lines;
         GraphRow { lane, color, edges }
@@ -148,8 +152,8 @@ mod tests {
             .collect()
     }
 
-    fn edge(from_lane: usize, to_lane: usize, kind: EdgeKind) -> Edge {
-        Edge { from_lane, to_lane, kind }
+    fn edge(from_lane: usize, to_lane: usize, kind: EdgeKind, color: usize) -> Edge {
+        Edge { from_lane, to_lane, kind, color }
     }
 
     /// M merges B into A; both fork from R.
@@ -159,9 +163,9 @@ mod tests {
         let lanes: Vec<_> = rows.iter().map(|r| (r.lane, r.color)).collect();
         assert_eq!(lanes, [(0, 0), (0, 0), (1, 1), (0, 0)]);
         assert_eq!(rows[0].edges, []);
-        assert_eq!(rows[1].edges, [edge(0, 0, EdgeKind::Straight), edge(0, 1, EdgeKind::Merge)]);
-        assert_eq!(rows[2].edges, [edge(0, 0, EdgeKind::Straight), edge(1, 1, EdgeKind::Straight)]);
-        assert_eq!(rows[3].edges, [edge(0, 0, EdgeKind::Straight), edge(1, 0, EdgeKind::Branch)]);
+        assert_eq!(rows[1].edges, [edge(0, 0, EdgeKind::Straight, 0), edge(0, 1, EdgeKind::Merge, 1)]);
+        assert_eq!(rows[2].edges, [edge(0, 0, EdgeKind::Straight, 0), edge(1, 1, EdgeKind::Straight, 1)]);
+        assert_eq!(rows[3].edges, [edge(0, 0, EdgeKind::Straight, 0), edge(1, 0, EdgeKind::Branch, 1)]);
     }
 
     /// Once B's lane joined R, the tip T (another branch, listed with « Toutes les branches ») takes the freed lane,
@@ -172,8 +176,8 @@ mod tests {
         let rows = layout(&history);
         let lanes: Vec<_> = rows.iter().map(|r| (r.lane, r.color)).collect();
         assert_eq!(lanes, [(0, 0), (0, 0), (1, 1), (0, 0), (1, 2), (0, 0)]);
-        assert_eq!(rows[4].edges, [edge(0, 0, EdgeKind::Straight)]);
-        assert_eq!(rows[5].edges, [edge(0, 0, EdgeKind::Straight), edge(1, 0, EdgeKind::Branch)]);
+        assert_eq!(rows[4].edges, [edge(0, 0, EdgeKind::Straight, 0)]);
+        assert_eq!(rows[5].edges, [edge(0, 0, EdgeKind::Straight, 0), edge(1, 0, EdgeKind::Branch, 2)]);
 
         let mut state = LayoutState::default();
         let mut paged = layout_continue(&mut state, &history[..3]);

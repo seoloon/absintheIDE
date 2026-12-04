@@ -46,6 +46,15 @@ export interface GitStash { index: number; message: string; oid: string }
 export interface GitWorktree { path: string; branch: string | null; head: string | null; locked: boolean; prunable: boolean; current: boolean }
 /** A file's content for the diff view (`text`: UTF-8 without NUL; `exists: false`: absent from that revision). */
 export interface FileText { text: string | null; binary: boolean; size: number; exists: boolean }
+/** A commit of the history (`time`: Unix seconds; `refs`: short names, `head` for what is checked out). */
+export interface GitCommit { oid: string; parents: string[]; author: string; email: string; time: number; refs: { name: string; kind: "head" | "branch" | "remote" | "tag" }[]; subject: string }
+/** A row of the history graph: the dot on `lane`; `edges` drawn from the previous row (`fromLane`) to this one (`toLane`). */
+export interface GraphRow { lane: number; color: number; edges: { fromLane: number; toLane: number; kind: "straight" | "merge" | "branch"; color: number }[] }
+export interface LogQuery { all: boolean; path: string | null; skip: number; limit: number }
+export interface PullRequest { number: number; draft: boolean; state: "OPEN" | "CLOSED" | "MERGED" | string; url: string; checks: { passed: number; failed: number; pending: number } }
+export type PrLookup = { kind: "found"; pr: PullRequest } | { kind: "noPullRequest" } | { kind: "loggedOut" } | { kind: "failed"; message: string };
+/** `lookup: null`: gh is not installed. `web`: the remote's page, never with a credential. */
+export interface PrInfo { lookup: PrLookup | null; web: string | null; base: string; install: string; login: string }
 /** What a destructive write would lose (`git_loss`). */
 export interface GitLoss { files: string[]; commits: number; description: string }
 
@@ -189,6 +198,14 @@ export const core = {
   pickCompareFile: (window: string) => invoke<string | null>("pick_compare_file", { window }),
   gitChangedFrom: (window: string, rev: string) => invoke<string[]>("git_changed_from", { window, rev }),
   gitShow: (window: string, oid: string) => invoke<{ body: string; files: { path: string; origPath: string | null; added: number; removed: number; binary: boolean }[] }>("git_show", { window, oid }),
+  /** A page of history; `skip: 0` starts again (the core continues the graph from page to page). */
+  gitLog: (window: string, query: LogQuery) => invoke<{ commits: GitCommit[]; graph: GraphRow[] }>("git_log", { window, query }),
+  gitWebUrl: (window: string) => invoke<string | null>("git_web_url", { window }),
+  gitPr: (window: string) => invoke<PrInfo>("git_pr", { window }),
+  /** `gh pr create`; the new pull request's URL. */
+  gitPrCreate: (window: string, title: string, body: string, base: string, draft: boolean) => invoke<string>("git_pr_create", { window, title, body, base, draft }),
+  /** « Installer GitHub CLI » / « Se connecter »: `PrInfo.install` or `.login` typed in a new terminal. */
+  gitGhTerminal: (window: string, command: string) => invoke<PanelInfo>("git_gh_terminal", { window, command }),
   openDiff: (window: string, left: DiffSide, right: DiffSide) => invoke<PanelInfo>("open_diff", { window, left, right }),
   /** Untracked files (relative to the repository root) to the system trash. */
   gitDiscardUntracked: (window: string, paths: string[]) => invoke<void>("git_discard_untracked", { window, paths }),

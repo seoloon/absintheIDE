@@ -4,7 +4,7 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
-  | "gitPanel" | "commit" | "nextChange" | "prevChange";
+  | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -31,6 +31,8 @@ export const BINDINGS: Binding[] = [
   { id: "cargoBuild", label: "Compiler avec Cargo", key: "f9", display: "F9", mod: true },
   // A letter (no AltGr on any layout); CodeMirror's Shift-Mod-g (previous match) yields to the window.
   { id: "gitPanel", label: "Panneau Git", key: "g", mod: true, shift: true },
+  // A letter as well (no AltGr on any layout).
+  { id: "gitHistory", label: "Historique Git", key: "h", mod: true, shift: true },
   // In the commit message field (« Git »).
   { id: "commit", label: "Valider le commit", key: "enter", display: "Entrée", mod: true, editor: true },
   // In a diff (JetBrains' keys; F-keys are the same on every layout).
@@ -98,5 +100,5 @@ export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.pl
  * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control…): only tab switching, new terminal, Cargo build, the Git panel
  * and the debugging keys stay global. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
-  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut"].includes(id);
+  return !isMac && !["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut"].includes(id);
 }

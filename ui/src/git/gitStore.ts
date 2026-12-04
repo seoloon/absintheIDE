@@ -33,11 +33,13 @@ export type GitOp =
   | { kind: "deleteBranch"; name: string; force: boolean }
   | { kind: "deleteRemoteBranch"; remote: string; name: string }
   | { kind: "merge"; from: string } | { kind: "rebase"; onto: string }
+  | { kind: "cherryPick"; oid: string } | { kind: "revert"; oid: string } | { kind: "reset"; to: string; mode: "soft" | "mixed" | "hard" }
   | { kind: "continue" } | { kind: "abort" } | { kind: "skip" }
   | { kind: "fetch"; remote: string | null; prune: boolean }
   | { kind: "pull"; remote: string | null; strategy: "merge" | "rebase" | null }
   | { kind: "push"; remote: string | null; setUpstream: boolean; forceWithLease: boolean }
   | { kind: "addRemote"; name: string; url: string } | { kind: "removeRemote"; name: string }
+  | { kind: "renameRemote"; from: string; to: string } | { kind: "setRemoteUrl"; name: string; url: string }
   | { kind: "stashPush"; message: string | null; includeUntracked: boolean; paths: string[] }
   | { kind: "stashApply"; index: number; pop: boolean } | { kind: "stashDrop"; index: number }
   | { kind: "worktreeAdd"; path: string; branch: string; create: boolean } | { kind: "worktreeRemove"; path: string; force: boolean }
@@ -96,9 +98,13 @@ export interface GitView {
   done: number;
   /** The last write that failed (the banner), until dismissed or another write starts. */
   failure: { id: number; error: GitError } | null;
+  /** Pushes of this window that succeeded (the pull request card reads again). */
+  pushed: number;
+  /** « Historique du fichier »: the file whose history « Historique » shows (from the repository root); `null`: all. */
+  historyPath: string | null;
 }
 
-const EMPTY: GitView = { info: undefined, running: 0, done: 0, failure: null };
+const EMPTY: GitView = { info: undefined, running: 0, done: 0, failure: null, pushed: 0, historyPath: null };
 let view: GitView = EMPTY;
 const watchers = new Set<() => void>();
 const running = new Set<number>();
@@ -149,7 +155,8 @@ export function bindGit(windowLabel: string, workspace: number): () => void {
       // Kept for a `waitOp` that has not asked yet; never more than a few.
       if (ended.size > 50) ended.delete(ended.keys().next().value!);
       // Cancelled by the user: nothing to tell.
-      set({ running: running.size, done: view.done + 1, failure: error && error.kind !== "cancelled" ? { id: e.id, error } : view.failure });
+      const pushed = !error && ops.get(e.id)?.kind === "push" ? view.pushed + 1 : view.pushed;
+      set({ running: running.size, done: view.done + 1, pushed, failure: error && error.kind !== "cancelled" ? { id: e.id, error } : view.failure });
     }
   }, { target: windowLabel });
   void off.then(refetch);
@@ -185,6 +192,8 @@ export const cancelRunning = () => Promise.all([...running].map((id) => invoke<b
 /** The write of this window that has `id`, if it was this window's. */
 export const opOf = (id: number): GitOp | undefined => ops.get(id);
 export const dismissFailure = () => set({ failure: null });
+/** « Historique du fichier » (`path` from the repository root), or the whole history (`null`). */
+export const setHistoryPath = (path: string | null) => set({ historyPath: path });
 /** « Actualiser »: the status is read again (its event follows). */
 export const refreshGit = () => void refetch();
 /** « Sortie › Git »: the Output panel's entry for the project's Git output. */

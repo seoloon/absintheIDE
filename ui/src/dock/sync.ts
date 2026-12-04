@@ -24,6 +24,8 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
   if (!before.has(added.group.id)) {
     if (SIDE.includes(panel.kind.type)) added.group.api.setSize({ width: 256 });
     if (BOTTOM.includes(panel.kind.type)) added.group.api.setSize({ height: 248 });
+    // « Historique »: the right column, 360 px (jet-01 Git).
+    if (panel.kind.type === "history") added.group.api.setSize({ width: 360 });
   }
 }
 
@@ -55,19 +57,22 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
       const rank = BOTTOM.indexOf(panel.kind.type);
       return { ...same(bottom)!, index: bottom.panels.filter((p) => BOTTOM.indexOf(kindOf(p) ?? "") <= rank).length };
     }
+    case "history": // the right column of the editors (jet-01 Git)
+      return center ? { referenceGroup: center.id, direction: "right" as const } : { direction: "right" as const };
     default: {
       if (center) return same(center);
-      const files = groupWith("files");
+      // Right of the side column (the explorer, or « Git » alone), never inside it.
+      const side = groupWith(...SIDE);
       const term = groupWith(...BOTTOM);
       if (term) return { referenceGroup: term.id, direction: "above" as const };
-      return files ? { referenceGroup: files.id, direction: "right" as const } : undefined;
+      return side ? { referenceGroup: side.id, direction: "right" as const } : undefined;
     }
   }
 }
 
 /** No saved arrangement: tree, then editors, then bottom panels, each in its default place, at the design's sizes. */
 function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
-  const order = [...SIDE, "welcome", "editor", "diff", ...BOTTOM];
+  const order = [...SIDE, "welcome", "editor", "diff", "history", ...BOTTOM];
   [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
   // Sizes only stick once the neighbours exist and the dock has its real size (a freshly loaded window lays out at 0 first).
   const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));
@@ -75,6 +80,7 @@ function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
   const apply = () => {
     if (api.width === 0 && tries-- > 0) return void requestAnimationFrame(apply);
     groupOf("files")?.api.setSize({ width: 256 });
+    groupOf("history")?.api.setSize({ width: 360 });
     api.groups.find((g) => g.panels.some((p) => BOTTOM.includes(kindOf(p) ?? "")))?.api.setSize({ height: 248 });
   };
   requestAnimationFrame(apply);
@@ -143,12 +149,14 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
     // activity bar switches between them.
     const headers = () => api.groups.forEach((g) => {
       const explorer = g.panels.length > 0 && g.panels.every((p) => SIDE.includes(kindOf(p) ?? ""));
-      g.header.hidden = explorer;
+      // « Historique » alone: the right column of jet-01 Git, its own header (and its close button) only.
+      const history = g.panels.length > 0 && g.panels.every((p) => kindOf(p) === "history");
+      g.header.hidden = explorer || history;
       // Side and bottom panels keep their size when the window resizes: low layout priority, and editors high so the
       // editor area absorbs the difference (a branch is `low` as soon as one child is, so `normal` editors would lose).
       // shortcut: dockview only takes `priority` at creation; set its internal field until it exposes a setter.
       const bottom = g.panels.length > 0 && g.panels.every((p) => BOTTOM.includes(kindOf(p) ?? ""));
-      (g as unknown as { _priority?: string })._priority = explorer || bottom ? "low" : "high";
+      (g as unknown as { _priority?: string })._priority = explorer || bottom || history ? "low" : "high";
       // Minimum sizes keep every group usable when the window shrinks (only set on change: it relayouts).
       const minW = explorer ? 160 : 200;
       if (g.minimumWidth !== minW || g.minimumHeight !== 100) g.api.setConstraints({ minimumWidth: minW, minimumHeight: 100 });

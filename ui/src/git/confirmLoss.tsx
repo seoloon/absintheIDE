@@ -14,7 +14,9 @@ function wording(op: GitOp): [string, string] {
     case "deleteBranch": return [`Supprimer la branche « ${op.name} » ?`, "Supprimer"];
     case "stashDrop": return [`Supprimer stash@{${op.index}} ?`, "Supprimer"];
     case "worktreeRemove": return ["Supprimer ce worktree ?", "Supprimer"];
-    case "checkout": return [`Basculer sur ${op.target} ?`, "Basculer"];
+    case "checkout": return [`Basculer sur ${/^[0-9a-f]{40}$/.test(op.target) ? op.target.slice(0, 7) : op.target} ?`, "Basculer"];
+    case "reset": return [`Réinitialiser la branche sur ${op.to.slice(0, 7)} (${op.mode}) ?`, "Réinitialiser"];
+    case "removeRemote": return [`Supprimer le remote « ${op.name} » ?`, "Supprimer"];
     case "push": return ["Pousser avec --force-with-lease ?", "Pousser"];
     case "takeSide": return [`Prendre la version ${op.side === "ours" ? "nôtre" : "leur"} ?`, "Remplacer"];
     default: return ["Continuer ?", "Continuer"];

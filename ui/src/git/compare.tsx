@@ -6,7 +6,7 @@ import { joinPath, withRootSeparator } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import type { PanelInfo } from "../dock/types";
 import type { DiffSide } from "./diffSides";
-import { useGit } from "./gitStore";
+import { setHistoryPath, useGit } from "./gitStore";
 
 /** `abs` from the repository root (`/`-separated), or `null` outside it (Windows paths compared without case). */
 export function repoPath(abs: string, root: string | null | undefined): string | null {
@@ -83,7 +83,7 @@ export function useCompareFiles() {
 /** « Comparer avec… » (explorer, tabs, editor): another file, the clipboard, HEAD, a branch or a commit, against the
  * working copy of `abs` (editable). Render `element` (the branch / commit list). */
 export function useCompareWith() {
-  const { windowLabel } = useWorkbench();
+  const { windowLabel, showPanel } = useWorkbench();
   const { info } = useGit();
   const root = info?.root ?? null;
   const openDiff = useOpenDiff();
@@ -123,5 +123,13 @@ export function useCompareWith() {
       ],
     };
   };
-  return { menu, compareHead: (abs: string) => withRev(abs, "HEAD"), inRepo: (abs: string) => repoPath(abs, root) !== null && !!info?.status, element };
+  /** « Historique du fichier »: « Historique » on that file's commits (`--follow`). */
+  const history = (abs: string): MenuEntry => {
+    const path = repoPath(abs, root);
+    return {
+      type: "item", key: "history", label: "Historique du fichier", disabled: !path || !info?.status,
+      onSelect: () => { if (path) { setHistoryPath(path); showPanel("history"); } },
+    };
+  };
+  return { menu, history, compareHead: (abs: string) => withRev(abs, "HEAD"), inRepo: (abs: string) => repoPath(abs, root) !== null && !!info?.status, element };
 }

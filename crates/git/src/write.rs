@@ -135,8 +135,25 @@ impl Repo {
     pub async fn loss(&self, op: &GitOp) -> Result<Option<Loss>, GitError> {
         let only = |description: String| Ok(Some(Loss { files: Vec::new(), commits: 0, description }));
         let (files, commits) = match op {
-            // Untracked files stay.
-            GitOp::Reset { mode: ResetMode::Hard, .. } => (self.changed(&self.root, |e| e.worktree != Change::Untracked).await?, 0),
+            // Untracked files stay (`--hard`); the commits left behind that no other branch, remote branch or tag holds.
+            GitOp::Reset { to, mode } => {
+                let files = if *mode == ResetMode::Hard { self.changed(&self.root, |e| e.worktree != Change::Untracked).await? } else { Vec::new() };
+                let branch = self.current_branch().await.unwrap_or_default();
+                let exclude = format!("--exclude={branch}");
+                if to.starts_with('-') {
+                    return Err(GitError::Failed { command: format!("git reset {to}"), stderr: format!("Révision invalide : {to}"), code: -1 });
+                }
+                let mut args = vec!["rev-list", "--count", "HEAD", "--not", to.as_str()];
+                args.extend((!branch.is_empty()).then_some(exclude.as_str()));
+                args.extend(["--branches", "--remotes", "--tags"]);
+                (files, self.count(&args).await?)
+            }
+            GitOp::RemoveRemote { name } => {
+                let url = self.remotes().await?.into_iter().find(|r| &r.name == name).map(|r| r.fetch_url).unwrap_or_default();
+                let refs = self.read(&["for-each-ref", "--format=%(refname)", &format!("refs/remotes/{name}/")]).await?;
+                let n = String::from_utf8_lossy(&refs).lines().filter(|l| !l.ends_with("/HEAD")).count();
+                return only(format!("Le remote « {name} » ({url}) et ses {n} branche(s) distante(s) locale(s) seront oubliés ; le dépôt distant n’est pas touché."));
+            }
             // Staged changes stay.
             GitOp::Discard { paths } => {
                 let lost = |e: &Entry| !matches!(e.worktree, Change::None | Change::Untracked) && paths.iter().any(|p| covers(p, &e.path));
@@ -185,6 +202,11 @@ impl Repo {
             _ if files.is_empty() && commits == 0 => return Ok(None),
             GitOp::DeleteBranch { name, .. } => format!("{commits} commit(s) de {name} ne seront sur aucune autre branche."),
             GitOp::Push { .. } => format!("{commits} commit(s) distant(s) seront remplacés."),
+            GitOp::Reset { .. } => {
+                let files = (!files.is_empty()).then(|| format!("Les modifications de {} fichier(s) seront perdues.", files.len()));
+                let commits = (commits > 0).then(|| format!("{commits} commit(s) ne seront plus sur aucune branche."));
+                [files, commits].into_iter().flatten().collect::<Vec<_>>().join(" ")
+            }
             GitOp::TakeSide { side, .. } => {
                 format!("Le contenu actuel de {} fichier(s) sera remplacé par la version {}.", files.len(), if *side == Side::Ours { "nôtre" } else { "leur" })
             }

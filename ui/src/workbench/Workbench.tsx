@@ -31,6 +31,7 @@ import { DebugConsole, DebugPanel } from "../debug/DebugConsole";
 import { bindDebug } from "../debug/session";
 import { GitPanel } from "../git/GitPanel";
 import { DiffPanel } from "../git/DiffPanel";
+import { HistoryPanel } from "../git/HistoryPanel";
 import { bindGit } from "../git/gitStore";
 
 function Welcome(_: IDockviewPanelProps) {
@@ -48,7 +49,7 @@ function Welcome(_: IDockviewPanelProps) {
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
-  git: GitPanel, diff: DiffPanel,
+  git: GitPanel, diff: DiffPanel, history: HistoryPanel,
 };
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;
@@ -102,7 +103,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   // Activity bar: show the project tree (or the routes), focus it, or hide it when it is already focused. They share
   // the side group: showing one hides the other.
-  const toggle = useCallback((type: "files" | "git" | "routes" | "debug") => {
+  const toggle = useCallback((type: "files" | "git" | "routes" | "debug" | "history") => {
     if (!api) return;
     const panel = api.panels.find((p) => kindOf(p) === type);
     if (!panel) void core.addPanel(windowLabel, { type }).then((p) => api.getPanel(p.id)?.api.setActive());
@@ -117,7 +118,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   }, [api, shown.git]);
 
   // One « Réglages », « Problèmes », « Cargo » and « Sortie » panel per window: focus it, or open it in its place.
-  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole") => {
+  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history") => {
     if (!api) return;
     const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === type);
     if (existing) existing.api.setActive();
@@ -163,6 +164,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
           break;
         case "gitPanel":
           toggle("git");
+          break;
+        case "gitHistory":
+          toggle("history");
           break;
         case "cargoBuild":
           showPanel("cargo");

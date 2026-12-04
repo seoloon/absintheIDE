@@ -2,6 +2,7 @@
 //! (hooks, signing, credential managers and filters stay git's). No Tauri dependency.
 
 pub mod errors;
+pub mod forge;
 pub mod graph;
 pub mod locate;
 pub mod log;

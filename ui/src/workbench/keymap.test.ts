@@ -56,6 +56,9 @@ test("git_panel_is_ctrl_shift_g", () => {
   assert.equal(shortcutLabel("gitPanel", false), "Ctrl+Maj+G");
   assert.equal(matchShortcut(key("Enter", { ctrlKey: true }), false, true), "commit", "in the commit message field");
   assert.equal(matchShortcut(key("Enter", { ctrlKey: true }), false), null, "not a window shortcut");
+  assert.equal(matchShortcut(key("H", { ctrlKey: true, shiftKey: true }), false), "gitHistory");
+  assert.equal(shortcutLabel("gitHistory", false), "Ctrl+Maj+H");
+  assert.equal(terminalKeeps("gitHistory", false), false, "global, even in a terminal");
 });
 
 test("new_terminal_follows_the_physical_key_left_of_1", () => {

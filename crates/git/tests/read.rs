@@ -93,6 +93,12 @@ async fn file_at_applies_eol_filters() {
         let read = repo.file_at(Rev::Commit(oid), "f.txt").await;
         assert!(matches!(read, Err(GitError::Failed { .. })), "{read:?}");
     }
+    // The left side of a root commit's diff: absent, not an error; a later commit's parent has the file.
+    let root = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    assert_eq!(repo.file_at(Rev::Commit(format!("{root}^")), "f.txt").await.unwrap(), None);
+    commit(dir, "f.txt", "c
+", "second");
+    assert!(repo.file_at(Rev::Commit("HEAD^".into()), "f.txt").await.unwrap().is_some());
 }
 
 #[tokio::test]
@@ -221,4 +227,57 @@ async fn discover_from_subfolder_and_from_worktree() {
     assert_eq!(detail.body, "why it moved");
     let files: Vec<_> = detail.files.iter().map(|f| (f.path.as_str(), f.orig_path.as_deref(), f.added, f.removed, f.binary)).collect();
     assert_eq!(files, [("sub/b.txt", Some("sub/a.txt"), 0, 0, false)]);
+}
+
+mod git {
+    use absinthe_git::graph::layout;
+    use absinthe_git::log::{LogPages, LogQuery};
+
+    use super::common::{commit, git, init, open, tempdir};
+
+    /// Two pages of 3 of a history with merges: the second page's graph continues the first's, as one layout of the
+    /// six commits; a page asked out of turn (another pager, skip 3 first) is laid out the same.
+    #[tokio::test]
+    async fn log_pages_continue_the_graph() {
+        let tmp = tempdir();
+        let dir = tmp.path();
+        init(dir, false);
+        commit(dir, "a.txt", "1\n", "c1");
+        git(dir, &["branch", "f"]);
+        commit(dir, "a.txt", "2\n", "c2");
+        git(dir, &["checkout", "-q", "f"]);
+        commit(dir, "f.txt", "1\n", "f1");
+        commit(dir, "f.txt", "2\n", "f2");
+        git(dir, &["checkout", "-q", "main"]);
+        git(dir, &["merge", "-q", "--no-ff", "-m", "m1", "f"]);
+        git(dir, &["branch", "g"]);
+        commit(dir, "a.txt", "3\n", "c3");
+        git(dir, &["checkout", "-q", "g"]);
+        commit(dir, "g.txt", "1\n", "g1");
+        git(dir, &["checkout", "-q", "main"]);
+        git(dir, &["merge", "-q", "--no-ff", "-m", "m2", "g"]);
+        let repo = open(dir).await;
+        let query = |skip, limit| LogQuery { all: true, skip, limit, ..LogQuery::default() };
+
+        let all = repo.log(query(0, 6)).await.unwrap();
+        assert_eq!(all.len(), 6);
+        let rows = layout(&all);
+        assert!(rows.iter().any(|r| r.lane > 0), "the merges open a second lane");
+
+        let mut pages = LogPages::default();
+        let first = pages.page(&repo, query(0, 3)).await.unwrap();
+        let second = pages.page(&repo, query(3, 3)).await.unwrap();
+        assert_eq!([first.commits, second.commits.clone()].concat(), all);
+        assert_eq!([first.graph, second.graph.clone()].concat(), rows);
+
+        let out_of_turn = LogPages::default().page(&repo, query(3, 3)).await.unwrap();
+        assert_eq!((out_of_turn.commits, out_of_turn.graph), (second.commits, second.graph));
+
+        // One file's history: one straight lane, whatever its commits' parents.
+        let file = LogPages::default().page(&repo, LogQuery { path: Some("a.txt".into()), limit: 10, ..LogQuery::default() }).await.unwrap();
+        assert_eq!(file.commits.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["c3", "c2", "c1"]);
+        assert!(file.graph.iter().all(|r| r.lane == 0));
+        assert_eq!(file.graph[0].edges.len(), 0);
+        assert_eq!(file.graph[2].edges.len(), 1);
+    }
 }

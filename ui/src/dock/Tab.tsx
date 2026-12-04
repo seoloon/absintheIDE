@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
-import { Eye, FolderTree, GitCompareArrows, Settings2, Terminal, X } from "lucide-react";
+import { Eye, FolderTree, GitCompareArrows, History, Settings2, Terminal, X } from "lucide-react";
 import { Badge, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
@@ -69,6 +69,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
     const editorItems = (path: string): MenuEntry[] => [
       { type: "separator", key: "s-path" },
       compare.menu(path),
+      compare.history(path),
       { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
       { type: "item", key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(path) },
     ];
@@ -105,6 +106,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       {info?.kind.type === "markdownPreview" && <Eye size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "files" && <FolderTree size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "diff" && <GitCompareArrows size={14} strokeWidth={1.75} className="shrink-0" />}
+      {info?.kind.type === "history" && <History size={14} strokeWidth={1.75} className="shrink-0" />}
       <span className="truncate">{title}</span>
       {info?.kind.type === "problems" && <ProblemCounts />}
       <button

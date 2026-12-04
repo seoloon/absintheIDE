@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, GitBranch, LoaderCircle, RefreshCw } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, GitBranch, History, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button, DropdownMenu, IconButton, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type GitRemote } from "../lib/core";
+import { useShortcutLabel } from "../workbench/shortcuts";
 import { useFail } from "../lib/clipboard";
 import { settings } from "../lib/settings";
 import { Tooltip } from "../lib/Tooltip";
@@ -13,10 +14,11 @@ import { BranchPicker } from "./BranchPicker";
 import { ChangesList } from "./ChangesList";
 import { amendEntry, CommitBox } from "./CommitBox";
 import { GitBanner } from "./GitBanner";
+import { RemotesDialog } from "./RemotesDialog";
 import { StashList } from "./StashList";
 import { WorktreeList } from "./WorktreeList";
 import { useRunOp } from "./confirmLoss";
-import { cancelRunning, GIT_OUTPUT, groups, refreshGit, useGit, type GitInfo } from "./gitStore";
+import { cancelRunning, GIT_OUTPUT, groups, refreshGit, setHistoryPath, useGit, type GitInfo } from "./gitStore";
 
 const small = "flex h-7 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text whitespace-nowrap hover:bg-surface-hover disabled:opacity-50";
 
@@ -79,6 +81,9 @@ export function GitPanel(_: IDockviewPanelProps) {
   const run = useRunOp();
   const [remotes, setRemotes] = useState<GitRemote[]>([]);
   const [amend, setAmend] = useState(false);
+  const [remotesOpen, setRemotesOpen] = useState(false);
+  const shortcut = useShortcutLabel();
+  const history = () => { setHistoryPath(null); showPanel("history"); };
   const status = info?.status ?? null;
   // One write at a time from the panel (a double click would queue a second commit or push).
   const busy = running > 0;
@@ -94,15 +99,6 @@ export function GitPanel(_: IDockviewPanelProps) {
     const name = await dialogs.prompt({ title: "Nouvelle branche", label: "Nom", confirmLabel: "Créer et basculer" });
     if (name) void run({ kind: "checkout", target: "HEAD", create: name });
   };
-  const addRemote = async () => {
-    const name = await dialogs.prompt({ title: "Ajouter un remote", label: "Nom", initialValue: remotes.length ? "" : "origin", confirmLabel: "Suivant" });
-    const url = name && (await dialogs.prompt({ title: `URL de ${name}`, label: "URL", confirmLabel: "Ajouter" }));
-    if (name && url) void run({ kind: "addRemote", name, url });
-  };
-  const removeRemote = async (r: GitRemote) => {
-    const ok = await dialogs.confirm({ title: `Supprimer le remote « ${r.name} » ?`, body: `${r.fetchUrl}\nSes branches distantes locales sont oubliées ; le dépôt distant n’est pas touché.`, confirmLabel: "Supprimer" });
-    if (ok === true) void run({ kind: "removeRemote", name: r.name });
-  };
   const more: MenuEntry[] = [
     { type: "item", key: "fetch", label: "Fetch", onSelect: () => void run({ kind: "fetch", remote: null, prune: false }) },
     { type: "item", key: "pull", label: "Pull", onSelect: pull },
@@ -112,14 +108,9 @@ export function GitPanel(_: IDockviewPanelProps) {
     { type: "separator", key: "s" },
     amendEntry(amend, setAmend),
     { type: "item", key: "branch", label: "Branche…", onSelect: () => void newBranch() },
-    {
-      type: "submenu", key: "remotes", label: "Remotes…",
-      items: [
-        { type: "item", key: "add", label: "Ajouter un remote…", onSelect: () => void addRemote() },
-        ...remotes.map((r): MenuEntry => ({ type: "item", key: r.name, label: `Supprimer ${r.name} (${r.fetchUrl})…`, danger: true, onSelect: () => void removeRemote(r) })),
-      ],
-    },
+    { type: "item", key: "remotes", label: "Remotes…", onSelect: () => setRemotesOpen(true) },
     { type: "separator", key: "s2" },
+    { type: "item", key: "history", label: "Historique", shortcut: shortcut("gitHistory"), onSelect: history },
     { type: "item", key: "out", label: "Ouvrir la sortie Git", onSelect: () => { selectOutput(GIT_OUTPUT); showPanel("output"); } },
   ];
 
@@ -174,6 +165,11 @@ export function GitPanel(_: IDockviewPanelProps) {
             </button>
           </Tooltip>
         )}
+        {status && (
+          <Tooltip label="Historique" shortcut={shortcut("gitHistory")} side="bottom">
+            <IconButton aria-label="Historique" size="sm" variant="ghost" onClick={history}><History size={14} strokeWidth={1.75} /></IconButton>
+          </Tooltip>
+        )}
         <Tooltip label="Actualiser" side="bottom">
           <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={refreshGit}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>
@@ -193,6 +189,7 @@ export function GitPanel(_: IDockviewPanelProps) {
         )}
       </div>
       {body}
+      {remotesOpen && <RemotesDialog onClose={() => setRemotesOpen(false)} />}
     </div>
   );
 }

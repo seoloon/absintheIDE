@@ -36,7 +36,7 @@ import { breakpointsGutter } from "../debug/Breakpoints";
 import { useDebugActions } from "../debug/DebugToolbar";
 import { debugView, samePath } from "../debug/session";
 import type { Breakpoint } from "../lib/core";
-import { useGit } from "../git/gitStore";
+import { setHistoryPath, useGit } from "../git/gitStore";
 import { repoPath, useOpenDiff } from "../git/compare";
 import { confirmMarkers, useRunOp } from "../git/confirmLoss";
 import { GUTTER_MAX, gitBlockAt, gitGutter, setGitBase } from "../git/gutter";
@@ -344,6 +344,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const replace = (text: string, userEvent: string) => { v.focus(); v.dispatch({ ...v.state.replaceSelection(text), userEvent, scrollIntoView: true }); };
     const line = v.state.doc.lineAt(v.state.selection.main.head).number;
     const rel = relativePath(filePath, workspace.root);
+    // From the repository root (the project may be a folder of it).
+    const inRepo = repoPath(filePath, git?.root);
     menu.open(e, [
       { type: "item", key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
       { type: "item", key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => copy(selected) },
@@ -363,8 +365,12 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       ] : []),
       { type: "separator", key: "s-git" },
       {
-        type: "item", key: "cmpHead", label: "Comparer avec HEAD", disabled: !rel || !git?.status,
-        onSelect: () => rel && openDiff({ kind: "rev", rev: "HEAD", path: rel }, { kind: "worktree", path: filePath }),
+        type: "item", key: "cmpHead", label: "Comparer avec HEAD", disabled: !inRepo || !git?.status,
+        onSelect: () => inRepo && openDiff({ kind: "rev", rev: "HEAD", path: inRepo }, { kind: "worktree", path: filePath }),
+      },
+      {
+        type: "item", key: "history", label: "Historique du fichier", disabled: !inRepo || !git?.status,
+        onSelect: () => { if (inRepo) { setHistoryPath(inRepo); showPanel("history"); } },
       },
       { type: "separator", key: "s-path" },
       { type: "item", key: "path", label: "Copier le chemin", onSelect: () => copy(filePath) },

@@ -194,6 +194,38 @@ mod git {
         assert!(repo.loss(&take(Side::Theirs)).await.unwrap().is_some());
     }
 
+    /// « Réinitialiser la branche courante ici »: the commits left behind are named (soft, mixed and hard), the files
+    /// too (hard); pushed commits are kept by the remote branch. Removing a remote names it.
+    #[tokio::test]
+    async fn reset_names_the_commits_it_leaves_and_removing_a_remote_is_confirmed() {
+        let tmp = tempdir();
+        let (a, _) = two_clones(tmp.path());
+        let repo = open(&a).await;
+        let base = git(&a, &["rev-parse", "HEAD"]).trim().to_string();
+        commit(&a, "f.txt", "two
+", "two");
+        commit(&a, "f.txt", "three
+", "three");
+        let reset = |mode| GitOp::Reset { to: base.clone(), mode };
+        for mode in [ResetMode::Soft, ResetMode::Mixed] {
+            let loss = repo.loss(&reset(mode)).await.unwrap().unwrap();
+            assert_eq!((loss.commits, loss.files.len()), (2, 0), "{}", loss.description);
+        }
+        std::fs::write(a.join("f.txt"), "edited
+").unwrap();
+        let hard = repo.loss(&reset(ResetMode::Hard)).await.unwrap().unwrap();
+        assert_eq!((hard.commits, hard.files.clone()), (2, strings(&["f.txt"])));
+        assert!(hard.description.contains("1 fichier") && hard.description.contains("2 commit"), "{}", hard.description);
+        // Pushed: origin/main keeps them; a soft reset loses nothing.
+        git(&a, &["checkout", "-q", "--", "f.txt"]);
+        git(&a, &["push", "-q", "origin", "main"]);
+        assert_eq!(repo.loss(&reset(ResetMode::Soft)).await.unwrap(), None);
+        assert!(repo.loss(&GitOp::Reset { to: "--all".into(), mode: ResetMode::Soft }).await.is_err(), "not an option");
+
+        let removal = repo.loss(&GitOp::RemoveRemote { name: "origin".into() }).await.unwrap().unwrap();
+        assert!(removal.description.contains("« origin »") && removal.description.contains("remote.git"), "{}", removal.description);
+    }
+
     #[tokio::test]
     async fn stash_roundtrip() {
         let tmp = tempdir();
@@ -464,7 +496,9 @@ mod git {
 
         let hard = repo.loss(&GitOp::Reset { to: "HEAD".into(), mode: ResetMode::Hard }).await.unwrap().unwrap();
         assert_eq!((hard.files, hard.commits), (strings(&["a1.txt", "a[1].txt", "f.txt", "g.txt"]), 0));
-        assert_eq!(repo.loss(&GitOp::Reset { to: "HEAD~1".into(), mode: ResetMode::Mixed }).await.unwrap(), None);
+        // A mixed reset keeps the files; the commit it leaves behind (on no other branch) is named.
+        let mixed = repo.loss(&GitOp::Reset { to: "HEAD~1".into(), mode: ResetMode::Mixed }).await.unwrap().unwrap();
+        assert_eq!((mixed.files.len(), mixed.commits), (0, 1));
         let discard = repo.loss(&GitOp::Discard { paths: strings(&["f.txt", "g.txt"]) }).await.unwrap().unwrap();
         // The staged change of g.txt stays.
         assert_eq!(discard.files, strings(&["f.txt"]));

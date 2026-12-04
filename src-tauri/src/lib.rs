@@ -161,6 +161,7 @@ pub fn run() {
                 tauri::WindowEvent::Destroyed => {
                     chrome::forget(w.label(), &w.state::<chrome::TrafficLights>());
                     w.state::<git::Picked>().forget(w.label());
+                    w.state::<state::Core>().git.forget_window(w.label());
                 }
                 _ => {}
             }
@@ -250,6 +251,11 @@ pub fn run() {
             git::pick_compare_file,
             git::git_changed_from,
             git::git_show,
+            git::git_log,
+            git::git_web_url,
+            git::git_pr,
+            git::git_pr_create,
+            git::git_gh_terminal,
             git::git_discard_untracked,
             git::git_ignore,
             git::git_install_module,

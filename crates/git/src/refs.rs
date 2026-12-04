@@ -154,6 +154,14 @@ impl Repo {
         if out.status == 0 {
             return Ok(Some(out.stdout));
         }
+        // The parent of a root commit (`<root>^`, the left side of its diff): nothing there.
+        if let Rev::Commit(oid) = &rev
+            && let Some(child) = oid.strip_suffix('^')
+            && !self.resolves(&format!("{oid}^{{commit}}")).await?
+            && self.resolves(&format!("{child}^{{commit}}")).await?
+        {
+            return Ok(None);
+        }
         // Absent: the object does not resolve, from a commit that does (an unknown commit is an error).
         let commit_known = match &rev {
             Rev::Commit(oid) => self.resolves(&format!("{oid}^{{commit}}")).await?,

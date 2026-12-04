@@ -14,7 +14,8 @@ use absinthe_core::terminal::Terminals;
 use absinthe_core::watch::git_dir_signal;
 use absinthe_git::locate::{self, GitMissing, Located};
 use absinthe_git::refresh::Refresher;
-use absinthe_git::log::CommitDetail;
+use absinthe_git::forge::{self, PrLookup, GH_INSTALL, GH_LOGIN};
+use absinthe_git::log::{CommitDetail, LogPage, LogPages, LogQuery};
 use absinthe_git::refs::{redact, Branch, Remote, Rev, Stash, Worktree};
 use absinthe_git::status::Status;
 use absinthe_git::{GitError, GitOp, LocalGit, Loss, Repo};
@@ -63,6 +64,8 @@ pub struct Gits {
     /// Separate from `projects`: a reopening (git found again) keeps the writes under way.
     ops: Mutex<HashMap<WorkspaceId, ProjectOps>>,
     next_id: AtomicU64,
+    /// Each window's history, read page by page (« Historique »): where its graph stands.
+    logs: Mutex<HashMap<WindowId, LogPages>>,
 }
 
 impl Gits {
@@ -92,6 +95,11 @@ impl Gits {
         if let Some(p) = self.ops.lock().unwrap().remove(&ws) {
             p.project.cancel();
         }
+    }
+
+    /// The window closed: its history's pages are forgotten.
+    pub fn forget_window(&self, window: &str) {
+        self.logs.lock().unwrap().remove(&WindowId(window.into()));
     }
 
     /// The app quits.
@@ -543,6 +551,81 @@ pub async fn git_show(core: State<'_, Core>, window: WindowId, oid: String) -> R
         return Err(format!("Révision invalide : {oid}"));
     }
     repo_of(&core, &window)?.1.show(&oid).await.map_err(|e| describe(&e))
+}
+
+/// A page of the window's history (« Historique »), its graph continuing the previous page's: `skip` 0 starts again
+/// (another query, the refs moved). `path`: one file's history (from the repository root).
+#[tauri::command]
+pub async fn git_log(core: State<'_, Core>, window: WindowId, query: LogQuery) -> Result<LogPage, String> {
+    let (_, repo) = repo_of(&core, &window)?;
+    if let Some(path) = &query.path {
+        in_repo(&repo, path)?;
+    }
+    // Taken out while git runs (no lock across an await); a page asked meanwhile starts its layout again.
+    let mut pages = core.git.logs.lock().unwrap().remove(&window).unwrap_or_default();
+    let page = pages.page(&repo, query).await;
+    core.git.logs.lock().unwrap().insert(window, pages);
+    page.map_err(|e| describe(&e))
+}
+
+/// The web page of the remote a pull request would go to (« Ouvrir sur GitHub »): never a user or password.
+#[tauri::command]
+pub async fn git_web_url(core: State<'_, Core>, window: WindowId) -> Result<Option<String>, String> {
+    let (_, repo) = repo_of(&core, &window)?;
+    Ok(repo.forge_remote().await.map_err(|e| describe(&e))?.and_then(|r| forge::remote_web_url(&r.fetch_url)))
+}
+
+/// The current branch's pull request card (conception §2.7).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrInfo {
+    /// `None`: gh is not on the PATH (« Ouvrir dans le navigateur », « Installer GitHub CLI »).
+    lookup: Option<PrLookup>,
+    web: Option<String>,
+    /// The branch a new pull request targets by default.
+    base: String,
+    install: &'static str,
+    login: &'static str,
+}
+
+/// The current branch's pull request through the user's `gh` (its own login), when it is installed.
+#[tauri::command]
+pub async fn git_pr(core: State<'_, Core>, window: WindowId) -> Result<PrInfo, String> {
+    let (_, repo) = repo_of(&core, &window)?;
+    let remote = repo.forge_remote().await.map_err(|e| describe(&e))?;
+    let web = remote.as_ref().and_then(|r| forge::remote_web_url(&r.fetch_url));
+    let base = repo.default_base(remote.as_ref().map_or("origin", |r| r.name.as_str())).await;
+    let lookup = match forge::find_gh() {
+        Some(gh) => Some(forge::pr_view(&gh, &repo.root).await),
+        None => None,
+    };
+    Ok(PrInfo { lookup, web, base, install: GH_INSTALL, login: GH_LOGIN })
+}
+
+/// « Créer une pull request », after the user read the command: `gh pr create`, the description on its input. The new
+/// pull request's URL.
+#[tauri::command]
+pub async fn git_pr_create(core: State<'_, Core>, window: WindowId, title: String, body: String, base: String, draft: bool) -> Result<String, String> {
+    let (_, repo) = repo_of(&core, &window)?;
+    if title.trim().is_empty() || base.trim().is_empty() {
+        return Err("Le titre et la branche de base sont nécessaires.".into());
+    }
+    let gh = forge::find_gh().ok_or("GitHub CLI (gh) est introuvable.")?;
+    forge::pr_create(&gh, &repo.root, title.trim(), &body, base.trim(), draft).await
+}
+
+/// « Installer GitHub CLI » or « Se connecter » (`git_pr`'s `install` / `login`), after the user confirmed `command`:
+/// typed in a new terminal of the window, visibly.
+#[tauri::command]
+pub async fn git_gh_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, command: String) -> Result<PanelInfo, String> {
+    if command != GH_INSTALL && command != GH_LOGIN {
+        return Err("La commande a changé : relisez-la avant de l'exécuter.".into());
+    }
+    let info = crate::terminals::open_terminal(app.clone(), core, terms, window, None).await?;
+    if let PanelKind::Terminal { term_id } = info.kind {
+        crate::terminals::type_when_ready(app, term_id, command).await?;
+    }
+    Ok(info)
 }
 
 /// A path of the repository sent by a window (relative to its root): never outside it, never the root itself.
