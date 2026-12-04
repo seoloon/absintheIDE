@@ -206,6 +206,7 @@ mod tests {
         assert!(reg.servers().iter().all(|s| s.module.is_some() && !s.user), "every default server is shipped");
         assert_eq!(ra.workspace_markers, [Marker { file: "Cargo.toml".into(), contains: Some("[workspace]".into()) }]);
         assert_eq!(reg.server("vtsls").unwrap().settings["vtsls"]["autoUseWorkspaceTsdk"], true);
+        assert_eq!(ra.settings["rust-analyzer"]["cachePriming"]["enable"], false, "memory: no priming");
         let eslint = &reg.server("eslint").unwrap().settings;
         assert_eq!((eslint["experimental"]["useFlatConfig"].clone(), eslint["workspaceFolder"]["uri"].clone()), (json!(false), json!("{root_uri}")), "read by the server");
     }

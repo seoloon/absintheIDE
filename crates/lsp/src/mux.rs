@@ -334,6 +334,10 @@ impl Mux {
             };
             self.init_result = Some(result.clone());
             let mut routes = vec![Route::Server(notification("initialized", json!({})))];
+            // rust-analyzer reads only initializationOptions at startup: told now, it asks workspace/configuration.
+            if self.cfg.settings.as_object().is_some_and(|o| !o.is_empty()) {
+                routes.push(Route::Server(notification("workspace/didChangeConfiguration", json!({ "settings": self.cfg.settings }))));
+            }
             routes.extend(self.docs.iter().map(|(uri, d)| Route::Server(Self::did_open_msg(uri, d))));
             routes.extend(self.waiting_init.drain(..).map(|(c, id)| Route::Client(c, reply(&id, result.clone()))));
             let uris: Vec<String> = self.docs.keys().cloned().collect();
@@ -638,6 +642,8 @@ mod tests {
         let result = json!({ "capabilities": { "hoverProvider": true } });
         let routes = m.server_message(json!({ "jsonrpc": "2.0", "id": init_id, "result": result }));
         assert!(routes.contains(&Route::Server(notification("initialized", json!({})))));
+        let settings = json!({ "settings": { "rust-analyzer": { "check": { "command": "clippy" } } } });
+        assert!(routes.contains(&Route::Server(notification("workspace/didChangeConfiguration", settings))), "settings told at startup");
         assert!(routes.contains(&Route::Client(w("w1"), reply(&json!(0), result.clone()))));
         // A second window (or a reloaded one) never reaches the server.
         assert_eq!(m.client_message(&w("w2"), ask(0)), vec![Route::Client(w("w2"), reply(&json!(0), result))]);

@@ -72,6 +72,11 @@ languages = ["rust"]
 root_markers = ["Cargo.toml"]
 workspace_markers = [{ file = "Cargo.toml", contains = "[workspace]" }]
 module = "rust-analyzer"
+# Mémoire (docs/perf/phase2-windows.md) : pas de pré-calcul de tout le workspace au chargement, l'analyse se fait à la
+# demande (pic et mémoire après chargement plus bas ; premier survol ou indices d'un fichier plus lents). Envoyé par
+# workspace/configuration, avec « Vérifier avec Clippy » des Réglages.
+[server.settings.rust-analyzer]
+cachePriming = { enable = false }
 
 [[server]]
 id = "vtsls"
