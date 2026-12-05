@@ -28,6 +28,10 @@ pub async fn recent_projects(core: State<'_, Core>) -> Result<Vec<RecentProject>
     tauri::async_runtime::spawn_blocking(move || store.load_recent()).await.map_err(|e| e.to_string())
 }
 
+/// How long opening a project waits for the trusted folders to resolve (an offline share: opened in restricted mode,
+/// trusted once it answers).
+const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Opens `path` as a project. Already open → focuses it. `ThisWindow` replaces the window's project
 /// (the UI asked for confirmation first); a window without project is reused.
 #[tauri::command]
@@ -58,6 +62,8 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
         _ => None,
     };
 
+    // Its trust is read as it opens (Git, servers, the banner): the trusted folders not resolved yet first, briefly.
+    crate::project::resolve_trust(&app, RESOLVE_WAIT).await;
     let ws = core.app.lock().unwrap().open_workspace(root.clone());
     crate::watcher::watch(&app, ws, root.clone());
     tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));

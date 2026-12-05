@@ -26,6 +26,11 @@ impl Place {
     pub fn of(p: &Path) -> Place {
         Place { logical: text(&crate::project::normalize(p)), canonical: std::fs::canonicalize(p).ok().map(|c| text(&c)) }
     }
+
+    /// Its path as written only (no disk): an entry not resolved yet, which covers nothing.
+    fn written(p: &Path) -> Place {
+        Place { logical: text(&crate::project::normalize(p)), canonical: None }
+    }
 }
 
 /// `p` without Windows' `\\?\` prefix (`\\?\UNC\` → `\\`), `/` separators, no trailing `/`, case-folded on Windows.
@@ -112,8 +117,10 @@ impl Trust {
         self.trusted.len() != before
     }
 
-    /// The saved list. Once (a marker file written first, so a failed migration never runs again), the recent
-    /// projects are trusted: the user opened them before restricted mode existed. An unreadable list is set aside.
+    /// The saved list, its folders not resolved (no disk access but the list's file: a trusted folder on an offline
+    /// share would stall the startup): each covers nothing until `resolve_pending` resolved it. Once (a marker file
+    /// written first, so a failed migration never runs again), the recent projects are trusted: the user opened them
+    /// before restricted mode existed. An unreadable list is set aside.
     pub fn load(store: &Store) -> Trust {
         let file = store.trust_file();
         let saved = match std::fs::read(&file) {
@@ -123,15 +130,44 @@ impl Trust {
             }),
             Err(_) => Trust::default(),
         };
-        let mut t = Trust { places: saved.trusted.iter().map(|p| Place::of(p)).collect(), ..saved };
+        let mut t = Trust { places: saved.trusted.iter().map(|p| Place::written(p)).collect(), ..saved };
         let marker = store.trust_marker();
         if !marker.exists() && write_atomic_sync(&marker, b"1\n").is_ok() {
             for r in store.load_recent() {
-                t.grant(Path::new(&r.path));
+                let place = Place::written(Path::new(&r.path));
+                if !t.places.iter().any(|e| under(&e.logical, &place.logical)) {
+                    t.trusted.push(crate::project::normalize(Path::new(&r.path)));
+                    t.places.push(place);
+                }
             }
             let _ = t.save(store);
         }
         t
+    }
+
+    /// The entries not resolved yet (just loaded, or unreachable when last tried).
+    pub fn unresolved(&self) -> Vec<PathBuf> {
+        self.trusted.iter().zip(&self.places).filter(|(_, e)| e.canonical.is_none()).map(|(t, _)| t.clone()).collect()
+    }
+
+    /// Resolves the entries not resolved yet, one at a time (reads the disk: call it off the async threads), each put
+    /// in `trust` as soon as it is: its lock is never held while the disk is read. Whether one now covers folders.
+    pub fn resolve_pending(trust: &std::sync::Mutex<Trust>) -> bool {
+        let pending = trust.lock().unwrap().unresolved();
+        let mut any = false;
+        for p in pending {
+            let place = Place::of(&p);
+            if place.canonical.is_none() {
+                continue;
+            }
+            let mut t = trust.lock().unwrap();
+            // Removed meanwhile, or resolved by another pass: nothing to do.
+            if let Some(k) = t.trusted.iter().zip(&t.places).position(|(e, at)| *e == p && at.canonical.is_none()) {
+                t.places[k] = place;
+                any = true;
+            }
+        }
+        any
     }
 
     pub fn save(&self, store: &Store) -> io::Result<()> {
@@ -169,7 +205,7 @@ mod tests {
         assert!(!trust.is_trusted(&project.join("missing")), "a folder that cannot be resolved is not trusted");
         assert!(!trust.is_trusted(&project.join("..").join("other")), "`..` resolved before comparing");
         trust.save(&store).unwrap();
-        assert!(Trust::load(&store).is_trusted(&project), "kept");
+        assert!(resolved(Trust::load(&store)).is_trusted(&project), "kept");
         assert!(trust.revoke(&project) && !trust.is_trusted(&project));
     }
 
@@ -260,18 +296,50 @@ mod tests {
             std::fs::create_dir_all(p).unwrap();
             store.push_recent(RecentProject { path: p.display().to_string(), name: "p".into(), opened_at: t }).unwrap();
         }
-        let mut trust = Trust::load(&store);
+        let mut trust = resolved(Trust::load(&store));
         assert!(trust.is_trusted(&a) && trust.is_trusted(&b), "{trust:?}");
         // Once: a project the user stops trusting is not trusted again by the next launch.
         trust.revoke(&a);
         trust.save(&store).unwrap();
-        let again = Trust::load(&store);
+        let again = resolved(Trust::load(&store));
         assert!(!again.is_trusted(&a) && again.is_trusted(&b));
         // An unreadable list, or none (deleted, or its first save failed): set aside, and the recent projects (opened
         // in restricted mode since) are not trusted again.
         std::fs::write(store.trust_file(), "{oops").unwrap();
-        assert!(!Trust::load(&store).is_trusted(&b));
+        assert!(!resolved(Trust::load(&store)).is_trusted(&b));
         assert!(!store.trust_file().exists(), "set aside");
-        assert!(!Trust::load(&store).is_trusted(&b), "the marker, not the list, says it was done");
+        assert!(!resolved(Trust::load(&store)).is_trusted(&b), "the marker, not the list, says it was done");
+    }
+
+    fn resolved(t: Trust) -> Trust {
+        let t = std::sync::Mutex::new(t);
+        Trust::resolve_pending(&t);
+        t.into_inner().unwrap()
+    }
+
+    /// Startup reads no trusted folder (an offline share stalled it): until resolved, an entry trusts nothing; one
+    /// that cannot be resolved (missing, unreachable) stays pending and is tried again, and covers once it resolves.
+    #[test]
+    fn load_resolves_no_folder() {
+        let (dir, store) = store();
+        let (here, later) = (dir.path().join("here"), dir.path().join("later"));
+        std::fs::create_dir_all(&here).unwrap();
+        let mut t = Trust::default();
+        t.grant(&here);
+        t.trusted.push(later.clone());
+        t.places.push(Place::written(&later));
+        t.save(&store).unwrap();
+        std::fs::write(store.trust_marker(), "1\n").unwrap();
+
+        let trust = std::sync::Mutex::new(Trust::load(&store));
+        assert_eq!(trust.lock().unwrap().unresolved(), [here.clone(), later.clone()], "nothing resolved by `load`");
+        assert!(!trust.lock().unwrap().is_trusted(&here), "not yet resolved: not trusted");
+        assert!(Trust::resolve_pending(&trust));
+        assert!(trust.lock().unwrap().is_trusted(&here));
+        assert_eq!(trust.lock().unwrap().unresolved(), [later.clone()], "a folder that does not exist stays pending");
+        assert!(!Trust::resolve_pending(&trust), "still missing: nothing new");
+        std::fs::create_dir_all(&later).unwrap();
+        assert!(Trust::resolve_pending(&trust) && trust.lock().unwrap().is_trusted(&later), "reachable again: covers");
+        assert!(trust.lock().unwrap().unresolved().is_empty());
     }
 }

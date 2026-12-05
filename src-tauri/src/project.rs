@@ -297,7 +297,6 @@ static SAVING: Mutex<()> = Mutex::new(());
 async fn change_trust(app: &AppHandle, change: impl FnOnce(&mut Trust) -> bool + Send + 'static) -> Result<(), String> {
     let core = app.state::<Core>();
     let (trust, store) = (core.trust.clone(), core.store.clone());
-    let roots: Vec<(WorkspaceId, PathBuf)> = core.app.lock().unwrap().workspaces().map(|w| (w.id, w.root.clone())).collect();
     let changed = blocking(move || {
         let _one = SAVING.lock().unwrap();
         let before = trust.lock().unwrap().clone();
@@ -306,18 +305,51 @@ async fn change_trust(app: &AppHandle, change: impl FnOnce(&mut Trust) -> bool +
             return Ok(None);
         }
         after.save(&store).map_err(|e| format!("{} : {e}", store.trust_file().display()))?;
-        *trust.lock().unwrap() = after.clone();
-        let moved: Vec<WorkspaceId> = roots.into_iter().filter(|(_, r)| before.is_trusted(r) != after.is_trusted(r)).map(|(ws, _)| ws).collect();
-        Ok::<_, String>(Some((after, moved)))
+        *trust.lock().unwrap() = after;
+        Ok::<_, String>(Some(before))
     })
     .await??;
-    let Some((after, moved)) = changed else { return Ok(()) };
+    if let Some(before) = changed {
+        announce(app, before).await;
+    }
+    Ok(())
+}
+
+/// The list changed from `before`: the servers whose mode changes start again, the open projects whose trust changed
+/// open their Git again (or close it), and every window is told.
+async fn announce(app: &AppHandle, before: Trust) {
+    let core = app.state::<Core>();
+    let after = core.trust.lock().unwrap().clone();
+    let roots: Vec<(WorkspaceId, PathBuf)> = core.app.lock().unwrap().workspaces().map(|w| (w.id, w.root.clone())).collect();
+    let list = after.list().to_vec();
+    let moved = blocking(move || roots.into_iter().filter(|(_, r)| before.is_trusted(r) != after.is_trusted(r)).map(|(ws, _)| ws).collect::<Vec<_>>()).await.unwrap_or_default();
     core.lsp.retrust();
     for ws in moved {
         tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
     }
-    core.sink.to_all(CoreEvent::TrustChanged { trusted: after.list().to_vec() });
-    Ok(())
+    core.sink.to_all(CoreEvent::TrustChanged { trusted: list });
+}
+
+/// One resolution of the trusted folders at a time (a second one waits for it, then resolves what is still pending).
+static RESOLVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Resolves the trusted folders not resolved yet (`Trust::load` reads none: an offline share would stall the
+/// startup), off the async threads: at startup, and when a project opens (a share reachable again). Waits at most
+/// `wait`: a folder that resolves later still counts then, and the open projects it covers leave restricted mode.
+pub(crate) async fn resolve_trust(app: &AppHandle, wait: Duration) {
+    if app.state::<Core>().trust.lock().unwrap().unresolved().is_empty() {
+        return;
+    }
+    let app = app.clone();
+    let job = tauri::async_runtime::spawn(async move {
+        let _one = RESOLVING.lock().await;
+        let trust = app.state::<Core>().trust.clone();
+        let before = trust.lock().unwrap().clone();
+        if blocking(move || Trust::resolve_pending(&trust)).await.unwrap_or(false) {
+            announce(&app, before).await;
+        }
+    });
+    let _ = tokio::time::timeout(wait, job).await;
 }
 
 #[cfg(test)]

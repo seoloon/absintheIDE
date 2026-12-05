@@ -139,6 +139,9 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let config_dir = lsp::config_dir(app.path().app_config_dir()?);
             app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
+            // The trusted folders, resolved in the background (`Trust::load` reads none: startup never waits on a share).
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move { project::resolve_trust(&handle, std::time::Duration::ZERO).await });
             // Its scripts are written into `<données>/shell/` now, those that changed.
             app.manage(Terminals::new(app.state::<Core>().sink.clone(), data_dir.join("shell")));
             app.manage(settings::watch_keybindings(app.handle(), config_dir.join(absinthe_core::settings::KEYBINDINGS)));
