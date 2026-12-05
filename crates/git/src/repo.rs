@@ -40,6 +40,11 @@ impl Repo {
         Ok(Some(Repo { root: root.into(), git_dir: git_dir.into(), common_dir: common_dir.into(), runner }))
     }
 
+    /// How this repository runs git (to open another of its worktrees with `discover`).
+    pub fn runner(&self) -> Arc<dyn GitRunner> {
+        self.runner.clone()
+    }
+
     /// `git <args>` at the root.
     pub(crate) async fn output(&self, args: &[&str], read_only: bool) -> Result<GitOutput, GitError> {
         output(&*self.runner, &self.root, args, read_only).await

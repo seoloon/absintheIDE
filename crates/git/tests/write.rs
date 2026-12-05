@@ -255,7 +255,7 @@ mod git {
         let path = tmp.path().join("wt");
         let repo = open(&dir).await;
 
-        apply(&repo, GitOp::WorktreeAdd { path: path.clone(), branch: "wt".into(), create: true }).await.unwrap();
+        apply(&repo, GitOp::WorktreeAdd { path: path.clone(), branch: "wt".into(), create: true, start: None, detach: false }).await.unwrap();
         assert_eq!(std::fs::read_to_string(path.join("f.txt")).unwrap(), "1\n");
         let worktrees = repo.worktrees().await.unwrap();
         assert_eq!(worktrees.iter().map(|w| w.branch.as_deref()).collect::<Vec<_>>(), [Some("main"), Some("wt")]);
@@ -263,6 +263,30 @@ mod git {
         apply(&repo, GitOp::WorktreeRemove { path: path.clone(), force: false }).await.unwrap();
         assert_eq!(repo.worktrees().await.unwrap().len(), 1);
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn worktree_add_from_a_start_point_or_detached() {
+        let tmp = tempdir();
+        let dir = tmp.path().join("repo");
+        init(&dir, false);
+        commit(&dir, "f.txt", "1\n", "base");
+        let base = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        commit(&dir, "f.txt", "2\n", "next");
+        let repo = open(&dir).await;
+
+        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+        apply(&repo, GitOp::WorktreeAdd { path: a.clone(), branch: "agent/a".into(), create: true, start: Some(base.clone()), detach: false }).await.unwrap();
+        assert_eq!(std::fs::read_to_string(a.join("f.txt")).unwrap(), "1\n", "checked out at the start point");
+        apply(&repo, GitOp::WorktreeAdd { path: b.clone(), branch: String::new(), create: false, start: Some(base.clone()), detach: true }).await.unwrap();
+        let worktrees = repo.worktrees().await.unwrap();
+        assert_eq!(worktrees.iter().map(|w| w.branch.as_deref()).collect::<Vec<_>>(), [Some("main"), Some("agent/a"), None]);
+        assert_eq!(worktrees[2].head.as_deref(), Some(base.as_str()));
+
+        assert_eq!(repo.commits_between(&base, "agent/a").await.unwrap(), 0);
+        commit(&a, "g.txt", "g\n", "agent");
+        assert_eq!(repo.commits_between(&base, "agent/a").await.unwrap(), 1);
+        assert!(repo.commits_between("-x", "agent/a").await.is_err(), "never an option");
     }
 
     #[tokio::test]

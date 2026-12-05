@@ -55,8 +55,16 @@ pub enum GitOp {
     StashPush { message: Option<String>, include_untracked: bool, paths: Vec<String> },
     StashApply { index: usize, pop: bool },
     StashDrop { index: usize },
-    /// `create`: a new branch `branch` at HEAD.
-    WorktreeAdd { path: PathBuf, branch: String, create: bool },
+    /// `create`: a new branch `branch` at `start` (HEAD when `None`). `detach`: no branch, HEAD detached at `start`.
+    WorktreeAdd {
+        path: PathBuf,
+        branch: String,
+        create: bool,
+        #[serde(default)]
+        start: Option<String>,
+        #[serde(default)]
+        detach: bool,
+    },
     WorktreeRemove { path: PathBuf, force: bool },
     /// The whole file, from one side of a conflict.
     TakeSide { paths: Vec<String>, side: Side },
@@ -277,8 +285,9 @@ impl Repo {
             }
             GitOp::StashApply { index, pop } => v(&["stash", if *pop { "pop" } else { "apply" }, &format!("stash@{{{index}}}")]),
             GitOp::StashDrop { index } => v(&["stash", "drop", &format!("stash@{{{index}}}")]),
-            GitOp::WorktreeAdd { path, branch, create: true } => v(&["worktree", "add", "-b", branch, &path.to_string_lossy()]),
-            GitOp::WorktreeAdd { path, branch, create: false } => v(&["worktree", "add", &path.to_string_lossy(), branch]),
+            GitOp::WorktreeAdd { path, start, detach: true, .. } => [v(&["worktree", "add", "--detach", &path.to_string_lossy()]), opt(start)].concat(),
+            GitOp::WorktreeAdd { path, branch, create: true, start, .. } => [v(&["worktree", "add", "-b", branch, &path.to_string_lossy()]), opt(start)].concat(),
+            GitOp::WorktreeAdd { path, branch, create: false, .. } => v(&["worktree", "add", &path.to_string_lossy(), branch]),
             GitOp::WorktreeRemove { path, force } => [v(&["worktree", "remove"]), flag(*force, "--force"), v(&[&path.to_string_lossy()])].concat(),
             GitOp::TakeSide { paths, side } => with_paths(&["checkout", if *side == Side::Ours { "--ours" } else { "--theirs" }], paths),
             GitOp::MarkResolved { paths } => with_paths(&["add"], paths),
@@ -383,6 +392,11 @@ impl Repo {
     async fn changed(&self, root: &Path, keep: impl Fn(&Entry) -> bool) -> Result<Vec<String>, GitError> {
         let worktree = Repo { root: root.to_path_buf(), ..self.clone() };
         Ok(worktree.status().await?.entries.into_iter().filter(|e| keep(e)).map(|e| e.path).collect())
+    }
+
+    /// How many commits `branch` has that `base` has not (`rev-list --count base..branch`).
+    pub async fn commits_between(&self, base: &str, branch: &str) -> Result<usize, GitError> {
+        self.count(&["rev-list", "--count", "--end-of-options", &format!("{base}..{branch}")]).await
     }
 
     async fn count(&self, args: &[&str]) -> Result<usize, GitError> {

@@ -36,12 +36,16 @@ name = "absinthe-agents"
 version = "0.1.0"
 dependencies = [
  "absinthe-core",
+ "absinthe-git",
  "absinthe-project",
+ "absinthe-search",
+ "notify",
  "regex",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "toml",
 ]
 
