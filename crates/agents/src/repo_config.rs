@@ -109,9 +109,11 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
 
 /// The folders git ignores with nothing tracked under them, `/`-separated from `root` (git lists them whole and does
 /// not walk them). A read: no `core.fsmonitor` (an untrusted clone's config runs nothing), no optional lock. No git or
-/// not a repository: none, everything is walked.
+/// not a repository: none, everything is walked. The IDE's own `GIT_DIR` / `GIT_WORK_TREE` / `GIT_INDEX_FILE`
+/// (started from a hook) would point git at another repository: removed.
 fn ignored_untracked_dirs(root: &Path) -> HashSet<String> {
     let mut cmd = absinthe_core::process::command(Path::new("git"));
+    cmd.env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE");
     cmd.args(["-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]).current_dir(root).env("GIT_OPTIONAL_LOCKS", "0");
     match cmd.as_std_mut().output() {
         Ok(out) if out.status.success() => out.stdout.split(|b| *b == 0).filter_map(|p| std::str::from_utf8(p).ok()?.strip_suffix('/')).map(str::to_string).collect(),

@@ -72,7 +72,10 @@ impl<F: Fs> Fs for RecordingFs<F> {
 fn outside_changes(root: &Path, paths: &[PathBuf], written: &Written, now: Instant) -> Vec<String> {
     let mut w = written.0.lock().unwrap();
     w.retain(|_, at| now.saturating_duration_since(*at) < OWN_WRITE);
-    let out: BTreeSet<String> = paths.iter().filter(|p| !w.contains_key(*p)).filter_map(|p| p.strip_prefix(root).ok()).map(|r| r.to_string_lossy().replace('\\', "/")).filter(|r| !r.is_empty()).collect();
+    // The temporary file of the core's own saves (`fs::temp_path`: `.<name>.absinthe-<pid>-<nonce>-<n>.tmp`).
+    let own_tmp = format!(".absinthe-{}-", std::process::id());
+    let is_own_tmp = |p: &Path| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.') && n.ends_with(".tmp") && n.contains(&own_tmp));
+    let out: BTreeSet<String> = paths.iter().filter(|p| !w.contains_key(*p) && !is_own_tmp(p)).filter_map(|p| p.strip_prefix(root).ok()).map(|r| r.to_string_lossy().replace('\\', "/")).filter(|r| !r.is_empty()).collect();
     out.into_iter().collect()
 }
 
@@ -127,6 +130,10 @@ mod tests {
         written.0.lock().unwrap().insert(root.join("long-ago.rs"), now - Duration::from_secs(10));
         let paths = [root.join("saved.rs"), root.join("long-ago.rs"), root.join("src").join("b.rs"), root.join("src").join("b.rs"), PathBuf::from("/elsewhere/x")];
         assert_eq!(outside_changes(&root, &paths, &written, now), ["long-ago.rs", "src/b.rs"]);
+        // A save goes through a temporary file next to its target (`fs::temp_path`): the core's, never reported; one
+        // of another process is.
+        let tmp = |pid: u32| root.join("src").join(format!(".b.rs.absinthe-{pid}-1796498614837000000-3.tmp"));
+        assert_eq!(outside_changes(&root, &[tmp(std::process::id()), tmp(std::process::id() + 1)], &written, now), [format!("src/.b.rs.absinthe-{}-1796498614837000000-3.tmp", std::process::id() + 1)]);
         // Old writes are forgotten.
         assert!(!written.0.lock().unwrap().contains_key(&root.join("long-ago.rs")));
     }
