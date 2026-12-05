@@ -160,7 +160,9 @@ pub fn rule_for(req: &PermissionRequestView, copy_root: &Path) -> Option<Rule> {
 
 /// A change to the agent's own configuration in the copy, which its process may reload mid-session: always asked.
 fn guarded(kind: ToolKind, rel: &str) -> bool {
-    matches!(kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move) && repo_config::is_agent_config(rel)
+    // A short (8.3) name of a missing file may stand for any long one (N2).
+    let short = cfg!(windows) && rel.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit());
+    matches!(kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move) && (short || repo_config::is_agent_config(rel))
 }
 
 /// The one command of `line` as each shell reads it; `None` if either reads more than one, or more than commands.
@@ -230,19 +232,21 @@ fn locate(copy_root: &Path, p: &Path) -> (bool, String) {
     }
 }
 
-/// `p` as the file system reaches it, component by component: each existing one resolved (links, junctions), `..`
-/// applied to what was resolved before it (re-review S2), missing ones kept as written. `None` when an existing
-/// component cannot be resolved (a dangling link, no access): the caller fails closed. Without Windows' verbatim prefix.
+/// `p` as the file system reaches it, component by component: each existing one resolved (links, junctions), missing
+/// ones kept as written. `None`, which the caller reads as outside, for a `..`, a Windows alias (`:`, trailing dot or
+/// space), or an existing component that cannot be resolved (a dangling link, no access). Without Windows' verbatim
+/// prefix.
 fn resolve(p: &Path) -> Option<PathBuf> {
     use std::path::Component;
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {
             Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
+            // Applied before links by Windows and lexical agents, after them by the file system (re-review 2, N1).
+            Component::ParentDir => return None,
             Component::Prefix(_) | Component::RootDir => out.push(c),
+            // Windows drops trailing dots and spaces, and `:` names a stream: an alias of another name (N2).
+            Component::Normal(name) if cfg!(windows) && name.to_str().is_none_or(|n| n.contains(':') || n.ends_with(['.', ' '])) => return None,
             Component::Normal(name) => {
                 out.push(name);
                 match std::fs::symlink_metadata(&out) {

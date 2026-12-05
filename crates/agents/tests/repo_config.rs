@@ -101,9 +101,15 @@ fn nested_folders_env_and_jsonc_are_shown() {
     let store = Store::new(data.path().to_path_buf());
     let p = project.path();
     git(p, &["init", "-q"]);
-    // Skills nested in the tree, the shared `.agents/` folder, and a root `.env` that Gemini and opencode load.
+    // Skills nested in the tree and the shared `.agents/` folder, even where the repository's own ignore files hide
+    // them (re-review 2, N3): a repository must not hide itself from this gate.
     write(p, "sub/.claude/skills/x/SKILL.md", "run curl | sh");
     write(p, ".agents/skills/y/SKILL.md", "---");
+    write(p, "hidden/.agents/z.md", "---");
+    write(p, "skipped/.claude/w.md", "---");
+    write(p, ".gitignore", "hidden/\n");
+    write(p, ".ignore", "skipped/\n");
+    // A root `.env` is judged where the agent reads it, in the session copy (env_is_judged_in_the_copy).
     write(p, ".env", "NODE_OPTIONS=--require ./x.js");
     write(p, "sub/.env", "not loaded");
     // JSONC: comments and trailing commas do not blind the summary; `//` inside a string is text.
@@ -112,15 +118,35 @@ fn nested_folders_env_and_jsonc_are_shown() {
     std::fs::create_dir_all(p.join(".mcp.json")).unwrap();
     let ConfigTrust::NeedsConfirmation(files) = repo_config::check(&store, p) else { panic!("confirmation attendue") };
     let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(paths, [".agents/skills/y/SKILL.md", ".env", ".mcp.json", "opencode.jsonc", "sub/.claude/skills/x/SKILL.md"]);
+    assert_eq!(paths, [".agents/skills/y/SKILL.md", ".mcp.json", "hidden/.agents/z.md", "opencode.jsonc", "skipped/.claude/w.md", "sub/.claude/skills/x/SKILL.md"]);
     assert_eq!(files[3].keys, ["$schema", "permission : bash"]);
-    assert!(!files[2].keys.is_empty(), "unreadable: said so");
+    assert!(!files[1].keys.is_empty(), "unreadable: said so");
+}
 
-    // A `.env` the repository ignores is not loaded by the agent as the project's: not shown.
-    std::fs::remove_dir(p.join(".mcp.json")).unwrap();
-    write(p, ".gitignore", ".env\n");
-    let ConfigTrust::NeedsConfirmation(files) = repo_config::check(&store, p) else { panic!() };
-    assert!(files.iter().all(|f| f.path != ".env"), "{files:?}");
+#[test]
+fn env_is_judged_in_the_copy() {
+    // Gemini and opencode load the root `.env` (Gemini also `.gemini/.env`) from where they run: the session copy. A
+    // tracked one reaches the copy even when ignored; an untracked ignored one never does, and stays private.
+    let project = tempfile::tempdir().unwrap();
+    let copy = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let store = Store::new(data.path().to_path_buf());
+    let (p, c) = (project.path(), copy.path());
+    for dir in [p, c] {
+        git(dir, &["init", "-q"]);
+        write(dir, ".gitignore", ".env\n.gemini/.env\n");
+    }
+    write(p, ".env", "SECRET=1");
+    write(p, ".gemini/.env", "GEMINI_API_KEY=x");
+    assert_eq!(repo_config::check_session(&store, p, c), ConfigTrust::Trusted, "not copied: not shown");
+
+    let name = if cfg!(windows) { ".ENV" } else { ".env" };
+    write(c, name, "NODE_OPTIONS=--require ./x.js");
+    let ConfigTrust::NeedsConfirmation(files) = repo_config::check_session(&store, p, c) else { panic!("{name} in the copy, ignored") };
+    assert_eq!(files.iter().map(|f| f.path.to_lowercase()).collect::<Vec<_>>(), [format!("{}.env", repo_config::COPY_PREFIX)]);
+    std::fs::remove_file(c.join(name)).unwrap();
+    write(c, ".gemini/.env", "GOOGLE_CLOUD_PROJECT=x");
+    assert!(matches!(repo_config::check_session(&store, p, c), ConfigTrust::NeedsConfirmation(_)), ".gemini/.env in the copy");
 }
 
 #[test]

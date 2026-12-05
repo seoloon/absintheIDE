@@ -269,7 +269,7 @@ fn agent_config_in_copy_is_always_asked() {
     // The agent could rewrite its own settings in the copy, which its process reloads: no « Toujours » covers them.
     let always = [rule(ToolKind::Edit, "**", Verdict::Always), rule(ToolKind::Delete, "**", Verdict::Always), rule(ToolKind::Move, "**", Verdict::Always)];
     let req = |kind, p: &str| PermissionRequestView { kind, command: None, paths: vec![copy().join(p)] };
-    let config = [".claude/settings.json", ".claude/settings.local.json", "sub/.claude/skills/x/SKILL.md", ".codex/config.toml", ".gemini/settings.json", ".opencode/plugin/x.ts", ".agents/skills/y/SKILL.md", ".mcp.json", "opencode.json", "opencode.jsonc"];
+    let config = [".env", ".gemini/.env", ".claude/settings.json", ".claude/settings.local.json", "sub/.claude/skills/x/SKILL.md", ".codex/config.toml", ".gemini/settings.json", ".opencode/plugin/x.ts", ".agents/skills/y/SKILL.md", ".mcp.json", "opencode.json", "opencode.jsonc"];
     for p in config {
         for kind in [ToolKind::Edit, ToolKind::Delete, ToolKind::Move] {
             assert_eq!(evaluate(&always, &req(kind, p), &copy()), Verdict::Ask, "{kind:?} {p}");
@@ -298,4 +298,45 @@ fn cmd_metacharacters_are_compound_on_windows() {
     }
     assert_eq!(v("cargo test -p absinthe"), Verdict::Always);
     assert_eq!(v("echo 'plain words'"), Verdict::Always);
+}
+
+#[test]
+fn dotdot_in_path_is_outside() {
+    // Windows and agents that normalize lexically apply `..` before links, the file system after: a path with `..`
+    // is never judged inside (re-review 2, N1), even when both readings land in the copy.
+    let rules = [rule(ToolKind::Edit, "**", Verdict::Always), rule(ToolKind::Read, "**", Verdict::Always)];
+    let req = |kind, p: PathBuf| PermissionRequestView { kind, command: None, paths: vec![p] };
+    let lexical = copy().join("src").join("..").join("src").join("a.rs");
+    assert_eq!(evaluate(&rules, &req(ToolKind::Edit, lexical.clone()), &copy()), Verdict::Never);
+    assert_eq!(evaluate(&rules, &req(ToolKind::Read, lexical.clone()), &copy()), Verdict::Ask);
+    assert_eq!(rules::rule_for(&req(ToolKind::Edit, lexical), &copy()), None);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let copy = tmp.path().join("copy");
+    std::fs::create_dir_all(copy.join("a").join("b")).unwrap();
+    if !link_to(&copy.join("a").join("b"), &copy.join("l")) {
+        eprintln!("ni jonction ni lien symbolique possible ici : test sauté");
+        return;
+    }
+    // Through the link the file system reads `copy/x.txt`; Windows writes beside the copy.
+    let p = copy.join("l").join("..").join("..").join("x.txt");
+    assert_eq!(evaluate(&rules, &req(ToolKind::Edit, p.clone()), &copy), Verdict::Never);
+    assert_eq!(evaluate(&rules, &req(ToolKind::Read, p), &copy), Verdict::Ask);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_name_aliases_are_not_granted() {
+    // Trailing dots and spaces are dropped and `:` names a stream: each reaches a name the guard would see (N2).
+    let rules = [rule(ToolKind::Edit, "**", Verdict::Always), rule(ToolKind::Read, "**", Verdict::Always)];
+    let req = |kind, p: &str| PermissionRequestView { kind, command: None, paths: vec![copy().join(p)] };
+    for p in [r".claude.\settings.json", r".claude \settings.json", ".mcp.json::$DATA", r".gemini::$INDEX_ALLOCATION\x", "a.rs:stream"] {
+        assert_eq!(evaluate(&rules, &req(ToolKind::Edit, p), &copy()), Verdict::Never, "{p}");
+        assert_eq!(evaluate(&rules, &req(ToolKind::Read, p), &copy()), Verdict::Ask, "{p}");
+    }
+    // A short (8.3) name may be any long one: asked.
+    for p in [r".CLAUD~1\settings.json", "OPENCO~1.JSO", ".ENV"] {
+        assert_eq!(evaluate(&rules, &req(ToolKind::Edit, p), &copy()), Verdict::Ask, "{p}");
+    }
+    assert_eq!(evaluate(&rules, &req(ToolKind::Edit, r"src\a.rs"), &copy()), Verdict::Always);
 }

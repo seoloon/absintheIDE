@@ -17,7 +17,7 @@ pub const APPROVED: &str = "agent-config-approved";
 
 /// The files the agents read from the project, relative to its root, and the folders all of whose files count
 /// (settings, hooks and their scripts, plugins, extensions, rules): any of them present needs a confirmation (review I4).
-const FILES: [&str; 3] = [".mcp.json", "opencode.json", "opencode.jsonc"];
+const FILES: [&str; 4] = [".mcp.json", "opencode.json", "opencode.jsonc", ".env"];
 const FOLDERS: [&str; 5] = [".claude", ".codex", ".gemini", ".opencode", ".agents"];
 
 /// Whether `rel` (relative, `/`-separated) is agent configuration: one of `FILES` at the root, or anything under one
@@ -52,7 +52,11 @@ pub enum ConfigTrust {
 }
 
 /// The settings files proper, read by the agents even when git ignores them (`settings.local.json` is, by default).
-const SETTINGS: [&str; 6] = [".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".gemini/settings.json", ".opencode/opencode.json", ".opencode/opencode.jsonc"];
+const SETTINGS: [&str; 7] = [".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".gemini/settings.json", ".gemini/.env", ".opencode/opencode.json", ".opencode/opencode.jsonc"];
+
+/// Loaded by Gemini and opencode from where they run, the session copy: judged there only. A tracked one reaches the
+/// copy even when ignored; an untracked ignored one is never copied (and, private, is not shown).
+const ENV: [&str; 2] = [".env", ".gemini/.env"];
 
 /// The project's agent configuration files, sorted by path. Blocking (walks the tree once).
 pub fn scan(project: &Path) -> Vec<AgentConfigFile> {
@@ -60,8 +64,9 @@ pub fn scan(project: &Path) -> Vec<AgentConfigFile> {
 }
 
 /// `FILES`, and every file of the root `FOLDERS` (all of them; in a session copy only `SETTINGS`, the rest being
-/// what the agent generates there: opencode's `node_modules`, caches), plus, in the tree as git sees it (ignored
-/// paths and `node_modules` left out): `FOLDERS` nested anywhere (skills) and a root `.env` (Gemini, opencode).
+/// what the agent generates there: opencode's `node_modules`, caches), plus `FOLDERS` nested anywhere (skills). The
+/// project is walked with no ignore file, so a repository cannot hide its own configuration (re-review 2, N3); the
+/// copy as git sees it. `.git` and `node_modules` are never walked. `ENV` only in the copy.
 fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
     let mut paths: BTreeSet<String> = FILES.iter().map(|f| f.to_string()).collect();
     if copy {
@@ -69,7 +74,9 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
     } else {
         FOLDERS.iter().for_each(|folder| files_of(root, folder, &mut paths));
     }
+    // shortcut: one tree walk per launch, not measured on a large repository; cache by mtime if it shows (T5).
     let walk = ignore::WalkBuilder::new(root)
+        .standard_filters(copy)
         .hidden(false)
         .parents(false)
         .require_git(false)
@@ -78,11 +85,15 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
     for e in walk.flatten() {
         let Ok(rel) = e.path().strip_prefix(root) else { continue };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        if !e.file_type().is_some_and(|t| t.is_dir()) && (rel == ".env" || is_agent_config(&rel)) {
+        if !e.file_type().is_some_and(|t| t.is_dir()) && is_agent_config(&rel) {
             paths.insert(rel);
         }
     }
-    paths.into_iter().filter_map(|path| read(root, path)).collect()
+    // One entry per file where names ignore case (`.ENV` found by the walk, `.env` from `FILES`).
+    let fold = |p: &str| if cfg!(windows) { p.to_lowercase() } else { p.to_string() };
+    let mut seen = BTreeSet::new();
+    let paths = paths.into_iter().filter(|p| seen.insert(fold(p)) && (copy || !ENV.contains(&fold(p).as_str())));
+    paths.filter_map(|path| read(root, path)).collect()
 }
 
 /// Every file under `rel`; a link is one entry (not followed into: no loop).
