@@ -11,7 +11,8 @@ use absinthe_core::events::{CoreEvent, EventSink};
 use absinthe_core::ids::{TermId, WorkspaceId};
 use absinthe_core::persist::Store;
 use absinthe_core::project::confine;
-use absinthe_core::terminal::{default_shell, Observer, Terminals};
+use absinthe_core::terminal::launch::ShellKind;
+use absinthe_core::terminal::{default_shell_path, Observer, Terminals};
 use absinthe_core::trust::Trust;
 use portable_pty::CommandBuilder;
 use serde::Serialize;
@@ -84,14 +85,24 @@ pub fn prepare(store: &Store, trust: &Trust, root: &Path, profile: &ProjectProfi
 
 /// `line` run by the terminal's shell (PowerShell on Windows, the user's login shell elsewhere), ending with it.
 pub fn shell_command(line: &str) -> CommandBuilder {
-    let shell = default_shell();
-    let program = shell.get_argv()[0].clone();
+    command_in(&default_shell_path(), line)
+}
+
+/// `line` run by `shell`, with that shell's own arguments (its words were quoted for it: `shell_quote`). A shell the
+/// IDE does not know (nu…) runs it through `/bin/sh`, the POSIX quoting it then got.
+fn command_in(shell: &Path, line: &str) -> CommandBuilder {
+    let pwsh = shell.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("pwsh"));
+    let (program, args): (&Path, &[&str]) = match ShellKind::of(shell) {
+        // `-Login` (pwsh 7, first) reads the login profile, as `-l` does for the others (macOS: the user's PATH).
+        ShellKind::PowerShell if pwsh => (shell, &["-Login", "-NoLogo", "-Command"]),
+        ShellKind::PowerShell => (shell, &["-NoLogo", "-Command"]),
+        ShellKind::Fish => (shell, &["-l", "-c"]),
+        ShellKind::Bash | ShellKind::Zsh => (shell, &["-lc"]),
+        ShellKind::Other => (Path::new("/bin/sh"), &["-lc"]),
+    };
     let mut cmd = CommandBuilder::new(program);
-    if cfg!(windows) {
-        cmd.args(["-NoLogo", "-Command", line]);
-    } else {
-        cmd.args(["-lc", line]);
-    }
+    cmd.args(args);
+    cmd.arg(line);
     cmd
 }
 
@@ -201,6 +212,18 @@ impl Tasks {
 mod tests {
     use super::*;
     use crate::detect::{Script, ScriptSource};
+
+    /// Each shell gets its own arguments, on every platform: pwsh rejects `-lc`.
+    #[test]
+    fn task_line_runs_with_its_shell_arguments() {
+        let argv = |shell: &str| command_in(Path::new(shell), "pnpm run dev").get_argv().iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(argv("powershell.exe"), ["powershell.exe", "-NoLogo", "-Command", "pnpm run dev"]);
+        assert_eq!(argv("/usr/local/bin/pwsh"), ["/usr/local/bin/pwsh", "-Login", "-NoLogo", "-Command", "pnpm run dev"]);
+        assert_eq!(argv("/bin/bash"), ["/bin/bash", "-lc", "pnpm run dev"]);
+        assert_eq!(argv("/bin/zsh"), ["/bin/zsh", "-lc", "pnpm run dev"]);
+        assert_eq!(argv("/usr/bin/fish"), ["/usr/bin/fish", "-l", "-c", "pnpm run dev"]);
+        assert_eq!(argv("/opt/bin/nu"), ["/bin/sh", "-lc", "pnpm run dev"], "POSIX quoting: a POSIX shell");
+    }
 
     #[test]
     fn untrusted_run_config_needs_confirmation() {
