@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ChevronDown, ChevronsDownUp, LoaderCircle, RefreshCw, ReplaceAll } from "lucide-react";
 import { IconButton, Switch, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
@@ -12,12 +12,15 @@ import { useWorkbench } from "../workbench/context";
 import { isMac, matchShortcut, type ShortcutId } from "../workbench/keymap";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { ReplacePreview } from "./ReplacePreview";
-import { patchSearch, runSearch, setSearch, snippetStart, stopSearch, summaryText, useSearch, type FileMatches, type LineMatch, type SearchState } from "./searchStore";
+import { patchSearch, rowsOf, runSearch, setSearch, snippetStart, stopSearch, summaryText, useSearch, type FileMatches, type LineMatch, type SearchState } from "./searchStore";
 import { PanelHeading } from "../dock/PanelHeading";
 
 const field = "flex h-[30px] min-w-0 items-center gap-0.5 rounded-md border border-border bg-surface-raised pl-2.5 pr-1 focus-within:border-accent";
 const input = "min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted";
-const row = "flex h-[var(--absinthe-row)] cursor-default items-center gap-1.5 whitespace-nowrap rounded-[6px] pr-2.5 text-[12.5px] hover:bg-surface-hover focus:bg-accent-muted focus:outline-none";
+const row = "absolute inset-x-1.5 flex h-[var(--absinthe-row)] cursor-default items-center gap-1.5 whitespace-nowrap rounded-[6px] pr-2.5 text-[12.5px] hover:bg-surface-hover focus:bg-accent-muted focus:outline-none";
+// Rows past the visible ones rendered on each side (the list is virtual: 10,000 results froze the window for ~12 s).
+const OVERSCAN = 10;
+const PAD = 8;
 
 type Option = "caseSensitive" | "wholeWord" | "regex";
 const OPTIONS: { key: Option; label: string; text: string; shortcut: ShortcutId }[] = [
@@ -106,6 +109,87 @@ export function SearchPanel(props: IDockviewPanelProps) {
   };
 
   const allFolded = r.files.length > 0 && r.files.every((f) => folded.has(f.path));
+
+  // The virtual list: only the rows in view are in the DOM (row height from the density setting).
+  const list = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, height: 0 });
+  const [rowHeight, setRowHeight] = useState(26);
+  const rows = useMemo(() => rowsOf(r.files, folded), [r.files, folded]);
+  const pendingFocus = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const measure = () => {
+      setView({ top: el.scrollTop, height: el.clientHeight });
+      setRowHeight(parseFloat(getComputedStyle(el).getPropertyValue("--absinthe-row")) || 26);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => { list.current?.scrollTo({ top: 0 }); }, [r.id]);
+  // A row reached with the arrows may not be in the DOM yet: focused once rendered.
+  useEffect(() => {
+    const n = pendingFocus.current;
+    if (n === null) return;
+    const el = list.current?.querySelector<HTMLElement>(`[data-row="${n}"]`);
+    if (el) { pendingFocus.current = null; el.focus({ preventScroll: true }); }
+  });
+  const toggleFold = (path: string, open: boolean) => setFolded((x) => { const y = new Set(x); if (open) y.add(path); else y.delete(path); return y; });
+  // ↑ / ↓ move through every row (Tab only reaches the ones in the DOM); Entrée opens, a click on a file folds it.
+  const onListKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const at = Number((document.activeElement as HTMLElement | null)?.dataset.row ?? -1);
+    const n = Math.min(rows.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)));
+    const el = list.current;
+    if (!el || !rows.length) return;
+    e.preventDefault();
+    const y = PAD + n * rowHeight;
+    if (y < el.scrollTop || y + rowHeight > el.scrollTop + el.clientHeight) el.scrollTop = Math.max(0, y - el.clientHeight / 2);
+    pendingFocus.current = n;
+    const target = el.querySelector<HTMLElement>(`[data-row="${n}"]`);
+    if (target) { pendingFocus.current = null; target.focus({ preventScroll: true }); }
+  };
+  const first = Math.max(0, Math.floor((view.top - PAD) / rowHeight) - OVERSCAN);
+  const last = Math.min(rows.length, Math.ceil((view.top + view.height) / rowHeight) + OVERSCAN);
+  const rendered: ReactNode[] = [];
+  for (let n = first; n < last; n++) {
+    const { file: f, match: m } = rows[n];
+    const style = { top: PAD + n * rowHeight };
+    if (m) {
+      rendered.push(
+        <div key={`${f.path}:${m.line}`} data-row={n} style={style} role="listitem" tabIndex={0} title={`Ligne ${m.line + 1}`}
+          onClick={() => void go(f.path, m)}
+          onKeyDown={(e) => { if (e.key === "Enter") void go(f.path, m); }}
+          onContextMenu={(e) => onLineMenu(e, f, m)}
+          className={`${row} pl-7`}>
+          <span className="w-7 shrink-0 text-right font-mono text-[11px] text-text-muted">{m.line + 1}</span>
+          <Highlighted m={m} />
+        </div>,
+      );
+      continue;
+    }
+    const name = baseName(f.path);
+    const dir = parentPath(rel(f.path));
+    const type = fileType(name);
+    const open = !folded.has(f.path);
+    const count = f.matches.reduce((k, x) => k + x.ranges.length, 0);
+    rendered.push(
+      <div key={f.path} data-row={n} style={style} role="listitem" tabIndex={0} title={rel(f.path)} aria-expanded={open}
+        onClick={() => toggleFold(f.path, open)}
+        onKeyDown={(e) => { if (e.key === "Enter") openFile(f.path); }}
+        onContextMenu={(e) => onFileMenu(e, f)}
+        className={`${row} pl-1`}>
+        <ChevronDown size={14} strokeWidth={1.75} className={`shrink-0 text-text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
+        <span className="w-3.5 shrink-0 font-mono text-[10px] font-semibold" style={{ color: type?.color ?? "var(--color-text-muted)" }}>{type?.label ?? "·"}</span>
+        <span className="shrink-0">{name}</span>
+        <span className="min-w-0 truncate text-[11px] text-text-muted">{dir === rel(f.path) ? "" : dir}</span>
+        <span className="flex-1" />
+        <span className="flex h-4 shrink-0 items-center rounded-full border border-border px-1.5 text-[10px] font-semibold text-text-muted">{count}</span>
+      </div>,
+    );
+  }
   const status = s.error ? null : running ? "Recherche…" : s.pattern ? summaryText(r) : null;
 
   return (
@@ -176,40 +260,10 @@ export function SearchPanel(props: IDockviewPanelProps) {
           {status}{r.truncated && <span className="text-accent-2"> · résultats tronqués (plus de 10 000)</span>}
         </p>
       )}
-      <div role="list" aria-label="Résultats de la recherche" className="min-h-0 flex-1 overflow-auto border-t border-border px-1.5 py-2">
-        {r.files.map((f) => {
-          const name = baseName(f.path);
-          const dir = parentPath(rel(f.path));
-          const type = fileType(name);
-          const open = !folded.has(f.path);
-          const n = f.matches.reduce((k, m) => k + m.ranges.length, 0);
-          return (
-            <div key={f.path}>
-              <div role="listitem" tabIndex={0} title={rel(f.path)} aria-expanded={open}
-                onClick={() => setFolded((x) => { const y = new Set(x); if (open) y.add(f.path); else y.delete(f.path); return y; })}
-                onKeyDown={(e) => { if (e.key === "Enter") openFile(f.path); }}
-                onContextMenu={(e) => onFileMenu(e, f)}
-                className={`${row} pl-1`}>
-                <ChevronDown size={14} strokeWidth={1.75} className={`shrink-0 text-text-muted transition-transform ${open ? "" : "-rotate-90"}`} />
-                <span className="w-3.5 shrink-0 font-mono text-[10px] font-semibold" style={{ color: type?.color ?? "var(--color-text-muted)" }}>{type?.label ?? "·"}</span>
-                <span className="shrink-0">{name}</span>
-                <span className="min-w-0 truncate text-[11px] text-text-muted">{dir === rel(f.path) ? "" : dir}</span>
-                <span className="flex-1" />
-                <span className="flex h-4 shrink-0 items-center rounded-full border border-border px-1.5 text-[10px] font-semibold text-text-muted">{n}</span>
-              </div>
-              {open && f.matches.map((m) => (
-                <div key={m.line} role="listitem" tabIndex={0} title={`Ligne ${m.line + 1}`}
-                  onClick={() => void go(f.path, m)}
-                  onKeyDown={(e) => { if (e.key === "Enter") void go(f.path, m); }}
-                  onContextMenu={(e) => onLineMenu(e, f, m)}
-                  className={`${row} pl-7`}>
-                  <span className="w-7 shrink-0 text-right font-mono text-[11px] text-text-muted">{m.line + 1}</span>
-                  <Highlighted m={m} />
-                </div>
-              ))}
-            </div>
-          );
-        })}
+      <div ref={list} role="list" aria-label="Résultats de la recherche" onKeyDown={onListKey}
+        onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
+        className="relative min-h-0 flex-1 overflow-auto border-t border-border">
+        <div style={{ height: rows.length * rowHeight + 2 * PAD }}>{rendered}</div>
       </div>
       {preview && <ReplacePreview files={preview} onClose={() => setPreview(null)} />}
       {menu.element}

@@ -44,6 +44,19 @@ export function merge(r: Results, e: ResultsEvent): Results {
   };
 }
 
+/** A row of the result list: a file's header, or one of its lines (`match`). */
+export interface ResultRow { file: FileMatches; match?: LineMatch }
+
+/** The result list as rows, a folded file's lines left out (the list renders only the rows in view). */
+export function rowsOf(files: readonly FileMatches[], folded: ReadonlySet<string>): ResultRow[] {
+  const rows: ResultRow[] = [];
+  for (const file of files) {
+    rows.push({ file });
+    if (!folded.has(file.path)) for (const match of file.matches) rows.push({ file, match });
+  }
+  return rows;
+}
+
 /** « 7 résultats dans 3 fichiers ». */
 export function summaryText(r: Results): string {
   if (!r.matchCount) return "Aucun résultat";
