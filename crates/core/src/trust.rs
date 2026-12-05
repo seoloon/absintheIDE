@@ -336,7 +336,7 @@ mod tests {
         assert!(!trust.lock().unwrap().is_trusted(&here), "not yet resolved: not trusted");
         assert!(Trust::resolve_pending(&trust));
         assert!(trust.lock().unwrap().is_trusted(&here));
-        assert_eq!(trust.lock().unwrap().unresolved(), [later.clone()], "a folder that does not exist stays pending");
+        assert_eq!(trust.lock().unwrap().unresolved(), std::slice::from_ref(&later), "a folder that does not exist stays pending");
         assert!(!Trust::resolve_pending(&trust), "still missing: nothing new");
         std::fs::create_dir_all(&later).unwrap();
         assert!(Trust::resolve_pending(&trust) && trust.lock().unwrap().is_trusted(&later), "reachable again: covers");
