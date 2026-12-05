@@ -125,10 +125,15 @@ mod tests {
         // Codex: `codex-cli X.Y.Z` (clap's `--version`), https://www.simplified.guide/codex/version-check (example
         // `codex-cli 0.139.0`); 0.174.0 is the npm registry's latest @openai/codex on 2026-12-05.
         assert_eq!(parse_version(spec("codex"), "codex-cli 0.174.0\n").as_deref(), Some("0.174.0"));
-        // OpenCode and Gemini CLI: a bare version (their yargs `--version`); versions from the npm registry on
-        // 2026-12-05 (@opencode/cli 2.4.5, @google/gemini-cli 0.72.0). Format assumed, not seen on a real install.
-        assert_eq!(parse_version(spec("opencode"), "2.4.5\n").as_deref(), Some("2.4.5"));
+        // Gemini CLI: yargs `.version(await getVersion())` (the package.json version, printed bare),
+        // https://github.com/google-gemini/gemini-cli/blob/main/packages/cli/src/config/config.ts (~line 513, read
+        // 2026-12-05); 0.72.0 is https://registry.npmjs.org/@google/gemini-cli/latest on 2026-12-05.
         assert_eq!(parse_version(spec("gemini"), "0.72.0\n").as_deref(), Some("0.72.0"));
+        // OpenCode: no doc or source found showing the output (https://opencode.ai/docs/cli/ does not cover
+        // `--version`; the CLI entry file was not readable on GitHub on 2026-12-05). 2.4.5 is
+        // https://registry.npmjs.org/@opencode/cli/latest on 2026-12-05. Assumed bare; a prefixed form parses too.
+        assert_eq!(parse_version(spec("opencode"), "2.4.5\n").as_deref(), Some("2.4.5"));
+        assert_eq!(parse_version(spec("opencode"), "opencode 2.4.5\n").as_deref(), Some("2.4.5"));
         // Pre-releases keep their suffix; no version at all is `None`.
         assert_eq!(parse_version(spec("gemini"), "0.73.0-nightly.20261204\n").as_deref(), Some("0.73.0-nightly.20261204"));
         assert_eq!(parse_version(spec("gemini"), "command not found"), None);

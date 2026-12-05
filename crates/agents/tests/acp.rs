@@ -101,6 +101,43 @@ async fn full_turn_with_tool_call_and_plan() {
     assert_eq!(commands[0].name, "compact");
     assert_eq!(turn.await.unwrap().unwrap(), StopReason::EndTurn);
     assert_eq!(a.next().await, SessionEvent::Finished(StopReason::EndTurn));
+    // The agent also ran a command in its folder (`git init`, as it would run `cargo test`).
+    assert!(a.dir.path().join("sous-depot").join(".git").is_dir());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn auth_required_is_reported_then_authenticate() {
+    let a = start("auth_required.ndjson");
+    let caps = timeout(WAIT, a.client.initialize()).await.unwrap().unwrap();
+    assert_eq!(caps.auth_methods[0].id, "oauth-personal");
+    let err = timeout(WAIT, a.client.new_session(a.dir.path(), &[])).await.unwrap().unwrap_err();
+    assert!(err.is_auth_required(), "{err:?}");
+    assert_eq!(err.to_string(), "l'agent demande une connexion : Authentication required");
+    assert_eq!(a.client.session_id(), None);
+    timeout(WAIT, a.client.authenticate("oauth-personal")).await.unwrap().unwrap();
+    let s = timeout(WAIT, a.client.new_session(a.dir.path(), &[])).await.unwrap().unwrap();
+    assert_eq!(s.id, "sess-1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unreadable_permission_request_is_refused_and_shown() {
+    let mut a = ready("bad_permission.ndjson").await;
+    let turn = prompt(&a, "Fais-le");
+    // Refused with -32602 (checked by the scenario) and shown raw, not dropped.
+    let SessionEvent::Raw(raw) = a.next().await else { panic!() };
+    assert_eq!(raw["method"], "session/request_permission");
+    assert_eq!(turn.await.unwrap().unwrap(), StopReason::EndTurn);
+    assert_eq!(a.next().await, SessionEvent::Finished(StopReason::EndTurn));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_load_keeps_no_session() {
+    let a = start("load_fails.ndjson");
+    timeout(WAIT, a.client.initialize()).await.unwrap().unwrap();
+    let err = timeout(WAIT, a.client.load_session("ancienne", a.dir.path(), &[])).await.unwrap().unwrap_err();
+    assert!(matches!(&err, AgentError::Rpc { code: -32602, .. }), "{err:?}");
+    assert_eq!(a.client.session_id(), None);
+    assert_eq!(a.client.prompt(vec![ContentBlock::text("?")]).await.unwrap_err(), AgentError::NoSession);
 }
 
 #[tokio::test(flavor = "multi_thread")]

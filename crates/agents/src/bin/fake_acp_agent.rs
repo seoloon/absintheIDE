@@ -6,7 +6,8 @@
 //!   other lines are skipped. An optional `"expect"` must be contained in the line received (same values for the
 //!   keys it gives), else the agent exits with code 3 and says why on stderr.
 //! - `{"fake":"write","path":…,"text":…}` (file relative to the working folder), `{"fake":"stderr","text":…}`,
-//!   `{"fake":"exit","code":…}`, `{"fake":"hang"}` (never answers again).
+//!   `{"fake":"run","command":["git","init"]}` (runs it in the working folder, as an agent's command; its output is
+//!   dropped, never on stdout), `{"fake":"exit","code":…}`, `{"fake":"hang"}` (never answers again).
 //!
 //! At the end of the scenario, it waits for its stdin to close, like a real agent.
 
@@ -84,6 +85,15 @@ fn main() {
                     std::fs::create_dir_all(parent).unwrap_or_else(|e| fail(e.to_string()));
                 }
                 std::fs::write(file, content).unwrap_or_else(|e| fail(e.to_string()));
+            }
+            (_, Some("run")) => {
+                let words: Vec<&str> = step.get("command").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+                let Some((program, args)) = words.split_first() else { fail(format!("ligne {} : `command` attendu", n + 1)) };
+                std::process::Command::new(program)
+                    .args(args)
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .unwrap_or_else(|e| fail(format!("ligne {} : « {program} » : {e}", n + 1)));
             }
             (_, Some("stderr")) => eprintln!("{}", step.get("text").and_then(Value::as_str).unwrap_or("")),
             (_, Some("exit")) => std::process::exit(step.get("code").and_then(Value::as_i64).unwrap_or(0) as i32),

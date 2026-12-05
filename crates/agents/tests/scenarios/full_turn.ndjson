@@ -11,4 +11,5 @@
 {"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"C'est fait."}}}}}
 {"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"usage_update","used":1200,"size":200000}}}}
 {"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Résume la conversation"}]}}}}
+{"fake":"run","command":["git","init","-q","sous-depot"]}
 {"from":"agent","msg":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}

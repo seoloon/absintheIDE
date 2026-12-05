@@ -1,0 +1,8 @@
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"initialize"},"expect":{"params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[{"id":"oauth-personal","name":"Se connecter avec Google"}]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"session/new"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"authenticate"},"expect":{"params":{"methodId":"oauth-personal"}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":3,"result":{}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":4,"method":"session/new"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":4,"result":{"sessionId":"sess-1"}}}

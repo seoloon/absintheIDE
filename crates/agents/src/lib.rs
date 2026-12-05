@@ -83,6 +83,7 @@ impl std::fmt::Display for AgentError {
         match self {
             AgentError::Missing(m) | AgentError::Spawn(m) | AgentError::Protocol(m) => f.write_str(m),
             AgentError::Timeout { method, secs } => write!(f, "l'agent n'a pas répondu à « {method} » en {secs} s."),
+            e @ AgentError::Rpc { message, .. } if e.is_auth_required() => write!(f, "l'agent demande une connexion : {message}"),
             AgentError::Rpc { message, code, .. } => write!(f, "{message} (code {code})"),
             AgentError::NoSession => f.write_str("aucune session ouverte avec l'agent."),
             AgentError::Exited => f.write_str("le processus de l'agent s'est arrêté."),

@@ -124,7 +124,11 @@ impl Shared {
                     self.permissions.lock().unwrap().push(id.clone());
                     self.event(SessionEvent::PermissionRequest { id, tool_call: p.tool_call, options: p.options });
                 }
-                Err(e) => self.reply_error(id, -32602, format!("paramètres invalides : {e}")).await,
+                // Refused, and shown raw: the user sees that a tool call asked and got no card.
+                Err(e) => {
+                    self.event(SessionEvent::Raw(msg));
+                    self.reply_error(id, -32602, format!("paramètres invalides : {e}")).await;
+                }
             },
             // `fs/*`, `terminal/*`…: capabilities the IDE did not announce.
             (Some(m), Some(id)) => self.reply_error(id, METHOD_NOT_FOUND, format!("méthode non prise en charge : {m}")).await,
@@ -335,8 +339,8 @@ impl AcpClient {
 
     /// Resumes `id` (agents that announce `loadSession`); the history comes back as `session/update`s first.
     pub async fn load_session(&self, id: &str, cwd: &Path, mcp: &[McpServer]) -> Result<NewSession, AgentError> {
-        *self.shared.session.lock().unwrap() = Some(id.to_string());
         let r: SessionResult = self.call("session/load", json!({"sessionId": id, "cwd": cwd, "mcpServers": mcp}), Some(SESSION_TIMEOUT)).await?;
+        *self.shared.session.lock().unwrap() = Some(id.to_string());
         Ok(NewSession { id: id.to_string(), modes: r.modes, models: r.models })
     }
 
