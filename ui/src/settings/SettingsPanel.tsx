@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { Tabs } from "@coresys/cscl-ui";
 import { KeybindingsPanel } from "./KeybindingsPanel";
@@ -6,13 +6,29 @@ import { ModulesPanel } from "./ModulesPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { SettingsForm } from "./SettingsForm";
 
-type Tab = "general" | "keys" | "modules" | "security";
+export type SettingsTab = "general" | "keys" | "modules" | "security";
+type Tab = SettingsTab;
+
+// The tab a command asked for (« Réglages › Raccourcis », « Réglages › Sécurité »): taken when the panel mounts, or at
+// once by the panel already open.
+let asked: Tab | null = null;
+const listeners = new Set<(t: Tab) => void>();
+export function askSettingsTab(t: Tab) {
+  asked = t;
+  for (const l of listeners) l(t);
+}
 
 /** « Réglages » as a dock panel (movable, detachable like any panel): « Général », « Raccourcis » (the keyboard
  * shortcuts, customizable), « Modules » (the language servers shipped with the IDE) and « Sécurité » (the trusted
  * folders). */
 export function SettingsPanel(_: IDockviewPanelProps) {
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>(() => asked ?? "general");
+  useEffect(() => {
+    asked = null;
+    const take = (t: Tab) => { asked = null; setTab(t); };
+    listeners.add(take);
+    return () => void listeners.delete(take);
+  }, []);
   return (
     <div className="h-full overflow-auto bg-surface">
       <div className="mx-auto max-w-2xl px-8 py-6">

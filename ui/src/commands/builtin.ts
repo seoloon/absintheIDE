@@ -3,8 +3,8 @@ import { useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui"
 import { toggleComment } from "@codemirror/commands";
 import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
-  CircleAlert, CircleDot, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileSearch, Files, FolderOpen, FolderX,
-  GitBranch, GitBranchPlus, GitCommitHorizontal, Hammer, History, House, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
+  CircleAlert, CircleDot, CloudDownload, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
+  GitBranch, GitBranchPlus, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
   Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
 } from "lucide-react";
@@ -31,6 +31,10 @@ import { BINDINGS, type ShortcutId } from "../workbench/keymap";
 import { getCommand, registerCommand, type Command, type Ctx } from "./registry";
 import { setQuickWindow } from "./quickActions";
 import { runDepAction } from "../deps/DependenciesPanel";
+import { deps as depsCore } from "../deps/depsStore";
+import { askSettingsTab } from "../settings/SettingsPanel";
+import { terminalSuggestions } from "../terminal/TerminalPanel";
+import { invoke } from "@tauri-apps/api/core";
 
 // The actions the IDE already had (fichiers, éditeur, onglets, fenêtres, terminal, réglages, affichage, langage, Cargo,
 // débogage, Git, recherche, tâches), declared once in the registry: the palette lists them, menus read their title and
@@ -120,10 +124,22 @@ define({ id: "window.home", title: "Ouvrir l’accueil", category: "Fenêtre", i
 shortcut("newWindow", "Fenêtre", AppWindow);
 // Terminal, réglages, affichage
 shortcut("newTerminal", "Terminal", SquareTerminal);
+define({
+  id: "terminal.suggest", category: "Terminal", shortcut: "terminalSuggest", icon: SquareTerminal,
+  when: (_, d) => settings().terminalSuggestions && terminalSuggestions.has(activePanel(d)?.id ?? ""), run: (d) => terminalSuggestions.get(activePanel(d)!.id)?.(),
+});
 shortcut("settings", "Réglages", Settings2);
+const settingsTab = (tab: Parameters<typeof askSettingsTab>[0]) => (d: Deps) => { d.wb.runShortcut("settings"); askSettingsTab(tab); };
+define({ id: "settings.keys", title: "Réglages › Raccourcis", category: "Réglages", icon: Keyboard, run: settingsTab("keys") });
+define({ id: "settings.keybindingsFile", title: "Ouvrir keybindings.json", category: "Réglages", icon: FileJson, run: (d) => invoke("open_keybindings").catch(d.fail) });
+define({ id: "settings.security", title: "Réglages › Sécurité", category: "Réglages", icon: ShieldCheck, run: settingsTab("security") });
 define({ id: "view.files", title: "Explorateur", category: "Affichage", icon: Files, run: (d) => d.wb.showPanel("files") });
 shortcut("searchPanel", "Recherche", Search);
 shortcut("depsPanel", "Affichage", Package);
+define({
+  id: "deps.check", title: "Dépendances : vérifier les mises à jour", category: "Dépendances", icon: CloudDownload, when: () => !restricted(),
+  run: (d) => { d.wb.showPanel("dependencies"); return depsCore.check(d.wb.windowLabel).catch(d.fail); },
+});
 shortcut("problems", "Affichage", CircleAlert);
 define({ id: "view.output", title: "Sortie des serveurs de langage", category: "Affichage", icon: ScrollText, run: (d) => d.wb.showPanel("output") });
 define({ id: "view.routes", title: "Routes Next.js", category: "Affichage", icon: Route, run: (d) => d.wb.showPanel("routes") });

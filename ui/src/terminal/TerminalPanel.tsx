@@ -29,6 +29,9 @@ const MENU_HEIGHT = 240;
 /** `manual`: opened with Ctrl+Espace (fuzzy matches kept), else by typing (only what extends the word). */
 interface Menu { items: TermSuggestion[]; word: string; selected: number; place: MenuPlace; manual: boolean }
 
+/** Each terminal panel's « Afficher les suggestions » (by panel id): the command of the palette runs the active one's. */
+export const terminalSuggestions = new Map<string, () => void>();
+
 export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const host = useRef<HTMLDivElement>(null);
   const kind = props.params.info.kind;
@@ -230,6 +233,7 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       show: () => { term.focus(); void query(true); },
       accept: (i) => { const m = menuRef.current; if (m) accept(m, m.items[i]); },
     };
+    terminalSuggestions.set(props.api.id, () => actions.current.show());
 
     const resize = () => {
       fit.fit();
@@ -248,6 +252,7 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       void offShell.then((f) => f());
       marks.forEach((m) => m.dispose()); channel.onmessage = () => {}; term.dispose(); termRef.current = null; inputStart.current = null;
       setMenu(null);
+      terminalSuggestions.delete(props.api.id);
     };
   }, [termId, windowLabel]);
 
