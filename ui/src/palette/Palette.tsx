@@ -249,7 +249,7 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
             return keys ? <Tooltip key={t.id} label={t.label} shortcut={label(keys)} side="bottom">{button}</Tooltip> : button;
           })}
         </div>
-        <div ref={list} id="palette-list" role="listbox" aria-label="Résultats" className="max-h-[calc(100vh-280px)] overflow-y-auto px-1.5 pb-1.5 pt-1 text-[13.5px]">
+        <div ref={list} id="palette-list" role="listbox" aria-label="Résultats" className="scroll-in-padding max-h-[calc(100vh-280px)] overflow-y-auto pb-1.5 pl-1.5 pt-1 text-[13.5px]">
           {!flat.length && <p className="px-2.5 py-6 text-center text-[12px] text-text-muted">{empty}</p>}
           {groups.map((g) => (
             <div key={g.title} role="group" aria-label={g.title}>

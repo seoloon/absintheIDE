@@ -37,16 +37,43 @@ export function parseInput(input: string, tab: Tab): Parsed {
 export const limitOf = (source: Source, tab: Tab): number => (tab !== "all" ? 50 : source === "files" ? 5 : 3);
 
 /** A task of the run island (`RunItem`): matched on its name and its command. */
-export interface ScriptLike { id: string; display: string; command: string; cwd: string }
+export interface ScriptLike { id: string; display: string; command: string; cwd: string; source?: string }
 
-export const rankScripts = <T extends ScriptLike>(query: string, items: readonly T[]): ({ item: T } & FuzzyMatch)[] =>
-  fuzzyFilter(query, items, (s) => `${s.display} ${s.command}`);
+/** At an equal score, the project's own tasks (`run.toml`, Cargo, Tauri, uv) before the package scripts, taking each
+ * source in turn: « Tout » shows three, not three `pnpm run test` of as many folders (jet-01: `cargo test -p …`,
+ * `pnpm test`, `cargo bench …`). */
+const SOURCE_ORDER = ["run", "cargo", "tauri", "uv", "packageJson"];
+
+export function rankScripts<T extends ScriptLike>(query: string, items: readonly T[]): ({ item: T } & FuzzyMatch)[] {
+  const hits = fuzzyFilter(query, items, (s) => `${s.display} ${s.command}`);
+  const turn = new Map<string, number>();
+  const keyed = hits.map((h, i) => {
+    const source = h.item.source ?? "";
+    const k = `${h.score} ${source}`;
+    const n = turn.get(k) ?? 0;
+    turn.set(k, n + 1);
+    return { h, i, n, rank: SOURCE_ORDER.indexOf(source) };
+  });
+  keyed.sort((a, b) => b.h.score - a.h.score || a.n - b.n || a.rank - b.rank || a.i - b.i);
+  return keyed.map((k) => k.h);
+}
+
+/** The score a command needs: each word of the query found from a word's start, its letters mostly together (half the
+ * bonuses of a whole-word match). Weaker fuzzy matches (`test` in « Fermer tous les onglets ») are left out. */
+export const minCommandScore = (query: string): number =>
+  query.split(" ").filter(Boolean).reduce((n, w) => n + 16 * w.length + 5 * (w.length + 1), 0);
 
 export const rankCommands = <T extends { title: string; category: string }>(query: string, items: readonly T[]): ({ item: T } & FuzzyMatch)[] =>
-  fuzzyFilter(query, items, (c) => `${c.title} ${c.category}`);
+  fuzzyFilter(query, items, (c) => `${c.title} ${c.category}`).filter((h) => h.score >= minCommandScore(query));
 
-export const rankProjects = <T extends { name: string; path: string }>(query: string, items: readonly T[]): ({ item: T } & FuzzyMatch)[] =>
-  fuzzyFilter(query, items, (p) => `${p.name} ${p.path}`);
+/** Recent projects by name; by path only when the name does not match, and then each word as typed (`test` is not
+ * found in `…\Temp\…`). */
+export function rankProjects<T extends { name: string; path: string }>(query: string, items: readonly T[]): ({ item: T } & FuzzyMatch)[] {
+  const byName = fuzzyFilter(query, items, (p) => p.name);
+  const words = query.toLowerCase().split(" ").filter(Boolean);
+  const byPath = items.filter((p) => !byName.some((h) => h.item === p) && words.every((w) => p.path.toLowerCase().includes(w)));
+  return [...byName, ...byPath.map((item) => ({ item, score: 0, positions: [] }))];
+}
 
 /** The command a script runs, split as the mockup shows it: the tool and its verb, then its arguments (greyed). */
 export function splitCommand(command: string): [string, string] {

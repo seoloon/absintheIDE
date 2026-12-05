@@ -68,8 +68,8 @@ interface (`scripts/test/compare-mockup.py`). Rien n'est corrigé dans cette tâ
 
 | # | Écart (maquette → app) | Classement |
 |---|---|---|
-| G1 | Largeurs par défaut : Git 299 → 396 px, Historique 356 → 392 px, diff central 680 → 554 px | à corriger (proportions de la disposition par défaut) |
-| G2 | En-tête du diff tronqué : le bouton « Indexer » / « Retirer de l'index » est coupé (« In ») à 1440 px, faute de place | à corriger (repli de l'en-tête, comme la barre de titre en Task 8b) |
+| G1 | Largeurs par défaut : Git 299 → 396 px, Historique 356 → 392 px, diff central 680 → 554 px | **corrigé** (vague finale) : fermer ou ouvrir un groupe ne redistribue plus la place à parts égales (dockview `Sizing.Distribute`) ; colonnes latérales, Historique et panneaux du bas gardent leur taille, l'éditeur absorbe la différence. Recapture 1440×900 : Git 297, diff 697, Historique 357 px |
+| G2 | En-tête du diff tronqué : le bouton « Indexer » / « Retirer de l'index » est coupé (« In ») à 1440 px, faute de place | **corrigé** (vague finale) : en-tête replié selon la largeur du panneau (requêtes de conteneur) : révisions raccourcies puis masquées sous 560 px, segments « Côte à côte / Unifié » sous 500 px (toujours dans le menu contextuel), +/− sous 420 px ; nom raccourci en dernier ; flèches et bouton du fichier jamais coupés (vérifié à 735, 395 et 195 px de large) |
 | G3 | Le diff a un onglet dockview « Diff · phase3.md » au-dessus de sa barre (maquette : une seule barre nom · révisions · +/− · segments · flèches · bouton) | justifié : l'onglet est la poignée de glisser (liberté des panneaux, Task 8b) |
 | G4 | Barre de titre : îlot « Disposition : Code » absent, « 2 fenêtres » → « 1 fenêtre » ; le champ de la palette s'élargit d'autant | autre phase : dispositions nommées non planifiées en phases 1–3 (à placer, Phase 7) ; nombre de fenêtres = état |
 | G5 | Historique : loupe, « Actualiser » et fermer (×) dans l'en-tête, absents de la maquette | justifié : chaque action a une entrée visible (règle de l'auteur) |
@@ -83,17 +83,17 @@ interface (`scripts/test/compare-mockup.py`). Rien n'est corrigé dans cette tâ
 | G13 | Barre d'activité : icônes Base de données, Docker, Agent absentes ; Dépendances, Routes, Terminal en plus ; badge Git 8 au lieu de 4 | autre phase (4–5) pour les absentes ; badge = état |
 | G14 | Barre d'état : pas de « ↑1 ↓0 », « rust-analyzer ✓ », « tauri dev · :1420 », position du curseur, encodage, langage | justifié : `main` sans branche amont (↑↓ masqués), aucun éditeur au focus, aucune tâche lancée, rust-analyzer non démarré (aucun fichier Rust ouvert) |
 | G15 | Diff : texte Markdown sans coloration (maquette : Rust coloré) | justifié : fichier `.md` comparé (contenu) |
-| G16 | Clair : fil du graphe vert clair (maquette claire : vert foncé) | à corriger (jeton de couleur du graphe en thème clair) |
+| G16 | Clair : fil du graphe vert clair (maquette claire : vert foncé) | **non reproduit** (vague finale) : le fil suit `--color-accent`, #4f7a12 en clair (calculé `rgb(79, 122, 18)`), le vert foncé de la maquette ; recapture contre `Git.light.html` identique |
 
 ### Palette (`Ctrl+K`, `test`)
 
 | # | Écart (maquette → app) | Classement |
 |---|---|---|
 | P1 | Onglet « Agents », groupes « Agents » et « Environnements », indice « # agents » du pied absents | autre phase (Phase 4 agents, Phase 5 environnements) |
-| P2 | « Scripts et tâches » : maquette `cargo test -p absinthe-core` en tête ; app : trois `pnpm run test`, les tâches Cargo n'apparaissent qu'en tapant `cargo test` | à corriger (classement : à score égal, alterner les gestionnaires, ou privilégier la tâche du projet racine) |
+| P2 | « Scripts et tâches » : maquette `cargo test -p absinthe-core` en tête ; app : trois `pnpm run test`, les tâches Cargo n'apparaissent qu'en tapant `cargo test` | **corrigé** (vague finale) : à score égal, les tâches du projet (`run.toml`, Cargo, Tauri, uv) avant les scripts de paquet, chaque source à tour de rôle ; recapture : `cargo test -p absinthe-core`, `pnpm run test`, `cargo test -p absinthe-dap` (maquette : cargo, pnpm, cargo) |
 | P3 | Libellé `pnpm run test` (maquette `pnpm test`) | justifié : la commande réellement lancée |
-| P4 | « Commandes » : correspondances floues faibles (« Fermer tous les onglets », « Routes Next.js » pour `test`) ; maquette : « Tests : relancer le dernier », « Tests : exécuter le test sous le curseur » | à corriger (score minimal pour une commande) ; les commandes de tests n'existent pas encore (lanceur de tests non planifié en phase 3) |
-| P5 | « Projets récents » listés pour `test` parce que le chemin complet correspond (`…\Temp\…`) | à corriger (comparer le nom du projet d'abord, le chemin seulement si le nom ne correspond pas) |
+| P4 | « Commandes » : correspondances floues faibles (« Fermer tous les onglets », « Routes Next.js » pour `test`) ; maquette : « Tests : relancer le dernier », « Tests : exécuter le test sous le curseur » | **corrigé** (vague finale) : score minimal par mot (16 par lettre + la moitié des bonus d'un mot entier) ; `test` ne liste plus « Fermer tous les onglets » ni « Routes Next.js ». Les commandes de tests de la maquette n'existent pas encore (lanceur de tests non planifié en phase 3) |
+| P5 | « Projets récents » listés pour `test` parce que le chemin complet correspond (`…\Temp\…`) | **corrigé** (vague finale) : nom d'abord (flou), chemin seulement si le nom ne correspond pas et alors mot pour mot ; `test` ne trouve plus `…\Temp\…` |
 | P6 | Palette plus haute (~756 px contre ~595 px) : 5 fichiers et les projets récents au lieu d'un fichier | justifié : contenu (le dépôt a plus de fichiers `*test*`) ; la hauteur suit le contenu jusqu'au maximum |
-| P7 | Badges de droite (raccourci, `↵`) décalés de ~10 px vers la gauche par la gouttière de la barre de défilement | à corriger (barre de défilement en surimpression, comme ailleurs) |
+| P7 | Badges de droite (raccourci, `↵`) décalés de ~10 px vers la gauche par la gouttière de la barre de défilement | **corrigé** (vague finale) : gouttière de la barre fine de cscl-ui (10 px) toujours réservée et placée sur la marge droite de 6 px et le bord ; lignes à 7 px du bord à gauche comme à droite, avec ou sans barre ; recapture : badges alignés sur la maquette (sombre et clair) |
 | P8 | Position (haut à 92 px), largeur 680, rayon, bordure, ombre, onglets, pied « naviguer / exécuter / actions » | conformes |

@@ -386,15 +386,19 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const primary = actions.block.find((x) => x !== "discard");
 
   return (
-    <div className="flex h-full flex-col bg-surface text-[13px]" onKeyDownCapture={onKeyDown}>
+    <div className="@container flex h-full flex-col bg-surface text-[13px]" onKeyDownCapture={onKeyDown}>
+      {/* Narrow, the header folds as the title bar does: the revisions, then the mode switch (still in the context
+          menu) go; the name shortens; the arrows and the file's button always stay whole. */}
       <div className="flex h-11 shrink-0 items-center gap-2.5 border-b border-border pl-4 pr-2">
         {type && <span className="font-mono text-[10px] font-semibold" style={{ color: type.color }}>{type.label}</span>}
-        <span className="truncate font-medium">{name}</span>
-        <span className="shrink-0 font-mono text-[11.5px] text-text-muted">{diffTitle(left, right)}</span>
-        {!binary && <span className="shrink-0 font-mono text-[12px] text-accent">+{summary.added}</span>}
-        {!binary && <span className="shrink-0 font-mono text-[12px] text-danger">−{summary.removed}</span>}
+        <span className="min-w-[3ch] shrink-[0.05] truncate font-medium" title={name}>{name}</span>
+        <span className="min-w-0 shrink-[8] truncate font-mono text-[11.5px] text-text-muted @max-[560px]:hidden" title={diffTitle(left, right)}>{diffTitle(left, right)}</span>
+        {!binary && <span className="shrink-0 font-mono text-[12px] text-accent @max-[420px]:hidden">+{summary.added}</span>}
+        {!binary && <span className="shrink-0 font-mono text-[12px] text-danger @max-[420px]:hidden">−{summary.removed}</span>}
         <span className="flex-1" />
-        <Segmented ariaLabel="Mode d’affichage" value={mode} onChange={setMode} options={[{ value: "split", label: "Côte à côte" }, { value: "unified", label: "Unifié" }]} />
+        <div className="shrink-0 @max-[500px]:hidden">
+          <Segmented ariaLabel="Mode d’affichage" value={mode} onChange={setMode} options={[{ value: "split", label: "Côte à côte" }, { value: "unified", label: "Unifié" }]} />
+        </div>
         <Tooltip label="Bloc précédent" shortcut={shortcut("prevChange")}>
           <IconButton aria-label="Bloc précédent" className="size-7 rounded-md" disabled={!summary.chunks.length} onClick={() => move(-1)}><ChevronUp strokeWidth={1.75} /></IconButton>
         </Tooltip>
@@ -402,7 +406,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           <IconButton aria-label="Bloc suivant" className="size-7 rounded-md" disabled={!summary.chunks.length} onClick={() => move(1)}><ChevronDown strokeWidth={1.75} /></IconButton>
         </Tooltip>
         {actions.file && (
-          <button type="button" onClick={() => void fileAction()} className="flex h-7 items-center rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium whitespace-nowrap hover:bg-surface-hover">
+          <button type="button" onClick={() => void fileAction()} className="flex h-7 shrink-0 items-center rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium whitespace-nowrap hover:bg-surface-hover">
             {actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index"}
           </button>
         )}

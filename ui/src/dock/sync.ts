@@ -178,7 +178,36 @@ export function bindWindow(api: DockviewApi, windowLabel: string, savedDock: unk
     });
     headers();
     rememberPlaces(api);
+    // A group added or closed: dockview shares the room equally among the others (`Sizing.Distribute`), so the side
+    // column grew each time « Historique » closed (jet-01 Git: 299 px became 396). The side, bottom and « Historique »
+    // groups get their size back; the editors take the difference. A resize by the user is kept.
+    let kept = new Map<string, [number, number]>();
+    let restoring = false;
+    const keep = () => { kept = new Map(api.groups.map((g) => [g.id, [g.api.width, g.api.height]])); };
+    const sameGroups = () => api.groups.length === kept.size && api.groups.every((g) => kept.has(g.id));
+    const restore = () => {
+      restoring = true;
+      for (const g of api.groups) {
+        const size = kept.get(g.id);
+        if (!size) continue;
+        const { side, bottom } = groupLook(g.panels.map(kindOf));
+        // `setSize` gives a little less than asked (the gaps between groups): asked again, corrected.
+        const fit = (now: () => number, set: (v: number) => void, want: number) => {
+          if (want <= 0 || Math.abs(now() - want) < 0.5) return;
+          set(want);
+          if (Math.abs(now() - want) >= 0.5) set(2 * want - now());
+        };
+        if (side) fit(() => g.api.width, (width) => g.api.setSize({ width }), size[0]);
+        if (bottom) fit(() => g.api.height, (height) => g.api.setSize({ height }), size[1]);
+      }
+      restoring = false;
+    };
+    keep();
     const changed = api.onDidLayoutChange(() => {
+      if (!restoring) {
+        if (!sameGroups()) restore();
+        keep();
+      }
       headers();
       rememberPlaces(api);
       clearTimeout(saveTimer);
