@@ -218,9 +218,13 @@ pub async fn tool_install(app: AppHandle, core: State<'_, Core>, terms: State<'_
 /// the project runs, so it never looks up configuration (`.cargo`, `rust-toolchain.toml`) along a link's path.
 /// Resolves `dir` off the async threads; the list is only compared, under its lock.
 pub(crate) async fn place(core: &Core, dir: &Path) -> (bool, PathBuf) {
+    place_in(&core.trust, dir).await
+}
+
+async fn place_in(trust: &Mutex<Trust>, dir: &Path) -> (bool, PathBuf) {
     let d = dir.to_path_buf();
     let (place, on_disk) = blocking(move || (Place::of(&d), absinthe_core::trust::canonical(&d))).await.unwrap_or_default();
-    (core.trust.lock().unwrap().covers(&place), on_disk)
+    (trust.lock().unwrap().covers(&place), on_disk)
 }
 
 pub(crate) async fn trusted(core: &Core, dir: &Path) -> bool {
@@ -229,7 +233,12 @@ pub(crate) async fn trusted(core: &Core, dir: &Path) -> bool {
 
 /// What runs the project's code checks first: refused, with why, in restricted mode; else the folder to run it in.
 pub(crate) async fn require_trust(core: &Core, dir: &Path) -> Result<PathBuf, String> {
-    match place(core, dir).await {
+    gate(&core.trust, dir).await
+}
+
+/// `require_trust` on a list (the core's, or a test's).
+pub(crate) async fn gate(trust: &Mutex<Trust>, dir: &Path) -> Result<PathBuf, String> {
+    match place_in(trust, dir).await {
         (true, on_disk) => Ok(on_disk),
         _ => Err(RESTRICTED.into()),
     }
@@ -314,6 +323,36 @@ async fn change_trust(app: &AppHandle, change: impl FnOnce(&mut Trust) -> bool +
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gate every project process goes through (dependencies, tasks, Cargo, tools): refused in restricted mode,
+    /// else the folder on disk, so a link in the project never makes a process look up configuration along its path.
+    #[tokio::test]
+    async fn gate_refuses_restricted_and_gives_the_folder_on_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (real, elsewhere) = (tmp.path().join("real"), tmp.path().join("elsewhere"));
+        std::fs::create_dir_all(real.join("crate")).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let trust = Mutex::new(Trust::default());
+        assert_eq!(gate(&trust, &real).await, Err(RESTRICTED.to_string()), "not trusted yet");
+        trust.lock().unwrap().grant(&real);
+        assert_eq!(gate(&trust, &real.join("crate")).await, Ok(absinthe_core::trust::canonical(&real.join("crate"))));
+        assert_eq!(gate(&trust, &elsewhere).await, Err(RESTRICTED.to_string()));
+        assert_eq!(gate(&trust, &real.join("missing")).await, Err(RESTRICTED.to_string()), "unresolvable: refused");
+        // A trusted folder reached through a trusted link: the process runs in the folder itself, not the link.
+        let alias = tmp.path().join("alias");
+        #[cfg(windows)]
+        let linked = std::process::Command::new("cmd").arg("/c").arg("mklink").arg("/J").arg(&alias).arg(&real).output().is_ok_and(|o| o.status.success());
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&real, &alias).is_ok();
+        assert!(linked || !cfg!(windows), "junctions need no privilege on Windows");
+        if linked {
+            assert_eq!(gate(&trust, &alias).await, Err(RESTRICTED.to_string()), "the link's path is not trusted");
+            trust.lock().unwrap().grant(&alias);
+            let on_disk = gate(&trust, &alias.join("crate")).await.unwrap();
+            assert_eq!(on_disk, absinthe_core::trust::canonical(&real.join("crate")));
+            assert!(!on_disk.starts_with(&alias), "{}", on_disk.display());
+        }
+    }
 
     #[test]
     fn parent_offered_only_when_not_too_broad() {

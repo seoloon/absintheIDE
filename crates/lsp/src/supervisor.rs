@@ -1420,6 +1420,29 @@ mod tests {
         assert_eq!(fake.launches(), 2);
     }
 
+    /// A trust change starts no server that stopped idling (Task 14 M10): the next document starts it, in the mode
+    /// of that moment.
+    #[tokio::test(start_paused = true)]
+    async fn retrust_does_not_start_an_idle_stopped_server() {
+        let trusted = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let flag = trusted.clone();
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp_trusting(&fake, Arc::new(Edits::default()), Arc::new(move |_: &Path| flag.load(Ordering::SeqCst)));
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        lsp.close(&key(), &file());
+        until("arrêté", || lsp.state(&key()).is_none()).await;
+        for now in [false, true] {
+            trusted.store(now, Ordering::SeqCst);
+            lsp.retrust();
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            assert_eq!((fake.launches(), lsp.state(&key())), (1, None), "trusted: {now}");
+        }
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("relancé", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        assert_eq!(fake.launches(), 2);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn missing_server_reports_install_command() {
         let fake = Fake::new(Behavior::Missing);

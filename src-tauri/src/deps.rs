@@ -157,21 +157,18 @@ pub fn on_changes(app: &AppHandle, ws: WorkspaceId, batch: &[PathBuf]) {
         let core = app.state::<Core>();
         let Some(root) = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()) else { return };
         // No longer trusted since it was listed: not listed again.
-        if !crate::project::trusted(&core, &root).await {
-            return;
-        }
-        relist(&core, ws, &root).await;
+        let Ok(dir) = crate::project::require_trust(&core, &root).await else { return };
+        relist(&core, ws, &dir).await;
         send(&core, ws);
     });
 }
 
 /// Every dependency command goes through here: refused in restricted mode. Listing (`cargo metadata`, `npm
 /// outdated`…) reads the project's configuration, which can name programs to run; an install runs its lifecycle
-/// scripts.
+/// scripts. The folder returned is the project's on disk: where every dependency process runs (conception §12).
 async fn trusted_project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
     let (ws, root) = crate::project::project(core, window)?;
-    crate::project::require_trust(core, &root).await?;
-    Ok((ws, root))
+    Ok((ws, crate::project::require_trust(core, &root).await?))
 }
 
 /// The window's project's dependencies, listed now (the panel opened, or « Actualiser »).
@@ -251,6 +248,39 @@ pub async fn deps_run(app: AppHandle, core: State<'_, Core>, terms: State<'_, Te
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Restricted mode: list, check, command and run are refused before anything runs, the `cargo metadata` that
+    /// `command_of` runs for a section not listed yet included, and a manifest change lists nothing again. Each
+    /// command's first step is the gate (`trusted_project`, whose refusal and folder on disk
+    /// `project::tests::gate_refuses_restricted_and_gives_the_folder_on_disk` checks); read from this file, so a new
+    /// command or a refactor that skips it fails here.
+    #[test]
+    fn every_dependency_command_starts_with_the_trust_gate() {
+        let src = include_str!("deps.rs").split("#[cfg(test)]").next().unwrap();
+        let body = |name: &str| {
+            let rest = &src[src.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("{name}"))..];
+            &rest[..rest.find("\n}").unwrap()]
+        };
+        let first_step = |name: &str| body(name).lines().skip(1).map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//")).unwrap().to_string();
+        let commands: Vec<&str> = src.split("#[tauri::command]").skip(1).map(|c| c[c.find("fn ").unwrap() + 3..].split('(').next().unwrap()).collect();
+        assert_eq!(commands, ["deps_list", "deps_check", "deps_cancel", "deps_command", "deps_run"], "a new command: gate it, then list it here");
+        for name in ["deps_list", "deps_check", "command_of"] {
+            assert!(first_step(name).starts_with("let (ws, root) = trusted_project("), "{name}: {}", first_step(name));
+        }
+        for name in ["deps_command", "deps_run"] {
+            assert!(first_step(name).contains("command_of("), "{name}: {}", first_step(name));
+        }
+        // `relist` (`cargo metadata`) only after the gate, in the folder it gave.
+        let cmd = body("command_of");
+        assert!(cmd.find("trusted_project(").is_some() && cmd.find("trusted_project(") < cmd.find("relist("));
+        let changes = body("on_changes");
+        assert!(changes.find("require_trust(").is_some() && changes.find("require_trust(") < changes.find("relist(&core, ws, &dir)"));
+        // « Annuler la vérification » runs nothing.
+        assert!(!["relist(", "deps::check(", "open_in("].iter().any(|c| body("deps_cancel").contains(c)));
+        // The section's folder is gated too before its terminal opens (a link inside the project).
+        let run = body("deps_run");
+        assert!(run.find("require_trust(").is_some() && run.find("require_trust(") < run.find("open_in("));
+    }
 
     fn section(dir: &str) -> Section {
         Section { manager: PmKind::Npm, dir: dir.into(), manifest: "package.json".into(), lockfile: None, deps: Vec::new(), error: None, note: None, missing: None, berry: false, legacy_dev: false }
