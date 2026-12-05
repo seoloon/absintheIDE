@@ -1,7 +1,7 @@
 import { Chunk } from "@codemirror/merge";
 import { RangeSet, StateEffect, StateField, type EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter } from "@codemirror/view";
-import { DIFF_CONFIG as CONF } from "./hunks";
+import { LINE_DIFF_CONFIG as CONF } from "./hunks";
 
 /** The index's version of the file (`null`: untracked, or outside a repository: no marks). */
 export const setGitBase = StateEffect.define<Text | null>();

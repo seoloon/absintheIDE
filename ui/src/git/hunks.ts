@@ -10,10 +10,36 @@ const keepEnds = (s: string) => (s ? s.split(/(?<=\n)/) : []);
 // One character per distinct line, surrogates skipped (CodeMirror's diff never splits a pair).
 const MAX_LINES = 0xffff - 0x800;
 
-/** A line diff (each line one symbol, Myers on the symbols), then a character diff inside each changed block for the
- * highlight. `@codemirror/merge`'s own diff counts characters: past `scanLimit` it made the whole middle of a file one
- * block, and « Indexer / Rejeter le bloc » acted on far more than one change. */
-function lineDiff(a: string, b: string): readonly Change[] {
+// The character diff inside blocks (the highlight) only for blocks this small, and this much text per diff: a file
+// reformatted throughout is one big block, re-diffed at each keystroke (`Chunk.updateB`).
+const REFINE_BLOCK = 2_000;
+const REFINE_TOTAL = 100_000;
+
+/** The pairs of equal lines (`[line of a, line of b]`, ascending) of a longest common subsequence of `sa` and `sb` (one
+ * symbol per line). A line found on one side only can be in none: left out before Myers (the « unique lines » step of
+ * patience diffs), so a file whose lines all changed costs a pass, not D². */
+function matchedLines(sa: string, sb: string): [number, number][] {
+  const inA = new Set(sa), inB = new Set(sb);
+  const keptA: number[] = [], keptB: number[] = [];
+  for (let i = 0; i < sa.length; i++) if (inB.has(sa[i])) keptA.push(i);
+  for (let j = 0; j < sb.length; j++) if (inA.has(sb[j])) keptB.push(j);
+  const fa = keptA.map((i) => sa[i]).join(""), fb = keptB.map((j) => sb[j]).join("");
+  const pairs: [number, number][] = [];
+  let x = 0, y = 0;
+  const equalUpTo = (toX: number, toY: number) => { while (x < toX && y < toY) pairs.push([keptA[x++], keptB[y++]]); };
+  // Guarded only: a line diff of 10,000 lines takes a few milliseconds.
+  for (const c of diff(fa, fb, { timeout: 1000 })) {
+    equalUpTo(c.fromA, c.fromB);
+    [x, y] = [c.toA, c.toB];
+  }
+  equalUpTo(fa.length, fb.length);
+  return pairs;
+}
+
+/** A line diff (each line one symbol, Myers on the lines both sides have), then, when `refine`, a character diff inside
+ * each small block for the highlight. `@codemirror/merge`'s own diff counts characters: past `scanLimit` it made the
+ * whole middle of a file one block, and « Indexer / Rejeter le bloc » acted on far more than one change. */
+function lineDiff(a: string, b: string, refine: boolean): readonly Change[] {
   const la = keepEnds(a), lb = keepEnds(b);
   const ids = new Map<string, string>();
   const sym = (l: string) => {
@@ -26,17 +52,28 @@ function lineDiff(a: string, b: string): readonly Change[] {
   const offsets = (lines: string[]) => { const o = [0]; for (const l of lines) o.push(o[o.length - 1] + l.length); return o; };
   const oa = offsets(la), ob = offsets(lb);
   const out: Change[] = [];
-  // Guarded only: a line diff of 10,000 lines takes a few milliseconds.
-  for (const c of diff(sa, sb, { timeout: 1000 })) {
-    const [fA, tA, fB, tB] = [oa[c.fromA], oa[c.toA], ob[c.fromB], ob[c.toB]];
-    if (fA === tA || fB === tB) { out.push(new Change(fA, tA, fB, tB)); continue; }
+  let budget = REFINE_TOTAL;
+  const block = (lineA: number, endA: number, lineB: number, endB: number) => {
+    if (lineA === endA && lineB === endB) return;
+    const [fA, tA, fB, tB] = [oa[lineA], oa[endA], ob[lineB], ob[endB]];
+    const size = tA - fA + tB - fB;
+    if (!refine || fA === tA || fB === tB || size > REFINE_BLOCK || size > budget) { out.push(new Change(fA, tA, fB, tB)); return; }
+    budget -= size;
     for (const d of diff(a.slice(fA, tA), b.slice(fB, tB), { scanLimit: 500 })) out.push(new Change(d.fromA + fA, d.toA + fA, d.fromB + fB, d.toB + fB));
+  };
+  let [pa, pb] = [0, 0];
+  for (const [i, j] of matchedLines(sa, sb)) {
+    block(pa, i, pb, j);
+    [pa, pb] = [i + 1, j + 1];
   }
+  block(pa, la.length, pb, lb.length);
   return out;
 }
 
 /** The diff every site uses (diff panel, editor margin, staging), so a block acted on is the block shown. */
-export const DIFF_CONFIG: DiffConfig = { override: lineDiff };
+export const DIFF_CONFIG: DiffConfig = { override: (a, b) => lineDiff(a, b, true) };
+/** The same blocks without the highlight inside them: the editor's margin, re-diffed at each keystroke. */
+export const LINE_DIFF_CONFIG: DiffConfig = { override: (a, b) => lineDiff(a, b, false) };
 
 export const chunksOf = (a: string, b: string, conf: DiffConfig = DIFF_CONFIG): readonly Chunk[] => Chunk.build(toText(a), toText(b), conf);
 

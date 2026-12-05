@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Text } from "@codemirror/state";
-import { chunksOf, discardHunk, stageHunk, unstageHunk } from "./hunks.ts";
+import { ChangeSet, Text } from "@codemirror/state";
+import { Chunk } from "@codemirror/merge";
+import { DIFF_CONFIG, LINE_DIFF_CONFIG, chunksOf, discardHunk, stageHunk, unstageHunk } from "./hunks.ts";
 
 const lines = (...l: string[]) => l.join("\n") + "\n";
 
@@ -94,4 +95,43 @@ test("large_file_distant_edits_stay_separate_blocks", () => {
   assert.equal(bigChunks.length, 200);
   const one = stageHunk(big.join("\n") + "\n", bigEdited.join("\n") + "\n", bigChunks[0]);
   assert.equal(one.split("\n").filter((l, i) => l !== big[i] && i < 10_000).length, 1);
+});
+
+test("a_keystroke_in_a_broadly_changed_file_stays_cheap", () => {
+  // A file reformatted (every line reindented), then edited before staging: the margin re-diffs the block around each
+  // keystroke (`Chunk.updateB`). Budget 16 ms at 10,000 lines; the bound here is generous (slow test machines).
+  const keystroke = (n: number, conf: Parameters<typeof Chunk.build>[2]) => {
+    const lines = Array.from({ length: n }, (_, i) => `let value_${i} = compute(${i}, "texte ${i % 97}");`);
+    const index = Text.of([...lines, ""]);
+    let doc = Text.of([...lines.map((l) => `    ${l}`), ""]);
+    let chunks = Chunk.build(index, doc, conf);
+    const times: number[] = [];
+    for (let k = 0; k < 7; k++) {
+      const at = doc.line(Math.floor(n / 2) + k).from + 6;
+      const changes = ChangeSet.of({ from: at, insert: "x" }, doc.length);
+      const next = changes.apply(doc);
+      const t0 = performance.now();
+      chunks = Chunk.updateB(chunks, index, next, changes, conf);
+      times.push(performance.now() - t0);
+      doc = next;
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[3], chunks };
+  };
+  for (const [n, bound] of [[2_000, 40], [5_000, 60], [10_000, 80]] as const) {
+    for (const conf of [DIFF_CONFIG, LINE_DIFF_CONFIG]) {
+      const { median, chunks } = keystroke(n, conf);
+      console.log(`${n} lines, ${conf === DIFF_CONFIG ? "panel" : "margin"}: keystroke ${median.toFixed(1)} ms, ${chunks.length} block(s)`);
+      assert.ok(median < bound, `${n} lines: ${median.toFixed(1)} ms`);
+    }
+  }
+  // Blocks stay exact: every other line changed, 10,000 lines → 5,000 blocks, staging one changes one line.
+  const base = Array.from({ length: 10_000 }, (_, i) => `const x${i} = ${i};`);
+  const edited = base.map((l, i) => (i % 2 ? l.replace("=", "= 1 +") : l));
+  const t0 = performance.now();
+  const blocks = chunksOf(base.join("\n") + "\n", edited.join("\n") + "\n");
+  console.log(`10000 lines, every other line changed: ${blocks.length} blocks built in ${(performance.now() - t0).toFixed(1)} ms`);
+  assert.equal(blocks.length, 5_000);
+  const staged = stageHunk(base.join("\n") + "\n", edited.join("\n") + "\n", blocks[1]).split("\n");
+  assert.deepEqual(staged.flatMap((l, i) => (l !== base[i] && i < 10_000 ? [i] : [])), [3]);
 });
