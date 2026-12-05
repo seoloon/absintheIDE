@@ -85,6 +85,77 @@ async fn snapshot_includes_dirty_and_unsaved_excludes_ignored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn untracked_nested_repository_does_not_block_the_session() {
+    let tmp = tempdir();
+    let dir = project(tmp.path());
+    // A cloned library: `git status` lists it as one entry, `sub/`.
+    init(&dir.join("sub"));
+    commit(&dir.join("sub"), "lib.rs", "lib\n", "lib");
+    let repo = open(&dir).await;
+
+    let snapshot = Snapshot::take(&dir, Some(&repo), Vec::new()).await.unwrap();
+    assert!(snapshot.files.iter().all(|(p, _)| !p.starts_with("sub")), "{:?}", snapshot.files);
+    let copy = SessionCopy::create(&dir, Some(&repo), "s1", "nested", snapshot, &tmp.path().join("data")).await.unwrap();
+    // The agent clones a repository in its copy too.
+    init(&copy.root.join("vendor"));
+    commit(&copy.root.join("vendor"), "v.rs", "v\n", "v");
+    write(&copy.root, "a.txt", "agent\n");
+    assert_eq!(copy.changed_files().await.unwrap(), ["a.txt"]);
+    copy.close(Some(&repo)).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ignored_unsaved_documents_never_reach_the_copy_in_git() {
+    let tmp = tempdir();
+    let dir = project(tmp.path());
+    write(&dir, ".gitignore", ".env\ntarget/\nkeys/\n*.log\n");
+    git(&dir, &["commit", "-q", "-am", "ignore"]);
+    // Past the 5 000 ignored paths `git status` reports: the rule must not depend on that list.
+    for n in 0..5_001 {
+        std::fs::write(dir.join(format!("{n:05}.log")), "").unwrap();
+    }
+    write(&dir, "zzzzz.log", "log\n");
+    let repo = open(&dir).await;
+    let doc = |p: &str| (p.to_string(), b"secret\n".to_vec());
+    let unsaved = vec![doc("zzzzz.log"), doc("keys/id.pem"), doc("target/gen.rs"), doc("a.txt")];
+
+    let snapshot = Snapshot::take(&dir, Some(&repo), unsaved).await.unwrap();
+    assert_eq!(snapshot.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["a.txt"]);
+    let mut copy = SessionCopy::create(&dir, Some(&repo), "s1", "ignored", snapshot, &tmp.path().join("data")).await.unwrap();
+
+    let user = [(String::from("keys/id.pem"), Some(b"secret\n".to_vec())), (String::from(".env.local"), Some(b"secret\n".to_vec())), (String::from("b.txt"), Some(b"b2\n".to_vec()))];
+    assert_eq!(copy.sync_from_user(&user).await.unwrap(), Vec::<String>::new());
+    assert_eq!(copy.current("keys/id.pem").unwrap(), None, "ignored: never synced");
+    assert_eq!(copy.current(".env.local").unwrap(), None);
+    assert_eq!(copy.current("b.txt").unwrap().as_deref(), Some(&b"b2\n"[..]));
+    copy.close(Some(&repo)).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ignored_unsaved_documents_never_reach_the_copy_outside_git() {
+    let tmp = tempdir();
+    let dir = tmp.path().join("plain");
+    write(&dir, ".gitignore", "*.key\n");
+    write(&dir, "notes.txt", "notes\n");
+    write(&dir, "secret.key", "k\n");
+    write(&dir, ".npmrc", "token\n");
+    write(&dir, "target/x.rs", "x\n");
+    let doc = |p: &str| (p.to_string(), b"secret\n".to_vec());
+    let unsaved = vec![doc("secret.key"), doc(".npmrc"), doc("target/x.rs"), doc("notes.txt")];
+
+    let snapshot = Snapshot::take(&dir, None, unsaved).await.unwrap();
+    assert_eq!(snapshot.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["notes.txt"]);
+    let mut copy = SessionCopy::create(&dir, None, "s1", "plain", snapshot, &tmp.path().join("data")).await.unwrap();
+    assert_eq!(files_of(&copy.root).into_keys().collect::<Vec<_>>(), ["notes.txt"]);
+
+    let user = [doc("secret.key"), doc(".npmrc"), doc("target/x.rs"), (String::from("notes.txt"), b"notes 2\n".to_vec())].map(|(p, t)| (p, Some(t)));
+    assert_eq!(copy.sync_from_user(&user).await.unwrap(), Vec::<String>::new());
+    assert_eq!(files_of(&copy.root).into_keys().collect::<Vec<_>>(), ["notes.txt"], "hidden, ignored and build files never synced");
+    assert_eq!(copy.current("notes.txt").unwrap().as_deref(), Some(&b"notes 2\n"[..]));
+    copy.close(None).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn command_written_file_is_a_proposal_not_a_write() {
     let tmp = tempdir();
     let dir = project(tmp.path());

@@ -153,6 +153,20 @@ async fn status_lists_ignored_paths_with_ignored_folders_collapsed() {
 }
 
 #[tokio::test]
+async fn ignored_among_checks_paths_on_disk_or_not() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, false);
+    commit(dir, "kept.log", "", "a tracked file is never ignored");
+    commit(dir, ".gitignore", "/target/\n*.log\n", "ignore");
+    let repo = open(dir).await;
+    let paths = ["target/new/gen.rs", "src/a.log", "src/a.rs", "kept.log"].map(String::from);
+    assert_eq!(repo.ignored_among(&paths).await.unwrap(), ["target/new/gen.rs", "src/a.log"]);
+    assert_eq!(repo.ignored_among(&["src/a.rs".to_string()]).await.unwrap(), Vec::<String>::new());
+    assert_eq!(repo.ignored_among(&[]).await.unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn log_of_an_unborn_branch_is_empty() {
     let tmp = tempdir();
     let dir = tmp.path();

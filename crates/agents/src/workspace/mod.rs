@@ -77,6 +77,9 @@ pub struct SessionCopy {
     base_dir: PathBuf,
     /// The worktree's own repository.
     git: Option<Repo>,
+    /// The user's project and its repository: what may enter the copy is decided there, never by the agent's copy.
+    project: PathBuf,
+    project_git: Option<Repo>,
     /// Absent from the base (deleted by the user).
     /// shortcut: kept in memory only; write it beside `base/` once sessions reopen their copy after a restart (Task 4).
     deleted: BTreeSet<String>,
@@ -104,7 +107,8 @@ impl SessionCopy {
                 (root, CopyKind::Folder, None, Some(copied))
             }
         };
-        let mut copy = SessionCopy { root, kind, base_dir, git, deleted: BTreeSet::new() };
+        let (project, project_git) = (project.to_path_buf(), repo.cloned());
+        let mut copy = SessionCopy { root, kind, base_dir, git, project, project_git, deleted: BTreeSet::new() };
         for (path, content) in snapshot.files {
             // Outside Git, the unsaved documents of files the copy took (not hidden, not a build output).
             if copied.as_ref().is_some_and(|c| !c.contains(&path)) {
@@ -151,7 +155,8 @@ impl SessionCopy {
         let mut others = walked;
         if let (CopyKind::Worktree { head_oid, .. }, Some(git)) = (&self.kind, &self.git) {
             others.extend(git.changed_from(head_oid).await.map_err(git_error)?);
-            others.extend(git.untracked(&[]).await.map_err(git_error)?);
+            // A repository the agent cloned is one entry, `vendor/`: not a file.
+            others.extend(git.untracked(&[]).await.map_err(git_error)?.into_iter().filter(|p| !p.ends_with('/')));
         }
         let mut changed: BTreeSet<String> = others.into_iter().filter(|p| !kept.contains(p)).collect();
         for path in kept {
@@ -164,10 +169,19 @@ impl SessionCopy {
 
     /// Before each user message (conception §4.3): a file the user changed and the agent did not is copied in (its
     /// base moves); one changed on both sides stays as it is and is returned. `user_changed`: the user's view of the
-    /// files (`None`: deleted), built by `Snapshot::take` so that ignored files never enter the copy.
+    /// files (`None`: deleted). A file the copy must never hold (ignored, `.env*`, outside Git hidden or a build output:
+    /// `snapshot::excluded`) is skipped.
     pub async fn sync_from_user(&mut self, user_changed: &[(String, Option<Vec<u8>>)]) -> io::Result<Vec<String>> {
+        for (path, _) in user_changed {
+            rel(path)?;
+        }
+        let written = user_changed.iter().filter(|(_, c)| c.is_some()).map(|(p, _)| p.clone()).collect();
+        let excluded = snapshot::excluded(&self.project, self.project_git.as_ref(), written).await.map_err(|e| match e {
+            CopyError::Io(e) => e,
+            e => io::Error::other(e.to_string()),
+        })?;
         let mut both = Vec::new();
-        for (path, user) in user_changed {
+        for (path, user) in user_changed.iter().filter(|(p, c)| c.is_none() || !excluded.contains(p)) {
             let base = self.base(path).await?;
             if *user == base {
                 continue;

@@ -20,13 +20,27 @@ pub(super) fn walk(root: &Path, all: bool) -> impl Iterator<Item = (String, u64)
     if all {
         b.hidden(false);
     } else {
-        b.filter_entry(|e| !matches!(e.file_name().to_str(), Some("target" | "node_modules")));
+        b.filter_entry(|e| !is_build(e.file_name()));
     }
     let root = root.to_path_buf();
     b.build().filter_map(Result::ok).filter(|e| e.file_type().is_some_and(|t| t.is_file())).filter_map(move |e| {
         let len = e.metadata().ok()?.len();
         Some((slash(e.path().strip_prefix(&root).ok()?), len))
     })
+}
+
+/// Whether the folder copy takes `path`, a file of `project` (`walk`'s rule): the same walk, down `path`'s folders only.
+/// A file absent from the disk is not taken.
+pub(super) fn takes(project: &Path, path: &str) -> bool {
+    let target = project.join(path);
+    let mut b = walk_builder(project, false);
+    let along = target.clone();
+    b.filter_entry(move |e| along.starts_with(e.path()) && !is_build(e.file_name()));
+    b.build().filter_map(Result::ok).any(|e| e.path() == target && e.file_type().is_some_and(|t| t.is_file()))
+}
+
+fn is_build(name: &std::ffi::OsStr) -> bool {
+    matches!(name.to_str(), Some("target" | "node_modules"))
 }
 
 /// Copies the project's files into `root` and `base_dir`, refused past `MAX_FILES` / `MAX_BYTES` before anything is

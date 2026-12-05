@@ -73,6 +73,24 @@ impl Repo {
         Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
     }
 
+    /// Which of `paths` git ignores (`.gitignore`, `info/exclude`, global excludes), on disk or not, with no cap (unlike
+    /// the status's ignored list). A tracked file never is.
+    pub async fn ignored_among(&self, paths: &[String]) -> Result<Vec<String>, GitError> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let args = ["check-ignore", "-z", "--stdin"];
+        let os: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+        let stdin = paths.iter().flat_map(|p| p.bytes().chain([0])).collect();
+        let command = format!("git {}", args.join(" "));
+        let out = self.runner.run(&self.root, &os, Some(stdin), true, tokio_util::sync::CancellationToken::new()).await.map_err(|e| GitError::io(command, e))?;
+        // 1: none of them is ignored.
+        if out.status > 1 {
+            return Err(crate::repo::failed(&args, &out));
+        }
+        Ok(out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
+    }
+
     /// Tracked files (from the root, `/`-separated) whose working copy differs from `rev` (« Comparer avec la copie de
     /// travail » of a branch).
     pub async fn changed_from(&self, rev: &str) -> Result<Vec<String>, GitError> {
