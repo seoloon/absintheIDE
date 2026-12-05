@@ -14,27 +14,29 @@ const combo = (text: string, isMac = false): Combo => {
 const sorted = <T extends { id: string }>(l: T[]) => [...l].sort((a, b) => a.id.localeCompare(b.id));
 
 test("conflicts_and_altgr_are_reported", () => {
-  assert.deepEqual(effectiveBindings(BINDINGS, {}, false).conflicts, [], "the defaults have none");
-  assert.deepEqual(effectiveBindings(BINDINGS, {}, true).conflicts, [], "nor on macOS");
-  // A key CodeMirror keeps in the editor (Shift-Mod-k: delete the line), which a window shortcut would take.
-  assert.deepEqual(effectiveBindings(BINDINGS, { palette: "Ctrl+Maj+K" }, false).conflicts, [{ id: "palette", with: "Supprimer la ligne (éditeur)" }]);
+  // One, chosen (preflight F21): « Demander à l’agent » takes CodeMirror's delete-line key.
+  const chosen = [{ id: "askAgent", with: "Supprimer la ligne (éditeur)" }];
+  assert.deepEqual(effectiveBindings(BINDINGS, {}, false).conflicts, chosen, "the defaults have only that one");
+  assert.deepEqual(effectiveBindings(BINDINGS, {}, true).conflicts, chosen, "nor more on macOS");
+  // A key CodeMirror keeps in the editor (Mod-d: select the next occurrence), which a window shortcut would take.
+  assert.deepEqual(effectiveBindings(BINDINGS, { askAgent: "", palette: "Ctrl+D" }, false).conflicts, [{ id: "palette", with: "Sélectionner l’occurrence suivante (éditeur)" }]);
   // Two of ours: both are reported, each with the other's name.
-  assert.deepEqual(sorted(effectiveBindings(BINDINGS, { palette: "Ctrl+P" }, false).conflicts), [
+  assert.deepEqual(sorted(effectiveBindings(BINDINGS, { askAgent: "", palette: "Ctrl+P" }, false).conflicts), [
     { id: "palette", with: "Aller au fichier" },
     { id: "quickOpen", with: "Rechercher ou lancer une commande" },
   ]);
   // A window shortcut is taken before the editor's: Alt+Entrée would never reach « Afficher les corrections ».
-  assert.deepEqual(sorted(effectiveBindings(BINDINGS, { palette: "Alt+Entrée" }, false).conflicts).map((c) => c.id), ["palette", "quickFix"]);
+  assert.deepEqual(sorted(effectiveBindings(BINDINGS, { askAgent: "", palette: "Alt+Entrée" }, false).conflicts).map((c) => c.id), ["palette", "quickFix"]);
   // The editor and a terminal never have the focus together: the same keys are no conflict.
   const of = (id: ShortcutId) => BINDINGS.find((b) => b.id === id)!;
   assert.equal(formatCombo(of("terminalSuggest"), false), formatCombo(of("completion"), false), "Ctrl+Espace in both, no conflict (checked above)");
   assert.equal(matchShortcut(key(" ", { ctrlKey: true }), false, "terminal"), "terminalSuggest");
   assert.equal(matchShortcut(key(" ", { ctrlKey: true }), false, "window"), null, "never taken from the window");
   // CodeMirror's search keys (F3, Maj+F3) and Mod-Enter, which the commit message field (no code editor) shares.
-  assert.deepEqual(effectiveBindings(BINDINGS, { palette: "F3" }, false).conflicts, [{ id: "palette", with: "Occurrence suivante (éditeur)" }]);
-  assert.deepEqual(effectiveBindings(BINDINGS, { format: "Maj+F3" }, false).conflicts, [{ id: "format", with: "Occurrence précédente (éditeur)" }]);
+  assert.deepEqual(effectiveBindings(BINDINGS, { askAgent: "", palette: "F3" }, false).conflicts, [{ id: "palette", with: "Occurrence suivante (éditeur)" }]);
+  assert.deepEqual(effectiveBindings(BINDINGS, { askAgent: "", format: "Maj+F3" }, false).conflicts, [{ id: "format", with: "Occurrence précédente (éditeur)" }]);
   // A character and its physical key are one key: "Ctrl+/" against « Commenter la ligne » ([Slash]).
-  assert.deepEqual(sorted(effectiveBindings(BINDINGS, { format: "Ctrl+/" }, false).conflicts).map((c) => c.id), ["format", "toggleComment"]);
+  assert.deepEqual(sorted(effectiveBindings(BINDINGS, { askAgent: "", format: "Ctrl+/" }, false).conflicts).map((c) => c.id), ["format", "toggleComment"]);
   // Ctrl+Alt is AltGr on Windows: refused, with why, and the default stays.
   const altGr = effectiveBindings(BINDINGS, { palette: "Ctrl+Alt+K" }, false);
   assert.equal(altGr.bindings.find((b) => b.id === "palette")!.key, "k");

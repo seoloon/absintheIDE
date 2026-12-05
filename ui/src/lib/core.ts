@@ -7,6 +7,9 @@ import { isMac } from "../workbench/keymap";
 import type { GitError, GitInfo, GitOp, GitStatus } from "../git/gitStore";
 import type { DiffSide } from "../git/diffSides";
 import type { DepsView } from "../deps/depsStore";
+import type { AgentEvent, AgentSpec, FileSummary } from "../agents/agentsStore";
+import type { ContentBlock } from "../agents/conversation";
+import type { LocalEdit } from "../lsp/applyEdit";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
@@ -40,6 +43,7 @@ export type CoreEvent =
   | { type: "gitOp"; workspace: number; id: number; state: { kind: "running" } | { kind: "done" } | { kind: "failed"; error: GitError } }
   | { type: "gitLog"; workspace: number; text: string }
   | { type: "agentLog"; text: string }
+  | AgentEvent
   | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
@@ -164,6 +168,26 @@ export interface NextApp { dir: string; routes: NextRoute[] }
 export interface FileHit { path: string; score: number; positions: number[] }
 export interface LspRange { start: { line: number; character: number }; end: { line: number; character: number } }
 export interface WorkspaceSymbol { name: string; kind: number; container: string | null; path: string; range: LspRange; server: string }
+
+/** A file the agent proposes (`proposals_file`): its three texts (`null`: absent there) and its blocks. */
+export interface ProposalFile {
+  proposal:
+    | { kind: "text"; path: string; hunks: { id: string; baseRange: { start: number; end: number }; userRange: { start: number; end: number }; userText: string; agentText: string; conflict: boolean }[] }
+    | { kind: "created"; path: string; bytes: number; id: string }
+    | { kind: "deleted"; path: string; id: string }
+    | { kind: "renamed"; from: string; to: string; id: string }
+    | { kind: "binary"; path: string; before: number | null; after: number | null; conflict: boolean; id: string }
+    | null;
+  base: string | null; agent: string | null; user: string | null;
+}
+/** `proposals_apply`: `local` to apply in this window (undoable), files not written, files not accepted and why. */
+export interface ApplyOutcome { local: LocalEdit[]; unsaved: string[]; errors: string[]; accepted: number[] }
+/** Errors of the session commands: `agentConfig` (show the files, approve, try again), `tooManyActive`. */
+export type AgentsError =
+  | { kind: "message"; message: string }
+  | { kind: "agentConfig"; files: { path: string; keys: string[]; hooks: string[]; servers: string[]; hash: string }[] }
+  | { kind: "tooManyActive"; max: number; ready: string[] };
+export type PermissionAnswer = "allowOnce" | "alwaysForProject" | "reject";
 
 export const revealLabel = isMac ? "Afficher dans le Finder" : "Afficher dans l’Explorateur Windows";
 
@@ -290,5 +314,22 @@ export const core = {
   projectTrustGrant: (path: string) => invoke<void>("project_trust_grant", { path }),
   /** The folder is no longer trusted, nor the entries that covered it. */
   projectTrustRevoke: (path: string) => invoke<void>("project_trust_revoke", { path }),
+  agentsSpecs: () => invoke<AgentSpec[]>("agents_specs"),
+  sessionNew: (workspace: number, agent: string, title?: string) => invoke<string>("session_new", { workspace, agent, title: title ?? null, mode: null }),
+  sessionPrompt: (id: string, blocks: ContentBlock[]) => invoke<void>("session_prompt", { id, blocks }),
+  sessionCancel: (id: string) => invoke<void>("session_cancel", { id }),
+  sessionSetMode: (id: string, mode: string) => invoke<void>("session_set_mode", { id, mode }),
+  sessionStop: (id: string) => invoke<void>("session_stop", { id }),
+  sessionRename: (id: string, title: string) => invoke<void>("session_rename", { id, title }),
+  /** From any window of the project: the core takes the first answer. */
+  sessionAnswer: (id: string, request: unknown, answer: PermissionAnswer) => invoke<void>("session_answer", { id, request, answer }),
+  /** Whether `agent/<nom>` was kept (the agent committed in it). */
+  sessionClose: (id: string, keepBranch: boolean) => invoke<boolean>("session_close", { id, keepBranch }),
+  projectAgentTrustApprove: (workspace: number, files: { path: string; hash: string }[]) => invoke<void>("project_agent_trust_approve", { workspace, files }),
+  proposalsList: (session: string) => invoke<FileSummary[]>("proposals_list", { session }),
+  proposalsFile: (session: string, path: string) => invoke<ProposalFile>("proposals_file", { session, path }),
+  /** `ids`: hunk ids of a text, the proposal's id for a whole file. */
+  proposalsApply: (session: string, window: string, selection: { path: string; ids: string[]; take?: boolean }[]) => invoke<ApplyOutcome>("proposals_apply", { session, window, selection }),
+  proposalsReject: (session: string, ids: string[]) => invoke<void>("proposals_reject", { session, ids }),
   gitLocate: () => invoke<{ program: string; version: [number, number, number]; source: "user" | "system" | "module" }>("git_locate"),
 };

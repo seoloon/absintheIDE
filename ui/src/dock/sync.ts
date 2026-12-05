@@ -1,7 +1,7 @@
 import type { DockviewApi, Direction } from "dockview-react";
 import { core, onCore } from "../lib/core";
 import { closeIfGone } from "./removal";
-import { BOTTOM, groupLook, placeOf, reopenAt, SIDE, type Rect } from "./groups";
+import { BOTTOM, groupLook, placeOf, reopenAt, RIGHT, SIDE, type Rect } from "./groups";
 import type { DropTarget, PanelInfo } from "./types";
 
 const direction: Record<DropTarget["position"], Direction> = {
@@ -26,8 +26,8 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
   if (!before.has(added.group.id)) {
     if (SIDE.includes(panel.kind.type)) added.group.api.setSize({ width: 256 });
     if (BOTTOM.includes(panel.kind.type)) added.group.api.setSize({ height: 248 });
-    // « Historique »: the right column, 360 px (jet-01 Git).
-    if (panel.kind.type === "history") added.group.api.setSize({ width: 360 });
+    // « Historique », « Agents »: the right column, 360 px (jet-01 Git, Main).
+    if (RIGHT.includes(panel.kind.type)) added.group.api.setSize({ width: 360 });
   }
 }
 
@@ -47,7 +47,7 @@ function rememberPlaces(api: DockviewApi) {
   const dock = { x, y, w: Math.max(...rects.map((r) => r.rect.x + r.rect.w)) - x, h: Math.max(...rects.map((r) => r.rect.y + r.rect.h)) - y };
   if (!(dock.w > 0 && dock.h > 0)) return; // not laid out yet (or no group)
   api.groups.forEach((g, i) => {
-    const kinds = g.panels.map(kindOf).filter((k) => k && (SIDE.includes(k) || k === "history"));
+    const kinds = g.panels.map(kindOf).filter((k) => k && (SIDE.includes(k) || RIGHT.includes(k)));
     if (!kinds.length) return;
     const at = placeOf({ ...rects[i], panels: g.panels.length }, dock, rects.filter((_, j) => j !== i));
     if (at) kinds.forEach((k) => lastPlace.set(k!, at));
@@ -76,7 +76,8 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
       const rank = BOTTOM.indexOf(panel.kind.type);
       return { ...same(bottom)!, index: bottom.panels.filter((p) => BOTTOM.indexOf(kindOf(p) ?? "") <= rank).length };
     }
-    case "history": // the right column of the editors (jet-01 Git)
+    case "history": // the right column of the editors (jet-01 Git, Main)
+    case "agentConversation":
       return center ? { referenceGroup: center.id, direction: "right" as const } : { direction: "right" as const };
     default: {
       if (center) return same(center);
@@ -94,7 +95,7 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
 
 /** No saved arrangement: tree, then editors, then bottom panels, each in its default place, at the design's sizes. */
 function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
-  const order = [...SIDE, "welcome", "editor", "diff", "history", ...BOTTOM];
+  const order = [...SIDE, "welcome", "editor", "diff", ...RIGHT, ...BOTTOM];
   [...panels].sort((a, b) => order.indexOf(a.kind.type) - order.indexOf(b.kind.type)).forEach((p) => place(api, p, null));
   // Sizes only stick once the neighbours exist and the dock has its real size (a freshly loaded window lays out at 0 first).
   const groupOf = (type: string) => api.groups.find((g) => g.panels.some((p) => kindOf(p) === type));
@@ -102,7 +103,7 @@ function buildDefault(api: DockviewApi, panels: PanelInfo[]) {
   const apply = () => {
     if (api.width === 0 && tries-- > 0) return void requestAnimationFrame(apply);
     groupOf("files")?.api.setSize({ width: 256 });
-    groupOf("history")?.api.setSize({ width: 360 });
+    for (const t of RIGHT) groupOf(t)?.api.setSize({ width: 360 });
     api.groups.find((g) => g.panels.some((p) => BOTTOM.includes(kindOf(p) ?? "")))?.api.setSize({ height: 248 });
   };
   requestAnimationFrame(apply);

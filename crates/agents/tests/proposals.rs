@@ -120,7 +120,7 @@ fn created_deleted_binary_files() {
     let none = HashSet::new();
     let p = file_proposal("new.rs", None, Some(b"fn main() {}\n"), None, &none).unwrap();
     assert!(matches!(&p, FileProposal::Created { path, bytes: 13, .. } if path == "new.rs"), "{p:?}");
-    assert_eq!(summary(&p).status, FileStatus::Created);
+    assert_eq!((summary(&p).status, summary(&p).added), (FileStatus::Created, 1));
     assert_eq!(plan_accept(&p, &[]), Err(ProposalError::WholeFile));
 
     let p = file_proposal("old.rs", Some(b"x\n"), None, Some(b"x\r\n"), &none).unwrap();

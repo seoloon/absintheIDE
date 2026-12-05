@@ -14,6 +14,7 @@ import { changeColor, ignoredBy, useGit } from "../git/gitStore";
 import { useCompareWith } from "../git/compare";
 import { DetectedProject } from "../project/DetectedProject";
 import { PanelHeading } from "../dock/PanelHeading";
+import { PATH_DRAG } from "../agents/contextChips";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -193,6 +194,9 @@ export function FileTree(props: IDockviewPanelProps) {
         aria-expanded={isDir ? open : undefined}
         aria-selected={on}
         tabIndex={path === current ? 0 : -1}
+        // A file dragged to the agent's composer becomes a context chip.
+        draggable={!isDir}
+        onDragStart={(ev) => { ev.dataTransfer.setData(PATH_DRAG, path); ev.dataTransfer.effectAllowed = "copy"; }}
         onClick={() => {
           setSelected(path);
           if (isDir) toggle(path);

@@ -8,6 +8,8 @@ test("side_groups_show_their_heading_only_and_mixed_groups_show_tabs", () => {
   assert.deepEqual(groupLook(["files"]), look(true));
   assert.deepEqual(groupLook(["files", "git", "search", "routes", "debug"]), look(true));
   assert.deepEqual(groupLook(["history"]), look(true, false, true));
+  assert.deepEqual(groupLook(["agentConversation"]), look(true, false, true), "« Agents » alone: its session tabs are its heading");
+  assert.deepEqual(groupLook(["history", "agentConversation"]), look(false));
   // A side panel dropped among editors (or « Historique » with the explorer): a normal tab, the group is the editors'.
   assert.deepEqual(groupLook(["editor", "files"]), look(false));
   assert.deepEqual(groupLook(["files", "history"]), look(false));

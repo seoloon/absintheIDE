@@ -397,3 +397,16 @@ async fn config_rechecked_on_every_launch() {
     assert!(files.iter().any(|f| f.hooks == ["calc"]), "{files:?}");
     assert_eq!(info(&m, &id).pid, None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rename_is_kept_for_the_next_start() {
+    let w = World::new();
+    let (m, _rx) = w.manager(w.config());
+    let id = m.new_session(WorkspaceId(1), &w.project(), fake(&["session_ready.ndjson"]), opts("Une")).await.unwrap();
+    assert!(matches!(m.rename(&id, "  "), Err(SessionError::Busy(_))), "an empty title is refused");
+    m.rename(&id, " Docking ").unwrap();
+    assert_eq!(info(&m, &id).title, "Docking");
+    m.shutdown().await;
+    let (again, _rx) = w.manager(w.config());
+    assert_eq!(info(&again, &id).title, "Docking", "saved in sessions.json");
+}

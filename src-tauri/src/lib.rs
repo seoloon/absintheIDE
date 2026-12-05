@@ -312,6 +312,8 @@ pub fn run() {
             quit::quit_app,
             agents::agents_detect,
             agents::sessions_list,
+            agents::agents_specs,
+            agents::session_rename,
             agents::session_new,
             agents::session_prompt,
             agents::session_resume,

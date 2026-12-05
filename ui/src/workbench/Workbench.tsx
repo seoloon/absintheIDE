@@ -43,6 +43,9 @@ import { bindSearch, focusSearch } from "../search/searchStore";
 import { Palette } from "../palette/Palette";
 import type { Tab as PaletteTab } from "../palette/sources";
 import { BuiltinCommands } from "../commands/builtin";
+import { ConversationPanel } from "../agents/ConversationPanel";
+import { bindAgents, requestCompose } from "../agents/agentsStore";
+import type { Chip } from "../agents/contextChips";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
@@ -60,6 +63,7 @@ const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
   git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel, dependencies: DependenciesPanel,
+  agentConversation: ConversationPanel,
 };
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;
@@ -68,7 +72,7 @@ const isFiles = (p: { params?: unknown }) => kindOf(p) === "files";
 export function Workbench({ info, workspace }: { info: WindowInfo; workspace: WorkspaceInfo }) {
   const [api, setApi] = useState<DockviewApi | null>(null);
   // Side panels shown in the window (their activity bar buttons look pressed).
-  const [shown, setShown] = useState({ files: false, search: false, git: false, dependencies: false, routes: false, debug: false });
+  const [shown, setShown] = useState({ files: false, search: false, git: false, dependencies: false, routes: false, debug: false, agents: false });
   const [win, setWin] = useState<WindowStatus | null>(null);
   // The palette, when open: the tab it opened on and what was typed (`key` makes a second shortcut start afresh).
   const [palette, setPalette] = useState<{ tab: PaletteTab; text: string; key: number } | null>(null);
@@ -87,7 +91,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     if (!api) return;
     const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
     const visible = (type: string) => api.panels.some((p) => kindOf(p) === type && p.api.isVisible);
-    const track = () => setShown({ files: visible("files"), search: visible("search"), git: visible("git"), dependencies: visible("dependencies"), routes: visible("routes"), debug: visible("debug") });
+    const track = () => setShown({ files: visible("files"), search: visible("search"), git: visible("git"), dependencies: visible("dependencies"), routes: visible("routes"), debug: visible("debug"), agents: visible("agentConversation") });
     const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track), api.onDidActivePanelChange(track), api.onDidLayoutChange(track)];
     track();
     return () => { unbind.forEach((u) => u()); subs.forEach((s) => s.dispose()); };
@@ -119,7 +123,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   // Activity bar: show the project tree (or the routes), focus it, or hide it when it is already focused. They share
   // the side group: showing one hides the other.
-  const toggle = useCallback((type: "files" | "search" | "git" | "dependencies" | "routes" | "debug" | "history") => {
+  const toggle = useCallback((type: "files" | "search" | "git" | "dependencies" | "routes" | "debug" | "history" | "agentConversation") => {
     if (!api) return;
     const panel = api.panels.find((p) => kindOf(p) === type);
     if (!panel) void core.addPanel(windowLabel, { type }).then((p) => api.getPanel(p.id)?.api.setActive());
@@ -148,7 +152,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
   }, [api, windowLabel]);
 
   // One « Réglages », « Problèmes », « Cargo » and « Sortie » panel per window: focus it, or open it in its place.
-  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history" | "files" | "routes" | "dependencies") => {
+  const showPanel = useCallback((type: "settings" | "problems" | "cargo" | "output" | "debug" | "debugConsole" | "history" | "files" | "routes" | "dependencies" | "agentConversation") => {
     if (!api) return;
     const existing = api.panels.find((p) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type === type);
     if (existing) existing.api.setActive();
@@ -225,6 +229,21 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       case "goToLine":
         openPalette("all", ":");
         break;
+      case "agentsDashboard":
+        toggle("agentConversation");
+        break;
+      case "askAgent": {
+        // The active editor's selection (else its file) goes to the composer of the Agents panel.
+        const path = (active?.params as { info?: { kind: { path?: string } } } | undefined)?.info?.kind.path;
+        const view = editorCommands(active?.id)?.view;
+        const sel = view?.state.selection.main;
+        const chips: Chip[] = !path ? [] : view && sel && !sel.empty
+          ? [{ kind: "selection", path, from: view.state.doc.lineAt(sel.from).number, to: view.state.doc.lineAt(sel.to).number, text: view.state.sliceDoc(sel.from, sel.to) }]
+          : [{ kind: "file", path }];
+        showPanel("agentConversation");
+        requestCompose(chips);
+        break;
+      }
     }
   }, [api, dialogs, openPalette, openSettings, openTerminal, showPanel, showSearch, toggle, windowLabel]);
 
@@ -237,6 +256,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       runShortcut(id);
     });
   }, [api, runShortcut]);
+
+  // Agents: the core's sessions of the project, mirrored here (every window of the project shows them).
+  useEffect(() => bindAgents((h) => onCore(windowLabel, h), workspace.root), [windowLabel, workspace.root]);
 
   // « Rechercher »: this window's searches (their results come to it alone).
   useEffect(() => bindSearch(windowLabel), [windowLabel]);
@@ -289,8 +311,8 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         <TrustBanner />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
           <ActivityBar
-            filesActive={shown.files} searchActive={shown.search} gitActive={shown.git} depsActive={shown.dependencies} routesActive={shown.routes} debugActive={shown.debug}
-            onFiles={() => toggle("files")} onSearch={() => toggle("search")} onGit={() => toggle("git")} onDeps={() => toggle("dependencies")} onRoutes={() => toggle("routes")} onDebug={() => toggle("debug")} onTerminal={openTerminal} onSettings={openSettings}
+            filesActive={shown.files} searchActive={shown.search} gitActive={shown.git} depsActive={shown.dependencies} routesActive={shown.routes} debugActive={shown.debug} agentsActive={shown.agents}
+            onFiles={() => toggle("files")} onSearch={() => toggle("search")} onGit={() => toggle("git")} onDeps={() => toggle("dependencies")} onRoutes={() => toggle("routes")} onDebug={() => toggle("debug")} onAgents={() => toggle("agentConversation")} onTerminal={openTerminal} onSettings={openSettings}
           />
           <div className="min-w-0 flex-1">
             <DockviewReact

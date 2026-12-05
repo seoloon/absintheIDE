@@ -1,0 +1,231 @@
+import { useEffect, useRef, useState } from "react";
+import type { IDockviewPanelProps } from "dockview-react";
+import { GitBranch, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { DropdownMenu, IconButton, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { core } from "../lib/core";
+import { useFail } from "../lib/clipboard";
+import { pathToUri } from "../lib/paths";
+import { Tooltip } from "../lib/Tooltip";
+import { PanelHeading } from "../dock/PanelHeading";
+import { detachPanel } from "../dock/GroupActions";
+import { editorCommands } from "../editor/commands";
+import { viewFor } from "../lsp/workspace";
+import { useWorkbench } from "../workbench/context";
+import { startSession } from "./actions";
+import { AgentBadge } from "./AgentBadge";
+import {
+  agentName, conversationOf, ensureHistory, filesToReview, openSessions, selectSession, useAgents, useAgentSpecs, useSelectedSession,
+  type SessionInfo,
+} from "./agentsStore";
+import { ChangesCard } from "./ChangesCard";
+import { Composer, type EditorContext } from "./Composer";
+import type { Chip } from "./contextChips";
+import { MessageList } from "./MessageList";
+import { PermissionCard } from "./PermissionCard";
+
+/** A session's dot (jet-01 Main): waiting for the user, working, or stopped short. */
+function dotColor(s: SessionInfo): string {
+  switch (s.state.state) {
+    case "permission": return "var(--color-accent-2)";
+    case "starting":
+    case "running": return "var(--color-accent)";
+    case "interrupted":
+    case "error": return "var(--color-danger)";
+    default: return "var(--color-text-muted)";
+  }
+}
+const STATE_LABEL: Record<SessionInfo["state"]["state"], string> = {
+  starting: "démarrage", ready: "prête", running: "au travail", permission: "attend une autorisation", finished: "close", interrupted: "interrompue", error: "en erreur",
+};
+
+/** « 12 min » since the session started. */
+function age(created: number, now: number): string {
+  const min = Math.max(0, Math.floor((now - created) / 60_000));
+  return min < 60 ? `${min} min` : min < 24 * 60 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} j`;
+}
+
+const remembered = (panel: string) => localStorage.getItem(`absinthe.agents.session.${panel}`);
+
+/** « Agents » (jet-01 Main, right column): the project's sessions as tabs (a dot for their state), « + » (choose the
+ * agent), « Détacher »; « worktree · agent/<nom> · 12 min »; the conversation, the proposals card, the permission
+ * cards; the composer. Every window of the project shows the same sessions (the core holds them). Its tabs are the
+ * panel's heading (no dock tab strip, like « Historique »). */
+export function ConversationPanel(props: IDockviewPanelProps) {
+  const { windowLabel, workspace, dock, openFile } = useWorkbench();
+  const state = useAgents();
+  const specs = useAgentSpecs();
+  const dialogs = useDialogs();
+  const fail = useFail();
+  const menu = useContextMenu();
+  const panelId = props.api.id;
+  const sessions = openSessions(state);
+  const selected = useSelectedSession() ?? remembered(panelId);
+  const current = sessions.find((s) => s.id === selected) ?? sessions[sessions.length - 1];
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => { if (current) ensureHistory(current.id); }, [current?.id]);
+  useEffect(() => { if (current) localStorage.setItem(`absinthe.agents.session.${panelId}`, current.id); }, [current?.id, panelId]);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+
+  // The editor the user last worked in (the panel takes the focus when the composer is used).
+  const lastEditor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!dock) return;
+    const take = () => {
+      const p = dock.activePanel;
+      if (p && editorCommands(p.id)) lastEditor.current = p.id;
+    };
+    if (!lastEditor.current) lastEditor.current = dock.panels.find((p) => p.api.isVisible && editorCommands(p.id))?.id;
+    take();
+    const sub = dock.onDidActivePanelChange(take);
+    return () => sub.dispose();
+  }, [dock]);
+  const editorContext: EditorContext = () => {
+    const active = dock?.activePanel;
+    if (active && editorCommands(active.id)) lastEditor.current = active.id;
+    const id = lastEditor.current;
+    const panel = id ? dock?.getPanel(id) : undefined;
+    const path = (panel?.params as { info?: { kind: { type: string; path?: string } } } | undefined)?.info?.kind.path;
+    if (!panel || !path) return [];
+    const chips: Chip[] = [{ kind: "file", path }];
+    const view = editorCommands(id)?.view;
+    const sel = view?.state.selection.main;
+    if (view && sel && !sel.empty) {
+      const doc = view.state.doc;
+      chips.push({ kind: "selection", path, from: doc.lineAt(sel.from).number, to: doc.lineAt(sel.to).number, text: view.state.sliceDoc(sel.from, sel.to) });
+    }
+    return chips;
+  };
+
+  /** A path of a tool call: in the session copy or relative to it, opened in the project. */
+  const openLocation = (path: string, line?: number) => {
+    if (!current) return;
+    const copy = current.copy.root.replace(/[\\/]+$/, "");
+    const sep = workspace.root.includes("\\") ? "\\" : "/";
+    const inside = path.toLowerCase().startsWith(copy.toLowerCase()) ? path.slice(copy.length).replace(/^[\\/]/, "") : /^([a-z]:|[\\/])/i.test(path) ? null : path;
+    const target = inside === null ? path : `${workspace.root}${sep}${inside.replace(/[\\/]/g, sep)}`;
+    openFile(target);
+    if (line != null) void viewFor(pathToUri(target), 10_000).then((v) => {
+      if (!v) return;
+      const at = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines)).from;
+      v.focus();
+      v.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    });
+  };
+
+  const newItems: MenuEntry[] = specs.length
+    ? specs.map((s) => ({ type: "item", key: s.id, label: s.name, onSelect: () => void startSession(dialogs, workspace.id, s.id) }))
+    : [{ type: "label", key: "none", label: "Aucun agent dans la table" }];
+  const detach = () => void detachPanel(windowLabel, panelId).catch(fail);
+
+  const tabMenu = (e: React.MouseEvent, s: SessionInfo) => menu.open(e, [
+    {
+      type: "item", key: "rename", label: "Renommer…",
+      onSelect: () => void dialogs.prompt({ title: "Renommer la session", label: "Titre", initialValue: s.title, confirmLabel: "Renommer" })
+        .then((t) => { if (t) return core.sessionRename(s.id, t); }).catch(fail),
+    },
+    { type: "item", key: "detach", label: "Détacher dans une nouvelle fenêtre", onSelect: () => { selectSession(s.id); localStorage.setItem(`absinthe.agents.session.${panelId}`, s.id); detach(); } },
+    { type: "item", key: "stop", label: "Arrêter", disabled: s.pid === null, onSelect: () => void core.sessionStop(s.id).catch(fail) },
+    { type: "separator", key: "s" },
+    { type: "item", key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(s) },
+  ]);
+
+  /** « Clore la session »: the files still to review are counted first (conception §4.5). */
+  const closeSession = async (s: SessionInfo) => {
+    const n = filesToReview(state, s.id);
+    const ok = await dialogs.confirm({
+      title: `Clore la session « ${s.title} » ?`,
+      body: `${n ? `${n} fichier${n > 1 ? "s" : ""} à relire ser${n > 1 ? "ont" : "a"} perdu${n > 1 ? "s" : ""}. ` : ""}La copie de session est supprimée ; la branche de l’agent est gardée s’il y a fait des commits. L’historique de la conversation reste.`,
+      confirmLabel: "Clore la session",
+    });
+    if (ok !== true) return;
+    try {
+      const kept = await core.sessionClose(s.id, false);
+      if (kept && s.copy.kind.type === "worktree") {
+        await dialogs.confirm({ title: "Branche gardée", body: `L’agent a fait des commits dans ${s.copy.kind.branch ?? "sa branche"} : elle est gardée.`, confirmLabel: "Fermer", destructive: false });
+      }
+    } catch (e) {
+      fail((e as { message?: string })?.message ?? e);
+    }
+  };
+
+  const conversation = current ? conversationOf(current.id) : null;
+  const files = current ? state.changes[current.id] ?? [] : [];
+  const branch = current?.copy.kind.type === "worktree" ? current.copy.kind.branch : null;
+  const heading = "flex h-9 shrink-0 items-center border-b border-border pl-1 pr-1.5";
+  return (
+    <div className="flex h-full flex-col bg-surface" data-agent-session={current?.id}>
+      <PanelHeading panel={props} className={heading}>
+        <div role="tablist" aria-label="Sessions d’agents" className="flex min-w-0 flex-1 no-scrollbar overflow-x-auto">
+          {sessions.map((s) => {
+            const on = s.id === current?.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                title={`${s.title} · ${agentName(s.agent)} · ${STATE_LABEL[s.state.state]}`}
+                onClick={() => selectSession(s.id)}
+                onContextMenu={(e) => tabMenu(e, s)}
+                className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[12.5px] ${on ? "border-accent text-text" : "border-transparent text-text-muted hover:text-text"}`}
+              >
+                <span className="size-[7px] shrink-0 rounded-full" style={{ background: dotColor(s) }} />
+                <span className="max-w-[140px] truncate">{s.title === "Nouvelle session" ? agentName(s.agent) : s.title}</span>
+              </button>
+            );
+          })}
+        </div>
+        <DropdownMenu
+          items={newItems}
+          align="end"
+          trigger={(open) => (
+            <Tooltip label="Nouvelle session">
+              <IconButton aria-label="Nouvelle session" size="sm" variant="ghost" onClick={open}><Plus size={16} strokeWidth={1.75} /></IconButton>
+            </Tooltip>
+          )}
+        />
+        <Tooltip label="Détacher dans une nouvelle fenêtre">
+          <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={detach}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
+        </Tooltip>
+      </PanelHeading>
+      {current && conversation ? (
+        <>
+          <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2 text-[11.5px] text-text-muted">
+            <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
+            <span className="min-w-0 truncate font-mono" title={current.copy.root}>{branch ? `worktree · ${branch}` : "copie de session"}</span>
+            <span className="flex-1" />
+            <span className="shrink-0">{age(current.created, now)}</span>
+          </div>
+          <MessageList
+            session={current.id}
+            conversation={conversation}
+            openLocation={openLocation}
+            after={(
+              <>
+                {files.length > 0 && <ChangesCard session={current.id} files={files} />}
+                {current.pendingPermissions.map((p) => <PermissionCard key={JSON.stringify(p.request)} session={current} permission={p} />)}
+                {(current.state.state === "interrupted" || current.state.state === "error") && (
+                  <p className="text-[11.5px] text-danger">{current.state.state === "interrupted" ? `Session interrompue : ${current.state.reason}` : current.state.message}</p>
+                )}
+              </>
+            )}
+          />
+          <Composer session={current} commands={conversation.commands} editorContext={editorContext} />
+        </>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <p className="text-[12.5px] text-text-muted">Aucune session d’agent dans ce projet.</p>
+          <div className="flex flex-col gap-1.5">
+            {specs.map((s) => (
+              <button key={s.id} type="button" onClick={() => void startSession(dialogs, workspace.id, s.id)} className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-surface-raised px-3 text-[12px] text-text hover:bg-surface-hover">
+                <AgentBadge agent={s.id} />Nouvelle session {s.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {menu.element}
+    </div>
+  );
+}

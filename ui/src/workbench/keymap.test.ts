@@ -47,6 +47,9 @@ test("terminal_keeps_ctrl_keys_shells_use_off_mac", () => {
     assert.equal(terminalKeeps(id, false), true, id);
   }
   for (const id of ["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel"] as const) assert.equal(terminalKeeps(id, false), false, id);
+  // The Agents panel: shells do not use Ctrl+Maj+A (preflight F24). « Demander à l’agent » stays the shell's.
+  assert.equal(terminalKeeps("agentsDashboard", false), false);
+  assert.equal(terminalKeeps("askAgent", false), true);
   // On macOS the shortcuts use Cmd, which shells do not receive.
   assert.equal(terminalKeeps("closeTab", true), false);
 });

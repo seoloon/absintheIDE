@@ -444,6 +444,18 @@ impl SessionManager {
         Ok(())
     }
 
+    /// « Renommer »: the session's title (an empty one is refused).
+    pub fn rename(&self, id: &SessionId, title: &str) -> Result<(), SessionError> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(busy("le titre est vide."));
+        }
+        let s = self.inner.get(id)?;
+        self.inner.update(&s, |i| i.title = title.to_string());
+        self.inner.save();
+        Ok(())
+    }
+
     /// What the IDE says in the session's conversation (« Modifié hors de la copie… »), journaled.
     pub fn note(&self, id: &SessionId, text: String) -> Result<(), SessionError> {
         let s = self.inner.get(id)?;

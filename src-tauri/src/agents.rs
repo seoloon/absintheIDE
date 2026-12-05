@@ -457,6 +457,26 @@ pub async fn agents_detect(app: AppHandle) -> Result<Value, String> {
     Ok(agents)
 }
 
+/// An agent of the table, as the windows name it.
+#[derive(Serialize)]
+pub struct AgentName {
+    id: String,
+    name: String,
+    badge: String,
+}
+
+/// The agents table (shipped, then `<config>/agents.toml`): ids, names and badges, without detecting anything.
+#[tauri::command]
+pub async fn agents_specs(app: AppHandle) -> Result<Vec<AgentName>, String> {
+    Ok(app.state::<Agents>().specs()?.into_iter().map(|s| AgentName { badge: s.badge.clone(), id: s.id, name: s.name }).collect())
+}
+
+/// « Renommer » a session.
+#[tauri::command]
+pub async fn session_rename(app: AppHandle, id: SessionId, title: String) -> Result<()> {
+    Ok(app.state::<Agents>().manager.rename(&id, &title)?)
+}
+
 /// Every session, whatever its project or window.
 #[tauri::command]
 pub async fn sessions_list(app: AppHandle) -> Result<Vec<Value>, String> {

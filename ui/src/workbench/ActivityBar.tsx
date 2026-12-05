@@ -1,21 +1,26 @@
-import { Files, GitBranch, Package, Play, Route, Search, Settings2, SquareTerminal } from "lucide-react";
+import { Files, GitBranch, Package, Play, Route, Search, Settings2, Sparkles, SquareTerminal } from "lucide-react";
 import { IconButton } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { useShortcutLabel } from "./shortcuts";
 import { useGit } from "../git/gitStore";
+import { badgeCount, pendingPermissions, useAgents } from "../agents/agentsStore";
 
 const active = "bg-accent-muted text-accent hover:bg-accent-muted hover:text-accent";
 
 /** Activity bar (48 px, design jet-01). Shows only what exists: the explorer, search, Git (with its number of changes),
- * the dependencies, the Next.js routes, run and debug, a new terminal, and settings at the bottom. Agents, databases, Docker, SSH and
- * plugins arrive with their phases. */
-export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, routesActive, debugActive, onFiles, onSearch, onGit, onDeps, onRoutes, onDebug, onTerminal, onSettings }: {
-  filesActive: boolean; searchActive: boolean; gitActive: boolean; depsActive: boolean; routesActive: boolean; debugActive: boolean;
-  onFiles: () => void; onSearch: () => void; onGit: () => void; onDeps: () => void; onRoutes: () => void; onDebug: () => void; onTerminal: () => void; onSettings: () => void;
+ * the dependencies, the Next.js routes, run and debug, the agents (permissions waiting and files to review), a new
+ * terminal, and settings at the bottom. Databases, Docker, SSH and plugins arrive with their phases. */
+export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, routesActive, debugActive, agentsActive, onFiles, onSearch, onGit, onDeps, onRoutes, onDebug, onAgents, onTerminal, onSettings }: {
+  filesActive: boolean; searchActive: boolean; gitActive: boolean; depsActive: boolean; routesActive: boolean; debugActive: boolean; agentsActive: boolean;
+  onFiles: () => void; onSearch: () => void; onGit: () => void; onDeps: () => void; onRoutes: () => void; onDebug: () => void; onAgents: () => void; onTerminal: () => void; onSettings: () => void;
 }) {
   const label = useShortcutLabel();
   const changes = useGit().info?.status?.entries.length ?? 0;
   const gitLabel = changes ? `Git, ${changes} changement${changes > 1 ? "s" : ""}` : "Git";
+  const agents = useAgents();
+  const waiting = pendingPermissions(agents).length;
+  const toReview = badgeCount(agents) - waiting;
+  const agentsLabel = ["Agents", waiting && `${waiting} demande${waiting > 1 ? "s" : ""} en attente`, toReview && `${toReview} fichier${toReview > 1 ? "s" : ""} à relire`].filter(Boolean).join(", ");
   return (
     <nav aria-label="Activités" className="flex w-12 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface py-2 shadow-float">
       <Tooltip label="Explorateur" side="right">
@@ -51,6 +56,16 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
       <Tooltip label="Exécuter et déboguer" side="right">
         <IconButton aria-label="Exécuter et déboguer" aria-pressed={debugActive} onClick={onDebug} className={debugActive ? active : ""}>
           <Play size={20} strokeWidth={1.75} />
+        </IconButton>
+      </Tooltip>
+      <Tooltip label={agentsLabel} shortcut={label("agentsDashboard")} side="right">
+        <IconButton aria-label={agentsLabel} aria-pressed={agentsActive} onClick={onAgents} className={`relative ${agentsActive ? active : ""}`}>
+          <Sparkles size={20} strokeWidth={1.75} />
+          {waiting + toReview > 0 && (
+            <span className={`absolute right-[3px] top-[3px] flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-[3px] text-[9px] font-semibold text-bg ${waiting ? "bg-accent-2" : "bg-accent"}`}>
+              {waiting + toReview > 99 ? "99+" : waiting + toReview}
+            </span>
+          )}
         </IconButton>
       </Tooltip>
       <Tooltip label="Nouveau terminal" shortcut={label("newTerminal")} side="right">

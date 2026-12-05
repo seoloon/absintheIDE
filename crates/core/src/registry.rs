@@ -35,6 +35,12 @@ pub enum PanelKind {
     Dependencies,
     /// Two versions of a file side by side (« Diff », conception §3).
     Diff { left: DiffSide, right: DiffSide },
+    /// The project's agent sessions, one conversation at a time (« Agents », conception phase 4 §10).
+    AgentConversation,
+    /// Every agent session, by project (the dashboard's left column).
+    AgentSessions,
+    /// The shown session's settings: mode, access, rules, MCP servers (the dashboard's right column).
+    AgentSettings,
 }
 
 /// One side of a diff.
@@ -100,7 +106,10 @@ impl PanelKind {
             | PanelKind::Git
             | PanelKind::History
             | PanelKind::Search
-            | PanelKind::Dependencies => true,
+            | PanelKind::Dependencies
+            | PanelKind::AgentConversation
+            | PanelKind::AgentSessions
+            | PanelKind::AgentSettings => true,
         }
     }
 }

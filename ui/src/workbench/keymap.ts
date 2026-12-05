@@ -9,7 +9,8 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "runTask" | "stopTask"
   | "searchPanel" | "searchCase" | "searchWord" | "searchRegex" | "depsPanel"
   | "palette" | "quickOpen" | "commands" | "goToLine"
-  | "terminalSuggest";
+  | "terminalSuggest"
+  | "agentsDashboard" | "askAgent";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
@@ -82,7 +83,12 @@ export const BINDINGS: Binding[] = [
   { id: "toggleBreakpoint", label: "Point d’arrêt (ajouter / retirer)", key: "F9", scope: "editor" },
   // Tasks, as in JetBrains. Maj+F10 is also the keyboard's context menu: lists, trees and fields keep it (`keepsShiftF10`).
   { id: "runTask", label: "Exécuter la tâche choisie", key: "f10", display: "F10", shift: true },
-  { id: "stopTask", label: "Arrêter la tâche (ou le débogage)", key: "f2", display: "F2", ctrl: true },
+  // Also the agent's turn when an agent panel has the focus (one key, no second « Arrêter » binding: preflight F22).
+  { id: "stopTask", label: "Arrêter la tâche, le débogage ou le tour de l’agent", key: "f2", display: "F2", ctrl: true },
+  // Agents (letters: no AltGr on any layout). Ctrl+Maj+K takes CodeMirror's « Supprimer la ligne » (validated by the
+  // author, preflight F21; the one default conflict, `keybindings.test.ts`).
+  { id: "agentsDashboard", label: "Panneau Agents", key: "a", mod: true, shift: true },
+  { id: "askAgent", label: "Demander à l’agent", key: "k", mod: true, shift: true },
   // Editing, run by the code editor from these bindings (`editorShortcuts`); while unchanged, Couper / Copier / Coller
   // stay the webview's own keys.
   { id: "cut", label: "Couper", key: "x", mod: true, scope: "editor" },
@@ -178,11 +184,11 @@ export function sameKeys(a: Keys, b: Keys, isMac: boolean): boolean {
 export const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 /** Window shortcuts a focused terminal leaves to the app (the others are the shell's). */
-const GLOBAL_IN_TERMINAL: ShortcutId[] = ["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "searchPanel", "commands", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut", "runTask", "stopTask"];
+const GLOBAL_IN_TERMINAL: ShortcutId[] = ["nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "searchPanel", "commands", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver", "stepInto", "stepOut", "runTask", "stopTask", "agentsDashboard"];
 
 /** Shortcuts the app leaves to a focused terminal. Off macOS they use Ctrl, which shells need
  * (Ctrl+W deletes a word, Ctrl+S/Ctrl+Q flow control, Ctrl+K/Ctrl+P/Ctrl+G line editing…): only tab switching, new
- * terminal, Cargo build, the Git and search panels, the commands, the tasks and the debugging keys stay global.
+ * terminal, Cargo build, the Git, search and Agents panels, the commands, the tasks and the debugging keys stay global.
  * A shortcut the user moved is judged by its new keys: the shell's when they are Ctrl and a character alone. */
 export function terminalKeeps(id: ShortcutId, isMac: boolean): boolean {
   const b = bindingOf(id);

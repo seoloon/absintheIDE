@@ -17,6 +17,9 @@ export type PanelKind =
   | { type: "history" }
   | { type: "search" }
   | { type: "dependencies" }
+  | { type: "agentConversation" }
+  | { type: "agentSessions" }
+  | { type: "agentSettings" }
   | { type: "diff"; left: DiffSide; right: DiffSide };
 export interface PanelInfo { id: string; title: string; kind: PanelKind }
 export type DropPosition = "left" | "right" | "top" | "bottom" | "center";

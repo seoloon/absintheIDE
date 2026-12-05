@@ -112,6 +112,9 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::History => Some(PanelKind::History),
                         SavedPanelKind::Search => Some(PanelKind::Search),
                         SavedPanelKind::Dependencies => Some(PanelKind::Dependencies),
+                        SavedPanelKind::AgentConversation => Some(PanelKind::AgentConversation),
+                        SavedPanelKind::AgentSessions => Some(PanelKind::AgentSessions),
+                        SavedPanelKind::AgentSettings => Some(PanelKind::AgentSettings),
                         SavedPanelKind::MarkdownPreview { path } => crate::restore_preview(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Editor { path } => crate::restore_editor(&app, ws, &root.join(path)).await,
                         SavedPanelKind::Terminal => crate::restore_terminal(&app, ws, &root).map(|(kind, t)| {

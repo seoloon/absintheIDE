@@ -11,6 +11,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { keepsShiftF10, type ShortcutId } from "../workbench/keymap";
 import { bindShortcuts } from "../workbench/shortcuts";
 import { chooseConfig, current, debugView, pause, refreshDebug, setBusy, startConfig, step, stopCurrent, useDebug } from "./session";
+import { agentTurnAt } from "../agents/agentsStore";
 import { blockedLabel, restricted, RESTRICTED, useProject } from "../project/projectStore";
 import { resolveChoice, runItems } from "../project/runConfigs";
 import { choiceEntries, runTooltip, useRunActions } from "../project/RunWidget";
@@ -228,7 +229,11 @@ export function DebugToolbar({ className }: { className: string }) {
     else if (id === "stepInto") a.step("stepIn");
     else if (id === "stepOut") a.step("stepOut");
     else if (id === "runTask" && !keepsShiftF10(e.target as HTMLElement | null)) play();
-    else if (id === "stopTask") stop();
+    else if (id === "stopTask") {
+      const turn = agentTurnAt(e.target as Element | null);
+      if (turn) void core.sessionCancel(turn);
+      else stop();
+    }
   }), []);
 
   const items_: MenuEntry[] = [

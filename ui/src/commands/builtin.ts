@@ -5,7 +5,7 @@ import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
   CircleAlert, CircleDot, CloudDownload, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
-  Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Square, SquareArrowOutUpRight,
+  MessageSquarePlus, Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Sparkles, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
 } from "lucide-react";
 import { core } from "../lib/core";
@@ -35,6 +35,8 @@ import { deps as depsCore } from "../deps/depsStore";
 import { askSettingsTab } from "../settings/SettingsPanel";
 import { terminalSuggestions } from "../terminal/TerminalPanel";
 import { invoke } from "@tauri-apps/api/core";
+import { useAgentSpecs } from "../agents/agentsStore";
+import { startSession } from "../agents/actions";
 
 // The actions the IDE already had (fichiers, éditeur, onglets, fenêtres, terminal, réglages, affichage, langage, Cargo,
 // débogage, Git, recherche, tâches), declared once in the registry: the palette lists them, menus read their title and
@@ -204,6 +206,9 @@ const chosenTask = () => {
 const runningTask = () => [...projectView().tasks].reverse().find((t) => t.running);
 define({ id: "task.run", category: "Tâches", shortcut: "runTask", icon: Play, when: () => Boolean(chosenTask()), run: (d) => d.tasks.run(chosenTask()!) });
 define({ id: "task.stop", category: "Tâches", shortcut: "stopTask", icon: Square, when: () => Boolean(runningTask()), run: (d) => d.tasks.stop(runningTask()!.task) });
+// Agents (conception phase 4 §10, preflight F26); « Nouvelle session <agent> » per agent of the table, below.
+shortcut("agentsDashboard", "Agents", Sparkles);
+shortcut("askAgent", "Agents", MessageSquarePlus);
 
 /** « Retirer la confiance »: when the project is trusted through a parent folder, that folder goes too, and every
  * project in it: said first. */
@@ -230,6 +235,16 @@ export function BuiltinCommands(): null {
   // Read when a command runs: the latest render's. Set again by each commit's effect (StrictMode unmounts and mounts
   // effects once more: a cleanup alone would leave it empty), cleared when the workbench goes.
   deps = current;
+  // « Nouvelle session <agent> »: the agents of the table, once read (a session runs the project's code: trusted only).
+  const specs = useAgentSpecs();
+  useEffect(() => {
+    const offs = specs.map((s) => registerCommand({
+      id: `agents.new.${s.id}`, title: `Nouvelle session ${s.name}`, category: "Agents", icon: Sparkles,
+      when: () => deps !== null && !restricted(),
+      run: () => void (deps && startSession(deps.dialogs, deps.wb.workspace.id, s.id).then((id) => id && deps?.wb.showPanel("agentConversation"))),
+    }));
+    return () => offs.forEach((off) => off());
+  }, [specs]);
   useEffect(() => {
     deps = current;
     // The quick actions' window side: a detected script (its task), a selection against the clipboard.

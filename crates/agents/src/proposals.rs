@@ -67,7 +67,8 @@ pub enum FileProposal {
         user: String,
     },
     /// Whole-file proposals carry one id, for rejection.
-    Created { path: String, bytes: usize, id: HunkId },
+    /// `lines`: of a UTF-8 text (0 otherwise), shown as the lines added.
+    Created { path: String, bytes: usize, lines: usize, id: HunkId },
     Deleted { path: String, id: HunkId },
     /// Deleted and created with the same content (preflight F10).
     Renamed { from: String, to: String, id: HunkId },
@@ -182,7 +183,8 @@ fn proposal_with(path: &str, base: Option<&[u8]>, agent: Option<&[u8]>, user: Op
     let id = HunkId::of(path, b.as_deref().unwrap_or_default(), a.as_deref().unwrap_or_default());
     let whole = |p: FileProposal| (!rejected.contains(&id)).then_some(p);
     if b.is_none() && u.is_none() {
-        return whole(FileProposal::Created { path: path_s, bytes: agent.map_or(0, <[u8]>::len), id: id.clone() });
+        let lines = agent.and_then(|b| std::str::from_utf8(b).ok()).map_or(0, |t| t.tokenize_lines().len());
+        return whole(FileProposal::Created { path: path_s, bytes: agent.map_or(0, <[u8]>::len), lines, id: id.clone() });
     }
     if a.is_none() && u == b {
         return whole(FileProposal::Deleted { path: path_s, id: id.clone() });
@@ -314,7 +316,7 @@ pub fn summary(p: &FileProposal) -> FileSummary {
             conflicts: hunks.iter().filter(|h| h.conflict).count(),
             ..s(path, FileStatus::Modified)
         },
-        FileProposal::Created { path, .. } => s(path, FileStatus::Created),
+        FileProposal::Created { path, lines, .. } => FileSummary { added: *lines, ..s(path, FileStatus::Created) },
         FileProposal::Deleted { path, .. } => s(path, FileStatus::Deleted),
         FileProposal::Renamed { to, .. } => s(to, FileStatus::Renamed),
         FileProposal::Binary { path, conflict, .. } => FileSummary { conflicts: usize::from(*conflict), ..s(path, FileStatus::Binary) },
