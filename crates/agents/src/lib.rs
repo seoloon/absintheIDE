@@ -60,6 +60,8 @@ pub enum SessionEvent {
     /// Waits for `answer_permission`, with no time limit.
     PermissionRequest { id: RequestId, tool_call: ToolCallUpdate, options: Vec<PermissionOption> },
     Finished(StopReason),
+    /// What the agent wrote on stderr, as it comes (« Sortie › Agents »); the manager does not journal it.
+    Stderr(String),
     /// The agent's process ended (crash, kill or exit); always the last event.
     Exited { code: Option<i32>, stderr_tail: String },
     /// Whatever the IDE does not read, as received.

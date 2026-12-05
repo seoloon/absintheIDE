@@ -39,6 +39,7 @@ export type CoreEvent =
   | { type: "gitStatus"; workspace: number; status: GitStatus | null }
   | { type: "gitOp"; workspace: number; id: number; state: { kind: "running" } | { kind: "done" } | { kind: "failed"; error: GitError } }
   | { type: "gitLog"; workspace: number; text: string }
+  | { type: "agentLog"; text: string }
   | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
@@ -244,6 +245,8 @@ export const core = {
   debugAddConfiguration: (window: string, config: LaunchConfig) => invoke<void>("debug_add_configuration", { window, config }),
   gitStatus: (window: string) => invoke<GitInfo>("git_status", { window }),
   gitOutput: (window: string) => invoke<string>("git_output", { window }),
+  /** « Sortie › Agents »: the agents' stderr so far, then `agentLog` events. */
+  agentsOutput: () => invoke<string>("agents_output"),
   gitLoss: (window: string, op: GitOp) => invoke<GitLoss | null>("git_loss", { window, op }),
   gitCommandLine: (window: string, op: GitOp) => invoke<string>("git_command_line", { window, op }),
   gitRetryInTerminal: (window: string, op: GitOp) => invoke<PanelInfo>("git_retry_in_terminal", { window, op }),

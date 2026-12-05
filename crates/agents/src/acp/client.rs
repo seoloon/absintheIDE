@@ -190,17 +190,20 @@ async fn read_stdout(shared: Arc<Shared>, stdout: ChildStdout) {
     }
 }
 
-/// Read to the end whatever it is (an agent blocked on a full stderr pipe would hang), keeping the tail.
-async fn read_stderr(mut stderr: ChildStderr, tail: Arc<StdMutex<String>>) {
+/// Read to the end whatever it is (an agent blocked on a full stderr pipe would hang), passed on and its tail kept.
+async fn read_stderr(shared: Arc<Shared>, mut stderr: ChildStderr, tail: Arc<StdMutex<String>>) {
     let mut buf = [0; 4096];
     while let Ok(n @ 1..) = stderr.read(&mut buf).await {
+        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
         let mut t = tail.lock().unwrap();
-        t.push_str(&String::from_utf8_lossy(&buf[..n]));
+        t.push_str(&text);
         if t.len() > STDERR_TAIL {
             let cut = t.len() - STDERR_TAIL;
             let cut = (cut..t.len()).find(|&i| t.is_char_boundary(i)).unwrap_or(t.len());
             t.drain(..cut);
         }
+        drop(t);
+        shared.event(SessionEvent::Stderr(text));
     }
 }
 
@@ -245,7 +248,7 @@ impl AcpClient {
         });
         let tail = Arc::new(StdMutex::new(String::new()));
         let reader = tokio::spawn(read_stdout(shared.clone(), stdout));
-        let err_reader = tokio::spawn(read_stderr(stderr, tail.clone()));
+        let err_reader = tokio::spawn(read_stderr(shared.clone(), stderr, tail.clone()));
         let waiter = shared.clone();
         tokio::spawn(async move {
             let status = tokio::select! {

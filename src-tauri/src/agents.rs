@@ -4,6 +4,7 @@
 //! stops their processes. Every launch runs the project's code: it needs the project's trust (preflight F2).
 
 pub mod apply;
+pub mod outside;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -19,6 +20,7 @@ use absinthe_agents::repo_config::{self, AgentConfigFile, ConfigTrust};
 use absinthe_agents::rules::{self, Rule};
 use absinthe_agents::session::{SessionId, SessionInfo};
 use absinthe_agents::spec::{AgentSpec, BUILTIN, load_specs};
+use absinthe_agents::workspace::CopyWatch;
 use absinthe_agents::{AcpAdapter, AgentAdapter, Env, RequestId};
 use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{WindowId, WorkspaceId};
@@ -42,6 +44,8 @@ const BATCH: Duration = Duration::from_millis(50);
 const CHANGES_DELAY: Duration = Duration::from_millis(300);
 /// Each session's memory, while a window shows the dashboard.
 const MEMORY_EVERY: Duration = Duration::from_secs(5);
+/// « Sortie › Agents » keeps this much, like a language server's log.
+const LOG_CAP: usize = 256 * 1024;
 
 pub struct Agents {
     pub manager: SessionManager,
@@ -58,6 +62,10 @@ pub struct Agents {
     dashboards: Mutex<HashSet<WindowId>>,
     /// Sessions whose changes will be compared again.
     pending: Mutex<HashSet<SessionId>>,
+    /// « Sortie › Agents »: the agents' stderr, its last `LOG_CAP` bytes.
+    log: Mutex<String>,
+    /// The copy of each session whose process runs, watched (conception §4.3).
+    watches: Mutex<HashMap<SessionId, CopyWatch>>,
 }
 
 /// `git` found when first needed (the copy of a project in a repository): never at startup.
@@ -98,6 +106,8 @@ pub fn setup(app: &AppHandle, data_dir: PathBuf, config_dir: PathBuf) {
         memory: Mutex::default(),
         dashboards: Mutex::default(),
         pending: Mutex::default(),
+        log: Mutex::default(),
+        watches: Mutex::default(),
     });
     tauri::async_runtime::spawn(relay(app.clone(), rx));
     tauri::async_runtime::spawn(memory_loop(app.clone()));
@@ -256,9 +266,57 @@ fn schedule_changes(app: &AppHandle, id: SessionId) {
     });
 }
 
-/// Whether an entry may have changed the copy's files: a tool call that ended, or the end of a turn.
-/// shortcut: the copy itself is not watched (`workspace::watch`); a file a background process writes after its tool
-/// call ended shows at the next one — watch the copy if Task 11 finds that misleading.
+/// Watches the copy while the session's process runs (its changes compared 300 ms after a burst, conception §4.3);
+/// stops when the process does.
+fn sync_watch(app: &AppHandle, info: &SessionInfo) {
+    let agents = app.state::<Agents>();
+    let mut watches = agents.watches.lock().unwrap();
+    if info.pid.is_none() {
+        watches.remove(&info.id);
+        return;
+    }
+    if watches.contains_key(&info.id) {
+        return;
+    }
+    let Ok((watch, mut batches)) = absinthe_agents::workspace::watch(&info.copy.root) else { return };
+    watches.insert(info.id.clone(), watch);
+    let (app, id) = (app.clone(), info.id.clone());
+    // Ends when the watch is dropped.
+    tauri::async_runtime::spawn(async move {
+        while batches.recv().await.is_some() {
+            schedule_changes(&app, id.clone());
+        }
+    });
+}
+
+/// `text` (stderr of session `title`) at the end of `log`, each line naming the session; what was added.
+fn push_log(log: &mut String, title: &str, text: &str) -> String {
+    // A line read in two parts is named once (shortcut: two agents writing half-lines at once share one).
+    let mut start = log.is_empty() || log.ends_with('\n');
+    let added: String = text
+        .split_inclusive('\n')
+        .map(|l| {
+            let line = if start { format!("[{title}] {l}") } else { l.to_string() };
+            start = l.ends_with('\n');
+            line
+        })
+        .collect();
+    log.push_str(&added);
+    if log.len() > LOG_CAP {
+        let cut = (log.len() - LOG_CAP..log.len()).find(|&i| log.is_char_boundary(i)).unwrap_or(log.len());
+        log.drain(..cut);
+    }
+    added
+}
+
+/// « Sortie › Agents » so far; then `agentLog` events.
+#[tauri::command]
+pub async fn agents_output(app: AppHandle) -> Result<String, String> {
+    Ok(app.state::<Agents>().log.lock().unwrap().clone())
+}
+
+/// Whether an entry may have changed the copy's files: a tool call that ended, or the end of a turn (besides the
+/// copy's watch: a comparison right at the end of a tool).
 fn touches_files(entry: &Value) -> bool {
     let event = &entry["event"];
     match event["kind"].as_str() {
@@ -279,6 +337,7 @@ async fn relay(app: AppHandle, mut rx: UnboundedReceiver<ManagerEvent>) {
         let mut entries: Vec<(SessionId, Vec<Value>)> = Vec::new();
         let mut states: Vec<SessionInfo> = Vec::new();
         let mut changed: Vec<SessionId> = Vec::new();
+        let mut log = String::new();
         for e in batch {
             match e {
                 ManagerEvent::Entry { session, seq, entry } => {
@@ -296,13 +355,21 @@ async fn relay(app: AppHandle, mut rx: UnboundedReceiver<ManagerEvent>) {
                     Some(last) => *last = info,
                     None => states.push(info),
                 },
+                ManagerEvent::Stderr { session, text } => {
+                    let title = app.state::<Agents>().info(&session).map(|i| i.title).unwrap_or(session.0);
+                    log.push_str(&push_log(&mut app.state::<Agents>().log.lock().unwrap(), &title, &text));
+                }
             }
         }
         let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
+        if !log.is_empty() {
+            core.sink.to_all(CoreEvent::AgentLog { text: log });
+        }
         for (session, events) in entries {
             core.sink.to_all(CoreEvent::AgentSession { session: session.0, events });
         }
         for info in &states {
+            sync_watch(&app, info);
             core.sink.to_all(CoreEvent::AgentSessionState { info: agents.value(info) });
         }
         for id in changed {
@@ -475,6 +542,7 @@ pub async fn session_answer(app: AppHandle, id: SessionId, request: RequestId, a
 pub async fn session_close(app: AppHandle, id: SessionId, keep_branch: bool) -> Result<bool> {
     let agents = app.state::<Agents>();
     let outcome = agents.manager.close(&id, keep_branch).await?;
+    agents.watches.lock().unwrap().remove(&id);
     agents.accepted.lock().unwrap().forget_session(&id.0);
     agents.rejected.lock().unwrap().remove(&id);
     let _ = std::fs::remove_file(agents.rejected_file(&id));
@@ -780,5 +848,19 @@ mod tests {
         assert!(!super::touches_files(&entry("toolCallUpdate", serde_json::json!({ "toolCallId": "1", "status": "in_progress" }))));
         assert!(super::touches_files(&entry("finished", serde_json::json!("end_turn"))));
         assert!(!super::touches_files(&entry("message", serde_json::json!({}))));
+    }
+
+    /// « Sortie › Agents »: each line says its session; the log keeps its last 256 KiB.
+    #[test]
+    fn agent_stderr_lines_name_their_session() {
+        let mut log = String::new();
+        assert_eq!(super::push_log(&mut log, "Docking", "a\nb\n"), "[Docking] a\n[Docking] b\n");
+        super::push_log(&mut log, "Autre", "c");
+        assert_eq!(log, "[Docking] a\n[Docking] b\n[Autre] c");
+        // A line read in two parts is named once.
+        assert_eq!(super::push_log(&mut log, "Autre", "d\n"), "d\n");
+        assert!(log.ends_with("[Autre] cd\n"));
+        super::push_log(&mut log, "X", &"é".repeat(200 * 1024));
+        assert!(log.len() <= super::LOG_CAP && log.ends_with('é'));
     }
 }

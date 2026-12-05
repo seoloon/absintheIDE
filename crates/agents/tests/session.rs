@@ -187,7 +187,7 @@ async fn rule_answers_without_card() {
             ManagerEvent::State(i) => assert!(i.state != SessionState::Permission && i.pending_permissions.is_empty()),
             ManagerEvent::Entry { entry: Entry::Event { event: SessionEvent::PermissionRequest { .. } }, .. } => panic!("carte affichée"),
             ManagerEvent::Entry { entry: Entry::Decision { .. }, .. } => decisions += 1,
-            ManagerEvent::Entry { .. } => {}
+            ManagerEvent::Entry { .. } | ManagerEvent::Stderr { .. } => {}
         }
     }
     assert_eq!(decisions, 1);
@@ -196,7 +196,7 @@ async fn rule_answers_without_card() {
 #[tokio::test(flavor = "multi_thread")]
 async fn crashed_process_marks_session_interrupted() {
     let w = World::new();
-    let (m, _rx) = w.manager(w.config());
+    let (m, mut rx) = w.manager(w.config());
     let id = m.new_session(WorkspaceId(1), &w.project(), fake(&["session_crash.ndjson"]), opts("Crash")).await.unwrap();
     let pid = info(&m, &id).pid.unwrap();
     m.prompt(&id, text("Vas-y"), vec![]).await.unwrap();
@@ -207,6 +207,16 @@ async fn crashed_process_marks_session_interrupted() {
     assert!(!alive(pid));
     // The copy stays: its proposals can still be reviewed.
     assert!(i.copy.root.join("src/main.rs").is_file());
+    // Its stderr reached the IDE (« Sortie › Agents »), outside the journal.
+    let mut stderr = String::new();
+    while let Ok(e) = rx.try_recv() {
+        if let ManagerEvent::Stderr { session, text } = e {
+            assert_eq!(session, id);
+            stderr.push_str(&text);
+        }
+    }
+    assert!(stderr.contains("panique de l'agent"), "{stderr}");
+    assert!(!m.history(&id, None, 100).await.unwrap().iter().any(|e| e.to_string().contains("\"stderr\"")));
     m.shutdown().await;
 }
 

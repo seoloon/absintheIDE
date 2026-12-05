@@ -65,6 +65,8 @@ pub enum ManagerEvent {
     /// An entry of a session's conversation, as journaled (message chunks one by one; the journal merges them).
     Entry { session: SessionId, seq: u64, entry: Entry },
     State(SessionInfo),
+    /// The agent's stderr (« Sortie › Agents »): not in the journal.
+    Stderr { session: SessionId, text: String },
 }
 
 pub type ManagerSink = mpsc::UnboundedSender<ManagerEvent>;
@@ -439,6 +441,13 @@ impl SessionManager {
         inner.relaunch(&s, sid).await?;
         inner.log(&s, Entry::Note { text: "Session reprise.".into() });
         inner.save();
+        Ok(())
+    }
+
+    /// What the IDE says in the session's conversation (« Modifié hors de la copie… »), journaled.
+    pub fn note(&self, id: &SessionId, text: String) -> Result<(), SessionError> {
+        let s = self.inner.get(id)?;
+        self.inner.log(&s, Entry::Note { text });
         Ok(())
     }
 
@@ -846,6 +855,7 @@ async fn pump(inner: Arc<Inner>, s: Arc<Session>, client: Arc<AcpClient>, mut rx
     while let Some(event) = rx.recv().await {
         match event {
             SessionEvent::PermissionRequest { id, tool_call, options } => inner.permission(&s, &client, id, tool_call, options).await,
+            SessionEvent::Stderr(text) => inner.emit(ManagerEvent::Stderr { session: s.id.clone(), text }),
             SessionEvent::Exited { code, stderr_tail } => {
                 inner.log(&s, Entry::Event { event: SessionEvent::Exited { code, stderr_tail: stderr_tail.clone() } });
                 inner.exited(&s, code, &stderr_tail);

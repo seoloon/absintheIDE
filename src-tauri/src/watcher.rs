@@ -51,6 +51,8 @@ pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
                             crate::git::refresh_names(&app, ws);
                         }
                         batch.retain(|p| !is_git_signal(p));
+                        let (handle, changed) = (app.clone(), batch.clone());
+                        tauri::async_runtime::spawn(async move { crate::agents::outside::project_changed(&handle, ws, &changed).await });
                         app.state::<crate::state::Core>().palette.on_changes(ws, &batch);
                         if batch.iter().any(|p| crate::project::is_manifest(p)) {
                             crate::project::refresh(&app, ws);

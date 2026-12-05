@@ -336,6 +336,7 @@ pub fn run() {
             secrets::secret_set,
             secrets::secret_delete,
             secrets::secret_exists,
+            agents::agents_output,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

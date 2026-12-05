@@ -15,6 +15,8 @@ pub struct Core {
     pub app: Mutex<App>,
     pub store: Arc<Store>,
     pub fs: Arc<dyn Fs>,
+    /// What `fs` changed lately: not an agent's change of the project (conception §4.7).
+    pub written: Arc<crate::agents::outside::Written>,
     pub sink: Arc<dyn EventSink>,
     /// Latest dockview layout (`toJSON()`) reported by each window.
     pub docks: Mutex<HashMap<WindowId, serde_json::Value>>,
@@ -49,7 +51,8 @@ pub struct Core {
 
 impl Core {
     pub fn new(app: AppHandle, data_dir: std::path::PathBuf, config_dir: &std::path::Path) -> Self {
-        let fs: Arc<dyn Fs> = Arc::new(LocalFs);
+        let written = Arc::new(crate::agents::outside::Written::default());
+        let fs: Arc<dyn Fs> = Arc::new(crate::agents::outside::RecordingFs { inner: LocalFs, written: written.clone() });
         let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.clone()));
         let servers = Dirs { updated: Some(data_dir.join("servers")), bundled: app.path().resource_dir().ok().map(|r| r.join("servers").join(PLATFORM)) };
         let store = Arc::new(Store::new(data_dir));
@@ -61,6 +64,7 @@ impl Core {
             app: Mutex::new(App::new()),
             store: store.clone(),
             fs,
+            written,
             sink: sink.clone(),
             docks: Mutex::new(HashMap::new()),
             save_pending: Mutex::new(HashSet::new()),

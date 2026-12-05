@@ -177,7 +177,16 @@ async fn exit_is_reported_with_stderr_tail() {
     // The process dies while `session/new` waits: the request fails instead of waiting forever.
     let err = timeout(WAIT, a.client.new_session(a.dir.path(), &[])).await.unwrap().unwrap_err();
     assert_eq!(err, AgentError::Exited);
-    let SessionEvent::Exited { code, stderr_tail } = a.next().await else { panic!() };
+    // Its stderr as it comes (« Sortie › Agents »), then the end with the tail.
+    let mut text = String::new();
+    let (code, stderr_tail) = loop {
+        match a.next().await {
+            SessionEvent::Stderr(t) => text.push_str(&t),
+            SessionEvent::Exited { code, stderr_tail } => break (code, stderr_tail),
+            e => panic!("{e:?}"),
+        }
+    };
+    assert!(text.contains("Erreur : jeton expiré"), "{text}");
     assert_eq!(code, Some(3));
     assert!(stderr_tail.contains("Erreur : jeton expiré"), "{stderr_tail}");
     assert_eq!(a.client.set_mode("plan").await.unwrap_err(), AgentError::NoSession);

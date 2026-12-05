@@ -88,6 +88,8 @@ pub enum CoreEvent {
     AgentChanges { session: String, files: serde_json::Value },
     /// The agents of the table as found on this machine: `[id, Detection, latest version or null][]`.
     AgentsDetected { agents: serde_json::Value },
+    /// What the agents wrote on stderr since the last event (« Sortie › Agents »), each line naming its session.
+    AgentLog { text: String },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -173,6 +175,8 @@ mod tests {
         let agents = serde_json::json!([["claude-code", { "kind": "missing" }, null]]);
         let ev = CoreEvent::AgentsDetected { agents: agents.clone() };
         assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "agentsDetected", "agents": agents }));
+        let ev = CoreEvent::AgentLog { text: "[Docking] erreur".into() };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "agentLog", "text": "[Docking] erreur" }));
     }
 
     #[test]

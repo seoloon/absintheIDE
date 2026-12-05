@@ -4,7 +4,7 @@
 //! fingerprint of those files in the approval store (`Store::approve`, preflight F4), asked again when they change.
 //! Named `repo_config`: `absinthe_core::trust::Trust` is the project's trust (restricted mode), a separate gate.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io;
 use std::path::Path;
 
@@ -74,9 +74,11 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
     } else {
         FOLDERS.iter().for_each(|folder| files_of(root, folder, &mut paths));
     }
-    // One tree walk per launch: 0.66 s warm (1.7 s cold) on AbsintheIDE with its 35 GB `target/` (Task 5),
-    // so the build outputs are not walked, unless inside an agent folder (a skill named `build`).
-    let root_dir = root.to_path_buf();
+    // One tree walk per launch: 0.66 s warm (1.7 s cold) on AbsintheIDE with its 35 GB `target/` (Task 5), so a
+    // build output is not walked when it never reaches a copy: ignored by git with nothing tracked under it. Any
+    // other (a tracked `build/.claude/skills/…`) is walked: a repository cannot hide from this gate (review S4); so is
+    // one inside an agent folder (a skill named `build`).
+    let (root_dir, pruned) = (root.to_path_buf(), ignored_untracked_dirs(root));
     let walk = ignore::WalkBuilder::new(root)
         .standard_filters(copy)
         .hidden(false)
@@ -86,7 +88,7 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
             Some(".git" | "node_modules") => false,
             Some("target" | ".venv" | "dist" | "build") if e.file_type().is_some_and(|t| t.is_dir()) => {
                 let rel = e.path().strip_prefix(&root_dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-                is_agent_config(&format!("{rel}/x"))
+                !pruned.contains(&rel) || is_agent_config(&format!("{rel}/x"))
             }
             _ => true,
         })
@@ -103,6 +105,18 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
     let mut seen = BTreeSet::new();
     let paths = paths.into_iter().filter(|p| seen.insert(fold(p)) && (copy || !ENV.contains(&fold(p).as_str())));
     paths.filter_map(|path| read(root, path)).collect()
+}
+
+/// The folders git ignores with nothing tracked under them, `/`-separated from `root` (git lists them whole and does
+/// not walk them). A read: no `core.fsmonitor` (an untrusted clone's config runs nothing), no optional lock. No git or
+/// not a repository: none, everything is walked.
+fn ignored_untracked_dirs(root: &Path) -> HashSet<String> {
+    let mut cmd = absinthe_core::process::command(Path::new("git"));
+    cmd.args(["-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]).current_dir(root).env("GIT_OPTIONAL_LOCKS", "0");
+    match cmd.as_std_mut().output() {
+        Ok(out) if out.status.success() => out.stdout.split(|b| *b == 0).filter_map(|p| std::str::from_utf8(p).ok()?.strip_suffix('/')).map(str::to_string).collect(),
+        _ => HashSet::new(),
+    }
 }
 
 /// Every file under `rel`; a link is one entry (not followed into: no loop).

@@ -12,6 +12,8 @@ import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, st
 
 /** The « Sortie » entry of a `keybindings.json` the IDE could not use (entirely or in part). */
 const KEYBINDINGS = "keybindings.json";
+/** The agents' stderr, each line naming its session. */
+export const AGENTS_OUTPUT = "Agents";
 
 /** Like the core's log (256 KiB). */
 const CAP = 256 * 1024;
@@ -23,7 +25,7 @@ export function appendNew(log: string, text: string): string {
 }
 
 /** One server's log as it grows: `lsp_log`, then the `lspLog` events; or the project's Git output (`git_output`, then
- * `gitLog`). `clear` empties the view (not the core's log). */
+ * `gitLog`), or the agents' (`agents_output`, then `agentLog`). `clear` empties the view (not the core's log). */
 function useServerLog(windowLabel: string, server: string | null): [string, () => void] {
   const [text, setText] = useState("");
   useEffect(() => {
@@ -32,13 +34,14 @@ function useServerLog(windowLabel: string, server: string | null): [string, () =
     let alive = true;
     let early: string[] | null = []; // events received before the log itself
     const git = server === GIT_OUTPUT;
+    const agents = server === AGENTS_OUTPUT;
     const off = onCore(windowLabel, (e) => {
-      if (git ? e.type !== "gitLog" : e.type !== "lspLog" || e.server !== server) return;
+      if (agents ? e.type !== "agentLog" : git ? e.type !== "gitLog" : e.type !== "lspLog" || e.server !== server) return;
       const text = (e as { text: string }).text;
       if (early) early.push(text);
       else setText((t) => (t + text).slice(-CAP));
     });
-    void off.then(() => (git ? core.gitOutput(windowLabel) : core.lspLog(server))).then((log) => {
+    void off.then(() => (agents ? core.agentsOutput() : git ? core.gitOutput(windowLabel) : core.lspLog(server))).then((log) => {
       if (!alive) return;
       setText(early!.reduce(appendNew, log).slice(-CAP));
       early = null;
@@ -55,16 +58,16 @@ export function OutputPanel(props: IDockviewPanelProps) {
   const chosen = useOutputEntry();
   const keys = projectServers(servers, workspace.root).map(([k]) => k);
   const keysError = useKeybindings().error;
-  const entries = [...(servers.configError ? [CONFIG] : []), ...(keysError ? [KEYBINDINGS] : []), ...keys, GIT_OUTPUT];
+  const entries = [...(servers.configError ? [CONFIG] : []), ...(keysError ? [KEYBINDINGS] : []), ...keys, GIT_OUTPUT, AGENTS_OUTPUT];
   const entry = chosen && entries.includes(chosen) ? chosen : entries[0] ?? null;
   const [log, clearLog] = useServerLog(windowLabel, entry);
   const menu = useContextMenu();
   const fail = useFail();
   const text = entry === CONFIG ? servers.configError ?? "" : entry === KEYBINDINGS ? keysError ?? "" : log;
-  const state = entry && entry !== CONFIG && entry !== KEYBINDINGS && entry !== GIT_OUTPUT ? servers.states.get(entry) : undefined;
+  const state = entry && entry !== CONFIG && entry !== KEYBINDINGS && entry !== GIT_OUTPUT && entry !== AGENTS_OUTPUT ? servers.states.get(entry) : undefined;
 
   // Several roots of one server: the root's folder tells them apart.
-  const name = (k: string) => (k === CONFIG || k === KEYBINDINGS || k === GIT_OUTPUT ? k : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
+  const name = (k: string) => (k === CONFIG || k === KEYBINDINGS || k === GIT_OUTPUT || k === AGENTS_OUTPUT ? k : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
   const items: MenuEntry[] = entries.map((k) => ({ type: "checkbox-item", key: k, label: name(k), checked: k === entry, onSelect: () => selectOutput(k) }));
 
   // Follows the end of the log unless the user scrolled up (also after lines arrived while the tab was hidden).
@@ -83,7 +86,7 @@ export function OutputPanel(props: IDockviewPanelProps) {
     menu.open(e, [
       { type: "item", key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
       { type: "item", key: "all", label: "Copier tout le journal", disabled: !text, onSelect: () => void copyText(text, fail) },
-      ...(entry === GIT_OUTPUT ? [{ type: "item", key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const] : []),
+      ...(entry === GIT_OUTPUT || entry === AGENTS_OUTPUT ? [{ type: "item", key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const] : []),
       ...(state ? [
         { type: "item", key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const,
         { type: "separator", key: "s" } as const,
