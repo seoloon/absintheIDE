@@ -28,10 +28,18 @@ pub trait GitRunner: Send + Sync {
 }
 
 /// The arguments `git` gets. A read (a status the IDE starts by itself) never runs a program the repository's config
-/// names: `core.fsmonitor` can be a hook path in an untrusted clone.
-fn command_args(args: &[OsString], read_only: bool) -> Vec<OsString> {
-    let fixed: &[&str] = if read_only { &["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false"] } else { &["-c", "core.quotepath=false", "-c", "color.ui=false"] };
-    fixed.iter().map(OsString::from).chain(args.iter().cloned()).collect()
+/// names: `core.fsmonitor` can be a hook path in an untrusted clone. In restricted mode (`no_hooks`), neither does a
+/// write: hooks are looked for in an empty folder.
+fn command_args(args: &[OsString], read_only: bool, no_hooks: Option<&Path>) -> Vec<OsString> {
+    let fixed: &[&str] = if read_only || no_hooks.is_some() { &["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false"] } else { &["-c", "core.quotepath=false", "-c", "color.ui=false"] };
+    let mut all: Vec<OsString> = fixed.iter().map(OsString::from).collect();
+    if let Some(empty) = no_hooks {
+        let mut hooks = OsString::from("core.hooksPath=");
+        hooks.push(empty);
+        all.extend([OsString::from("-c"), hooks]);
+    }
+    all.extend(args.iter().cloned());
+    all
 }
 
 #[cfg(unix)]
@@ -42,12 +50,15 @@ unsafe extern "C" {
 /// The local `git` (`locate::find_git`): the user's own config, credential manager and hooks apply.
 pub struct LocalGit {
     pub program: PathBuf,
+    /// Restricted mode (project not trusted, conception phase 3 §12): hooks are looked for in this empty folder, so
+    /// none runs; the repository's own stay untouched.
+    pub no_hooks: Option<PathBuf>,
 }
 
 impl GitRunner for LocalGit {
     fn run(&self, cwd: &Path, args: &[OsString], stdin: Option<Vec<u8>>, read_only: bool, cancel: CancellationToken) -> BoxFuture<'static, io::Result<GitOutput>> {
         let mut cmd = process::command(&self.program);
-        cmd.args(command_args(args, read_only)).current_dir(cwd);
+        cmd.args(command_args(args, read_only, self.no_hooks.as_deref())).current_dir(cwd);
         // Never a prompt nobody sees; LC_ALL/LANG untouched: messages stay in the user's language.
         cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat");
         if read_only {
@@ -97,10 +108,13 @@ mod tests {
     #[test]
     fn reads_never_run_the_repository_fsmonitor() {
         let args = [OsString::from("status")];
-        let read = command_args(&args, true);
+        let read = command_args(&args, true, None);
         assert!(read.windows(2).any(|w| w[0] == "-c" && w[1] == "core.fsmonitor=false"), "{read:?}");
         assert_eq!(read.last().unwrap(), "status", "git's own arguments after the -c options");
         // A write is the user's: their fsmonitor applies, as on the command line.
-        assert!(!command_args(&args, false).iter().any(|a| a == "core.fsmonitor=false"));
+        assert!(!command_args(&args, false, None).iter().any(|a| a == "core.fsmonitor=false"));
+        // Restricted mode: neither for a write.
+        let write = command_args(&args, false, Some(Path::new("/data/no-hooks")));
+        assert!(write.iter().any(|a| a == "core.fsmonitor=false") && write.iter().any(|a| a == "core.hooksPath=/data/no-hooks"), "{write:?}");
     }
 }

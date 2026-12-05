@@ -5,7 +5,7 @@ import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
   CircleAlert, CircleDot, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitCommitHorizontal, Hammer, History, House, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
-  Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, Square, SquareArrowOutUpRight,
+  Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
 } from "lucide-react";
 import { core } from "../lib/core";
@@ -22,7 +22,7 @@ import { useDebugActions } from "../debug/DebugToolbar";
 import { current, debugView } from "../debug/session";
 import { useRunOp } from "../git/confirmLoss";
 import { GIT_OUTPUT, groups, setHistoryPath, useGit } from "../git/gitStore";
-import { projectView } from "../project/projectStore";
+import { projectView, restricted } from "../project/projectStore";
 import { resolveChoice, runItems } from "../project/runConfigs";
 import { useRunActions } from "../project/RunWidget";
 import { useWorkbench, type WorkbenchValue } from "../workbench/context";
@@ -112,6 +112,9 @@ define({
 define({ id: "tab.closeAll", title: "Fermer tous les onglets", category: "Onglets", icon: XSquare, when: hasTab, run: (d) => closePanels(d.wb.dock!, d.wb.windowLabel, activePanel(d)!.group.panels.map((o) => o.id), d.dialogs) });
 shortcut("openProject", "Projet", FolderOpen);
 define({ id: "project.close", title: "Fermer le projet", category: "Projet", icon: FolderX, run: (d) => closeProjectAsking(d.wb.windowLabel, d.dialogs) });
+// Confiance (conception phase 3 §12): the banner's and the status bar badge's choice, and the way back.
+define({ id: "project.trust", title: "Faire confiance au projet", category: "Projet", icon: ShieldCheck, when: () => restricted(), run: (d) => core.projectTrustGrant(d.wb.workspace.root).catch(d.fail) });
+define({ id: "project.untrust", title: "Retirer la confiance", category: "Projet", icon: ShieldOff, when: () => projectView().trust?.trusted === true, run: (d) => core.projectTrustRevoke(d.wb.workspace.root).catch(d.fail) });
 define({ id: "project.resetLayout", title: "Réinitialiser la disposition", category: "Projet", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && resetLayout(d.wb.dock, d.wb.windowLabel) });
 define({ id: "window.home", title: "Ouvrir l’accueil", category: "Fenêtre", icon: House, run: () => core.openHomeWindow() });
 shortcut("newWindow", "Fenêtre", AppWindow);

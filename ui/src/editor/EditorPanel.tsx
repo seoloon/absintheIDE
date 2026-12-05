@@ -19,7 +19,7 @@ import { editorCommands, registerEditor } from "./commands";
 import { commandEntry } from "../commands/builtin";
 import type { Ctx } from "../commands/registry";
 import { quickActions } from "../lsp/codeActions";
-import { projectView } from "../project/projectStore";
+import { projectView, restricted } from "../project/projectStore";
 import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { isSlint, languageFor, languageName } from "./languages";
@@ -94,15 +94,17 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const verbs = list.map(runnableVerb);
     // Two of the same kind on one line (a test module and a test): the server's label tells them apart.
     const label = (verb: string, i: number) => (verbs.indexOf(verbs[i]) === verbs.lastIndexOf(verbs[i]) ? verb : `${verb} : ${list[i].label}`);
+    // Restricted mode: listed, not runnable.
+    const blocked = restricted();
     const runs = list.map((r, i): MenuEntry => ({
-      type: "item", key: String(i), label: label(verbs[i], i),
+      type: "item", key: String(i), label: label(verbs[i], i), disabled: blocked,
       onSelect: () => {
         const { args, cwd } = runnableCommand(r);
         void core.cargoTerminal(windowLabel, args, cwd).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail);
       },
     }));
     const debugs = list.map((r, i): MenuEntry => ({
-      type: "item", key: `d${i}`, label: label("Déboguer", i),
+      type: "item", key: `d${i}`, label: label("Déboguer", i), disabled: blocked,
       onSelect: () => debug.debugCargo({ name: r.label, args: [...r.args.cargoArgs, ...(r.args.cargoExtraArgs ?? [])], executableArgs: r.args.executableArgs ?? [], cwd: r.args.cwd ?? r.args.workspaceRoot ?? null }),
     })).filter((_, i) => verbs[i] !== "Mesurer");
     menu.open(e, [...runs, ...(debugs.length ? [{ type: "separator", key: "s-debug" } as MenuEntry, ...debugs] : [])]);
@@ -389,7 +391,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       ...(isSlint(path) ? [
         { type: "separator", key: "s-slint" } as const,
         { type: "item", key: "slint", label: "Aperçu Slint", shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
-        { type: "item", key: "check", label: "Valider (cargo check)", onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
+        { type: "item", key: "check", label: "Valider (cargo check)", disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
       ] : []),
       { type: "separator", key: "s-git" },
       {

@@ -42,6 +42,8 @@ export type CoreEvent =
   | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
+  /** The trusted folders changed: each window asks again whether its project is (`projectTrustGet`). */
+  | { type: "trustChanged"; trusted: string[] }
   /** A terminal's shell changed state (its integration's marks; `running` on the alternate screen too). */
   | { type: "terminalShell"; term: number; state: TermShellState };
 
@@ -74,6 +76,9 @@ export interface TaskState { task: string; term: number; running: boolean; url: 
 export interface TaskCommand { id: string; name: string; command: string; cwd: string; env: Record<string, string> }
 export type TaskOutcome = { kind: "started"; panel: PanelInfo } | { kind: "approve"; hash: string; command: TaskCommand };
 export interface ProjectState { profile: ProjectProfile | null; runs: RunConfig[]; runError: string | null; tasks: TaskState[] }
+/** Whether the window's project is trusted (conception phase 3 §12); `parent`: its parent folder; `list`: every
+ * trusted folder (« Réglages › Sécurité »). */
+export interface TrustInfo { trusted: boolean; parent: string | null; list: string[] }
 
 /** A branch (`origin/main` for a remote one); `lastCommitTime`: Unix seconds. */
 export interface GitBranch { name: string; remote: string | null; upstream: string | null; ahead: number; behind: number; head: boolean; lastCommitTime: number }
@@ -132,7 +137,9 @@ export type LspState =
   | { kind: "running"; busy: boolean }
   | { kind: "restarting"; attempt: number }
   | { kind: "failed"; message: string; install: string | null }
-  | { kind: "stopped" };
+  | { kind: "stopped" }
+  /** Not started: the project is not trusted and the server would run its code (ESLint, Tailwind). */
+  | { kind: "restricted" };
 
 /** A language-server or debug-adapter module of the IDE (« Réglages › Modules »); `size` in bytes. `missing`: not
  * shipped and not installed yet (codelldb). */
@@ -274,5 +281,10 @@ export const core = {
   runConfigSave: (window: string, config: RunConfig) => invoke<void>("run_config_save", { window, config }),
   /** A recommended tool's install command (the core's), typed in a new terminal once the user confirmed. */
   toolInstall: (window: string, id: string) => invoke<PanelInfo>("tool_install", { window, id }),
+  projectTrustGet: (window: string) => invoke<TrustInfo>("project_trust_get", { window }),
+  /** Trusts a folder (the project, its parent, one added in « Réglages › Sécurité »): the servers start again. */
+  projectTrustGrant: (path: string) => invoke<void>("project_trust_grant", { path }),
+  /** The folder is no longer trusted, nor the entries that covered it. */
+  projectTrustRevoke: (path: string) => invoke<void>("project_trust_revoke", { path }),
   gitLocate: () => invoke<{ program: string; version: [number, number, number]; source: "user" | "system" | "module" }>("git_locate"),
 };

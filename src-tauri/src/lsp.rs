@@ -10,6 +10,7 @@ use absinthe_core::fs::Fs;
 use absinthe_core::ids::{DocId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
+use absinthe_core::trust::Trust;
 use absinthe_lsp::config::Registry;
 use absinthe_lsp::process::LocalLauncher;
 use absinthe_lsp::resolve::{self, Dirs, Module};
@@ -33,7 +34,7 @@ pub fn config_dir(app_config: PathBuf) -> PathBuf {
 
 /// The defaults plus `<config>/languages.toml`; an unreadable or invalid file keeps the defaults and returns
 /// why (shown in « Sortie »). Read once at startup (small file, before any window).
-pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>) -> (Lsp, Option<String>) {
+pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, trust: Arc<std::sync::Mutex<Trust>>) -> (Lsp, Option<String>) {
     let file = config.join("languages.toml");
     let (user, unreadable) = match std::fs::read_to_string(&file) {
         Ok(text) => (Some(text), None),
@@ -45,7 +46,12 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
         registry.set_servers_dir(updated);
     }
     let error = unreadable.or(invalid).map(|e| format!("{}\n{e}\nLes réglages par défaut sont utilisés.", file.display()));
-    (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher { dirs: servers.clone() }), Arc::new(ServerEdits(app))), error)
+    // Asked at each server launch; the list is copied, not locked while links are resolved.
+    let trusted = Arc::new(move |root: &Path| {
+        let list = trust.lock().unwrap().clone();
+        list.is_trusted(root)
+    });
+    (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher { dirs: servers.clone() }), Arc::new(ServerEdits(app)), trusted), error)
 }
 
 /// `workspace/applyEdit` from a server: applied in the project holding its files (the innermost one).
@@ -187,8 +193,9 @@ async fn prettier_job(core: &Core, window: &WindowId, msg: &Value) -> Option<Pre
         let d = w.docs.get(w.docs.id_for(&path)?)?;
         (w.id, w.root.clone(), d.rope().to_string(), d.version())
     };
-    let file = path.clone();
-    let prettier = tauri::async_runtime::spawn_blocking(move || absinthe_lsp::prettier::find(&root, &file)).await.ok()??;
+    let (file, trust) = (path.clone(), core.trust.lock().unwrap().clone());
+    // Restricted mode: the server's formatter, never the project's Prettier.
+    let prettier = tauri::async_runtime::spawn_blocking(move || absinthe_lsp::prettier::find(&root, &file, trust.is_trusted(&root))).await.ok()??;
     // The shipped Node, as for the servers; `node` of the PATH when running without it.
     let node = core.servers.node().unwrap_or_else(|| "node".into());
     Some(PrettierJob { id: msg.get("id").cloned().unwrap_or_default(), ws, path, prettier, node, text, version })

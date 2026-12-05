@@ -7,6 +7,7 @@ use absinthe_core::events::{CoreEvent, EventSink};
 use absinthe_core::fs::{Fs, LocalFs};
 use absinthe_core::ids::{WindowId, WorkspaceId};
 use absinthe_core::persist::Store;
+use absinthe_core::trust::Trust;
 use absinthe_lsp::resolve::{Dirs, PLATFORM};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -42,6 +43,10 @@ pub struct Core {
     pub palette: crate::palette::FileIndexes,
     /// Each project's dependencies, once a window listed them (« Dépendances »).
     pub deps: crate::deps::Deps,
+    /// The trusted folders (conception phase 3 §12). Held briefly, never while taking another lock.
+    pub trust: Arc<Mutex<Trust>>,
+    /// The empty folder git looks for hooks in, in restricted mode (`<données>/no-hooks`).
+    pub no_hooks: std::path::PathBuf,
 }
 
 impl Core {
@@ -49,8 +54,12 @@ impl Core {
         let fs: Arc<dyn Fs> = Arc::new(LocalFs);
         let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.clone()));
         let servers = Dirs { updated: Some(data_dir.join("servers")), bundled: app.path().resource_dir().ok().map(|r| r.join("servers").join(PLATFORM)) };
-        let (lsp, lsp_config_error) = crate::lsp::create(app, config_dir, &servers, fs.clone(), sink.clone());
+        let no_hooks = data_dir.join("no-hooks");
+        let _ = std::fs::create_dir_all(&no_hooks);
         let store = Arc::new(Store::new(data_dir));
+        // Read before any project opens: the first launch of this version trusts the recent projects.
+        let trust = Arc::new(Mutex::new(Trust::load(&store)));
+        let (lsp, lsp_config_error) = crate::lsp::create(app, config_dir, &servers, fs.clone(), sink.clone(), trust.clone());
         crate::settings::apply_to_servers(&lsp, &store.load_settings());
         Self {
             app: Mutex::new(App::new()),
@@ -71,6 +80,8 @@ impl Core {
             search: Default::default(),
             palette: Default::default(),
             deps: Default::default(),
+            trust,
+            no_hooks,
         }
     }
 }

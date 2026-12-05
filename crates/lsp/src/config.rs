@@ -68,8 +68,20 @@ pub struct ServerConfig {
     pub init_options: Value,
     #[serde(default)]
     pub settings: Value,
+    /// Restricted mode (project not trusted, conception phase 3 §12). Absent: the server does not start (ESLint and
+    /// Tailwind load the project's JavaScript configuration); else it starts with these merged over its own.
+    pub restricted: Option<Restricted>,
     #[serde(default = "yes")]
     pub enabled: bool,
+}
+
+/// What a server gets in restricted mode, over its `init_options` and `settings` (`{}`: nothing changes).
+#[derive(Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Restricted {
+    #[serde(default)]
+    pub init_options: Value,
+    #[serde(default)]
+    pub settings: Value,
 }
 
 fn yes() -> bool {
@@ -110,7 +122,13 @@ impl Registry {
         let mut reg = Registry { languages: defaults.language, servers: defaults.server };
         let error = match user.map(toml::from_str::<File>) {
             Some(Ok(mut u)) => {
-                u.server.iter_mut().for_each(|s| s.user = true);
+                for s in &mut u.server {
+                    s.user = true;
+                    // Replacing a default (its command, its settings) keeps what restricted mode cuts.
+                    if s.restricted.is_none() {
+                        s.restricted = reg.server(&s.id).and_then(|d| d.restricted.clone());
+                    }
+                }
                 merge(&mut reg.languages, u.language, |l| &l.id);
                 merge(&mut reg.servers, u.server, |s| &s.id);
                 None
@@ -239,6 +257,9 @@ mod tests {
         assert_eq!(err, None);
         assert_eq!(reg.server("rust-analyzer").unwrap().command, "C:/outils/rust-analyzer.exe");
         assert!(reg.server("rust-analyzer").unwrap().user && !reg.server("vtsls").unwrap().user);
+        // Restricted mode: a replaced default keeps what it cuts; a new server does not start without its own rule.
+        assert!(reg.server("rust-analyzer").unwrap().restricted.as_ref().is_some_and(|r| r.settings["rust-analyzer"]["procMacro"]["enable"] == false));
+        assert_eq!(reg.server("pyright").unwrap().restricted, None);
         assert_eq!(ids(&reg, "main.py"), ["pyright"]);
         assert_eq!(ids(&reg, "a.tsx"), ["vtsls", "tailwindcss"], "eslint disabled");
     }

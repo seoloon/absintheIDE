@@ -37,8 +37,11 @@ const EXTENSIONS: [&str; 19] = ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "
 
 /// The project's `prettier.cjs` for `file`, if Prettier formats its language and a Prettier configuration (a
 /// `.prettierrc*`, `prettier.config.*`, or a `"prettier"` key in a `package.json`) lies between the file and the
-/// project root. Reads the disk.
-pub fn find(project: &Path, file: &Path) -> Option<PathBuf> {
+/// project root. Reads the disk. Never in a project not `trusted` (restricted mode): its Prettier is its code.
+pub fn find(project: &Path, file: &Path, trusted: bool) -> Option<PathBuf> {
+    if !trusted {
+        return None;
+    }
     let ext = file.extension()?.to_str()?.to_ascii_lowercase();
     if !EXTENSIONS.contains(&ext.as_str()) {
         return None;
@@ -147,13 +150,13 @@ mod tests {
         let cjs = root.join("node_modules").join("prettier").join("bin").join("prettier.cjs");
         std::fs::create_dir_all(cjs.parent().unwrap()).unwrap();
         std::fs::write(&cjs, "").unwrap();
-        assert_eq!(find(root, &file), None, "installed but not configured: the server formats");
+        assert_eq!(find(root, &file, true), None, "installed but not configured: the server formats");
         std::fs::write(root.join("package.json"), r#"{ "prettier": { "semi": false } }"#).unwrap();
-        assert_eq!(find(root, &file), Some(cjs.clone()));
+        assert_eq!(find(root, &file, true), Some(cjs.clone()));
         std::fs::remove_file(root.join("package.json")).unwrap();
         std::fs::write(root.join("src").join(".prettierrc"), "{}").unwrap();
-        assert_eq!(find(root, &file), Some(cjs));
-        assert_eq!(find(root, &root.join("src").join("main.rs")), None, "not a Prettier language");
-        assert_eq!(find(&root.join("src"), &file), None, "the package is outside the project");
+        assert_eq!(find(root, &file, true), Some(cjs));
+        assert_eq!(find(root, &root.join("src").join("main.rs"), true), None, "not a Prettier language");
+        assert_eq!(find(&root.join("src"), &file, true), None, "the package is outside the project");
     }
 }

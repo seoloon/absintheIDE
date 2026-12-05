@@ -44,6 +44,9 @@ const SHUTDOWN_ID: &str = "absinthe-shutdown";
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Whether the project a server root belongs to is trusted (`absinthe_core::trust`): asked at each launch.
+pub type Trusted = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// Applies a server's `workspace/applyEdit` to the core's documents; resolves to whether it was applied.
 pub trait EditHandler: Send + Sync {
     fn apply(&self, edit: Value) -> BoxFuture<'static, bool>;
@@ -82,9 +85,11 @@ enum Cmd {
     CancelCore(String),
     ClientGone(WindowId),
     Restart,
+    /// The trusted projects changed (`Lsp::retrust`): relaunch if this server's mode changes.
+    Retrust,
     Shutdown(oneshot::Sender<()>),
     /// The user's settings changed (`Lsp::set_settings`): merged over the server's, then sent.
-    Settings(Value),
+    Settings,
     /// Project closed: stop unless a document (of another project) is still open.
     StopIfIdle,
     // From the process readers; `launch_no` tells a relaunched process from the previous one.
@@ -139,6 +144,7 @@ struct Shared {
     sink: Arc<dyn EventSink>,
     launcher: Arc<dyn Launcher>,
     edits: Arc<dyn EditHandler>,
+    trusted: Trusted,
     servers: Mutex<HashMap<ServerKey, Handle>>,
     /// Latest `publishDiagnostics` per server key (`id@root`) and URI: windows read them when they open.
     diagnostics: Mutex<HashMap<String, HashMap<String, Value>>>,
@@ -277,8 +283,8 @@ fn push_capped(log: &mut String, text: &str) {
 }
 
 impl Lsp {
-    pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>, edits: Arc<dyn EditHandler>) -> Self {
-        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default(), channels: Mutex::default(), versions: Mutex::default(), core_ids: AtomicU64::new(0) }))
+    pub fn new(registry: Registry, fs: Arc<dyn Fs>, sink: Arc<dyn EventSink>, launcher: Arc<dyn Launcher>, edits: Arc<dyn EditHandler>, trusted: Trusted) -> Self {
+        Lsp(Arc::new(Shared { registry, fs, sink, launcher, edits, trusted, servers: Mutex::default(), diagnostics: Mutex::default(), overrides: Mutex::default(), channels: Mutex::default(), versions: Mutex::default(), core_ids: AtomicU64::new(0) }))
     }
 
     pub fn registry(&self) -> &Registry {
@@ -479,6 +485,13 @@ impl Lsp {
         self.post(key, Cmd::Restart, false);
     }
 
+    /// The trusted projects changed: each server whose mode changes (restricted or not) starts again in its new one.
+    pub fn retrust(&self) {
+        for h in self.0.servers.lock().unwrap().values() {
+            let _ = h.tx.send(Cmd::Retrust);
+        }
+    }
+
     /// `None`: not running (never started, or stopped after idling).
     pub fn state(&self, key: &ServerKey) -> Option<LspState> {
         self.0.servers.lock().unwrap().get(key).map(|h| h.state.lock().unwrap().clone())
@@ -519,10 +532,10 @@ impl Lsp {
     /// The user's settings for server `id` (e.g. `{ "rust-analyzer": { "check": { "command": "clippy" } } }`), merged
     /// over `languages.toml`'s: running servers get `workspace/didChangeConfiguration`, later ones start with them.
     pub fn set_settings(&self, id: &str, settings: Value) {
-        self.0.overrides.lock().unwrap().insert(id.to_string(), settings.clone());
+        self.0.overrides.lock().unwrap().insert(id.to_string(), settings);
         for (key, h) in self.0.servers.lock().unwrap().iter() {
             if key.server == id {
-                let _ = h.tx.send(Cmd::Settings(settings.clone()));
+                let _ = h.tx.send(Cmd::Settings);
             }
         }
     }
@@ -574,6 +587,10 @@ struct Actor {
     idle_since: Option<Instant>,
     /// `$/progress` tokens begun and not ended.
     progress: HashSet<String>,
+    /// The project was not trusted at the last launch (`Trusted`): restricted mode's options and settings.
+    restricted: bool,
+    /// vtsls: the package's TypeScript (`workspace_tsdk`), used only in a trusted project.
+    tsdk: Option<PathBuf>,
     /// rust-analyzer's `experimental/serverStatus`: false while it loads the workspace.
     quiescent: bool,
     /// Commands received while `stop_process` waited for the old process: handled next, in order.
@@ -585,14 +602,12 @@ struct Actor {
 impl Actor {
     fn spawn(shared: Arc<Shared>, key: ServerKey, mut cfg: ServerConfig, file: Option<&Path>) -> Handle {
         cfg.settings = with_root(&cfg.settings, &key.root);
-        if let Some(sdk) = file.and_then(|f| workspace_tsdk(&cfg.settings, &key.root, f)) {
-            cfg.settings["typescript"]["tsdk"] = json!(sdk.display().to_string());
-        }
+        let tsdk = file.and_then(|f| workspace_tsdk(&cfg.settings, &key.root, f));
         let (tx, rx) = mpsc::unbounded_channel();
         let state = Arc::new(Mutex::new(LspState::Starting));
         let log = Arc::new(Log { server: key.to_string(), sink: shared.sink.clone(), text: Mutex::default() });
-        let settings = shared.overrides.lock().unwrap().get(&cfg.id).map_or(cfg.settings.clone(), |o| merge(&cfg.settings, o));
-        let mux = Mux::new(MuxConfig { root: key.root.clone(), init_options: cfg.init_options.clone(), settings });
+        // Set by each launch (`launch`), which knows whether the project is trusted.
+        let mux = Mux::new(MuxConfig { root: key.root.clone(), init_options: Value::Null, settings: Value::Null });
         let actor = Actor {
             shared,
             key,
@@ -612,6 +627,8 @@ impl Actor {
             restart_at: None,
             idle_since: None,
             progress: HashSet::new(),
+            restricted: false,
+            tsdk,
             quiescent: true,
             backlog: VecDeque::new(),
             core_replies: HashMap::new(),
@@ -621,7 +638,7 @@ impl Actor {
     }
 
     fn set_state(&self, s: LspState) {
-        if matches!(s, LspState::Stopped | LspState::Failed { .. }) {
+        if matches!(s, LspState::Stopped | LspState::Failed { .. } | LspState::Restricted) {
             self.clear_diagnostics();
         }
         *self.state.lock().unwrap() = s.clone();
@@ -664,8 +681,36 @@ impl Actor {
         }
     }
 
+    /// No process, none coming by itself: requests fail at once.
     fn failed(&self) -> bool {
-        matches!(*self.state.lock().unwrap(), LspState::Failed { .. })
+        matches!(*self.state.lock().unwrap(), LspState::Failed { .. } | LspState::Restricted)
+    }
+
+    /// Whether the project is not trusted now (reads the disk: links are resolved).
+    fn untrusted(&self) -> bool {
+        !(self.shared.trusted)(&self.key.root)
+    }
+
+    /// `languages.toml`'s settings, the user's over them, then restricted mode's over everything (nothing undoes it).
+    fn settings(&self) -> Value {
+        let mut settings = self.cfg.settings.clone();
+        if let Some(sdk) = self.tsdk.as_ref().filter(|_| !self.restricted) {
+            settings["typescript"]["tsdk"] = json!(sdk.display().to_string());
+        }
+        if let Some(user) = self.shared.overrides.lock().unwrap().get(&self.cfg.id) {
+            settings = merge(&settings, user);
+        }
+        match self.cfg.restricted.as_ref().filter(|r| self.restricted && !r.settings.is_null()) {
+            Some(r) => merge(&settings, &r.settings),
+            None => settings,
+        }
+    }
+
+    fn init_options(&self) -> Value {
+        match self.cfg.restricted.as_ref().filter(|r| self.restricted && !r.init_options.is_null()) {
+            Some(r) => merge(&self.cfg.init_options, &r.init_options),
+            None => self.cfg.init_options.clone(),
+        }
     }
 
     async fn route(&mut self, routes: Vec<Route>) {
@@ -710,6 +755,17 @@ impl Actor {
         self.ran = false;
         self.progress.clear();
         self.quiescent = true;
+        self.restricted = self.untrusted();
+        self.mux.set_settings(self.settings());
+        self.mux.set_init_options(self.init_options());
+        if self.restricted && self.cfg.restricted.is_none() {
+            // Kept with its documents: trusting the project starts it (`Retrust`).
+            self.kill();
+            let routes = self.mux.abort();
+            self.route(routes).await;
+            self.set_state(LspState::Restricted);
+            return;
+        }
         self.set_state(LspState::Starting);
         let (program, args) = match self.shared.launcher.prepare(&self.cfg, &self.key.root).await {
             Ok(command) => command,
@@ -926,8 +982,9 @@ impl Actor {
                     let routes = self.mux.client_gone(&client);
                     self.route(routes).await;
                 }
-                Cmd::Settings(patch) => {
-                    let settings = merge(&self.cfg.settings, &patch);
+                Cmd::Settings => {
+                    // The user's settings are in `overrides` already: merged where they belong (`settings`).
+                    let settings = self.settings();
                     self.mux.set_settings(settings.clone());
                     // rust-analyzer ignores `settings` and asks `workspace/configuration` again: answered from the new ones.
                     if self.mux.is_initialized() {
@@ -935,7 +992,8 @@ impl Actor {
                         self.route(vec![Route::Server(change)]).await;
                     }
                 }
-                Cmd::Restart => {
+                Cmd::Retrust if self.restricted == self.untrusted() => {}
+                Cmd::Restart | Cmd::Retrust => {
                     self.crashes.clear();
                     self.stop_process().await;
                     // Asked to shut down meanwhile: not relaunched (the backlog's `Shutdown` comes next).
@@ -1123,6 +1181,10 @@ mod tests {
     }
 
     fn lsp_with(fake: &Arc<Fake>, edits: Arc<Edits>) -> (Lsp, Arc<RecordingSink>) {
+        lsp_trusting(fake, edits, Arc::new(|_: &Path| true))
+    }
+
+    fn lsp_trusting(fake: &Arc<Fake>, edits: Arc<Edits>, trusted: Trusted) -> (Lsp, Arc<RecordingSink>) {
         let sink = Arc::new(RecordingSink::default());
         // As the user would declare it, with the command that installs it.
         let user = r#"
@@ -1134,7 +1196,7 @@ mod tests {
             install = "rustup component add rust-analyzer"
         "#;
         let (registry, _) = Registry::load(Some(user));
-        (Lsp::new(registry, Arc::new(LocalFs), sink.clone(), fake.clone(), edits), sink)
+        (Lsp::new(registry, Arc::new(LocalFs), sink.clone(), fake.clone(), edits, trusted), sink)
     }
 
     #[tokio::test(start_paused = true)]
@@ -1579,6 +1641,83 @@ mod tests {
         std::fs::create_dir_all(&top).unwrap();
         std::fs::write(top.join("tsserver.js"), "").unwrap();
         assert_eq!(workspace_tsdk(&wants, root, &file), None, "vtsls finds the root's itself");
+    }
+
+    /// Restricted mode (conception phase 3 §12): no server runs the project's code; trusting the project, then no
+    /// longer, relaunches the servers whose mode changes, and only them.
+    #[tokio::test(start_paused = true)]
+    async fn restricted_settings_never_use_project_code() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, pkg) = (tmp.path().join("clone"), tmp.path().join("clone").join("app"));
+        // The package's own TypeScript and Prettier, which vtsls and « Formater » would run.
+        let typescript = pkg.join("node_modules").join("typescript").join("lib");
+        let prettier = pkg.join("node_modules").join("prettier").join("bin").join("prettier.cjs");
+        for f in [typescript.join("tsserver.js"), prettier.clone(), pkg.join(".prettierrc")] {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, "{}").unwrap();
+        }
+        let trusted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = trusted.clone();
+        // `other` was trusted all along: its server never restarts.
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, sink) = lsp_trusting(&fake, Arc::new(Edits::default()), Arc::new(move |p: &Path| flag.load(Ordering::SeqCst) || p.ends_with("other")));
+        // A user setting cannot undo restricted mode.
+        lsp.set_settings("rust-analyzer", json!({ "rust-analyzer": { "cargo": { "buildScripts": { "enable": true } } } }));
+        let at = |server: &str, root: &Path| ServerKey { server: server.into(), root: root.to_path_buf() };
+        let other = tmp.path().join("other");
+        lsp.open(&at("rust-analyzer", &other), &other.join("o.rs"), 1, Rope::from_str("x"));
+        lsp.open(&at("rust-analyzer", &root), &root.join("main.rs"), 1, Rope::from_str("x"));
+        lsp.open(&at("vtsls", &root), &pkg.join("a.ts"), 1, Rope::from_str("x"));
+        for s in ["eslint", "tailwindcss"] {
+            lsp.open(&at(s, &root), &pkg.join("a.tsx"), 1, Rope::from_str("x"));
+        }
+        let running = |k: &ServerKey| lsp.state(k) == Some(LspState::Running { busy: false });
+        until("prêts", || running(&at("rust-analyzer", &root)) && running(&at("vtsls", &root)) && running(&at("rust-analyzer", &other))).await;
+        for s in ["eslint", "tailwindcss"] {
+            until("restreint", || lsp.state(&at(s, &root)) == Some(LspState::Restricted)).await;
+        }
+        assert_eq!(fake.launches(), 3, "ESLint and Tailwind load the project's JavaScript: not started");
+        // A launch's messages, found by the document it opened.
+        let launches_of = |file: &Path| -> Vec<usize> {
+            let uri = path_to_uri(file);
+            (1..=fake.launches()).filter(|n| fake.received(*n).iter().any(|m| m["params"]["textDocument"]["uri"] == uri.as_str())).collect()
+        };
+        let launch = |file: &Path, nth: usize| fake.received(launches_of(file)[nth]);
+        let first = |msgs: &[Value], method: &str| msgs.iter().find(|m| m["method"] == method).cloned().unwrap_or_default();
+        let off = json!({ "cargo": { "buildScripts": { "enable": false } }, "procMacro": { "enable": false }, "checkOnSave": false });
+        let ra = launch(&root.join("main.rs"), 0);
+        assert_eq!(first(&ra, "initialize")["params"]["initializationOptions"], off, "read before workspace/configuration");
+        let settings = first(&ra, "workspace/didChangeConfiguration")["params"]["settings"]["rust-analyzer"].clone();
+        for p in ["/cargo/buildScripts/enable", "/procMacro/enable", "/checkOnSave"] {
+            assert_eq!(settings.pointer(p), Some(&json!(false)), "{p}: {settings}");
+        }
+        let ts = first(&launch(&pkg.join("a.ts"), 0), "workspace/didChangeConfiguration")["params"]["settings"].clone();
+        assert_eq!((ts["vtsls"]["autoUseWorkspaceTsdk"].clone(), ts["typescript"]["tsdk"].clone()), (json!(false), Value::Null), "the TypeScript shipped with the IDE");
+        assert_eq!(crate::prettier::find(&root, &pkg.join("a.ts"), false), None, "the project's Prettier never runs");
+        assert_eq!(crate::prettier::find(&root, &pkg.join("a.ts"), true), Some(prettier));
+
+        // Trusted: the four servers of the project start again (ESLint and Tailwind for the first time), not `other`'s.
+        trusted.store(true, Ordering::SeqCst);
+        lsp.retrust();
+        until("relancés", || fake.launches() == 7).await;
+        until("prêts", || ["rust-analyzer", "vtsls", "eslint", "tailwindcss"].iter().all(|s| running(&at(s, &root)))).await;
+        let ra = launch(&root.join("main.rs"), 1);
+        assert_eq!(first(&ra, "initialize")["params"]["initializationOptions"], Value::Null);
+        let enabled = first(&ra, "workspace/didChangeConfiguration")["params"]["settings"]["rust-analyzer"]["cargo"]["buildScripts"]["enable"].clone();
+        assert_eq!(enabled, json!(true), "the user's settings again");
+        let ts = first(&launch(&pkg.join("a.ts"), 1), "workspace/didChangeConfiguration")["params"]["settings"].clone();
+        assert_eq!((ts["vtsls"]["autoUseWorkspaceTsdk"].clone(), ts["typescript"]["tsdk"].clone()), (json!(true), json!(typescript.display().to_string())));
+        assert_eq!(launches_of(&other.join("o.rs")).len(), 1, "`other` was not relaunched");
+
+        // No longer trusted: restricted again, ESLint and Tailwind stopped.
+        trusted.store(false, Ordering::SeqCst);
+        lsp.retrust();
+        for s in ["eslint", "tailwindcss"] {
+            until("restreint", || lsp.state(&at(s, &root)) == Some(LspState::Restricted)).await;
+        }
+        until("relancé restreint", || fake.launches() == 9).await;
+        assert_eq!(first(&launch(&root.join("main.rs"), 2), "initialize")["params"]["initializationOptions"], off);
+        assert!(states(&sink).contains(&LspState::Restricted));
     }
 
     #[test]

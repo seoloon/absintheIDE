@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { Check, CircleX, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { Check, CircleX, LoaderCircle, ShieldOff, TriangleAlert, X } from "lucide-react";
 import { useContextMenu } from "@coresys/cscl-ui";
 import { core, onCore, type LspState } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
@@ -78,6 +78,7 @@ export function stateLabel(s: LspState): string {
     case "restarting": return `Relancé (${s.attempt}/3)`;
     case "failed": return "En échec";
     case "stopped": return "Arrêté";
+    case "restricted": return "Mode restreint : non démarré";
   }
 }
 
@@ -129,6 +130,8 @@ export function ServerStatus() {
           >
             {state.kind === "failed" ? (
               <X size={14} strokeWidth={1.75} className="text-danger" />
+            ) : state.kind === "restricted" ? (
+              <ShieldOff size={14} strokeWidth={1.75} />
             ) : state.kind === "running" && !state.busy ? (
               <Check size={14} strokeWidth={1.75} className="text-accent" />
             ) : (

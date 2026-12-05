@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
-import { Activity, ArrowDown, ArrowUp, Cpu, GitBranch, Monitor } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Cpu, GitBranch, Monitor, ShieldAlert } from "lucide-react";
 import { DropdownMenu } from "@coresys/cscl-ui";
 import { core, type AppMemory } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
@@ -11,6 +11,8 @@ import { BranchPicker } from "../git/BranchPicker";
 import { useRunOp } from "../git/confirmLoss";
 import { useGit } from "../git/gitStore";
 import { settings } from "../lib/settings";
+import { dismissTrust, useRestricted } from "../project/projectStore";
+import { useTrustActions } from "./TrustBanner";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
@@ -44,6 +46,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
 
   return (
     <footer className="mx-3 flex h-8 shrink-0 items-center gap-1 overflow-hidden">
+      <TrustBadge />
       <GitStatusItems />
       <ServerStatus />
       <TaskStatus />
@@ -99,6 +102,30 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
         </Tooltip>
       )}
     </footer>
+  );
+}
+
+/** « Mode restreint » (conception phase 3 §12): the banner's choice, from the status bar. */
+function TrustBadge() {
+  const restricted = useRestricted();
+  const a = useTrustActions();
+  if (!restricted) return null;
+  return (
+    <DropdownMenu
+      align="start"
+      items={[
+        { type: "item", key: "trust", label: "Faire confiance", onSelect: a.trust },
+        ...(a.trustParent ? [{ type: "item", key: "parent", label: `Faire confiance au dossier parent (${a.parent})`, onSelect: a.trustParent } as const] : []),
+        { type: "item", key: "stay", label: "Rester en mode restreint", onSelect: dismissTrust },
+      ]}
+      trigger={(open) => (
+        <Tooltip label="Le code du projet n’est pas exécuté (serveurs de langage, scripts de build, tâches)">
+          <button type="button" className={`${item.replace("text-text-muted", "text-accent-2")} hover:bg-surface-hover`} onClick={open}>
+            <ShieldAlert size={14} strokeWidth={1.75} />Mode restreint
+          </button>
+        </Tooltip>
+      )}
+    />
   );
 }
 

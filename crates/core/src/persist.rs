@@ -186,6 +186,11 @@ impl Store {
         self.dir.join("settings.json")
     }
 
+    /// The trusted folders (`trust::Trust`).
+    pub fn trust_file(&self) -> PathBuf {
+        self.dir.join("trusted-projects.json")
+    }
+
     fn recent_file(&self) -> PathBuf {
         self.dir.join("recent.json")
     }

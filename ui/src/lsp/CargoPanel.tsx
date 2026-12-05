@@ -11,6 +11,7 @@ import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { xtermTheme } from "../terminal/xtermTheme";
 import { appendNew } from "./OutputPanel";
+import { RESTRICTED, useRestricted } from "../project/projectStore";
 
 /** Like the core's copy of the output (256 KiB). */
 const CAP = 256 * 1024;
@@ -36,6 +37,7 @@ export function CargoPanel(props: IDockviewPanelProps) {
   const fail = useFail();
   const shortcut = useShortcutLabel();
   const running = run?.success === null;
+  const blocked = useRestricted();
 
   useEffect(() => {
     if (!host.current) return;
@@ -121,7 +123,7 @@ export function CargoPanel(props: IDockviewPanelProps) {
       { type: "item", key: "clear", label: "Effacer l’affichage", disabled: !all, onSelect: () => { term.clear(); term.write("\x1b[2J\x1b[H"); output.current = ""; } },
       { type: "separator", key: "s" },
       {
-        type: "item", key: "again", disabled: !last || running,
+        type: "item", key: "again", disabled: !last || running || blocked,
         label: last ? `Relancer « ${run!.command} »` : "Relancer la dernière commande", shortcut: last === "build" ? shortcut("cargoBuild") : undefined,
         onSelect: () => last && void core.cargoRun(windowLabel, last).catch(fail),
       },
@@ -129,14 +131,16 @@ export function CargoPanel(props: IDockviewPanelProps) {
     ]);
   };
 
-  const tool = (label: string, tip: string, Icon: LucideIcon, onClick: () => void, opts: { shortcut?: string; disabled?: boolean } = {}) => (
-    <Tooltip label={tip} shortcut={opts.shortcut} side="bottom">
+  // `blocked`: restricted mode. Shown, inert, and its tooltip says why (a `disabled` button gets no hover).
+  const tool = (label: string, tip: string, Icon: LucideIcon, onClick: () => void, opts: { shortcut?: string; disabled?: boolean; blocked?: boolean } = {}) => (
+    <Tooltip label={opts.blocked ? RESTRICTED : tip} shortcut={opts.shortcut} side="bottom">
       <button
         type="button"
         aria-label={tip}
+        aria-disabled={opts.blocked || undefined}
         disabled={opts.disabled}
-        onClick={onClick}
-        className="flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted hover:bg-surface-hover hover:text-text disabled:pointer-events-none disabled:opacity-40"
+        onClick={opts.blocked ? undefined : onClick}
+        className={`flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted disabled:pointer-events-none disabled:opacity-40 ${opts.blocked ? "cursor-default opacity-40" : "hover:bg-surface-hover hover:text-text"}`}
       >
         {/* A narrow panel keeps the icons (the tooltip names them). */}
         <Icon size={14} strokeWidth={1.75} /><span className="hidden @[34rem]:inline">{label}</span>
@@ -148,9 +152,9 @@ export function CargoPanel(props: IDockviewPanelProps) {
   return (
     <div className="flex h-full flex-col bg-surface">
       <div className="@container flex h-9 shrink-0 items-center gap-1 pl-2 pr-2.5">
-        {tool("Compiler", "Compiler (cargo build)", Hammer, () => cargo("build"), { shortcut: shortcut("cargoBuild"), disabled: running })}
-        {tool("Clippy", "Analyser avec Clippy (cargo clippy)", Paperclip, () => cargo("clippy"), { disabled: running })}
-        {tool("Tester", "Lancer les tests dans un terminal (cargo test)", FlaskConical, () => inTerminal(["test"]))}
+        {tool("Compiler", "Compiler (cargo build)", Hammer, () => cargo("build"), { shortcut: shortcut("cargoBuild"), disabled: running, blocked })}
+        {tool("Clippy", "Analyser avec Clippy (cargo clippy)", Paperclip, () => cargo("clippy"), { disabled: running, blocked })}
+        {tool("Tester", "Lancer les tests dans un terminal (cargo test)", FlaskConical, () => inTerminal(["test"]), { blocked })}
         {tool("Formater", "Formater le code (cargo fmt)", TextAlignStart, () => inTerminal(["fmt"]))}
         {tool("Arrêter", "Arrêter la commande en cours", Square, stop, { disabled: !running })}
         <span className="flex-1" />

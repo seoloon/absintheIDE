@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { core, onCore, type ProjectProfile, type RunConfig, type TaskState } from "../lib/core";
+import { core, onCore, type ProjectProfile, type RunConfig, type TaskState, type TrustInfo } from "../lib/core";
 import { refreshDebug } from "../debug/session";
 import type { RunChoice } from "./runConfigs";
 
@@ -13,9 +13,20 @@ export interface ProjectView {
   tasks: TaskState[];
   /** The run island's selection (kept per project in this browser profile). */
   chosen: RunChoice | null;
+  /** Whether the project is trusted (conception phase 3 §12); `null` until the core answered. */
+  trust: TrustInfo | null;
+  /** « Rester en mode restreint »: the banner is closed in this window (the status bar keeps the badge). */
+  trustDismissed: boolean;
 }
 
-let view: ProjectView = { profile: null, runs: [], runError: null, tasks: [], chosen: null };
+let view: ProjectView = { profile: null, runs: [], runError: null, tasks: [], chosen: null, trust: null, trustDismissed: false };
+
+/** Why a run control is disabled in restricted mode, and what a refused run says (`absinthe_core::trust::RESTRICTED`). */
+export const RESTRICTED = "Faire confiance au projet pour exécuter";
+/** Restricted mode: the project is known not to be trusted (not while the core is asked). */
+export const restricted = (v: ProjectView = view) => v.trust?.trusted === false;
+export const useRestricted = () => restricted(useProject());
+export const dismissTrust = () => set({ trustDismissed: true });
 const listeners = new Set<() => void>();
 let storageKey = "";
 
@@ -43,6 +54,10 @@ function setTask(t: TaskState) {
 /** The task's state, if it ran in this project since it opened. */
 export const taskOf = (id: string, v: ProjectView = view) => v.tasks.find((t) => t.task === id);
 
+async function loadTrust(windowLabel: string) {
+  set({ trust: await core.projectTrustGet(windowLabel) });
+}
+
 async function load(windowLabel: string) {
   const st = await core.projectProfile(windowLabel);
   set({ profile: st.profile ?? view.profile, runs: st.runs, runError: st.runError, tasks: st.tasks });
@@ -53,7 +68,7 @@ export function bindProject(windowLabel: string, workspace: number, root: string
   let saved: RunChoice | null = null;
   try { saved = JSON.parse(localStorage.getItem(storageKey) ?? "null") as RunChoice | null; } catch { /* a bad entry: none */ }
   // A window that switches project shows nothing of the previous one while the new one loads.
-  set({ profile: null, runs: [], runError: null, tasks: [], chosen: saved });
+  set({ profile: null, runs: [], runError: null, tasks: [], chosen: saved, trust: null, trustDismissed: false });
   const off = onCore(windowLabel, (e) => {
     if (e.type === "projectProfile" && e.workspace === workspace) {
       set({ profile: e.profile });
@@ -62,8 +77,10 @@ export function bindProject(windowLabel: string, workspace: number, root: string
       void refreshDebug(windowLabel).catch(() => {});
     } else if (e.type === "taskState" && e.workspace === workspace) {
       setTask({ task: e.task, term: e.term, running: e.running, url: e.url });
+    } else if (e.type === "trustChanged") {
+      void loadTrust(windowLabel).catch(() => {});
     }
   });
-  void off.then(() => load(windowLabel)).catch(() => {});
+  void off.then(() => Promise.all([load(windowLabel), loadTrust(windowLabel)])).catch(() => {});
   return () => void off.then((f) => f());
 }

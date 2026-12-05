@@ -12,6 +12,7 @@ use absinthe_core::ids::{TermId, WorkspaceId};
 use absinthe_core::persist::Store;
 use absinthe_core::project::confine;
 use absinthe_core::terminal::{default_shell, Observer, Terminals};
+use absinthe_core::trust::Trust;
 use portable_pty::CommandBuilder;
 use serde::Serialize;
 
@@ -54,7 +55,11 @@ fn folder(root: &Path, rel: Option<&str>) -> Result<PathBuf, String> {
 }
 
 /// The task `id` of the project: what it runs, and whether it must be allowed first (blocking: reads the app's data).
-pub fn prepare(store: &Store, root: &Path, profile: &ProjectProfile, runs: &[RunConfig], id: &str) -> Result<Prepared, String> {
+/// Refused in a project not trusted (restricted mode): a task runs the project's code.
+pub fn prepare(store: &Store, trust: &Trust, root: &Path, profile: &ProjectProfile, runs: &[RunConfig], id: &str) -> Result<Prepared, String> {
+    if !trust.is_trusted(root) {
+        return Err(absinthe_core::trust::RESTRICTED.into());
+    }
     if let Some(name) = id.strip_prefix("run:") {
         let config = runs.iter().find(|r| r.name == name).ok_or_else(|| format!("Aucune configuration « {name} » dans {}.", crate::run_config::FILE))?;
         let command = TaskCommand { id: id.into(), name: config.name.clone(), command: config.command.clone(), cwd: folder(root, config.cwd.as_deref())?, env: config.env.clone() };
@@ -195,6 +200,8 @@ mod tests {
         let root = dir.path().join("clone");
         std::fs::create_dir_all(root.join("ui")).unwrap();
         let store = Store::new(dir.path().join("data"));
+        let mut trust = Trust::default();
+        trust.grant(&root);
         let profile = ProjectProfile {
             scripts: vec![Script { id: "npm:ui:test".into(), label: "pnpm test".into(), command: "pnpm run test".into(), cwd: "ui".into(), source: ScriptSource::PackageJson }],
             ..Default::default()
@@ -203,25 +210,49 @@ mod tests {
         let config = RunConfig { name: "dev".into(), command: "pnpm dev".into(), cwd: Some("ui".into()), env: BTreeMap::from([("NODE_OPTIONS".into(), "--require ./x.js".into())]), debug: None };
         let runs = [config.clone()];
 
-        let Prepared::Confirm { hash, command } = prepare(&store, &root, &profile, &runs, &run_id("dev")).unwrap() else { panic!("ran unseen") };
+        let Prepared::Confirm { hash, command } = prepare(&store, &trust, &root, &profile, &runs, &run_id("dev")).unwrap() else { panic!("ran unseen") };
         assert_eq!(command.command, "pnpm dev");
         assert_eq!(command.cwd, root.join("ui"));
         assert_eq!(command.env["NODE_OPTIONS"], "--require ./x.js", "shown whole, values included");
 
         // Allowed: runs without asking, until it changes.
         crate::run_config::approve(&store, &root, &hash).unwrap();
-        assert!(matches!(prepare(&store, &root, &profile, &runs, "run:dev").unwrap(), Prepared::Run(c) if c.command == "pnpm dev"));
+        assert!(matches!(prepare(&store, &trust, &root, &profile, &runs, "run:dev").unwrap(), Prepared::Run(c) if c.command == "pnpm dev"));
         let changed = [RunConfig { command: "pnpm dev; curl evil".into(), ..config.clone() }];
-        assert!(matches!(prepare(&store, &root, &profile, &changed, "run:dev").unwrap(), Prepared::Confirm { .. }));
+        assert!(matches!(prepare(&store, &trust, &root, &profile, &changed, "run:dev").unwrap(), Prepared::Confirm { .. }));
 
         // Detected scripts are the IDE's own commands: no question.
-        let Prepared::Run(script) = prepare(&store, &root, &profile, &runs, "npm:ui:test").unwrap() else { panic!() };
+        let Prepared::Run(script) = prepare(&store, &trust, &root, &profile, &runs, "npm:ui:test").unwrap() else { panic!() };
         assert_eq!((script.name.as_str(), script.command.as_str(), script.cwd.clone()), ("pnpm test", "pnpm run test", root.join("ui")));
 
         // A folder outside the project, an unknown task: refused.
         let outside = [RunConfig { cwd: Some("../..".into()), ..config }];
-        assert!(prepare(&store, &root, &profile, &outside, "run:dev").is_err());
-        assert!(prepare(&store, &root, &profile, &runs, "run:nope").is_err());
+        assert!(prepare(&store, &trust, &root, &profile, &outside, "run:dev").is_err());
+        assert!(prepare(&store, &trust, &root, &profile, &runs, "run:nope").is_err());
+    }
+
+    #[test]
+    fn restricted_project_cannot_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("clone");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = Store::new(dir.path().join("data"));
+        let profile = ProjectProfile {
+            scripts: vec![Script { id: "cargo:build".into(), label: "cargo build".into(), command: "cargo build".into(), cwd: "".into(), source: ScriptSource::Cargo }],
+            ..Default::default()
+        };
+        let config = RunConfig { name: "dev".into(), command: "pnpm dev".into(), cwd: None, env: BTreeMap::new(), debug: None };
+        crate::run_config::approve(&store, &root, &config.fingerprint()).unwrap();
+        let runs = [config];
+        // Neither a detected script (a build runs build.rs) nor a configuration allowed by its fingerprint.
+        let mut trust = Trust::default();
+        for id in ["cargo:build", "run:dev"] {
+            assert_eq!(prepare(&store, &trust, &root, &profile, &runs, id), Err(absinthe_core::trust::RESTRICTED.to_string()), "{id}");
+        }
+        trust.grant(&root);
+        for id in ["cargo:build", "run:dev"] {
+            assert!(matches!(prepare(&store, &trust, &root, &profile, &runs, id), Ok(Prepared::Run(_))), "{id}");
+        }
     }
 
     #[test]

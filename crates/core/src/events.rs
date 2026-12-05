@@ -77,6 +77,8 @@ pub enum CoreEvent {
     /// The project's dependencies were listed again or checked (`{ sections: absinthe_project::deps::Section[],
     /// checking }`), after « Vérifier les mises à jour » or a change of a manifest or a lockfile.
     DepsUpdated { workspace: WorkspaceId, deps: serde_json::Value },
+    /// The trusted folders changed (`trust::Trust`): each window asks again whether its project is trusted.
+    TrustChanged { trusted: Vec<std::path::PathBuf> },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -113,6 +115,8 @@ pub enum LspState {
     Failed { message: String, install: Option<String> },
     /// Stopped after staying idle; starts again with the next document.
     Stopped,
+    /// Not started: the project is not trusted and the server would run its code (ESLint, Tailwind).
+    Restricted,
 }
 
 /// Test double: records every event with its target window (`None` = all windows).

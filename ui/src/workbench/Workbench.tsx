@@ -23,6 +23,7 @@ import { Mark } from "../brand/Mark";
 import { ActivityBar } from "./ActivityBar";
 import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
+import { TrustBanner } from "./TrustBanner";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
 import { isMac, windowLeaves, type ShortcutId } from "./keymap";
@@ -285,6 +286,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     <WorkbenchContext.Provider value={value}>
       <div className="flex h-full flex-col bg-bg">
         <TitleRow windowCount={win?.windowCount ?? 1} />
+        <TrustBanner />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
           <ActivityBar
             filesActive={shown.files} searchActive={shown.search} gitActive={shown.git} depsActive={shown.dependencies} routesActive={shown.routes} debugActive={shown.debug}

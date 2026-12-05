@@ -5,7 +5,7 @@ import { useFail } from "../lib/clipboard";
 import { joinPath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { chooseConfig } from "../debug/session";
-import { chooseRun, projectView, taskOf } from "./projectStore";
+import { chooseRun, projectView, restricted, RESTRICTED, taskOf } from "./projectStore";
 import type { RunChoice, RunItem } from "./runConfigs";
 
 // The task half of the title bar's run island (jet-01: « tauri dev ▾ », ▶, insect, ■), folded into `DebugToolbar`:
@@ -41,6 +41,8 @@ export function useRunActions() {
   /** Runs task `id` in a new terminal. Already running: asks to restart it. A configuration of `.absinthe/run.toml`
    * that this project's user has not allowed yet (a cloned repository's, or changed since) first shows what it runs. */
   const run = async (item: RunItem) => {
+    // Restricted mode: the reason, not a run (the core refuses it too).
+    if (restricted()) return void fail(RESTRICTED);
     if (taskOf(item.id)?.running) {
       const ok = await dialogs.confirm({ title: `« ${item.display} » est déjà en cours`, body: "L’arrêter et la relancer ?", confirmLabel: "Relancer", destructive: false });
       if (ok !== true) return;

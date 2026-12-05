@@ -7,7 +7,7 @@ import { joinPath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { useDebug } from "../debug/session";
-import { chooseRun, useProject } from "./projectStore";
+import { chooseRun, restricted, RESTRICTED, useProject } from "./projectStore";
 import { chips, resolveChoice, runItems, type RunItem } from "./runConfigs";
 import { useRunActions } from "./RunWidget";
 
@@ -34,6 +34,7 @@ export function DetectedProject() {
   const fail = useFail();
   const label = useShortcutLabel();
   const actions = useRunActions();
+  const blocked = restricted(project);
   const menu = useContextMenu();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -69,7 +70,7 @@ export function DetectedProject() {
   const summary = (p: ProjectProfile) => p.technologies.map((t) => (t.version ? `${t.label} ${t.version}` : t.label)).join(" · ");
   const blockMenu = (e: React.MouseEvent, extra: MenuEntry[] = []) => menu.open(e, [
     { type: "item", key: "details", label: "Détails…", onSelect: () => setOpen(true) },
-    ...(chosen ? [{ type: "item", key: "run", label: `Exécuter « ${chosen.display} »`, shortcut: label("runTask"), onSelect: () => actions.run(chosen) } as MenuEntry] : []),
+    ...(chosen ? [{ type: "item", key: "run", label: `Exécuter « ${chosen.display} »`, shortcut: label("runTask"), disabled: blocked, onSelect: () => actions.run(chosen) } as MenuEntry] : []),
     { type: "item", key: "edit", label: "Modifier les configurations…", onSelect: () => actions.editFile("run.toml") },
     { type: "separator", key: "s" },
     ...extra,
@@ -80,7 +81,7 @@ export function DetectedProject() {
     const item = scriptItem(s);
     menu.open(e, [
       ...(item ? [
-        { type: "item", key: "run", label: "Exécuter", onSelect: () => { setOpen(false); actions.run(item); } } as MenuEntry,
+        { type: "item", key: "run", label: "Exécuter", disabled: blocked, onSelect: () => { setOpen(false); actions.run(item); } } as MenuEntry,
         { type: "item", key: "choose", label: "Choisir dans la barre de titre", onSelect: () => chooseRun({ kind: "task", id: s.id }) } as MenuEntry,
         { type: "item", key: "save", label: "Enregistrer comme configuration…", onSelect: () => { setOpen(false); actions.saveAs(item); } } as MenuEntry,
       ] : []),
@@ -164,10 +165,11 @@ export function DetectedProject() {
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => { const item = scriptItem(s); if (item) { setOpen(false); actions.run(item); } }}
+                  onClick={() => { const item = scriptItem(s); if (item && !blocked) { setOpen(false); actions.run(item); } }}
                   onContextMenu={(e) => scriptMenu(e, s)}
-                  className={`${row} items-center py-0.5 text-left`}
-                  title={s.command}
+                  aria-disabled={blocked || undefined}
+                  className={`${row} items-center py-0.5 text-left ${blocked ? "cursor-default opacity-40" : ""}`}
+                  title={blocked ? RESTRICTED : s.command}
                 >
                   <Play size={12} strokeWidth={1.75} className="shrink-0 text-accent" />
                   <span className="min-w-0 flex-1 truncate">{s.label}</span>

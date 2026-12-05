@@ -15,6 +15,7 @@ pub mod quote;
 pub mod registry;
 pub mod settings;
 pub mod terminal;
+pub mod trust;
 pub mod watch;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

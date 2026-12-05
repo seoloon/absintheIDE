@@ -17,6 +17,9 @@
 #                          le survol et la navigation (le suivant répond s'il n'a rien), pas pour le reste
 #   init_options, settings initializationOptions, et réponses à workspace/configuration (clé = section) ;
 #                          {root} et {root_uri} y sont remplacés par la racine du serveur (chemin, URI file://)
+#   restricted             mode restreint (projet sans confiance) : init_options et settings ajoutés par-dessus les
+#                          siens (`restricted = {}` : rien ne change). Absent : le serveur ne démarre pas en mode
+#                          restreint. Un [[server]] utilisateur de même `id` sans `restricted` garde celui-ci.
 #
 # Plusieurs serveurs pour un fichier (un .tsx : vtsls, ESLint, Tailwind) : complétions et actions de code des
 # serveurs réunies, le reste demandé au premier serveur capable dans l'ordre des [[server]].
@@ -74,6 +77,16 @@ workspace_markers = [{ file = "Cargo.toml", contains = "[workspace]" }]
 module = "rust-analyzer"
 # Aucun réglage de mémoire : mesurés dans l'IDE, ils ne la baissent pas (cachePriming.enable = false l'augmente de
 # ~500 Mo, docs/perf/phase2-windows.md). Ses réglages vont dans [server.settings.rust-analyzer] (workspace/configuration).
+# Mode restreint : ni scripts de build, ni macros procédurales, ni vérification à l'enregistrement (ils exécutent du
+# code du projet). Aussi dans initializationOptions : il les lit au démarrage, avant de demander workspace/configuration.
+[server.restricted.init_options]
+cargo = { buildScripts = { enable = false } }
+procMacro = { enable = false }
+checkOnSave = false
+[server.restricted.settings.rust-analyzer]
+cargo = { buildScripts = { enable = false } }
+procMacro = { enable = false }
+checkOnSave = false
 
 [[server]]
 id = "vtsls"
@@ -86,6 +99,9 @@ module = "vtsls"
 package = "@vtsls/language-server"
 [server.settings.vtsls]
 autoUseWorkspaceTsdk = true
+# Mode restreint : le TypeScript livré, jamais node_modules/typescript du projet.
+[server.restricted.settings.vtsls]
+autoUseWorkspaceTsdk = false
 
 [[server]]
 id = "eslint"
@@ -115,6 +131,7 @@ codeAction = { disableRuleComment = { enable = true, location = "separateLine" }
 
 [[server]]
 id = "css"
+restricted = {}
 command = "vscode-css-language-server"
 args = ["--stdio"]
 languages = ["css", "scss"]
@@ -123,6 +140,7 @@ package = "vscode-langservers-extracted"
 
 [[server]]
 id = "html"
+restricted = {}
 command = "vscode-html-language-server"
 args = ["--stdio"]
 languages = ["html"]
@@ -131,6 +149,7 @@ package = "vscode-langservers-extracted"
 
 [[server]]
 id = "json"
+restricted = {}
 command = "vscode-json-language-server"
 args = ["--stdio"]
 languages = ["json"]
@@ -150,6 +169,7 @@ package = "@tailwindcss/language-server"
 
 [[server]]
 id = "taplo"
+restricted = {}
 command = "taplo"
 args = ["lsp", "stdio"]
 languages = ["toml"]
@@ -157,6 +177,7 @@ module = "taplo"
 
 [[server]]
 id = "slint-lsp"
+restricted = {}
 command = "slint-lsp"
 languages = ["slint"]
 module = "slint-lsp"
@@ -165,6 +186,7 @@ module = "slint-lsp"
 # `slint! { }` ; rust-analyzer répond partout ailleurs.
 [[server]]
 id = "slint-lsp-rust"
+restricted = {}
 command = "slint-lsp"
 languages = ["rust"]
 root_markers = [{ file = "Cargo.toml", contains = "slint" }]

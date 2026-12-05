@@ -10,6 +10,7 @@ use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{TermId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
+use absinthe_core::trust::{Trust, RESTRICTED};
 use absinthe_project::run_config::{self, RunConfig, RunConfigs};
 use absinthe_project::tasks::{prepare, Prepared, TaskCommand, TaskState, Tasks};
 use absinthe_project::ProjectProfile;
@@ -154,8 +155,8 @@ pub async fn task_run(app: AppHandle, core: State<'_, Core>, window: WindowId, i
         None => detect(&core, ws, &root).await,
     };
     let runs = if id.starts_with("run:") { RunConfigs::load(core.fs.as_ref(), &root).await?.runs } else { Vec::new() };
-    let store = core.store.clone();
-    let cmd = match blocking(move || prepare(&store, &root, &profile, &runs, &id)).await?? {
+    let (store, trust) = (core.store.clone(), core.trust.lock().unwrap().clone());
+    let cmd = match blocking(move || prepare(&store, &trust, &root, &profile, &runs, &id)).await?? {
         Prepared::Confirm { hash, command } => return Ok(TaskOutcome::Approve { hash, command }),
         Prepared::Run(c) => c,
     };
@@ -209,6 +210,83 @@ pub async fn tool_install(app: AppHandle, core: State<'_, Core>, terms: State<'_
         crate::terminals::type_when_ready(app, term_id, command).await?;
     }
     Ok(info)
+}
+
+/// Whether the project at `root` is trusted (resolves links: a few file system calls).
+pub(crate) fn trusted(core: &Core, root: &Path) -> bool {
+    let list = core.trust.lock().unwrap().clone();
+    list.is_trusted(root)
+}
+
+/// What runs the project's code (debugging, Cargo) checks first: refused, with why, in restricted mode.
+pub(crate) fn require_trust(core: &Core, root: &Path) -> Result<(), String> {
+    if trusted(core, root) { Ok(()) } else { Err(RESTRICTED.into()) }
+}
+
+/// Whether the window's project is trusted; the folder « Faire confiance au dossier parent » would trust; the list
+/// (« Réglages › Sécurité »).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustInfo {
+    trusted: bool,
+    parent: Option<PathBuf>,
+    list: Vec<PathBuf>,
+}
+
+#[tauri::command]
+pub async fn project_trust_get(core: State<'_, Core>, window: WindowId) -> Result<TrustInfo, String> {
+    let (_, root) = project(&core, &window)?;
+    let trust = core.trust.lock().unwrap().clone();
+    let trusted = blocking({
+        let (trust, root) = (trust.clone(), root.clone());
+        move || trust.is_trusted(&root)
+    })
+    .await?;
+    Ok(TrustInfo { trusted, parent: root.parent().map(Path::to_path_buf), list: trust.trusted })
+}
+
+/// « Faire confiance » (the project, its parent folder, a folder added in « Réglages › Sécurité »).
+#[tauri::command]
+pub async fn project_trust_grant(app: AppHandle, path: String) -> Result<(), String> {
+    if !Path::new(&path).is_dir() {
+        return Err(format!("{path} n'est pas un dossier"));
+    }
+    change_trust(&app, move |t| t.grant(Path::new(&path))).await
+}
+
+/// « Retirer la confiance »: the folder and the entries that covered it.
+#[tauri::command]
+pub async fn project_trust_revoke(app: AppHandle, path: String) -> Result<(), String> {
+    change_trust(&app, move |t| t.revoke(Path::new(&path))).await
+}
+
+/// Changes and saves the list (in that order, one change at a time), then: the servers whose mode changes start
+/// again, the projects whose trust changed find their Git again (hooks on or off), and every window is told.
+/// Tasks and runs under way go on; the next ones are checked again.
+async fn change_trust(app: &AppHandle, change: impl FnOnce(&mut Trust) -> bool + Send + 'static) -> Result<(), String> {
+    let core = app.state::<Core>();
+    let (trust, store) = (core.trust.clone(), core.store.clone());
+    let roots: Vec<(WorkspaceId, PathBuf)> = core.app.lock().unwrap().workspaces().map(|w| (w.id, w.root.clone())).collect();
+    let changed = blocking(move || {
+        let mut t = trust.lock().unwrap();
+        let before = t.clone();
+        if !change(&mut t) {
+            return Ok(None);
+        }
+        t.save(&store).map_err(|e| format!("{} : {e}", store.trust_file().display()))?;
+        let after = t.clone();
+        drop(t);
+        let moved: Vec<WorkspaceId> = roots.into_iter().filter(|(_, r)| before.is_trusted(r) != after.is_trusted(r)).map(|(ws, _)| ws).collect();
+        Ok::<_, String>(Some((after, moved)))
+    })
+    .await??;
+    let Some((after, moved)) = changed else { return Ok(()) };
+    core.lsp.retrust();
+    for ws in moved {
+        tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
+    }
+    core.sink.to_all(CoreEvent::TrustChanged { trusted: after.trusted });
+    Ok(())
 }
 
 #[cfg(test)]

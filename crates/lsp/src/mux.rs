@@ -173,6 +173,11 @@ impl Mux {
         self.cfg.settings = settings;
     }
 
+    /// `initializationOptions` of the next `start`.
+    pub fn set_init_options(&mut self, init_options: Value) {
+        self.cfg.init_options = init_options;
+    }
+
     pub fn open_documents(&self) -> usize {
         self.docs.len()
     }

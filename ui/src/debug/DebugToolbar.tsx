@@ -11,7 +11,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { keepsShiftF10, type ShortcutId } from "../workbench/keymap";
 import { bindShortcuts } from "../workbench/shortcuts";
 import { chooseConfig, current, debugView, pause, refreshDebug, setBusy, startConfig, step, stopCurrent, useDebug } from "./session";
-import { useProject } from "../project/projectStore";
+import { restricted, RESTRICTED, useProject } from "../project/projectStore";
 import { resolveChoice, runItems } from "../project/runConfigs";
 import { choiceEntries, runTooltip, useRunActions } from "../project/RunWidget";
 
@@ -106,11 +106,12 @@ export function useDebugActions() {
   };
 
   const debugFile = (path: string, noDebug = false) =>
-    void once(() => core.debugPropose(windowLabel, { path }).then((p) => confirmAndStart(p, noDebug))).catch(fail);
+    restricted() ? void fail(RESTRICTED) : void once(() => core.debugPropose(windowLabel, { path }).then((p) => confirmAndStart(p, noDebug))).catch(fail);
 
   /** « Déboguer » of a rust-analyzer runnable: built as the project's Cargo run (its panel shows it, ■ stops it), then
    * its configuration. */
   const debugCargo = (target: CargoTarget) => {
+    if (restricted()) return void fail(RESTRICTED);
     showPanel("cargo");
     setBusy("Compilation…");
     void once(() => core.debugPropose(windowLabel, { cargo: target })
@@ -129,6 +130,8 @@ export function useDebugActions() {
     const v = debugView();
     if (!noDebug && v.active != null) return void step("continue").catch(fail);
     if (v.sessions.length || v.busy || inFlight) return;
+    // Restricted mode: a session started before goes on (above), no new one.
+    if (restricted()) return void fail(RESTRICTED);
     if (v.chosen) return void once(() => start(v.chosen!, noDebug)).catch(fail);
     const path = activeEditorPath(dock);
     if (path && nodeScript(path)) return debugFile(path, noDebug);
@@ -179,6 +182,7 @@ export function DebugToolbar({ className }: { className: string }) {
   const session = current(v);
   const stopped = v.active != null;
   const script = activeEditorPath(dock);
+  const blocked = restricted(project);
 
   const items = runItems(project.profile, project.runs);
   const launches = v.configs.map((c) => c.name);
@@ -230,7 +234,7 @@ export function DebugToolbar({ className }: { className: string }) {
   const items_: MenuEntry[] = [
     ...choiceEntries(items, launches, choice),
     { type: "separator", key: "s" },
-    ...(task ? [{ type: "item", key: "run", label: `Exécuter « ${task.display} »`, shortcut: label("runTask"), onSelect: () => tasks.run(task) } as MenuEntry] : []),
+    ...(task ? [{ type: "item", key: "run", label: `Exécuter « ${task.display} »`, shortcut: label("runTask"), disabled: blocked, onSelect: () => tasks.run(task) } as MenuEntry] : []),
     { type: "item", key: "stop", label: "Arrêter", shortcut: label(session ? "debugStop" : "stopTask"), disabled: !session && !stopTarget, onSelect: stop },
     { type: "separator", key: "s2" },
     ...(task && task.source !== "run" ? [{ type: "item", key: "save", label: "Enregistrer comme configuration…", onSelect: () => tasks.saveAs(task) } as MenuEntry] : []),
@@ -240,9 +244,10 @@ export function DebugToolbar({ className }: { className: string }) {
     { type: "item", key: "reload", label: "Relire .absinthe/launch.toml", onSelect: () => void refreshDebug(windowLabel) },
   ];
 
-  const button = (id: ShortcutId, text: ReactNode, aria: string, icon: React.ReactNode, onClick: () => void, opts: { disabled?: boolean; color?: string } = {}) => (
-    <Tooltip label={text} shortcut={label(id)} side="bottom">
-      <button type="button" aria-label={aria} onClick={onClick} disabled={opts.disabled} className={`${iconBtn} ${opts.color ?? "text-text-muted hover:text-text"}`}>
+  // `blocked`: restricted mode. Shown, inert, and its tooltip says why (a `disabled` button gets no hover).
+  const button = (id: ShortcutId, text: ReactNode, aria: string, icon: React.ReactNode, onClick: () => void, opts: { disabled?: boolean; color?: string; blocked?: boolean } = {}) => (
+    <Tooltip label={opts.blocked ? RESTRICTED : text} shortcut={label(id)} side="bottom">
+      <button type="button" aria-label={aria} aria-disabled={opts.blocked || undefined} onClick={opts.blocked ? undefined : onClick} disabled={opts.disabled} className={`${iconBtn} ${opts.blocked ? "cursor-default text-text-muted opacity-40" : opts.color ?? "text-text-muted hover:text-text"}`}>
         {icon}
       </button>
     </Tooltip>
@@ -287,8 +292,8 @@ export function DebugToolbar({ className }: { className: string }) {
         <>
           {button(task ? "runTask" : "debugRun", task ? runTooltip(task) : "Lancer sans débogage", "Exécuter",
             <svg width={16} height={16} viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z" fill="currentColor" /></svg>,
-            play, { disabled: !!v.busy || !choice, color: "text-accent" })}
-          {button("debugStart", task && !debugName ? `Aucune configuration de débogage liée à « ${task.display} » : menu ▾ › Créer une configuration de débogage` : "Déboguer", "Déboguer", <Bug />, bug, { disabled: !!v.busy })}
+            play, { disabled: !!v.busy || !choice, color: "text-accent", blocked })}
+          {button("debugStart", task && !debugName ? `Aucune configuration de débogage liée à « ${task.display} » : menu ▾ › Créer une configuration de débogage` : "Déboguer", "Déboguer", <Bug />, bug, { disabled: !!v.busy, blocked })}
         </>
       )}
       {button(session ? "debugStop" : "stopTask", "Arrêter", "Arrêter",

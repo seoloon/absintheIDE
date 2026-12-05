@@ -161,7 +161,8 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     let mut refused = None;
     let (repo, missing) = match locate::find_git(user.as_deref(), &modules).await {
         Err(missing) => (None, Some(missing)),
-        Ok(found) => match Repo::discover(Arc::new(LocalGit { program: found.program }), &root).await {
+        // Restricted mode: no hook runs (`project_trust_grant` / `revoke` open the project's Git again).
+        Ok(found) => match Repo::discover(Arc::new(LocalGit { program: found.program, no_hooks: (!crate::project::trusted(&core, &root)).then(|| core.no_hooks.clone()) }), &root).await {
             Ok(repo) => (repo, None),
             Err(e) => {
                 refused = Some(describe(&e));

@@ -117,6 +117,7 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
         return Err(format!("commande Cargo inconnue : {command}"));
     }
     let (ws, root) = project(&core, &window)?;
+    crate::project::require_trust(&core, &root)?;
     run(&app, &core, ws, find_cargo_dir(root).await?, vec![command], None)
 }
 
@@ -377,9 +378,14 @@ pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<
         return Err(format!("commande Cargo refusée : {}", args.join(" ")));
     }
     let line = command_line(&args)?;
+    let root = project(&core, &window)?.1;
+    // `cargo fmt` builds and runs nothing of the project.
+    if args[0] != "fmt" {
+        crate::project::require_trust(&core, &root)?;
+    }
     let cwd = match cwd {
         Some(c) => c,
-        None => find_cargo_dir(project(&core, &window)?.1).await?.ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
+        None => find_cargo_dir(root).await?.ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
     };
     let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(cwd), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
