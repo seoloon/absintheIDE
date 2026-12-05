@@ -78,6 +78,8 @@ pub enum AgentError {
     Protocol(String),
     NoSession,
     Exited,
+    /// A permission answered already (or cancelled): it is answered once.
+    NotWaiting,
 }
 
 impl AgentError {
@@ -96,6 +98,7 @@ impl std::fmt::Display for AgentError {
             AgentError::Rpc { message, code, .. } => write!(f, "{message} (code {code})"),
             AgentError::NoSession => f.write_str("aucune session ouverte avec l'agent."),
             AgentError::Exited => f.write_str("le processus de l'agent s'est arrêté."),
+            AgentError::NotWaiting => f.write_str("cette demande n'attend plus de réponse."),
         }
     }
 }

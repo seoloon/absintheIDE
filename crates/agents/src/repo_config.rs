@@ -14,14 +14,19 @@ use serde_json::Value;
 /// The approval kind in the store.
 pub const APPROVED: &str = "agent-config-approved";
 
-/// The files each agent reads from the project, relative to its root. `.codex/`: every file of the folder.
-const FILES: [&str; 5] = [".claude/settings.json", ".claude/settings.local.json", ".mcp.json", "opencode.json", ".gemini/settings.json"];
+/// The files the agents read from the project, relative to its root, and the folders all of whose files count
+/// (settings, hooks and their scripts, plugins, extensions, rules): any of them present needs a confirmation (review I4).
+const FILES: [&str; 3] = [".mcp.json", "opencode.json", "opencode.jsonc"];
+const FOLDERS: [&str; 4] = [".claude", ".codex", ".gemini", ".opencode"];
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentConfigFile {
     /// Relative to the project, `/`-separated.
     pub path: String,
+    /// Every top-level setting, sorted: `name`, or `name : its keys` for a table. Empty: not JSON or TOML, or
+    /// unreadable (shown by path, covered by `hash`).
+    pub keys: Vec<String>,
     /// The commands it runs (hooks, helpers) or lets the agent run unasked (allow-lists), as written.
     pub hooks: Vec<String>,
     /// `name : command args` or `name : url`.
@@ -37,54 +42,69 @@ pub enum ConfigTrust {
     NeedsConfirmation(Vec<AgentConfigFile>),
 }
 
-/// The project's agent configuration files that run something, sorted by path. Blocking (small files).
+/// The project's agent configuration files, sorted by path. Blocking (small files).
 pub fn scan(project: &Path) -> Vec<AgentConfigFile> {
     let mut paths: Vec<String> = FILES.iter().map(|f| f.to_string()).collect();
-    if let Ok(dir) = std::fs::read_dir(project.join(".codex")) {
-        paths.extend(dir.flatten().filter(|e| e.path().is_file()).map(|e| format!(".codex/{}", e.file_name().to_string_lossy())));
+    for folder in FOLDERS {
+        files_of(project, folder, &mut paths);
     }
     let mut out: Vec<AgentConfigFile> = paths.into_iter().filter_map(|path| read(project, path)).collect();
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out
 }
 
+/// Every file under `rel`; a link is one entry (not followed into: no loop).
+fn files_of(project: &Path, rel: &str, out: &mut Vec<String>) {
+    let Ok(dir) = std::fs::read_dir(project.join(rel)) else { return };
+    for e in dir.flatten() {
+        let path = format!("{rel}/{}", e.file_name().to_string_lossy());
+        match e.file_type() {
+            Ok(t) if t.is_dir() => files_of(project, &path, out),
+            _ => out.push(path),
+        }
+    }
+}
+
 fn read(project: &Path, path: String) -> Option<AgentConfigFile> {
-    let bytes = std::fs::read(project.join(&path)).ok()?;
-    let (mut hooks, mut servers) = (Vec::new(), Vec::new());
-    let claude = path.starts_with(".claude/");
-    if path.ends_with(".toml") {
-        if let Ok(doc) = toml::from_slice::<toml::Value>(&bytes).map(|t| serde_json::to_value(t).unwrap_or_default()) {
-            // Codex: `notify` runs a program after each turn; `[mcp_servers.<name>]`.
-            hooks.extend(doc.get("notify").and_then(words));
-            list_servers(doc.get("mcp_servers"), &mut servers);
-        }
+    let file = project.join(&path);
+    // A link that reads as nothing (to a folder, or dangling) is still shown, by its target.
+    let bytes = match std::fs::read(&file) {
+        Ok(b) => b,
+        Err(_) => std::fs::read_link(&file).ok()?.to_string_lossy().into_owned().into_bytes(),
+    };
+    let doc = if path.ends_with(".toml") {
+        toml::from_slice::<toml::Value>(&bytes).ok().and_then(|t| serde_json::to_value(t).ok())
     } else if path.ends_with(".json") {
-        match serde_json::from_slice::<Value>(&bytes) {
-            Ok(doc) => {
-                commands(&doc, &mut hooks);
-                for helper in ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"] {
-                    hooks.extend(doc.get(helper).and_then(Value::as_str).map(String::from));
-                }
-                let allow = doc.pointer("/permissions/allow").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-                hooks.extend(allow.map(|a| format!("autorisé sans demander : {a}")));
-                list_servers(doc.get("mcpServers").or_else(|| doc.get("mcp")), &mut servers);
-            }
-            // Unreadable here, maybe not for the agent: shown, with nothing listed.
-            Err(_) => return Some(AgentConfigFile { path, hooks, servers, hash: fingerprint(&bytes) }),
+        serde_json::from_slice::<Value>(&bytes).ok()
+    } else {
+        None
+    };
+    let (mut keys, mut hooks, mut servers) = (Vec::new(), Vec::new(), Vec::new());
+    if let Some(doc) = doc {
+        for (k, v) in doc.as_object().into_iter().flatten() {
+            keys.push(match v.as_object() {
+                Some(m) if !m.is_empty() => format!("{k} : {}", m.keys().cloned().collect::<Vec<_>>().join(", ")),
+                _ => k.clone(),
+            });
         }
+        commands(&doc, &mut hooks);
+        // Codex: `notify` runs a program after each turn.
+        hooks.extend(doc.get("notify").and_then(words));
+        for helper in ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"] {
+            hooks.extend(doc.get(helper).and_then(Value::as_str).map(String::from));
+        }
+        let allow = doc.pointer("/permissions/allow").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+        hooks.extend(allow.map(|a| format!("autorisé sans demander : {a}")));
+        list_servers(doc.get("mcpServers").or_else(|| doc.get("mcp")).or_else(|| doc.get("mcp_servers")), &mut servers);
     }
-    // Claude Code's settings are mostly harmless (model, theme): asked only when they run or allow something.
-    if claude && hooks.is_empty() {
-        return None;
-    }
-    Some(AgentConfigFile { path, hooks, servers, hash: fingerprint(&bytes) })
+    Some(AgentConfigFile { path, keys, hooks, servers, hash: fingerprint(&bytes) })
 }
 
 /// Every `command` of the document outside its server lists (hooks, status line…).
 fn commands(v: &Value, out: &mut Vec<String>) {
     match v {
         Value::Object(m) => {
-            for (k, v) in m.iter().filter(|(k, _)| !matches!(k.as_str(), "mcpServers" | "mcp" | "permissions")) {
+            for (k, v) in m.iter().filter(|(k, _)| !matches!(k.as_str(), "mcpServers" | "mcp" | "mcp_servers" | "permissions")) {
                 match (k.as_str(), words(v)) {
                     ("command", Some(c)) => out.push(c),
                     _ => commands(v, out),
@@ -123,7 +143,26 @@ fn set_hash(files: &[AgentConfigFile]) -> String {
 
 /// Whether a session may start without asking: no file, or the same files the user confirmed.
 pub fn check(store: &Store, project: &Path) -> ConfigTrust {
-    let files = scan(project);
+    decide(store, project, scan(project))
+}
+
+/// Where the session copy's own files are shown, before their path.
+pub const COPY_PREFIX: &str = "copie de session/";
+
+/// Before each agent process (review I3): the project's files and those of the session copy, which the agent reads
+/// and may have written itself; a copy file differing from the project's is shown apart (`COPY_PREFIX`).
+pub fn check_session(store: &Store, project: &Path, copy: &Path) -> ConfigTrust {
+    let mut files = scan(project);
+    for mut f in scan(copy) {
+        if !files.iter().any(|p| p.path == f.path && p.hash == f.hash) {
+            f.path = format!("{COPY_PREFIX}{}", f.path);
+            files.push(f);
+        }
+    }
+    decide(store, project, files)
+}
+
+fn decide(store: &Store, project: &Path, files: Vec<AgentConfigFile>) -> ConfigTrust {
     if files.is_empty() || store.is_approved(project, APPROVED, &set_hash(&files)) {
         ConfigTrust::Trusted
     } else {

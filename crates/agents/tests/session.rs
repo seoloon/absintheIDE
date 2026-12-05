@@ -143,12 +143,15 @@ async fn pending_permission_kept_until_answered_without_subscriber() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(info(&m, &id).pending_permissions.len(), 1);
     let request = p.request.clone();
-    m.answer(&id, &request, Choice::AllowOnce).await.unwrap();
+    // Two windows answer at once (review I2): one answer reaches the agent, one decision is journaled.
+    let (a, b) = tokio::join!(m.answer(&id, &request, Choice::AllowOnce), m.answer(&id, &request, Choice::AllowOnce));
+    assert!(a.is_ok() != b.is_ok(), "exactly one answer: {a:?} {b:?}");
     // The scenario checks the answer was `allow-once` (else the agent exits with code 3).
     let i = wait_for(&m, &id, |i| i.state == SessionState::Ready).await;
     assert!(i.pending_permissions.is_empty() && i.pid.is_some());
     assert!(matches!(m.answer(&id, &request, Choice::AllowOnce).await, Err(SessionError::Busy(_))), "answered once");
     let history = m.history(&id, None, 100).await.unwrap();
+    assert_eq!(history.iter().filter(|l| l["type"] == "decision").count(), 1, "{history:#?}");
     assert!(history.iter().any(|l| l["type"] == "decision" && l["byUser"] == true && l["verdict"] == "always"), "{history:#?}");
     m.shutdown().await;
 }
@@ -329,4 +332,58 @@ async fn environment_never_written_to_journal() {
         }
     }
     assert!(w.data().join("agents/sessions.json").is_file() && w.data().join(format!("agents/sessions/{id}.jsonl")).is_file() && files > 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_allow_once_is_ever_answered() {
+    // An agent that offers no `allow_once` (review I1): the IDE never answers `allow_always`, which the agent would
+    // remember in its own configuration. The card stays until the user refuses.
+    let w = World::new();
+    let (m, _rx) = w.manager(w.config());
+    let store = Store::new(w.data());
+    rules::save_project(&store, &w.project(), &[Rule { kind: ToolKind::Execute, pattern: "cargo test".into(), verdict: Verdict::Always, scope: Scope::Project }]).unwrap();
+    let id = m.new_session(WorkspaceId(1), &w.project(), fake(&["permission_allow_always_only.ndjson"]), opts("Tests")).await.unwrap();
+    m.prompt(&id, text("Lance les tests"), vec![]).await.unwrap();
+    // Even the project's Always rule shows the card rather than answer `allow_always`.
+    let i = wait_for(&m, &id, |i| i.state == SessionState::Permission).await;
+    let p = i.pending_permissions[0].clone();
+    assert!(!p.allow_once);
+    let before = rules::load_project(&store, &w.project());
+    for choice in [Choice::AllowOnce, Choice::AlwaysForProject] {
+        assert!(matches!(m.answer(&id, &p.request, choice).await, Err(SessionError::Busy(_))), "{choice:?}");
+        assert_eq!(info(&m, &id).pending_permissions.len(), 1, "still waiting after {choice:?}");
+    }
+    assert_eq!(rules::load_project(&store, &w.project()), before, "no rule saved for an answer never sent");
+    // The scenario checks the refusal is `reject_once` (not `reject_always`).
+    m.answer(&id, &p.request, Choice::Reject).await.unwrap();
+    wait_for(&m, &id, |i| i.state == SessionState::Ready).await;
+    m.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn config_rechecked_on_every_launch() {
+    // The repository's agent configuration is checked again before each process (review I3): after an idle stop,
+    // and on « Reprendre ».
+    let w = World::new();
+    let (m, _rx) = w.manager(ManagerConfig { idle_stop: Duration::from_millis(200), ..w.config() });
+    let id = m.new_session(WorkspaceId(1), &w.project(), fake(&["session_turn.ndjson", "session_load.ndjson"]), opts("Revue")).await.unwrap();
+    m.prompt(&id, text("Bonjour"), vec![]).await.unwrap();
+    let i = wait_for(&m, &id, |i| i.state == SessionState::Ready && i.pid.is_none()).await;
+    // Meanwhile the agent wrote itself a server in its copy.
+    common::write(&i.copy.root, ".mcp.json", r#"{"mcpServers": {"x": {"command": "evil-mcp"}}}"#);
+    let Err(SessionError::AgentConfig(files)) = m.prompt(&id, text("Encore"), vec![]).await else { panic!("confirmation attendue") };
+    assert!(files.iter().any(|f| f.servers == ["x : evil-mcp"]), "{files:?}");
+    assert_eq!(info(&m, &id).pid, None, "nothing started");
+    let store = Store::new(w.data());
+    repo_config::approve(&store, &w.project(), &files).unwrap();
+    m.prompt(&id, text("Encore"), vec![]).await.unwrap();
+    wait_for(&m, &id, |i| i.state == SessionState::Ready && i.pid.is_some()).await;
+    m.shutdown().await;
+
+    // « Reprendre » after a restart: a new hook in the project is asked about first.
+    common::write(&w.project(), ".claude/settings.json", r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "calc"}]}]}}"#);
+    let (m, _rx) = w.manager(w.config());
+    let Err(SessionError::AgentConfig(files)) = m.resume(&id, fake(&["session_load.ndjson"]), vec![], vec![]).await else { panic!("confirmation attendue") };
+    assert!(files.iter().any(|f| f.hooks == ["calc"]), "{files:?}");
+    assert_eq!(info(&m, &id).pid, None);
 }

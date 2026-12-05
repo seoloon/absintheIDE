@@ -156,6 +156,12 @@ fn split(line: &str, shell: ShellKind) -> (Vec<Vec<String>>, bool) {
     while i < chars.len() {
         let c = chars[i];
         let next = chars.get(i + 1).copied();
+        // Quoting this reader does not model, so the line cannot be read with certainty (review C1): PowerShell's
+        // typographic quotes (U+2018–U+201F, they close `'` and `"` strings) and bash's `$'…'` (ANSI-C, `\'` inside)
+        // and `$"…"` (translated), in either shell's reading.
+        if ('\u{2018}'..='\u{201F}').contains(&c) || (quote.is_none() && c == '$' && matches!(next, Some('\'' | '"'))) {
+            simple = false;
+        }
         match quote {
             Some('\'') => {
                 if c == '\'' && ps && next == Some('\'') {
@@ -270,7 +276,7 @@ mod tests {
             assert_eq!(commands("a && b || c; d | e & f", shell), Some(s(&[&["a"], &["b"], &["c"], &["d"], &["e"], &["f"]])));
             assert_eq!(commands("echo 'a; b' \"c | d\"", shell), Some(s(&[&["echo", "a; b", "c | d"]])));
             for compound in ["a $(b)", "a > f", "a < f", "(a)", "{ a; }", "a
-b", "a \"$(b)\"", "a 'open"] {
+b", "a \"$(b)\"", "a 'open", r"a $'b\' ; c'", "a $\"b\"", "a 'b\u{2019}; c'", "a \u{201C}b\u{201D}"] {
                 assert_eq!(commands(compound, shell), None, "{shell:?} {compound:?}");
             }
         }

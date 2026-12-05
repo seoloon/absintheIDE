@@ -360,7 +360,7 @@ impl AcpClient {
         self.shared.send(json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.session()?}})).await?;
         let waiting = std::mem::take(&mut *self.shared.permissions.lock().unwrap());
         for id in waiting {
-            self.answer_permission(id, PermissionOutcome::Cancelled).await?;
+            self.send_answer(id, PermissionOutcome::Cancelled).await?;
         }
         Ok(())
     }
@@ -370,8 +370,21 @@ impl AcpClient {
         self.request("session/set_mode", params, Some(SET_MODE_TIMEOUT)).await.map(drop)
     }
 
+    /// Answers a request still waiting, once: a second answer (or one after `cancel`) is `NotWaiting`.
     pub async fn answer_permission(&self, req: RequestId, outcome: PermissionOutcome) -> Result<(), AgentError> {
-        self.shared.permissions.lock().unwrap().retain(|id| *id != req);
+        let waiting = {
+            let mut p = self.shared.permissions.lock().unwrap();
+            let before = p.len();
+            p.retain(|id| *id != req);
+            p.len() < before
+        };
+        if !waiting {
+            return Err(AgentError::NotWaiting);
+        }
+        self.send_answer(req, outcome).await
+    }
+
+    async fn send_answer(&self, req: RequestId, outcome: PermissionOutcome) -> Result<(), AgentError> {
         self.shared.send(json!({"jsonrpc": "2.0", "id": req, "result": {"outcome": outcome}})).await
     }
 }

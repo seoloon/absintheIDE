@@ -62,6 +62,9 @@ pub struct PendingPermission {
     pub options: Vec<PermissionOption>,
     /// « Toujours pour ce projet » can be offered: one simple command, or one path in the copy.
     pub can_always: bool,
+    /// The agent offers `allow_once`, the only allowing answer the IDE gives (no `allow_always`: the agent would
+    /// remember it in its own configuration). `false`: only « Refuser » can be answered.
+    pub allow_once: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

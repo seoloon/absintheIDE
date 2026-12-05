@@ -152,7 +152,9 @@ async fn permission_roundtrip() {
     // The turn waits for the answer (no time limit): nothing else comes until then.
     assert!(timeout(Duration::from_millis(300), a.events.recv()).await.is_err());
     // The scenario checks the answer received; a wrong one makes the fake agent exit with code 3.
-    a.client.answer_permission(id, PermissionOutcome::Selected { option_id: "allow-once".into() }).await.unwrap();
+    a.client.answer_permission(id.clone(), PermissionOutcome::Selected { option_id: "allow-once".into() }).await.unwrap();
+    // Answered once: a second answer never reaches the agent.
+    assert_eq!(a.client.answer_permission(id, PermissionOutcome::Cancelled).await, Err(AgentError::NotWaiting));
     let SessionEvent::ToolCallUpdate(done) = a.next().await else { panic!() };
     assert_eq!(done.tool_call_id, "t2");
     assert_eq!(turn.await.unwrap().unwrap(), StopReason::EndTurn);

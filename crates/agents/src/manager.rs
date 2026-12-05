@@ -281,7 +281,7 @@ impl SessionManager {
             l.turn += 1;
             l.client.is_none()
         };
-        if stopped {
+        let relaunch = if stopped {
             let agent = s.live.lock().unwrap().agent.is_some();
             let sid = {
                 let i = s.info.lock().unwrap();
@@ -290,8 +290,12 @@ impl SessionManager {
             let Some(sid) = sid else {
                 return Err(busy("le processus de l'agent est arrêté : « Reprendre » la session ou « Nouvelle session avec ce contexte »."));
             };
-            inner.relaunch(&s, sid).await?;
-        }
+            inner.ensure_copy(&s).await?;
+            Some(sid)
+        } else {
+            None
+        };
+        // Synced before a relaunch: the new process's configuration check sees what it will read.
         {
             let mut copy = s.copy.lock().await;
             let copy = copy.as_mut().ok_or_else(|| busy("la copie de session n'existe plus."))?;
@@ -300,6 +304,9 @@ impl SessionManager {
             if !both.is_empty() {
                 inner.log(&s, Entry::Note { text: format!("Modifié de votre côté et par l'agent, laissé tel quel dans la copie : {}", both.join(", ")) });
             }
+        }
+        if let Some(sid) = relaunch {
+            inner.relaunch(&s, sid).await?;
         }
         let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy("le processus de l'agent s'est arrêté."))?;
         inner.log(&s, Entry::User { blocks: blocks.clone() });
@@ -341,26 +348,39 @@ impl SessionManager {
     pub async fn answer(&self, id: &SessionId, request: &RequestId, choice: Choice) -> Result<(), SessionError> {
         let inner = &self.inner;
         let s = inner.get(id)?;
-        let p = s.info.lock().unwrap().pending_permissions.iter().find(|p| p.request == *request).cloned().ok_or_else(|| busy("cette demande a déjà reçu une réponse."))?;
-        let (verdict, rule) = match choice {
-            Choice::AllowOnce => (Verdict::Always, None),
-            Choice::Reject => (Verdict::Never, None),
-            Choice::AlwaysForProject => {
-                let (root, project) = s.paths();
-                let rule = rules::rule_for(&PermissionRequestView::of(&p.tool_call), &root).ok_or(SessionError::CannotAlways)?;
-                let mut all = rules::load_project(&inner.store, &project);
-                if !all.contains(&rule) {
-                    all.push(rule.clone());
-                    rules::save_project(&inner.store, &project, &all).map_err(SessionError::Io)?;
-                }
-                (Verdict::Always, Some(rule.pattern))
-            }
+        let answered = || busy("cette demande a déjà reçu une réponse.");
+        let p = s.info.lock().unwrap().pending_permissions.iter().find(|p| p.request == *request).cloned().ok_or_else(answered)?;
+        // Everything that can refuse comes before the request is taken: a refusal leaves the card as it was.
+        let verdict = if choice == Choice::Reject { Verdict::Never } else { Verdict::Always };
+        let answer = outcome(&p.options, verdict).ok_or_else(|| busy("l'agent ne propose pas « Autoriser une fois » : seul « Refuser » peut lui être répondu."))?;
+        let (root, project) = s.paths();
+        let rule = match choice {
+            Choice::AlwaysForProject => Some(rules::rule_for(&PermissionRequestView::of(&p.tool_call), &root).ok_or(SessionError::CannotAlways)?),
+            _ => None,
         };
         let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy("le processus de l'agent est arrêté."))?;
-        client.answer_permission(request.clone(), outcome(&p.options, verdict)).await.map_err(SessionError::Agent)?;
-        inner.log(&s, Entry::Decision { request: request.clone(), title: p.tool_call.title.clone(), verdict, rule, by_user: true });
-        inner.update(&s, |i| {
+        // Taken once (review I2): a second window, or a cancel, finds it gone.
+        let taken = {
+            let mut i = s.info.lock().unwrap();
+            let before = i.pending_permissions.len();
             i.pending_permissions.retain(|q| q.request != *request);
+            i.pending_permissions.len() < before
+        };
+        if !taken {
+            return Err(answered());
+        }
+        // Not put back on failure: the client answered it already (a cancel), or the process is gone.
+        client.answer_permission(request.clone(), answer).await.map_err(SessionError::Agent)?;
+        // The rule is saved for an answer that reached the agent only.
+        if let Some(rule) = &rule {
+            let mut all = rules::load_project(&inner.store, &project);
+            if !all.contains(rule) {
+                all.push(rule.clone());
+                rules::save_project(&inner.store, &project, &all).map_err(SessionError::Io)?;
+            }
+        }
+        inner.log(&s, Entry::Decision { request: request.clone(), title: p.tool_call.title.clone(), verdict, rule: rule.map(|r| r.pattern), by_user: true });
+        inner.update(&s, |i| {
             if i.pending_permissions.is_empty() && i.state == SessionState::Permission {
                 i.state = SessionState::Running { tool: p.tool_call.title.clone() };
             }
@@ -587,11 +607,17 @@ impl Inner {
     /// A new process for a session the agent can load.
     async fn relaunch(self: &Arc<Self>, s: &Arc<Session>, agent_session: String) -> Result<(), SessionError> {
         self.ensure_copy(s).await?;
+        let before = s.info.lock().unwrap().state.clone();
         self.update(s, |i| i.state = SessionState::Starting);
         match self.launch(s, Some(agent_session)).await {
             Ok(()) => {
                 self.update(s, |i| i.state = SessionState::Ready);
                 Ok(())
+            }
+            // Nothing started: the session is as it was until the user confirms.
+            Err(e @ SessionError::AgentConfig(_)) => {
+                self.update(s, |i| i.state = before);
+                Err(e)
             }
             Err(e) => {
                 self.update(s, |i| i.state = SessionState::Error { message: e.to_string() });
@@ -609,6 +635,12 @@ impl Inner {
             (l.agent.clone().ok_or_else(|| busy("agent inconnu : « Reprendre » la session."))?, l.env.clone(), l.mcp.clone())
         };
         let (root, project) = s.paths();
+        // Every process reads the configuration anew: what it reads now is what must have been confirmed.
+        let (data, p, c) = (self.config.data_dir.clone(), project.clone(), root.clone());
+        let trust = tokio::task::spawn_blocking(move || repo_config::check_session(&Store::new(data), &p, &c)).await.map_err(|e| SessionError::Io(io::Error::other(e)))?;
+        if let ConfigTrust::NeedsConfirmation(files) = trust {
+            return Err(SessionError::AgentConfig(files));
+        }
         env.extend(session_env(&project_hash(&project), &self.config.data_dir));
         let spec = agent.launch(&root, &env).map_err(SessionError::Agent)?;
         let (tx, rx) = mpsc::unbounded_channel();
@@ -691,7 +723,7 @@ impl Inner {
         // « Toujours » answers `allow_once` only: an agent that offers none gets the card.
         let automatic = match verdict {
             Verdict::Always => pick(&options, &[PermissionOptionKind::AllowOnce]).map(|o| (verdict, o)),
-            Verdict::Never => Some((verdict, outcome(&options, verdict))),
+            Verdict::Never => outcome(&options, verdict).map(|o| (verdict, o)),
             Verdict::Ask => None,
         };
         match automatic {
@@ -702,10 +734,11 @@ impl Inner {
                 }
             }
             None => {
-                let can_always = rules::rule_for(&view, &root).is_some();
+                let allow_once = options.iter().any(|o| o.kind == PermissionOptionKind::AllowOnce);
+                let can_always = allow_once && rules::rule_for(&view, &root).is_some();
                 self.log(s, Entry::Event { event: SessionEvent::PermissionRequest { id: request.clone(), tool_call: merged.clone(), options: options.clone() } });
                 self.update(s, |i| {
-                    i.pending_permissions.push(PendingPermission { request, tool_call: merged, options, can_always });
+                    i.pending_permissions.push(PendingPermission { request, tool_call: merged, options, can_always, allow_once });
                     i.state = SessionState::Permission;
                 });
             }
@@ -863,12 +896,12 @@ fn pick(options: &[PermissionOption], kinds: &[PermissionOptionKind]) -> Option<
     kinds.iter().find_map(|k| options.iter().find(|o| o.kind == *k)).map(|o| PermissionOutcome::Selected { option_id: o.option_id.clone() })
 }
 
-/// Allow: `allow_once` (`allow_always` if that is all there is: the user chose to allow). Refuse: `reject_once`, else
-/// `reject_always`, else the request is cancelled.
-fn outcome(options: &[PermissionOption], verdict: Verdict) -> PermissionOutcome {
-    let kinds: &[PermissionOptionKind] = match verdict {
-        Verdict::Always => &[PermissionOptionKind::AllowOnce, PermissionOptionKind::AllowAlways],
-        _ => &[PermissionOptionKind::RejectOnce, PermissionOptionKind::RejectAlways],
-    };
-    pick(options, kinds).unwrap_or(PermissionOutcome::Cancelled)
+/// The only answers the IDE gives (review I1): `allow_once` to allow (`None` if the agent offers none),
+/// `reject_once` to refuse, else the request is cancelled. Never `*_always`: the agent would remember the decision in
+/// its own configuration, and decisions are the IDE's.
+fn outcome(options: &[PermissionOption], verdict: Verdict) -> Option<PermissionOutcome> {
+    match verdict {
+        Verdict::Always => pick(options, &[PermissionOptionKind::AllowOnce]),
+        _ => Some(pick(options, &[PermissionOptionKind::RejectOnce]).unwrap_or(PermissionOutcome::Cancelled)),
+    }
 }

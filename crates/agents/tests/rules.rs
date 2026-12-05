@@ -72,6 +72,14 @@ fn compound_command_is_never_auto_allowed() {
         "cargo check \"$(Remove-Item x)\"",
         "cargo check `\nRemove-Item x",
         "& { Remove-Item x }",
+        // Quoting the splitter does not model must not hide a separator (review C1): bash's ANSI-C `$'…\'…'`,
+        // PowerShell's typographic quotes, which close `'` and `"` strings.
+        r"cargo $'a\' '; calc; ' $'x\'",
+        "cargo test $\"x\"",
+        "cargo test 'a\u{2019}; calc; \u{2019}b'",
+        "cargo test \"a\u{201D}; calc; \u{201C}b\"",
+        "cargo test \u{2018}a\u{2019}",
+        "cargo test \u{201E}a\u{201C}",
     ] {
         assert_eq!(evaluate(&everything, &exec(line), &copy()), Verdict::Ask, "{line:?}");
     }
@@ -193,4 +201,31 @@ fn files(dir: &Path) -> Vec<PathBuf> {
     }
     out.sort();
     out
+}
+
+#[test]
+fn edit_through_link_out_of_copy_is_refused() {
+    // A link inside the copy that leads outside (review S2): the copy's own folder, resolved, decides.
+    let tmp = tempfile::tempdir().unwrap();
+    let (copy, outside) = (tmp.path().join("copy"), tmp.path().join("outside"));
+    std::fs::create_dir_all(copy.join("src")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let link = copy.join("link");
+    #[cfg(windows)]
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().is_ok_and(|o| o.status.success());
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&outside, &link).is_ok();
+    if !made {
+        eprintln!("ni jonction ni lien symbolique possible ici : test sauté");
+        return;
+    }
+    let rules = [rule(ToolKind::Edit, "**", Verdict::Always), rule(ToolKind::Read, "**", Verdict::Always)];
+    let req = |kind, p: PathBuf| PermissionRequestView { kind, command: None, paths: vec![p] };
+    assert_eq!(evaluate(&rules, &req(ToolKind::Edit, copy.join("src").join("a.rs")), &copy), Verdict::Always);
+    assert_eq!(evaluate(&rules, &req(ToolKind::Read, copy.join("src").join("a.rs")), &copy), Verdict::Always);
+    for p in [link.join("a.rs"), link.join("new").join("b.rs"), PathBuf::from("link/a.rs")] {
+        assert_eq!(evaluate(&rules, &req(ToolKind::Edit, p.clone()), &copy), Verdict::Never, "{}", p.display());
+        // Other kinds outside the copy are asked, whatever the rules.
+        assert_eq!(evaluate(&rules, &req(ToolKind::Read, p.clone()), &copy), Verdict::Ask, "{}", p.display());
+    }
 }

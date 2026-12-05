@@ -113,7 +113,8 @@ pub fn decide<'a>(rules: &'a [Rule], req: &PermissionRequestView, copy_root: &Pa
         return first(Verdict::Ask, &matches).or_else(|| first(Verdict::Always, &matches)).unwrap_or((Verdict::Ask, None));
     }
     let located: Vec<(bool, String)> = req.paths.iter().map(|p| locate(copy_root, p)).collect();
-    if matches!(req.kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move) && located.iter().any(|(inside, _)| !inside) {
+    let outside = located.iter().any(|(inside, _)| !inside);
+    if outside && matches!(req.kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move) {
         return (Verdict::Never, None);
     }
     if located.is_empty() {
@@ -122,7 +123,14 @@ pub fn decide<'a>(rules: &'a [Rule], req: &PermissionRequestView, copy_root: &Pa
     let globs = |r: &Rule| globset::GlobBuilder::new(&r.pattern).literal_separator(true).case_insensitive(cfg!(windows)).build().ok().map(|g| g.compile_matcher());
     let any = |r: &Rule| globs(r).is_some_and(|g| located.iter().any(|(_, k)| g.is_match(k)));
     let all = |r: &Rule| globs(r).is_some_and(|g| located.iter().all(|(_, k)| g.is_match(k)));
-    first(Verdict::Never, &any).or_else(|| first(Verdict::Ask, &all)).or_else(|| first(Verdict::Always, &all)).unwrap_or((Verdict::Ask, None))
+    if let Some(d) = first(Verdict::Never, &any) {
+        return d;
+    }
+    // Outside the copy no rule grants anything (review S2): the user sees it.
+    if outside {
+        return (Verdict::Ask, None);
+    }
+    first(Verdict::Ask, &all).or_else(|| first(Verdict::Always, &all)).unwrap_or((Verdict::Ask, None))
 }
 
 /// The rule « Toujours pour ce projet » creates for `req`: its exact command when it is one simple command (and no
@@ -191,11 +199,12 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-/// `p` (relative: to the copy), normalized: whether it is inside the copy, and the text globs match (relative to
-/// the copy, else absolute), `/`-separated, case-folded on Windows.
+/// `p` (relative: to the copy), resolved: whether it is inside the copy, and the text globs match (relative to the
+/// copy, else absolute), `/`-separated, case-folded on Windows. A link or junction in the copy that leads outside is
+/// outside (review S2).
 fn locate(copy_root: &Path, p: &Path) -> (bool, String) {
     let text = |p: &Path| {
-        let s = normalize(p).to_string_lossy().replace('\\', "/");
+        let s = resolve(p).to_string_lossy().replace('\\', "/");
         if cfg!(windows) { s.to_lowercase() } else { s }
     };
     let (path, root) = (text(&copy_root.join(p)), text(copy_root));
@@ -204,6 +213,25 @@ fn locate(copy_root: &Path, p: &Path) -> (bool, String) {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => (true, rest.trim_start_matches('/').to_string()),
         _ => (false, path),
     }
+}
+
+/// `p` as the file system reaches it: its longest existing ancestor resolved (links, junctions, `..` through them),
+/// the rest appended and normalized; lexical when nothing of it exists. Without the verbatim prefix of Windows.
+fn resolve(p: &Path) -> PathBuf {
+    let parts: Vec<_> = p.components().collect();
+    for k in (1..=parts.len()).rev() {
+        if let Ok(found) = std::fs::canonicalize(parts[..k].iter().collect::<PathBuf>()) {
+            let found = found.to_string_lossy().into_owned();
+            let mut out = PathBuf::from(match (found.strip_prefix(r"\\?\UNC\"), found.strip_prefix(r"\\?\")) {
+                (Some(unc), _) => format!(r"\\{unc}"),
+                (None, Some(local)) => local.to_string(),
+                _ => found.clone(),
+            });
+            out.extend(&parts[k..]);
+            return normalize(&out);
+        }
+    }
+    normalize(p)
 }
 
 /// Shipped with the IDE, editable in the global list: refusals only, never a grant (conception §6). They guard

@@ -1,0 +1,9 @@
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"initialize"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"authMethods":[]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"session/new"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1"}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"session/prompt"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"t9","title":"cargo test","kind":"execute","status":"pending","rawInput":{"command":"cargo test"}}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":"perm-9","method":"session/request_permission","params":{"sessionId":"sess-1","toolCall":{"toolCallId":"t9"},"options":[{"optionId":"allow-always","name":"Toujours","kind":"allow_always"},{"optionId":"reject-always","name":"Jamais","kind":"reject_always"},{"optionId":"reject-once","name":"Refuser","kind":"reject_once"}]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":"perm-9"},"expect":{"result":{"outcome":{"outcome":"selected","optionId":"reject-once"}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}
