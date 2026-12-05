@@ -54,7 +54,7 @@ export function PermissionCard({ session, permission }: { session: SessionInfo; 
   };
   const allowTitle = permission.allowOnce ? undefined : "L’agent ne propose pas d’autorisation ponctuelle : seul « Refuser » peut lui être répondu.";
   return (
-    <div role="group" aria-label="Demande d’autorisation" className="flex flex-col gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--color-accent-2)_40%,transparent)] bg-accent-2-muted px-3 py-2.5">
+    <div role="group" aria-label="Demande d’autorisation" className="@container flex flex-col gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--color-accent-2)_40%,transparent)] bg-accent-2-muted px-3 py-2.5">
       <div className="flex items-start gap-2">
         <Shield size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-accent-2" />
         <div className="flex min-w-0 flex-col gap-1">
@@ -65,20 +65,21 @@ export function PermissionCard({ session, permission }: { session: SessionInfo; 
           </span>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" disabled={busy} onClick={() => answer("reject")} className={`${button} text-text hover:bg-surface-hover`}>Refuser</button>
-        <span className="flex-1" />
+      {/* Narrow panel: « Autoriser une fois » on its own full-width row, the two others side by side under it. */}
+      <div className="grid grid-cols-2 gap-1.5 @[22rem]:flex">
+        <button type="button" disabled={busy} onClick={() => answer("reject")} className={`${button} justify-center text-text hover:bg-surface-hover`}>Refuser</button>
+        <span className="hidden flex-1 @[22rem]:block" />
         <button
           type="button"
           disabled={busy || !permission.allowOnce || !permission.canAlways}
           title={allowTitle ?? (permission.canAlways ? undefined : "Commande composée ou plusieurs chemins : pas de règle possible, autorisez une fois.")}
           onClick={() => answer("alwaysForProject")}
-          className={`${button} border border-border bg-surface-raised text-text hover:bg-surface-hover`}
+          className={`${button} justify-center border border-border bg-surface-raised text-text hover:bg-surface-hover`}
         >
           Toujours pour ce projet
         </button>
         {/* Light theme: the mockup's darker amber (jet-01), white text readable on it. */}
-        <button type="button" disabled={busy || !permission.allowOnce} title={allowTitle} onClick={() => answer("allowOnce")} className={`${button} bg-accent-2 text-bg [:root[data-theme=light]_&]:bg-[color-mix(in_srgb,var(--color-accent-2),black_17%)]`}>
+        <button type="button" disabled={busy || !permission.allowOnce} title={allowTitle} onClick={() => answer("allowOnce")} className={`${button} order-first col-span-2 justify-center @[22rem]:order-none bg-accent-2 text-bg [:root[data-theme=light]_&]:bg-[color-mix(in_srgb,var(--color-accent-2),black_17%)]`}>
           Autoriser une fois
         </button>
       </div>
