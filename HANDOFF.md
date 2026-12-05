@@ -1,4 +1,4 @@
-# HANDOFF — AbsintheIDE (2026-12-04)
+# HANDOFF — AbsintheIDE (2026-12-05)
 
 À lire en premier par la session suivante. Le reste du contexte est dans le dépôt :
 `CAHIER_DES_CHARGES.md`, `docs/superpowers/specs/` (conceptions), `docs/superpowers/plans/` (feuille de route + plans
@@ -23,22 +23,26 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
   - Revue finale (2026-12-04) : 1 critique (bouton « Installer… » de la chaîne Rust) et 4 importants corrigés
     (commandes perdues au redémarrage d'un serveur, événements émis sous verrou, `env` masqué dans l'autorisation de
     `launch.toml`, risque « code du projet lancé à l'ouverture » documenté) ; mineures reportées dans le registre.
-- **Phase 3 — Productivité** : **en cours, Tasks 1 à 6 sur 13 faites** (exécution autonome, nuit du 2026-12-04),
-  chacune relue puis corrigée : 1 lecture Git (`crates/git`), 2 écritures en file d'attente + erreurs classées +
-  pertes annoncées, 3 panneau Git (bannière, confirmations, MinGit en module, annulation, identifiants masqués),
-  4 diff interactif (indexation par bloc, marge, conflits, « Comparer avec… »), 5 historique en graphe (couleur par
-  branche), remotes, carte pull request (`gh`), 6 détection du projet, tâches, `run.toml` (îlot unique avec le
-  débogage dans la barre de titre). **Reprendre à la Task 7** (recherche dans le projet, crate `absinthe-search`).
-  Registre : `.superpowers/sdd/2026-12-02-phase3-productivite/progress.md` (rulings, mineures reportées) ; le
-  pré-contrôle du plan (`preflight.md`, 32 décisions F1–F32) est dans le même dossier — à donner à chaque tâche.
-  Rien n'a été poussé ; aucun appel à GitHub avec les identifiants de l'auteur (`gh` simulé dans les tests).
-- **Phases 3 (suite) à 6** : conçues et planifiées dans la nuit du 2026-12-03 au 04 par l'assistant, **à valider par
-  l'auteur** (décisions marquées *choix de l'assistant*) :
-  - Phase 3 Productivité (`e949ea6`) : git en ligne de commande (MinGit en module en un clic), aucune gestion
-    d'identifiants (`GIT_TERMINAL_PROMPT=0`, nouvel essai dans un terminal), indexation par bloc en réécrivant l'index,
-    conflits dans l'éditeur (pas de vue à trois volets), palette locale, recherche floue `nucleo` dans le cœur,
-    `run.toml` confirmé la première fois, contrôle des dépendances à la demande, historique du terminal en mémoire,
-    `gh` s'il est installé, récupération automatique désactivée, raccourcis Ctrl+G / Ctrl+Maj+G réaffectés.
+- **Phase 3 — Productivité** : **faite sous Windows, revue finale passée et corrigée** (Tasks 1–14 + 8b, 2026-12-04/05,
+  `915047b..bbf79e1`). Livré : Git complet (`crates/git` : lecture, file d'écriture, panneau, diff interactif et
+  conflits, historique en graphe, remotes, carte pull request `gh`), détection du projet et tâches (`crates/project`),
+  recherche et remplacement (`crates/search`), registre de commandes et palette `Ctrl+K`, barre de titre déplaçable
+  partout et panneaux latéraux libres (8b, demande de l'auteur), raccourcis personnalisables (`keybindings.json`) et
+  actions rapides `Alt+Entrée`, panneau Dépendances (`Ctrl+Maj+J`), intégration du shell (OSC 133/633, jeton par
+  terminal), autocomplétion du terminal (spécifications Fig sans générateurs), **confiance par projet / mode restreint**
+  (Task 14 : rust-analyzer, ESLint, Tailwind, Git, tâches, Cargo et dépendances coupés tant que le projet n'est pas de
+  confiance ; conception §12). Mesures : `docs/perf/phase3-windows.md` ; liste de vérification de l'auteur :
+  `docs/checklists/phase3.md`. Budgets non tenus (documentés) : filtrage de la palette 62 ms p95 sur 100 000 fichiers
+  (budget 30, sonde plafonnée ~29 ms à 60 Hz), diff de 10 000 lignes ~143 ms (budget 100), terminal 50 Mo médiane
+  117 ms (budget 100, machine non au repos, le gel croît à chaque répétition dans le même terminal) → phase 7.
+  Registre : `.superpowers/sdd/2026-12-02-phase3-productivite/progress.md` (toutes les « Ruling », mineures reportées,
+  revue finale `final-review.md` avec le tri de la dette). Rien n'a été poussé (sauf cscl-ui v2.2.0, à la demande de
+  l'auteur) ; aucun appel à GitHub avec les identifiants de l'auteur (`gh` simulé dans les tests).
+  - **Jamais compilé ici : le code propre à Unix/macOS** (`setsid`, droits des hooks, tests de liens, repli non
+    Windows du lanceur, ajouts de la vague finale) — premier contrôle : CI macOS ou `rustup target add` (voir « À
+    valider »).
+- **Phases 4 à 6** : conçues et planifiées dans la nuit du 2026-12-03 au 04 par l'assistant, **validées par l'auteur
+  le 2026-12-04** (rappel des choix) :
   - Phase 4 Agents IA (`5d42b95`, `b11badf`) : ACP seulement, un worktree git par session, règles de permission tenues
     par l'IDE (une configuration d'agent du dépôt demande confirmation), raccourcis Ctrl+Maj+A/K, Alt+Maj+Entrée/A/R.
   - Phase 5 Docker, bases de données, SSH (`8bec938`) : `bollard` + CLI docker, pilotes de bases natifs, `russh`,
@@ -55,7 +59,11 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
 Registres détaillés (décisions « Ruling », remarques mineures reportées, état des tâches), non versionnés, gardés sur
 la machine car la phase 7 Task 4 les reprend : `.superpowers/sdd/2026-12-02-phase2-intelligence/progress.md` et
 `.superpowers/sdd/2026-12-02-phase3-productivite/progress.md`, avec rapports et revues de chaque tâche dans le même
-dossier. Reprendre avec le skill `superpowers:subagent-driven-development` (le registre de la phase 3 dit où).
+dossier.
+
+**Prochaine étape : Phase 4 (agents)** — relire son plan selon la règle de révision (`docs/superpowers/plans/README.md`)
+à la lumière de la phase 3 (registre de commandes, confiance par projet : une session d'agent exige un projet de
+confiance, `trust::is_trusted`), pré-contrôle, puis `superpowers:subagent-driven-development`.
 
 ## Décisions de l'auteur à respecter
 
@@ -86,12 +94,24 @@ dossier. Reprendre avec le skill `superpowers:subagent-driven-development` (le r
 
 ## À valider par l'auteur
 
+- **Compiler le code Unix/macOS** (revue finale phase 3, I5) : CI sur le Mac, ou m'autoriser
+  `rustup target add x86_64-unknown-linux-gnu` (réversible) pour un `cargo check` des crates sans Tauri.
+- **Budgets de la phase 3 non tenus** (ci-dessus) : reformuler le budget de filtrage de la palette (plafond de la
+  sonde) ou viser 120 Hz ; diff de 10 000 lignes et terminal 50 Mo repris en phase 7.
+- **Choix faits pendant la phase 3, à confirmer** : raccourci Dépendances `Ctrl+Maj+J` (`Ctrl+Maj+D` réservé aux
+  bases de données) ; plusieurs panneaux latéraux dans la même colonne gardent le simple titre (pas d'onglets, la barre
+  d'activité bascule) ; en mode restreint **rust-analyzer et Git sont coupés** et les commandes de dépendances
+  demandent la confiance (les scripts `prepare`/`postinstall` exécutent du code du projet) ; « Rester en mode
+  restreint » est retenu par fenêtre ; pas de raccourci pour « Faire confiance » ; tâches lancées sous PowerShell ;
+  `Maj+F10` dans l'éditeur ouvre le menu contextuel ; les liens d'URL https masquent tout l'identifiant jusqu'au
+  dernier `@` de la ligne.
+- **Taille de `target/`** : `target/debug/build/absinthe` gardait une copie de la bibliothèque par empreinte (72 Go
+  avant ton `cargo clean`) ; cause à chercher (phase 7 Task 4).
 - Titres des actions de code en anglais (texte des serveurs).
 - `workspace/applyEdit` envoyé par un serveur après une commande : appliqué par le cœur, pas annulable par Ctrl+Z.
 - Les lignes « à juger » de `docs/checklists/phase2.md` (aperçu Slint au style natif, faux diagnostics de
   rust-analyzer dans `slint! { }`, configuration Rust lancée depuis la barre de titre sans recompilation).
 - Survol `.json` / `.toml` absent (schémas non configurés) → Phase 7 Task 2.
-- Plan phase 3, autocomplétion du terminal : ne jamais exécuter les « générateurs » des spécifications Fig.
 - **Idée pour la phase 7** : marquer dans le graphe d'historique les branches qui ont une pull request ; la colonne du
   graphe garde la largeur maximale des couloirs (vide à droite du trait sur une portion linéaire).
 
@@ -161,6 +181,15 @@ dossier. Reprendre avec le skill `superpowers:subagent-driven-development` (le r
   machine a la signature, Git Credential Manager, `autocrlf=true` et la branche `master` par défaut.
 - Toute commande retapée dans un terminal passe ses morceaux par `absinthe_core::process::shell_quote` (guillemets
   typographiques de PowerShell compris) — deux injections trouvées par l'analyse de sécurité en phase 3.
+
+- **Mode restreint** : une instance de vérification a son propre dossier de données (`trusted-projects.json`, marqueur
+  de migration) ; un dépôt de test de la confiance s'ouvre en restreint — « Faire confiance » avant de tester Git,
+  tâches ou rust-analyzer dessus.
+- **Intégration du shell** : l'état `Prompt`/`Input` ne prouve jamais qu'aucune commande ne tourne (PowerShell sans
+  PSReadLine reste à `Prompt`) ; il peut seulement ajouter un avertissement. Les marques OSC 633 `E`/`B` ne comptent que
+  si le jeton du terminal correspond.
+- **Guillemets** : `absinthe_core::quote` cite pour le shell cible (`ShellKind`), pas pour l'OS ; tout ce que l'IDE tape
+  dans un terminal y passe.
 
 ## Commandes
 
