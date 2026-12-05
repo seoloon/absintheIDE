@@ -121,3 +121,28 @@ si un retard se voit.
 Dérouler `docs/checklists/phase2.md`, colonne Mac, en priorité : aperçu Slint (fenêtre native, focus, fermeture avec
 l'IDE), codelldb (« Installer » dans Réglages › Modules, puis ▶ › Déboguer de `fn main`), serveurs livrés lancés depuis
 le `.app` (bit exécutable, quarantaine).
+
+---
+
+# Procédure de vérification — Phase 3
+
+Résultats dans `docs/perf/phase3-macos.md` ; colonne Mac de `docs/checklists/phase3.md`. Mesures Windows de
+référence : `docs/perf/phase3-windows.md`.
+
+## 1. Compiler, générer le dépôt de mesure
+Dépôt à jour (`git bundle` comme en Phase 1), `pnpm install`, `pnpm tauri build`. Puis, **hors du dépôt** (le script
+refuse d'écrire dedans) : `node scripts/test/gen-big-repo.mjs ~/big100k` (≈ 1 min, ≈ 430 Mo : 100 000 fichiers,
+2 000 commits, mêmes octets et mêmes empreintes qu'ailleurs ; HEAD `b263b8fe`). Le script laisse dans la copie de
+travail `big/ten_thousand.rs` modifié une ligne sur 50, 20 autres fichiers modifiés et 5 fichiers non suivis.
+
+## 2. Mesures
+1. Ouvrir `~/big100k` dans AbsintheIDE, « Faire confiance » (sinon Git est désactivé).
+2. Dérouler le tableau de `docs/perf/phase3-macos.md` : il n'y a pas de sonde automatique sur le Mac (les mesures
+   Windows passent par le protocole de débogage de WebView2) ; noter ce qui paraît instantané, et ce qui ne l'est pas.
+3. **Rechercher `const ID_1`** (10 000 résultats) : sous Windows l'interface se fige plusieurs secondes (images de
+   0,4 à 2 s) ; noter si c'est pareil sur le Mac.
+4. Mémoire : ouvrir la palette, taper `a`, `Esc`, attendre 1 minute, recopier l'infobulle de la mémoire.
+
+## 3. Liste de vérification
+Dérouler `docs/checklists/phase3.md`, colonne Mac, en priorité : zsh (intégration et suggestions), `xcode-select`,
+osxkeychain, `Cmd+K`, double-clic sur la barre de titre.

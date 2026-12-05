@@ -12,3 +12,9 @@
 
 - **Méthode :** scripts `spikes/phase0/scripts/measure-windows.ps1` / `measure-macos.sh` (mémoire de tous les processus, WebView compris), sondes dans l'app (latence, intervalle entre images), détails dans `docs/perf/`.
 - **Décision go / no-go de la Phase 1 :** à l'auteur, après les mesures macOS et la vérification du glisser à la souris (ADR 0004).
+- **Remesure de fin de phase 3 (2026-12-05, `docs/perf/phase3-windows.md`)** : terminal 50 Mo, gel max **17 ms** au
+  premier passage d'un terminal neuf, mais **médiane 117 ms, max 233 ms** sur 10 passages répétés dans le même
+  terminal (le gel croît d'un passage à l'autre, dans deux instances) : budget **non tenu** dans ce scénario, à traiter
+  en Phase 7 (fluidité). Les autres budgets de cet ADR n'ont pas été remesurés. Budgets inchangés ; ceux de la phase 3
+  sont dans sa conception (§10), dont « palette : frappe → fichiers filtrés < 30 ms p95 », non tenu avec la sonde
+  double rAF sur un écran 60 Hz (plancher ~29 ms) : formulation à décider par l'auteur, comme pour la frappe.
