@@ -40,6 +40,7 @@ dependencies = [
  "absinthe-project",
  "absinthe-search",
  "globset",
+ "ignore",
  "notify",
  "regex",
  "serde",

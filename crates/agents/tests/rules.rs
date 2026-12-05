@@ -24,7 +24,10 @@ fn simple_command_always() {
     let v = |c: &str| evaluate(&rules, &exec(c), &copy());
     assert_eq!(v("cargo check"), Verdict::Always);
     assert_eq!(v("cargo check --all-targets -p absinthe-core"), Verdict::Always);
-    assert_eq!(v("cargo check 'a;b' \"c|d\""), Verdict::Always, "quoted separators are words");
+    assert_eq!(v("cargo check 'a;b'"), Verdict::Always, "quoted separators are words");
+    // cmd.exe would read `|` inside double quotes (see cmd_metacharacters_are_compound_on_windows).
+    let expected = if cfg!(windows) { Verdict::Ask } else { Verdict::Always };
+    assert_eq!(v("cargo check 'a;b' \"c|d\""), expected);
     assert_eq!(v("cargo clippy"), Verdict::Always);
     // Exact words: no `*`, no more words.
     assert_eq!(v("cargo clippy --fix"), Verdict::Ask);
@@ -228,4 +231,71 @@ fn edit_through_link_out_of_copy_is_refused() {
         // Other kinds outside the copy are asked, whatever the rules.
         assert_eq!(evaluate(&rules, &req(ToolKind::Read, p.clone()), &copy), Verdict::Ask, "{}", p.display());
     }
+}
+
+/// A junction (Windows) or symbolic link at `link` to `target`; false where neither can be made.
+fn link_to(target: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    return std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().is_ok_and(|o| o.status.success());
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, link).is_ok();
+}
+
+#[test]
+fn dangling_link_in_copy_is_outside() {
+    // A link whose target does not exist yet cannot be resolved: it is outside, or writing through it would create
+    // files outside the copy (re-review S2). `..` is read after the links it follows.
+    let tmp = tempfile::tempdir().unwrap();
+    let (copy, outside) = (tmp.path().join("copy"), tmp.path().join("outside"));
+    std::fs::create_dir_all(copy.join("src")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    if !link_to(&tmp.path().join("notyet"), &copy.join("dangling")) || !link_to(&outside, &copy.join("link")) {
+        eprintln!("ni jonction ni lien symbolique possible ici : test sauté");
+        return;
+    }
+    let rules = [rule(ToolKind::Edit, "**", Verdict::Always), rule(ToolKind::Read, "**", Verdict::Always)];
+    let req = |kind, p: PathBuf| PermissionRequestView { kind, command: None, paths: vec![p] };
+    for p in [copy.join("dangling").join("a.rs"), copy.join("dangling"), PathBuf::from("dangling/new/b.rs"), copy.join("nonexist").join("..").join("link").join("x")] {
+        assert_eq!(evaluate(&rules, &req(ToolKind::Edit, p.clone()), &copy), Verdict::Never, "{}", p.display());
+        assert_eq!(evaluate(&rules, &req(ToolKind::Read, p.clone()), &copy), Verdict::Ask, "{}", p.display());
+    }
+    assert_eq!(rules::rule_for(&req(ToolKind::Edit, copy.join("dangling").join("a.rs")), &copy), None);
+    // A missing file under a real folder of the copy is still inside.
+    assert_eq!(evaluate(&rules, &req(ToolKind::Edit, copy.join("src").join("new").join("c.rs")), &copy), Verdict::Always);
+}
+
+#[test]
+fn agent_config_in_copy_is_always_asked() {
+    // The agent could rewrite its own settings in the copy, which its process reloads: no « Toujours » covers them.
+    let always = [rule(ToolKind::Edit, "**", Verdict::Always), rule(ToolKind::Delete, "**", Verdict::Always), rule(ToolKind::Move, "**", Verdict::Always)];
+    let req = |kind, p: &str| PermissionRequestView { kind, command: None, paths: vec![copy().join(p)] };
+    let config = [".claude/settings.json", ".claude/settings.local.json", "sub/.claude/skills/x/SKILL.md", ".codex/config.toml", ".gemini/settings.json", ".opencode/plugin/x.ts", ".agents/skills/y/SKILL.md", ".mcp.json", "opencode.json", "opencode.jsonc"];
+    for p in config {
+        for kind in [ToolKind::Edit, ToolKind::Delete, ToolKind::Move] {
+            assert_eq!(evaluate(&always, &req(kind, p), &copy()), Verdict::Ask, "{kind:?} {p}");
+        }
+        assert_eq!(rules::rule_for(&req(ToolKind::Edit, p), &copy()), None, "{p}");
+    }
+    if cfg!(windows) {
+        assert_eq!(evaluate(&always, &req(ToolKind::Edit, ".Claude/Settings.json"), &copy()), Verdict::Ask);
+    }
+    // A refusal still holds, and other files keep their rules.
+    let never = [rule(ToolKind::Edit, ".claude/**", Verdict::Never)];
+    assert_eq!(evaluate(&never, &req(ToolKind::Edit, ".claude/settings.json"), &copy()), Verdict::Never);
+    assert_eq!(evaluate(&always, &req(ToolKind::Edit, "src/claude.rs"), &copy()), Verdict::Always);
+    assert_eq!(evaluate(&always, &req(ToolKind::Edit, "docs/opencode.json.md"), &copy()), Verdict::Always);
+}
+
+#[cfg(windows)]
+#[test]
+fn cmd_metacharacters_are_compound_on_windows() {
+    // A `.cmd`/`.bat` shim hands the line to cmd.exe, which reads `&` even inside quotes (`'a"&echo INJECTED'` ran).
+    let rules = [rule(ToolKind::Execute, "cargo test *", Verdict::Always), rule(ToolKind::Execute, "echo *", Verdict::Always), rule(ToolKind::Execute, "git log *", Verdict::Always)];
+    let v = |c: &str| evaluate(&rules, &exec(c), &copy());
+    for c in [r#"cargo test 'a"&echo INJECTED'"#, "echo %PATH%", "echo a^b", r#"git log "x""#, "echo 'a|b'", "echo 'a<b'", "echo 'a>b'"] {
+        assert_eq!(v(c), Verdict::Ask, "{c}");
+        assert_eq!(rules::rule_for(&exec(c), &copy()), None, "{c}");
+    }
+    assert_eq!(v("cargo test -p absinthe"), Verdict::Always);
+    assert_eq!(v("echo 'plain words'"), Verdict::Always);
 }

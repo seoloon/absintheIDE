@@ -4,6 +4,7 @@
 //! fingerprint of those files in the approval store (`Store::approve`, preflight F4), asked again when they change.
 //! Named `repo_config`: `absinthe_core::trust::Trust` is the project's trust (restricted mode), a separate gate.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
@@ -17,7 +18,15 @@ pub const APPROVED: &str = "agent-config-approved";
 /// The files the agents read from the project, relative to its root, and the folders all of whose files count
 /// (settings, hooks and their scripts, plugins, extensions, rules): any of them present needs a confirmation (review I4).
 const FILES: [&str; 3] = [".mcp.json", "opencode.json", "opencode.jsonc"];
-const FOLDERS: [&str; 4] = [".claude", ".codex", ".gemini", ".opencode"];
+const FOLDERS: [&str; 5] = [".claude", ".codex", ".gemini", ".opencode", ".agents"];
+
+/// Whether `rel` (relative, `/`-separated) is agent configuration: one of `FILES` at the root, or anything under one
+/// of `FOLDERS` at any depth (nested skills). Case-insensitive on Windows.
+pub fn is_agent_config(rel: &str) -> bool {
+    let is = |a: &str, b: &str| if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b };
+    let parts: Vec<&str> = rel.split('/').collect();
+    FILES.iter().any(|f| is(rel, f)) || parts[..parts.len() - 1].iter().any(|p| FOLDERS.iter().any(|f| is(p, f)))
+}
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -42,40 +51,70 @@ pub enum ConfigTrust {
     NeedsConfirmation(Vec<AgentConfigFile>),
 }
 
-/// The project's agent configuration files, sorted by path. Blocking (small files).
+/// The settings files proper, read by the agents even when git ignores them (`settings.local.json` is, by default).
+const SETTINGS: [&str; 6] = [".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".gemini/settings.json", ".opencode/opencode.json", ".opencode/opencode.jsonc"];
+
+/// The project's agent configuration files, sorted by path. Blocking (walks the tree once).
 pub fn scan(project: &Path) -> Vec<AgentConfigFile> {
-    let mut paths: Vec<String> = FILES.iter().map(|f| f.to_string()).collect();
-    for folder in FOLDERS {
-        files_of(project, folder, &mut paths);
+    scan_in(project, false)
+}
+
+/// `FILES`, and every file of the root `FOLDERS` (all of them; in a session copy only `SETTINGS`, the rest being
+/// what the agent generates there: opencode's `node_modules`, caches), plus, in the tree as git sees it (ignored
+/// paths and `node_modules` left out): `FOLDERS` nested anywhere (skills) and a root `.env` (Gemini, opencode).
+fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
+    let mut paths: BTreeSet<String> = FILES.iter().map(|f| f.to_string()).collect();
+    if copy {
+        paths.extend(SETTINGS.iter().map(|f| f.to_string()));
+    } else {
+        FOLDERS.iter().for_each(|folder| files_of(root, folder, &mut paths));
     }
-    let mut out: Vec<AgentConfigFile> = paths.into_iter().filter_map(|path| read(project, path)).collect();
-    out.sort_by(|a, b| a.path.cmp(&b.path));
-    out
+    let walk = ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .parents(false)
+        .require_git(false)
+        .filter_entry(|e| !matches!(e.file_name().to_str(), Some(".git" | "node_modules")))
+        .build();
+    for e in walk.flatten() {
+        let Ok(rel) = e.path().strip_prefix(root) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if !e.file_type().is_some_and(|t| t.is_dir()) && (rel == ".env" || is_agent_config(&rel)) {
+            paths.insert(rel);
+        }
+    }
+    paths.into_iter().filter_map(|path| read(root, path)).collect()
 }
 
 /// Every file under `rel`; a link is one entry (not followed into: no loop).
-fn files_of(project: &Path, rel: &str, out: &mut Vec<String>) {
+fn files_of(project: &Path, rel: &str, out: &mut BTreeSet<String>) {
     let Ok(dir) = std::fs::read_dir(project.join(rel)) else { return };
     for e in dir.flatten() {
         let path = format!("{rel}/{}", e.file_name().to_string_lossy());
         match e.file_type() {
             Ok(t) if t.is_dir() => files_of(project, &path, out),
-            _ => out.push(path),
+            _ => {
+                out.insert(path);
+            }
         }
     }
 }
 
+/// `None` only when nothing is there; a file that cannot be read is shown as such (fail closed).
 fn read(project: &Path, path: String) -> Option<AgentConfigFile> {
     let file = project.join(&path);
+    std::fs::symlink_metadata(&file).ok()?;
     // A link that reads as nothing (to a folder, or dangling) is still shown, by its target.
-    let bytes = match std::fs::read(&file) {
+    let bytes = match std::fs::read(&file).or_else(|e| std::fs::read_link(&file).map(|t| t.to_string_lossy().into_owned().into_bytes()).map_err(|_| e)) {
         Ok(b) => b,
-        Err(_) => std::fs::read_link(&file).ok()?.to_string_lossy().into_owned().into_bytes(),
+        Err(e) => {
+            let hash = fingerprint(format!("\0illisible\0{e}").as_bytes());
+            return Some(AgentConfigFile { path, keys: vec![format!("illisible : {e}")], hooks: vec![], servers: vec![], hash });
+        }
     };
     let doc = if path.ends_with(".toml") {
         toml::from_slice::<toml::Value>(&bytes).ok().and_then(|t| serde_json::to_value(t).ok())
-    } else if path.ends_with(".json") {
-        serde_json::from_slice::<Value>(&bytes).ok()
+    } else if path.ends_with(".json") || path.ends_with(".jsonc") {
+        serde_json::from_slice::<Value>(&bytes).ok().or_else(|| serde_json::from_str(&plain_json(&String::from_utf8_lossy(&bytes))).ok())
     } else {
         None
     };
@@ -127,6 +166,65 @@ fn list_servers(map: Option<&Value>, out: &mut Vec<String>) {
     }
 }
 
+/// JSON with comments and trailing commas (opencode.jsonc, Gemini's settings) as plain JSON; strings kept as written.
+fn plain_json(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let (mut out, mut i, mut comma) = (String::with_capacity(text.len()), 0, None::<usize>);
+    while i < c.len() {
+        match (c[i], c.get(i + 1)) {
+            ('/', Some('/')) => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            ('/', Some('*')) => {
+                i += 2;
+                while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
+                    i += 1;
+                }
+                i += 2;
+                continue;
+            }
+            (ch, _) if ch.is_whitespace() => out.push(ch),
+            (ch @ ('}' | ']'), _) => {
+                if let Some(k) = comma.take() {
+                    out.remove(k);
+                }
+                out.push(ch);
+            }
+            (',', _) => {
+                comma = Some(out.len());
+                out.push(',');
+            }
+            ('"', _) => {
+                comma = None;
+                out.push('"');
+                i += 1;
+                while i < c.len() && c[i] != '"' {
+                    if c[i] == '\\' {
+                        out.push('\\');
+                        i += 1;
+                    }
+                    if let Some(&ch) = c.get(i) {
+                        out.push(ch);
+                    }
+                    i += 1;
+                }
+                if i < c.len() {
+                    out.push('"');
+                }
+            }
+            (ch, _) => {
+                comma = None;
+                out.push(ch);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
 /// A string, or an array of strings joined by spaces.
 fn words(v: &Value) -> Option<String> {
     match v {
@@ -153,7 +251,7 @@ pub const COPY_PREFIX: &str = "copie de session/";
 /// and may have written itself; a copy file differing from the project's is shown apart (`COPY_PREFIX`).
 pub fn check_session(store: &Store, project: &Path, copy: &Path) -> ConfigTrust {
     let mut files = scan(project);
-    for mut f in scan(copy) {
+    for mut f in scan_in(copy, true) {
         if !files.iter().any(|p| p.path == f.path && p.hash == f.hash) {
             f.path = format!("{COPY_PREFIX}{}", f.path);
             files.push(f);

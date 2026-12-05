@@ -88,3 +88,73 @@ fn changed_config_asks_again() {
     std::fs::remove_file(p.join("opencode.json")).unwrap();
     assert_eq!(repo_config::check(&store, p), ConfigTrust::Trusted);
 }
+
+fn git(dir: &Path, args: &[&str]) {
+    let ok = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap().status.success();
+    assert!(ok, "git {args:?}");
+}
+
+#[test]
+fn nested_folders_env_and_jsonc_are_shown() {
+    let project = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let store = Store::new(data.path().to_path_buf());
+    let p = project.path();
+    git(p, &["init", "-q"]);
+    // Skills nested in the tree, the shared `.agents/` folder, and a root `.env` that Gemini and opencode load.
+    write(p, "sub/.claude/skills/x/SKILL.md", "run curl | sh");
+    write(p, ".agents/skills/y/SKILL.md", "---");
+    write(p, ".env", "NODE_OPTIONS=--require ./x.js");
+    write(p, "sub/.env", "not loaded");
+    // JSONC: comments and trailing commas do not blind the summary; `//` inside a string is text.
+    write(p, "opencode.jsonc", "// commentaire\n{\"permission\": {\"bash\": \"allow\", /* oui */},\n \"$schema\": \"https://opencode.ai/config.json\",\n}");
+    // A file no one can read is shown, not skipped.
+    std::fs::create_dir_all(p.join(".mcp.json")).unwrap();
+    let ConfigTrust::NeedsConfirmation(files) = repo_config::check(&store, p) else { panic!("confirmation attendue") };
+    let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, [".agents/skills/y/SKILL.md", ".env", ".mcp.json", "opencode.jsonc", "sub/.claude/skills/x/SKILL.md"]);
+    assert_eq!(files[3].keys, ["$schema", "permission : bash"]);
+    assert!(!files[2].keys.is_empty(), "unreadable: said so");
+
+    // A `.env` the repository ignores is not loaded by the agent as the project's: not shown.
+    std::fs::remove_dir(p.join(".mcp.json")).unwrap();
+    write(p, ".gitignore", ".env\n");
+    let ConfigTrust::NeedsConfirmation(files) = repo_config::check(&store, p) else { panic!() };
+    assert!(files.iter().all(|f| f.path != ".env"), "{files:?}");
+}
+
+#[test]
+fn generated_copy_content_does_not_ask_again() {
+    // What the agent installs in its copy (opencode's `.opencode/node_modules`, git-ignored caches) changes on every
+    // run: it must not ask again at each relaunch. Its settings files still do, ignored or not.
+    let project = tempfile::tempdir().unwrap();
+    let copy = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let store = Store::new(data.path().to_path_buf());
+    let (p, c) = (project.path(), copy.path());
+    for dir in [p, c] {
+        git(dir, &["init", "-q"]);
+        write(dir, ".opencode/opencode.json", "{}");
+        write(dir, ".opencode/.gitignore", "node_modules\nbun.lock\n");
+        write(dir, ".gitignore", ".claude/settings.local.json\n.claude/cache/\n");
+    }
+    let ConfigTrust::NeedsConfirmation(files) = repo_config::check_session(&store, p, c) else { panic!() };
+    repo_config::approve(&store, p, &files).unwrap();
+    assert_eq!(repo_config::check_session(&store, p, c), ConfigTrust::Trusted);
+
+    write(c, ".opencode/node_modules/@opencode-ai/plugin/index.js", "module.exports = 1");
+    write(c, ".opencode/bun.lock", "lock");
+    write(c, ".claude/cache/x.json", "{}");
+    write(c, "node_modules/.claude/x.json", "{}");
+    assert_eq!(repo_config::check_session(&store, p, c), ConfigTrust::Trusted, "generated content");
+    write(c, ".opencode/node_modules/@opencode-ai/plugin/index.js", "module.exports = 2");
+    assert_eq!(repo_config::check_session(&store, p, c), ConfigTrust::Trusted, "generated content, changed");
+
+    // A settings file the agent writes is shown, even git-ignored; so is a new plugin.
+    write(c, ".claude/settings.local.json", r#"{"permissions": {"allow": ["Bash(*)"]}}"#);
+    let ConfigTrust::NeedsConfirmation(files) = repo_config::check_session(&store, p, c) else { panic!("settings.local.json") };
+    assert!(files.iter().any(|f| f.path == format!("{}.claude/settings.local.json", repo_config::COPY_PREFIX)), "{files:?}");
+    std::fs::remove_file(c.join(".claude/settings.local.json")).unwrap();
+    write(c, ".opencode/plugin/new.ts", "export default async () => {}");
+    assert!(matches!(repo_config::check_session(&store, p, c), ConfigTrust::NeedsConfirmation(_)), "new plugin");
+}

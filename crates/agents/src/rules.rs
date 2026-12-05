@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::acp::types::{ToolCallContent, ToolCallUpdate, ToolKind};
+use crate::repo_config;
 
 /// The project's rules in the data folder (`Store::save_project`, preflight F4).
 pub const PROJECT_RULES: &str = "agent-rules";
@@ -130,6 +131,9 @@ pub fn decide<'a>(rules: &'a [Rule], req: &PermissionRequestView, copy_root: &Pa
     if outside {
         return (Verdict::Ask, None);
     }
+    if located.iter().any(|(_, k)| guarded(req.kind, k)) {
+        return (Verdict::Ask, None);
+    }
     first(Verdict::Ask, &all).or_else(|| first(Verdict::Always, &all)).unwrap_or((Verdict::Ask, None))
 }
 
@@ -146,7 +150,7 @@ pub fn rule_for(req: &PermissionRequestView, copy_root: &Path) -> Option<Rule> {
     } else {
         let [path] = req.paths.as_slice() else { return None };
         let (inside, rel) = locate(copy_root, path);
-        if !inside || rel.is_empty() {
+        if !inside || rel.is_empty() || guarded(req.kind, &rel) {
             return None;
         }
         globset::escape(&rel)
@@ -154,8 +158,17 @@ pub fn rule_for(req: &PermissionRequestView, copy_root: &Path) -> Option<Rule> {
     Some(Rule { kind: req.kind, pattern, verdict: Verdict::Always, scope: Scope::Project })
 }
 
+/// A change to the agent's own configuration in the copy, which its process may reload mid-session: always asked.
+fn guarded(kind: ToolKind, rel: &str) -> bool {
+    matches!(kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move) && repo_config::is_agent_config(rel)
+}
+
 /// The one command of `line` as each shell reads it; `None` if either reads more than one, or more than commands.
 fn simple_command(line: &str) -> Option<Vec<Vec<String>>> {
+    // A `.cmd`/`.bat` shim hands the line to cmd.exe, which reads these even inside quotes (re-review): `'a"&b'`.
+    if cfg!(windows) && line.contains(['&', '|', '<', '>', '^', '%', '"']) {
+        return None;
+    }
     SHELLS.iter().map(|s| commands(line, *s).filter(|c| c.len() == 1).map(|mut c| c.remove(0))).collect()
 }
 
@@ -200,14 +213,16 @@ fn is_assignment(word: &str) -> bool {
 }
 
 /// `p` (relative: to the copy), resolved: whether it is inside the copy, and the text globs match (relative to the
-/// copy, else absolute), `/`-separated, case-folded on Windows. A link or junction in the copy that leads outside is
-/// outside (review S2).
+/// copy, else absolute), `/`-separated, case-folded on Windows. A link or junction in the copy that leads outside, or
+/// that cannot be resolved (dangling), is outside (review S2).
 fn locate(copy_root: &Path, p: &Path) -> (bool, String) {
     let text = |p: &Path| {
-        let s = resolve(p).to_string_lossy().replace('\\', "/");
+        let s = p.to_string_lossy().replace('\\', "/");
         if cfg!(windows) { s.to_lowercase() } else { s }
     };
-    let (path, root) = (text(&copy_root.join(p)), text(copy_root));
+    let full = copy_root.join(p);
+    let (Some(path), Some(root)) = (resolve(&full), resolve(copy_root)) else { return (false, text(&normalize(&full))) };
+    let (path, root) = (text(&path), text(&root));
     let root = root.trim_end_matches('/');
     match path.strip_prefix(root) {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => (true, rest.trim_start_matches('/').to_string()),
@@ -215,23 +230,37 @@ fn locate(copy_root: &Path, p: &Path) -> (bool, String) {
     }
 }
 
-/// `p` as the file system reaches it: its longest existing ancestor resolved (links, junctions, `..` through them),
-/// the rest appended and normalized; lexical when nothing of it exists. Without the verbatim prefix of Windows.
-fn resolve(p: &Path) -> PathBuf {
-    let parts: Vec<_> = p.components().collect();
-    for k in (1..=parts.len()).rev() {
-        if let Ok(found) = std::fs::canonicalize(parts[..k].iter().collect::<PathBuf>()) {
-            let found = found.to_string_lossy().into_owned();
-            let mut out = PathBuf::from(match (found.strip_prefix(r"\\?\UNC\"), found.strip_prefix(r"\\?\")) {
-                (Some(unc), _) => format!(r"\\{unc}"),
-                (None, Some(local)) => local.to_string(),
-                _ => found.clone(),
-            });
-            out.extend(&parts[k..]);
-            return normalize(&out);
+/// `p` as the file system reaches it, component by component: each existing one resolved (links, junctions), `..`
+/// applied to what was resolved before it (re-review S2), missing ones kept as written. `None` when an existing
+/// component cannot be resolved (a dangling link, no access): the caller fails closed. Without Windows' verbatim prefix.
+fn resolve(p: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Prefix(_) | Component::RootDir => out.push(c),
+            Component::Normal(name) => {
+                out.push(name);
+                match std::fs::symlink_metadata(&out) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => return None,
+                    Ok(_) => {
+                        let found = std::fs::canonicalize(&out).ok()?.to_string_lossy().into_owned();
+                        out = PathBuf::from(match (found.strip_prefix(r"\\?\UNC\"), found.strip_prefix(r"\\?\")) {
+                            (Some(unc), _) => format!(r"\\{unc}"),
+                            (None, Some(local)) => local.to_string(),
+                            _ => found.clone(),
+                        });
+                    }
+                }
+            }
         }
     }
-    normalize(p)
+    Some(out)
 }
 
 /// Shipped with the IDE, editable in the global list: refusals only, never a grant (conception §6). They guard
