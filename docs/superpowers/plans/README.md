@@ -10,6 +10,7 @@
 | 5 — Docker, bases de données, SSH | `2026-12-02-phase5-outils-avances.md` | `specs/2026-12-04-phase5-outils-avances-design.md` (rédigée par l'assistant, validée par l'auteur le 2026-12-04) ; ADR 0009 à rédiger en Task 1 | plan détaillé, conception validée (13 tâches : 5a Docker — moteur, panneau, Compose, autocomplétion ; 5b bases de données — socle et SQLite, pilotes, explorateur, éditeur SQL et grille, bases de test et environnements ; 5c distant — hôte du projet, SSH, hôte distant, projets distants, tunnels/Docker/agents distants ; 5d mesures) ; prérequis : Phases 3 et 4 |
 | 6 — Plugins, sécurité, distribution | `2026-12-02-phase6-extensibilite.md` | `specs/2026-12-04-phase6-extensibilite-design.md` (rédigée par l'assistant, validée par l'auteur le 2026-12-04) | plan détaillé, conception validée (16 tâches : 6a identité Seoloon et `com.seoloon.absinthe`, journaux, diagnostic, réglages ; 6b plugins déclaratifs / WASM / panneaux, distribution ; 6c installateurs et mises à jour ; 6d sécurité, performances, documentation) ; prérequis : Phase 5 |
 | 7 — Finition (fidélité au design, complétion, fluidité, dette) | `2026-12-03-phase7-finition.md` | aucune (demande de l'auteur, 2026-12-03) | provisoire |
+| Bonus — Build distant (PC → Mac par SSH) | `2026-12-05-bonus-build-distant.md` | section « Faisabilité » du plan (à valider par l'auteur, 4 décisions) | facultatif ; prérequis : Phase 5 Tasks 9 et 10 |
 
 ## Règle de révision
 
