@@ -214,11 +214,10 @@ pub fn redact(text: &str) -> String {
 /// The IDE never shows nor keeps a credential. HTTP(S): the whole user part is masked, a token is often the user
 /// (`https://ghp_…@host`, `https://user:token@host` → `https://•••@host`). Other schemes (`ssh://git@host`) keep their
 /// user, never a password; scp-style `git@host:o/r` has no `://` and stays as it is.
+/// The user part runs to the last `@`, as in `redact`: a password may hold an unencoded `/` (an `@` in the path then
+/// masks the path's start too, never a credential shown).
 fn without_password(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else { return url.into() };
-    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
-    let Some((userinfo, _)) = authority.rsplit_once('@') else { return url.into() };
-    masked(scheme, userinfo, &rest[userinfo.len() + 1..])
+    redact(url)
 }
 
 /// `scheme://userinfo@host` (`host` with whatever follows it) without the password (`without_password`).
@@ -273,7 +272,15 @@ mod tests {
         assert_eq!(without_password("https://ghp_secret@github.com/o/r.git"), "https://•••@github.com/o/r.git", "token as the user");
         assert_eq!(without_password("https://:token@host/r"), "https://•••@host/r");
         assert_eq!(without_password("HTTP://u:p@host:8080/r"), "HTTP://•••@host:8080/r");
-        assert_eq!(without_password("https://user@host/a:b@c"), "https://•••@host/a:b@c", "an @ in the path is not userinfo");
+        assert_eq!(without_password("https://user@host/a:b@c"), "https://•••@c", "an @ in the path: masked up to it (a password may hold a `/`)");
+        // A `/`, `://`, `@` or `#` in an unencoded password: never shown in « Remotes ».
+        for password in ["a/b", "a://b", "p@ss", "x#y/z"] {
+            for scheme in ["https", "ssh"] {
+                let shown = without_password(&format!("{scheme}://ana:{password}@github.com/o/r.git"));
+                assert!(!shown.contains(password), "{shown}");
+                assert!(shown.ends_with("@github.com/o/r.git"), "{shown}");
+            }
+        }
         assert_eq!(without_password("https://github.com/o/r.git"), "https://github.com/o/r.git", "no userinfo");
         // ssh and scp-style keep their user, never a password.
         assert_eq!(without_password("git@github.com:o/r.git"), "git@github.com:o/r.git");
