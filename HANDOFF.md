@@ -75,6 +75,12 @@ confiance, `trust::is_trusted`), pré-contrôle, puis `superpowers:subagent-driv
   (Phase 6 Task 1). L'instance de vérification garde provisoirement `dev.coresys.absinthe.verify`.
 - **Clavier AZERTY** : chaque action a une entrée visible et un raccourci sûr sur AZERTY (`KeyboardEvent.code` si
   AltGr, ni `Ctrl+.` ni `Ctrl+Alt+…`).
+- **Liberté totale de disposition** (2026-12-04, mémoire `layout-freedom`) : aucun panneau verrouillé ; masquer un
+  en-tête pour le design garde une poignée de déplacement ; toute la barre de titre déplace la fenêtre.
+- **Confiance par projet** (2026-12-04) : aucun code du projet sans confiance (mode restreint, conception phase 3 §12) ;
+  toute nouvelle fonction qui lance un processus dans le projet passe par `require_trust` / `trust::is_trusted`.
+- **Réactivité avant tout** (2026-12-04) : complétion et suggestions le plus vite possible (pause de 100 ms de
+  CodeMirror supprimée, anti-rebond du terminal mesuré sous 50 ms).
 - **Fidélité au design** (mémoire `design-fidelity`) : maquettes `docs/design/jet-*` appliquées exactement, comparaison
   à 1440×900 avant de déclarer fini.
 
