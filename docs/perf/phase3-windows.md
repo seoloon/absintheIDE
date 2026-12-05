@@ -29,11 +29,11 @@ avant chaque mesure.
 | Recherche : premiers résultats, AbsintheIDE | **14–47 ms** en médiane selon le motif, max 51 ms (IPC comprise) | < 300 ms | ✅ |
 | Recherche : annulation | **0,55 ms** médiane, 0,92 ms max (banc, 100 000 fichiers, annulée 150 ms après le départ) | < 100 ms | ✅ |
 | Recherche littérale complète, 100 000 fichiers | **1,32–1,37 s** dans l'app (motif présent dans 10 ou 1 000 fichiers) | < 3 s | ✅ |
-| … interface à 60 i/s pendant la recherche | ≤ 159 résultats : aucune image > 16,8 ms ; 1 000 résultats : une image de 383 ms ; **10 000 résultats : images de 0,4 à 2,1 s pendant ~12 s** | 60 i/s | ❌ |
+| … interface à 60 i/s pendant la recherche | ≤ 159 résultats : aucune image > 16,8 ms ; 1 000 résultats : une image de 383 ms ; **10 000 résultats : images de 0,4 à 2,1 s pendant ~12 s** ; **après la liste virtualisée (vague finale) : 10 000 résultats, image max 16,9 ms** (4 passages) | 60 i/s | ✅ (remesuré) |
 | `git status` AbsintheIDE / 100 000 fichiers | p50 **65** / p95 69 ms ; p50 **121** / p95 128 ms (n = 20) | < 150 ms / < 1,5 s | ✅ |
 | Historique : défilement sans saut d'image (5 000 commits) | **non refait** ; Task 5 : image max **17,1 ms** | 60 i/s | ✅ (Task 5) |
 | Historique : première page (500 commits) affichée | panneau peint en **84–99 ms** (n = 6, 100 000 fichiers) ; `git_log` seul p50 57,8 / p95 60,8 ms | < 300 ms | ✅ |
-| Diff d'un fichier de 10 000 lignes | **107–126 ms** (n = 6) — **et le diff affiché est faux** : un seul bloc de 9 951 lignes au lieu de 200 | < 100 ms | ❌ |
+| Diff d'un fichier de 10 000 lignes | **107–126 ms** (n = 6) — **et le diff affiché est faux** : un seul bloc de 9 951 lignes au lieu de 200 ; **après le diff par lignes (vague finale) : 200 blocs, justes, en 132–157 ms** (médiane 143, n = 7), dont ~10 ms de diff | < 100 ms | ❌ (diff juste ; budget toujours manqué) |
 | Terminal : espace → menu de suggestions | PowerShell p95 **36,2** / 35,2 ms ; Git Bash p95 **35,5** / 35,7 ms (n = 30 par ligne) | < 50 ms p95 | ✅ |
 | Mémoire au repos ajoutée par la phase (100 000 chemins indexés) | **+22 Mo** (cœur +18 Mo, interface +4 Mo, dans le bruit) | < 30 Mo | ✅ |
 | IDE + serveurs hors rust-analyzer, ce dépôt (scénario de la phase 2) | **973 Mo** (phase 2 : ~965 Mo) | < 1,2 Go (décision de l'auteur) | ✅ |
@@ -121,6 +121,22 @@ seul…). Banc, 7 passages, médianes :
   l'interface reste figée ~11 s après la fin de la recherche du cœur (1,34 s). Vider une telle liste (nouvelle
   recherche) fige encore 0,5–0,75 s. Ouvrir l'Historique pendant ce temps a pris 2,7 s au lieu de 0,1 s.
 - Correction à prévoir : liste virtualisée (comme l'Historique) et rendu par lot sans tout reconstruire.
+
+## Vague de corrections de fin de phase (2026-12-05)
+
+Instance isolée `tauri dev --release` (cœur optimisé, interface servie par `vite preview` d'un build de production),
+dépôt synthétique de 20 000 fichiers (`gen-big-repo.mjs <dossier> 20000 50`, même `big/ten_thousand.rs`), écran 60 Hz,
+machine non au repos (applications de l'auteur ouvertes).
+
+- **Diff de `big/ten_thousand.rs`** (index ↔ copie de travail, une ligne sur 50 changée) : de l'appel `open_diff` à
+  la vue peinte avec ses blocs (double rAF), une mesure par chargement de fenêtre : 157, 153, 144, 148, 132, 142,
+  137 ms. **200 blocs** (« Bloc 1 sur 200 », +200 −200), chacun indexable seul. Le diff lui-même (lignes, puis
+  caractères dans chaque bloc) prend 9,7 ms en médiane (max 17 ms) sous Node pour 10 000 lignes et 200 blocs, contre
+  66 ms pour le diff précis par caractères : le reste est la lecture des deux côtés et la construction des deux vues.
+  **Budget de 100 ms toujours manqué** (+43 ms en médiane), mais le diff affiché est juste.
+- **Recherche de `fn `** (10 000 résultats, plafond atteint) : `Ctrl+Maj+F`, motif tapé, images mesurées 8 s : image
+  max **16,9 ms**, aucune > 50 ms, sur 4 passages (avant : images de 0,4–2,1 s pendant ~12 s). Flèches haut / bas,
+  repli d'un fichier et menus contextuels vérifiés sur la liste virtualisée (37 lignes dans le DOM).
 
 ## Git
 
