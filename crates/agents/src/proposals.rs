@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use absinthe_core::persist::fingerprint;
 use serde::{Deserialize, Serialize};
-use similar::{DiffableStr, MergeResolution, TextDiff, TextMerge};
+use similar::{DiffTag, DiffableStr, MergeResolution, TextDiff, TextMerge};
 
 /// Past this, a file is proposed whole (conception §4.3).
 const MAX_TEXT: usize = 5 * 1024 * 1024;
@@ -22,6 +22,9 @@ const MAX_TEXT: usize = 5 * 1024 * 1024;
 const BINARY_PROBE: usize = 8 * 1024;
 /// Past this, a file's diff gives up and the whole file is one block.
 const DIFF_DEADLINE: Duration = Duration::from_millis(200);
+/// Line breaks the editor's rope counts (VT, FF, NEL, LS, PS) and the line diff does not: in the user's text, line
+/// edits would land on the wrong lines.
+const OTHER_BREAKS: [char; 5] = ['\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'];
 
 /// A proposal's identity: its path, the base text it replaces and the text it proposes. A rejected id stays hidden
 /// until the agent changes that block again.
@@ -68,8 +71,9 @@ pub enum FileProposal {
     Deleted { path: String, id: HunkId },
     /// Deleted and created with the same content (preflight F10).
     Renamed { from: String, to: String, id: HunkId },
-    /// Binary, over 5 MiB or not UTF-8. Sizes in bytes: the user's file, the agent's.
-    Binary { path: String, before: usize, after: usize, id: HunkId },
+    /// Binary, over 5 MiB, not UTF-8, or a user text with `OTHER_BREAKS`. Sizes in bytes of the user's file and the
+    /// agent's, `None` where it does not exist. `conflict`: the user changed the file too; never applied as is.
+    Binary { path: String, before: Option<usize>, after: Option<usize>, conflict: bool, id: HunkId },
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,9 +188,10 @@ fn proposal_with(path: &str, base: Option<&[u8]>, agent: Option<&[u8]>, user: Op
         return whole(FileProposal::Deleted { path: path_s, id: id.clone() });
     }
     // A missing file is an empty text: a change on the other side then overlaps it, a conflict.
-    let (Some(bt), Some(at), Some(ut)) = (base.map_or(Some(""), text), agent.map_or(Some(""), text), user.map_or(Some(""), text)) else {
-        let len = |x: Option<&[u8]>| x.map_or(0, <[u8]>::len);
-        return whole(FileProposal::Binary { path: path_s, before: len(user), after: len(agent), id: id.clone() });
+    let user_text = user.map_or(Some(""), text).filter(|t| !t.contains(OTHER_BREAKS));
+    let (Some(bt), Some(at), Some(ut)) = (base.map_or(Some(""), text), agent.map_or(Some(""), text), user_text) else {
+        let len = |x: Option<&[u8]>| x.map(<[u8]>::len);
+        return whole(FileProposal::Binary { path: path_s, before: len(user), after: len(agent), conflict: u != b, id: id.clone() });
     };
     let lf = |t: &str| t.replace("\r\n", "\n");
     let (bn, an, un) = (lf(bt), lf(at), lf(ut));
@@ -194,11 +199,13 @@ fn proposal_with(path: &str, base: Option<&[u8]>, agent: Option<&[u8]>, user: Op
     let ending = |s: String| if crlf { s.replace('\n', "\r\n") } else { s };
 
     let started = Instant::now();
-    let slow = |old: &str, new: &str| {
-        let _ = TextDiff::configure().deadline(started + deadline).diff_lines(old, new);
-        started.elapsed() >= deadline
+    let agent_diff = TextDiff::configure().deadline(started + deadline).diff_lines(bn.as_str(), an.as_str());
+    let slow = || started.elapsed() >= deadline;
+    let late = slow() || {
+        let _ = TextDiff::configure().deadline(started + deadline).diff_lines(bn.as_str(), un.as_str());
+        slow()
     };
-    let hunks: Vec<Hunk> = if slow(&bn, &an) || slow(&bn, &un) {
+    let hunks: Vec<Hunk> = if late {
         // The diff gave up: the whole file is one block.
         let lines = |t: &str| t.tokenize_lines().len();
         vec![Hunk {
@@ -210,23 +217,44 @@ fn proposal_with(path: &str, base: Option<&[u8]>, agent: Option<&[u8]>, user: Op
             conflict: bn != un,
         }]
     } else {
+        // The agent's own edits and their ids. A block's id comes from them, so a user edit that joins the block (a
+        // conflict) keeps it, and a rejection holds until the agent changes that block again.
+        let edits: Vec<(Range<usize>, HunkId)> = agent_diff
+            .ops()
+            .iter()
+            .filter(|op| op.tag() != DiffTag::Equal)
+            .map(|op| {
+                let base_text: String = op.old_range().filter_map(|i| agent_diff.old_slice(i)).collect();
+                let agent_text: String = op.new_range().filter_map(|i| agent_diff.new_slice(i)).collect();
+                (op.old_range(), HunkId::of(path, base_text.as_bytes(), agent_text.as_bytes()))
+            })
+            .collect();
         // The user is "ours", the agent "theirs": a region only the agent changed is a proposal.
         let merge = TextMerge::from_lines(bn.as_str(), un.as_str(), an.as_str());
         merge
             .regions()
             .iter()
             .filter(|r| matches!(r.resolution(), MergeResolution::Theirs | MergeResolution::Conflict))
-            .map(|r| {
-                let base_text: String = r.base_range().filter_map(|i| merge.base_line(i)).collect();
+            .filter_map(|r| {
+                let range = r.base_range();
+                let inside: Vec<&HunkId> = edits.iter().filter(|(e, _)| range.start <= e.start && e.end <= range.end).map(|(_, id)| id).collect();
+                if !inside.is_empty() && inside.iter().all(|id| rejected.contains(*id)) {
+                    return None;
+                }
                 let agent_text: String = r.theirs_range().filter_map(|i| merge.theirs_line(i)).collect();
-                Hunk {
-                    id: HunkId::of(path, base_text.as_bytes(), agent_text.as_bytes()),
+                let id = match inside[..] {
+                    [one] => one.clone(),
+                    [] => HunkId::of(path, range.clone().filter_map(|i| merge.base_line(i)).collect::<String>().as_bytes(), agent_text.as_bytes()),
+                    _ => HunkId::of(path, inside.iter().map(|id| id.0.as_str()).collect::<String>().as_bytes(), b""),
+                };
+                Some(Hunk {
+                    id,
                     base_range: r.base_range(),
                     user_range: r.ours_range(),
                     user_text: ending(r.ours_range().filter_map(|i| merge.ours_line(i)).collect()),
                     agent_text: ending(agent_text),
                     conflict: r.is_conflict(),
-                }
+                })
             })
             .collect()
     };
@@ -289,7 +317,7 @@ pub fn summary(p: &FileProposal) -> FileSummary {
         FileProposal::Created { path, .. } => s(path, FileStatus::Created),
         FileProposal::Deleted { path, .. } => s(path, FileStatus::Deleted),
         FileProposal::Renamed { to, .. } => s(to, FileStatus::Renamed),
-        FileProposal::Binary { path, .. } => s(path, FileStatus::Binary),
+        FileProposal::Binary { path, conflict, .. } => FileSummary { conflicts: usize::from(*conflict), ..s(path, FileStatus::Binary) },
     }
 }
 
@@ -315,6 +343,9 @@ pub fn plan_accept(p: &FileProposal, hunks: &[HunkId]) -> Result<ApplyPlan, Prop
 /// The plan that puts back the text `applied` replaced, or `None` when an accepted block, or a line next to it, no
 /// longer reads the same at the same place in `current`.
 pub fn plan_undo(applied: &ApplyPlan, current: &str) -> Option<ApplyPlan> {
+    if current.contains(OTHER_BREAKS) {
+        return None;
+    }
     let before = applied.expect.tokenize_lines();
     let after = applied.apply(&applied.expect);
     let after = after.tokenize_lines();

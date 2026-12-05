@@ -89,6 +89,17 @@ fn rejected_hunk_hidden_until_agent_changes_it_again() {
     // Still hidden after the user edits elsewhere.
     let p = text("x", BASE, agent, "top\na\nb\nc\nd\ne\n", &rejected).unwrap();
     assert_eq!(hunks(&p).len(), 1);
+    // Still hidden after the user edits the line right after it (the block now touches the user's change).
+    let p = text("x", BASE, agent, "a\nb\nC\nd\ne\n", &rejected).unwrap();
+    assert_eq!(hunks(&p).len(), 1, "{p:?}");
+    assert_eq!(hunks(&p)[0].agent_text, "E\n");
+    // A rejected conflict stays hidden when the user goes on editing next to it.
+    let p = text("x", BASE, agent, "a\nX\nc\nd\ne\n", &HashSet::new()).unwrap();
+    assert!(hunks(&p)[0].conflict);
+    let conflict: HashSet<HunkId> = [hunks(&p)[0].id.clone()].into();
+    let p = text("x", BASE, agent, "a\nX\nC\nd\ne\n", &conflict).unwrap();
+    assert_eq!(hunks(&p).len(), 1, "{p:?}");
+    assert_eq!(hunks(&p)[0].agent_text, "E\n");
     // Every block rejected: no proposal at all.
     let all: HashSet<HunkId> = ids(&text("x", BASE, agent, BASE, &HashSet::new()).unwrap()).into_iter().collect();
     assert_eq!(text("x", BASE, agent, BASE, &all), None);
@@ -119,8 +130,16 @@ fn created_deleted_binary_files() {
 
     // A NUL byte in the first 8 KiB: whole file.
     let p = file_proposal("logo.png", Some(b"\x89PNG\0a"), Some(b"\x89PNG\0bb"), Some(b"\x89PNG\0a"), &none).unwrap();
-    assert!(matches!(&p, FileProposal::Binary { before: 6, after: 7, .. }), "{p:?}");
-    assert_eq!(summary(&p).status, FileStatus::Binary);
+    assert!(matches!(&p, FileProposal::Binary { before: Some(6), after: Some(7), conflict: false, .. }), "{p:?}");
+    assert_eq!((summary(&p).status, summary(&p).conflicts), (FileStatus::Binary, 0));
+    // Changed on both sides, deleted by the user, or deleted by the agent after the user changed it: a conflict.
+    let p = file_proposal("logo.png", Some(b"\x89PNG\0a"), Some(b"\x89PNG\0bb"), Some(b"\x89PNG\0c"), &none).unwrap();
+    assert!(matches!(&p, FileProposal::Binary { conflict: true, .. }), "{p:?}");
+    assert_eq!(summary(&p).conflicts, 1);
+    let p = file_proposal("logo.png", Some(b"\x89PNG\0a"), Some(b"\x89PNG\0bb"), None, &none).unwrap();
+    assert!(matches!(&p, FileProposal::Binary { before: None, conflict: true, .. }), "{p:?}");
+    let p = file_proposal("logo.png", Some(b"\x89PNG\0a"), None, Some(b"\x89PNG\0c"), &none).unwrap();
+    assert!(matches!(&p, FileProposal::Binary { after: None, conflict: true, .. }), "{p:?}");
     // Over 5 MiB: whole file.
     let big = "line\n".repeat(1_100_000);
     let p = file_proposal("big.txt", Some(big.as_bytes()), Some(format!("{big}more\n").as_bytes()), Some(big.as_bytes()), &none).unwrap();
@@ -146,6 +165,23 @@ fn created_deleted_binary_files() {
     assert_eq!(summary(renamed).status, FileStatus::Renamed);
     let rejected: HashSet<HunkId> = [proposal_id(renamed).unwrap().clone()].into();
     assert_eq!(file_proposals(&files, &rejected).len(), 1);
+}
+
+#[test]
+fn other_line_breaks_proposed_whole() {
+    // The editor (ropey) also breaks lines on VT, FF, NEL, LS and PS, the line diff does not: line edits would land
+    // on the wrong lines, so such a user file is proposed whole.
+    for brk in ["\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}"] {
+        let user = format!("a{brk}x\nb\nc\nd\ne\n");
+        let p = text("x.c", &user, &user.replace("c\n", "C\n"), &user, &HashSet::new()).unwrap();
+        assert!(matches!(p, FileProposal::Binary { conflict: false, .. }), "{brk:?}: {p:?}");
+    }
+    // In the agent's text only: the user's line numbers stay right.
+    assert!(matches!(text("x", BASE, "a\nB\u{c}\nc\nd\ne\n", BASE, &HashSet::new()), Some(FileProposal::Text { .. })));
+    // An undo on such a text is refused.
+    let p = text("x", BASE, "a\nB\nc\nd\ne\n", BASE, &HashSet::new()).unwrap();
+    let plan = plan_accept(&p, &ids(&p)).unwrap();
+    assert_eq!(plan_undo(&plan, "a\nB\nc\nd\ne\u{c}\n"), None);
 }
 
 #[test]
