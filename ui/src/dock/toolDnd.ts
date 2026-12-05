@@ -11,6 +11,7 @@ export type Tool = "files" | "search" | "git" | "dependencies" | "routes" | "deb
 export const toolDrag = (tool: Tool) => ({
   draggable: true,
   onDragStart: (e: DragEvent) => {
+    e.stopPropagation(); // a side panel's heading (PanelHeading) would cancel a drag started on one of its buttons
     e.dataTransfer.setData(TOOL_MIME, tool);
     e.dataTransfer.effectAllowed = "move";
   },
