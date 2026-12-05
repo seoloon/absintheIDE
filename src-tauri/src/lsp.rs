@@ -356,6 +356,8 @@ fn install_command(state: Option<LspState>, shown: &str) -> Result<String, Strin
 pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, server: String, command: String) -> Result<PanelInfo, String> {
     let key = key(&server)?;
     let command = install_command(core.lsp.state(&key), &command)?;
+    // Typed in the project folder (`cargo`, `rustup`, `npm` follow its configuration there), as `tool_install`.
+    crate::project::require_trust(&core, &key.root).await?;
     let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(key.root.display().to_string()), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
@@ -549,6 +551,17 @@ pub async fn lsp_apply_edit(core: State<'_, Core>, window: WindowId, edit: Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// « Installer… » types in the project folder: refused in restricted mode before any terminal opens, as
+    /// `tool_install` (the gate itself: `project::tests::gate_refuses_restricted_and_gives_the_folder_on_disk`).
+    #[test]
+    fn install_is_gated_by_trust() {
+        let src = include_str!("lsp.rs").split("#[cfg(test)]").next().unwrap();
+        let body = &src[src.find("fn lsp_install(").unwrap()..];
+        let body = &body[..body.find("\n}").unwrap()];
+        let gate = body.find("require_trust(&core, &key.root).await?");
+        assert!(gate.is_some() && gate < body.find("open_in("), "{body}");
+    }
 
     #[test]
     fn install_types_the_command_the_banner_shows() {
