@@ -210,7 +210,8 @@ export const EDITOR_RUNS: ShortcutId[] = ["save", "find"];
  * themselves, not the task wherever it moved) as a list's, tree's or field's context menu. */
 export function windowLeaves(id: ShortcutId, e: KeyLike, target: Target, isMac: boolean): boolean {
   if (target?.closest?.("[data-keys-recorder]")) return true;
-  if (EDITOR_RUNS.includes(id) && target?.closest?.(".cm-editor")) return true;
+  // The editor's text only: its key handler is on the content, not on a panel's field (the in-file search).
+  if (EDITOR_RUNS.includes(id) && target?.closest?.(".cm-content")) return true;
   if (target?.closest?.(".xterm") && terminalKeeps(id, isMac)) return true;
   const shiftF10 = e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "f10";
   return id === "runTask" && shiftF10 && keepsShiftF10(target);

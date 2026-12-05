@@ -75,14 +75,40 @@ test("the_window_leaves_an_editor_its_save_and_find_and_a_list_its_shift_f10", (
   const at = (...inside: string[]) => ({ closest: (sel: string) => (sel.split(",").some((s) => inside.includes(s)) ? {} : null) });
   const key = (k: string, mods: Mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
   try {
-    assert.equal(windowLeaves("save", key("s", { ctrlKey: true }), at(".cm-editor"), false), true, "the editor saves itself");
+    assert.equal(windowLeaves("save", key("s", { ctrlKey: true }), at(".cm-content"), false), true, "the editor saves itself");
     assert.equal(windowLeaves("save", key("s", { ctrlKey: true }), at(), false), false);
-    assert.equal(windowLeaves("palette", key("k", { ctrlKey: true }), at(".cm-editor"), false), false);
+    assert.equal(windowLeaves("palette", key("k", { ctrlKey: true }), at(".cm-content"), false), false);
     assert.equal(windowLeaves("debugStart", key("F5"), at("[data-keys-recorder]"), false), true, "recording keys");
     assert.equal(windowLeaves("runTask", key("F10", { shiftKey: true }), at('[role="tree"]'), false), true, "a list's context menu");
     use({ runTask: "Ctrl+F10" });
     assert.equal(windowLeaves("runTask", key("F10", { ctrlKey: true }), at('[role="tree"]'), false), false, "moved: no context menu key any more");
   } finally {
     setEffectiveBindings(BINDINGS);
+  }
+});
+
+test("a_codemirror_panel_field_leaves_save_and_find_to_the_window", async () => {
+  // The in-file search field is inside `.cm-editor` but not in its content: the editor's key handler never sees its
+  // keys, so the window must save (Ctrl+F then Ctrl+S did nothing).
+  const { openSearchPanel, search } = await import("@codemirror/search");
+  const ran: string[] = [];
+  const view = new EditorView({
+    parent: document.body,
+    state: EditorState.create({ doc: "abc", extensions: [search({ top: true }), editorShortcuts({ save: () => ran.push("save"), find: () => ran.push("find") })] }),
+  });
+  try {
+    setEffectiveBindings(BINDINGS);
+    openSearchPanel(view);
+    const field = view.dom.querySelector(".cm-panel input") as HTMLElement;
+    assert.ok(field, "the search panel's field");
+    const e = new dom.window.KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(e);
+    assert.deepEqual(ran, [], "the editor's handler does not run for a panel field");
+    const ctrl = (k: string) => ({ key: k, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false });
+    assert.equal(windowLeaves("save", ctrl("s"), field, false), false, "so the window saves");
+    assert.equal(windowLeaves("find", ctrl("f"), field, false), false);
+    assert.equal(windowLeaves("save", ctrl("s"), view.contentDOM, false), true, "the text itself: the editor saves");
+  } finally {
+    view.destroy();
   }
 });
