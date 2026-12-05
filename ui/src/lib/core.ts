@@ -197,7 +197,7 @@ export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise
 export const core = {
   windowInfo: (window: string) => invoke<WindowInfo>("window_info", { window }),
   listPanels: (window: string) => invoke<PanelInfo[]>("list_panels", { window }),
-  addPanel: (window: string, kind: PanelKind) => invoke<PanelInfo>("add_panel", { window, kind }),
+  addPanel: (window: string, kind: PanelKind, drop?: DropTarget) => invoke<PanelInfo>("add_panel", { window, kind, drop: drop ?? null }),
   closePanel: (window: string, id: string) => invoke<void>("close_panel", { window, id }),
   movePanel: (id: string, from: string, to: string, drop: DropTarget | null) => invoke<void>("move_panel", { id, from, to, drop }),
   newWindow: (window: string, welcome = true) => invoke<string>("new_window", { window, welcome }),

@@ -7,6 +7,7 @@ import { Tab } from "../dock/Tab";
 import { GroupActions } from "../dock/GroupActions";
 import { bindWindow } from "../dock/sync";
 import { bindCrossWindowDnd } from "../dock/crossWindowDnd";
+import { bindToolDnd } from "../dock/toolDnd";
 import { closePanelSafely } from "../dock/closePanel";
 import { FileTree, revealInTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
@@ -89,7 +90,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
 
   useEffect(() => {
     if (!api) return;
-    const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindDocStatus(windowLabel)];
+    const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindToolDnd(api, windowLabel), bindDocStatus(windowLabel)];
     const visible = (type: string) => api.panels.some((p) => kindOf(p) === type && p.api.isVisible);
     const track = () => setShown({ files: visible("files"), search: visible("search"), git: visible("git"), dependencies: visible("dependencies"), routes: visible("routes"), debug: visible("debug"), agents: visible("agentConversation") });
     const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track), api.onDidActivePanelChange(track), api.onDidLayoutChange(track)];

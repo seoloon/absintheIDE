@@ -1,5 +1,6 @@
 import { Files, GitBranch, Package, Play, Route, Search, Settings2, Sparkles, SquareTerminal } from "lucide-react";
 import { IconButton } from "@coresys/cscl-ui";
+import { toolDrag } from "../dock/toolDnd";
 import { Tooltip } from "../lib/Tooltip";
 import { useShortcutLabel } from "./shortcuts";
 import { useGit } from "../git/gitStore";
@@ -12,7 +13,8 @@ const active = "bg-accent-muted text-accent hover:bg-accent-muted hover:text-acc
 
 /** Activity bar (48 px, design jet-01). Shows only what exists, in groups split by a rule: explorer, search and Git
  * (with its number of changes) | dependencies and Next.js routes | run and debug, new terminal | the agents
- * (permissions waiting and files to review); settings at the bottom. Databases, Docker, SSH and plugins arrive with their phases. */
+ * (permissions waiting and files to review); settings at the bottom. Each icon but settings can be dragged onto the
+ * dock: its panel opens (or moves) there. Databases, Docker, SSH and plugins arrive with their phases. */
 export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, routesActive, debugActive, agentsActive, onFiles, onSearch, onGit, onDeps, onRoutes, onDebug, onAgents, onTerminal, onSettings }: {
   filesActive: boolean; searchActive: boolean; gitActive: boolean; depsActive: boolean; routesActive: boolean; debugActive: boolean; agentsActive: boolean;
   onFiles: () => void; onSearch: () => void; onGit: () => void; onDeps: () => void; onRoutes: () => void; onDebug: () => void; onAgents: () => void; onTerminal: () => void; onSettings: () => void;
@@ -27,17 +29,17 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
   return (
     <nav aria-label="Activités" className="flex w-12 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface py-2 shadow-float">
       <Tooltip label="Explorateur" side="right">
-        <IconButton aria-label="Explorateur" aria-pressed={filesActive} onClick={onFiles} className={filesActive ? active : ""}>
+        <IconButton aria-label="Explorateur" {...toolDrag("files")} aria-pressed={filesActive} onClick={onFiles} className={filesActive ? active : ""}>
           <Files size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label="Rechercher dans le projet" shortcut={label("searchPanel")} side="right">
-        <IconButton aria-label="Rechercher dans le projet" aria-pressed={searchActive} onClick={onSearch} className={searchActive ? active : ""}>
+        <IconButton aria-label="Rechercher dans le projet" {...toolDrag("search")} aria-pressed={searchActive} onClick={onSearch} className={searchActive ? active : ""}>
           <Search size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label={gitLabel} shortcut={label("gitPanel")} side="right">
-        <IconButton aria-label={gitLabel} aria-pressed={gitActive} onClick={onGit} className={`relative ${gitActive ? active : ""}`}>
+        <IconButton aria-label={gitLabel} {...toolDrag("git")} aria-pressed={gitActive} onClick={onGit} className={`relative ${gitActive ? active : ""}`}>
           <GitBranch size={20} strokeWidth={1.75} />
           {changes > 0 && (
             <span className="absolute right-[3px] top-[3px] flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-accent px-[3px] text-[9px] font-semibold text-bg">
@@ -48,29 +50,29 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
       </Tooltip>
       <Separator />
       <Tooltip label="Dépendances" shortcut={label("depsPanel")} side="right">
-        <IconButton aria-label="Dépendances" aria-pressed={depsActive} onClick={onDeps} className={depsActive ? active : ""}>
+        <IconButton aria-label="Dépendances" {...toolDrag("dependencies")} aria-pressed={depsActive} onClick={onDeps} className={depsActive ? active : ""}>
           <Package size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label="Routes Next.js" side="right">
-        <IconButton aria-label="Routes Next.js" aria-pressed={routesActive} onClick={onRoutes} className={routesActive ? active : ""}>
+        <IconButton aria-label="Routes Next.js" {...toolDrag("routes")} aria-pressed={routesActive} onClick={onRoutes} className={routesActive ? active : ""}>
           <Route size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Separator />
       <Tooltip label="Exécuter et déboguer" side="right">
-        <IconButton aria-label="Exécuter et déboguer" aria-pressed={debugActive} onClick={onDebug} className={debugActive ? active : ""}>
+        <IconButton aria-label="Exécuter et déboguer" {...toolDrag("debug")} aria-pressed={debugActive} onClick={onDebug} className={debugActive ? active : ""}>
           <Play size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label="Nouveau terminal" shortcut={label("newTerminal")} side="right">
-        <IconButton aria-label="Nouveau terminal" onClick={onTerminal}>
+        <IconButton aria-label="Nouveau terminal" {...toolDrag("terminal")} onClick={onTerminal}>
           <SquareTerminal size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Separator />
       <Tooltip label={agentsLabel} shortcut={label("agentsDashboard")} side="right">
-        <IconButton aria-label={agentsLabel} aria-pressed={agentsActive} onClick={onAgents} className={`relative ${agentsActive ? active : ""}`}>
+        <IconButton aria-label={agentsLabel} {...toolDrag("agentConversation")} aria-pressed={agentsActive} onClick={onAgents} className={`relative ${agentsActive ? active : ""}`}>
           <Sparkles size={20} strokeWidth={1.75} />
           {waiting + toReview > 0 && (
             <span className={`absolute right-[3px] top-[3px] flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-[3px] text-[9px] font-semibold text-bg ${waiting ? "bg-accent-2" : "bg-accent"}`}>

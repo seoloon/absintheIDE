@@ -1,3 +1,4 @@
+import { toolDrag } from "../dock/toolDnd";
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, GitBranch, History, LoaderCircle, RefreshCw } from "lucide-react";
@@ -176,7 +177,7 @@ export function GitPanel(props: IDockviewPanelProps) {
         )}
         {status && (
           <Tooltip label="Historique" shortcut={shortcut("gitHistory")} side="bottom">
-            <IconButton aria-label="Historique" size="sm" variant="ghost" onClick={history}><History size={14} strokeWidth={1.75} /></IconButton>
+            <IconButton aria-label="Historique" size="sm" variant="ghost" {...toolDrag("history")} onClick={history}><History size={14} strokeWidth={1.75} /></IconButton>
           </Tooltip>
         )}
         <Tooltip label="Actualiser" side="bottom">

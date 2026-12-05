@@ -296,9 +296,9 @@ pub async fn list_panels(core: State<'_, Core>, window: WindowId) -> Result<Vec<
 }
 
 #[tauri::command]
-pub async fn add_panel(app: AppHandle, core: State<'_, Core>, window: WindowId, kind: PanelKind) -> Result<PanelInfo, String> {
+pub async fn add_panel(app: AppHandle, core: State<'_, Core>, window: WindowId, kind: PanelKind, drop: Option<DropTarget>) -> Result<PanelInfo, String> {
     let ws = ws_of(&core, &window)?;
-    let info = add_panel_to(&core, ws, &window, None, kind)?;
+    let info = add_panel_at(&core, ws, &window, None, kind, drop)?;
     schedule_save(&app, ws);
     Ok(info)
 }
