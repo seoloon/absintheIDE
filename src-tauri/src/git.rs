@@ -162,7 +162,7 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     let (repo, missing) = match locate::find_git(user.as_deref(), &modules).await {
         Err(missing) => (None, Some(missing)),
         // Restricted mode: no hook runs (`project_trust_grant` / `revoke` open the project's Git again).
-        Ok(found) => match Repo::discover(Arc::new(LocalGit { program: found.program, no_hooks: (!crate::project::trusted(&core, &root)).then(|| core.no_hooks.clone()) }), &root).await {
+        Ok(found) => match Repo::discover(Arc::new(LocalGit { program: found.program, no_hooks: no_hooks(&core, &root) }), &root).await {
             Ok(repo) => (repo, None),
             Err(e) => {
                 refused = Some(describe(&e));
@@ -456,7 +456,19 @@ pub async fn git_loss(core: State<'_, Core>, window: WindowId, op: GitOp) -> Res
 pub async fn git_command_line(core: State<'_, Core>, window: WindowId, op: GitOp) -> Result<String, String> {
     let (_, repo) = repo_of(&core, &window)?;
     // Shown: no password of a URL.
-    repo.command_line(&op).await.map(|c| redact(&c))
+    typed_line(&core, &repo.root, repo.command_line(&op).await?).map(|c| redact(&c))
+}
+
+/// Restricted mode: the empty hooks folder (`LocalGit::no_hooks`) for git run elsewhere than by the runner.
+fn no_hooks(core: &Core, root: &Path) -> Option<PathBuf> {
+    (!crate::project::trusted(core, root)).then(|| core.no_hooks.clone())
+}
+
+/// The command typed in a terminal for `op`: in restricted mode, with the runner's settings (no hook, no fsmonitor).
+fn typed_line(core: &Core, root: &Path, command: String) -> Result<String, String> {
+    let Some(empty) = no_hooks(core, root) else { return Ok(command) };
+    let hooks = absinthe_core::process::shell_quote(&format!("core.hooksPath={}", empty.display()))?;
+    Ok(command.replacen("git ", &format!("git -c {hooks} -c core.fsmonitor=false "), 1))
 }
 
 /// « Réessayer dans un terminal » (credentials, an unknown SSH host): the same command typed in a new terminal of
@@ -464,7 +476,7 @@ pub async fn git_command_line(core: State<'_, Core>, window: WindowId, op: GitOp
 #[tauri::command]
 pub async fn git_retry_in_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, op: GitOp) -> Result<PanelInfo, String> {
     let (ws, repo) = repo_of(&core, &window)?;
-    let command = repo.command_line(&op).await?;
+    let command = typed_line(&core, &repo.root, repo.command_line(&op).await?)?;
     let term_id = crate::terminals::spawn_shell(&core, &terms, ws, &repo.root, false)?.0;
     let info = crate::windows::add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
     crate::windows::schedule_save(&app, ws);
@@ -664,7 +676,7 @@ pub async fn git_pr(core: State<'_, Core>, window: WindowId) -> Result<PrInfo, S
     let web = remote.as_ref().and_then(|r| forge::remote_web_url(&r.fetch_url));
     let base = repo.default_base(remote.as_ref().map_or("origin", |r| r.name.as_str())).await;
     let lookup = match forge::find_gh() {
-        Some(gh) => Some(forge::pr_view(&gh, &repo.root).await),
+        Some(gh) => Some(forge::pr_view(&gh, &repo.root, no_hooks(&core, &repo.root).as_deref()).await),
         None => None,
     };
     Ok(PrInfo { lookup, web, base, install: GH_INSTALL, login: GH_LOGIN })
@@ -679,7 +691,7 @@ pub async fn git_pr_create(core: State<'_, Core>, window: WindowId, title: Strin
         return Err("Le titre et la branche de base sont nécessaires.".into());
     }
     let gh = forge::find_gh().ok_or("GitHub CLI (gh) est introuvable.")?;
-    forge::pr_create(&gh, &repo.root, title.trim(), &body, base.trim(), draft).await
+    forge::pr_create(&gh, &repo.root, no_hooks(&core, &repo.root).as_deref(), title.trim(), &body, base.trim(), draft).await
 }
 
 /// « Installer GitHub CLI » or « Se connecter » (`git_pr`'s `install` / `login`), after the user confirmed `command`:

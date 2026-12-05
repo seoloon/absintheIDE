@@ -203,7 +203,9 @@ pub async fn run_config_save(app: AppHandle, core: State<'_, Core>, window: Wind
 /// new terminal of the project.
 #[tauri::command]
 pub async fn tool_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, id: String) -> Result<PanelInfo, String> {
-    let (ws, _) = project(&core, &window)?;
+    let (ws, root) = project(&core, &window)?;
+    // Typed in the project folder: `cargo install` there follows its `.cargo/config.toml` and `rust-toolchain.toml`.
+    require_trust(&core, &root)?;
     let command = core.project.profile(ws).and_then(|p| p.recommended_tools.into_iter().find(|t| t.id == id)).and_then(|t| t.install).ok_or_else(|| format!("aucune installation connue pour « {id} »"))?;
     let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {

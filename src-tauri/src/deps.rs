@@ -156,6 +156,10 @@ pub fn on_changes(app: &AppHandle, ws: WorkspaceId, batch: &[PathBuf]) {
     tauri::async_runtime::spawn(async move {
         let core = app.state::<Core>();
         let Some(root) = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()) else { return };
+        // No longer trusted since it was listed: not listed again.
+        if !crate::project::trusted(&core, &root) {
+            return;
+        }
         relist(&core, ws, &root).await;
         send(&core, ws);
     });
@@ -165,6 +169,8 @@ pub fn on_changes(app: &AppHandle, ws: WorkspaceId, batch: &[PathBuf]) {
 #[tauri::command]
 pub async fn deps_list(core: State<'_, Core>, window: WindowId) -> Result<DepsView, String> {
     let (ws, root) = crate::project::project(&core, &window)?;
+    // `cargo metadata`, `npm outdated`… read the project's configuration, which can name programs to run.
+    crate::project::require_trust(&core, &root)?;
     core.deps.open(ws);
     Ok(relist(&core, ws, &root).await)
 }
@@ -174,6 +180,7 @@ pub async fn deps_list(core: State<'_, Core>, window: WindowId) -> Result<DepsVi
 #[tauri::command]
 pub async fn deps_check(app: AppHandle, core: State<'_, Core>, window: WindowId) -> Result<(), String> {
     let (ws, root) = crate::project::project(&core, &window)?;
+    crate::project::require_trust(&core, &root)?;
     let mine = core.deps.begin_check(ws);
     send(&core, ws);
     let task_app = app.clone();

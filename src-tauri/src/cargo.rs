@@ -94,6 +94,18 @@ fn command_line(args: &[String]) -> Result<String, String> {
     Ok(std::iter::once("cargo".to_string()).chain(quoted).collect::<Vec<_>>().join(" "))
 }
 
+/// The line `cargo_terminal` types: a known subcommand, and only in a trusted project (restricted mode). `cargo fmt`
+/// too: the project's `.cargo/config.toml` can alias it, its `rust-toolchain.toml` can name the cargo that runs.
+fn terminal_line(args: &[String], trusted: bool) -> Result<String, String> {
+    if !args.first().is_some_and(|a| IN_TERMINAL.contains(&a.as_str())) {
+        return Err(format!("commande Cargo refusée : {}", args.join(" ")));
+    }
+    if !trusted {
+        return Err(absinthe_core::trust::RESTRICTED.into());
+    }
+    command_line(args)
+}
+
 /// Output of run `id` (dropped if the project has moved on to another run).
 fn emit_output(core: &Core, ws: WorkspaceId, id: u64, text: &str) {
     {
@@ -374,15 +386,8 @@ pub async fn cargo_state(core: State<'_, Core>, window: WindowId) -> Result<Opti
 /// refused if it holds a control character (the line is typed as keystrokes).
 #[tauri::command]
 pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, args: Vec<String>, cwd: Option<String>) -> Result<PanelInfo, String> {
-    if !args.first().is_some_and(|a| IN_TERMINAL.contains(&a.as_str())) {
-        return Err(format!("commande Cargo refusée : {}", args.join(" ")));
-    }
-    let line = command_line(&args)?;
     let root = project(&core, &window)?.1;
-    // `cargo fmt` builds and runs nothing of the project.
-    if args[0] != "fmt" {
-        crate::project::require_trust(&core, &root)?;
-    }
+    let line = terminal_line(&args, crate::project::trusted(&core, &root))?;
     let cwd = match cwd {
         Some(c) => c,
         None => find_cargo_dir(root).await?.ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
@@ -400,6 +405,17 @@ mod tests {
 
     fn line(args: &[&str]) -> Result<String, String> {
         command_line(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn restricted_project_types_no_cargo_command() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // `cargo fmt` too: the project's `.cargo/config.toml` can alias `fmt`, its `rust-toolchain.toml` name the cargo.
+        for sub in IN_TERMINAL {
+            assert_eq!(terminal_line(&args(&[sub]), false), Err(absinthe_core::trust::RESTRICTED.to_string()), "{sub}");
+            assert_eq!(terminal_line(&args(&[sub]), true), Ok(format!("cargo {sub}")));
+        }
+        assert!(terminal_line(&args(&["install", "x"]), true).is_err(), "an unknown subcommand");
     }
 
     #[test]

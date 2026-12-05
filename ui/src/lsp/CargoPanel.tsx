@@ -155,7 +155,7 @@ export function CargoPanel(props: IDockviewPanelProps) {
         {tool("Compiler", "Compiler (cargo build)", Hammer, () => cargo("build"), { shortcut: shortcut("cargoBuild"), disabled: running, blocked })}
         {tool("Clippy", "Analyser avec Clippy (cargo clippy)", Paperclip, () => cargo("clippy"), { disabled: running, blocked })}
         {tool("Tester", "Lancer les tests dans un terminal (cargo test)", FlaskConical, () => inTerminal(["test"]), { blocked })}
-        {tool("Formater", "Formater le code (cargo fmt)", TextAlignStart, () => inTerminal(["fmt"]))}
+        {tool("Formater", "Formater le code (cargo fmt)", TextAlignStart, () => inTerminal(["fmt"]), { blocked })}
         {tool("Arrêter", "Arrêter la commande en cours", Square, stop, { disabled: !running })}
         <span className="flex-1" />
         {run && (

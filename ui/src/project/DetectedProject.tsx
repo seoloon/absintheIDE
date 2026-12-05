@@ -50,6 +50,8 @@ export function DetectedProject() {
 
   const install = async (t: ToolHint) => {
     setOpen(false);
+    // Typed in the project folder (`cargo install` follows its configuration): refused in restricted mode.
+    if (blocked) return void fail(RESTRICTED);
     const ok = await dialogs.confirm({
       title: `Installer ${t.label} ?`,
       body: (
