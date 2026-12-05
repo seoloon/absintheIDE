@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@coresys/cscl-ui@2.2.0': fb9b0476fb00d34ef655ffa494394efa749951b17fd69d39e1d896eb858322d7
-
 importers:
 
   .:
@@ -72,8 +69,8 @@ importers:
         specifier: ^6.44.2
         version: 6.44.2
       '@coresys/cscl-ui':
-        specifier: github:coresys-dev/cscl-ui#v2.2.0
-        version: https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/8072f8a4555e9724d742d07a5bbb8be39a0ed306(patch_hash=fb9b0476fb00d34ef655ffa494394efa749951b17fd69d39e1d896eb858322d7)(@tauri-apps/api@2.13.0)(class-variance-authority@0.7.1)(clsx@2.1.1)(lucide-react@1.85.0(@types/react@19.3.3)(react@19.1.10))(marked@18.4.0)(react-dom@19.1.10(react@19.1.10))(react@19.1.10)(tailwind-merge@3.7.2)(tailwindcss@4.3.5)
+        specifier: github:coresys-dev/cscl-ui#v2.2.1
+        version: https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/9d514788ceccc24171a28ab5911d8c5c2614a5a6(@tauri-apps/api@2.13.0)(class-variance-authority@0.7.1)(clsx@2.1.1)(lucide-react@1.85.0(@types/react@19.3.3)(react@19.1.10))(marked@18.4.0)(react-dom@19.1.10(react@19.1.10))(react@19.1.10)(tailwind-merge@3.7.2)(tailwindcss@4.3.5)
       '@fontsource/jetbrains-mono':
         specifier: ^5.3.0
         version: 5.3.0
@@ -216,9 +213,9 @@ packages:
   '@codemirror/view@6.44.2':
     resolution: {integrity: sha512-7yxTh7+iCbxIV9QCJAVlkYjWV/TCHD0zmLIaIR3NOb47YpCWwVUuFUnHwkRC3z+8cXNgeJzrCy4QtlR3fVt5kg==}
 
-  '@coresys/cscl-ui@https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/8072f8a4555e9724d742d07a5bbb8be39a0ed306':
-    resolution: {gitHosted: true, integrity: sha512-qTdg6c27epUW3NN03oGwFh6fiVor4gcsJjh0LwmTzdgkJmtbesaIEpd6lFy0fkE51IsW1yumyYZPZR3G5nBOIA==, tarball: https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/8072f8a4555e9724d742d07a5bbb8be39a0ed306}
-    version: 2.2.0
+  '@coresys/cscl-ui@https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/9d514788ceccc24171a28ab5911d8c5c2614a5a6':
+    resolution: {gitHosted: true, integrity: sha512-tN+TR4WQSfESiKpjJuErf9D5Uq2BpJptS9kCUwYCx7ZF7Fvxx+i4fYJGL8QesEgS4sKQQCamJ8MabBkdZhNaUw==, tarball: https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/9d514788ceccc24171a28ab5911d8c5c2614a5a6}
+    version: 2.2.1
     engines: {node: '>=22'}
     peerDependencies:
       '@tauri-apps/api': ^2
@@ -1165,7 +1162,7 @@ snapshots:
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
 
-  '@coresys/cscl-ui@https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/8072f8a4555e9724d742d07a5bbb8be39a0ed306(patch_hash=fb9b0476fb00d34ef655ffa494394efa749951b17fd69d39e1d896eb858322d7)(@tauri-apps/api@2.13.0)(class-variance-authority@0.7.1)(clsx@2.1.1)(lucide-react@1.85.0(@types/react@19.3.3)(react@19.1.10))(marked@18.4.0)(react-dom@19.1.10(react@19.1.10))(react@19.1.10)(tailwind-merge@3.7.2)(tailwindcss@4.3.5)':
+  '@coresys/cscl-ui@https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/9d514788ceccc24171a28ab5911d8c5c2614a5a6(@tauri-apps/api@2.13.0)(class-variance-authority@0.7.1)(clsx@2.1.1)(lucide-react@1.85.0(@types/react@19.3.3)(react@19.1.10))(marked@18.4.0)(react-dom@19.1.10(react@19.1.10))(react@19.1.10)(tailwind-merge@3.7.2)(tailwindcss@4.3.5)':
     dependencies:
       class-variance-authority: 0.7.1
       clsx: 2.1.1
