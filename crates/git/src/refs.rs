@@ -187,21 +187,26 @@ impl Repo {
     }
 }
 
-/// Every URL of `text` (a command line, git's output) without its credentials: what the IDE logs or shows.
+/// Every URL of `text` (a command line, git's output) without its credentials: what the IDE logs or shows. The user
+/// part runs to the last `@` before the path or the end of the line, whatever it holds (quotes, brackets and spaces
+/// are legal unencoded in a password): text after a URL without a path may be masked too, a credential never shown.
 pub fn redact(text: &str) -> String {
-    let stop = |c: char| c.is_whitespace() || "'\"`<>()".contains(c);
-    let flush = |token: &str| if token.contains("://") { without_password(token) } else { token.to_string() };
-    let (mut out, mut token) = (String::with_capacity(text.len()), String::new());
-    for c in text.chars() {
-        if stop(c) {
-            out.push_str(&flush(&token));
-            token.clear();
-            out.push(c);
-        } else {
-            token.push(c);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let after = &rest[i + 3..];
+        let end = after.find(['/', '\n', '\r', '?', '#']).unwrap_or(after.len());
+        if !after[..end].contains('@') {
+            out.push_str(&rest[..i + 3]);
+            rest = after;
+            continue;
         }
+        let scheme = rest[..i].char_indices().rev().take_while(|(_, c)| c.is_ascii_alphanumeric() || "+-.".contains(*c)).last().map_or(i, |(k, _)| k);
+        out.push_str(&rest[..scheme]);
+        out.push_str(&without_password(&rest[scheme..i + 3 + end]));
+        rest = &after[end..];
     }
-    out + &flush(&token)
+    out + rest
 }
 
 /// The IDE never shows nor keeps a credential. HTTP(S): the whole user part is masked, a token is often the user
@@ -275,5 +280,13 @@ mod tests {
         assert_eq!(redact("To https://:tok@h/r\n ! [rejected]"), "To https://•••@h/r\n ! [rejected]");
         assert_eq!(redact("url=https://ghp_x@h/r"), "url=https://•••@h/r");
         assert_eq!(redact("Auto-merging a:b@c.rs"), "Auto-merging a:b@c.rs", "not a URL");
+        // Unencoded characters in the password: never split there, the whole user part masked.
+        for password in ["pa(ss", "p)w", "it's", "a\"b", "pa ss", "x`<y>"] {
+            let line = format!("fatal: unable to access 'https://ana:{password}@h/r.git/': 403\n");
+            assert_eq!(redact(&line), "fatal: unable to access 'https://•••@h/r.git/': 403\n", "{password}");
+            assert_eq!(redact(&format!("git push https://ana:{password}@h/r")), "git push https://•••@h/r", "{password}");
+        }
+        assert_eq!(redact("ssh://git:pa ss@host/r et https://h/x"), "ssh://git@host/r et https://h/x");
+        assert_eq!(redact("Fetching https://h/r.git (été)\nhttps://ex@mple"), "Fetching https://h/r.git (été)\nhttps://•••@mple");
     }
 }
