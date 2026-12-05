@@ -1,12 +1,12 @@
-import { Chunk, type DiffConfig } from "@codemirror/merge";
+import { Chunk } from "@codemirror/merge";
 import { RangeSet, StateEffect, StateField, type EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView, GutterMarker, gutter } from "@codemirror/view";
+import { DIFF_CONFIG as CONF } from "./hunks";
 
 /** The index's version of the file (`null`: untracked, or outside a repository: no marks). */
 export const setGitBase = StateEffect.define<Text | null>();
 
-// Bounded (conception §3): a quick, imprecise diff past these limits, none at all for a huge file.
-const CONF: DiffConfig = { scanLimit: 500, timeout: 50 };
+// Bounded (conception §3): no marks at all for a huge file.
 const MAX_LENGTH = 5 * 1024 * 1024;
 export const GUTTER_MAX = MAX_LENGTH;
 

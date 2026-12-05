@@ -73,3 +73,25 @@ test("unstage_restores_head_lines", () => {
   const change = discardHunk(head, doc, chunks[0]);
   assert.equal(doc.replace(change.from, change.to ?? change.from, Text.of((change.insert ?? "").split("\n"))).toString(), lines("x", "y", "z", "1", "2", "3", "4", "5", "NEW"));
 });
+
+test("large_file_distant_edits_stay_separate_blocks", () => {
+  // Past `scanLimit` the character diff fell back to « one block from the first change to the last »: staging it
+  // staged the whole file. The line diff keeps every edit its own block, at every site (panel, margin, staging).
+  const base = Array.from({ length: 3000 }, (_, i) => `ligne ${i} du fichier`);
+  const edited = base.slice();
+  edited[100] = "changée en haut";
+  edited[2900] = "changée en bas";
+  const index = base.join("\n") + "\n", worktree = edited.join("\n") + "\n";
+  const chunks = chunksOf(index, worktree);
+  assert.equal(chunks.length, 2);
+  const staged = stageHunk(index, worktree, chunks[0]);
+  assert.ok(staged.includes("changée en haut") && !staged.includes("changée en bas"), "the other block stays unstaged");
+  assert.equal(chunksOf(staged, worktree).length, 1);
+  // 10,000 lines, one change every 50 lines: 200 blocks, each staged alone.
+  const big = Array.from({ length: 10_000 }, (_, i) => `const x${i} = ${i};`);
+  const bigEdited = big.map((l, i) => (i % 50 === 25 ? l.replace("=", "= 1 +") : l));
+  const bigChunks = chunksOf(big.join("\n") + "\n", bigEdited.join("\n") + "\n");
+  assert.equal(bigChunks.length, 200);
+  const one = stageHunk(big.join("\n") + "\n", bigEdited.join("\n") + "\n", bigChunks[0]);
+  assert.equal(one.split("\n").filter((l, i) => l !== big[i] && i < 10_000).length, 1);
+});

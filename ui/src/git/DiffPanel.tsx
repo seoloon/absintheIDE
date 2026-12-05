@@ -5,7 +5,7 @@ import { ChangeSet, EditorState, RangeSet, StateField, type Extension } from "@c
 import { Decoration, EditorView, GutterMarker, drawSelection, gutterLineClass, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll } from "@codemirror/commands";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
-import { MergeView, type Chunk, getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, originalDocChangeEffect, unifiedMergeView, type DiffConfig } from "@codemirror/merge";
+import { MergeView, type Chunk, getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, originalDocChangeEffect, unifiedMergeView } from "@codemirror/merge";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { IconButton, InlineBanner, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, type FileText } from "../lib/core";
@@ -25,7 +25,7 @@ import { languageFor } from "../editor/languages";
 import { useRunOp } from "./confirmLoss";
 import { diffActions, diffFileName, diffTitle, editable, type BlockAction, type DiffSide } from "./diffSides";
 import { repoAbsolute } from "./compare";
-import { chunkLines, discardHunk, lf, stageHunk, toText, unstageHunk } from "./hunks";
+import { DIFF_CONFIG, chunkLines, discardHunk, lf, stageHunk, toText, unstageHunk } from "./hunks";
 import { useGit } from "./gitStore";
 
 /** A side's content: `raw` as git or the disk gives it (its line endings); `doc`/`version`: the core document. */
@@ -172,7 +172,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   // The views, built once the contents are there.
   useEffect(() => {
     if (!contents || binary || !host.current || !left || !right) return;
-    const conf: DiffConfig = large ? { scanLimit: 500, timeout: 2000 } : { scanLimit: 500 };
+    const conf = DIFF_CONFIG;
     let cancelled = false;
     const cleanups: (() => void)[] = [];
     const summarize = () => {

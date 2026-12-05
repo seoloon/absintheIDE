@@ -1,11 +1,44 @@
-import { Chunk, type DiffConfig } from "@codemirror/merge";
+import { Change, Chunk, diff, type DiffConfig } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
 
 /** Blocks between two texts, with CodeMirror's line breaks (`\r\n` and a lone `\r` read as `\n`, as an editor holds
  * them). */
 export const lf = (text: string) => text.replace(/\r\n?/g, "\n");
 export const toText = (text: string) => Text.of(lf(text).split("\n"));
-export const chunksOf = (a: string, b: string, conf: DiffConfig = { scanLimit: 500 }): readonly Chunk[] => Chunk.build(toText(a), toText(b), conf);
+
+const keepEnds = (s: string) => (s ? s.split(/(?<=\n)/) : []);
+// One character per distinct line, surrogates skipped (CodeMirror's diff never splits a pair).
+const MAX_LINES = 0xffff - 0x800;
+
+/** A line diff (each line one symbol, Myers on the symbols), then a character diff inside each changed block for the
+ * highlight. `@codemirror/merge`'s own diff counts characters: past `scanLimit` it made the whole middle of a file one
+ * block, and « Indexer / Rejeter le bloc » acted on far more than one change. */
+function lineDiff(a: string, b: string): readonly Change[] {
+  const la = keepEnds(a), lb = keepEnds(b);
+  const ids = new Map<string, string>();
+  const sym = (l: string) => {
+    let c = ids.get(l);
+    if (c === undefined) { const n = ids.size; c = String.fromCharCode(n < 0xd800 ? n : n + 0x800); ids.set(l, c); }
+    return c;
+  };
+  const sa = la.map(sym).join(""), sb = lb.map(sym).join("");
+  if (ids.size > MAX_LINES) return diff(a, b, { scanLimit: 500, timeout: 1000 });
+  const offsets = (lines: string[]) => { const o = [0]; for (const l of lines) o.push(o[o.length - 1] + l.length); return o; };
+  const oa = offsets(la), ob = offsets(lb);
+  const out: Change[] = [];
+  // Guarded only: a line diff of 10,000 lines takes a few milliseconds.
+  for (const c of diff(sa, sb, { timeout: 1000 })) {
+    const [fA, tA, fB, tB] = [oa[c.fromA], oa[c.toA], ob[c.fromB], ob[c.toB]];
+    if (fA === tA || fB === tB) { out.push(new Change(fA, tA, fB, tB)); continue; }
+    for (const d of diff(a.slice(fA, tA), b.slice(fB, tB), { scanLimit: 500 })) out.push(new Change(d.fromA + fA, d.toA + fA, d.fromB + fB, d.toB + fB));
+  }
+  return out;
+}
+
+/** The diff every site uses (diff panel, editor margin, staging), so a block acted on is the block shown. */
+export const DIFF_CONFIG: DiffConfig = { override: lineDiff };
+
+export const chunksOf = (a: string, b: string, conf: DiffConfig = DIFF_CONFIG): readonly Chunk[] => Chunk.build(toText(a), toText(b), conf);
 
 /** `target` with `chunk`'s lines replaced by `source`'s (both with `\n` breaks; `chunk`'s A side is `source` when
  * `sourceIsA`). Same arithmetic as `@codemirror/merge`'s accept / reject: a chunk's end may lie one past the text. */
