@@ -23,7 +23,7 @@ use serde::Serialize;
 
 use crate::ProjectProfile;
 use parse::Line;
-pub use parse::{current_word, Word};
+pub use parse::{command_parts, commands, current_word, Word};
 use sources::Candidate;
 use spec::{Arg, Choice, Opt};
 pub use spec::Spec;
@@ -122,7 +122,7 @@ fn command_name(word: &str) -> String {
 fn suggest(spec: Option<&Spec>, l: &Line, shell: ShellKind, ctx: &CompletionCtx) -> Vec<Suggestion> {
     let mut out = Vec::new();
     match spec {
-        _ if l.words.is_empty() => commands(&mut out),
+        _ if l.words.is_empty() => command_names(&mut out),
         Some(s) => walk(s, &l.words, l, ctx, &mut out),
         None => out.extend(sources::paths(&["filepaths".into(), "folders".into()], l, ctx)),
     }
@@ -133,7 +133,7 @@ fn suggest(spec: Option<&Spec>, l: &Line, shell: ShellKind, ctx: &CompletionCtx)
 }
 
 /// The commands that have a specification.
-fn commands(out: &mut Vec<Candidate>) {
+fn command_names(out: &mut Vec<Candidate>) {
     out.extend(spec::commands().map(|n| Candidate { quoted: false, ..Candidate::new(n, Kind::Subcommand, Some("commande")) }));
 }
 
@@ -211,7 +211,7 @@ fn walk(spec: &Spec, words: &[String], l: &Line, ctx: &CompletionCtx, out: &mut 
 /// What can fill argument `a`: what the core knows for its generators, then its fixed values, then paths.
 fn argument(a: &Arg, words: &[String], l: &Line, ctx: &CompletionCtx, out: &mut Vec<Candidate>) {
     if a.is_command {
-        commands(out);
+        command_names(out);
     }
     let mut templates = a.template.0.clone();
     for g in &a.generators.0 {

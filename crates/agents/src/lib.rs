@@ -1,12 +1,18 @@
 //! AbsintheIDE AI agents (conception phase 4): the agents table, their detection, the one ACP client that drives
-//! every agent, the session copy the agent works in (`workspace`) and what it proposes (`proposals`). Events go out
-//! through a `SessionSink` channel, never the core's `EventSink`: `src-tauri` batches them for the windows (preflight
-//! F1). No Tauri dependency.
+//! every agent, the session copy the agent works in (`workspace`) and what it proposes (`proposals`); the sessions the
+//! core owns (`manager`, `session`, `journal`), the IDE's permission rules (`rules`) and the repository's agent
+//! configuration to confirm (`repo_config`). Events go out through channels (`SessionSink`, `manager::ManagerSink`),
+//! never the core's `EventSink`: `src-tauri` batches them for the windows (preflight F1). No Tauri dependency.
 
 pub mod acp;
 pub mod adapter;
 pub mod detect;
+pub mod journal;
+pub mod manager;
 pub mod proposals;
+pub mod repo_config;
+pub mod rules;
+pub mod session;
 pub mod spec;
 pub mod trace;
 pub mod workspace;

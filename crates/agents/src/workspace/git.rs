@@ -26,11 +26,11 @@ pub(super) async fn add(repo: &Repo, parent: &Path, slug: &str) -> Result<Option
     Ok(Some((root, CopyKind::Worktree { branch: (!detach).then_some(branch), head_oid }, git)))
 }
 
-/// Removes the worktree, then its branch unless the agent committed in it. Whether the branch stays.
-pub(super) async fn remove(repo: &Repo, root: &Path, branch: Option<&str>, head_oid: &str) -> Result<bool, CopyError> {
+/// Removes the worktree, then its branch unless the agent committed in it or `keep`. Whether the branch stays.
+pub(super) async fn remove(repo: &Repo, root: &Path, branch: Option<&str>, head_oid: &str, keep: bool) -> Result<bool, CopyError> {
     repo.apply(GitOp::WorktreeRemove { path: root.to_path_buf(), force: true }, CancellationToken::new()).await?;
     let Some(branch) = branch else { return Ok(false) };
-    if repo.commits_between(head_oid, branch).await? > 0 {
+    if keep || repo.commits_between(head_oid, branch).await? > 0 {
         return Ok(true);
     }
     repo.apply(GitOp::DeleteBranch { name: branch.to_string(), force: true }, CancellationToken::new()).await?;

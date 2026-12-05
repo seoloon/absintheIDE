@@ -47,7 +47,7 @@ pub fn sort_entries(v: &mut [DirEntry]) {
 }
 
 /// Lexical normalization: resolves `.` and `..` without touching the disk.
-pub(crate) fn normalize(p: &Path) -> PathBuf {
+pub fn normalize(p: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in p.components() {
         match c {

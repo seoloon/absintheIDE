@@ -1,6 +1,6 @@
 [package]
 name = "absinthe-agents"
-description = "AbsintheIDE AI agents: the agents table, their detection and the one ACP client (JSON lines over stdio), the session copy and the proposals computed on three texts. No Tauri dependency."
+description = "AbsintheIDE AI agents: the agents table, their detection and the one ACP client (JSON lines over stdio), the session copy, the proposals computed on three texts, the sessions owned by the core with their journal, the permission rules and the repository agent configuration. No Tauri dependency."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,6 +10,7 @@ absinthe-core = { version = "0.1.0", path = "../core" }
 absinthe-git = { version = "0.1.0", path = "../git" }
 absinthe-project = { version = "0.1.0", path = "../project" }
 absinthe-search = { version = "0.1.0", path = "../search" }
+globset = "0.4.22"
 notify = "8"
 regex = "1.13.2"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -20,5 +21,6 @@ tokio-util = "0.7.20"
 toml = "1.2.3"
 
 [dev-dependencies]
+sysinfo = "0.40.5"
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread"] }

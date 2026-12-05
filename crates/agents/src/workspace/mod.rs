@@ -11,18 +11,21 @@ mod watch;
 pub use snapshot::Snapshot;
 pub use watch::{CopyWatch, watch};
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use absinthe_core::persist::fingerprint;
 use absinthe_git::refs::Rev;
 use absinthe_git::{GitError, Repo};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum CopyKind {
     /// `branch`: `agent/<name>`; `None` when HEAD is detached (the project was merging or rebasing). `head_oid`: the
     /// commit the copy started from.
+    #[serde(rename_all = "camelCase")]
     Worktree { branch: Option<String>, head_oid: String },
     Folder,
 }
@@ -80,8 +83,7 @@ pub struct SessionCopy {
     /// The user's project and its repository: what may enter the copy is decided there, never by the agent's copy.
     project: PathBuf,
     project_git: Option<Repo>,
-    /// Absent from the base (deleted by the user).
-    /// shortcut: kept in memory only; write it beside `base/` once sessions reopen their copy after a restart (Task 4).
+    /// Absent from the base (deleted by the user); also in `deleted.json` beside `base/`, for `reopen`.
     deleted: BTreeSet<String>,
 }
 
@@ -120,6 +122,49 @@ impl SessionCopy {
             }
         }
         Ok(copy)
+    }
+
+    /// The copy `create` made for session `id`, after a restart: `root` and `kind` as it reported them. `repo`: the
+    /// project's repository, the one `create` was given.
+    pub async fn reopen(project: &Path, repo: Option<&Repo>, id: &str, root: PathBuf, kind: CopyKind, data_dir: &Path) -> Result<SessionCopy, CopyError> {
+        let base_dir = data_dir.join("agents").join("sessions").join(id).join("base");
+        let git = match (&kind, repo) {
+            (CopyKind::Worktree { .. }, Some(repo)) => Some(Repo::discover(repo.runner(), &root).await?.ok_or(CopyError::Git(GitError::NotARepo))?),
+            (CopyKind::Worktree { .. }, None) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "le dépôt du projet est requis pour une copie Git").into()),
+            (CopyKind::Folder, _) => None,
+        };
+        if !root.is_dir() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, format!("copie de session absente : {}", root.display())).into());
+        }
+        let deleted = std::fs::read(deleted_file(&base_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        Ok(SessionCopy { root, kind, base_dir, git, project: project.to_path_buf(), project_git: repo.cloned(), deleted })
+    }
+
+    /// What the user sees of the files a sync must look at (preflight F5): those that differ from HEAD
+    /// (`Snapshot::take`) and those whose base the copy keeps (one the user reverted to HEAD included); `unsaved`, the
+    /// unsaved documents, over the disk. `None`: absent.
+    /// shortcut: outside Git every file is kept, so every file is read on each message; follow the project watcher's
+    /// changes instead if Task 11 measures it too slow.
+    pub async fn user_changes(&self, unsaved: Vec<(String, Vec<u8>)>) -> Result<Vec<(String, Option<Vec<u8>>)>, CopyError> {
+        let mut files: BTreeMap<String, Option<Vec<u8>>> = Snapshot::take(&self.project, self.project_git.as_ref(), unsaved.clone()).await?.files.into_iter().collect();
+        for path in self.kept_paths().await? {
+            if files.contains_key(&path) {
+                continue;
+            }
+            let user = match unsaved.iter().find(|(p, _)| *p == path) {
+                Some((_, text)) => Some(text.clone()),
+                None => read(&self.project.join(rel(&path)?))?,
+            };
+            files.insert(path, user);
+        }
+        Ok(files.into_iter().collect())
+    }
+
+    /// The files whose base is kept beside the copy (deleted ones included).
+    async fn kept_paths(&self) -> io::Result<Vec<String>> {
+        let base_dir = self.base_dir.clone();
+        let kept = tokio::task::spawn_blocking(move || copy::walk(&base_dir, true).map(|(p, _)| p).collect::<Vec<String>>()).await.map_err(io::Error::other)?;
+        Ok(kept.into_iter().chain(self.deleted.iter().cloned()).collect::<BTreeSet<_>>().into_iter().collect())
     }
 
     /// The file at the start of the session (`/`-separated, from the root); `None`: it did not exist.
@@ -199,8 +244,13 @@ impl SessionCopy {
     /// Removes the copy and its base (`git worktree remove --force`); `agent/<name>` is deleted only when it has no
     /// commit past the base. `repo`: the project's repository, required for a worktree.
     pub async fn close(self, repo: Option<&Repo>) -> Result<CloseOutcome, CopyError> {
+        self.close_keeping(repo, false).await
+    }
+
+    /// `close`; `keep_branch`: `agent/<name>` stays even with no commit of the agent.
+    pub async fn close_keeping(self, repo: Option<&Repo>, keep_branch: bool) -> Result<CloseOutcome, CopyError> {
         let branch_kept = match (&self.kind, repo) {
-            (CopyKind::Worktree { branch, head_oid }, Some(repo)) => git::remove(repo, &self.root, branch.as_deref(), head_oid).await?,
+            (CopyKind::Worktree { branch, head_oid }, Some(repo)) => git::remove(repo, &self.root, branch.as_deref(), head_oid, keep_branch).await?,
             (CopyKind::Worktree { .. }, None) => {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "le dépôt du projet est requis pour clore une copie Git").into());
             }
@@ -210,6 +260,7 @@ impl SessionCopy {
             }
         };
         remove_all(&self.base_dir)?;
+        let _ = std::fs::remove_file(deleted_file(&self.base_dir));
         // The session's folder, if nothing else is in it.
         let _ = self.base_dir.parent().map(std::fs::remove_dir);
         Ok(CloseOutcome { branch_kept })
@@ -219,10 +270,9 @@ impl SessionCopy {
     fn put(&mut self, path: &str, content: Option<&[u8]>) -> io::Result<()> {
         write_or_remove(&self.root.join(rel(path)?), content)?;
         write_or_remove(&self.base_dir.join(rel(path)?), content)?;
-        if content.is_some() {
-            self.deleted.remove(path);
-        } else {
-            self.deleted.insert(path.to_string());
+        let changed = if content.is_some() { self.deleted.remove(path) } else { self.deleted.insert(path.to_string()) };
+        if changed {
+            absinthe_core::persist::write_atomic_sync(&deleted_file(&self.base_dir), &serde_json::to_vec(&self.deleted).map_err(io::Error::other)?)?;
         }
         Ok(())
     }
@@ -235,6 +285,11 @@ impl SessionCopy {
         }
         Ok(read(&file)?.map(Some))
     }
+}
+
+/// The user's deletions of a session, beside its `base/`.
+fn deleted_file(base_dir: &Path) -> PathBuf {
+    base_dir.with_file_name("deleted.json")
 }
 
 /// The project's fingerprint in the data folder's paths: 16 hex digits of the SHA-256 of its canonical path (short:

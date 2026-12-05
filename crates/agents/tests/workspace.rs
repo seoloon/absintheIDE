@@ -419,3 +419,34 @@ async fn measure_create_on_a_clone() {
     copy.close(Some(&repo)).await.unwrap();
     println!("snapshot {taken:?}, snapshot + create {created:?}, changed_files {listed:?} ({} files), close {:?}", changed.len(), closing.elapsed());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reverted_file_is_synced_and_deletions_survive_reopen() {
+    let tmp = tempdir();
+    let dir = project(tmp.path());
+    let data = tmp.path().join("data");
+    let repo = open(&dir).await;
+    write(&dir, "a.txt", "a modifié\n");
+    std::fs::remove_file(dir.join("b.txt")).unwrap();
+    let snapshot = Snapshot::take(&dir, Some(&repo), vec![]).await.unwrap();
+    let copy = SessionCopy::create(&dir, Some(&repo), "s-revert", "Revert", snapshot, &data).await.unwrap();
+    let (root, kind) = (copy.root.clone(), copy.kind.clone());
+    drop(copy);
+
+    // After a restart: the user's deletion is still the base of `b.txt`.
+    let mut copy = SessionCopy::reopen(&dir, Some(&repo), "s-revert", root.clone(), kind, &data).await.unwrap();
+    assert_eq!(copy.base("b.txt").await.unwrap(), None);
+    assert!(copy.changed_files().await.unwrap().is_empty());
+
+    // The user goes back to HEAD: `git status` no longer lists the files, the sync still sees them.
+    git(&dir, &["checkout", "--", "a.txt", "b.txt"]);
+    let changes = copy.user_changes(vec![]).await.unwrap();
+    assert_eq!(changes, [("a.txt".to_string(), Some(b"a\n".to_vec())), ("b.txt".to_string(), Some(b"b\n".to_vec()))]);
+    assert!(copy.sync_from_user(&changes).await.unwrap().is_empty());
+    assert_eq!(copy.current("a.txt").unwrap().as_deref(), Some(&b"a\n"[..]));
+    assert_eq!(copy.current("b.txt").unwrap().as_deref(), Some(&b"b\n"[..]));
+    assert!(copy.changed_files().await.unwrap().is_empty());
+    copy.close_keeping(Some(&repo), true).await.unwrap();
+    assert!(git(&dir, &["branch", "--list", "agent/revert"]).contains("agent/revert"), "kept on request");
+    assert!(!data.join("agents/sessions/s-revert").exists());
+}

@@ -267,6 +267,11 @@ impl AcpClient {
         Ok(AcpClient { shared, pid })
     }
 
+    /// Stops the process (and, on Windows, what it started): `Exited` follows.
+    pub fn kill(&self) {
+        self.shared.kill.notify_one();
+    }
+
     /// The agent's process id (memory per session, conception §3).
     pub fn pid(&self) -> Option<u32> {
         self.pid

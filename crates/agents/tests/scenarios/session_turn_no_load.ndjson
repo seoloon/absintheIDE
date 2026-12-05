@@ -1,0 +1,8 @@
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"initialize"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":false},"authMethods":[]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"session/new"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"plan","name":"Plan Mode"}]}}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"session/prompt"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"C'est "}}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"fait."}}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}
