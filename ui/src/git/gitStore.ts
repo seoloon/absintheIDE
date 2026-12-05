@@ -60,6 +60,8 @@ export interface GitInfo {
   systemInstall: string;
   /** Writes under way (« Annuler »). */
   running: number[];
+  /** Restricted mode: Git is off for the project (no git runs in it). */
+  restricted: boolean;
 }
 
 export interface Groups { conflicts: GitEntry[]; staged: GitEntry[]; unstaged: GitEntry[]; untracked: GitEntry[] }

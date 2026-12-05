@@ -60,9 +60,17 @@ pub fn prepare(store: &Store, trust: &Trust, root: &Path, profile: &ProjectProfi
     if !trust.is_trusted(root) {
         return Err(absinthe_core::trust::RESTRICTED.into());
     }
+    // The folder a task runs in, trusted too (a link of the project may lead elsewhere), and as it is on disk.
+    let folder = |rel: Option<&str>| {
+        let dir = folder(root, rel)?;
+        if !trust.is_trusted(&dir) {
+            return Err(absinthe_core::trust::RESTRICTED.to_string());
+        }
+        Ok(absinthe_core::trust::canonical(&dir))
+    };
     if let Some(name) = id.strip_prefix("run:") {
         let config = runs.iter().find(|r| r.name == name).ok_or_else(|| format!("Aucune configuration « {name} » dans {}.", crate::run_config::FILE))?;
-        let command = TaskCommand { id: id.into(), name: config.name.clone(), command: config.command.clone(), cwd: folder(root, config.cwd.as_deref())?, env: config.env.clone() };
+        let command = TaskCommand { id: id.into(), name: config.name.clone(), command: config.command.clone(), cwd: folder(config.cwd.as_deref())?, env: config.env.clone() };
         if is_trusted(store, root, config) {
             return Ok(Prepared::Run(command));
         }
@@ -71,7 +79,7 @@ pub fn prepare(store: &Store, trust: &Trust, root: &Path, profile: &ProjectProfi
     // Detected from the project's manifests: their commands are the IDE's (`pnpm run dev`), only the names come from
     // the files, so they run without asking.
     let script = profile.scripts.iter().find(|s| s.id == id).ok_or_else(|| format!("tâche « {id} » introuvable"))?;
-    Ok(Prepared::Run(TaskCommand { id: id.into(), name: script.label.clone(), command: script.command.clone(), cwd: folder(root, Some(&script.cwd))?, env: BTreeMap::new() }))
+    Ok(Prepared::Run(TaskCommand { id: id.into(), name: script.label.clone(), command: script.command.clone(), cwd: folder(Some(&script.cwd))?, env: BTreeMap::new() }))
 }
 
 /// `line` run by the terminal's shell (PowerShell on Windows, the user's login shell elsewhere), ending with it.

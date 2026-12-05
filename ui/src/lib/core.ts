@@ -76,9 +76,10 @@ export interface TaskState { task: string; term: number; running: boolean; url: 
 export interface TaskCommand { id: string; name: string; command: string; cwd: string; env: Record<string, string> }
 export type TaskOutcome = { kind: "started"; panel: PanelInfo } | { kind: "approve"; hash: string; command: TaskCommand };
 export interface ProjectState { profile: ProjectProfile | null; runs: RunConfig[]; runError: string | null; tasks: TaskState[] }
-/** Whether the window's project is trusted (conception phase 3 §12); `parent`: its parent folder; `list`: every
+/** Whether the window's project is trusted (conception phase 3 §12); `covering`: the entries that make it so
+ * (« Retirer la confiance » removes them); `parent`: the parent folder offered (none when too broad); `list`: every
  * trusted folder (« Réglages › Sécurité »). */
-export interface TrustInfo { trusted: boolean; parent: string | null; list: string[] }
+export interface TrustInfo { trusted: boolean; covering: string[]; parent: string | null; list: string[] }
 
 /** A branch (`origin/main` for a remote one); `lastCommitTime`: Unix seconds. */
 export interface GitBranch { name: string; remote: string | null; upstream: string | null; ahead: number; behind: number; head: boolean; lastCommitTime: number }

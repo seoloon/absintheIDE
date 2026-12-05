@@ -32,7 +32,7 @@ export function TrustBanner() {
       <ShieldAlert size={16} strokeWidth={1.75} className="shrink-0 text-accent-2" />
       <span className="min-w-0 flex-1 text-accent-2">
         Ce projet peut exécuter du code dès son ouverture (serveurs de langage, scripts de build, tâches). Il est ouvert en mode restreint.
-        {rust && <span className="text-text-muted"> Sans scripts de build ni macros procédurales, rust-analyzer peut signaler de fausses erreurs.</span>}
+        <span className="text-text-muted"> Git et les dépendances{rust ? ", et l’aide Rust (rust-analyzer)," : ""} attendent la confiance.</span>
       </span>
       <div className="flex shrink-0 flex-wrap gap-1.5">
         <Button size="sm" variant="primary" onClick={a.trust}>Faire confiance</Button>

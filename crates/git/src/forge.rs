@@ -122,8 +122,8 @@ pub fn find_gh() -> Option<PathBuf> {
 }
 
 /// The current branch's pull request (`gh pr view` in `root`).
-pub async fn pr_view(gh: &Path, root: &Path, no_hooks: Option<&Path>) -> PrLookup {
-    let out = match run_gh(gh, root, no_hooks, &["pr", "view", "--json", "number,isDraft,state,url,statusCheckRollup"], None, Duration::from_secs(30)).await {
+pub async fn pr_view(gh: &Path, root: &Path) -> PrLookup {
+    let out = match run_gh(gh, root, &["pr", "view", "--json", "number,isDraft,state,url,statusCheckRollup"], None, Duration::from_secs(30)).await {
         Ok(out) => out,
         Err(message) => return PrLookup::Failed { message },
     };
@@ -142,25 +142,20 @@ pub async fn pr_view(gh: &Path, root: &Path, no_hooks: Option<&Path>) -> PrLooku
 }
 
 /// `gh pr create --title … --body-file - --base … [--draft]`, the body on its input: the new pull request's URL.
-pub async fn pr_create(gh: &Path, root: &Path, no_hooks: Option<&Path>, title: &str, body: &str, base: &str, draft: bool) -> Result<String, String> {
+pub async fn pr_create(gh: &Path, root: &Path, title: &str, body: &str, base: &str, draft: bool) -> Result<String, String> {
     let mut args = vec!["pr", "create", "--title", title, "--body-file", "-", "--base", base];
     args.extend(draft.then_some("--draft"));
-    let out = run_gh(gh, root, no_hooks, &args, Some(body.as_bytes().to_vec()), Duration::from_secs(120)).await?;
+    let out = run_gh(gh, root, &args, Some(body.as_bytes().to_vec()), Duration::from_secs(120)).await?;
     if !out.status.success() {
         return Err(redact(String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(String::from_utf8_lossy(&out.stdout).lines().rev().find(|l| l.starts_with("http")).unwrap_or_default().trim().to_string())
 }
 
-/// gh without a prompt, a spinner, colors or an update notice; killed (with its job) when late or dropped. Restricted
-/// mode (`no_hooks`): the git commands gh runs get `LocalGit`'s settings, through git's environment.
-async fn run_gh(gh: &Path, root: &Path, no_hooks: Option<&Path>, args: &[&str], stdin: Option<Vec<u8>>, limit: Duration) -> Result<std::process::Output, String> {
+/// gh without a prompt, a spinner, colors or an update notice; killed (with its job) when late or dropped.
+async fn run_gh(gh: &Path, root: &Path, args: &[&str], stdin: Option<Vec<u8>>, limit: Duration) -> Result<std::process::Output, String> {
     let mut cmd = absinthe_core::process::command(gh);
     cmd.args(args).current_dir(root);
-    if let Some(empty) = no_hooks {
-        cmd.env("GIT_CONFIG_COUNT", "2").env("GIT_CONFIG_KEY_0", "core.hooksPath").env("GIT_CONFIG_VALUE_0", empty);
-        cmd.env("GIT_CONFIG_KEY_1", "core.fsmonitor").env("GIT_CONFIG_VALUE_1", "false");
-    }
     cmd.env("GH_PROMPT_DISABLED", "1").env("GH_NO_UPDATE_NOTIFIER", "1").env("GH_SPINNER_DISABLED", "1").env("NO_COLOR", "1");
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| spawn_error(gh, &e))?;
@@ -267,13 +262,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let found = stub_gh(dir, "found", include_str!("../tests/fixtures/gh-pr-view.json"), "", 0);
-        assert!(matches!(pr_view(&found, dir, None).await, PrLookup::Found { pr } if pr.number == 12));
+        assert!(matches!(pr_view(&found, dir).await, PrLookup::Found { pr } if pr.number == 12));
         let none = stub_gh(dir, "none", "", "no pull requests found for branch \"feat/x\"\n", 1);
-        assert_eq!(pr_view(&none, dir, None).await, PrLookup::NoPullRequest);
+        assert_eq!(pr_view(&none, dir).await, PrLookup::NoPullRequest);
         let out = stub_gh(dir, "out", "", "To get started with GitHub CLI, please run:  gh auth login\n", 4);
-        assert_eq!(pr_view(&out, dir, None).await, PrLookup::LoggedOut);
+        assert_eq!(pr_view(&out, dir).await, PrLookup::LoggedOut);
         let other = stub_gh(dir, "other", "", "fatal: https://me:ghp_secret@github.com/o/r unreachable\n", 1);
-        assert_eq!(pr_view(&other, dir, None).await, PrLookup::Failed { message: "fatal: https://•••@github.com/o/r unreachable".into() });
+        assert_eq!(pr_view(&other, dir).await, PrLookup::Failed { message: "fatal: https://•••@github.com/o/r unreachable".into() });
     }
 
     /// A title a `.cmd` shim cannot receive is refused by Rust before any process starts: said in French.
@@ -283,35 +278,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         let gh = stub_gh(dir, "create", "https://github.com/o/r/pull/1\n", "", 0);
-        let refused = pr_create(&gh, dir, None, "fix \"quoted\" 100%\nsecond line", "body", "main", false).await;
+        let refused = pr_create(&gh, dir, "fix \"quoted\" 100%\nsecond line", "body", "main", false).await;
         assert!(refused.as_ref().is_err_and(|e| e.contains("script batch")), "{refused:?}");
-        assert_eq!(pr_create(&gh, dir, None, "fix", "body", "main", true).await.as_deref(), Ok("https://github.com/o/r/pull/1"));
-    }
-
-    /// Restricted mode: the git commands gh runs in the repository get no hook and no fsmonitor either.
-    #[tokio::test]
-    async fn restricted_gh_runs_git_without_hooks() {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        let gh = if cfg!(windows) {
-            let script = dir.join("env.cmd");
-            std::fs::write(&script, "@echo off
-echo %GIT_CONFIG_COUNT% %GIT_CONFIG_KEY_0%=%GIT_CONFIG_VALUE_0% %GIT_CONFIG_KEY_1%=%GIT_CONFIG_VALUE_1% 1>&2
-exit /b 1
-").unwrap();
-            script
-        } else {
-            let script = dir.join("env");
-            std::fs::write(&script, "#!/bin/sh
-echo \"$GIT_CONFIG_COUNT $GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0 $GIT_CONFIG_KEY_1=$GIT_CONFIG_VALUE_1\" >&2
-exit 1
-").unwrap();
-            #[cfg(unix)]
-            std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-            script
-        };
-        let empty = dir.join("no-hooks");
-        let PrLookup::Failed { message } = pr_view(&gh, dir, Some(&empty)).await else { panic!("the stub fails") };
-        assert_eq!(message, format!("2 core.hooksPath={} core.fsmonitor=false", empty.display()));
+        assert_eq!(pr_create(&gh, dir, "fix", "body", "main", true).await.as_deref(), Ok("https://github.com/o/r/pull/1"));
     }
 }

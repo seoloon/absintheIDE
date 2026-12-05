@@ -20,6 +20,7 @@ import { WorktreeList } from "./WorktreeList";
 import { useRunOp } from "./confirmLoss";
 import { cancelRunning, GIT_OUTPUT, groups, refreshGit, setHistoryPath, useGit, type GitInfo } from "./gitStore";
 import { PanelHeading } from "../dock/PanelHeading";
+import { useTrustActions } from "../workbench/TrustBanner";
 
 const small = "flex h-7 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text whitespace-nowrap hover:bg-surface-hover disabled:opacity-50";
 
@@ -80,6 +81,7 @@ export function GitPanel(props: IDockviewPanelProps) {
   const dialogs = useDialogs();
   const fail = useFail();
   const run = useRunOp();
+  const { trust } = useTrustActions();
   const [remotes, setRemotes] = useState<GitRemote[]>([]);
   const [amend, setAmend] = useState(false);
   const [remotesOpen, setRemotesOpen] = useState(false);
@@ -117,6 +119,12 @@ export function GitPanel(props: IDockviewPanelProps) {
 
   let body: React.ReactNode;
   if (!info?.ready) body = <p className="px-3.5 py-2 text-xs text-text-muted">Chargement…</p>;
+  else if (info.restricted) body = (
+    <div className="flex flex-col items-start gap-2 px-3.5 py-2 text-xs text-text-muted">
+      <p>Git est désactivé en mode restreint : la configuration d’un dépôt peut lancer des programmes. Git tapé dans un terminal reste le vôtre.</p>
+      <Button size="sm" variant="primary" onClick={trust}>Faire confiance</Button>
+    </div>
+  );
   else if (info.missing) body = <GitMissingView info={info} />;
   else if (info.error) body = <p className="selectable whitespace-pre-wrap break-words px-3.5 py-2 text-xs text-danger">Git refuse ce dépôt : {info.error}</p>;
   else if (!status || !g || !info.root) body = <p className="px-3.5 py-2 text-xs text-text-muted">Ce projet n’est pas dans un dépôt Git.</p>;

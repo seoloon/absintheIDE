@@ -11,7 +11,7 @@ import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { xtermTheme } from "../terminal/xtermTheme";
 import { appendNew } from "./OutputPanel";
-import { RESTRICTED, useRestricted } from "../project/projectStore";
+import { blockedLabel, RESTRICTED, useRestricted } from "../project/projectStore";
 
 /** Like the core's copy of the output (256 KiB). */
 const CAP = 256 * 1024;
@@ -124,7 +124,7 @@ export function CargoPanel(props: IDockviewPanelProps) {
       { type: "separator", key: "s" },
       {
         type: "item", key: "again", disabled: !last || running || blocked,
-        label: last ? `Relancer « ${run!.command} »` : "Relancer la dernière commande", shortcut: last === "build" ? shortcut("cargoBuild") : undefined,
+        label: blockedLabel(last ? `Relancer « ${run!.command} »` : "Relancer la dernière commande", blocked), shortcut: last === "build" ? shortcut("cargoBuild") : undefined,
         onSelect: () => last && void core.cargoRun(windowLabel, last).catch(fail),
       },
       { type: "item", key: "stop", label: "Arrêter", disabled: !running, onSelect: stop },

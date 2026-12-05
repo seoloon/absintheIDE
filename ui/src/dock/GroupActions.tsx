@@ -12,7 +12,7 @@ import type { PanelInfo } from "./types";
 import { BOTTOM } from "./groups";
 import { useWorkbench } from "../workbench/context";
 import { buildWithCargo } from "../lsp/CargoPanel";
-import { restricted } from "../project/projectStore";
+import { blockedLabel, restricted } from "../project/projectStore";
 import { isSlint } from "../editor/languages";
 import { useFail } from "../lib/clipboard";
 import { commandEntry } from "../commands/builtin";
@@ -87,13 +87,13 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           { type: "separator", key: "s1" } as MenuEntry,
           // The project's Cargo build (its panel shows the output); also on « Cargo »'s own bar.
           ...(rust ? [
-            commandEntry("shortcut.cargoBuild", label, { disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } }),
+            commandEntry("shortcut.cargoBuild", label, { blocked: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail); } }),
             { type: "separator", key: "s-cargo" } as MenuEntry,
           ] : []),
           // slint-lsp's preview window, and « Valider » = the project's `cargo check` (« Cargo » panel).
           ...(slint ? [
             { type: "item", key: "slint", label: "Aperçu Slint", shortcut: label("preview"), disabled: !slintReady, onSelect: slintPreview } as MenuEntry,
-            { type: "item", key: "check", label: "Valider (cargo check)", disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail, "check"); } } as MenuEntry,
+            { type: "item", key: "check", label: blockedLabel("Valider (cargo check)", restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail, "check"); } } as MenuEntry,
             { type: "separator", key: "s-slint" } as MenuEntry,
           ] : []),
         ]

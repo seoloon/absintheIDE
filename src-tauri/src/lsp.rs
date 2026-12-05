@@ -47,9 +47,10 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
     }
     let error = unreadable.or(invalid).map(|e| format!("{}\n{e}\nLes réglages par défaut sont utilisés.", file.display()));
     // Asked at each server launch; the list is copied, not locked while links are resolved.
+    // Called off the async threads (`Place::of` reads the disk); the list is only compared.
     let trusted = Arc::new(move |root: &Path| {
-        let list = trust.lock().unwrap().clone();
-        list.is_trusted(root)
+        let place = absinthe_core::trust::Place::of(root);
+        trust.lock().unwrap().covers(&place)
     });
     (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher { dirs: servers.clone() }), Arc::new(ServerEdits(app)), trusted), error)
 }
@@ -193,9 +194,10 @@ async fn prettier_job(core: &Core, window: &WindowId, msg: &Value) -> Option<Pre
         let d = w.docs.get(w.docs.id_for(&path)?)?;
         (w.id, w.root.clone(), d.rope().to_string(), d.version())
     };
-    let (file, trust) = (path.clone(), core.trust.lock().unwrap().clone());
+    let file = path.clone();
     // Restricted mode: the server's formatter, never the project's Prettier.
-    let prettier = tauri::async_runtime::spawn_blocking(move || absinthe_lsp::prettier::find(&root, &file, trust.is_trusted(&root))).await.ok()??;
+    let trusted = crate::project::trusted(core, &root).await;
+    let prettier = tauri::async_runtime::spawn_blocking(move || absinthe_lsp::prettier::find(&root, &file, trusted)).await.ok()??;
     // The shipped Node, as for the servers; `node` of the PATH when running without it.
     let node = core.servers.node().unwrap_or_else(|| "node".into());
     Some(PrettierJob { id: msg.get("id").cloned().unwrap_or_default(), ws, path, prettier, node, text, version })

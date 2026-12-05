@@ -252,13 +252,20 @@ mod tests {
             command = "x"
             languages = []
             enabled = false
+
+            [[server]]
+            id = "css"
+            command = "C:/outils/css-server.exe"
+            languages = ["css"]
         "#;
         let (reg, err) = Registry::load(Some(user));
         assert_eq!(err, None);
         assert_eq!(reg.server("rust-analyzer").unwrap().command, "C:/outils/rust-analyzer.exe");
         assert!(reg.server("rust-analyzer").unwrap().user && !reg.server("vtsls").unwrap().user);
-        // Restricted mode: a replaced default keeps what it cuts; a new server does not start without its own rule.
-        assert!(reg.server("rust-analyzer").unwrap().restricted.as_ref().is_some_and(|r| r.settings["rust-analyzer"]["procMacro"]["enable"] == false));
+        // Restricted mode: a replaced default keeps its rule (rust-analyzer: not started, css: as is); a new server
+        // does not start without its own.
+        assert_eq!(reg.server("rust-analyzer").unwrap().restricted, None);
+        assert_eq!(reg.server("css").unwrap().restricted, Some(Restricted::default()));
         assert_eq!(reg.server("pyright").unwrap().restricted, None);
         assert_eq!(ids(&reg, "main.py"), ["pyright"]);
         assert_eq!(ids(&reg, "a.tsx"), ["vtsls", "tailwindcss"], "eslint disabled");

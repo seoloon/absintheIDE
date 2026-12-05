@@ -10,7 +10,7 @@ use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{TermId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
-use absinthe_core::trust::{Trust, RESTRICTED};
+use absinthe_core::trust::{Place, Trust, RESTRICTED};
 use absinthe_project::run_config::{self, RunConfig, RunConfigs};
 use absinthe_project::tasks::{prepare, Prepared, TaskCommand, TaskState, Tasks};
 use absinthe_project::ProjectProfile;
@@ -205,7 +205,7 @@ pub async fn run_config_save(app: AppHandle, core: State<'_, Core>, window: Wind
 pub async fn tool_install(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, id: String) -> Result<PanelInfo, String> {
     let (ws, root) = project(&core, &window)?;
     // Typed in the project folder: `cargo install` there follows its `.cargo/config.toml` and `rust-toolchain.toml`.
-    require_trust(&core, &root)?;
+    require_trust(&core, &root).await?;
     let command = core.project.profile(ws).and_then(|p| p.recommended_tools.into_iter().find(|t| t.id == id)).and_then(|t| t.install).ok_or_else(|| format!("aucune installation connue pour « {id} »"))?;
     let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
@@ -214,37 +214,54 @@ pub async fn tool_install(app: AppHandle, core: State<'_, Core>, terms: State<'_
     Ok(info)
 }
 
-/// Whether the project at `root` is trusted (resolves links: a few file system calls).
-pub(crate) fn trusted(core: &Core, root: &Path) -> bool {
-    let list = core.trust.lock().unwrap().clone();
-    list.is_trusted(root)
+/// Whether `dir` is trusted (`Trust::covers`: its path and the folder on disk), and that folder: where a process of
+/// the project runs, so it never looks up configuration (`.cargo`, `rust-toolchain.toml`) along a link's path.
+/// Resolves `dir` off the async threads; the list is only compared, under its lock.
+pub(crate) async fn place(core: &Core, dir: &Path) -> (bool, PathBuf) {
+    let d = dir.to_path_buf();
+    let (place, on_disk) = blocking(move || (Place::of(&d), absinthe_core::trust::canonical(&d))).await.unwrap_or_default();
+    (core.trust.lock().unwrap().covers(&place), on_disk)
 }
 
-/// What runs the project's code (debugging, Cargo) checks first: refused, with why, in restricted mode.
-pub(crate) fn require_trust(core: &Core, root: &Path) -> Result<(), String> {
-    if trusted(core, root) { Ok(()) } else { Err(RESTRICTED.into()) }
+pub(crate) async fn trusted(core: &Core, dir: &Path) -> bool {
+    place(core, dir).await.0
 }
 
-/// Whether the window's project is trusted; the folder « Faire confiance au dossier parent » would trust; the list
-/// (« Réglages › Sécurité »).
+/// What runs the project's code checks first: refused, with why, in restricted mode; else the folder to run it in.
+pub(crate) async fn require_trust(core: &Core, dir: &Path) -> Result<PathBuf, String> {
+    match place(core, dir).await {
+        (true, on_disk) => Ok(on_disk),
+        _ => Err(RESTRICTED.into()),
+    }
+}
+
+/// Whether the window's project is trusted; the entries that make it so (« Retirer la confiance » removes them); the
+/// folder « Faire confiance au dossier parent » offers; the list (« Réglages › Sécurité »).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrustInfo {
     trusted: bool,
+    covering: Vec<PathBuf>,
     parent: Option<PathBuf>,
     list: Vec<PathBuf>,
+}
+
+/// The parent folder offered, unless trusting it would trust far more than the project: a drive or share root, the
+/// user's folder or one above it, the downloads.
+fn offered_parent(root: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let parent = root.parent()?;
+    let broad = parent.parent().is_none() || home.is_some_and(|h| h.starts_with(parent) || parent == h.join("Downloads") || parent == h.join("Téléchargements"));
+    (!broad).then(|| parent.to_path_buf())
 }
 
 #[tauri::command]
 pub async fn project_trust_get(core: State<'_, Core>, window: WindowId) -> Result<TrustInfo, String> {
     let (_, root) = project(&core, &window)?;
+    let at = root.clone();
+    let place = blocking(move || Place::of(&at)).await?;
     let trust = core.trust.lock().unwrap().clone();
-    let trusted = blocking({
-        let (trust, root) = (trust.clone(), root.clone());
-        move || trust.is_trusted(&root)
-    })
-    .await?;
-    Ok(TrustInfo { trusted, parent: root.parent().map(Path::to_path_buf), list: trust.trusted })
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    Ok(TrustInfo { trusted: trust.covers(&place), covering: trust.covering(&place), parent: offered_parent(&root, home.as_deref()), list: trust.list().to_vec() })
 }
 
 /// « Faire confiance » (the project, its parent folder, a folder added in « Réglages › Sécurité »).
@@ -262,22 +279,25 @@ pub async fn project_trust_revoke(app: AppHandle, path: String) -> Result<(), St
     change_trust(&app, move |t| t.revoke(Path::new(&path))).await
 }
 
-/// Changes and saves the list (in that order, one change at a time), then: the servers whose mode changes start
-/// again, the projects whose trust changed find their Git again (hooks on or off), and every window is told.
-/// Tasks and runs under way go on; the next ones are checked again.
+/// One change of the list at a time, saved before the next.
+static SAVING: Mutex<()> = Mutex::new(());
+
+/// Changes a copy of the list, saves it, then puts it in place (the list's lock is never held while the disk is
+/// read or written). Then: the servers whose mode changes start again, the projects whose trust changed open their
+/// Git again (or close it), and every window is told. Tasks and runs under way go on; the next ones are checked again.
 async fn change_trust(app: &AppHandle, change: impl FnOnce(&mut Trust) -> bool + Send + 'static) -> Result<(), String> {
     let core = app.state::<Core>();
     let (trust, store) = (core.trust.clone(), core.store.clone());
     let roots: Vec<(WorkspaceId, PathBuf)> = core.app.lock().unwrap().workspaces().map(|w| (w.id, w.root.clone())).collect();
     let changed = blocking(move || {
-        let mut t = trust.lock().unwrap();
-        let before = t.clone();
-        if !change(&mut t) {
+        let _one = SAVING.lock().unwrap();
+        let before = trust.lock().unwrap().clone();
+        let mut after = before.clone();
+        if !change(&mut after) {
             return Ok(None);
         }
-        t.save(&store).map_err(|e| format!("{} : {e}", store.trust_file().display()))?;
-        let after = t.clone();
-        drop(t);
+        after.save(&store).map_err(|e| format!("{} : {e}", store.trust_file().display()))?;
+        *trust.lock().unwrap() = after.clone();
         let moved: Vec<WorkspaceId> = roots.into_iter().filter(|(_, r)| before.is_trusted(r) != after.is_trusted(r)).map(|(ws, _)| ws).collect();
         Ok::<_, String>(Some((after, moved)))
     })
@@ -287,13 +307,22 @@ async fn change_trust(app: &AppHandle, change: impl FnOnce(&mut Trust) -> bool +
     for ws in moved {
         tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
     }
-    core.sink.to_all(CoreEvent::TrustChanged { trusted: after.trusted });
+    core.sink.to_all(CoreEvent::TrustChanged { trusted: after.list().to_vec() });
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parent_offered_only_when_not_too_broad() {
+        let home = Path::new("/home/ana");
+        assert_eq!(offered_parent(Path::new("/home/ana/dev/app"), Some(home)), Some(PathBuf::from("/home/ana/dev")));
+        for broad in ["/app", "/home/ana/app", "/home/app", "/home/ana/Downloads/app"] {
+            assert_eq!(offered_parent(Path::new(broad), Some(home)), None, "{broad}");
+        }
+    }
 
     #[test]
     fn manifests_trigger_a_new_detection() {

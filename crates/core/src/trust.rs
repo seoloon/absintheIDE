@@ -1,7 +1,7 @@
 //! Trust per project (conception phase 3 §12): a project the user did not trust opens in restricted mode, where the
-//! IDE runs none of its code (language servers that load it, build scripts, tasks, debugging, Git hooks). The list
-//! lives in `<données>/trusted-projects.json`, never in a repository; an entry covers the folders under it.
-//! Phases 4 and 5 ask `Trust::is_trusted` too.
+//! IDE runs none of its code (language servers that load it or run Cargo, build scripts, tasks, debugging, Git,
+//! package managers). The list lives in `<données>/trusted-projects.json`, never in a repository; an entry covers the
+//! folders under it. Phases 4 and 5 ask `Trust::is_trusted` too.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,15 +13,38 @@ use crate::persist::{set_aside, write_atomic_sync, Store};
 /// Why a run control is disabled, and what a refused run answers.
 pub const RESTRICTED: &str = "Faire confiance au projet pour exécuter";
 
-#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
-pub struct Trust {
-    /// Canonical folders (links and junctions resolved), as shown to the user.
-    pub trusted: Vec<PathBuf>,
+/// A folder as compared: its path as written (`..` resolved, no disk access), and the folder it is on disk (links
+/// and junctions resolved; `None` when it cannot be resolved). `/` separators, case-folded on Windows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Place {
+    logical: String,
+    canonical: Option<String>,
 }
 
-/// `p` canonical when it exists (links and junctions resolved), without Windows' `\\?\` prefix.
-fn canonical(p: &Path) -> PathBuf {
-    let c = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+impl Place {
+    /// Reads the disk (resolves links): call it off async threads, then ask `Trust::covers` (no disk).
+    pub fn of(p: &Path) -> Place {
+        Place { logical: text(&crate::project::normalize(p)), canonical: std::fs::canonicalize(p).ok().map(|c| text(&c)) }
+    }
+}
+
+/// `p` without Windows' `\\?\` prefix (`\\?\UNC\` → `\\`), `/` separators, no trailing `/`, case-folded on Windows.
+fn text(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    let mut s = match (s.strip_prefix("//?/UNC/"), s.strip_prefix("//?/")) {
+        (Some(unc), _) => format!("//{unc}"),
+        (None, Some(local)) => local.to_string(),
+        _ => s,
+    };
+    while s.len() > 1 && s.ends_with('/') {
+        s.pop();
+    }
+    if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+/// `p` canonical (links resolved, no `\\?\`): what `Place::of` compares. `p` itself when it cannot be resolved.
+pub fn canonical(p: &Path) -> PathBuf {
+    let Ok(c) = std::fs::canonicalize(p) else { return p.to_path_buf() };
     let s = c.to_string_lossy();
     match (s.strip_prefix(r"\\?\UNC\"), s.strip_prefix(r"\\?\")) {
         (Some(unc), _) => PathBuf::from(format!(r"\\{unc}")),
@@ -30,72 +53,95 @@ fn canonical(p: &Path) -> PathBuf {
     }
 }
 
-/// The folder as compared: canonical, `/` separators, no trailing `/`, case-folded on Windows.
-fn key(p: &Path) -> String {
-    let mut s = canonical(p).to_string_lossy().replace('\\', "/");
-    while s.len() > 1 && s.ends_with('/') {
-        s.pop();
-    }
-    if cfg!(windows) { s.to_lowercase() } else { s }
-}
-
-/// `entry` is `root` or one of its parents (`D:/dev` covers `d:/dev/a`, not `d:/dev-x`).
-fn covers(entry: &str, root: &str) -> bool {
+/// `entry` is `root` or one of its parents (`d:/dev` covers `d:/dev/a`, not `d:/dev-x`).
+fn under(entry: &str, root: &str) -> bool {
     root.strip_prefix(entry).is_some_and(|rest| rest.is_empty() || rest.starts_with('/') || entry.ends_with('/'))
 }
 
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
+pub struct Trust {
+    /// The trusted folders, as the user chose them (`..` resolved).
+    trusted: Vec<PathBuf>,
+    /// Each entry's `Place`, resolved once (load, grant): a check reads no disk for the entries.
+    #[serde(skip)]
+    places: Vec<Place>,
+}
+
 impl Trust {
-    /// Whether `root` is one of the trusted folders or lies under one. Reads the disk (resolves links).
+    pub fn list(&self) -> &[PathBuf] {
+        &self.trusted
+    }
+
+    /// Whether the folder is trusted: both its path as written and the folder it is on disk lie in trusted folders,
+    /// so a link from an untrusted project into a trusted folder (or out of a trusted one) is not trusted. A folder
+    /// that cannot be resolved is not. No disk access.
+    pub fn covers(&self, p: &Place) -> bool {
+        let Some(c) = &p.canonical else { return false };
+        let on_disk = self.places.iter().any(|e| e.canonical.as_deref().is_some_and(|k| under(k, c)));
+        let written = self.places.iter().any(|e| under(&e.logical, &p.logical) || e.canonical.as_deref().is_some_and(|k| under(k, &p.logical)));
+        on_disk && written
+    }
+
+    /// `covers(Place::of(root))`: reads the disk for `root` only.
     pub fn is_trusted(&self, root: &Path) -> bool {
-        let root = key(root);
-        self.trusted.iter().any(|t| covers(&key(t), &root))
+        self.covers(&Place::of(root))
+    }
+
+    /// The entries that make `p` trusted: those `revoke` removes (a covering parent among them).
+    pub fn covering(&self, p: &Place) -> Vec<PathBuf> {
+        self.trusted.iter().zip(&self.places).filter(|(_, e)| covering(e, p)).map(|(t, _)| t.clone()).collect()
     }
 
     /// Trusts `path` (and what lies under it); `false` when it already was.
     pub fn grant(&mut self, path: &Path) -> bool {
-        if self.is_trusted(path) {
+        let place = Place::of(path);
+        if self.covers(&place) {
             return false;
         }
-        self.trusted.push(canonical(path));
+        self.trusted.push(crate::project::normalize(path));
+        self.places.push(place);
         true
     }
 
     /// `path` is no longer trusted: the entries that cover it go (the folder itself, a parent). `false`: it was not.
     pub fn revoke(&mut self, path: &Path) -> bool {
-        let path = key(path);
+        let p = Place::of(path);
         let before = self.trusted.len();
-        self.trusted.retain(|t| !covers(&key(t), &path));
+        let entries = std::mem::take(&mut self.trusted).into_iter().zip(std::mem::take(&mut self.places));
+        (self.trusted, self.places) = entries.filter(|(_, e)| !covering(e, &p)).unzip();
         self.trusted.len() != before
     }
 
-    /// The saved list. The first time (no file yet), the recent projects are trusted: the user opened them before
-    /// restricted mode existed. An unreadable file is set aside and the list starts empty (nothing migrated again).
+    /// The saved list. Once (a marker file written first, so a failed migration never runs again), the recent
+    /// projects are trusted: the user opened them before restricted mode existed. An unreadable list is set aside.
     pub fn load(store: &Store) -> Trust {
         let file = store.trust_file();
-        let fresh = |t: Trust| {
-            let _ = t.save(store);
-            t
-        };
-        match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        let saved = match std::fs::read(&file) {
+            Ok(bytes) => serde_json::from_slice::<Trust>(&bytes).unwrap_or_else(|_| {
                 set_aside(&file);
-                fresh(Trust::default())
+                Trust::default()
             }),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let mut t = Trust::default();
-                for r in store.load_recent() {
-                    t.grant(Path::new(&r.path));
-                }
-                fresh(t)
-            }
-            // Unreadable for now (locked, no permission): nothing trusted this time, and nothing written.
             Err(_) => Trust::default(),
+        };
+        let mut t = Trust { places: saved.trusted.iter().map(|p| Place::of(p)).collect(), ..saved };
+        let marker = store.trust_marker();
+        if !marker.exists() && write_atomic_sync(&marker, b"1\n").is_ok() {
+            for r in store.load_recent() {
+                t.grant(Path::new(&r.path));
+            }
+            let _ = t.save(store);
         }
+        t
     }
 
     pub fn save(&self, store: &Store) -> io::Result<()> {
         write_atomic_sync(&store.trust_file(), &serde_json::to_vec_pretty(self).map_err(io::Error::other)?)
     }
+}
+
+/// `entry` covers `p` on disk or as written.
+fn covering(entry: &Place, p: &Place) -> bool {
+    under(&entry.logical, &p.logical) || matches!((&entry.canonical, &p.canonical), (Some(e), Some(c)) if under(e, c))
 }
 
 #[cfg(test)]
@@ -114,14 +160,14 @@ mod tests {
         let (dir, store) = store();
         let project = dir.path().join("clone");
         std::fs::create_dir_all(&project).unwrap();
-        let trust = Trust::load(&store);
+        let mut trust = Trust::load(&store);
         assert!(!trust.is_trusted(&project));
-        assert!(store.trust_file().is_file(), "written at once: the next launch migrates nothing");
-        let mut trust = trust;
         assert!(trust.grant(&project));
         assert!(!trust.grant(&project), "already trusted");
         assert!(trust.is_trusted(&project));
         assert!(!trust.is_trusted(&dir.path().join("other")));
+        assert!(!trust.is_trusted(&project.join("missing")), "a folder that cannot be resolved is not trusted");
+        assert!(!trust.is_trusted(&project.join("..").join("other")), "`..` resolved before comparing");
         trust.save(&store).unwrap();
         assert!(Trust::load(&store).is_trusted(&project), "kept");
         assert!(trust.revoke(&project) && !trust.is_trusted(&project));
@@ -139,22 +185,63 @@ mod tests {
         assert!(trust.is_trusted(&dev.join("a")) && trust.is_trusted(&dev.join("a").join("b")));
         assert!(!trust.is_trusted(&dir.path().join("DEV-x")), "same prefix, not under it");
         assert!(!trust.grant(&dev.join("a")), "covered by its parent");
-        assert_eq!(trust.trusted.len(), 1);
+        assert_eq!(trust.list().len(), 1);
         if cfg!(windows) {
             let upper = PathBuf::from(dev.join("a").to_string_lossy().to_uppercase());
             assert!(trust.is_trusted(&upper), "case does not matter on Windows");
             let verbatim = PathBuf::from(format!(r"\\?\{}", dev.join("a").display()));
             assert!(trust.is_trusted(&verbatim), "nor the \\\\?\\ prefix");
         }
-        // A link (a junction on Windows) into a trusted folder is trusted; one out of it is not.
-        let (inside, outside) = (dir.path().join("elsewhere").join("in"), dev.join("out"));
-        if link(&dev.join("a"), &inside) && link(&dir.path().join("DEV-x"), &outside) {
-            assert!(trust.is_trusted(&inside), "resolved to DEV/a");
-            assert!(!trust.is_trusted(&outside), "resolved to DEV-x");
-        }
         // No longer trusting a child removes the parent that covered it.
+        assert_eq!(trust.covering(&Place::of(&dev.join("a"))), std::slice::from_ref(&dev));
         assert!(trust.revoke(&dev.join("a")));
-        assert!(!trust.is_trusted(&dev) && trust.trusted.is_empty());
+        assert!(!trust.is_trusted(&dev) && trust.list().is_empty());
+    }
+
+    /// A link (a junction on Windows) is trusted only when both its path and the folder it leads to are: an untrusted
+    /// project cannot borrow a trusted folder's trust through a link, nor a trusted one lend its own to a folder
+    /// outside. Trusting the link itself trusts the folder both ways.
+    #[test]
+    fn links_need_both_paths_trusted() {
+        let (dir, _) = store();
+        let (dev, repo, other) = (dir.path().join("dev"), dir.path().join("repo"), dir.path().join("other"));
+        for d in [&dev, &repo, &other] {
+            std::fs::create_dir_all(d.join("crate")).unwrap();
+        }
+        let mut trust = Trust::default();
+        trust.grant(&dev);
+        let (borrowed, lent, alias) = (repo.join("link"), dev.join("out"), dir.path().join("alias"));
+        let linked = link(&dev.join("crate"), &borrowed) && link(&other, &lent) && link(&dev, &alias);
+        // Junctions need no privilege on Windows: the check always runs there.
+        assert!(linked || !windows(), "junctions could not be made");
+        if !linked {
+            return; // no symbolic links here (unprivileged Unix sandbox): nothing to check
+        }
+        assert!(!trust.is_trusted(&borrowed), "untrusted path into a trusted folder");
+        assert!(!trust.is_trusted(&lent.join("crate")), "trusted path out to an untrusted folder");
+        assert!(!trust.is_trusted(&alias.join("crate")), "a trusted folder reached through an untrusted path");
+        let mut through = Trust::default();
+        through.grant(&alias);
+        assert!(through.is_trusted(&alias.join("crate")) && through.is_trusted(&dev.join("crate")), "trusted through its link and directly");
+    }
+
+    /// Entries are resolved once: a check reads the disk for the folder asked about only.
+    #[test]
+    fn checks_read_no_entry_from_disk() {
+        let (dir, _) = store();
+        let dev = dir.path().join("dev");
+        std::fs::create_dir_all(dev.join("a")).unwrap();
+        let mut trust = Trust::default();
+        trust.grant(&dev);
+        let place = Place::of(&dev.join("a"));
+        // The entry's folder gone (an unreachable drive would block): the cached key still answers, at once.
+        std::fs::remove_dir_all(&dev).unwrap();
+        assert!(trust.covers(&place));
+        assert!(!trust.covers(&Place::default()), "an unresolved folder");
+    }
+
+    fn windows() -> bool {
+        cfg!(windows)
     }
 
     /// `link` → `target`: a junction on Windows (no privilege needed), a symbolic link elsewhere.
@@ -169,8 +256,8 @@ mod tests {
     fn recent_projects_migrate_as_trusted() {
         let (dir, store) = store();
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
-        std::fs::create_dir_all(&a).unwrap();
         for (p, t) in [(&a, 1), (&b, 2)] {
+            std::fs::create_dir_all(p).unwrap();
             store.push_recent(RecentProject { path: p.display().to_string(), name: "p".into(), opened_at: t }).unwrap();
         }
         let mut trust = Trust::load(&store);
@@ -180,9 +267,11 @@ mod tests {
         trust.save(&store).unwrap();
         let again = Trust::load(&store);
         assert!(!again.is_trusted(&a) && again.is_trusted(&b));
-        // An unreadable file: set aside, nothing trusted, and still no migration afterwards.
+        // An unreadable list, or none (deleted, or its first save failed): set aside, and the recent projects (opened
+        // in restricted mode since) are not trusted again.
         std::fs::write(store.trust_file(), "{oops").unwrap();
         assert!(!Trust::load(&store).is_trusted(&b));
-        assert!(!Trust::load(&store).is_trusted(&b), "the recent projects are not trusted again");
+        assert!(!store.trust_file().exists(), "set aside");
+        assert!(!Trust::load(&store).is_trusted(&b), "the marker, not the list, says it was done");
     }
 }

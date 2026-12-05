@@ -18,6 +18,7 @@ use absinthe_git::forge::{self, PrLookup, GH_INSTALL, GH_LOGIN};
 use absinthe_git::log::{CommitDetail, LogPage, LogPages, LogQuery};
 use absinthe_git::refs::{redact, Branch, Remote, Rev, Stash, Worktree};
 use absinthe_git::status::Status;
+use absinthe_core::trust::Place;
 use absinthe_git::{GitError, GitOp, LocalGit, Loss, Repo};
 use absinthe_project::complete::GitNames;
 use notify::{RecursiveMode, Watcher};
@@ -55,6 +56,8 @@ struct ProjectGit {
     /// One read of the names at a time; a change of the refs meanwhile reads them once more after it.
     names_reading: bool,
     names_stale: bool,
+    /// Restricted mode: no git runs in the project (`find_repo`).
+    restricted: bool,
 }
 
 /// The writes under way of a project: cancelled one by one (« Annuler ») or all with the project (or the app).
@@ -131,6 +134,8 @@ pub struct GitInfo {
     system_install: &'static str,
     /// The writes under way (« Annuler »).
     running: Vec<u64>,
+    /// Restricted mode: Git is off for this project.
+    restricted: bool,
 }
 
 /// The message of an error, for « Sortie › Git » and the commands' errors; never a password of a URL.
@@ -148,6 +153,26 @@ fn describe(e: &GitError) -> String {
     })
 }
 
+/// What Git says in a project not trusted.
+const RESTRICTED_GIT: &str = "Git est désactivé en mode restreint.";
+
+/// Git and the project's repository (`runner`: how to run the git found), or why there is none. Restricted mode
+/// (`trusted` false) runs no git at all: a repository's `.git/config` can name programs (filters, gpg, ssh, hooks,
+/// credential helpers) that no setting turns off one by one.
+async fn find_repo(trusted: bool, user: Option<&Path>, modules: &Path, root: &Path, runner: impl FnOnce(PathBuf) -> Arc<dyn absinthe_git::GitRunner>) -> (Option<Repo>, Option<GitMissing>, Option<String>) {
+    if !trusted {
+        return (None, None, None);
+    }
+    match locate::find_git(user, modules).await {
+        Err(missing) => (None, Some(missing), None),
+        Ok(found) => match Repo::discover(runner(found.program), root).await {
+            Ok(repo) => (repo, None, None),
+            // A repository git refuses (« dubious ownership », a damaged `.git`) is said in « Sortie › Git ».
+            Err(e) => (None, None, Some(describe(&e))),
+        },
+    }
+}
+
 /// Finds git and the project's repository, then reads its status (again after « Réglages › Git » or an install of
 /// MinGit). Without git or repository, the windows get a `null` status.
 pub async fn open(app: AppHandle, ws: WorkspaceId) {
@@ -157,19 +182,10 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     let settings = tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.unwrap_or_default();
     let user = settings.git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
     let modules = core.servers.updated.clone().unwrap_or_default();
-    // A repository git refuses (« dubious ownership », a damaged `.git`) is said in « Sortie › Git ».
-    let mut refused = None;
-    let (repo, missing) = match locate::find_git(user.as_deref(), &modules).await {
-        Err(missing) => (None, Some(missing)),
-        // Restricted mode: no hook runs (`project_trust_grant` / `revoke` open the project's Git again).
-        Ok(found) => match Repo::discover(Arc::new(LocalGit { program: found.program, no_hooks: no_hooks(&core, &root) }), &root).await {
-            Ok(repo) => (repo, None),
-            Err(e) => {
-                refused = Some(describe(&e));
-                (None, None)
-            }
-        },
-    };
+    let at = root.clone();
+    let place = tauri::async_runtime::spawn_blocking(move || Place::of(&at)).await.unwrap_or_default();
+    let trusted = core.trust.lock().unwrap().covers(&place);
+    let (repo, missing, refused) = find_repo(trusted, user.as_deref(), &modules, &root, |program| Arc::new(LocalGit { program })).await;
     let refresher = repo.clone().map(|r| {
         let app = app.clone();
         Refresher::spawn(r, move |status| published(&app, ws, status))
@@ -180,7 +196,8 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
         // Checked and inserted under `app` (lock order `app`, then `git`): a project closing meanwhile either is gone
         // here, or closes its Git after this (`close_workspace_now` closes the workspace first).
         let a = core.app.lock().unwrap();
-        if a.workspace(ws).is_none() {
+        // Trust changed meanwhile: the opening it started follows, this one would install the other mode.
+        if a.workspace(ws).is_none() || core.trust.lock().unwrap().covers(&place) != trusted {
             return;
         }
         let mut projects = core.git.projects.lock().unwrap();
@@ -189,7 +206,7 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
         if let Some(e) = &refused {
             crate::cargo::push_capped(&mut log, &format!("Dépôt Git refusé : {e}\n"));
         }
-        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused, names: GitNames::default(), names_reading: false, names_stale: false };
+        let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused, names: GitNames::default(), names_reading: false, names_stale: false, restricted: !trusted };
         if let Some(r) = &entry.refresher {
             r.request();
         }
@@ -393,6 +410,9 @@ fn repo_of(core: &Core, window: &WindowId) -> Result<(WorkspaceId, Repo), String
     let ws = core.app.lock().unwrap().workspace_of(window).ok_or("fenêtre sans projet")?;
     let projects = core.git.projects.lock().unwrap();
     let p = projects.get(&ws).ok_or("Git n'est pas encore prêt pour ce projet.")?;
+    if p.restricted {
+        return Err(RESTRICTED_GIT.into());
+    }
     if p.missing.is_some() {
         return Err("Git n'est pas installé.".into());
     }
@@ -407,7 +427,7 @@ pub async fn git_status(core: State<'_, Core>, window: WindowId) -> Result<GitIn
     let running = core.git.ops.lock().unwrap().get(&ws).map(|p| p.ops.keys().copied().collect()).unwrap_or_default();
     let projects = core.git.projects.lock().unwrap();
     let Some(p) = projects.get(&ws) else {
-        return Ok(GitInfo { ready: false, status: Value::Null, missing: None, root: None, error: None, system_install: SYSTEM_INSTALL, running });
+        return Ok(GitInfo { ready: false, status: Value::Null, missing: None, root: None, error: None, system_install: SYSTEM_INSTALL, running, restricted: false });
     };
     if let Some(r) = &p.refresher {
         r.request();
@@ -420,6 +440,7 @@ pub async fn git_status(core: State<'_, Core>, window: WindowId) -> Result<GitIn
         error: p.error.clone(),
         system_install: SYSTEM_INSTALL,
         running,
+        restricted: p.restricted,
     })
 }
 
@@ -456,19 +477,7 @@ pub async fn git_loss(core: State<'_, Core>, window: WindowId, op: GitOp) -> Res
 pub async fn git_command_line(core: State<'_, Core>, window: WindowId, op: GitOp) -> Result<String, String> {
     let (_, repo) = repo_of(&core, &window)?;
     // Shown: no password of a URL.
-    typed_line(&core, &repo.root, repo.command_line(&op).await?).map(|c| redact(&c))
-}
-
-/// Restricted mode: the empty hooks folder (`LocalGit::no_hooks`) for git run elsewhere than by the runner.
-fn no_hooks(core: &Core, root: &Path) -> Option<PathBuf> {
-    (!crate::project::trusted(core, root)).then(|| core.no_hooks.clone())
-}
-
-/// The command typed in a terminal for `op`: in restricted mode, with the runner's settings (no hook, no fsmonitor).
-fn typed_line(core: &Core, root: &Path, command: String) -> Result<String, String> {
-    let Some(empty) = no_hooks(core, root) else { return Ok(command) };
-    let hooks = absinthe_core::process::shell_quote(&format!("core.hooksPath={}", empty.display()))?;
-    Ok(command.replacen("git ", &format!("git -c {hooks} -c core.fsmonitor=false "), 1))
+    repo.command_line(&op).await.map(|c| redact(&c))
 }
 
 /// « Réessayer dans un terminal » (credentials, an unknown SSH host): the same command typed in a new terminal of
@@ -476,7 +485,7 @@ fn typed_line(core: &Core, root: &Path, command: String) -> Result<String, Strin
 #[tauri::command]
 pub async fn git_retry_in_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, op: GitOp) -> Result<PanelInfo, String> {
     let (ws, repo) = repo_of(&core, &window)?;
-    let command = typed_line(&core, &repo.root, repo.command_line(&op).await?)?;
+    let command = repo.command_line(&op).await?;
     let term_id = crate::terminals::spawn_shell(&core, &terms, ws, &repo.root, false)?.0;
     let info = crate::windows::add_panel_to(&core, ws, &window, None, PanelKind::Terminal { term_id })?;
     crate::windows::schedule_save(&app, ws);
@@ -676,7 +685,7 @@ pub async fn git_pr(core: State<'_, Core>, window: WindowId) -> Result<PrInfo, S
     let web = remote.as_ref().and_then(|r| forge::remote_web_url(&r.fetch_url));
     let base = repo.default_base(remote.as_ref().map_or("origin", |r| r.name.as_str())).await;
     let lookup = match forge::find_gh() {
-        Some(gh) => Some(forge::pr_view(&gh, &repo.root, no_hooks(&core, &repo.root).as_deref()).await),
+        Some(gh) => Some(forge::pr_view(&gh, &repo.root).await),
         None => None,
     };
     Ok(PrInfo { lookup, web, base, install: GH_INSTALL, login: GH_LOGIN })
@@ -691,7 +700,7 @@ pub async fn git_pr_create(core: State<'_, Core>, window: WindowId, title: Strin
         return Err("Le titre et la branche de base sont nécessaires.".into());
     }
     let gh = forge::find_gh().ok_or("GitHub CLI (gh) est introuvable.")?;
-    forge::pr_create(&gh, &repo.root, no_hooks(&core, &repo.root).as_deref(), title.trim(), &body, base.trim(), draft).await
+    forge::pr_create(&gh, &repo.root, title.trim(), &body, base.trim(), draft).await
 }
 
 /// « Installer GitHub CLI » or « Se connecter » (`git_pr`'s `install` / `login`), after the user confirmed `command`:
@@ -805,6 +814,25 @@ pub async fn git_locate(core: State<'_, Core>) -> Result<Located, GitMissing> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Restricted mode: Git is off, nothing is run in the repository (not even to find it); trusted, it is found.
+    #[tokio::test]
+    async fn restricted_project_runs_no_git() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("clone");
+        std::fs::create_dir_all(&repo).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&repo).status().unwrap().success());
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let runner = |program: PathBuf| -> Arc<dyn absinthe_git::GitRunner> {
+            runs.fetch_add(1, Ordering::SeqCst);
+            Arc::new(LocalGit { program })
+        };
+        let (found, missing, refused) = find_repo(false, None, Path::new("no-modules"), &repo, runner).await;
+        assert!(found.is_none() && missing.is_none() && refused.is_none());
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "no git run for a restricted project");
+        let (found, _, _) = find_repo(true, None, Path::new("no-modules"), &repo, runner).await;
+        assert!(found.is_some() && runs.load(Ordering::SeqCst) == 1, "trusted: its repository");
+    }
 
     #[tokio::test]
     async fn only_project_files_or_picked_ones_are_readable() {

@@ -9,6 +9,7 @@ import { copyText, useFail, type Fail } from "../lib/clipboard";
 import { joinPath, pathToUri, withRootSeparator } from "../lib/paths";
 import { Segmented } from "../lib/Segmented";
 import { Tooltip } from "../lib/Tooltip";
+import { blockedLabel, RESTRICTED, useRestricted } from "../project/projectStore";
 import { viewFor } from "../lsp/workspace";
 import { PanelHeading } from "../dock/PanelHeading";
 import { useWorkbench } from "../workbench/context";
@@ -99,8 +100,17 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   const abs = (rel: string) => (rel ? joinPath(root, withRootSeparator(rel, root)) : root);
   const runner: DepsRunner = { windowLabel, dialogs, dock, fail };
 
+  // Restricted mode: listing, checking and changing run the package managers (the project's configuration, its
+  // install scripts): the core refuses them, the buttons say why. Trusted, the list loads.
+  const blocked = useRestricted();
   const load = () => { setLoading(true); void loadDeps(windowLabel).finally(() => setLoading(false)); };
-  useEffect(load, [windowLabel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(load, [windowLabel, blocked]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A header button: inert in restricted mode, its tooltip then the reason. */
+  const tool = (label: string, aria: string, icon: React.ReactNode, onClick: (e: React.MouseEvent) => void) => (
+    <Tooltip label={blocked ? RESTRICTED : label} side="bottom">
+      <IconButton aria-label={aria} aria-disabled={blocked || undefined} size="sm" variant="ghost" onClick={blocked ? undefined : onClick} className={blocked ? "cursor-default opacity-40" : undefined}>{icon}</IconButton>
+    </Tooltip>
+  );
   const check = () => void deps.check(windowLabel).catch(fail);
   const cancel = () => void deps.cancel(windowLabel).catch(fail);
   const copy = (text: string) => void copyText(text, fail);
@@ -138,8 +148,8 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   const panelItems = (): MenuEntry[] => [
     view.checking
       ? { type: "item", key: "cancel", label: "Annuler la vérification", onSelect: cancel }
-      : { type: "item", key: "check", label: "Vérifier les mises à jour", onSelect: check },
-    { type: "item", key: "refresh", label: "Actualiser", onSelect: load },
+      : { type: "item", key: "check", label: blockedLabel("Vérifier les mises à jour", blocked), disabled: blocked, onSelect: check },
+    { type: "item", key: "refresh", label: blockedLabel("Actualiser", blocked), disabled: blocked, onSelect: load },
     { type: "separator", key: "s" },
     ...addEntries(view.sections),
   ];
@@ -196,16 +206,10 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
             </IconButton>
           </Tooltip>
         ) : (
-          <Tooltip label="Vérifier les mises à jour (réseau)" side="bottom">
-            <IconButton aria-label="Vérifier les mises à jour" size="sm" variant="ghost" onClick={check}><CloudDownload size={14} strokeWidth={1.75} /></IconButton>
-          </Tooltip>
+          tool("Vérifier les mises à jour (réseau)", "Vérifier les mises à jour", <CloudDownload size={14} strokeWidth={1.75} />, check)
         )}
-        <Tooltip label="Ajouter…" side="bottom">
-          <IconButton aria-label="Ajouter une dépendance" size="sm" variant="ghost" onClick={openAdd}><Plus size={14} strokeWidth={1.75} /></IconButton>
-        </Tooltip>
-        <Tooltip label="Actualiser" side="bottom">
-          <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={load}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
-        </Tooltip>
+        {tool("Ajouter…", "Ajouter une dépendance", <Plus size={14} strokeWidth={1.75} />, openAdd)}
+        {tool("Actualiser", "Actualiser", <RefreshCw size={14} strokeWidth={1.75} />, load)}
       </PanelHeading>
       <div className="flex flex-col gap-1.5 px-3 pb-2">
         <Segmented<DepsFilter>

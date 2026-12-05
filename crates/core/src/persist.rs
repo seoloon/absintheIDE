@@ -191,6 +191,11 @@ impl Store {
         self.dir.join("trusted-projects.json")
     }
 
+    /// Written once the recent projects were trusted (`trust::Trust::load`): never again.
+    pub fn trust_marker(&self) -> PathBuf {
+        self.dir.join("trust-migrated")
+    }
+
     fn recent_file(&self) -> PathBuf {
         self.dir.join("recent.json")
     }

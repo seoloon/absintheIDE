@@ -131,44 +131,6 @@ mod git {
         assert_eq!(git(dir, &["log", "--format=%s"]), "base\n");
     }
 
-    /// Restricted mode: a commit runs none of the repository's hooks (here a `pre-commit` writing a witness file),
-    /// which stay as they are; the same commit in a trusted project runs it.
-    #[tokio::test]
-    async fn restricted_writes_skip_hooks() {
-        let tmp = tempdir();
-        let (dir, empty) = (tmp.path().join("repo"), tmp.path().join("no-hooks"));
-        init(&dir, false);
-        commit(&dir, "f.txt", "1
-", "base");
-        // As husky sets it: a hooks folder of the working tree.
-        git(&dir, &["config", "core.hooksPath", ".githooks"]);
-        let hook = dir.join(".githooks").join("pre-commit");
-        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        std::fs::create_dir_all(&empty).unwrap();
-        std::fs::write(&hook, "#!/bin/sh
-echo ran >> hook-ran.txt
-").unwrap();
-        #[cfg(unix)]
-        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let found = absinthe_git::locate::find_git(None, Path::new("no-modules")).await.unwrap();
-        let restricted = Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program.clone(), no_hooks: Some(empty.clone()) }), &dir).await.unwrap().unwrap();
-        std::fs::write(dir.join("f.txt"), "2
-").unwrap();
-        apply(&restricted, GitOp::Stage { paths: strings(&["f.txt"]) }).await.unwrap();
-        apply(&restricted, GitOp::Commit { message: "restreint".into(), amend: false, sign_off: false }).await.unwrap();
-        assert_eq!(git(&dir, &["log", "-1", "--format=%s"]), "restreint
-");
-        assert!(!dir.join("hook-ran.txt").exists(), "no hook in restricted mode");
-        assert!(hook.is_file() && std::fs::read_dir(&empty).unwrap().next().is_none(), "the hooks are left as they are");
-
-        let trusted = open(&dir).await;
-        std::fs::write(dir.join("f.txt"), "3
-").unwrap();
-        apply(&trusted, GitOp::Stage { paths: strings(&["f.txt"]) }).await.unwrap();
-        apply(&trusted, GitOp::Commit { message: "confiance".into(), amend: false, sign_off: false }).await.unwrap();
-        assert!(dir.join("hook-ran.txt").exists(), "the hook runs in a trusted project");
-    }
-
     /// `f.txt` changed on `main` and on `feature`; `main` checked out.
     fn diverging(dir: &Path) {
         init(dir, false);

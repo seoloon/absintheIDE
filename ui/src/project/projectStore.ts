@@ -26,6 +26,8 @@ export const RESTRICTED = "Faire confiance au projet pour exécuter";
 /** Restricted mode: the project is known not to be trusted (not while the core is asked). */
 export const restricted = (v: ProjectView = view) => v.trust?.trusted === false;
 export const useRestricted = () => restricted(useProject());
+/** A menu entry's label when restricted mode disables it (menus have no tooltip to say why). */
+export const blockedLabel = (label: string, blocked: boolean) => (blocked ? `${label} (mode restreint)` : label);
 export const dismissTrust = () => set({ trustDismissed: true });
 const listeners = new Set<() => void>();
 let storageKey = "";

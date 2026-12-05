@@ -687,8 +687,13 @@ impl Actor {
     }
 
     /// Whether the project is not trusted now (reads the disk: links are resolved).
-    fn untrusted(&self) -> bool {
-        !(self.shared.trusted)(&self.key.root)
+    /// Whether the project is not trusted now, and the folder the process runs in: the root on disk, so a process
+    /// started through a link does not look up the configuration (`.cargo`, `rust-toolchain.toml`) along the link's
+    /// path. Reads the disk, off the async threads.
+    fn place(&self) -> impl Future<Output = (bool, PathBuf)> + Send + 'static {
+        let (trusted, root) = (self.shared.trusted.clone(), self.key.root.clone());
+        let fallback = root.clone();
+        async move { tokio::task::spawn_blocking(move || (!trusted(&root), absinthe_core::trust::canonical(&root))).await.unwrap_or((true, fallback)) }
     }
 
     /// `languages.toml`'s settings, the user's over them, then restricted mode's over everything (nothing undoes it).
@@ -755,7 +760,8 @@ impl Actor {
         self.ran = false;
         self.progress.clear();
         self.quiescent = true;
-        self.restricted = self.untrusted();
+        let (restricted, cwd) = self.place().await;
+        self.restricted = restricted;
         self.mux.set_settings(self.settings());
         self.mux.set_init_options(self.init_options());
         if self.restricted && self.cfg.restricted.is_none() {
@@ -767,7 +773,7 @@ impl Actor {
             return;
         }
         self.set_state(LspState::Starting);
-        let (program, args) = match self.shared.launcher.prepare(&self.cfg, &self.key.root).await {
+        let (program, args) = match self.shared.launcher.prepare(&self.cfg, &cwd).await {
             Ok(command) => command,
             Err((message, install)) => {
                 self.log.push(&format!("{message}\n"));
@@ -775,7 +781,7 @@ impl Actor {
                 return;
             }
         };
-        let p = match self.shared.launcher.launch(&program, &args, &self.key.root) {
+        let p = match self.shared.launcher.launch(&program, &args, &cwd) {
             Ok(p) => p,
             Err(e) => {
                 let message = if e.kind() == io::ErrorKind::NotFound {
@@ -867,6 +873,16 @@ impl Actor {
         self.route(routes).await;
         self.set_state(LspState::Restarting { attempt: self.crashes.len() as u32 });
         self.restart_at = Some(now + BACKOFF);
+    }
+
+    /// « Redémarrer », or a change of mode (`Retrust`): stopped, then launched again.
+    async fn relaunch(&mut self) {
+        self.crashes.clear();
+        self.stop_process().await;
+        // Asked to shut down meanwhile: not relaunched (the backlog's `Shutdown` comes next).
+        if !self.backlog.iter().any(|c| matches!(c, Cmd::Shutdown(_))) {
+            self.launch().await;
+        }
     }
 
     /// `shutdown`, then `exit`, then kill: at most 2 × 2 s.
@@ -992,15 +1008,14 @@ impl Actor {
                         self.route(vec![Route::Server(change)]).await;
                     }
                 }
-                Cmd::Retrust if self.restricted == self.untrusted() => {}
-                Cmd::Restart | Cmd::Retrust => {
-                    self.crashes.clear();
-                    self.stop_process().await;
-                    // Asked to shut down meanwhile: not relaunched (the backlog's `Shutdown` comes next).
-                    if !self.backlog.iter().any(|c| matches!(c, Cmd::Shutdown(_))) {
-                        self.launch().await;
+                Cmd::Retrust => {
+                    let restricted = self.place().await.0;
+                    // Only a server whose mode changes starts again; one that stopped idling starts in it later.
+                    if restricted != self.restricted && !matches!(*self.state.lock().unwrap(), LspState::Stopped) {
+                        self.relaunch().await;
                     }
                 }
+                Cmd::Restart => self.relaunch().await,
                 Cmd::StopIfIdle => {
                     if self.mux.open_documents() == 0 && self.retire() {
                         self.stop_process().await;
@@ -1661,7 +1676,7 @@ mod tests {
         // `other` was trusted all along: its server never restarts.
         let fake = Fake::new(Behavior::Normal);
         let (lsp, sink) = lsp_trusting(&fake, Arc::new(Edits::default()), Arc::new(move |p: &Path| flag.load(Ordering::SeqCst) || p.ends_with("other")));
-        // A user setting cannot undo restricted mode.
+        // Kept for when the project is trusted.
         lsp.set_settings("rust-analyzer", json!({ "rust-analyzer": { "cargo": { "buildScripts": { "enable": true } } } }));
         let at = |server: &str, root: &Path| ServerKey { server: server.into(), root: root.to_path_buf() };
         let other = tmp.path().join("other");
@@ -1672,11 +1687,13 @@ mod tests {
             lsp.open(&at(s, &root), &pkg.join("a.tsx"), 1, Rope::from_str("x"));
         }
         let running = |k: &ServerKey| lsp.state(k) == Some(LspState::Running { busy: false });
-        until("prêts", || running(&at("rust-analyzer", &root)) && running(&at("vtsls", &root)) && running(&at("rust-analyzer", &other))).await;
-        for s in ["eslint", "tailwindcss"] {
+        until("prêts", || running(&at("vtsls", &root)) && running(&at("rust-analyzer", &other))).await;
+        // rust-analyzer runs Cargo and rustc (the project's `.cargo/config.toml`, `rust-toolchain.toml`); ESLint and
+        // Tailwind load its JavaScript: none starts, the launcher's toolchain probe included.
+        for s in ["rust-analyzer", "eslint", "tailwindcss"] {
             until("restreint", || lsp.state(&at(s, &root)) == Some(LspState::Restricted)).await;
         }
-        assert_eq!(fake.launches(), 3, "ESLint and Tailwind load the project's JavaScript: not started");
+        assert_eq!(fake.launches(), 2, "vtsls and `other`'s rust-analyzer only");
         // A launch's messages, found by the document it opened.
         let launches_of = |file: &Path| -> Vec<usize> {
             let uri = path_to_uri(file);
@@ -1684,39 +1701,31 @@ mod tests {
         };
         let launch = |file: &Path, nth: usize| fake.received(launches_of(file)[nth]);
         let first = |msgs: &[Value], method: &str| msgs.iter().find(|m| m["method"] == method).cloned().unwrap_or_default();
-        let off = json!({ "cargo": { "buildScripts": { "enable": false } }, "procMacro": { "enable": false }, "checkOnSave": false });
-        let ra = launch(&root.join("main.rs"), 0);
-        assert_eq!(first(&ra, "initialize")["params"]["initializationOptions"], off, "read before workspace/configuration");
-        let settings = first(&ra, "workspace/didChangeConfiguration")["params"]["settings"]["rust-analyzer"].clone();
-        for p in ["/cargo/buildScripts/enable", "/procMacro/enable", "/checkOnSave"] {
-            assert_eq!(settings.pointer(p), Some(&json!(false)), "{p}: {settings}");
-        }
         let ts = first(&launch(&pkg.join("a.ts"), 0), "workspace/didChangeConfiguration")["params"]["settings"].clone();
         assert_eq!((ts["vtsls"]["autoUseWorkspaceTsdk"].clone(), ts["typescript"]["tsdk"].clone()), (json!(false), Value::Null), "the TypeScript shipped with the IDE");
         assert_eq!(crate::prettier::find(&root, &pkg.join("a.ts"), false), None, "the project's Prettier never runs");
         assert_eq!(crate::prettier::find(&root, &pkg.join("a.ts"), true), Some(prettier));
 
-        // Trusted: the four servers of the project start again (ESLint and Tailwind for the first time), not `other`'s.
+        // Trusted: the four servers of the project start (vtsls again), not `other`'s.
         trusted.store(true, Ordering::SeqCst);
         lsp.retrust();
-        until("relancés", || fake.launches() == 7).await;
+        until("relancés", || fake.launches() == 6).await;
         until("prêts", || ["rust-analyzer", "vtsls", "eslint", "tailwindcss"].iter().all(|s| running(&at(s, &root)))).await;
-        let ra = launch(&root.join("main.rs"), 1);
-        assert_eq!(first(&ra, "initialize")["params"]["initializationOptions"], Value::Null);
-        let enabled = first(&ra, "workspace/didChangeConfiguration")["params"]["settings"]["rust-analyzer"]["cargo"]["buildScripts"]["enable"].clone();
-        assert_eq!(enabled, json!(true), "the user's settings again");
+        let enabled = first(&launch(&root.join("main.rs"), 0), "workspace/didChangeConfiguration")["params"]["settings"]["rust-analyzer"]["cargo"]["buildScripts"]["enable"].clone();
+        assert_eq!(enabled, json!(true), "the user's settings");
         let ts = first(&launch(&pkg.join("a.ts"), 1), "workspace/didChangeConfiguration")["params"]["settings"].clone();
         assert_eq!((ts["vtsls"]["autoUseWorkspaceTsdk"].clone(), ts["typescript"]["tsdk"].clone()), (json!(true), json!(typescript.display().to_string())));
         assert_eq!(launches_of(&other.join("o.rs")).len(), 1, "`other` was not relaunched");
 
-        // No longer trusted: restricted again, ESLint and Tailwind stopped.
+        // No longer trusted: restricted again; vtsls relaunched with the shipped TypeScript, the others stopped.
         trusted.store(false, Ordering::SeqCst);
         lsp.retrust();
-        for s in ["eslint", "tailwindcss"] {
+        for s in ["rust-analyzer", "eslint", "tailwindcss"] {
             until("restreint", || lsp.state(&at(s, &root)) == Some(LspState::Restricted)).await;
         }
-        until("relancé restreint", || fake.launches() == 9).await;
-        assert_eq!(first(&launch(&root.join("main.rs"), 2), "initialize")["params"]["initializationOptions"], off);
+        until("relancé restreint", || fake.launches() == 7).await;
+        let ts = first(&launch(&pkg.join("a.ts"), 2), "workspace/didChangeConfiguration")["params"]["settings"].clone();
+        assert_eq!(ts["vtsls"]["autoUseWorkspaceTsdk"], json!(false));
         assert!(states(&sink).contains(&LspState::Restricted));
     }
 

@@ -11,7 +11,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { keepsShiftF10, type ShortcutId } from "../workbench/keymap";
 import { bindShortcuts } from "../workbench/shortcuts";
 import { chooseConfig, current, debugView, pause, refreshDebug, setBusy, startConfig, step, stopCurrent, useDebug } from "./session";
-import { restricted, RESTRICTED, useProject } from "../project/projectStore";
+import { blockedLabel, restricted, RESTRICTED, useProject } from "../project/projectStore";
 import { resolveChoice, runItems } from "../project/runConfigs";
 import { choiceEntries, runTooltip, useRunActions } from "../project/RunWidget";
 
@@ -234,7 +234,7 @@ export function DebugToolbar({ className }: { className: string }) {
   const items_: MenuEntry[] = [
     ...choiceEntries(items, launches, choice),
     { type: "separator", key: "s" },
-    ...(task ? [{ type: "item", key: "run", label: `Exécuter « ${task.display} »`, shortcut: label("runTask"), disabled: blocked, onSelect: () => tasks.run(task) } as MenuEntry] : []),
+    ...(task ? [{ type: "item", key: "run", label: blockedLabel(`Exécuter « ${task.display} »`, blocked), shortcut: label("runTask"), disabled: blocked, onSelect: () => tasks.run(task) } as MenuEntry] : []),
     { type: "item", key: "stop", label: "Arrêter", shortcut: label(session ? "debugStop" : "stopTask"), disabled: !session && !stopTarget, onSelect: stop },
     { type: "separator", key: "s2" },
     ...(task && task.source !== "run" ? [{ type: "item", key: "save", label: "Enregistrer comme configuration…", onSelect: () => tasks.saveAs(task) } as MenuEntry] : []),

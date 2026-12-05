@@ -22,7 +22,7 @@ import { useDebugActions } from "../debug/DebugToolbar";
 import { current, debugView } from "../debug/session";
 import { useRunOp } from "../git/confirmLoss";
 import { GIT_OUTPUT, groups, setHistoryPath, useGit } from "../git/gitStore";
-import { projectView, restricted } from "../project/projectStore";
+import { blockedLabel, projectView, restricted } from "../project/projectStore";
 import { resolveChoice, runItems } from "../project/runConfigs";
 import { useRunActions } from "../project/RunWidget";
 import { useWorkbench, type WorkbenchValue } from "../workbench/context";
@@ -114,7 +114,7 @@ shortcut("openProject", "Projet", FolderOpen);
 define({ id: "project.close", title: "Fermer le projet", category: "Projet", icon: FolderX, run: (d) => closeProjectAsking(d.wb.windowLabel, d.dialogs) });
 // Confiance (conception phase 3 §12): the banner's and the status bar badge's choice, and the way back.
 define({ id: "project.trust", title: "Faire confiance au projet", category: "Projet", icon: ShieldCheck, when: () => restricted(), run: (d) => core.projectTrustGrant(d.wb.workspace.root).catch(d.fail) });
-define({ id: "project.untrust", title: "Retirer la confiance", category: "Projet", icon: ShieldOff, when: () => projectView().trust?.trusted === true, run: (d) => core.projectTrustRevoke(d.wb.workspace.root).catch(d.fail) });
+define({ id: "project.untrust", title: "Retirer la confiance", category: "Projet", icon: ShieldOff, when: () => projectView().trust?.trusted === true, run: (d) => untrust(d) });
 define({ id: "project.resetLayout", title: "Réinitialiser la disposition", category: "Projet", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && resetLayout(d.wb.dock, d.wb.windowLabel) });
 define({ id: "window.home", title: "Ouvrir l’accueil", category: "Fenêtre", icon: House, run: () => core.openHomeWindow() });
 shortcut("newWindow", "Fenêtre", AppWindow);
@@ -189,6 +189,23 @@ const runningTask = () => [...projectView().tasks].reverse().find((t) => t.runni
 define({ id: "task.run", category: "Tâches", shortcut: "runTask", icon: Play, when: () => Boolean(chosenTask()), run: (d) => d.tasks.run(chosenTask()!) });
 define({ id: "task.stop", category: "Tâches", shortcut: "stopTask", icon: Square, when: () => Boolean(runningTask()), run: (d) => d.tasks.stop(runningTask()!.task) });
 
+/** « Retirer la confiance »: when the project is trusted through a parent folder, that folder goes too, and every
+ * project in it: said first. */
+async function untrust(d: Deps) {
+  const root = d.wb.workspace.root;
+  const others = (projectView().trust?.covering ?? []).filter((p) => p.toLowerCase() !== root.toLowerCase());
+  if (others.length) {
+    const ok = await d.dialogs.confirm({
+      title: "Retirer aussi la confiance de ces dossiers ?",
+      body: `Ce projet est de confiance par ${others.join(", ")}. Le retirer retire aussi tous les projets de ${others.length > 1 ? "ces dossiers" : "ce dossier"}.`,
+      confirmLabel: "Retirer la confiance",
+      destructive: true,
+    });
+    if (ok !== true) return;
+  }
+  await core.projectTrustRevoke(root).catch(d.fail);
+}
+
 /** Gives the commands this window's actions (rendered once, inside the workbench). */
 export function BuiltinCommands(): null {
   const current: Deps = {
@@ -219,11 +236,11 @@ export function BuiltinCommands(): null {
 }
 
 /** A menu entry for command `id`: the registry's title and keys (`label`: `useShortcutLabel()`), no icon (the menus'
- * other rows have none); `onSelect` by default runs the command in `ctx`. */
-export function commandEntry(id: string, label: (s: ShortcutId) => string, opts: { ctx?: Ctx; onSelect?: () => void; disabled?: boolean } = {}): MenuEntry {
+ * other rows have none); `onSelect` by default runs the command in `ctx`. `blocked`: disabled by restricted mode. */
+export function commandEntry(id: string, label: (s: ShortcutId) => string, opts: { ctx?: Ctx; onSelect?: () => void; disabled?: boolean; blocked?: boolean } = {}): MenuEntry {
   const c = getCommand(id)!;
   return {
-    type: "item", key: id, label: c.title, shortcut: c.shortcut && label(c.shortcut), disabled: opts.disabled,
+    type: "item", key: id, label: blockedLabel(c.title, !!opts.blocked), shortcut: c.shortcut && label(c.shortcut), disabled: opts.disabled || opts.blocked,
     onSelect: opts.onSelect ?? (() => void c.run(opts.ctx ?? { windowLabel: deps?.wb.windowLabel ?? "" })),
   };
 }

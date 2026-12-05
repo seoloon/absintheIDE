@@ -265,7 +265,7 @@ pub async fn debug_state(core: State<'_, Core>, window: WindowId) -> Result<Debu
 #[tauri::command]
 pub async fn debug_start(core: State<'_, Core>, window: WindowId, name: String, no_debug: bool) -> Result<StartOutcome, String> {
     let (ws, root) = project(&core, &window)?;
-    crate::project::require_trust(&core, &root)?;
+    crate::project::require_trust(&core, &root).await?;
     let at = root.clone();
     let configs = blocking(move || launch::load(&at)).await??;
     let config = configs.into_iter().find(|c| c.name == name).ok_or_else(|| format!("Aucune configuration « {name} » dans {}.", launch::FILE))?;
@@ -399,7 +399,7 @@ pub async fn debug_propose(app: AppHandle, core: State<'_, Core>, window: Window
                 Some(c) => in_project(&root, c)?,
                 None => root.clone(),
             };
-            crate::project::require_trust(&core, &root)?;
+            let dir = crate::project::require_trust(&core, &dir).await?;
             let exe = cargo_build(&app, &core, ws, dir.clone(), &target.args).await?;
             let mut config = launch::cargo_configuration(&root, &target.name, &exe);
             config.options.insert("args".into(), target.executable_args.into());

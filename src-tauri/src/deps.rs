@@ -157,7 +157,7 @@ pub fn on_changes(app: &AppHandle, ws: WorkspaceId, batch: &[PathBuf]) {
         let core = app.state::<Core>();
         let Some(root) = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()) else { return };
         // No longer trusted since it was listed: not listed again.
-        if !crate::project::trusted(&core, &root) {
+        if !crate::project::trusted(&core, &root).await {
             return;
         }
         relist(&core, ws, &root).await;
@@ -165,12 +165,19 @@ pub fn on_changes(app: &AppHandle, ws: WorkspaceId, batch: &[PathBuf]) {
     });
 }
 
+/// Every dependency command goes through here: refused in restricted mode. Listing (`cargo metadata`, `npm
+/// outdated`…) reads the project's configuration, which can name programs to run; an install runs its lifecycle
+/// scripts.
+async fn trusted_project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
+    let (ws, root) = crate::project::project(core, window)?;
+    crate::project::require_trust(core, &root).await?;
+    Ok((ws, root))
+}
+
 /// The window's project's dependencies, listed now (the panel opened, or « Actualiser »).
 #[tauri::command]
 pub async fn deps_list(core: State<'_, Core>, window: WindowId) -> Result<DepsView, String> {
-    let (ws, root) = crate::project::project(&core, &window)?;
-    // `cargo metadata`, `npm outdated`… read the project's configuration, which can name programs to run.
-    crate::project::require_trust(&core, &root)?;
+    let (ws, root) = trusted_project(&core, &window).await?;
     core.deps.open(ws);
     Ok(relist(&core, ws, &root).await)
 }
@@ -179,8 +186,7 @@ pub async fn deps_list(core: State<'_, Core>, window: WindowId) -> Result<DepsVi
 /// under way; `depsUpdated` when it starts and when it ends.
 #[tauri::command]
 pub async fn deps_check(app: AppHandle, core: State<'_, Core>, window: WindowId) -> Result<(), String> {
-    let (ws, root) = crate::project::project(&core, &window)?;
-    crate::project::require_trust(&core, &root)?;
+    let (ws, root) = trusted_project(&core, &window).await?;
     let mine = core.deps.begin_check(ws);
     send(&core, ws);
     let task_app = app.clone();
@@ -209,7 +215,7 @@ pub async fn deps_cancel(core: State<'_, Core>, window: WindowId) -> Result<(), 
 }
 
 async fn command_of(core: &Core, window: &WindowId, manager: PmKind, dir: &str, action: &Action) -> Result<(WorkspaceId, PathBuf, CommandLine), String> {
-    let (ws, root) = crate::project::project(core, window)?;
+    let (ws, root) = trusted_project(core, window).await?;
     core.deps.open(ws);
     let known = |core: &Core| core.deps.projects.lock().unwrap().get(&ws).and_then(|p| p.sections.iter().find(|s| s.manager == manager && s.dir == dir).cloned());
     let section = match known(core) {
@@ -233,7 +239,8 @@ pub async fn deps_command(core: State<'_, Core>, window: WindowId, manager: PmKi
 #[tauri::command]
 pub async fn deps_run(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, manager: PmKind, dir: String, action: Action) -> Result<PanelInfo, String> {
     let (_, root, cmd) = command_of(&core, &window, manager, &dir, &action).await?;
-    let cwd = root.join(&cmd.cwd).to_string_lossy().into_owned();
+    // The section's folder too (a link of the project may lead elsewhere), as it is on disk.
+    let cwd = crate::project::require_trust(&core, &root.join(&cmd.cwd)).await?.to_string_lossy().into_owned();
     let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(cwd), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, cmd.line).await?;

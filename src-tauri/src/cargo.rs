@@ -129,8 +129,12 @@ pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, 
         return Err(format!("commande Cargo inconnue : {command}"));
     }
     let (ws, root) = project(&core, &window)?;
-    crate::project::require_trust(&core, &root)?;
-    run(&app, &core, ws, find_cargo_dir(root).await?, vec![command], None)
+    crate::project::require_trust(&core, &root).await?;
+    let dir = match find_cargo_dir(root).await? {
+        Some(d) => Some(crate::project::require_trust(&core, &d).await?),
+        None => None,
+    };
+    run(&app, &core, ws, dir, vec![command], None)
 }
 
 /// How a run ended: whether it succeeded, and the executables it built (`cargo build`, `cargo test --no-run`).
@@ -387,12 +391,16 @@ pub async fn cargo_state(core: State<'_, Core>, window: WindowId) -> Result<Opti
 #[tauri::command]
 pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, args: Vec<String>, cwd: Option<String>) -> Result<PanelInfo, String> {
     let root = project(&core, &window)?.1;
-    let line = terminal_line(&args, crate::project::trusted(&core, &root))?;
+    terminal_line(&args, crate::project::trusted(&core, &root).await)?;
     let cwd = match cwd {
-        Some(c) => c,
-        None => find_cargo_dir(root).await?.ok_or("Aucun Cargo.toml dans le projet.")?.display().to_string(),
+        Some(c) => PathBuf::from(c),
+        None => find_cargo_dir(root).await?.ok_or("Aucun Cargo.toml dans le projet.")?,
     };
-    let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(cwd), false).await?;
+    // The folder too (a link of the project may lead elsewhere), as it is on disk.
+    let (trusted, cwd) = crate::project::place(&core, &cwd).await;
+    let line = terminal_line(&args, trusted)?;
+    let cwd = Some(cwd.display().to_string());
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, cwd, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, line).await?;
     }

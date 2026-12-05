@@ -77,16 +77,8 @@ workspace_markers = [{ file = "Cargo.toml", contains = "[workspace]" }]
 module = "rust-analyzer"
 # Aucun réglage de mémoire : mesurés dans l'IDE, ils ne la baissent pas (cachePriming.enable = false l'augmente de
 # ~500 Mo, docs/perf/phase2-windows.md). Ses réglages vont dans [server.settings.rust-analyzer] (workspace/configuration).
-# Mode restreint : ni scripts de build, ni macros procédurales, ni vérification à l'enregistrement (ils exécutent du
-# code du projet). Aussi dans initializationOptions : il les lit au démarrage, avant de demander workspace/configuration.
-[server.restricted.init_options]
-cargo = { buildScripts = { enable = false } }
-procMacro = { enable = false }
-checkOnSave = false
-[server.restricted.settings.rust-analyzer]
-cargo = { buildScripts = { enable = false } }
-procMacro = { enable = false }
-checkOnSave = false
+# Mode restreint : pas démarré. Même sans scripts de build ni macros, son `cargo metadata` et ses sondes `rustc`
+# suivent le `.cargo/config.toml` (rustc-wrapper, build.rustc) et le `rust-toolchain.toml` du projet : son code.
 
 [[server]]
 id = "vtsls"

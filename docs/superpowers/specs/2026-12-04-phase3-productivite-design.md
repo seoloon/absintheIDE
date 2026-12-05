@@ -373,26 +373,37 @@ L'auteur a répondu « oui » à la question ouverte de la phase 2 (§13 de sa c
 plus exécuter son code sans décision. Le modèle suit celui de VS Code (« mode restreint ») ; les détails ci-dessous
 sont des *choix de l'assistant*.
 
-- **Deux états par projet** : *de confiance* ou *restreint*. Mémorisé dans `<données>/trusted-projects.json` (chemins
-  canoniques ; une entrée peut couvrir un dossier parent, « Faire confiance à tous les projets de `D:\DEV` »). Jamais
-  dans le dépôt.
+- **Deux états par projet** : *de confiance* ou *restreint*. Mémorisé dans `<données>/trusted-projects.json` ; une
+  entrée peut couvrir un dossier parent, « Faire confiance à tous les projets de `D:\DEV` ». Jamais dans le dépôt. Un
+  dossier est de confiance seulement si **son chemin tel qu'écrit et son chemin canonique** (liens et jonctions
+  résolus) sont tous deux couverts : un lien d'un projet restreint vers un dossier de confiance ne l'est pas. Les
+  processus d'un projet tournent dans son dossier canonique. Entrées résolues une fois (chargement, ajout) : un contrôle
+  ne lit le disque que pour le dossier demandé. Migration marquée par `<données>/trust-migrated`, écrit avant.
 - **Ce que le mode restreint coupe** (tout ce qui lance du code du projet) :
   - vtsls utilise le TypeScript livré (`autoUseWorkspaceTsdk = false`), pas `node_modules/typescript` ;
   - « Formater » n'utilise pas le Prettier du projet (formateur du serveur seulement) ;
   - les serveurs ESLint et Tailwind ne démarrent pas (ils chargent des configurations JS) ;
-  - rust-analyzer démarre sans scripts de build, sans macros procédurales et sans vérification à l'enregistrement
-    (`cargo.buildScripts.enable`, `procMacro.enable`, `checkOnSave` à `false`) : faux diagnostics possibles, signalés
-    dans le bandeau ;
+  - rust-analyzer ne démarre pas (révisé le 2026-12-05) : même sans scripts de build ni macros, son `cargo metadata` et
+    ses sondes `rustc` suivent le `.cargo/config.toml` (`rustc-wrapper`, `build.rustc`) et le `rust-toolchain.toml` du
+    projet, constaté dans l'app ; le bandeau dit que l'aide Rust attend la confiance. slint-lsp démarre (il n'appelle
+    ni Cargo ni rustc) ;
   - tâches, scripts, `run.toml`, `launch.toml`, débogage et builds Cargo : boutons présents mais désactivés, infobulle
     « Faire confiance au projet pour exécuter » ;
-  - écritures Git : crochets coupés (`-c core.hooksPath=<dossier vide>`) ; les lectures gardent `core.fsmonitor=false`
-    dans tous les cas.
-- **Ce qui reste permis** : lecture, édition, recherche, palette, diff et historique, terminal (l'utilisateur tape
+  - Git : désactivé, comme dans VS Code (révisé le 2026-12-05) — aucun état, historique ni écriture lancé par l'IDE, pas
+    de couleurs Git dans l'explorateur ; le panneau dit « Git est désactivé en mode restreint » avec « Faire confiance ».
+    La configuration d'un dépôt (`.git/config` : filtres, gpg, ssh, crochets, assistants d'identifiants) ne se
+    neutralise pas clé par clé. Git tapé dans le terminal reste celui de l'utilisateur. Les lectures d'un projet de
+    confiance gardent `core.fsmonitor=false` ;
+  - dépendances : listage, vérification, commandes et exécution refusés (révisé le 2026-12-05) — un gestionnaire suit
+    la configuration du projet et une installation lance ses scripts ; boutons du panneau inertes avec l'infobulle ;
+    « Installer » d'un outil recommandé aussi.
+- **Ce qui reste permis** : lecture, édition, recherche, palette, comparaison de fichiers, terminal (l'utilisateur tape
   lui-même ses commandes).
 - **À l'ouverture d'un projet inconnu** : bandeau « Ce projet peut exécuter du code dès son ouverture (serveurs de
   langage, scripts de build, tâches). Il est ouvert en mode restreint. » avec **Faire confiance**, **Faire confiance au
-  dossier parent** et **Rester en mode restreint**. Accorder la confiance redémarre les serveurs concernés, sans
-  recharger la fenêtre.
+  dossier parent** (pas proposé quand ce parent est une racine de lecteur ou de partage, le dossier de l'utilisateur ou
+  un dossier au-dessus, les téléchargements) et **Rester en mode restreint**. Accorder la confiance redémarre les
+  serveurs concernés, sans recharger la fenêtre.
 - **Entrées visibles** : badge « Mode restreint » dans la barre d'état (clic → même choix), commande de palette
   « Faire confiance au projet » / « Retirer la confiance », liste éditable dans « Réglages › Sécurité ».
 - **Projets créés par l'IDE** : de confiance d'office. **Migration** : les projets déjà dans la liste des projets

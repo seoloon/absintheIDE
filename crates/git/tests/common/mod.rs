@@ -91,7 +91,7 @@ pub fn commit(dir: &Path, file: &str, content: &str, message: &str) {
 
 pub async fn runner() -> Arc<dyn GitRunner> {
     let found = find_git(None, Path::new("no-modules")).await.expect("git on the PATH");
-    Arc::new(LocalGit { program: found.program, no_hooks: None })
+    Arc::new(LocalGit { program: found.program })
 }
 
 pub async fn open(dir: &Path) -> Repo {
