@@ -5,11 +5,14 @@ import { useShortcutLabel } from "./shortcuts";
 import { useGit } from "../git/gitStore";
 import { badgeCount, pendingPermissions, useAgents } from "../agents/agentsStore";
 
+/** Thin rule between groups of the bar (jet-01: 20 × 1 px, border colour). */
+const Separator = () => <span aria-hidden className="my-1 h-px w-5 shrink-0 bg-border" />;
+
 const active = "bg-accent-muted text-accent hover:bg-accent-muted hover:text-accent";
 
-/** Activity bar (48 px, design jet-01). Shows only what exists: the explorer, search, Git (with its number of changes),
- * the dependencies, the Next.js routes, run and debug, the agents (permissions waiting and files to review), a new
- * terminal, and settings at the bottom. Databases, Docker, SSH and plugins arrive with their phases. */
+/** Activity bar (48 px, design jet-01). Shows only what exists, in groups split by a rule: explorer, search and Git
+ * (with its number of changes) | dependencies and Next.js routes | run and debug, new terminal | the agents
+ * (permissions waiting and files to review); settings at the bottom. Databases, Docker, SSH and plugins arrive with their phases. */
 export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, routesActive, debugActive, agentsActive, onFiles, onSearch, onGit, onDeps, onRoutes, onDebug, onAgents, onTerminal, onSettings }: {
   filesActive: boolean; searchActive: boolean; gitActive: boolean; depsActive: boolean; routesActive: boolean; debugActive: boolean; agentsActive: boolean;
   onFiles: () => void; onSearch: () => void; onGit: () => void; onDeps: () => void; onRoutes: () => void; onDebug: () => void; onAgents: () => void; onTerminal: () => void; onSettings: () => void;
@@ -43,6 +46,7 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
           )}
         </IconButton>
       </Tooltip>
+      <Separator />
       <Tooltip label="Dépendances" shortcut={label("depsPanel")} side="right">
         <IconButton aria-label="Dépendances" aria-pressed={depsActive} onClick={onDeps} className={depsActive ? active : ""}>
           <Package size={20} strokeWidth={1.75} />
@@ -53,11 +57,18 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
           <Route size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
+      <Separator />
       <Tooltip label="Exécuter et déboguer" side="right">
         <IconButton aria-label="Exécuter et déboguer" aria-pressed={debugActive} onClick={onDebug} className={debugActive ? active : ""}>
           <Play size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
+      <Tooltip label="Nouveau terminal" shortcut={label("newTerminal")} side="right">
+        <IconButton aria-label="Nouveau terminal" onClick={onTerminal}>
+          <SquareTerminal size={20} strokeWidth={1.75} />
+        </IconButton>
+      </Tooltip>
+      <Separator />
       <Tooltip label={agentsLabel} shortcut={label("agentsDashboard")} side="right">
         <IconButton aria-label={agentsLabel} aria-pressed={agentsActive} onClick={onAgents} className={`relative ${agentsActive ? active : ""}`}>
           <Sparkles size={20} strokeWidth={1.75} />
@@ -66,11 +77,6 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
               {waiting + toReview > 99 ? "99+" : waiting + toReview}
             </span>
           )}
-        </IconButton>
-      </Tooltip>
-      <Tooltip label="Nouveau terminal" shortcut={label("newTerminal")} side="right">
-        <IconButton aria-label="Nouveau terminal" onClick={onTerminal}>
-          <SquareTerminal size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <div className="flex-1" />
