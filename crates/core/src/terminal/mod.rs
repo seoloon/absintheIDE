@@ -358,7 +358,7 @@ impl Terminals {
     }
 
     /// Those of `ids` whose shell is running a command: closing would stop it (`runs_command`). One process-table
-    /// refresh for those without integration. Blocking (tens of ms): call from a blocking task.
+    /// refresh for all of them. Blocking (tens of ms): call from a blocking task.
     pub fn running_children(&self, ids: &[TermId]) -> Vec<TermId> {
         let shells: Vec<(TermId, ShellState, sysinfo::Pid)> = ids
             .iter()
@@ -368,37 +368,35 @@ impl Terminals {
                 Some((*id, state, sysinfo::Pid::from_u32(t.child.lock().unwrap().process_id()?)))
             })
             .collect();
-        if shells.iter().all(|(_, state, _)| idle(*state)) {
+        if shells.is_empty() {
             return Vec::new();
         }
         let Ok(mut sys) = sysinfo::System::new() else { return Vec::new() };
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
-        let children = |parent: sysinfo::Pid| sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(pid, p)| (*pid, p.name().to_os_string())).collect::<Vec<_>>();
+        let children = |parent: sysinfo::Pid| sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(pid, p)| (*pid, p.exe().map(Path::to_path_buf))).collect::<Vec<_>>();
         shells
             .into_iter()
-            .filter(|(_, state, shell)| {
-                let name = sys.process(*shell).map(|p| p.name().to_os_string()).unwrap_or_default();
-                runs_command(*state, *shell, &name, &children)
-            })
+            .filter(|(_, state, shell)| runs_command(*state, *shell, sys.process(*shell).and_then(|p| p.exe()), &children))
             .map(|(id, _, _)| id)
             .collect()
     }
 }
 
-/// At its prompt, or the user typing a line: the shell's integration says no command runs.
-fn idle(state: ShellState) -> bool {
-    matches!(state, ShellState::Prompt | ShellState::Input)
-}
-
-/// Whether a shell runs a command: its integration says so when it has one; else it has a child process, a lone child
-/// with the shell's own name standing for the shell (Git Bash's `bin/bash.exe` only launches `usr/bin/bash.exe`).
-fn runs_command<P: Copy>(state: ShellState, shell: P, name: &std::ffi::OsStr, children: &dyn Fn(P) -> Vec<(P, std::ffi::OsString)>) -> bool {
-    if idle(state) {
-        return false;
+/// Whether a shell runs a command (closing it would stop that command). Its integration only adds a warning
+/// (`Running`), never removes one: at `Prompt` or `Input` a command can still run (PowerShell without PSReadLine never
+/// leaves `Prompt`; a bash subshell `( make )`, a job `&` or a nested shell leave it at `Input`). Otherwise any child
+/// process is a command, except a lone child that is another copy of the shell's program (same file name, another
+/// executable: Git Bash's `bin/bash.exe` only launches `usr/bin/bash.exe`), whose own children count instead. A
+/// subshell runs the shell's own executable: it is a command.
+fn runs_command<P: Copy>(state: ShellState, shell: P, exe: Option<&Path>, children: &dyn Fn(P) -> Vec<(P, Option<PathBuf>)>) -> bool {
+    if matches!(state, ShellState::Running) {
+        return true;
     }
-    match children(shell).as_slice() {
-        [(inner, n)] if n.eq_ignore_ascii_case(name) => !children(*inner).is_empty(),
-        kids => !kids.is_empty(),
+    let kids = children(shell);
+    let same_name = |a: &Path, b: &Path| a.file_name().zip(b.file_name()).is_some_and(|(x, y)| x.eq_ignore_ascii_case(y));
+    match (kids.as_slice(), exe) {
+        ([(inner, Some(k))], Some(e)) if k != e && same_name(k, e) => !children(*inner).is_empty(),
+        _ => !kids.is_empty(),
     }
 }
 
@@ -408,30 +406,40 @@ mod tests {
     use crate::events::RecordingSink;
     use std::sync::mpsc;
 
-    /// Closing an idle Git Bash asked « Une commande est en cours »: its launcher always has a child.
+    /// Closing a terminal asks « Une commande est en cours » when one runs, whatever its integration says, and not for
+    /// an idle Git Bash (its launcher always has a child).
     #[test]
-    fn idle_shell_runs_no_command() {
-        use std::ffi::{OsStr, OsString};
-        // 1: Git Bash's launcher, 2: the real bash, 3: a command; 10: PowerShell, 11: a command.
-        let tree = |pid: u32| -> Vec<(u32, OsString)> {
+    fn running_command_is_found_by_the_process_tree() {
+        use std::path::PathBuf;
+        let (launcher, bash) = (PathBuf::from("C:/Git/bin/bash.exe"), PathBuf::from("C:/Git/usr/bin/BASH.EXE"));
+        let (pwsh, cargo, make) = (PathBuf::from("C:/Windows/powershell.exe"), PathBuf::from("C:/cargo.exe"), PathBuf::from("C:/Git/usr/bin/make.exe"));
+        // 1: idle Git Bash (launcher → bash); 20: Git Bash running cargo; 30: Git Bash in a subshell `( make )`;
+        // 40: a bash subshell with only builtins running; 10: PowerShell running cargo; 50: idle PowerShell.
+        let tree = |pid: u32| -> Vec<(u32, Option<PathBuf>)> {
             match pid {
-                1 => vec![(2, "bash.exe".into())],
-                2 => vec![],
-                20 => vec![(21, "BASH.EXE".into())],
-                21 => vec![(22, "cargo.exe".into())],
-                10 => vec![(11, "node.exe".into())],
+                1 => vec![(2, Some(bash.clone()))],
+                20 => vec![(21, Some(bash.clone()))],
+                21 => vec![(22, Some(cargo.clone()))],
+                30 => vec![(31, Some(bash.clone()))],
+                31 => vec![(32, Some(bash.clone()))],
+                32 => vec![(33, Some(make.clone()))],
+                40 => vec![(41, Some(bash.clone()))],
+                10 => vec![(11, Some(cargo.clone()))],
                 _ => vec![],
             }
         };
-        let bash = OsStr::new("bash.exe");
-        for state in [ShellState::Prompt, ShellState::Input] {
-            assert!(!runs_command(state, 10, OsStr::new("powershell.exe"), &tree), "integration: idle, whatever the processes");
+        let all = [ShellState::Unknown, ShellState::Prompt, ShellState::Input];
+        for state in all {
+            assert!(!runs_command(state, 1, Some(&launcher), &tree), "idle Git Bash: {state:?}");
+            assert!(runs_command(state, 20, Some(&launcher), &tree), "Git Bash running cargo: {state:?}");
+            assert!(runs_command(state, 30, Some(&launcher), &tree), "bash subshell `( make )` (state stays Input): {state:?}");
+            // PowerShell without PSReadLine stays at Prompt the whole session.
+            assert!(runs_command(state, 10, Some(&pwsh), &tree), "PowerShell running cargo: {state:?}");
+            assert!(!runs_command(state, 50, Some(&pwsh), &tree), "idle PowerShell: {state:?}");
         }
-        assert!(runs_command(ShellState::Running, 10, OsStr::new("powershell.exe"), &tree));
-        assert!(!runs_command(ShellState::Unknown, 1, bash, &tree), "no integration: the launcher's lone bash is the shell");
-        assert!(runs_command(ShellState::Unknown, 20, bash, &tree), "a command under the real bash");
-        assert!(runs_command(ShellState::Unknown, 10, OsStr::new("powershell.exe"), &tree), "another child: a command");
-        assert!(!runs_command(ShellState::Unknown, 2, bash, &tree));
+        assert!(runs_command(ShellState::Input, 40, Some(&bash), &tree), "a subshell is the shell's own executable: a command");
+        assert!(runs_command(ShellState::Running, 50, Some(&pwsh), &tree), "the integration adds the warning");
+        assert!(runs_command(ShellState::Prompt, 40, None, &tree), "executable unknown: any child is a command");
     }
 
     struct Collector(mpsc::Sender<Vec<u8>>);

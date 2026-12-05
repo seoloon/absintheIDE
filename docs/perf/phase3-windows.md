@@ -247,7 +247,9 @@ Fenêtre visible, WebView2 avec `--disable-features=CalculateNativeWinOcclusion 
   CDP fermé) ; relancée, elle a démarré normalement. Non reproduit.
 - Fermer un terminal Git Bash inactif, à l'invite, après les essais de suggestions a demandé « Une commande est en
   cours : elle sera arrêtée » (le terminal PowerShell, non) : le lanceur de Git Bash a toujours un enfant. Corrigé
-  dans la vague de corrections de fin de phase (l'état de l'intégration du shell prime).
+  dans la vague de corrections de fin de phase : un enfant unique qui est une autre copie du programme du shell (le
+  lanceur de Git Bash) compte pour le shell ; l'intégration n'ajoute qu'un avertissement (`Running`), jamais n'en
+  retire.
 - Non mesuré : `rust-lang/rust` (facultatif, auteur) ; la mémoire de la phase sur le Mac ; le filtrage de la palette
   sur l'écran 120 Hz (il trancherait la part du plancher de la sonde double rAF) ; le défilement de l'Historique (pris
   de la Task 5, non refait).
