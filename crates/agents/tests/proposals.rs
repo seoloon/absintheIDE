@@ -50,6 +50,9 @@ fn same_region_changed_by_both_is_conflict() {
     assert_eq!(summary(&p).conflicts, 1);
     // Never applied as is.
     assert_eq!(plan_accept(&p, &ids(&p)), Err(ProposalError::Conflict(h[0].id.clone())));
+    // « Prendre celle de l'agent » (the user confirmed what it replaces): the agent's text over the user's.
+    let forced = plan_take_agent(&p, &ids(&p)).unwrap();
+    assert_eq!(forced.apply(&forced.expect), "a\nB\nc\nd\ne\n");
 
     // Next to each other (no unchanged line between): a conflict too, as in Git.
     let p = text("x", BASE, "a\nB\nc\nd\ne\n", "a\nb\nC\nd\ne\n", &HashSet::new()).unwrap();

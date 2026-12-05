@@ -11,7 +11,8 @@
 //
 //   <shipped node> fetch-servers.mjs install <dest> <module>
 //     « Installer » (Réglages › Modules): a module the installer does not ship (`optional`, codelldb), at the
-//     manifest's version, checked against its SHA-256.
+//     manifest's version, checked against its SHA-256; an npm module (`npm`, the agents' ACP adapters) by `npm ci` of
+//     its shipped lockfile (agents/<module>/), npm checking each package's integrity.
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -119,6 +120,31 @@ function npm(nodeDir, args) {
 }
 
 const NPM_FLAGS = ["--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"];
+/** An agent's adapter: its optional packages bundle the agent itself, which the IDE never installs (it drives the
+ * user's own, conception phase 4 §2.3). */
+const AGENT_NPM_FLAGS = [...NPM_FLAGS, "--omit=optional"];
+
+/** An npm module (`npm` in the manifest) installed as `dest`, replaced whole: its `package.json` and `lockfile`,
+ * `ci(folder)`, then a `version` file. Nothing is left at `dest` if `ci` fails. */
+export function installNpmModule(dest, packageJson, lock, version, ci, log = say) {
+  const work = `${dest}.part`;
+  rmSync(work, { recursive: true, force: true });
+  try {
+    mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, "package.json"), packageJson);
+    writeFileSync(join(work, "package-lock.json"), lock);
+    log(`npm ci (${basename(dest)}, avec le Node livré)`);
+    ci(work);
+    writeFileSync(join(work, "version"), version);
+    rmSync(dest, { recursive: true, force: true });
+    renameSync(work, dest);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** The shipped Node's folder: <node>/node.exe on Windows, <node>/bin/node elsewhere. */
+const shippedNode = () => (process.platform === "win32" ? dirname(process.execPath) : dirname(dirname(process.execPath)));
 
 /** The npm servers of `lock` installed in `prefix` by `ci(prefix)`, unless the last run with this lockfile
  * succeeded: `.done` (the lockfile's hash) is written only once `ci` returned, so an interrupted run is redone. */
@@ -140,7 +166,9 @@ async function build() {
   if (!PLATFORMS.includes(plat)) throw new Error(`pas de serveurs livrés pour ${plat}`);
   const out = join(root, "src-tauri", "resources", "servers", plat);
   const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
-  const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8")].join("\0"));
+  // The npm modules' files (agents' adapters), installed on demand from the app's resources.
+  const agentFiles = readdirSync(join(root, "servers", "agents")).flatMap((id) => ["package.json", "package-lock.json"].map((f) => [join("agents", id, f), readFileSync(join(root, "servers", "agents", id, f), "utf8")]));
+  const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8"), ...agentFiles.flat()].join("\0"));
   // `optional` modules are not shipped: installed on demand (« Installer »).
   const manifest = Object.fromEntries(Object.entries(parseManifest(manifestText)).filter(([, m]) => !m.optional));
   const prefix = join(out, "npm");
@@ -156,13 +184,17 @@ async function build() {
   // « Mettre à jour » runs this script, with the manifest, from the app's resources.
   writeIfChanged(join(out, "fetch-servers.mjs"), readFileSync(SCRIPT, "utf8"));
   writeIfChanged(join(out, "manifest.toml"), manifestText);
-  await licenses(root, manifest, lock);
+  for (const [file, text] of agentFiles) {
+    mkdirSync(dirname(join(out, file)), { recursive: true });
+    writeIfChanged(join(out, file), text);
+  }
+  await licenses(root, manifest, lock, agentFiles);
   writeFileSync(join(out, ".stamp"), stamp);
   say(`prêts dans ${out}`);
 }
 
 /** THIRD_PARTY_LICENSES.md: each shipped program, its licence text, and every npm package of the lockfile. */
-async function licenses(root, manifest, lock) {
+async function licenses(root, manifest, lock, agentFiles) {
   const md = [
     "# Licences des programmes livrés avec AbsintheIDE",
     "",
@@ -179,6 +211,14 @@ async function licenses(root, manifest, lock) {
   md.push("## Serveurs npm", "", "Installés depuis `servers/package-lock.json` ; chaque paquet est livré avec son propre fichier de licence.", "", "| Paquet | Version | Licence |", "|---|---|---|");
   for (const [path, p] of Object.entries(JSON.parse(lock).packages)) {
     if (path) md.push(`| ${path.replace(/^.*node_modules\//, "")} | ${p.version} | ${p.license ?? "non précisée"} |`);
+  }
+  // Not shipped: installed on demand, without their optional packages (the agents themselves).
+  md.push("", "## Modules facultatifs : adaptateurs ACP des agents", "", "Non livrés : installés à la demande (Réglages › Modules) depuis `servers/agents/<module>/package-lock.json`, sans leurs paquets facultatifs (l'agent lui-même, jamais installé par l'IDE) ; chaque paquet est installé avec son propre fichier de licence.");
+  for (const [file, text] of agentFiles.filter(([f]) => f.endsWith("package-lock.json"))) {
+    md.push("", `### ${basename(dirname(file))}`, "", "| Paquet | Version | Licence |", "|---|---|---|");
+    for (const [path, p] of Object.entries(JSON.parse(text).packages)) {
+      if (path && !p.optional) md.push(`| ${path.replace(/^.*node_modules\//, "")} | ${p.version} | ${p.license ?? "non précisée"} |`);
+    }
   }
   // Compiled into the app (not shipped as programs): kept by hand with `crates/project/Cargo.toml`.
   md.push(
@@ -232,6 +272,12 @@ function shippedEntry(module) {
 /** « Installer »: the manifest's version of `module`, checked against its SHA-256, installed as `dest`. */
 async function installPinned(dest, module) {
   const [m, entry] = shippedEntry(module);
+  if (m?.npm) {
+    const dir = join(dirname(SCRIPT), "agents", module);
+    const [packageJson, lock] = ["package.json", "package-lock.json"].map((f) => readFileSync(join(dir, f), "utf8"));
+    installNpmModule(dest, packageJson, lock, m.version, (p) => npm(shippedNode(), ["ci", "--prefix", p, ...AGENT_NPM_FLAGS]));
+    return;
+  }
   if (!entry) throw new Error(`${module} : absent du manifeste pour ${platform()}`);
   await install(entry, dest, module, m.version);
 }
@@ -239,11 +285,9 @@ async function installPinned(dest, module) {
 /** The latest published version of `module` (an npm package, or a binary of the manifest) installed as `dest`. */
 async function update(dest, module, pkg) {
   if (pkg) {
-    // The shipped Node: <node>/node.exe on Windows, <node>/bin/node elsewhere.
-    const nodeDir = process.platform === "win32" ? dirname(process.execPath) : dirname(dirname(process.execPath));
     rmSync(dest, { recursive: true, force: true });
     say(`npm install ${pkg}@latest`);
-    npm(nodeDir, ["install", "--prefix", dest, `${pkg}@latest`, ...NPM_FLAGS]);
+    npm(shippedNode(), ["install", "--prefix", dest, `${pkg}@latest`, ...(shippedEntry(module)[0]?.npm ? AGENT_NPM_FLAGS : NPM_FLAGS)]);
     return;
   }
   const [m, entry] = shippedEntry(module);

@@ -324,6 +324,16 @@ pub fn summary(p: &FileProposal) -> FileSummary {
 /// The plan that accepts these blocks of `p`. A conflict is never accepted as is. Blocks with the same id (the same
 /// change of the same text) are accepted together, as they are rejected together.
 pub fn plan_accept(p: &FileProposal, hunks: &[HunkId]) -> Result<ApplyPlan, ProposalError> {
+    plan(p, hunks, false)
+}
+
+/// « Prendre celle de l'agent »: `plan_accept` with the conflicts taken too (the agent's text over the user's), once
+/// the user confirmed what it replaces.
+pub fn plan_take_agent(p: &FileProposal, hunks: &[HunkId]) -> Result<ApplyPlan, ProposalError> {
+    plan(p, hunks, true)
+}
+
+fn plan(p: &FileProposal, hunks: &[HunkId], force: bool) -> Result<ApplyPlan, ProposalError> {
     let FileProposal::Text { path, hunks: all, user } = p else { return Err(ProposalError::WholeFile) };
     if let Some(id) = hunks.iter().find(|id| !all.iter().any(|h| &h.id == *id)) {
         return Err(ProposalError::Unknown(id.clone()));
@@ -332,7 +342,7 @@ pub fn plan_accept(p: &FileProposal, hunks: &[HunkId]) -> Result<ApplyPlan, Prop
     let edits = all
         .iter()
         .filter(|h| hunks.contains(&h.id))
-        .map(|h| match h.conflict {
+        .map(|h| match h.conflict && !force {
             true => Err(ProposalError::Conflict(h.id.clone())),
             false => Ok(TextEdit { lines: h.user_range.clone(), text: h.agent_text.clone() }),
         })

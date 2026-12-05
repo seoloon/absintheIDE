@@ -30,14 +30,19 @@ notify = "8"
 sysinfo = "0.40.5"
 tauri-plugin-opener = "2"
 tokio-util = "0.7.20"
+keyring-core = "1.1.0"
+absinthe-agents = { version = "0.1.0", path = "../crates/agents" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
 objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSButton", "NSControl", "NSResponder", "NSEvent"] }
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1.1.0"
 windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Security"] }
 
 [dev-dependencies]
+async-trait = "0.1.92"
 tempfile = "3.27.0"

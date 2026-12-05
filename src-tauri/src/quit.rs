@@ -79,6 +79,7 @@ async fn quit_now(app: &AppHandle) {
     crate::cargo::stop_all(app).await;
     app.state::<Core>().dap.stop_all().await;
     app.state::<Core>().lsp.shutdown_all().await;
+    crate::agents::shutdown(app).await;
     app.exit(0);
 }
 

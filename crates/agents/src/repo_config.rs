@@ -74,13 +74,22 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
     } else {
         FOLDERS.iter().for_each(|folder| files_of(root, folder, &mut paths));
     }
-    // shortcut: one tree walk per launch, not measured on a large repository; cache by mtime if it shows (T5).
+    // One tree walk per launch: 0.66 s warm (1.7 s cold) on AbsintheIDE with its 35 GB `target/` (Task 5),
+    // so the build outputs are not walked, unless inside an agent folder (a skill named `build`).
+    let root_dir = root.to_path_buf();
     let walk = ignore::WalkBuilder::new(root)
         .standard_filters(copy)
         .hidden(false)
         .parents(false)
         .require_git(false)
-        .filter_entry(|e| !matches!(e.file_name().to_str(), Some(".git" | "node_modules")))
+        .filter_entry(move |e| match e.file_name().to_str() {
+            Some(".git" | "node_modules") => false,
+            Some("target" | ".venv" | "dist" | "build") if e.file_type().is_some_and(|t| t.is_dir()) => {
+                let rel = e.path().strip_prefix(&root_dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                is_agent_config(&format!("{rel}/x"))
+            }
+            _ => true,
+        })
         .build();
     for e in walk.flatten() {
         let Ok(rel) = e.path().strip_prefix(root) else { continue };

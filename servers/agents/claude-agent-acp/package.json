@@ -1,0 +1,8 @@
+{
+  "name": "absinthe-claude-agent-acp",
+  "private": true,
+  "description": "Adaptateur ACP de Claude Code, module facultatif d'AbsintheIDE (version figée, installé par scripts/fetch-servers.mjs avec le Node livré, sans les paquets facultatifs : l'agent est celui de l'utilisateur).",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.115.0"
+  }
+}

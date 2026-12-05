@@ -80,6 +80,40 @@ fn group_of(name: &str, cmd: &[std::ffi::OsString]) -> String {
     }
 }
 
+/// `root` and every process it started, `root` first; with, for each, the index in that list of `root`'s direct
+/// child heading its group (0: `root` itself).
+fn tree_of(sys: &sysinfo::System, root: sysinfo::Pid) -> (Vec<sysinfo::Pid>, Vec<usize>) {
+    let mut tree = vec![root];
+    let mut head = vec![0];
+    let mut i = 0;
+    while i < tree.len() {
+        let parent = tree[i];
+        for pid in sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(pid, _)| *pid) {
+            head.push(if i == 0 { tree.len() } else { head[i] });
+            tree.push(pid);
+        }
+        i += 1;
+    }
+    (tree, head)
+}
+
+/// Private memory in bytes of each of `roots` with every process it started (an agent session: the adapter, the
+/// agent, the commands it runs), by the same walk as `app_memory` (preflight F35). Blocking.
+pub(crate) fn memory_of(roots: &[u32]) -> Vec<u64> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
+    let mut guard = SYSTEM.lock().unwrap();
+    if guard.is_none() {
+        let Ok(sys) = sysinfo::System::new() else { return vec![0; roots.len()] };
+        *guard = Some(sys);
+    }
+    let sys = guard.as_mut().unwrap();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let trees: Vec<Vec<Pid>> = roots.iter().map(|r| tree_of(sys, Pid::from_u32(*r)).0).collect();
+    let all: Vec<Pid> = trees.iter().flatten().copied().collect();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&all), false, ProcessRefreshKind::nothing().with_memory());
+    trees.iter().map(|t| t.iter().filter_map(|pid| private_bytes(pid.as_u32()).or_else(|| sys.process(*pid).map(|p| p.memory()))).sum()).collect()
+}
+
 /// Kept between calls (polled every 3 s): command lines are read once per process.
 static SYSTEM: std::sync::Mutex<Option<sysinfo::System>> = std::sync::Mutex::new(None);
 
@@ -96,18 +130,7 @@ pub async fn app_memory() -> Result<AppMemory, String> {
         let sys = guard.as_mut().unwrap();
         // Names and parents only (the process snapshot), then memory and command line of our tree alone.
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-        let mut tree = vec![Pid::from_u32(std::process::id())];
-        // Index in `tree` of the IDE's direct child heading each process's group (0: the IDE itself).
-        let mut head = vec![0];
-        let mut i = 0;
-        while i < tree.len() {
-            let parent = tree[i];
-            for pid in sys.processes().iter().filter(|(_, p)| p.parent() == Some(parent)).map(|(pid, _)| *pid) {
-                head.push(if i == 0 { tree.len() } else { head[i] });
-                tree.push(pid);
-            }
-            i += 1;
-        }
+        let (tree, head) = tree_of(sys, Pid::from_u32(std::process::id()));
         sys.refresh_processes_specifics(ProcessesToUpdate::Some(&tree), false, ProcessRefreshKind::nothing().with_memory().with_cmd(UpdateKind::OnlyIfNotSet));
         let mut groups: Vec<(String, u64)> = Vec::new();
         for (pid, &h) in tree.iter().zip(&head) {
@@ -134,7 +157,14 @@ pub fn perf_mode() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::group_of;
+    use super::{group_of, memory_of};
+
+    #[test]
+    fn memory_of_a_process_tree() {
+        let m = memory_of(&[std::process::id(), u32::MAX]);
+        assert!(m[0] > 0, "{m:?}");
+        assert_eq!(m[1], 0, "no such process");
+    }
 
     #[test]
     fn processes_are_grouped_by_what_they_are() {

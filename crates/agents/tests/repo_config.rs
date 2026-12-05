@@ -107,6 +107,10 @@ fn nested_folders_env_and_jsonc_are_shown() {
     write(p, ".agents/skills/y/SKILL.md", "---");
     write(p, "hidden/.agents/z.md", "---");
     write(p, "skipped/.claude/w.md", "---");
+    // Build outputs are not walked (0.66 s on AbsintheIDE's `target/`), but a skill named `build` is.
+    write(p, "target/debug/.claude/settings.json", "{}");
+    write(p, "ui/dist/.agents/a.md", "---");
+    write(p, "sub/.claude/skills/build/SKILL.md", "---");
     write(p, ".gitignore", "hidden/\n");
     write(p, ".ignore", "skipped/\n");
     // A root `.env` is judged where the agent reads it, in the session copy (env_is_judged_in_the_copy).
@@ -118,7 +122,7 @@ fn nested_folders_env_and_jsonc_are_shown() {
     std::fs::create_dir_all(p.join(".mcp.json")).unwrap();
     let ConfigTrust::NeedsConfirmation(files) = repo_config::check(&store, p) else { panic!("confirmation attendue") };
     let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-    assert_eq!(paths, [".agents/skills/y/SKILL.md", ".mcp.json", "hidden/.agents/z.md", "opencode.jsonc", "skipped/.claude/w.md", "sub/.claude/skills/x/SKILL.md"]);
+    assert_eq!(paths, [".agents/skills/y/SKILL.md", ".mcp.json", "hidden/.agents/z.md", "opencode.jsonc", "skipped/.claude/w.md", "sub/.claude/skills/build/SKILL.md", "sub/.claude/skills/x/SKILL.md"]);
     assert_eq!(files[3].keys, ["$schema", "permission : bash"]);
     assert!(!files[1].keys.is_empty(), "unreadable: said so");
 }

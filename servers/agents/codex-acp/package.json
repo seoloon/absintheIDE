@@ -1,0 +1,8 @@
+{
+  "name": "absinthe-codex-acp",
+  "private": true,
+  "description": "Adaptateur ACP de Codex, module facultatif d'AbsintheIDE (version figée, installé par scripts/fetch-servers.mjs avec le Node livré, sans les paquets facultatifs : l'agent est celui de l'utilisateur).",
+  "dependencies": {
+    "@agentclientprotocol/codex-acp": "2.13.0"
+  }
+}

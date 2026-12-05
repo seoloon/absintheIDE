@@ -372,11 +372,43 @@ pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_,
 static MODULE_CHANGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const ASIDE: &str = ".ancien-";
 
+/// The agents' ACP adapters (conception phase 4 §2.3): optional npm modules `(id, package)`, from the shipped agents
+/// table (preflight F13: installed into `<data>/servers/<id>` like the other modules).
+fn agent_modules() -> Vec<(String, String)> {
+    let specs = absinthe_agents::spec::load_specs(absinthe_agents::spec::BUILTIN, None).unwrap_or_default();
+    let mut all: Vec<(String, String)> = specs
+        .into_iter()
+        .filter_map(|s| match s.launch {
+            absinthe_agents::spec::Launch::Adapter { module, package, .. } => Some((module, package)),
+            _ => None,
+        })
+        .collect();
+    all.dedup();
+    all
+}
+
+/// An agent adapter module, as installed in `<data>/servers/<id>` (the version of its npm package).
+fn agent_module(dirs: &Dirs, id: &str, package: &str) -> Module {
+    let dir = dirs.updated.as_ref().map(|d| d.join(id)).filter(|d| d.join("node_modules").join(package).join("package.json").is_file());
+    let version = dir.as_ref().and_then(|d| {
+        let json: Value = serde_json::from_slice(&std::fs::read(d.join("node_modules").join(package).join("package.json")).ok()?).ok()?;
+        json["version"].as_str().map(str::to_string)
+    });
+    Module {
+        id: id.into(),
+        servers: Vec::new(),
+        version,
+        source: if dir.is_some() { resolve::Source::Updated } else { resolve::Source::Missing },
+        size: dir.as_ref().map_or(0, |d| resolve::dir_size(d)),
+        shipped: false,
+    }
+}
+
 /// The servers of `module` in the default `languages.toml` (none for a debug adapter); an unknown id (from a window)
 /// is refused.
 fn module_servers(module: &str) -> Result<Vec<absinthe_lsp::config::ServerConfig>, String> {
     let servers: Vec<_> = Registry::load(None).0.servers().iter().filter(|s| s.module.as_deref() == Some(module)).cloned().collect();
-    let known = ADAPTERS.iter().any(|a| a.module == module) || (cfg!(windows) && module == crate::git::MODULE);
+    let known = ADAPTERS.iter().any(|a| a.module == module) || (cfg!(windows) && module == crate::git::MODULE) || agent_modules().iter().any(|(id, _)| id == module);
     if servers.is_empty() && !known { Err(format!("module inconnu : {module}")) } else { Ok(servers) }
 }
 
@@ -425,6 +457,7 @@ pub async fn lsp_modules(core: State<'_, Core>) -> Result<Vec<Module>, String> {
         let mut all = resolve::modules(&registry, &dirs);
         all.extend(absinthe_dap::launch::modules(&dirs));
         all.extend(git_module(&dirs));
+        all.extend(agent_modules().iter().map(|(id, package)| agent_module(&dirs, id, package)));
         all
     })
     .await
@@ -452,14 +485,16 @@ fn git_module(dirs: &Dirs) -> Option<Module> {
 pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<(), String> {
     let (cfg, dirs) = (module_servers(&id)?.into_iter().next(), core.servers.clone());
     tauri::async_runtime::spawn_blocking(move || {
+        let agent = agent_modules().into_iter().find(|(m, _)| *m == id);
         let found = match &cfg {
             None if id == crate::git::MODULE => dirs.updated.as_ref().map(|d| d.join(&id)).filter(|d| d.is_dir()),
+            None if agent.is_some() => dirs.updated.as_ref().map(|d| d.join(&id)).filter(|d| d.is_dir()),
             Some(cfg) => resolve::installed(cfg, &dirs).map(|(dir, _, _)| dir),
             None => ADAPTERS.iter().find(|a| a.module == id).and_then(|a| absinthe_dap::launch::module_dir(a, &dirs)).map(|(dir, _)| dir),
         };
         let dir = found.ok_or_else(|| format!("{id} n'est pas installé dans un dossier de l'IDE"))?;
         // The shipped npm servers share one prefix: the package's own folder.
-        let dir = cfg.and_then(|c| c.package).map_or(dir.clone(), |p| dir.join("node_modules").join(p));
+        let dir = cfg.and_then(|c| c.package).or(agent.map(|(_, p)| p)).map_or(dir.clone(), |p| dir.join("node_modules").join(p));
         tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
     })
     .await
@@ -505,7 +540,8 @@ pub(crate) async fn change_module(core: &Core, id: String, mode: &str) -> Result
     let staging = updated.join(format!(".nouveau-{id}"));
     tokio::fs::create_dir_all(&updated).await.map_err(|e| format!("{} : {e}", updated.display()))?;
     let mut script = tokio::process::Command::new(node);
-    script.arg(bundled.join("fetch-servers.mjs")).arg(mode).arg(&staging).arg(&id).args(servers.first().and_then(|s| s.package.as_deref())).kill_on_drop(true);
+    let package = servers.first().and_then(|s| s.package.clone()).or_else(|| agent_modules().into_iter().find(|(m, _)| *m == id).map(|(_, p)| p));
+    script.arg(bundled.join("fetch-servers.mjs")).arg(mode).arg(&staging).arg(&id).args(package).kill_on_drop(true);
     #[cfg(windows)]
     script.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let out = script.output().await.map_err(|e| format!("Node livré : {e}"))?;
@@ -596,6 +632,8 @@ mod tests {
         assert!(module_servers("../taplo").is_err(), "only modules of languages.toml");
         assert_eq!(module_servers("vscode-langservers-extracted").unwrap().len(), 4);
         assert_eq!(module_servers("codelldb").unwrap().len(), 0, "a debug adapter: a module without server");
+        assert_eq!(agent_modules(), [("claude-agent-acp".into(), "@agentclientprotocol/claude-agent-acp".into()), ("codex-acp".into(), "@agentclientprotocol/codex-acp".into())]);
+        assert!(module_servers("claude-agent-acp").is_ok_and(|s| s.is_empty()), "an agent's adapter");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

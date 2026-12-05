@@ -1,3 +1,4 @@
+mod agents;
 mod cargo;
 mod chrome;
 mod debug;
@@ -11,6 +12,7 @@ mod project;
 mod projects;
 mod quit;
 mod search;
+mod secrets;
 mod settings;
 mod state;
 mod status;
@@ -29,15 +31,16 @@ use tauri::{AppHandle, Manager};
 
 use state::Core;
 
-/// What closing projects `wss` would lose: (modified documents, terminals with a running process, Cargo runs and
-/// debugging sessions).
+/// What closing projects `wss` would lose: (modified documents, terminals with a running process, Cargo runs,
+/// debugging sessions and agent sessions in a turn).
 /// Names are prefixed with the project when there are several. The process table is read once, in a
 /// blocking task, with no Core lock held.
 pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<String>, Vec<String>) {
     let core = app.state::<Core>();
-    let (dirty, terms, mut cargo) = {
+    let (dirty, terms, mut cargo, roots) = {
         let a = core.app.lock().unwrap();
         let (mut dirty, mut terms, mut cargo) = (Vec::new(), Vec::new(), Vec::new());
+        let roots: Vec<std::path::PathBuf> = wss.iter().filter_map(|ws| a.workspace(*ws)).map(|w| w.root.clone()).collect();
         for w in wss.iter().filter_map(|ws| a.workspace(*ws)) {
             let prefix = if wss.len() > 1 { format!("{} : ", w.name) } else { String::new() };
             cargo.push((w.id, prefix.clone()));
@@ -52,7 +55,7 @@ pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<St
                 _ => None,
             }));
         }
-        (dirty, terms, cargo)
+        (dirty, terms, cargo, roots)
     };
     // A Cargo run is listed like a terminal's process (« cargo build »), and so is a debugging session (« Débogage :
     // demo »: closing the project stops it); looked up once the project lock is released.
@@ -64,6 +67,8 @@ pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<St
             cargo::running(&core, ws).into_iter().chain(debug).map(|c| format!("{prefix}{c}")).collect::<Vec<_>>()
         })
         .collect();
+    // Closing the project (or the IDE) stops its agents; a session in a turn is named.
+    let cargo: Vec<String> = cargo.into_iter().chain(agents::running(app, roots).await).collect();
     if terms.is_empty() {
         return (dirty, cargo);
     }
@@ -139,6 +144,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let config_dir = lsp::config_dir(app.path().app_config_dir()?);
             app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
+            agents::setup(app.handle(), data_dir.clone(), config_dir.clone());
             // The trusted folders, resolved in the background (`Trust::load` reads none: startup never waits on a share).
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move { project::resolve_trust(&handle, std::time::Duration::ZERO).await });
@@ -174,6 +180,7 @@ pub fn run() {
                     w.state::<state::Core>().git.forget_window(w.label());
                     w.state::<state::Core>().search.forget_window(w.label());
                     w.state::<state::Core>().palette.forget_window(&WindowId::from(w.label()));
+                    agents::forget_window(w.app_handle(), w.label());
                 }
                 _ => {}
             }
@@ -303,6 +310,32 @@ pub fn run() {
             settings::set_keybindings,
             settings::open_keybindings,
             quit::quit_app,
+            agents::agents_detect,
+            agents::sessions_list,
+            agents::session_new,
+            agents::session_prompt,
+            agents::session_resume,
+            agents::session_cancel,
+            agents::session_set_mode,
+            agents::session_stop,
+            agents::session_answer,
+            agents::session_close,
+            agents::session_history,
+            agents::session_context,
+            agents::project_agent_trust,
+            agents::project_agent_trust_approve,
+            agents::agent_rules_get,
+            agents::agent_rules_set,
+            agents::agents_dashboard,
+            agents::proposals_list,
+            agents::proposals_file,
+            agents::proposals_apply,
+            agents::proposals_reject,
+            agents::proposals_undo,
+            agents::proposals_accepted,
+            secrets::secret_set,
+            secrets::secret_delete,
+            secrets::secret_exists,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
@@ -320,6 +353,7 @@ pub fn run() {
                     cargo::stop_all(&app).await;
                     app.state::<Core>().dap.stop_all().await;
                     app.state::<Core>().lsp.shutdown_all().await;
+                    agents::shutdown(&app).await;
                     // The last project's breakpoints, written in the background when it closed: on disk before exiting.
                     let breakpoints = app.state::<Core>().breakpoints.clone();
                     let _ = tauri::async_runtime::spawn_blocking(move || breakpoints.save_closed()).await;

@@ -152,3 +152,19 @@ platforms = ["windows-x64"]
 [git.windows-x64]
 url = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip"
 sha256 = "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28"
+
+# Adaptateurs ACP des agents (conception phase 4 §2.3) : modules facultatifs, « Installer » dans Réglages › Modules.
+# `npm ci` de servers/agents/<module>/package-lock.json (empreintes d'intégrité vérifiées par npm) avec le Node livré,
+# dans <données>/servers/<module>, sans les paquets facultatifs : ils embarquent l'agent lui-même, et l'IDE pilote
+# celui de l'utilisateur (CLAUDE_CODE_EXECUTABLE, CODEX_PATH) sans jamais l'installer. `version` = celle de package.json.
+[claude-agent-acp]
+version = "0.115.0"
+license = "Apache-2.0"
+npm = "@agentclientprotocol/claude-agent-acp"
+optional = true
+
+[codex-acp]
+version = "2.13.0"
+license = "Apache-2.0"
+npm = "@agentclientprotocol/codex-acp"
+optional = true

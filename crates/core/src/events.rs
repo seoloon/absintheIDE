@@ -79,6 +79,15 @@ pub enum CoreEvent {
     DepsUpdated { workspace: WorkspaceId, deps: serde_json::Value },
     /// The trusted folders changed (`trust::Trust`): each window asks again whether its project is trusted.
     TrustChanged { trusted: Vec<std::path::PathBuf> },
+    /// New entries of an agent session's conversation, gathered for 50 ms (`absinthe_agents::session::Entry`, each
+    /// with its journal `seq`). Payloads are JSON: the core cannot name the agents crate's types (preflight F1).
+    AgentSession { session: String, events: Vec<serde_json::Value> },
+    /// A session's state changed (`absinthe_agents::session::SessionInfo`, `memoryBytes` filled by the shell).
+    AgentSessionState { info: serde_json::Value },
+    /// What a session proposes now (`absinthe_agents::proposals::FileSummary[]`).
+    AgentChanges { session: String, files: serde_json::Value },
+    /// The agents of the table as found on this machine: `[id, Detection, latest version or null][]`.
+    AgentsDetected { agents: serde_json::Value },
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -148,6 +157,22 @@ mod tests {
         assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "gitOp", "workspace": 3, "id": 7, "state": { "kind": "failed", "error": error } }));
         let ev = CoreEvent::GitOp { workspace: WorkspaceId(3), id: 8, state: GitOpState::Running };
         assert_eq!(serde_json::to_value(ev).unwrap()["state"], serde_json::json!({ "kind": "running" }));
+    }
+
+    #[test]
+    fn agent_events_serialize_with_kind() {
+        let entry = serde_json::json!({ "seq": 4, "type": "event", "event": { "kind": "message", "data": { "role": "agent", "blocks": [] } } });
+        let ev = CoreEvent::AgentSession { session: "s1-0".into(), events: vec![entry.clone()] };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "agentSession", "session": "s1-0", "events": [entry] }));
+        let info = serde_json::json!({ "id": "s1-0", "state": { "state": "ready" }, "memoryBytes": 0 });
+        let ev = CoreEvent::AgentSessionState { info: info.clone() };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "agentSessionState", "info": info }));
+        let files = serde_json::json!([{ "path": "src/a.rs", "status": "modified", "added": 2, "removed": 1, "conflicts": 0 }]);
+        let ev = CoreEvent::AgentChanges { session: "s1-0".into(), files: files.clone() };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "agentChanges", "session": "s1-0", "files": files }));
+        let agents = serde_json::json!([["claude-code", { "kind": "missing" }, null]]);
+        let ev = CoreEvent::AgentsDetected { agents: agents.clone() };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "agentsDetected", "agents": agents }));
     }
 
     #[test]

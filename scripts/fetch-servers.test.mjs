@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { install, installNpm, latestAsset, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
+import { install, installNpm, installNpmModule, latestAsset, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
 
 const quiet = () => {};
 
@@ -42,10 +42,19 @@ test("a wrong SHA-256 fails and installs nothing", async () => {
 
 test("the manifest pins every program for every platform", () => {
   const manifest = parseManifest(readFileSync(new URL("../servers/manifest.toml", import.meta.url), "utf8"));
-  assert.deepEqual(Object.keys(manifest), ["node", "rust-analyzer", "taplo", "slint-lsp", "js-debug", "codelldb", "git"]);
-  assert.deepEqual(Object.keys(manifest).filter((id) => manifest[id].optional), ["codelldb", "git"], "not in the installer");
+  assert.deepEqual(Object.keys(manifest), ["node", "rust-analyzer", "taplo", "slint-lsp", "js-debug", "codelldb", "git", "claude-agent-acp", "codex-acp"]);
+  assert.deepEqual(Object.keys(manifest).filter((id) => manifest[id].optional), ["codelldb", "git", "claude-agent-acp", "codex-acp"], "not in the installer");
   for (const [id, m] of Object.entries(manifest)) {
     assert.ok(m.version && m.license, id);
+    if (m.npm) {
+      // An npm module: its version is the one its shipped package.json pins, its lockfile carries the integrity.
+      const dir = new URL(`../servers/agents/${id}/`, import.meta.url);
+      assert.equal(JSON.parse(readFileSync(new URL("package.json", dir), "utf8")).dependencies[m.npm], m.version, id);
+      const lock = JSON.parse(readFileSync(new URL("package-lock.json", dir), "utf8"));
+      assert.equal(lock.packages[`node_modules/${m.npm}`].version, m.version, id);
+      assert.ok(Object.entries(lock.packages).every(([path, p]) => !path || p.integrity), `${id}: every package has its integrity`);
+      continue;
+    }
     // `platforms`: a module offered on some platforms only (MinGit: Windows).
     for (const p of m.platforms ?? PLATFORMS) {
       assert.match(m[p]?.url ?? "", /^https:\/\//, `${id} ${p}`);
@@ -80,4 +89,20 @@ test("an update looks for the file of the new version", () => {
   assert.equal(latestAsset(js, "1.140.1", "1.141.0"), "js-debug-dap-v1.141.0.tar.gz");
   const ra = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-30/rust-analyzer-x86_64-pc-windows-msvc.zip";
   assert.equal(latestAsset(ra, "2026-11-30", "2026-12-07"), "rust-analyzer-x86_64-pc-windows-msvc.zip", "a name without its version");
+});
+
+test("an npm module is installed whole from its shipped lockfile, or not at all", () => {
+  const dir = mkdtempSync(join(tmpdir(), "absinthe-npm-module-"));
+  const dest = join(dir, ".nouveau-claude-agent-acp");
+  const failing = (p) => {
+    mkdirSync(join(p, "node_modules"));
+    throw new Error("npm ci : intégrité refusée");
+  };
+  assert.throws(() => installNpmModule(dest, "{}", "lock", "0.115.0", failing, quiet), /intégrité/);
+  assert.deepEqual(readdirSync(dir), [], "nothing left, not even a partial folder");
+  const seen = [];
+  installNpmModule(dest, '{"name":"m"}', "lock 1", "0.115.0", (p) => seen.push(readFileSync(join(p, "package-lock.json"), "utf8")), quiet);
+  assert.deepEqual(seen, ["lock 1"], "npm ci runs on the shipped lockfile");
+  assert.equal(readFileSync(join(dest, "version"), "utf8"), "0.115.0");
+  assert.deepEqual(readdirSync(dir), [".nouveau-claude-agent-acp"]);
 });

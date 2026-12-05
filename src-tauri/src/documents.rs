@@ -302,6 +302,11 @@ pub fn release_doc(core: &Core, ws: WorkspaceId, doc: DocId) {
     release_unless(core, ws, doc, shown);
 }
 
+/// Closes a document opened for an edit, unless it is shown or holds unsaved changes (its save failed).
+pub fn release_opened(core: &Core, ws: WorkspaceId, doc: DocId) {
+    release_unless(core, ws, doc, keep_open);
+}
+
 /// Closes the document unless `keep` says otherwise, checked under the lock that closes it (a document that became
 /// modified just before is never closed).
 fn release_unless(core: &Core, ws: WorkspaceId, doc: DocId, keep: fn(&Workspace, DocId) -> bool) {

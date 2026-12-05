@@ -184,6 +184,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
             crate::on_panel_closed(app, ws, p.clone());
         }
         core.lsp.stop_under(&closed.root);
+        crate::agents::project_closed(app, closed.root.clone());
     }
     tauri::async_runtime::spawn(crate::cargo::stop_project(app.clone(), ws));
     core.dap.stop_project(ws);

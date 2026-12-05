@@ -458,6 +458,27 @@ impl SessionManager {
         }
     }
 
+    /// What the proposals are computed on (conception §4.3, with the user's text read by the caller): the files whose
+    /// copy differs from their base, or `only` these paths, each with its base and the copy's bytes (`None`: absent).
+    pub async fn files(&self, id: &SessionId, only: Option<Vec<String>>) -> Result<Vec<(String, Option<Vec<u8>>, Option<Vec<u8>>)>, SessionError> {
+        let s = self.inner.get(id)?;
+        self.inner.ensure_copy(&s).await?;
+        let copy = s.copy.lock().await;
+        let copy = copy.as_ref().ok_or_else(|| busy("la copie de session n'existe plus."))?;
+        let paths = match only {
+            Some(paths) => paths,
+            None => copy.changed_files().await.map_err(SessionError::Io)?,
+        };
+        let mut out = Vec::with_capacity(paths.len());
+        for path in paths {
+            // `base` and `current` refuse a path outside the copy.
+            let base = copy.base(&path).await.map_err(SessionError::Io)?;
+            let agent = copy.current(&path).map_err(SessionError::Io)?;
+            out.push((path, base, agent));
+        }
+        Ok(out)
+    }
+
     /// Every session, whatever its project or window, oldest first.
     pub fn list(&self) -> Vec<SessionInfo> {
         let mut all: Vec<SessionInfo> = self.inner.sessions.lock().unwrap().values().map(|s| s.info.lock().unwrap().clone()).collect();

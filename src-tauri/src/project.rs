@@ -322,6 +322,7 @@ async fn announce(app: &AppHandle, before: Trust) {
     let after = core.trust.lock().unwrap().clone();
     let roots: Vec<(WorkspaceId, PathBuf)> = core.app.lock().unwrap().workspaces().map(|w| (w.id, w.root.clone())).collect();
     let list = after.list().to_vec();
+    crate::agents::trust_changed(app, &before, &after).await;
     let moved = blocking(move || roots.into_iter().filter(|(_, r)| before.is_trusted(r) != after.is_trusted(r)).map(|(ws, _)| ws).collect::<Vec<_>>()).await.unwrap_or_default();
     core.lsp.retrust();
     for ws in moved {
