@@ -96,14 +96,14 @@ paquet npm de référence pour connaître la dernière version, variables d'envi
 
 | Agent | Lancement ACP | Détection / connexion | Installation (commande affichée, confirmée, terminal visible) | Mise à jour |
 |---|---|---|---|---|
-| **Claude Code** | module `claude-agent-acp` (npm, Node livré), configuré pour utiliser le `claude` de l'utilisateur s'il le permet | `claude --version` ; `claude auth status` (JSON, code 0/1) ; connexion `claude auth login` | Windows `irm https://claude.ai/install.ps1 \| iex` ; macOS `curl -fsSL https://claude.ai/install.sh \| bash` (installeurs officiels, sans droits administrateur) | automatique (installation native) ; bouton = `claude update` |
-| **Codex** | module `codex-acp` (binaire de la publication GitHub, SHA-256 vérifiée, comme codelldb) | `codex --version` ; `codex login status` ; `codex login` | `npm install -g @openai/codex` (npm de l'utilisateur) ; sans npm : « Installer pour AbsintheIDE » avec le Node livré dans `<données>/agents/npm` ; macOS aussi `brew install --cask codex` | même commande que l'installation |
-| **OpenCode** | `opencode acp` | `opencode --version` ; `opencode auth list` ; `opencode auth login` | `npm install -g opencode-ai` ; macOS `brew install sst/tap/opencode` | `opencode upgrade` |
+| **Claude Code** | module `claude-agent-acp` (npm `@agentclientprotocol/claude-agent-acp`, Node livré) ; `CLAUDE_CODE_EXECUTABLE` = le `claude` de l'utilisateur (2.1.328 ou plus récent) | `claude --version` ; `claude auth status` (JSON `loggedIn`, code 0/1) ; connexion `claude auth login` | Windows `irm https://claude.ai/install.ps1 \| iex` ou `winget install Anthropic.ClaudeCode` ; macOS `curl -fsSL https://claude.ai/install.sh \| bash` ou `brew install --cask claude-code` (installeurs officiels, sans droits administrateur) | automatique (installation native) ; bouton = `claude update` |
+| **Codex** | module `codex-acp` (npm `@agentclientprotocol/codex-acp`, Node livré, comme `claude-agent-acp` : plus de binaire publié) ; `CODEX_PATH` = le `codex` de l'utilisateur | `codex --version` ; `codex login status` (code 0/1) ; `codex login` | `npm install -g @openai/codex` (npm de l'utilisateur) ; sans npm : « Installer pour AbsintheIDE » avec le Node livré dans `<données>/agents/npm` ; macOS aussi `curl -fsSL https://chatgpt.com/codex/install.sh \| sh`, `brew install --cask codex` | même commande que l'installation |
+| **OpenCode** | `opencode acp` | `opencode --version` ; pas de statut de connexion (`opencode auth list` sans code ni format documentés) ; `opencode auth login` | `npm install -g @opencode/cli` (version 2 ; `opencode-ai` = version 1) ; macOS `curl -fsSL https://opencode.ai/v2/install \| bash`, `brew install anomalyco/tap/opencode-v2` | `opencode upgrade` |
 | **Gemini CLI** | `gemini --acp` | `gemini --version` ; connexion demandée au premier `session/new` (méthodes ACP) | `npm install -g @google/gemini-cli` ; macOS `brew install gemini-cli` | même commande |
 | **Agent ACP personnalisé** | commande et arguments saisis par l'utilisateur | `--version` facultatif | — | — |
 
-Valeurs du tableau à revérifier en Task 1 (paquets d'adaptateurs déplacés de `@zed-industries` vers
-`@agentclientprotocol`, option `--acp` de Gemini autrefois `--experimental-acp`, statut de connexion de Codex). Copilot
+Valeurs revérifiées le 2026-12-05 (Task 1, sources dans l'ADR 0008) ; chaque ligne d'installation nomme son shell
+(`powershell` ou `bash`) dans `agents.toml`. Copilot
 CLI (`copilot --acp --stdio`), Cursor, Goose… : ajoutables comme agents personnalisés, sans entrée livrée *(choix de
 l'assistant : le cahier nomme trois agents ; Gemini est livré parce qu'il parle ACP sans adaptateur)*.
 
@@ -111,7 +111,8 @@ l'assistant : le cahier nomme trois agents ; Gemini est livré parce qu'il parle
 modules **facultatifs** (`optional = true` dans `servers/manifest.toml`, pas dans l'installateur), versions figées,
 installés après confirmation au premier choix de l'agent (« Claude Code se pilote par l'adaptateur ACP, ~N Mo :
 installer ? ») — `npm ci` d'un `package.json` + `package-lock.json` figés (empreintes d'intégrité vérifiées par npm) avec le
-Node livré dans `<données>/servers/agents/…`, ou binaire vérifié par SHA-256. « Mettre à jour » / « Revenir à la version
+Node livré dans `<données>/servers/<module>` (préflight F13 ; les deux adaptateurs sont des paquets npm depuis la
+revérification du 2026-12-05). « Mettre à jour » / « Revenir à la version
 livrée » comme les serveurs de langage. **Les agents eux-mêmes ne sont jamais livrés ni installés en silence** : ce sont
 les outils de l'utilisateur, avec son compte (cahier §5 « installation et mise à jour assistées » = commande officielle
 affichée, confirmée, exécutée dans un terminal visible du cœur, comme `gh` et Git en Phase 3).

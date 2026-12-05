@@ -1,0 +1,93 @@
+# Agents livrés avec l'IDE (conception §2.3). Tout ce qui est propre à un agent est ici, pas dans le code.
+# Revérifié le 2026-12-05 (sources : docs/adr/0008-agents-acp-et-copie-de-session.md).
+#
+# Surcharge : <config>/agents.toml. Une entrée de même `id` remplace les clés qu'elle donne ; un autre `id` ajoute un
+# agent ACP personnalisé (`id`, `name`, `launch` suffisent).
+#
+# `launch` : `native` = l'agent parle ACP lui-même (`command`, `args`) ; `adapter` = module de l'IDE (`module`, installé
+# dans <données>/servers/<module>, paquet npm `package` lancé par le Node livré), à qui la variable `agent_env` désigne
+# le programme de l'agent de l'utilisateur (premier mot de `version_command`).
+# `auth.logged_in` : `"exit_zero"` (code 0 = connecté) ou `{ json_field = "x" }` (code 0 et champ `x` vrai dans le JSON).
+# `install` / `update` : commandes montrées, confirmées puis tapées dans un terminal visible, avec le shell `shell`.
+# `scope = "ide"` : l'IDE lance `command` avec le Node livré et le préfixe npm <données>/agents/npm.
+# `update` vide : les commandes d'installation servent de mise à jour.
+
+[[agent]]
+id = "claude-code"
+name = "Claude Code"
+badge = "CC"
+# CLAUDE_CODE_EXECUTABLE : Claude Code 2.1.328 ou plus récent (README de claude-agent-acp).
+launch = { type = "adapter", module = "claude-agent-acp", package = "@agentclientprotocol/claude-agent-acp", agent_env = "CLAUDE_CODE_EXECUTABLE" }
+version_command = ["claude", "--version"]
+auth = { command = ["claude", "auth", "status"], logged_in = { json_field = "loggedIn" } }
+login_command = ["claude", "auth", "login"]
+npm_package = "@anthropic-ai/claude-code"
+api_key_env = ["ANTHROPIC_API_KEY"]
+install = [
+  { os = "windows", shell = "powershell", scope = "system", label = "Installeur officiel", command = "irm https://claude.ai/install.ps1 | iex" },
+  { os = "windows", shell = "powershell", scope = "system", label = "WinGet", command = "winget install Anthropic.ClaudeCode" },
+  { os = "macos", shell = "bash", scope = "system", label = "Installeur officiel", command = "curl -fsSL https://claude.ai/install.sh | bash" },
+  { os = "macos", shell = "bash", scope = "system", label = "Homebrew", command = "brew install --cask claude-code" },
+]
+update = [
+  { os = "windows", shell = "powershell", scope = "system", label = "Mettre à jour", command = "claude update" },
+  { os = "macos", shell = "bash", scope = "system", label = "Mettre à jour", command = "claude update" },
+]
+
+[[agent]]
+id = "codex"
+name = "Codex"
+badge = "CX"
+# codex-acp est publié sur npm (plus de binaire dans les publications GitHub) ; CODEX_PATH remplace le Codex qu'il embarque.
+launch = { type = "adapter", module = "codex-acp", package = "@agentclientprotocol/codex-acp", agent_env = "CODEX_PATH" }
+version_command = ["codex", "--version"]
+auth = { command = ["codex", "login", "status"], logged_in = "exit_zero" }
+login_command = ["codex", "login"]
+npm_package = "@openai/codex"
+api_key_env = ["CODEX_API_KEY", "OPENAI_API_KEY"]
+install = [
+  { os = "windows", shell = "powershell", scope = "system", label = "npm", command = "npm install -g @openai/codex" },
+  { os = "windows", shell = "powershell", scope = "ide", label = "Pour AbsintheIDE", command = "npm install -g @openai/codex" },
+  { os = "macos", shell = "bash", scope = "system", label = "Installeur officiel", command = "curl -fsSL https://chatgpt.com/codex/install.sh | sh" },
+  { os = "macos", shell = "bash", scope = "system", label = "Homebrew", command = "brew install --cask codex" },
+  { os = "macos", shell = "bash", scope = "system", label = "npm", command = "npm install -g @openai/codex" },
+  { os = "macos", shell = "bash", scope = "ide", label = "Pour AbsintheIDE", command = "npm install -g @openai/codex" },
+]
+
+[[agent]]
+id = "opencode"
+name = "OpenCode"
+badge = "OC"
+launch = { type = "native", command = "opencode", args = ["acp"] }
+version_command = ["opencode", "--version"]
+# Pas de vérification de connexion : `opencode auth list` ne documente ni code de sortie ni format (2026-12-05).
+# OpenCode se connecte par fournisseur (`opencode auth login`) ; un échec se voit à la première session.
+login_command = ["opencode", "auth", "login"]
+npm_package = "@opencode/cli"
+install = [
+  { os = "windows", shell = "powershell", scope = "system", label = "npm", command = "npm install -g @opencode/cli" },
+  { os = "windows", shell = "powershell", scope = "ide", label = "Pour AbsintheIDE", command = "npm install -g @opencode/cli" },
+  { os = "macos", shell = "bash", scope = "system", label = "Installeur officiel", command = "curl -fsSL https://opencode.ai/v2/install | bash" },
+  { os = "macos", shell = "bash", scope = "system", label = "Homebrew", command = "brew install anomalyco/tap/opencode-v2" },
+  { os = "macos", shell = "bash", scope = "system", label = "npm", command = "npm install -g @opencode/cli" },
+]
+update = [
+  { os = "windows", shell = "powershell", scope = "system", label = "Mettre à jour", command = "opencode upgrade" },
+  { os = "macos", shell = "bash", scope = "system", label = "Mettre à jour", command = "opencode upgrade" },
+]
+
+[[agent]]
+id = "gemini"
+name = "Gemini CLI"
+badge = "GE"
+launch = { type = "native", command = "gemini", args = ["--acp"] }
+version_command = ["gemini", "--version"]
+# Connexion demandée par l'agent (méthodes ACP de `initialize`, `authenticate`) : pas de commande de statut.
+npm_package = "@google/gemini-cli"
+api_key_env = ["GEMINI_API_KEY"]
+install = [
+  { os = "windows", shell = "powershell", scope = "system", label = "npm", command = "npm install -g @google/gemini-cli" },
+  { os = "windows", shell = "powershell", scope = "ide", label = "Pour AbsintheIDE", command = "npm install -g @google/gemini-cli" },
+  { os = "macos", shell = "bash", scope = "system", label = "npm", command = "npm install -g @google/gemini-cli" },
+  { os = "macos", shell = "bash", scope = "system", label = "Homebrew", command = "brew install gemini-cli" },
+]

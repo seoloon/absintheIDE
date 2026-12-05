@@ -1,0 +1,14 @@
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"initialize"},"expect":{"params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true},"authMethods":[]}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"session/new"}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1"}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"session/prompt"},"expect":{"params":{"sessionId":"sess-1","prompt":[{"type":"text","text":"Ajoute une fonction"}]}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"plan","entries":[{"content":"Écrire la fonction","priority":"high","status":"in_progress"},{"content":"Lancer les tests","priority":"medium","status":"pending"}]}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Création de src/lib.rs","kind":"edit","status":"in_progress","locations":[{"path":"src/lib.rs"}],"content":[{"type":"diff","path":"src/lib.rs","oldText":null,"newText":"pub fn ajout() {}\n"}]}}}}
+{"fake":"write","path":"src/lib.rs","text":"pub fn ajout() {}\n"}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed"}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Je relis lib.rs."}}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"C'est fait."}}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"usage_update","used":1200,"size":200000}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Résume la conversation"}]}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}}

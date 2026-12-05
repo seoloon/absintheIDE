@@ -1,0 +1,7 @@
+{"from":"client","msg":{"jsonrpc":"2.0","id":1,"method":"initialize"},"expect":{"params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"embeddedContext":true},"mcpCapabilities":{"http":true,"sse":false}},"authMethods":[{"id":"claude-login","name":"Se connecter","description":"claude /login"}],"agentInfo":{"name":"fake","version":"0.0.0"}}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":2,"method":"session/new"},"expect":{"params":{"mcpServers":[{"name":"github","command":"/bin/gh-mcp","args":["--stdio"],"env":[{"name":"GITHUB_TOKEN","value":"ghp_x"}]}]}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":2,"result":{"sessionId":"sess-1","modes":{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"acceptEdits","name":"Accept Edits"},{"id":"plan","name":"Plan Mode"}]}}}}
+{"from":"client","msg":{"jsonrpc":"2.0","id":3,"method":"session/set_mode"},"expect":{"params":{"sessionId":"sess-1","modeId":"plan"}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"current_mode_update","currentModeId":"plan"}}}}
+{"from":"agent","msg":{"jsonrpc":"2.0","id":3,"result":{}}}

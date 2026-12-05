@@ -223,7 +223,11 @@ pub fn on_path(name: &str) -> bool {
 
 /// The program `name` of the `PATH` (with `PATHEXT` on Windows: `pnpm.cmd`), as a process can be started from it.
 pub fn which(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    which_in(name, &std::env::var_os("PATH")?)
+}
+
+/// `which` in the folders of `path` (a `PATH` value) instead of the IDE's own.
+pub fn which_in(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
     let exts: Vec<String> = if cfg!(windows) {
         std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into()).split(';').filter(|e| !e.is_empty()).map(str::to_lowercase).collect()
     } else {

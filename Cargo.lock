@@ -32,6 +32,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "absinthe-agents"
+version = "0.1.0"
+dependencies = [
+ "absinthe-core",
+ "absinthe-project",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "absinthe-core"
 version = "0.1.0"
 dependencies = [
