@@ -132,6 +132,41 @@ async fn ignored_unsaved_documents_never_reach_the_copy_in_git() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn unsaved_documents_in_a_submodule_or_past_a_link_are_left_out() {
+    let tmp = tempdir();
+    let dir = project(tmp.path());
+    // A repository added as a gitlink (what `git submodule add` registers): `check-ignore` dies on a path inside it.
+    init(&dir.join("sub"));
+    commit(&dir.join("sub"), "lib.rs", "lib\n", "lib");
+    git_in(&dir, &["add", "sub"], true);
+    git(&dir, &["commit", "-q", "-m", "gitlink"]);
+    std::fs::create_dir_all(dir.join("real")).unwrap();
+    // A folder link needs a privilege on Windows: a junction then (none needed); the case is skipped if neither works.
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_dir(dir.join("real"), dir.join("link")).is_ok()
+        || std::process::Command::new("cmd").args(["/C", "mklink", "/J", "link", "real"]).current_dir(&dir).output().is_ok_and(|o| o.status.success());
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).is_ok();
+    let repo = open(&dir).await;
+    let doc = |p: &str| (p.to_string(), b"text\n".to_vec());
+    let mut unsaved = vec![doc("sub/lib.rs"), doc("a.txt"), doc(".env")];
+    if linked {
+        unsaved.push(doc("link/x.rs"));
+    } else {
+        eprintln!("no folder link could be made here: the link case is skipped");
+    }
+
+    let snapshot = Snapshot::take(&dir, Some(&repo), unsaved).await.unwrap();
+    assert_eq!(snapshot.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["a.txt"], "link made: {linked}");
+    let mut copy = SessionCopy::create(&dir, Some(&repo), "s1", "sub", snapshot, &tmp.path().join("data")).await.unwrap();
+    let user = [doc("sub/lib.rs"), doc("link/x.rs"), doc("b.txt")].map(|(p, t)| (p, Some(t)));
+    assert_eq!(copy.sync_from_user(&user).await.unwrap(), Vec::<String>::new());
+    assert_eq!(copy.current("b.txt").unwrap().as_deref(), Some(&b"text\n"[..]), "the other paths are still synced");
+    assert_eq!(copy.current("link/x.rs").unwrap(), None);
+    copy.close(Some(&repo)).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ignored_unsaved_documents_never_reach_the_copy_outside_git() {
     let tmp = tempdir();
     let dir = tmp.path().join("plain");

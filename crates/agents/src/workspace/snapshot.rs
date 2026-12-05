@@ -44,7 +44,22 @@ impl Snapshot {
 pub(super) async fn excluded(project: &Path, repo: Option<&Repo>, paths: Vec<String>) -> Result<BTreeSet<String>, CopyError> {
     let mut out: BTreeSet<String> = paths.iter().filter(|p| is_env(p)).cloned().collect();
     match repo {
-        Some(repo) => out.extend(repo.ignored_among(&paths).await?),
+        Some(repo) => {
+            // `check-ignore` dies on a path past a folder link or inside a submodule: such a path is left out unasked.
+            let (beyond, asked): (Vec<String>, Vec<String>) = paths.into_iter().partition(|p| beyond_the_project(project, p));
+            out.extend(beyond);
+            match repo.ignored_among(&asked).await {
+                Ok(ignored) => out.extend(ignored),
+                // Another path git refuses: each one alone, a refused one left out, so it never fails the others.
+                Err(_) => {
+                    for path in asked {
+                        if repo.ignored_among(std::slice::from_ref(&path)).await.map_or(true, |i| !i.is_empty()) {
+                            out.insert(path);
+                        }
+                    }
+                }
+            }
+        }
         None => {
             let project = project.to_path_buf();
             let left_out = tokio::task::spawn_blocking(move || paths.into_iter().filter(|p| !copy::takes(&project, p)).collect::<Vec<_>>());
@@ -52,6 +67,17 @@ pub(super) async fn excluded(project: &Path, repo: Option<&Repo>, paths: Vec<Str
         }
     }
     Ok(out)
+}
+
+/// Whether one of `path`'s folders is a link or another repository (a submodule, a nested clone): its files are not
+/// the project's.
+fn beyond_the_project(project: &Path, path: &str) -> bool {
+    let mut dir = project.to_path_buf();
+    let folders: Vec<&str> = path.split('/').collect();
+    folders[..folders.len() - 1].iter().any(|folder| {
+        dir.push(folder);
+        std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) || dir.join(".git").exists()
+    })
 }
 
 /// `.env`, `.env.local`…: secrets, whatever the ignore files say.
