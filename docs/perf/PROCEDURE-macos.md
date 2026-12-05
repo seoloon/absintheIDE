@@ -132,7 +132,8 @@ référence : `docs/perf/phase3-windows.md`.
 ## 1. Compiler, générer le dépôt de mesure
 Dépôt à jour (`git bundle` comme en Phase 1), `pnpm install`, `pnpm tauri build`. Puis, **hors du dépôt** (le script
 refuse d'écrire dedans) : `node scripts/test/gen-big-repo.mjs ~/big100k` (≈ 1 min, ≈ 430 Mo : 100 000 fichiers,
-2 000 commits, mêmes octets et mêmes empreintes qu'ailleurs ; HEAD `b263b8fe`). Le script laisse dans la copie de
+2 000 commits ; mêmes octets et même HEAD `b263b8fe` que sous Windows **attendus, à confirmer sur le Mac** : vérifié
+seulement deux fois sur la même machine Windows). Le script laisse dans la copie de
 travail `big/ten_thousand.rs` modifié une ligne sur 50, 20 autres fichiers modifiés et 5 fichiers non suivis.
 
 ## 2. Mesures

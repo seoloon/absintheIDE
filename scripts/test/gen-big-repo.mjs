@@ -5,8 +5,8 @@
 // lines) with one line in 50 changed — the diff measure —, 20 other files changed and 5 untracked files.
 // Search words: `needle_unique` in 10 files, `marker_rare` in one file in 100, `fn ` in every file.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, isAbsolute } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const [, , out, filesArg, commitsArg] = process.argv;
@@ -14,9 +14,12 @@ if (!out) { console.error("usage: gen-big-repo.mjs <dossier vide> [fichiers=1000
 const FILES = +(filesArg ?? 100000), COMMITS = +(commitsArg ?? 2000);
 const dir = resolve(out);
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const fold = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
-const rel = relative(fold(repo), fold(dir));
-if (!rel.startsWith("..") && !isAbsolute(rel)) { console.error(`refusé : ${dir} est dans le dépôt ${repo}`); process.exit(2); }
+// Compared on disk (links and junctions resolved: the folder's nearest existing parent, since it may not exist yet) and
+// case-folded where the volume usually ignores case (Windows, macOS).
+const fold = (p) => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
+const real = (p) => { let at = p, rest = []; while (!existsSync(at) && dirname(at) !== at) { rest.unshift(basename(at)); at = dirname(at); } return join(realpathSync.native(at), ...rest); };
+const rel = relative(fold(realpathSync.native(repo)), fold(real(dir)));
+if (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)) { console.error(`refusé : ${dir} est dans le dépôt ${repo}`); process.exit(2); }
 if (existsSync(dir) && readdirSync(dir).length) { console.error(`refusé : ${dir} n'est pas vide`); process.exit(2); }
 mkdirSync(dir, { recursive: true });
 

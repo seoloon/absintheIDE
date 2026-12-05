@@ -31,13 +31,14 @@ avant chaque mesure.
 | Recherche littérale complète, 100 000 fichiers | **1,32–1,37 s** dans l'app (motif présent dans 10 ou 1 000 fichiers) | < 3 s | ✅ |
 | … interface à 60 i/s pendant la recherche | ≤ 159 résultats : aucune image > 16,8 ms ; 1 000 résultats : une image de 383 ms ; **10 000 résultats : images de 0,4 à 2,1 s pendant ~12 s** | 60 i/s | ❌ |
 | `git status` AbsintheIDE / 100 000 fichiers | p50 **65** / p95 69 ms ; p50 **121** / p95 128 ms (n = 20) | < 150 ms / < 1,5 s | ✅ |
+| Historique : défilement sans saut d'image (5 000 commits) | **non refait** ; Task 5 : image max **17,1 ms** | 60 i/s | ✅ (Task 5) |
 | Historique : première page (500 commits) affichée | panneau peint en **84–99 ms** (n = 6, 100 000 fichiers) ; `git_log` seul p50 57,8 / p95 60,8 ms | < 300 ms | ✅ |
 | Diff d'un fichier de 10 000 lignes | **107–126 ms** (n = 6) — **et le diff affiché est faux** : un seul bloc de 9 951 lignes au lieu de 200 | < 100 ms | ❌ |
 | Terminal : espace → menu de suggestions | PowerShell p95 **36,2** / 35,2 ms ; Git Bash p95 **35,5** / 35,7 ms (n = 30 par ligne) | < 50 ms p95 | ✅ |
 | Mémoire au repos ajoutée par la phase (100 000 chemins indexés) | **+22 Mo** (cœur +18 Mo, interface +4 Mo, dans le bruit) | < 30 Mo | ✅ |
 | IDE + serveurs hors rust-analyzer, ce dépôt (scénario de la phase 2) | **973 Mo** (phase 2 : ~965 Mo) | < 1,2 Go (décision de l'auteur) | ✅ |
 | dont rust-analyzer (suivi à part) | **3 107 Mo** (phase 2 : 2 893–2 924 Mo) | — | — |
-| ADR 0006 : terminal 50 Mo, gel max | médiane **117 ms**, max **233 ms** sur 10 passages ; 17 ms au premier passage d'un terminal neuf (2 fois sur 2) | < 100 ms | ❌ |
+| ADR 0006 : terminal 50 Mo, gel max | médiane **117 ms**, max **233 ms** sur 10 passages ; 17 ms au premier passage d'un terminal neuf (2 fois sur 2) ; machine **non au repos** (17–58 %) | < 100 ms | ❌ (provisoire) |
 | `git status` : un seul en vol | par construction (`Repo::status`, file par copie de travail) ; non mesuré | — | — |
 
 ## Palette
@@ -209,7 +210,9 @@ Fenêtre visible, WebView2 avec `--disable-features=CalculateNativeWinOcclusion 
 | Processeur juste avant (WMI) | 17 / 27 % | 31 / 24 % | 16 / 21 % | 15 / 19 % | 46 / 58 % |
 
 - Durée 37,3–37,6 s (39,7–40,4 s au 5ᵉ passage) ; la dernière ligne `00655359 …` précède toujours `FINI`.
-- **Budget non tenu** : médiane 117 ms, max 233 ms, 6 passages sur 10 au-dessus de 100 ms.
+- **Budget non tenu, verdict provisoire** : médiane 117 ms, max 233 ms, 6 passages sur 10 au-dessus de 100 ms, mais la
+  machine n'était **pas au repos** (processeur à 17–58 %, 46–58 % juste avant le 5ᵉ passage, voir le tableau) alors que
+  la mesure le demandait : à refaire sur machine au repos avant de conclure.
 - Ce n'est pas seulement la charge de la machine : dans les **deux** instances, le gel croît avec le numéro du
   passage dans le même terminal (17 → ~200 ms), et le premier passage d'un terminal neuf tient le budget (17 ms, comme
   les 25 et 33 ms des phases 0 et 1, mesurées une seule fois sur un terminal neuf). Piste : le défilement arrière
@@ -227,5 +230,11 @@ Fenêtre visible, WebView2 avec `--disable-features=CalculateNativeWinOcclusion 
 - Une ouverture de l’instance (sur une douzaine) est restée sans WebView2 (fenêtre créée, aucun processus `msedgewebview2`,
   CDP fermé) ; relancée, elle a démarré normalement. Non reproduit.
 - Fermer un terminal Git Bash inactif, à l'invite, après les essais de suggestions a demandé « Une commande est en
-  cours : elle sera arrêtée » (le terminal PowerShell, non). Non creusé.
-- Non mesuré : `rust-lang/rust` (facultatif, auteur) ; la mémoire de la phase sur le Mac.
+  cours : elle sera arrêtée » (le terminal PowerShell, non) : le lanceur de Git Bash a toujours un enfant. Corrigé
+  dans la vague de corrections de fin de phase (l'état de l'intégration du shell prime).
+- Non mesuré : `rust-lang/rust` (facultatif, auteur) ; la mémoire de la phase sur le Mac ; le filtrage de la palette
+  sur l'écran 120 Hz (il trancherait la part du plancher de la sonde double rAF) ; le défilement de l'Historique (pris
+  de la Task 5, non refait).
+- Palette, budget « frappe → fichiers filtrés < 30 ms p95 » (conception §10) : non tenu avec la sonde double rAF sur
+  un écran 60 Hz (plancher ~29 ms au p95) ; formulation à décider par l'auteur, comme pour la frappe en phase 1. Aucun
+  budget n'est changé ici (l'ADR 0006 ne couvre pas ceux de la phase 3).
