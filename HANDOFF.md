@@ -122,7 +122,7 @@ Script de brief : `task-brief` du skill subagent-driven-development (`…/superp
   - **« Ouvrir avec Absinthe »** dans le menu clic droit de l'explorateur (Windows : dossiers de tout type et fichiers
     de code ; macOS : fichiers) : ajouté au plan de la phase 6, Task 11 (installateurs). Installateur Windows : licence
     **MIT** affichée, **dossier d'installation au choix**, options à cocher « Ouvrir avec Absinthe » et raccourci sur le
-    Bureau (même Task 11). Le dépôt est encore `UNLICENSED` : passer en MIT (`LICENSE` + manifestes).
+    Bureau (même Task 11). `LICENSE` (MIT, récupéré du dépôt distant) et manifestes passés en MIT le 2026-12-06 ; reste `bundle.licenseFile` (Phase 6, Task 11).
 
 ## À valider par l'auteur
 
