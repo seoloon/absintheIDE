@@ -475,6 +475,74 @@ pub async fn agents_specs(app: AppHandle) -> Result<Vec<AgentName>, String> {
     Ok(app.state::<Agents>().specs()?.into_iter().map(|s| AgentName { badge: s.badge.clone(), id: s.id, name: s.name }).collect())
 }
 
+
+/// What « Installer », « Mettre à jour » and « Se connecter » type for an agent, for this system: the exact lines
+/// the window shows and asks to confirm.
+#[derive(Serialize)]
+pub struct AgentActions {
+    install: Vec<ActionLine>,
+    update: Vec<ActionLine>,
+    login: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ActionLine {
+    label: String,
+    /// `system` or `ide` (the IDE's own npm prefix).
+    scope: String,
+    command: String,
+}
+
+fn current_os() -> absinthe_agents::spec::Os {
+    if cfg!(windows) { absinthe_agents::spec::Os::Windows } else { absinthe_agents::spec::Os::Macos }
+}
+
+fn lines_of(methods: &[absinthe_agents::spec::InstallMethod], prefix: &Path) -> Vec<ActionLine> {
+    let os = current_os();
+    methods.iter().filter(|m| m.os == os).map(|m| ActionLine {
+        label: m.label.clone(),
+        scope: if m.scope == absinthe_agents::spec::Scope::Ide { "ide" } else { "system" }.into(),
+        command: m.typed(prefix),
+    }).collect()
+}
+
+#[tauri::command]
+pub async fn agent_actions(app: AppHandle, agent: String) -> Result<AgentActions, String> {
+    let agents = app.state::<Agents>();
+    let spec = agents.specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| format!("agent inconnu : {agent}"))?;
+    let prefix = agents.data_dir.join("agents").join("npm");
+    let update = if spec.update.is_empty() { &spec.install } else { &spec.update };
+    Ok(AgentActions {
+        install: lines_of(&spec.install, &prefix),
+        update: lines_of(update, &prefix),
+        login: spec.login_command.as_deref().map(absinthe_agents::spec::shell_line),
+    })
+}
+
+/// « Installer » / « Mettre à jour » (`kind`, line `index` of `agent_actions`) or « Se connecter »: typed in a new
+/// visible terminal of the window after the window confirmed it. The line comes from the table, not from the window.
+#[tauri::command]
+pub async fn agent_terminal(
+    app: AppHandle, core: tauri::State<'_, Core>, terms: tauri::State<'_, absinthe_core::terminal::Terminals>,
+    window: WindowId, agent: String, kind: String, index: usize,
+) -> Result<absinthe_core::registry::PanelInfo, String> {
+    let line = {
+        let actions = agent_actions(app.clone(), agent).await?;
+        match kind.as_str() {
+            "install" => actions.install.into_iter().nth(index).map(|l| l.command),
+            "update" => actions.update.into_iter().nth(index).map(|l| l.command),
+            "login" => actions.login,
+            _ => None,
+        }
+        .ok_or("action inconnue pour cet agent sur ce système")?
+    };
+    let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
+    if let PanelKind::Terminal { term_id } = info.kind {
+        crate::terminals::type_when_ready(app, term_id, line).await?;
+    }
+    Ok(info)
+}
+
 /// « Renommer » a session.
 #[tauri::command]
 pub async fn session_rename(app: AppHandle, id: SessionId, title: String) -> Result<()> {

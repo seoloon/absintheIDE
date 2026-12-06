@@ -333,6 +333,8 @@ pub fn run() {
             agents::agents_detect,
             agents::sessions_list,
             agents::agents_specs,
+            agents::agent_actions,
+            agents::agent_terminal,
             agents::session_rename,
             agents::session_new,
             agents::session_prompt,

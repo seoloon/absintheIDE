@@ -2,6 +2,7 @@
 //! Data, not code: shipped in `agents.toml`, overridden by the user's `<config>/agents.toml`.
 
 use std::ops::Range;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -188,9 +189,47 @@ pub fn load_specs(builtin: &str, user: Option<&str>) -> Result<Vec<AgentSpec>, S
         .collect()
 }
 
+impl InstallMethod {
+    /// The line typed in the visible terminal: an `ide` method installs into the IDE's npm prefix (quoted for its shell).
+    pub fn typed(&self, ide_prefix: &Path) -> String {
+        match self.scope {
+            Scope::System => self.command.clone(),
+            Scope::Ide => {
+                let prefix = ide_prefix.display().to_string();
+                let quoted = match self.shell {
+                    InstallShell::Powershell => format!("'{}'", prefix.replace('\'', "''")),
+                    InstallShell::Bash => format!("'{}'", prefix.replace('\'', "'\\''")),
+                };
+                self.command.replacen("npm install -g", &format!("npm install -g --prefix {quoted}"), 1)
+            }
+        }
+    }
+}
+
+/// A command given as words, as one line for a shell: words with a space or a quote are quoted.
+pub fn shell_line(words: &[String]) -> String {
+    words.iter().map(|w| if w.is_empty() || w.contains([' ', '\t', '"', '\'']) { format!("\"{}\"", w.replace('"', "\\\"")) } else { w.clone() }).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ide_install_goes_to_the_ide_prefix_and_system_install_is_untouched() {
+        let method = |scope, shell| InstallMethod { os: Os::Windows, shell, scope, label: "x".into(), command: "npm install -g @openai/codex".into() };
+        let prefix = Path::new("C:/Users/O'Neil/agents/npm");
+        assert_eq!(method(Scope::System, InstallShell::Powershell).typed(prefix), "npm install -g @openai/codex");
+        assert_eq!(method(Scope::Ide, InstallShell::Powershell).typed(prefix), "npm install -g --prefix 'C:/Users/O''Neil/agents/npm' @openai/codex");
+        assert_eq!(method(Scope::Ide, InstallShell::Bash).typed(prefix), r"npm install -g --prefix 'C:/Users/O'\''Neil/agents/npm' @openai/codex");
+    }
+
+    #[test]
+    fn shell_line_quotes_words_with_spaces() {
+        let w = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(shell_line(&w(&["claude", "auth", "login"])), "claude auth login");
+        assert_eq!(shell_line(&w(&["C:/Program Files/x.exe", "login"])), "\"C:/Program Files/x.exe\" login");
+    }
 
     #[test]
     fn builtin_table_parses() {
