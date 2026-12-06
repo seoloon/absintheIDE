@@ -56,6 +56,19 @@ impl Follower {
     pub fn read_from(&self, seq: u64) -> (Vec<LogLine>, u64) {
         self.buffer.lock().unwrap().read_from(seq)
     }
+
+    /// A handle that reads the buffer without owning the following (for the task that sends batches).
+    pub fn reader(&self) -> LogReader {
+        LogReader(self.buffer.clone())
+    }
+}
+
+pub struct LogReader(Arc<Mutex<LogBuffer>>);
+
+impl LogReader {
+    pub fn read_from(&self, seq: u64) -> (Vec<LogLine>, u64) {
+        self.0.lock().unwrap().read_from(seq)
+    }
 }
 
 async fn follow(engine: Arc<Engine>, id: String, buffer: Arc<Mutex<LogBuffer>>, retry: Duration) {

@@ -115,3 +115,28 @@ impl From<bollard::errors::Error> for DockerError {
         }
     }
 }
+
+/// Removing is allowed only when the user typed the container's name (the box that names what goes away): `typed` is
+/// compared to the name in the snapshot, not to anything the window says about it.
+pub fn confirm_remove(snapshot: &DockerSnapshot, id: &str, typed: &str) -> Result<(), DockerError> {
+    match snapshot.containers.iter().find(|c| c.id == id || c.name == id) {
+        Some(c) if c.name == typed => Ok(()),
+        Some(_) => Err(DockerError::Engine { message: "confirmation absente : le nom du conteneur est requis".into() }),
+        None => Err(DockerError::Engine { message: "conteneur inconnu".into() }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remove_requires_named_confirmation() {
+        let c = Container { id: "a1".into(), name: "db".into(), image: String::new(), state: String::new(), status: String::new(), ports: vec![], labels: Default::default(), compose: None, created: 0 };
+        let snap = DockerSnapshot { containers: vec![c], ..Default::default() };
+        assert!(confirm_remove(&snap, "a1", "db").is_ok());
+        assert!(confirm_remove(&snap, "a1", "").is_err());
+        assert!(confirm_remove(&snap, "a1", "other").is_err());
+        assert!(confirm_remove(&snap, "zz", "db").is_err());
+    }
+}

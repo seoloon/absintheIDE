@@ -3,12 +3,10 @@ use std::collections::BTreeMap;
 
 use bollard::Docker;
 use bollard::container::LogOutput;
-use bollard::exec::{CreateExecOptions, ResizeExecOptions, StartExecOptions, StartExecResults};
 use bollard::query_parameters::{
     EventsOptionsBuilder, ListContainersOptionsBuilder, ListImagesOptionsBuilder, LogsOptionsBuilder, RemoveContainerOptionsBuilder, StatsOptionsBuilder,
 };
 use futures_util::{Stream, StreamExt};
-use tokio::io::AsyncWrite;
 
 use crate::model::*;
 
@@ -23,20 +21,6 @@ pub enum Action {
     Restart,
     /// With its anonymous volumes when `volumes`. The caller has the user's named confirmation (Task 2).
     Remove { volumes: bool },
-}
-
-/// A terminal inside a container: bytes out, bytes in, resize.
-pub struct ExecTty {
-    pub output: std::pin::Pin<Box<dyn Stream<Item = Result<Vec<u8>, DockerError>> + Send>>,
-    pub input: std::pin::Pin<Box<dyn AsyncWrite + Send>>,
-    exec_id: String,
-    docker: Docker,
-}
-
-impl ExecTty {
-    pub async fn resize(&self, cols: u16, rows: u16) -> Result<(), DockerError> {
-        Ok(self.docker.resize_exec(&self.exec_id, ResizeExecOptions { width: cols, height: rows }).await?)
-    }
 }
 
 impl Engine {
@@ -149,34 +133,6 @@ impl Engine {
             Some(Stats { id, cpu_percent, mem_bytes: s.memory_stats.and_then(|m| m.usage).unwrap_or(0) })
         };
         futures_util::future::join_all(ids.iter().cloned().map(one)).await.into_iter().flatten().collect()
-    }
-
-    /// A terminal in `id`: `bash` when the image has it, else `sh`.
-    pub async fn exec_tty(&self, id: &str, cols: u16, rows: u16) -> Result<ExecTty, DockerError> {
-        let script = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
-        let exec = self
-            .docker
-            .create_exec(
-                id,
-                CreateExecOptions {
-                    cmd: Some(vec!["sh".to_string(), "-c".into(), script.into()]),
-                    attach_stdin: Some(true),
-                    attach_stdout: Some(true),
-                    attach_stderr: Some(true),
-                    tty: Some(true),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        match self.docker.start_exec(&exec.id, Some(StartExecOptions { tty: true, ..Default::default() })).await? {
-            StartExecResults::Attached { output, input } => {
-                let out = output.map(|r| r.map(|o| o.into_bytes().to_vec()).map_err(DockerError::from));
-                let tty = ExecTty { output: Box::pin(out), input, exec_id: exec.id, docker: self.docker.clone() };
-                tty.resize(cols, rows).await?;
-                Ok(tty)
-            }
-            StartExecResults::Detached => Err(DockerError::Engine { message: "exec detached".into() }),
-        }
     }
 
     /// The full inspection of a container, as the engine returns it.

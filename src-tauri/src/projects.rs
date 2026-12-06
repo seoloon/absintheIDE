@@ -119,6 +119,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::History => Some(PanelKind::History),
                         SavedPanelKind::Search => Some(PanelKind::Search),
                         SavedPanelKind::Dependencies => Some(PanelKind::Dependencies),
+                        SavedPanelKind::Docker => Some(PanelKind::Docker),
                         SavedPanelKind::AgentConversation => Some(PanelKind::AgentConversation),
                         SavedPanelKind::AgentSessions => Some(PanelKind::AgentSessions),
                         SavedPanelKind::AgentSettings => Some(PanelKind::AgentSettings),

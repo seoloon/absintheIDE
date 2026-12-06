@@ -45,6 +45,8 @@ pub struct Core {
     pub palette: crate::palette::FileIndexes,
     /// Each project's dependencies, once a window listed them (« Dépendances »).
     pub deps: crate::deps::Deps,
+    /// The Docker engine's watcher and the followed log (« Docker »), once a window opened it.
+    pub docker: crate::docker::Docker,
     /// The trusted folders (conception phase 3 §12). Held briefly, never while taking another lock.
     pub trust: Arc<Mutex<Trust>>,
 }
@@ -80,6 +82,7 @@ impl Core {
             search: Default::default(),
             palette: Default::default(),
             deps: Default::default(),
+            docker: Default::default(),
             trust,
         }
     }

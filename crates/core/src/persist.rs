@@ -48,6 +48,7 @@ pub enum SavedPanelKind {
     History,
     Search,
     Dependencies,
+    Docker,
     AgentConversation,
     AgentSessions,
     AgentSettings,

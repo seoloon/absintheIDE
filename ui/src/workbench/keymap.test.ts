@@ -220,3 +220,8 @@ test("ctrl_shift_j_is_the_dependencies_panel", () => {
   assert.equal(matchShortcut(key("D", { ctrlKey: true, shiftKey: true }), false), null);
   assert.equal(shortcutLabel("depsPanel", false), "Ctrl+Maj+J");
 });
+
+test("ctrl_shift_o_is_the_docker_panel", () => {
+  assert.equal(matchShortcut(key("O", { ctrlKey: true, shiftKey: true }), false), "dockerPanel");
+  assert.equal(shortcutLabel("dockerPanel", false), "Ctrl+Maj+O");
+});

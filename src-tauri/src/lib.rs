@@ -3,6 +3,7 @@ mod cargo;
 mod chrome;
 mod debug;
 mod deps;
+mod docker;
 mod documents;
 mod git;
 mod lsp;
@@ -311,6 +312,15 @@ pub fn run() {
             project::project_trust_get,
             project::project_trust_grant,
             project::project_trust_revoke,
+            docker::docker_open,
+            docker::docker_act,
+            docker::docker_logs,
+            docker::docker_stats,
+            docker::docker_inspect,
+            docker::docker_start_engine,
+            docker::docker_install_command,
+            docker::docker_terminal,
+            docker::compose_info,
             deps::deps_list,
             deps::deps_check,
             deps::deps_cancel,

@@ -17,6 +17,7 @@ export type PanelKind =
   | { type: "history" }
   | { type: "search" }
   | { type: "dependencies" }
+  | { type: "docker" }
   | { type: "agentConversation" }
   | { type: "agentSessions" }
   | { type: "agentSettings" }

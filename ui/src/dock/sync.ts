@@ -81,6 +81,7 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
     case "agentSettings":
       return { direction: "right" as const };
     case "history": // the right column of the editors (jet-01 Git, Main)
+    case "docker": // jet-01 Data: Docker is the right column
     case "agentConversation":
       return center ? { referenceGroup: center.id, direction: "right" as const } : { direction: "right" as const };
     default: {

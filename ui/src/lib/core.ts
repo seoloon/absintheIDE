@@ -47,6 +47,10 @@ export type CoreEvent =
   | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
+  /** The Docker engine's state and snapshot changed (`DockerView`). */
+  | { type: "dockerView"; view: unknown }
+  /** New lines of the followed container's log (`LogLine[]`); `next`: the sequence after them. */
+  | { type: "dockerLogs"; container: string; lines: unknown; next: number }
   /** The trusted folders changed: each window asks again whether its project is (`projectTrustGet`). */
   | { type: "trustChanged"; trusted: string[] }
   /** A terminal's shell changed state (its integration's marks; `running` on the alternate screen too). */

@@ -33,6 +33,8 @@ pub enum PanelKind {
     Search,
     /// The project's dependencies, by package manager and folder (« Dépendances »).
     Dependencies,
+    /// Docker: containers, images, volumes, networks and the followed log (« Docker »).
+    Docker,
     /// Two versions of a file side by side (« Diff », conception §3).
     Diff { left: DiffSide, right: DiffSide },
     /// The project's agent sessions, one conversation at a time (« Agents », conception phase 4 §10).
@@ -110,6 +112,7 @@ impl PanelKind {
             | PanelKind::History
             | PanelKind::Search
             | PanelKind::Dependencies
+            | PanelKind::Docker
             | PanelKind::AgentConversation
             | PanelKind::AgentSessions
             | PanelKind::AgentSettings => true,

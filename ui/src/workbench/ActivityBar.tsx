@@ -1,4 +1,4 @@
-import { Files, GitBranch, Package, Play, Route, Search, Settings2, Sparkles, SquareTerminal } from "lucide-react";
+import { Container, Files, GitBranch, Package, Play, Route, Search, Settings2, Sparkles, SquareTerminal } from "lucide-react";
 import { IconButton } from "@coresys/cscl-ui";
 import { toolDrag } from "../dock/toolDnd";
 import { Tooltip } from "../lib/Tooltip";
@@ -15,9 +15,9 @@ const active = "bg-accent-muted text-accent hover:bg-accent-muted hover:text-acc
  * (with its number of changes) | dependencies and Next.js routes | run and debug, new terminal | the agents
  * (permissions waiting and files to review); settings at the bottom. Each icon but settings can be dragged onto the
  * dock: its panel opens (or moves) there. Databases, Docker, SSH and plugins arrive with their phases. */
-export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, routesActive, debugActive, agentsActive, onFiles, onSearch, onGit, onDeps, onRoutes, onDebug, onAgents, onTerminal, onSettings }: {
-  filesActive: boolean; searchActive: boolean; gitActive: boolean; depsActive: boolean; routesActive: boolean; debugActive: boolean; agentsActive: boolean;
-  onFiles: () => void; onSearch: () => void; onGit: () => void; onDeps: () => void; onRoutes: () => void; onDebug: () => void; onAgents: () => void; onTerminal: () => void; onSettings: () => void;
+export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, dockerActive, routesActive, debugActive, agentsActive, onFiles, onSearch, onGit, onDeps, onDocker, onRoutes, onDebug, onAgents, onTerminal, onSettings }: {
+  filesActive: boolean; searchActive: boolean; gitActive: boolean; depsActive: boolean; dockerActive: boolean; routesActive: boolean; debugActive: boolean; agentsActive: boolean;
+  onFiles: () => void; onSearch: () => void; onGit: () => void; onDeps: () => void; onDocker: () => void; onRoutes: () => void; onDebug: () => void; onAgents: () => void; onTerminal: () => void; onSettings: () => void;
 }) {
   const label = useShortcutLabel();
   const changes = useGit().info?.status?.entries.length ?? 0;
@@ -52,6 +52,11 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
       <Tooltip label="Dépendances" shortcut={label("depsPanel")} side="right">
         <IconButton aria-label="Dépendances" {...toolDrag("dependencies")} aria-pressed={depsActive} onClick={onDeps} className={depsActive ? active : ""}>
           <Package size={20} strokeWidth={1.75} />
+        </IconButton>
+      </Tooltip>
+      <Tooltip label="Docker" shortcut={label("dockerPanel")} side="right">
+        <IconButton aria-label="Docker" {...toolDrag("docker")} aria-pressed={dockerActive} onClick={onDocker} className={dockerActive ? active : ""}>
+          <Container size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Tooltip label="Routes Next.js" side="right">
