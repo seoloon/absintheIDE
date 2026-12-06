@@ -84,6 +84,8 @@ pub enum CoreEvent {
     AgentSession { session: String, events: Vec<serde_json::Value> },
     /// A session's state changed (`absinthe_agents::session::SessionInfo`, `memoryBytes` filled by the shell).
     AgentSessionState { info: serde_json::Value },
+    /// « Supprimer l'historique »: the closed session is gone (its journal deleted).
+    AgentSessionRemoved { session: String },
     /// What a session proposes now (`absinthe_agents::proposals::FileSummary[]`).
     AgentChanges { session: String, files: serde_json::Value },
     /// The agents of the table as found on this machine: `[id, Detection, latest version or null][]`.

@@ -76,6 +76,10 @@ function defaultPosition(api: DockviewApi, panel: PanelInfo) {
       const rank = BOTTOM.indexOf(panel.kind.type);
       return { ...same(bottom)!, index: bottom.panels.filter((p) => BOTTOM.indexOf(kindOf(p) ?? "") <= rank).length };
     }
+    case "agentSessions": // the « Agents » layout: sessions at the window's left, settings at its right
+      return { direction: "left" as const };
+    case "agentSettings":
+      return { direction: "right" as const };
     case "history": // the right column of the editors (jet-01 Git, Main)
     case "agentConversation":
       return center ? { referenceGroup: center.id, direction: "right" as const } : { direction: "right" as const };

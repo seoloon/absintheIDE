@@ -358,8 +358,7 @@ async fn relay(app: AppHandle, mut rx: UnboundedReceiver<ManagerEvent>) {
                     Some(last) => *last = info,
                     None => states.push(info),
                 },
-                // shortcut: the windows are not told yet (Task 7 sends it with the dashboard).
-                ManagerEvent::Removed(_) => {}
+                ManagerEvent::Removed(session) => app.state::<Core>().sink.to_all(CoreEvent::AgentSessionRemoved { session: session.0 }),
                 ManagerEvent::Stderr { session, text } => {
                     let title = app.state::<Agents>().info(&session).map(|i| i.title).unwrap_or(session.0);
                     log.push_str(&push_log(&mut app.state::<Agents>().log.lock().unwrap(), &title, &text));
@@ -572,6 +571,13 @@ pub async fn session_close(app: AppHandle, id: SessionId, keep_branch: bool) -> 
     agents.rejected.lock().unwrap().remove(&id);
     let _ = std::fs::remove_file(agents.rejected_file(&id));
     Ok(outcome.branch_kept)
+}
+
+/// « Supprimer l'historique » of a closed session: it leaves every list and its journal is deleted.
+#[tauri::command]
+pub async fn session_forget(app: AppHandle, id: SessionId) -> Result<()> {
+    app.state::<Agents>().manager.forget(&id)?;
+    Ok(())
 }
 
 /// Journal lines before `before` (`None`: the newest), `limit` at most, oldest first.

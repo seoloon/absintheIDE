@@ -45,8 +45,8 @@ export async function withAgentErrors<T>(dialogs: DialogsValue, workspace: numbe
 }
 
 /** « + » / « Nouvelle session <agent> »: the new session is shown in this window. */
-export async function startSession(dialogs: DialogsValue, workspace: number, agent: string): Promise<string | null> {
-  const id = await withAgentErrors(dialogs, workspace, () => core.sessionNew(workspace, agent));
+export async function startSession(dialogs: DialogsValue, workspace: number, agent: string, title?: string): Promise<string | null> {
+  const id = await withAgentErrors(dialogs, workspace, () => core.sessionNew(workspace, agent, title));
   if (id) selectSession(id);
   return id;
 }

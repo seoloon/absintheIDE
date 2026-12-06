@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, ChevronDown, Copy, FolderClock, GitBranch, Search, X } from "lucide-react";
+import { AppWindow, ChevronDown, Copy, FolderClock, GitBranch, LayoutPanelLeft, Search, Sparkles, X } from "lucide-react";
 import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { WindowControls } from "@coresys/cscl-ui/tauri";
@@ -13,6 +13,8 @@ import { useShortcutLabel } from "./shortcuts";
 import { DebugToolbar } from "../debug/DebugToolbar";
 import { BranchPicker } from "../git/BranchPicker";
 import { useGit } from "../git/gitStore";
+import { applyPreset, presetOf, type Preset } from "../agents/layoutPreset";
+import { useFail } from "../lib/clipboard";
 
 /** Every title-row island (jet-01 Main): 40 px high, radius 12, the panels' border and shadow, 6 px inside. Islands
  * never drag the window (`data-tauri-drag-region="false"`); every free pixel of the row around them does. A lone
@@ -50,6 +52,19 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const git = useGit().info?.status;
   useEffect(() => void core.recentProjects().then(setRecent), []);
+  // « Disposition »: the window's layout (« Agents » while the sessions column is open).
+  const fail = useFail();
+  const [preset, setPreset] = useState<Preset>("code");
+  useEffect(() => {
+    if (!dock) return;
+    const read = () => setPreset(presetOf(dock));
+    read();
+    const sub = dock.onDidLayoutChange(read);
+    return () => sub.dispose();
+  }, [dock]);
+  const layoutItems: MenuEntry[] = ([["code", "Code", LayoutPanelLeft], ["agents", "Agents", Sparkles]] as const).map(([id, name, icon]): MenuEntry => ({
+    type: "item", icon, key: id, label: name, disabled: !dock, onSelect: () => dock && void applyPreset(dock, windowLabel, id).catch(fail),
+  }));
 
   const others = recent.filter((r) => r.path !== workspace.root);
   const projectItems: MenuEntry[] = [
@@ -139,6 +154,19 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
         </Tooltip>
       </div>
       <div data-tauri-drag-region="false" className={`${island} shrink-0`}>
+        <DropdownMenu
+          items={layoutItems}
+          align="end"
+          trigger={(open) => (
+            <Tooltip label="Disposition : Code (les éditeurs) ou Agents (sessions, conversation, réglages)" side="bottom">
+              <button type="button" aria-label={`Disposition : ${preset === "agents" ? "Agents" : "Code"}`} onClick={open} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text">
+                <LayoutPanelLeft size={14} strokeWidth={1.75} />
+                <span className="whitespace-nowrap max-[1180px]:hidden">Disposition : {preset === "agents" ? "Agents" : "Code"}</span>
+                <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 max-[1180px]:hidden" />
+              </button>
+            </Tooltip>
+          )}
+        />
         <Tooltip label={windowCount > 1 ? `Nouvelle fenêtre (${windowCount} ouvertes)` : "Nouvelle fenêtre"} shortcut={label("newWindow")} side="bottom">
           <button
             type="button"

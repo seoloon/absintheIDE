@@ -11,10 +11,10 @@ import { detachPanel } from "../dock/GroupActions";
 import { editorCommands } from "../editor/commands";
 import { viewFor } from "../lsp/workspace";
 import { useWorkbench } from "../workbench/context";
-import { startSession } from "./actions";
+import { showDiff, startSession } from "./actions";
 import { AgentBadge } from "./AgentBadge";
 import {
-  agentName, conversationOf, ensureHistory, filesToReview, openSessions, selectSession, takeCompose, useAgents, useAgentSpecs, useSelectedSession,
+  agentName, conversationOf, ensureHistory, openSessions, selectSession, takeCompose, useAgents, useAgentSpecs, useSelectedSession,
   type SessionInfo,
 } from "./agentsStore";
 import { ChangesCard } from "./ChangesCard";
@@ -22,6 +22,9 @@ import { Composer, type EditorContext } from "./Composer";
 import type { Chip } from "./contextChips";
 import { MessageList } from "./MessageList";
 import { PermissionCard } from "./PermissionCard";
+import { PlanColumn } from "./PlanColumn";
+import { SessionHeader } from "./SessionHeader";
+import { closeSession } from "./sessionActions";
 
 /** A session's dot (jet-01 Main): waiting for the user, working, or stopped short. */
 function dotColor(s: SessionInfo): string {
@@ -44,6 +47,8 @@ function age(created: number, now: number): string {
   return min < 60 ? `${min} min` : min < 24 * 60 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} j`;
 }
 
+/** The panel's width from which it shows the header and the plan column. */
+const WIDE = 820;
 const remembered = (panel: string) => localStorage.getItem(`absinthe.agents.session.${panel}`);
 
 /** « Agents » (jet-01 Main, right column): the project's sessions as tabs (a dot for their state), « + » (choose the
@@ -67,6 +72,16 @@ export function ConversationPanel(props: IDockviewPanelProps) {
   });
   const current = sessions.find((s) => s.id === selected) ?? sessions[sessions.length - 1];
   const [now, setNow] = useState(Date.now());
+  // Wide (the « Agents » layout, jet-01): the session's header and the plan column; narrow: the tabs (jet-01 Main).
+  const root = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWide(e.contentRect.width >= WIDE));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => { if (current) ensureHistory(current.id); }, [current?.id]);
   useEffect(() => { if (current) localStorage.setItem(`absinthe.agents.session.${panelId}`, current.id); }, [current?.id, panelId]);
@@ -134,34 +149,18 @@ export function ConversationPanel(props: IDockviewPanelProps) {
     { type: "item", icon: SquareArrowOutUpRight, key: "detach", label: "Détacher dans une nouvelle fenêtre", onSelect: () => { selectSession(s.id); localStorage.setItem(`absinthe.agents.session.${panelId}`, s.id); detach(); } },
     { type: "item", icon: Square, key: "stop", label: "Arrêter", disabled: s.pid === null, onSelect: () => void core.sessionStop(s.id).catch(fail) },
     { type: "separator", key: "s" },
-    { type: "item", icon: X, key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(s) },
+    { type: "item", icon: X, key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(dialogs, fail, s) },
   ]);
-
-  /** « Clore la session »: the files still to review are counted first (conception §4.5). */
-  const closeSession = async (s: SessionInfo) => {
-    const n = filesToReview(state, s.id);
-    const ok = await dialogs.confirm({
-      title: `Clore la session « ${s.title} » ?`,
-      body: `${n ? `${n} fichier${n > 1 ? "s" : ""} à relire ser${n > 1 ? "ont" : "a"} perdu${n > 1 ? "s" : ""}. ` : ""}La copie de session est supprimée ; la branche de l’agent est gardée s’il y a fait des commits. L’historique de la conversation reste.`,
-      confirmLabel: "Clore la session",
-    });
-    if (ok !== true) return;
-    try {
-      const kept = await core.sessionClose(s.id, false);
-      if (kept && s.copy.kind.type === "worktree") {
-        await dialogs.confirm({ title: "Branche gardée", body: `L’agent a fait des commits dans ${s.copy.kind.branch ?? "sa branche"} : elle est gardée.`, confirmLabel: "Fermer", destructive: false });
-      }
-    } catch (e) {
-      fail((e as { message?: string })?.message ?? e);
-    }
-  };
 
   const conversation = current ? conversationOf(current.id) : null;
   const files = current ? state.changes[current.id] ?? [] : [];
   const branch = current?.copy.kind.type === "worktree" ? current.copy.kind.branch : null;
   const heading = "flex h-9 shrink-0 items-center border-b border-border pl-1 pr-1.5";
   return (
-    <div className="flex h-full flex-col bg-surface" data-agent-session={current?.id}>
+    <div ref={root} className="flex h-full flex-col bg-surface" data-agent-session={current?.id}>
+      {wide && current ? (
+        <PanelHeading panel={props} className="shrink-0"><SessionHeader s={current} onDetach={detach} /></PanelHeading>
+      ) : (
       <PanelHeading panel={props} className={heading}>
         <div role="tablist" aria-label="Sessions d’agents" className="flex min-w-0 flex-1 no-scrollbar overflow-x-auto">
           {sessions.map((s) => {
@@ -196,14 +195,16 @@ export function ConversationPanel(props: IDockviewPanelProps) {
           <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={detach}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
       </PanelHeading>
+      )}
       {current && conversation ? (
-        <>
-          <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2 text-[11.5px] text-text-muted">
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+          {!wide && <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2 text-[11.5px] text-text-muted">
             <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
             <span className="min-w-0 truncate font-mono" title={current.copy.root}>{branch ? `worktree · ${branch}` : "copie de session"}</span>
             <span className="flex-1" />
             <span className="shrink-0">{age(current.created, now)}</span>
-          </div>
+          </div>}
           <MessageList
             session={current.id}
             conversation={conversation}
@@ -219,7 +220,11 @@ export function ConversationPanel(props: IDockviewPanelProps) {
             )}
           />
           <Composer key={current.id} session={current} commands={conversation.commands} editorContext={editorContext} />
-        </>
+          </div>
+          {wide && (
+            <PlanColumn plan={conversation.plan} files={files} onReview={() => files[0] && void showDiff(windowLabel, current.id, files[0].path).then((id) => dock?.getPanel(id)?.api.setActive()).catch(fail)} />
+          )}
+        </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="text-[12.5px] text-text-muted">Aucune session d’agent dans ce projet.</p>

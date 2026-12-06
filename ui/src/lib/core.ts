@@ -325,6 +325,8 @@ export const core = {
   /** From any window of the project: the core takes the first answer. */
   sessionAnswer: (id: string, request: unknown, answer: PermissionAnswer) => invoke<void>("session_answer", { id, request, answer }),
   /** Whether `agent/<nom>` was kept (the agent committed in it). */
+  sessionResume: (id: string) => invoke<void>("session_resume", { id }),
+  sessionForget: (id: string) => invoke<void>("session_forget", { id }),
   sessionClose: (id: string, keepBranch: boolean) => invoke<boolean>("session_close", { id, keepBranch }),
   projectAgentTrustApprove: (workspace: number, files: { path: string; hash: string }[]) => invoke<void>("project_agent_trust_approve", { workspace, files }),
   proposalsList: (session: string) => invoke<FileSummary[]>("proposals_list", { session }),

@@ -1,0 +1,41 @@
+import { useEffect, useState } from "react";
+import { Check, CircleAlert, CircleHelp, X } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { agentName } from "./agentsStore";
+
+type Detection =
+  | { state: "missing" } | { state: "installed"; version: string | null } | { state: "needsAuth"; version: string | null } | { state: "broken"; message: string };
+type Detected = [id: string, detection: Detection, latest: string | null];
+
+const LABEL = (d: Detection) =>
+  d.state === "installed" ? ["installé", Check, "text-accent"] as const
+  : d.state === "needsAuth" ? ["non connecté", CircleHelp, "text-accent-2"] as const
+  : d.state === "broken" ? ["défectueux", CircleAlert, "text-danger"] as const
+  : ["absent", X, "text-text-muted"] as const;
+
+/** « AGENTS DÉTECTÉS » (jet-01 Agents): what the machine has, one line each. Detection only: « Installer », « Mettre à
+ * jour » and « Se connecter » come with Réglages › Agents (Task 10), not before they work (preflight F29). */
+export function DetectedAgents() {
+  const [list, setList] = useState<Detected[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void invoke<Detected[]>("agents_detect").then((l) => alive && setList(l), () => alive && setList([]));
+    return () => { alive = false; };
+  }, []);
+  return (
+    <div className="shrink-0 border-t border-border px-3.5 py-3">
+      <h3 className="pb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Agents détectés</h3>
+      {list === null && <p className="text-[12px] text-text-muted">Recherche…</p>}
+      {list?.map(([id, d]) => {
+        const [text, Icon, tone] = LABEL(d);
+        return (
+          <div key={id} className="flex h-7 items-center gap-2 text-[13px]" title={d.state === "broken" ? d.message : undefined}>
+            <Icon size={15} strokeWidth={1.75} className={`shrink-0 ${tone}`} />
+            <span className="min-w-0 flex-1 truncate">{agentName(id)}</span>
+            <span className="shrink-0 text-[12px] text-text-muted">{d.state === "installed" && d.version ? `${text} · ${d.version}` : text}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

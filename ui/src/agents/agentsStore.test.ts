@@ -92,3 +92,12 @@ test("history_read_mid_message_keeps_every_chunk", () => {
   s = reduce(s, { type: "agentSession", session: "s1-0", events: [chunk(2, "le fichier.")] });
   assert.deepEqual(s.conversations["s1-0"].blocks.map((b) => (b as { text: string }).text), ["Je regarde le fichier."]);
 });
+
+test("dashboard_list_holds_every_projects_sessions", () => {
+  let s = emptyState("D:\\p");
+  s = reduce(s, { type: "agentSessionState", info: info({ id: "a" }) });
+  s = reduce(s, { type: "agentSessionState", info: info({ id: "b", project: "D:\\q" }) });
+  s = reduce(s, { type: "agentSessionState", info: info({ id: "b", project: "D:\\q", title: "Renommée" }) });
+  assert.deepEqual(s.all.map((x) => [x.id, x.title]), [["a", "Docking"], ["b", "Renommée"]]);
+  assert.deepEqual(s.sessions.map((x) => x.id), ["a"], "the window's own list stays its project's");
+});

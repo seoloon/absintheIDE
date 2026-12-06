@@ -32,7 +32,8 @@ export interface AgentSpec { id: string; name: string; badge: string }
 export type AgentEvent =
   | { type: "agentSessionState"; info: SessionInfo }
   | { type: "agentSession"; session: string; events: unknown[] }
-  | { type: "agentChanges"; session: string; files: FileSummary[] };
+  | { type: "agentChanges"; session: string; files: FileSummary[] }
+  | { type: "agentSessionRemoved"; session: string };
 
 export interface AgentsState {
   /** The project root (canonical, as the core gives it): workspace ids are reused across runs, roots are not. */
@@ -47,16 +48,19 @@ export interface AgentsState {
    * waits). */
   listed: string[] | null;
   changes: Record<string, FileSummary[]>;
+  /** Every project's sessions (the dashboard's list): the core sends every window every session's state. */
+  all: SessionInfo[];
 }
 
 export const emptyState = (project: string, listed: string[] | null = []): AgentsState =>
-  ({ project, sessions: [], conversations: {}, waiting: {}, listed, changes: {} });
+  ({ project, sessions: [], conversations: {}, waiting: {}, listed, changes: {}, all: [] });
 
 const ended = (s: SessionInfo) => s.state.state === "finished";
 
 export function reduce(s: AgentsState, e: AgentEvent): AgentsState {
   switch (e.type) {
     case "agentSessionState": {
+      s = { ...s, all: s.all.some((x) => x.id === e.info.id) ? s.all.map((x) => (x.id === e.info.id ? e.info : x)) : [...s.all, e.info] };
       if (e.info.project !== s.project) return s;
       const sessions = s.sessions.some((x) => x.id === e.info.id) ? s.sessions.map((x) => (x.id === e.info.id ? e.info : x)) : [...s.sessions, e.info];
       // Started after this window: its whole conversation came live (entries can come before its first state).
@@ -71,6 +75,12 @@ export function reduce(s: AgentsState, e: AgentEvent): AgentsState {
       // shortcut: other projects' sessions wait here too (2000 entries at most each); drop them if a window is
       // measured holding much.
       return { ...s, waiting: { ...s.waiting, [e.session]: [...(s.waiting[e.session] ?? []), ...entries].slice(-2000) } };
+    }
+    case "agentSessionRemoved": {
+      const { [e.session]: _c, ...conversations } = s.conversations;
+      const { [e.session]: _w, ...waiting } = s.waiting;
+      const { [e.session]: _f, ...changes } = s.changes;
+      return { ...s, all: s.all.filter((x) => x.id !== e.session), sessions: s.sessions.filter((x) => x.id !== e.session), conversations, waiting, changes };
     }
     case "agentChanges":
       return s.sessions.some((x) => x.id === e.session) ? { ...s, changes: { ...s.changes, [e.session]: e.files } } : s;
@@ -126,7 +136,7 @@ const loading = new Set<string>();
 /** Whether `next` changes what a panel shows: entries only kept waiting (another project's session, a history not
  * read yet) do not, so they cost no render. */
 export const shownChanged = (a: AgentsState, b: AgentsState) =>
-  a.project !== b.project || a.sessions !== b.sessions || a.conversations !== b.conversations || a.changes !== b.changes || a.listed !== b.listed;
+  a.project !== b.project || a.sessions !== b.sessions || a.all !== b.all || a.conversations !== b.conversations || a.changes !== b.changes || a.listed !== b.listed;
 
 function set(next: AgentsState) {
   const shown = shownChanged(state, next);
@@ -140,14 +150,14 @@ export function bindAgents(listen: (handler: (e: { type: string }) => void) => P
   selected = null;
   loading.clear();
   const off = listen((e) => {
-    if (e.type === "agentSessionState" || e.type === "agentSession" || e.type === "agentChanges") set(reduce(state, e as AgentEvent));
+    if (e.type === "agentSessionState" || e.type === "agentSession" || e.type === "agentChanges" || e.type === "agentSessionRemoved") set(reduce(state, e as AgentEvent));
   });
   void off.then(async () => {
     const [list, table] = await Promise.all([invoke<SessionInfo[]>("sessions_list").catch(() => [] as SessionInfo[]), invoke<AgentSpec[]>("agents_specs").catch(() => [])]);
     specs = table;
     notify();
     const mine = list.filter((x) => x.project === root);
-    let next: AgentsState = { ...state, listed: mine.map((x) => x.id) };
+    let next: AgentsState = { ...state, listed: mine.map((x) => x.id), all: list };
     for (const info of mine) next = reduce(next, { type: "agentSessionState", info });
     set(next);
     for (const info of mine) if (!ended(info)) void invoke<string[]>("proposals_list", { session: info.id }).catch(() => {});
@@ -209,6 +219,12 @@ export function takeCompose(): ComposeRequest | null {
 }
 
 export const agentsState = () => state;
+
+/** The session the conversation shows: the chosen one, else the project's latest open one. */
+export function shownSession(): SessionInfo | undefined {
+  const open = openSessions(state);
+  return open.find((x) => x.id === selected) ?? open[open.length - 1];
+}
 
 /** The session whose turn `Ctrl+F2` (« Arrêter », `stopTask`) stops: the one shown by the agent panel holding
  * `target` (the focus), while it works (preflight F22). */

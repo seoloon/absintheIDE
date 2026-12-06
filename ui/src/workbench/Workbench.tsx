@@ -45,6 +45,8 @@ import { Palette } from "../palette/Palette";
 import type { Tab as PaletteTab } from "../palette/sources";
 import { BuiltinCommands } from "../commands/builtin";
 import { ConversationPanel } from "../agents/ConversationPanel";
+import { SessionsPanel } from "../agents/SessionsPanel";
+import { SessionSettingsPanel } from "../agents/SessionSettingsPanel";
 import { bindAgents, requestCompose } from "../agents/agentsStore";
 import type { Chip } from "../agents/contextChips";
 
@@ -64,7 +66,7 @@ const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
   git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel, dependencies: DependenciesPanel,
-  agentConversation: ConversationPanel,
+  agentConversation: ConversationPanel, agentSessions: SessionsPanel, agentSettings: SessionSettingsPanel,
 };
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;

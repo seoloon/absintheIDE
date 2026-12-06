@@ -342,6 +342,7 @@ pub fn run() {
             agents::session_stop,
             agents::session_answer,
             agents::session_close,
+            agents::session_forget,
             agents::session_history,
             agents::session_context,
             agents::project_agent_trust,

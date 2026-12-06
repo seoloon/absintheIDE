@@ -14,6 +14,7 @@ import { settings } from "../lib/settings";
 import { dismissTrust, useRestricted } from "../project/projectStore";
 import { useTrustActions } from "./TrustBanner";
 import { UpdateStatus } from "./UpdateStatus";
+import { AgentsStatus } from "../agents/AgentsStatus";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
@@ -51,6 +52,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
       <GitStatusItems />
       <ServerStatus />
       <TaskStatus />
+      <AgentsStatus />
       {perf && (
         <>
           <Tooltip label="Mode mesure (ABSINTHE_PERF=1) : latence frappe → affichage">

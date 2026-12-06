@@ -40,6 +40,9 @@ import { terminalSuggestions } from "../terminal/TerminalPanel";
 import { invoke } from "@tauri-apps/api/core";
 import { useAgentSpecs } from "../agents/agentsStore";
 import { startSession } from "../agents/actions";
+import { applyPreset } from "../agents/layoutPreset";
+import { shownSession } from "../agents/agentsStore";
+import { canResume, canStop, closeSession, renameSession, resumeSession, stopSession } from "../agents/sessionActions";
 
 // The actions the IDE already had (fichiers, éditeur, onglets, fenêtres, terminal, réglages, affichage, langage, Cargo,
 // débogage, Git, recherche, tâches), declared once in the registry: the palette lists them, menus read their title and
@@ -225,6 +228,13 @@ define({ id: "task.stop", category: "Tâches", shortcut: "stopTask", icon: Squar
 // Agents (conception phase 4 §10, preflight F26); « Nouvelle session <agent> » per agent of the table, below.
 shortcut("agentsDashboard", "Agents", Sparkles);
 shortcut("askAgent", "Agents", MessageSquarePlus);
+define({ id: "agents.layout", title: "Agents : disposition Agents (sessions, conversation, réglages)", category: "Agents", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && applyPreset(d.wb.dock, d.wb.windowLabel, "agents").catch(d.fail) });
+define({ id: "agents.layoutCode", title: "Agents : disposition Code", category: "Agents", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && applyPreset(d.wb.dock, d.wb.windowLabel, "code").catch(d.fail) });
+// The session the conversation shows (also in its header's buttons and menus: preflight M10).
+define({ id: "agents.rename", title: "Agents : renommer la session", category: "Agents", icon: Pencil, when: () => Boolean(shownSession()), run: (d) => renameSession(d.dialogs, d.fail, shownSession()!) });
+define({ id: "agents.stop", title: "Agents : arrêter la session", category: "Agents", icon: Square, when: () => Boolean(shownSession() && canStop(shownSession()!)), run: (d) => stopSession(d.fail, shownSession()!) });
+define({ id: "agents.resume", title: "Agents : reprendre la session", category: "Agents", icon: Play, when: () => Boolean(shownSession() && canResume(shownSession()!)), run: (d) => resumeSession(d.fail, shownSession()!) });
+define({ id: "agents.close", title: "Agents : clore la session", category: "Agents", icon: X, when: () => Boolean(shownSession()), run: (d) => closeSession(d.dialogs, d.fail, shownSession()!) });
 
 /** « Retirer la confiance »: when the project is trusted through a parent folder, that folder goes too, and every
  * project in it: said first. */
