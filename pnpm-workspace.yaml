@@ -2,4 +2,4 @@ packages:
   - ui
 # Dependances Git : pnpm demande la cle exacte (adresse de l'archive) pour lancer leur build (prepare).
 allowBuilds:
-  '@coresys/cscl-ui@https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/12a8e10f1b626fbfe6f223a4ad8b56021700fb49': true
+  '@coresys/cscl-ui@https://codeload.github.com/coresys-dev/cscl-ui/tar.gz/98da0690ad051cb10899c9df575daa64b3c2222f': true
