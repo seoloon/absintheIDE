@@ -207,8 +207,12 @@ impl InstallMethod {
 }
 
 /// A command given as words, as one line for a shell: words with a space or a quote are quoted.
+// shortcut: PowerShell syntax assumed on Windows (cmd.exe would not read `&` that way); pass the terminal's shell when it is known.
 pub fn shell_line(words: &[String]) -> String {
-    words.iter().map(|w| if w.is_empty() || w.contains([' ', '\t', '"', '\'']) { format!("\"{}\"", w.replace('"', "\\\"")) } else { w.clone() }).collect::<Vec<_>>().join(" ")
+    let quote = |w: &String| w.is_empty() || w.contains([' ', '\t', '"', '\'', '$', '`', '%', '&', ';', '(', ')']);
+    let line = words.iter().map(|w| if quote(w) { format!("'{}'", w.replace('\'', "''")) } else { w.clone() }).collect::<Vec<_>>().join(" ");
+    // Single quotes expand nothing; a quoted program needs PowerShell's `&`.
+    if cfg!(windows) && words.first().is_some_and(quote) { format!("& {line}") } else { line }
 }
 
 #[cfg(test)]
@@ -228,7 +232,8 @@ mod tests {
     fn shell_line_quotes_words_with_spaces() {
         let w = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(shell_line(&w(&["claude", "auth", "login"])), "claude auth login");
-        assert_eq!(shell_line(&w(&["C:/Program Files/x.exe", "login"])), "\"C:/Program Files/x.exe\" login");
+        let want = if cfg!(windows) { "& 'C:/Program Files/x.exe' login" } else { "'C:/Program Files/x.exe' login" };
+        assert_eq!(shell_line(&w(&["C:/Program Files/x.exe", "login"])), want);
     }
 
     #[test]

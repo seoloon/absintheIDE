@@ -18,8 +18,12 @@ export function fromLines(text: string, scope: string, server: string, old: Reco
     const key = raw.slice(0, at).trim();
     const value = raw.slice(at + 1).trim();
     const kept = old?.[key];
-    if (value === KEPT && kept && typeof kept !== "string") map[key] = kept;
-    else if (value.startsWith(SECRET)) {
+    if (value === KEPT) {
+      // The placeholder stands for an existing reference; without one the line means nothing.
+      if (kept && typeof kept !== "string") map[key] = kept;
+    } else if (value.startsWith(SECRET)) {
+      // An empty secret would overwrite the real one: the line is ignored.
+      if (value.length === SECRET.length) continue;
       const name = `mcp:${scope}:${server}:${key}`;
       secrets[name] = value.slice(SECRET.length);
       map[key] = { secret: name };

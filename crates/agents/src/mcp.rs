@@ -79,7 +79,9 @@ pub struct Loaded {
 pub fn load(global: Option<&str>, project: Option<&str>, project_trusted: bool) -> Result<Loaded, String> {
     let mut servers = global.map(parse).transpose()?.unwrap_or_default();
     let mut unconfirmed = Vec::new();
-    for s in project.map(parse).transpose()?.unwrap_or_default() {
+    // An unconfirmed repository file is not read as a whole: a broken one must not stop the user's own sessions.
+    let from_project = if project_trusted { project.map(parse).transpose()? } else { project.and_then(|t| parse(t).ok()) };
+    for s in from_project.unwrap_or_default() {
         if !project_trusted {
             unconfirmed.push(s.name);
             continue;

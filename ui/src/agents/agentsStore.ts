@@ -150,7 +150,15 @@ export function bindAgents(listen: (handler: (e: { type: string }) => void) => P
   selected = null;
   loading.clear();
   const off = listen((e) => {
-    if (e.type === "agentSessionState" || e.type === "agentSession" || e.type === "agentChanges" || e.type === "agentSessionRemoved") set(reduce(state, e as AgentEvent));
+    if (e.type === "agentSessionState" || e.type === "agentSession" || e.type === "agentChanges" || e.type === "agentSessionRemoved") {
+      if (e.type === "agentSessionRemoved") {
+        // A deleted session cannot stay the one the panels show.
+        const id = (e as unknown as { session: string }).session;
+        loading.delete(id);
+        if (selected === id) { selected = null; notify(); }
+      }
+      set(reduce(state, e as AgentEvent));
+    }
   });
   void off.then(async () => {
     const [list, table] = await Promise.all([invoke<SessionInfo[]>("sessions_list").catch(() => [] as SessionInfo[]), invoke<AgentSpec[]>("agents_specs").catch(() => [])]);

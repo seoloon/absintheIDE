@@ -560,7 +560,11 @@ impl Agents {
         let trusted = matches!(repo_config::check(store, project), repo_config::ConfigTrust::Trusted);
         let loaded = mcp::load(global.as_deref(), file.as_deref(), trusted)?;
         let secrets = self.secrets.clone();
-        let (given, _missing) = mcp::resolve(&loaded.servers, &|key| secrets.get(key).ok().flatten());
+        let (given, missing) = mcp::resolve(&loaded.servers, &|key| secrets.get(key).ok().flatten());
+        // Left out, not silently: the log says which servers the session starts without.
+        if !missing.is_empty() || !loaded.unconfirmed.is_empty() {
+            eprintln!("MCP : serveurs non donnés à la session — secret absent : {missing:?} ; fichier du projet non confirmé : {:?}", loaded.unconfirmed);
+        }
         Ok(given)
     }
 }
@@ -606,6 +610,9 @@ pub async fn mcp_list(app: AppHandle, workspace: Option<WorkspaceId>) -> Result<
 pub async fn mcp_set(app: AppHandle, workspace: Option<WorkspaceId>, servers: Vec<absinthe_agents::mcp::McpServer>, secrets: HashMap<String, String>) -> Result<(), String> {
     let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
     let path = mcp_path(&agents, &core, workspace)?;
+    // The saved file must read back: duplicate or blank names are refused now, not at the next session start.
+    let text = absinthe_agents::mcp::render(&servers);
+    absinthe_agents::mcp::parse(&text)?;
     for (name, value) in &secrets {
         if !name.starts_with("mcp:") {
             return Err(format!("nom de secret refusé : {name}"));
@@ -615,7 +622,7 @@ pub async fn mcp_set(app: AppHandle, workspace: Option<WorkspaceId>, servers: Ve
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, absinthe_agents::mcp::render(&servers)).map_err(|e| e.to_string())
+    std::fs::write(&path, text).map_err(|e| e.to_string())
 }
 
 /// « Importer depuis… »: the servers another agent's configuration describes (`claude`: the project's `.mcp.json`;

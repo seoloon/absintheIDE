@@ -48,7 +48,11 @@ function apply() {
   if (light) root.dataset.theme = "light";
   else delete root.dataset.theme;
   // The whole interface, popovers and dock included: the webview's own zoom (the same on every system).
-  void getCurrentWebview().setZoom(Math.min(2, Math.max(0.5, current.uiScale || 1))).catch(() => {});
+  try {
+    void getCurrentWebview().setZoom(Math.min(2, Math.max(0.5, current.uiScale || 1))).catch(() => {});
+  } catch {
+    // Outside Tauri (a test, a browser): nothing to zoom.
+  }
   listeners.forEach((l) => l());
 }
 

@@ -33,5 +33,12 @@ export async function fixWithAgent(
   }
   selectSession(session);
   showPanel();
+  // A session just started is not ready at once: the message waits for it (30 s at most).
+  for (let i = 0; i < 300; i++) {
+    const s = agentsState().all.find((x) => x.id === session);
+    if (!s || s.state.state === "ready") break;
+    if (s.state.state === "error" || s.state.state === "finished") throw new Error("La session n’a pas démarré.");
+    await new Promise((r) => setTimeout(r, 100));
+  }
   await core.sessionPrompt(session, prompt);
 }
