@@ -180,3 +180,22 @@ async fn remote_terminal_runs_a_shell() {
     });
     tokio::time::timeout(std::time::Duration::from_secs(10), reading).await.expect("within 10 s").unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn remote_language_server_pipe_translates_uris() {
+    use absinthe_lsp::process::Launcher;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Some((conn, _keep)) = connect().await else { return };
+    let launcher = absinthe_remote::lsp::RemoteLauncher { conn };
+    let cwd = absinthe_core::host::virtual_path("sshd", "/tmp").unwrap();
+    // `cat` is a server that answers each message with itself: what comes back crossed the translation twice.
+    let mut p = launcher.launch("cat", &[], &cwd).unwrap();
+    let body = r#"{"uri":"file:///@ssh/sshd/tmp/a.rs"}"#;
+    p.stdin.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+    let mut got = vec![0u8; 256];
+    let n = tokio::time::timeout(std::time::Duration::from_secs(10), p.stdout.read(&mut got)).await.expect("an answer").unwrap();
+    let text = String::from_utf8_lossy(&got[..n]).into_owned();
+    assert!(text.ends_with(body), "{text}");
+    assert!(text.starts_with(&format!("Content-Length: {}\r\n", body.len())), "{text}");
+}

@@ -231,7 +231,7 @@ fn merge(base: &Value, patch: &Value) -> Value {
 /// `{root}` and `{root_uri}` in the strings of `v`: the server's root (ESLint's `workspaceFolder`).
 fn with_root(v: &Value, root: &Path) -> Value {
     match v {
-        Value::String(s) => Value::String(s.replace("{root_uri}", &path_to_uri(root)).replace("{root}", &root.display().to_string())),
+        Value::String(s) => Value::String(s.replace("{root_uri}", &path_to_uri(root)).replace("{root}", &absinthe_core::host::split_virtual(root).map_or_else(|| root.display().to_string(), |(_, posix)| posix))),
         Value::Array(a) => a.iter().map(|x| with_root(x, root)).collect(),
         Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), with_root(x, root))).collect()),
         x => x.clone(),
