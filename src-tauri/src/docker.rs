@@ -41,8 +41,6 @@ const APPROVED: &str = "compose-approved";
 
 struct Live {
     endpoint: String,
-    /// The SSH forward to the host's Docker socket, when the panel shows a remote engine.
-    _tunnel: Option<absinthe_remote::tunnel::Tunnel>,
     watcher: Watcher,
     forward: tauri::async_runtime::JoinHandle<()>,
     /// The followed container: at most one, the panel's log.
@@ -105,14 +103,20 @@ pub async fn ensure_open(core: &Core) -> Result<DockerView, String> {
         return Ok(l.watcher.view());
     }
     let remote = current_host(core);
-    let mut tunnel = None;
     let state = match &remote {
         Some(alias) => {
             let conn = absinthe_remote::host::connection(alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
-            // shortcut: the standard socket; a rootless or relocated Docker needs its path in the host's settings.
-            let t = absinthe_remote::tunnel::Tunnel::open(conn, absinthe_remote::tunnel::Target::Unix("/var/run/docker.sock".into())).await.map_err(|e| e.to_string())?;
-            let endpoint = format!("tcp://127.0.0.1:{}", t.port);
-            tunnel = Some(t);
+            // Each engine connection is its own SSH channel to the host's socket: no port opens on this machine, so no
+            // other local process can reach the Docker API. shortcut: the standard socket (rootless Docker needs its path).
+            let target = absinthe_remote::tunnel::Target::Unix("/var/run/docker.sock".into());
+            absinthe_docker::dial::register(alias, Arc::new(move || {
+                let (conn, target) = (conn.clone(), target.clone());
+                Box::pin(async move {
+                    let channel = conn.open_forward(&target, "127.0.0.1", 0).await.map_err(|e| std::io::Error::other(e.to_string()))?;
+                    Ok(Box::new(channel.into_stream()) as Box<dyn absinthe_docker::dial::Stream>)
+                })
+            }));
+            let endpoint = format!("dial://{alias}");
             match Engine::connect(&endpoint).map_err(|e| e.to_string())?.version().await {
                 Ok(version) => DockerState::Running { version, context: Some(format!("ssh://{alias}")), endpoint },
                 Err(e) => return Ok(DockerView { state: DockerState::Error { message: format!("Docker ne répond pas sur « {alias} » ({e})") }, snapshot: None }),
@@ -134,7 +138,7 @@ pub async fn ensure_open(core: &Core) -> Result<DockerView, String> {
             sink.to_all(CoreEvent::DockerView { view: serde_json::to_value(&view).unwrap_or_default() });
         }
     });
-    *live = Some(Live { endpoint, _tunnel: tunnel, watcher, forward, logs: None });
+    *live = Some(Live { endpoint, watcher, forward, logs: None });
     Ok(DockerView { state, snapshot: None })
 }
 

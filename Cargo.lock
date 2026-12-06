@@ -121,9 +121,13 @@ dependencies = [
  "absinthe-project",
  "bollard",
  "futures-util",
+ "http",
+ "hyper",
+ "hyper-util",
  "serde",
  "serde_json",
  "tokio",
+ "tower-service",
 ]
 
 [[package]]

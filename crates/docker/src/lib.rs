@@ -4,6 +4,7 @@
 pub mod completion;
 pub mod compose;
 pub mod detect;
+pub mod dial;
 pub mod engine;
 pub mod logs;
 pub mod model;

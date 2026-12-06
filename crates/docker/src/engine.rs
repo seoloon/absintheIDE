@@ -30,6 +30,18 @@ impl Engine {
 
     /// `npipe://`, `unix://` or `tcp://`; `ssh://` is the IDE's SSH connection's job.
     pub fn connect(endpoint: &str) -> Result<Engine, DockerError> {
+        if let Some(name) = endpoint.strip_prefix("dial://") {
+            let dial = crate::dial::find(name).ok_or_else(|| DockerError::Unreachable { message: format!("« {name} » n'est pas connecté") })?;
+            let mut builder = hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new());
+            builder.pool_max_idle_per_host(0);
+            let client = std::sync::Arc::new(builder.build(crate::dial::Connector(dial)));
+            let version = bollard::ClientVersion { major_version: 1, minor_version: 44 };
+            let transport = move |req: bollard::BollardRequest| {
+                let client = client.clone();
+                Box::pin(async move { client.request(req).await.map_err(bollard::errors::Error::from) }) as std::pin::Pin<Box<dyn std::future::Future<Output = Result<_, bollard::errors::Error>> + Send>>
+            };
+            return Ok(Engine { docker: Docker::connect_with_custom_transport(transport, Some("http://docker"), 120, &version)? });
+        }
         if endpoint.starts_with("ssh://") {
             return Err(DockerError::NeedsSshConnection);
         }

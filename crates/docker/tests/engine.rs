@@ -24,3 +24,19 @@ async fn snapshot_groups_compose_by_label() {
 fn ssh_endpoint_is_for_the_ide_connection() {
     assert!(matches!(Engine::connect("ssh://me@host"), Err(absinthe_docker::DockerError::NeedsSshConnection)));
 }
+
+/// The engine reached through connections the application dials itself (what an SSH channel is): snapshots and
+/// streaming reads work, and no listener is needed on this machine.
+#[tokio::test]
+async fn dialed_engine_answers_without_a_listener() {
+    let fake = Fake::start().await;
+    *fake.containers.lock().unwrap() = r#"[{"Id":"a1","Names":["/x"],"Image":"alpine","State":"running","Status":"Up","Labels":{},"Created":1}]"#.into();
+    let addr = fake.endpoint().trim_start_matches("tcp://").to_string();
+    absinthe_docker::dial::register("fake", std::sync::Arc::new(move || {
+        let addr = addr.clone();
+        Box::pin(async move { Ok(Box::new(tokio::net::TcpStream::connect(addr).await?) as Box<dyn absinthe_docker::dial::Stream>) })
+    }));
+    let engine = Engine::connect("dial://fake").unwrap();
+    assert_eq!(engine.snapshot().await.unwrap().containers[0].name, "x");
+    assert!(matches!(Engine::connect("dial://nobody"), Err(absinthe_docker::DockerError::Unreachable { .. })));
+}
