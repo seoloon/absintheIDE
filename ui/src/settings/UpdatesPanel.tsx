@@ -86,12 +86,12 @@ export function UpdatesPanel() {
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-6 py-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
+      <div className="flex min-w-[min(220px,100%)] flex-1 flex-col gap-0.5">
         <span className="text-[13px]">{label}</span>
         {hint && <span className="text-xs text-text-muted">{hint}</span>}
       </div>
-      {children}
+      <div className="max-w-full [&>*]:max-w-full">{children}</div>
     </div>
   );
 }

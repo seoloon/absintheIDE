@@ -508,9 +508,9 @@ impl SessionManager {
             None => copy.changed_files().await.map_err(SessionError::Io)?,
         };
         let mut out = Vec::with_capacity(paths.len());
-        for path in paths {
-            // `base` and `current` refuse a path outside the copy.
-            let base = copy.base(&path).await.map_err(SessionError::Io)?;
+        // `bases` and `current` refuse a path outside the copy.
+        let bases = copy.bases(&paths).await.map_err(SessionError::Io)?;
+        for (path, base) in paths.into_iter().zip(bases) {
             let agent = copy.current(&path).map_err(SessionError::Io)?;
             out.push((path, base, agent));
         }

@@ -7,9 +7,8 @@
 @import "./workbench/dockview-theme.css";
 @import "@xterm/xterm/css/xterm.css";
 
-/* Density setting (design jet-01): comfortable 26 / 21 px, compact 22 / 19 px (list row / code line). */
+/* List row / code line heights (design jet-01): 26 / 21 px. « Taille de l'interface » zooms the whole webview. */
 :root { --absinthe-row: 26px; --absinthe-code-line: 21px; }
-:root[data-density="compact"] { --absinthe-row: 22px; --absinthe-code-line: 19px; }
 
 /* A list whose right badges must not move (palette, jet-01): its scrollbar gutter always reserved (cscl-ui's thin
    scrollbar, 10 px) and set over its 6 px right padding and the panel's edge, so the rows end where the mockup puts

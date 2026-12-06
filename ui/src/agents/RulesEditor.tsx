@@ -9,7 +9,7 @@ interface Rules { shipped: Rule[]; global: Rule[]; project: Rule[] }
 
 const VERDICT = { always: ["Toujours", "text-accent border-[color-mix(in_srgb,var(--color-accent)_55%,transparent)] bg-accent-muted"], ask: ["Demander", "text-accent-2 border-[color-mix(in_srgb,var(--color-accent-2)_55%,transparent)] bg-[color-mix(in_srgb,var(--color-accent-2)_14%,transparent)]"], never: ["Jamais", "text-danger border-[color-mix(in_srgb,var(--color-danger)_55%,transparent)] bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)]"] } as const;
 const KINDS: [string, string][] = [["execute", "Commande"], ["edit", "Modification"], ["read", "Lecture"], ["delete", "Suppression"], ["fetch", "Réseau"]];
-const field = "h-7 min-w-0 flex-1 rounded-md border border-border bg-surface-raised px-1.5 text-[12px] text-text";
+const field = "h-7 min-w-[110px] flex-1 rounded-md border border-border bg-surface-raised px-1.5 text-[12px] text-text";
 
 /** « Règles » (jet-01 Agents): what the IDE answers before a card is shown. A shipped rule is read-only; the project's
  * and the global ones are added and removed here. « Jamais » holds against « Toujours » and against modes; it is a
@@ -56,7 +56,7 @@ export function RulesEditor({ workspace }: { workspace: number }) {
         </div>
       ))}
       <div className="flex flex-col gap-2 border-t border-border pt-3">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <select aria-label="Type d’action" value={kind} onChange={(e) => setKind(e.target.value)} className={field}>{KINDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           <select aria-label="Réponse" value={verdict} onChange={(e) => setVerdict(e.target.value as Rule["verdict"])} className={field}>{(["always", "ask", "never"] as const).map((v) => <option key={v} value={v}>{VERDICT[v][0]}</option>)}</select>
           <select aria-label="Portée" value={scope} onChange={(e) => setScope(e.target.value as Rule["scope"])} className={field}><option value="project">Projet</option><option value="global">Global</option></select>

@@ -21,16 +21,18 @@ export function SessionRow({ s, files, here, on, onOpen, onMenu }: {
       onClick={onOpen}
       onContextMenu={onMenu}
       aria-current={on}
-      className={`flex w-full items-center gap-3 rounded-[10px] px-2.5 py-2 text-left ${on ? "bg-accent-muted" : "hover:bg-surface-hover"}`}
+      className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left ${on ? "bg-accent-muted" : "hover:bg-surface-hover"}`}
     >
       <span title={agentName(s.agent)} className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-raised font-mono text-[12px] font-semibold text-text">
         {agentBadge(s.agent)}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[14px] font-medium text-text">{s.title === "Nouvelle session" ? agentName(s.agent) : s.title}</span>
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text" title={s.title}>{s.title === "Nouvelle session" ? agentName(s.agent) : s.title}</span>
+          {badge && <span className={`shrink-0 rounded-full border px-2 py-[1px] text-[10px] font-semibold uppercase tracking-[0.04em] ${TONE[badge.tone]}`}>{badge.label}</span>}
+        </span>
         <span className="truncate text-[12px] text-text-muted">{subtitleOf(s, files, here, agentName)}</span>
       </span>
-      {badge && <span className={`shrink-0 rounded-full border px-2 py-[1px] text-[10px] font-semibold uppercase tracking-[0.04em] ${TONE[badge.tone]}`}>{badge.label}</span>}
     </button>
   );
 }

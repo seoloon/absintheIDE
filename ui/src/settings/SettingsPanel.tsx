@@ -33,8 +33,8 @@ export function SettingsPanel(_: IDockviewPanelProps) {
     return () => void listeners.delete(take);
   }, []);
   return (
-    <div className="h-full overflow-auto bg-surface">
-      <div className="mx-auto max-w-2xl px-8 py-6">
+    <div className="@container h-full overflow-auto bg-surface">
+      <div className="mx-auto max-w-2xl px-4 py-6 @min-[560px]:px-8">
         <h1 className="pb-3 text-lg font-semibold">Réglages</h1>
         <Tabs<Tab> ariaLabel="Réglages" value={tab} onChange={setTab} className="mb-5" tabs={[{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }]} />
         {tab === "general" ? <SettingsForm /> : tab === "keys" ? <KeybindingsPanel /> : tab === "modules" ? <ModulesPanel /> : tab === "agents" ? <AgentsSettings /> : tab === "mcp" ? <McpSettings /> : tab === "updates" ? <UpdatesPanel /> : <SecurityPanel />}

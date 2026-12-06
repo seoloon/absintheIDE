@@ -33,7 +33,7 @@ export async function applyPreset(dock: DockviewApi, windowLabel: string, preset
     if (Math.abs(g.api.width - want) >= 0.5) g.api.setSize({ width: 2 * want - g.api.width });
   };
   fit("agentSessions", 300);
-  fit("agentSettings", 300);
+  fit("agentSettings", 280);
   // The conversation takes what the columns leave, the editors keeping a strip.
-  fit("agentConversation", Math.max(480, dock.width - 2 * 300 - 200));
+  fit("agentConversation", Math.max(480, dock.width - 580 - 160));
 }

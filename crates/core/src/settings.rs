@@ -20,15 +20,6 @@ pub enum Theme {
     System,
 }
 
-/// Row and code line heights (design jet-01: comfortable 26/21 px, compact 22/19 px).
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum Density {
-    #[default]
-    Comfortable,
-    Compact,
-}
-
 /// Which releases « Mises à jour » follows: `Beta` also sees `-beta.N` versions.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -42,7 +33,8 @@ pub enum UpdateChannel {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub theme: Theme,
-    pub density: Density,
+    /// « Taille de l'interface »: the whole interface's zoom factor (0.5 to 2, 1 by default).
+    pub ui_scale: f64,
     /// Types and parameter names shown in the code by the language server.
     pub inlay_hints: bool,
     /// rust-analyzer checks with `cargo clippy` instead of `cargo check`.
@@ -71,7 +63,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             theme: Theme::default(),
-            density: Density::default(),
+            ui_scale: 1.0,
             inlay_hints: true,
             clippy_check: false,
             format_on_save: Vec::new(),
@@ -152,7 +144,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, update_channel: UpdateChannel::Beta, update_auto_check: false };
+        let s = Settings { theme: Theme::System, ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, update_channel: UpdateChannel::Beta, update_auto_check: false };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }

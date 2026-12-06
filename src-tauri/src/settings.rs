@@ -28,7 +28,7 @@ pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Setti
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    // Theme or density changes are none of the servers' business.
+    // Theme or interface size changes are none of the servers' business.
     if before.clippy_check != settings.clippy_check {
         apply_to_servers(&core.lsp, &settings);
     }

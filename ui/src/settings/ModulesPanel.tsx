@@ -97,8 +97,8 @@ export function ModulesPanel() {
       ) : (
         <div className="divide-y divide-border">
           {modules.map((m) => (
-            <div key={m.id} className="flex items-center gap-6 py-3" onContextMenu={(e) => onRowMenu(e, m)}>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div key={m.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3" onContextMenu={(e) => onRowMenu(e, m)}>
+              <div className="flex min-w-[min(220px,100%)] flex-1 flex-col gap-0.5">
                 <span className="text-[13px]">
                   {m.id} <span className="font-mono text-[12px] text-text-muted">{m.version ?? "introuvable"}</span>
                 </span>

@@ -178,6 +178,26 @@ impl SessionCopy {
         }
     }
 
+    /// `base` of many files: a missing one costs no process, the rest are read together (200 files: seconds, not a
+    /// minute).
+    pub async fn bases(&self, paths: &[String]) -> io::Result<Vec<Option<Vec<u8>>>> {
+        let mut out: Vec<Option<Vec<u8>>> = vec![None; paths.len()];
+        let mut from_git = Vec::new();
+        for (i, path) in paths.iter().enumerate() {
+            match self.kept_base(path)? {
+                Some(kept) => out[i] = kept,
+                None => from_git.push(i),
+            }
+        }
+        if let (CopyKind::Worktree { head_oid, .. }, Some(git), false) = (&self.kind, &self.git, from_git.is_empty()) {
+            let wanted: Vec<String> = from_git.iter().map(|i| paths[*i].clone()).collect();
+            for (i, text) in from_git.iter().zip(git.files_at(head_oid, &wanted).await.map_err(git_error)?) {
+                out[*i] = text;
+            }
+        }
+        Ok(out)
+    }
+
     /// The file in the copy now.
     pub fn current(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
         read(&self.root.join(rel(path)?))

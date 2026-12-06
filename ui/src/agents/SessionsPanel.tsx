@@ -79,11 +79,11 @@ export function SessionsPanel(props: IDockviewPanelProps) {
         <span className="flex-1">Sessions</span>
         <Button size="sm" variant="secondary" onClick={() => setCreating(true)}><Plus size={14} strokeWidth={1.75} />Nouvelle</Button>
       </PanelHeading>
-      <div role="radiogroup" aria-label="Filtre" className="flex shrink-0 gap-1 px-3 pb-2">
+      <div role="radiogroup" aria-label="Filtre" className="flex shrink-0 flex-wrap gap-1 px-3 pb-2">
         {FILTERS.map(([id, label]) => (
           <button
             key={id} type="button" role="radio" aria-checked={filter === id} onClick={() => setFilter(id)}
-            className={`h-7 rounded-lg px-3 text-[13px] ${filter === id ? "bg-accent-muted font-medium text-accent" : "text-text-muted hover:bg-surface-hover hover:text-text"}`}
+            className={`h-7 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] ${filter === id ? "bg-accent-muted font-medium text-accent" : "text-text-muted hover:bg-surface-hover hover:text-text"}`}
           >
             {label} {counts[id] > 0 && <span className="tabular-nums">{counts[id]}</span>}
           </button>

@@ -62,7 +62,7 @@ export function AgentsSettings() {
         const version = d.state === "installed" || d.state === "needsAuth" ? d.version : null;
         return (
           <div key={id} className="flex flex-col gap-2 rounded-[10px] border border-border bg-surface-raised px-3 py-2.5">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Icon size={15} strokeWidth={1.75} className={`shrink-0 ${tone}`} />
               <span className="font-medium">{agentName(id)}</span>
               <span className="text-[12px] text-text-muted">{text}{version ? ` · ${version}` : ""}</span>

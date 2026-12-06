@@ -5,16 +5,17 @@ import { core } from "../lib/core";
 import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
 import { useShortcutLabel } from "../workbench/shortcuts";
-import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Density, type Theme } from "../lib/settings";
+import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Theme, UI_SCALES } from "../lib/settings";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-6 py-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+    // Narrow (the home window, a small panel): the control drops under its label instead of squeezing it.
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
+      <div className="flex min-w-[min(220px,100%)] flex-1 flex-col gap-0.5">
         <span className="text-[13px]">{label}</span>
         {hint && <span className="text-xs text-text-muted">{hint}</span>}
       </div>
-      {children}
+      <div className="max-w-full [&>*]:max-w-full">{children}</div>
     </div>
   );
 }
@@ -35,12 +36,12 @@ export function SettingsForm() {
             options={[{ value: "dark", label: "Sombre" }, { value: "light", label: "Clair" }, { value: "system", label: "Système" }]}
           />
         </Row>
-        <Row label="Densité" hint="Hauteur des lignes de liste et de code.">
-          <Segmented<Density>
-            ariaLabel="Densité"
-            value={s.density}
-            onChange={(density) => void updateSettings({ density })}
-            options={[{ value: "comfortable", label: "Confortable" }, { value: "compact", label: "Compacte" }]}
+        <Row label="Taille de l’interface" hint="Agrandit ou réduit tout l’IDE, de ×0,5 à ×2.">
+          <Segmented<string>
+            ariaLabel="Taille de l’interface"
+            value={String(UI_SCALES.reduce((a, b) => (Math.abs(b - s.uiScale) < Math.abs(a - s.uiScale) ? b : a)))}
+            onChange={(v) => void updateSettings({ uiScale: Number(v) })}
+            options={UI_SCALES.map((v) => ({ value: String(v), label: `×${String(v).replace(".", ",")}` }))}
           />
         </Row>
       </div>

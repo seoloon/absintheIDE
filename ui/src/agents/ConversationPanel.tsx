@@ -48,7 +48,7 @@ function age(created: number, now: number): string {
 }
 
 /** The panel's width from which it shows the header and the plan column. */
-const WIDE = 820;
+const WIDE = 560;
 const remembered = (panel: string) => localStorage.getItem(`absinthe.agents.session.${panel}`);
 
 /** « Agents » (jet-01 Main, right column): the project's sessions as tabs (a dot for their state), « + » (choose the

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Check, CircleAlert, CircleHelp, X } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { agentName } from "./agentsStore";
+import { useWorkbench } from "../workbench/context";
+import { askSettingsTab } from "../settings/SettingsPanel";
 
 type Detection =
   | { state: "missing" } | { state: "installed"; version: string | null } | { state: "needsAuth"; version: string | null } | { state: "broken"; message: string };
@@ -14,8 +16,9 @@ const LABEL = (d: Detection) =>
   : ["absent", X, "text-text-muted"] as const;
 
 /** « AGENTS DÉTECTÉS » (jet-01 Agents): what the machine has, one line each. Detection only: « Installer », « Mettre à
- * jour » and « Se connecter » come with Réglages › Agents (Task 10), not before they work (preflight F29). */
+ * jour » and « Se connecter » are in Réglages › Agents (« Gérer »). */
 export function DetectedAgents() {
+  const { showPanel } = useWorkbench();
   const [list, setList] = useState<Detected[] | null>(null);
   useEffect(() => {
     let alive = true;
@@ -24,7 +27,10 @@ export function DetectedAgents() {
   }, []);
   return (
     <div className="shrink-0 border-t border-border px-3.5 py-3">
-      <h3 className="pb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Agents détectés</h3>
+      <div className="flex items-center pb-1.5">
+        <h3 className="flex-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Agents détectés</h3>
+        <button type="button" onClick={() => { showPanel("settings"); askSettingsTab("agents"); }} className="text-[12px] text-accent hover:underline">Gérer</button>
+      </div>
       {list === null && <p className="text-[12px] text-text-muted">Recherche…</p>}
       {list?.map(([id, d]) => {
         const [text, Icon, tone] = LABEL(d);

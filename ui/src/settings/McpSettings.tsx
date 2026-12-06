@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { createElement, useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Download, KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, DropdownMenu, InlineBanner, Modal, TextField, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
@@ -83,6 +83,18 @@ export function McpSettings() {
     const found = await invoke<Server[]>("mcp_import", { workspace: workspace.id, from }).catch((e) => { void fail(String((e as { message?: string })?.message ?? e)); return [] as Server[]; });
     const fresh = found.filter((s) => !(list?.servers ?? []).some((x) => x.name === s.name));
     if (!fresh.length) return void (found.length && dialogs.confirm({ title: "Rien à importer", body: "Ces serveurs sont déjà dans la liste.", confirmLabel: "Fermer", destructive: false }));
+    // An imported server is a program the agents will start: its exact command is read first.
+    const ok = await dialogs.confirm({
+      title: `Importer ${fresh.length} serveur${fresh.length > 1 ? "s" : ""} MCP ?`,
+      body: createElement("div", { className: "flex flex-col gap-1.5 text-[12.5px]" },
+        createElement("p", null, "Les agents lanceront ces commandes (ou contacteront ces adresses) au démarrage de leurs sessions :"),
+        ...fresh.map((s) => createElement("pre", { key: s.name, className: "overflow-x-auto rounded-md border border-border bg-surface-raised px-2 py-1.5 font-mono text-[11.5px]" },
+          `${s.name} : ${s.url ?? `${s.command} ${(s.args ?? []).join(" ")}`}`,
+          ...(Object.keys({ ...s.env, ...s.headers }).length ? [`\nvariables : ${Object.keys({ ...s.env, ...s.headers }).join(", ")}`] : [])))),
+      confirmLabel: "Importer",
+      destructive: false,
+    });
+    if (ok !== true) return;
     await write([...(list?.servers ?? []), ...fresh]);
   };
   const importItems: MenuEntry[] = [

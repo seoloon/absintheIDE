@@ -1,22 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 /** User settings: stored by the core (settings.json), shared by every window. */
 export type Theme = "dark" | "light" | "system";
 export type UpdateChannel = "stable" | "beta";
-export type Density = "comfortable" | "compact";
+/** « Taille de l'interface »: the zoom factors offered. */
+export const UI_SCALES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 /** `formatOnSave`: the `FORMAT_LANGUAGES` formatted before saving. */
 /** `gitPath`: the `git` to run (`null`: the PATH's, then the IDE's MinGit); `gitFetchMinutes`: 0 = never. */
 /** `terminalShell`: the program of new terminals (`null`: the default one); `terminalSuggestions`: the terminals' menu. */
 export interface Settings {
-  theme: Theme; density: Density; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[];
+  theme: Theme; uiScale: number; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[];
   gitPath: string | null; gitFetchMinutes: number; gitForceWithLease: boolean;
   shellIntegration: boolean; terminalShell: string | null; terminalSuggestions: boolean;
   updateChannel: UpdateChannel; updateAutoCheck: boolean;
 }
 
 let current: Settings = {
-  theme: "dark", density: "comfortable", inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
+  theme: "dark", uiScale: 1, inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
   shellIntegration: true, terminalShell: null, terminalSuggestions: true, updateChannel: "stable", updateAutoCheck: true,
 };
 
@@ -45,7 +47,8 @@ function apply() {
   const light = current.theme === "light" || (current.theme === "system" && media.matches);
   if (light) root.dataset.theme = "light";
   else delete root.dataset.theme;
-  root.dataset.density = current.density;
+  // The whole interface, popovers and dock included: the webview's own zoom (the same on every system).
+  void getCurrentWebview().setZoom(Math.min(2, Math.max(0.5, current.uiScale || 1))).catch(() => {});
   listeners.forEach((l) => l());
 }
 

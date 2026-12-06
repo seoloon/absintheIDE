@@ -321,3 +321,27 @@ mod git {
         assert_eq!(file.graph[2].edges.len(), 1);
     }
 }
+
+#[tokio::test]
+async fn files_at_reads_many_files_like_file_at() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, true);
+    for i in 0..12 {
+        std::fs::write(dir.join(format!("f{i}.txt")), format!("one {i}\n")).unwrap();
+    }
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-q", "-m", "files"]);
+    let oid = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let repo = open(dir).await;
+    let mut paths: Vec<String> = (0..12).map(|i| format!("f{i}.txt")).collect();
+    paths.insert(3, "absent.txt".into());
+    paths.push("sub/missing.txt".into());
+    let got = repo.files_at(&oid, &paths).await.unwrap();
+    assert_eq!(got.len(), paths.len());
+    for (path, text) in paths.iter().zip(&got) {
+        assert_eq!(text, &repo.file_at(Rev::Commit(oid.clone()), path).await.unwrap(), "{path}");
+    }
+    assert_eq!(got[3], None);
+    assert!(matches!(repo.files_at("-x", &paths).await, Err(GitError::Failed { .. })));
+}

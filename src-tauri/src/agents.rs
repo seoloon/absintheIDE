@@ -231,10 +231,15 @@ async fn user_view(core: &Core, ws: Option<WorkspaceId>, root: &Path, path: &str
 
 /// The session's proposals now (conception §4.3), with each changed file's base and agent bytes.
 async fn proposals(app: &AppHandle, id: &SessionId) -> Result<(SessionInfo, Option<WorkspaceId>, Vec<FileProposal>, Vec<(String, apply::Sides)>), String> {
+    proposals_of(app, id, None).await
+}
+
+/// `proposals` for these paths only (`None`: every changed file): one file's review does not compare the others.
+async fn proposals_of(app: &AppHandle, id: &SessionId, only: Option<Vec<String>>) -> Result<(SessionInfo, Option<WorkspaceId>, Vec<FileProposal>, Vec<(String, apply::Sides)>), String> {
     let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
     let info = agents.info(id)?;
     let ws = workspace_of(&core, &info.project).await;
-    let files = agents.manager.files(id, None).await.map_err(|e| e.to_string())?;
+    let files = agents.manager.files(id, only).await.map_err(|e| e.to_string())?;
     let mut users = Vec::with_capacity(files.len());
     for (path, ..) in &files {
         users.push(user_view(&core, ws, &info.project, path).await);
@@ -621,6 +626,10 @@ pub async fn mcp_import(app: AppHandle, workspace: WorkspaceId, from: String) ->
     match from.as_str() {
         "claude" => {
             let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or("projet fermé")?;
+            // A repository file starts programs: its servers are only read once the project's agent files are confirmed.
+            if !matches!(repo_config::check(&core.store, &root), repo_config::ConfigTrust::Trusted) {
+                return Err("les fichiers de configuration des agents de ce projet ne sont pas confirmés : démarrez une session pour les relire et les approuver, puis réessayez".into());
+            }
             match std::fs::read_to_string(root.join(".mcp.json")) {
                 Ok(text) => absinthe_agents::mcp::import_claude(&text),
                 Err(_) => Err("pas de .mcp.json dans ce projet".into()),
@@ -848,7 +857,11 @@ pub struct ProposalFile {
 
 #[tauri::command]
 pub async fn proposals_file(app: AppHandle, session: SessionId, path: String) -> Result<ProposalFile, String> {
-    let (info, ws, found, sides) = proposals(&app, &session).await?;
+    // One file is compared alone, unless it is created or deleted: it may be half of a rename, which needs the others.
+    let (mut info, mut ws, mut found, mut sides) = proposals_of(&app, &session, Some(vec![path.clone()])).await?;
+    if found.iter().any(|p| matches!(p, FileProposal::Created { .. } | FileProposal::Deleted { .. })) {
+        (info, ws, found, sides) = proposals(&app, &session).await?;
+    }
     let text = |b: &Option<Vec<u8>>| b.as_ref().map(|b| String::from_utf8_lossy(b).into_owned());
     let (base, agent) = sides.iter().find(|(p, _)| *p == path).map(|(_, s)| (text(&s.0), text(&s.1))).unwrap_or_default();
     let user = text(&user_view(&app.state::<Core>(), ws, &info.project, &path).await);

@@ -110,7 +110,7 @@ export function SearchPanel(props: IDockviewPanelProps) {
 
   const allFolded = r.files.length > 0 && r.files.every((f) => folded.has(f.path));
 
-  // The virtual list: only the rows in view are in the DOM (row height from the density setting).
+  // The virtual list: only the rows in view are in the DOM (row height: --absinthe-row).
   const list = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const [rowHeight, setRowHeight] = useState(26);

@@ -167,6 +167,35 @@ impl Repo {
         Ok(worktrees)
     }
 
+    /// Many files of one commit at once: one `ls-tree` says which exist (an absent one costs no process), the others are
+    /// read eight at a time. Same answers as `file_at(Rev::Commit(oid), path)` for each path, in order.
+    pub async fn files_at(&self, oid: &str, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, GitError> {
+        if oid.starts_with('-') {
+            return Err(GitError::Failed { command: format!("git ls-tree {oid}"), stderr: format!("Révision invalide : {oid}"), code: -1 });
+        }
+        let mut present = std::collections::HashSet::new();
+        for chunk in paths.chunks(100) {
+            let mut args = vec!["ls-tree", "-r", "-z", "--name-only", "--end-of-options", oid, "--"];
+            args.extend(chunk.iter().map(String::as_str));
+            let out = self.read(&args).await?;
+            present.extend(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()));
+        }
+        let mut out: Vec<Option<Vec<u8>>> = vec![None; paths.len()];
+        let wanted: Vec<usize> = (0..paths.len()).filter(|i| present.contains(&paths[*i])).collect();
+        for batch in wanted.chunks(8) {
+            let mut set = tokio::task::JoinSet::new();
+            for &i in batch {
+                let (repo, oid, path) = (self.clone(), oid.to_string(), paths[i].clone());
+                set.spawn(async move { (i, repo.file_at(Rev::Commit(oid), &path).await) });
+            }
+            while let Some(done) = set.join_next().await {
+                let (i, read) = done.map_err(|e| GitError::Failed { command: "git cat-file".into(), stderr: e.to_string(), code: -1 })?;
+                out[i] = read?;
+            }
+        }
+        Ok(out)
+    }
+
     /// `path` (from the root, `/`-separated) at `rev`, through the output filters (end of lines, LFS) so it compares
     /// with the working copy. `None` when it does not exist there; an error when git fails to read it (a filter that
     /// fails, a damaged object, an unknown commit).

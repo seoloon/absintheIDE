@@ -1,5 +1,8 @@
 import type { IDockviewPanelProps } from "dockview-react";
-import { Check, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Check, Plug, X } from "lucide-react";
+import { askSettingsTab } from "../settings/SettingsPanel";
 import { core } from "../lib/core";
 import { useFail } from "../lib/clipboard";
 import { PanelHeading } from "../dock/PanelHeading";
@@ -14,11 +17,19 @@ const MODE_LABEL: Record<string, string> = { default: "Demander", acceptEdits: "
 const HIDDEN_MODES = ["bypassPermissions"];
 
 /** « RÉGLAGES DE LA SESSION » (jet-01 Agents, right column), for the session the conversation shows: the permission
- * mode (the modes the agent announces), what the session may touch, and the rules. MCP servers come with
- * Réglages › MCP (Task 10): nothing is shown for them before they work (preflight F29). */
+ * mode (the modes the agent announces), what the session may touch, and the rules. the MCP servers
+ * a session gets (managed in Réglages › MCP). */
 export function SessionSettingsPanel(props: IDockviewPanelProps) {
-  const { workspace } = useWorkbench();
+  const { workspace, showPanel } = useWorkbench();
   const state = useAgents();
+  // The servers a session gets (the user's, and the project's once confirmed): edited in Réglages › MCP.
+  const [servers, setServers] = useState<string[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([invoke<{ servers: { name: string }[] }>("mcp_list", { workspace: null }), invoke<{ servers: { name: string }[]; unconfirmed: boolean }>("mcp_list", { workspace: workspace.id })])
+      .then(([mine, project]) => alive && setServers([...new Set([...mine.servers, ...(project.unconfirmed ? [] : project.servers)].map((x) => x.name))]), () => {});
+    return () => { alive = false; };
+  }, [workspace.id]);
   const selected = useSelectedSession();
   const fail = useFail();
   const open = openSessions(state);
@@ -60,6 +71,14 @@ export function SessionSettingsPanel(props: IDockviewPanelProps) {
         <section>
           <h3 className={h}>Règles</h3>
           <RulesEditor workspace={workspace.id} />
+        </section>
+        <section>
+          <h3 className={h}>Serveurs MCP</h3>
+          <ul className="flex flex-col gap-1.5">
+            {servers.map((n) => <li key={n} className="flex items-center gap-2 text-[13px]"><Plug size={15} strokeWidth={1.75} className="shrink-0 text-text-muted" />{n}</li>)}
+          </ul>
+          {servers.length === 0 && <p className="text-[12.5px] text-text-muted">Aucun serveur.</p>}
+          <button type="button" onClick={() => { showPanel("settings"); askSettingsTab("mcp"); }} className="mt-2 text-[12.5px] text-accent hover:underline">Gérer les serveurs…</button>
         </section>
         {!s && <p className="text-[12.5px] text-text-muted">Aucune session ouverte dans ce projet : le mode et l’accès apparaissent avec elle.</p>}
       </div>
