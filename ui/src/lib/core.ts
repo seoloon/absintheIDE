@@ -55,6 +55,7 @@ export type CoreEvent =
   | { type: "dbProvision"; step: string }
   | { type: "cloneProgress"; id: string; line: string }
   | { type: "sshPrompt"; id: string; alias: string; prompt: unknown }
+  | { type: "sshStatus"; alias: string; state: string; message: string | null }
   | { type: "environmentChanged"; workspace: number; name: string }
   | { type: "dbQuery"; console: string; update: unknown }
   | { type: "dockerView"; view: unknown }
@@ -226,6 +227,10 @@ export const core = {
   recentProjects: () => invoke<RecentProject[]>("recent_projects"),
   homeOverview: (paths: string[]) => invoke<HomeOverview[]>("home_overview", { paths }),
   homeDetect: (path: string) => invoke<HomeFound>("home_detect", { path }),
+  sshStatus: () => invoke<SshHost[]>("ssh_status"),
+  sshDisconnect: (alias: string) => invoke<void>("ssh_disconnect", { alias }),
+  sshInspect: (alias: string) => invoke<SshInspect>("ssh_inspect", { alias }),
+  sshForward: (alias: string, port: number, stop = false) => invoke<number>("ssh_forward", { alias, port, stop }),
   sshHosts: () => invoke<string[]>("ssh_hosts"),
   sshConnect: (window: string, alias: string) => invoke<void>("ssh_connect", { window, alias }),
   sshAnswer: (id: string, yes: boolean, secret?: string) => invoke<void>("ssh_answer", { id, yes, secret }),
@@ -359,3 +364,8 @@ export const core = {
   proposalsReject: (session: string, ids: string[]) => invoke<void>("proposals_reject", { session, ids }),
   gitLocate: () => invoke<{ program: string; version: [number, number, number]; source: "user" | "system" | "module" }>("git_locate"),
 };
+
+/** A connected SSH host (`ssh_status`): `state` is `connected` or `reconnecting`. */
+export interface SshHost { alias: string; state: "connected" | "reconnecting" | "offline"; message: string | null; projects: number }
+
+export interface SshInspect { processes: { pid: number; cpu: number; mem: number; command: string }[]; ports: { port: number; address: string; process: string | null }[]; forwards: [number, number][] }

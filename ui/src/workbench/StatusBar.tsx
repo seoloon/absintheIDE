@@ -16,6 +16,7 @@ import { useTrustActions } from "./TrustBanner";
 import { UpdateStatus } from "./UpdateStatus";
 import { AgentsStatus } from "../agents/AgentsStatus";
 import { EnvironmentPicker } from "./EnvironmentPicker";
+import { SshStatusItem } from "../ssh/SshStatusItem";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
@@ -54,6 +55,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
       <ServerStatus />
       <TaskStatus />
       <AgentsStatus />
+      <SshStatusItem />
       <EnvironmentPicker />
       {perf && (
         <>

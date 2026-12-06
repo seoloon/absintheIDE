@@ -13,6 +13,7 @@ import wordmark from "../brand/wordmark.svg?raw";
 import { core, type HomeFound, type HomeOverview, type RecentProject } from "../lib/core";
 import { CloneDialog } from "./home/CloneDialog";
 import { SshDialog } from "./home/SshDialog";
+import { sshAlias } from "../ssh/sshStore";
 import { DetectionCard } from "./home/DetectionCard";
 import { SettingsTabs, type SettingsTab } from "../settings/SettingsPanel";
 import { isMac } from "./keymap";
@@ -79,6 +80,9 @@ export function Home({ windowLabel }: { windowLabel: string }) {
   }, [filter, recent]);
 
   const open = async (path: string) => {
+    // A remote project: its host is connected first (its questions come as cards).
+    const alias = sshAlias(path);
+    if (alias) { try { await core.sshConnect(windowLabel, alias); } catch (e) { await dialogs.confirm({ title: `Connexion à « ${alias} » impossible`, body: String(e), confirmLabel: "Fermer", destructive: false }); return; } }
     try {
       await core.openProject(path, windowLabel, target);
     } catch (e) {
@@ -196,7 +200,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                   >
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-raised text-xs font-semibold">{initials(r.name)}</span>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-                      <span className="truncate font-medium">{r.name}</span>
+                      <span className="flex items-center gap-1.5 truncate font-medium">{r.name}{sshAlias(r.path) && <span className="rounded border border-border px-1 text-[10px] font-normal uppercase text-text-muted">Distant</span>}</span>
                       <span className="truncate font-mono text-[11px] text-text-muted">{r.path}</span>
                     </span>
                     {overview[r.path]?.stack.length ? <span className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-border bg-surface-raised px-2 text-[11px] text-text-muted">{overview[r.path].stack.join(" · ")}</span> : null}

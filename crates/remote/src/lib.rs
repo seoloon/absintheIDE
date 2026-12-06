@@ -8,6 +8,7 @@ pub mod fs;
 pub mod git;
 pub mod host;
 pub mod known_hosts;
+pub mod inspect;
 pub mod lsp;
 pub mod pty;
 pub mod search;
