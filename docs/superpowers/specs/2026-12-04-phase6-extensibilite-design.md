@@ -323,13 +323,15 @@ ne correspond pas et toute version qui n'est pas plus récente (pas de retour en
   (décision de l'auteur, 2026-12-04) : l'updater télécharge directement les pièces jointes des publications, sans
   jeton. Le canal choisi passe l'URL à l'updater à l'exécution. Passer de Bêta à Stable ne
   rétrograde pas : « Vous resterez en 0.7.0-beta.2 jusqu'à la prochaine version stable plus récente. »
-- **Publication en deux temps** *(choix de l'assistant)* : le flux de CI `release.yml` (étiquette `v*`) construit et
-  signe les artefacts et crée une publication GitHub **brouillon** ; l'auteur la relit puis lance
+- **Publication en deux temps** (révisé le 2026-12-06, décision de l'auteur : **builds sur ses machines, pas de GitHub
+  Actions**) : sur l'étiquette `v<version>`, l'auteur lance `release:build` sous Windows puis sur le Mac, qui construisent
+  et signent les artefacts localement, et `release:upload`, qui les envoie dans une publication GitHub **brouillon** ; l'auteur la relit puis lance
   `scripts/release/publish-channel.mjs <version> <canal>` qui met à jour `stable.json` / `beta.json`. Les utilisateurs
   ne voient une version qu'après ce geste explicite.
 - **Clé de l'updater** (gratuite, obligatoire) : générée par l'auteur (`pnpm tauri signer generate`), protégée par une
   phrase secrète ; clé privée jamais dans le dépôt — dans le gestionnaire de mots de passe de l'auteur, une copie de
-  sauvegarde hors ligne, et les secrets GitHub `TAURI_SIGNING_PRIVATE_KEY` / `…_PASSWORD`. **Perte de la clé = plus
+  sauvegarde hors ligne, et sur les deux machines de build (`TAURI_SIGNING_PRIVATE_KEY` / `…_PASSWORD` dans
+  l'environnement au moment du build), jamais dans GitHub. **Perte de la clé = plus
   aucune mise à jour automatique possible** pour les installations existantes (réinstallation manuelle) : la sauvegarde
   est une étape de la liste de vérification. Rotation documentée : une version signée par l'ancienne clé embarque la
   nouvelle clé publique, les suivantes sont signées par la nouvelle. Les tests utilisent une **clé de test** générée
@@ -547,6 +549,6 @@ raccourcis dans les infobulles, menus et Réglages depuis `BINDINGS`.
   (`APPDATA`/`LOCALAPPDATA` redirigés), jamais celui de l'auteur.
 - **Documentation** : mdBook téléchargé dans le dossier temporaire, construction et liens.
 - **Côté auteur** (`docs/checklists/phase6.md`) : génération et sauvegarde des vraies clés (updater, index officiel),
-  secrets GitHub, première publication ; DMG arm64 et x64 sur le Mac (Gatekeeper, quarantaine des programmes livrés,
+  clé de l'updater sur les deux machines de build, première publication ; DMG arm64 et x64 sur le Mac (Gatekeeper, quarantaine des programmes livrés,
   mise à jour, Mac 8 Go) ; SmartScreen avec un installateur téléchargé ; choix de l'hébergement des mises à jour si le
   dépôt reste privé.
