@@ -7,3 +7,6 @@ src-tauri/gen/
 # Serveurs livrés : téléchargés par scripts/fetch-servers.mjs
 src-tauri/resources/servers/*
 !src-tauri/resources/servers/.gitkeep
+
+# Secrets de release (scripts/release)
+.env

@@ -1,13 +1,12 @@
 // node scripts/release/build.mjs — builds and signs the installers of THIS machine (conception phase 6 §4.1).
 // Needs: versions consistent, a clean tracked tree, tag v<version> on HEAD, TAURI_SIGNING_PRIVATE_KEY (the key or its
-// path) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD in the environment. Output: <out>/<version>/ with the installers, their
+// path) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD in the environment or in .env. Output: target/release/<platform>/<version>/ with the installers, their
 // signatures and one `latest-<platform>.json` fragment each (read by upload.mjs and publish-channel.mjs).
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fail, git, mismatches, readVersions } from "./lib.mjs";
+import { fail, git, mismatches, readVersions, releaseDir } from "./lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -23,7 +22,6 @@ export function refusals({ mismatched, dirty, tags, version, env }) {
 }
 
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-const outRoot = process.env.ABSINTHE_RELEASE_DIR ?? (process.platform === "win32" ? "D:/DEV/_build/release" : join(homedir(), "absinthe-release"));
 const targetDir = process.env.CARGO_TARGET_DIR ?? join(root, "target");
 
 function main() {
@@ -37,7 +35,7 @@ function main() {
   });
   if (problems.length) fail(`Build refusé :\n- ${problems.join("\n- ")}`);
 
-  const out = join(outRoot, version);
+  const out = releaseDir(root, version);
   mkdirSync(out, { recursive: true });
   // What to build here: tauri's --target (none: this machine's), the updater's platform key, the bundles, where they land.
   const jobs = process.platform === "win32"

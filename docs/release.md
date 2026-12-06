@@ -8,18 +8,11 @@ les fichiers de l'updater. Conception : `docs/superpowers/specs/2026-12-04-phase
 - Clé privée et phrase secrète : `D:\DEV\_release-keys\absinthe-updater.key` et `.password` (hors dépôt). **À copier dans le
   gestionnaire de mots de passe et en sauvegarde hors ligne** : sans elle, aucune installation existante ne peut plus se
   mettre à jour (réinstallation manuelle). La clé publique est dans `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`).
-- Sur chaque machine de build, avant `release:build` :
-  ```powershell
-  $env:TAURI_SIGNING_PRIVATE_KEY = "D:\DEV\_release-keys\absinthe-updater.key"
-  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Get-Content D:\DEV\_release-keys\absinthe-updater.password
-  ```
-- Sur le Mac, le chemin n'a pas à être le même : copie `absinthe-updater.key` et `.password` où tu veux (ex. `~/.absinthe-release/`) et exporte les
-  deux variables avec ce chemin :
-  ```sh
-  export TAURI_SIGNING_PRIVATE_KEY="$HOME/.absinthe-release/absinthe-updater.key"
-  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$HOME/.absinthe-release/absinthe-updater.password")"
-  ```
-  Dossier de sortie par défaut du Mac : `~/absinthe-release/<version>` (`ABSINTHE_RELEASE_DIR` le remplace, sur les deux machines).
+- Sur chaque machine de build : copier `.env.example` en `.env` à la racine (ignoré par Git) et y mettre
+  `TAURI_SIGNING_PRIVATE_KEY` (contenu du fichier `.key`, ou son chemin) et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+  Les scripts `release:*` le lisent seuls ; une vraie variable d'environnement prime.
+- Sortie des builds : `<target>/release/windows/<version>` ou `<target>/release/macos/<version>` (`target/` du dépôt, ou
+  `CARGO_TARGET_DIR` s'il est défini).
 - `gh auth login` (publications) et le dépôt GitHub **public** (l'IDE télécharge sans jeton).
 
 ## Chaque version
@@ -29,7 +22,7 @@ pnpm release:bump 0.2.0            # ou 0.2.0-beta.1 : versions + section de CHA
 # écrire les notes dans CHANGELOG.md, puis :
 cargo check                         # met Cargo.lock à jour
 git commit -am "chore: version 0.2.0" && git tag v0.2.0
-pnpm release:build                  # installateur signé de CETTE machine → D:\DEV\_build\release\0.2.0
+pnpm release:build                  # installateur signé de CETTE machine → target/release/<plateforme>/0.2.0
 pnpm release:upload 0.2.0           # publication GitHub en BROUILLON (à relancer sur le Mac pour les DMG)
 # relire le brouillon sur GitHub, le publier, puis :
 pnpm release:channel 0.2.0 stable   # ou beta : les utilisateurs voient la version à ce moment seulement

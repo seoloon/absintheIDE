@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { changelogSection, fail, gh, REPO, SEMVER } from "./lib.mjs";
+import { changelogSection, fail, gh, REPO, releaseDir, SEMVER } from "./lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -17,7 +17,7 @@ function main() {
   if (!version || !SEMVER.test(version)) fail("usage : node scripts/release/upload.mjs <version>");
   const notes = changelogSection(root, version);
   if (!notes || notes === "-") fail(`La section ${version} de CHANGELOG.md est vide : écrivez les notes de version d'abord.`);
-  const dir = join(process.env.ABSINTHE_RELEASE_DIR ?? (process.platform === "win32" ? "D:/DEV/_build/release" : join(process.env.HOME ?? "", "absinthe-release")), version);
+  const dir = releaseDir(root, version);
   const files = readdirSync(dir).filter((f) => !f.startsWith("latest-")).map((f) => join(dir, f));
   const fragments = readdirSync(dir).filter((f) => f.startsWith("latest-")).map((f) => join(dir, f));
   let exists = true;

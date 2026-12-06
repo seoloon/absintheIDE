@@ -2,6 +2,15 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// `.env` at the repo root (git-ignored): signing key and password; never overrides the real environment.
+const envFile = join(fileURLToPath(new URL("../..", import.meta.url)), ".env");
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+
+/** Where `release:build` writes and `release:upload` reads: <cargo target>/release/<windows|macos>/<version>. */
+export const releaseDir = (root, version) =>
+  join(process.env.CARGO_TARGET_DIR ?? join(root, "target"), "release", process.platform === "win32" ? "windows" : "macos", version);
 
 export const REPO = "seoloon/absintheIDE";
 export const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
