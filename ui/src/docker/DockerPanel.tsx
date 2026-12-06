@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronDown, ChevronRight, CircleStop, Copy, ExternalLink, FileSearch, Play, RefreshCw, RotateCw, SquareTerminal, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Square, Copy, ExternalLink, FileSearch, Play, RefreshCw, RotateCw, SquareTerminal, Trash2 } from "lucide-react";
 import { Button, IconButton, useContextMenu, useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui";
 import { copyText, useFail, type Fail } from "../lib/clipboard";
 import { Tooltip } from "../lib/Tooltip";
@@ -95,7 +95,7 @@ function Row({ title, sub, state, selected, cpu, grey, action, onClick, onMenu, 
       {cpu && <span className="shrink-0 text-[11px] tabular-nums text-text-muted">{cpu}</span>}
       <Tooltip label={action.label} side="top">
         <IconButton aria-label={`${action.label} ${title}`} size="sm" variant="ghost" disabled={action.disabled} onClick={(e) => { e.stopPropagation(); onAction(); }}>
-          {action.icon === "play" ? <Play size={14} strokeWidth={1.75} /> : <CircleStop size={14} strokeWidth={1.75} />}
+          {action.icon === "play" ? <Play size={14} strokeWidth={1.75} /> : <Square size={14} strokeWidth={1.75} />}
         </IconButton>
       </Tooltip>
     </div>
@@ -191,7 +191,7 @@ export function DockerPanel(props: IDockviewPanelProps) {
     const on = c.state === "running";
     const port = c.ports.find((p) => p.public);
     const entries: MenuEntry[] = [
-      on ? { type: "item", icon: CircleStop, key: "stop", label: "Arrêter", onSelect: () => act(c.id, "stop") } : { type: "item", icon: Play, key: "start", label: "Démarrer", onSelect: () => act(c.id, "start") },
+      on ? { type: "item", icon: Square, key: "stop", label: "Arrêter", onSelect: () => act(c.id, "stop") } : { type: "item", icon: Play, key: "start", label: "Démarrer", onSelect: () => act(c.id, "start") },
       { type: "item", icon: RotateCw, key: "restart", label: "Redémarrer", onSelect: () => act(c.id, "restart") },
       { type: "item", icon: SquareTerminal, key: "exec", label: "Ouvrir un terminal", disabled: !on, onSelect: () => void terminal(run, { kind: "exec", id: c.id }) },
       { type: "item", icon: FileSearch, key: "logs", label: "Journaux", onSelect: () => select(c.id) },
@@ -213,7 +213,7 @@ export function DockerPanel(props: IDockviewPanelProps) {
       ({ type: "item", icon, key, label: blockedLabel(label, restricted), danger, disabled: restricted, onSelect: () => void composeRun(run, action, [], compose) });
     menu.open(e, [
       item("up", "Démarrer le projet (up -d)", Play, "up"),
-      item("stop", "Arrêter", CircleStop, "stop"),
+      item("stop", "Arrêter", Square, "stop"),
       item("restart", "Redémarrer", RotateCw, "restart"),
       { type: "separator", key: "s" },
       item("down", "Supprimer les conteneurs (down)…", Trash2, "down", true),

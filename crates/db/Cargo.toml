@@ -1,0 +1,18 @@
+[package]
+name = "absinthe-db"
+description = "AbsintheIDE databases: native drivers behind one trait, results streamed with pause and cancel, statements classified before they run. No Tauri dependency."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+rusqlite = { version = "0.43.0", features = ["bundled", "column_decltype"] }
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"
+tokio = { version = "1.54.1", features = ["rt", "sync", "time", "macros"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
