@@ -9,6 +9,7 @@ pub mod adapter;
 pub mod detect;
 pub mod journal;
 pub mod manager;
+pub mod mcp;
 pub mod proposals;
 pub mod repo_config;
 pub mod rules;

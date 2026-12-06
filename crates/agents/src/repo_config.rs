@@ -17,7 +17,7 @@ pub const APPROVED: &str = "agent-config-approved";
 
 /// The files the agents read from the project, relative to its root, and the folders all of whose files count
 /// (settings, hooks and their scripts, plugins, extensions, rules): any of them present needs a confirmation (review I4).
-const FILES: [&str; 4] = [".mcp.json", "opencode.json", "opencode.jsonc", ".env"];
+const FILES: [&str; 5] = [".mcp.json", "opencode.json", "opencode.jsonc", ".env", ".absinthe/mcp.toml"];
 const FOLDERS: [&str; 5] = [".claude", ".codex", ".gemini", ".opencode", ".agents"];
 
 /// Whether `rel` (relative, `/`-separated) is agent configuration: one of `FILES` at the root, or anything under one

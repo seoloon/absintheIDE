@@ -543,6 +543,100 @@ pub async fn agent_terminal(
     Ok(info)
 }
 
+
+impl Agents {
+    /// The MCP servers of a session: the user's, and the project's when its file is confirmed (the launch gate asks
+    /// otherwise); secrets read from the credential store now, for this process only. A server missing a secret is left
+    /// out.
+    fn mcp_for(&self, store: &absinthe_core::persist::Store, project: &Path) -> Result<Vec<absinthe_agents::acp::types::McpServer>, String> {
+        use absinthe_agents::mcp;
+        let global = std::fs::read_to_string(self.config_dir.join("mcp.toml")).ok();
+        let file = std::fs::read_to_string(project.join(".absinthe").join("mcp.toml")).ok();
+        let trusted = matches!(repo_config::check(store, project), repo_config::ConfigTrust::Trusted);
+        let loaded = mcp::load(global.as_deref(), file.as_deref(), trusted)?;
+        let secrets = self.secrets.clone();
+        let (given, _missing) = mcp::resolve(&loaded.servers, &|key| secrets.get(key).ok().flatten());
+        Ok(given)
+    }
+}
+
+/// The servers of a list as saved (references, never values), and whether the project's file is confirmed.
+#[derive(Serialize)]
+pub struct McpList {
+    servers: Vec<absinthe_agents::mcp::McpServer>,
+    /// Only for the project's list: its file exists and is not confirmed yet.
+    unconfirmed: bool,
+}
+
+fn mcp_path(agents: &Agents, core: &Core, workspace: Option<WorkspaceId>) -> Result<PathBuf, String> {
+    match workspace {
+        None => Ok(agents.config_dir.join("mcp.toml")),
+        Some(ws) => {
+            let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
+            Ok(root.join(".absinthe").join("mcp.toml"))
+        }
+    }
+}
+
+/// « Réglages › MCP »: the user's list (`workspace: None`) or the project's.
+#[tauri::command]
+pub async fn mcp_list(app: AppHandle, workspace: Option<WorkspaceId>) -> Result<McpList, String> {
+    let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
+    let path = mcp_path(&agents, &core, workspace)?;
+    let servers = match std::fs::read_to_string(&path) {
+        Ok(text) => absinthe_agents::mcp::parse(&text)?,
+        Err(_) => Vec::new(),
+    };
+    let unconfirmed = match (workspace, path.parent().and_then(Path::parent)) {
+        (Some(_), Some(root)) if path.is_file() => !matches!(repo_config::check(&core.store, root), repo_config::ConfigTrust::Trusted),
+        _ => false,
+    };
+    Ok(McpList { servers, unconfirmed })
+}
+
+/// Saves a list. `secrets` (credential name → value) go to the credential store; the file keeps the references only.
+/// Writing the project's file is the user's own edit: it is confirmed with the rest of the project's agent files at the
+/// next launch.
+#[tauri::command]
+pub async fn mcp_set(app: AppHandle, workspace: Option<WorkspaceId>, servers: Vec<absinthe_agents::mcp::McpServer>, secrets: HashMap<String, String>) -> Result<(), String> {
+    let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
+    let path = mcp_path(&agents, &core, workspace)?;
+    for (name, value) in &secrets {
+        if !name.starts_with("mcp:") {
+            return Err(format!("nom de secret refusé : {name}"));
+        }
+        agents.secrets.set(name, value)?;
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, absinthe_agents::mcp::render(&servers)).map_err(|e| e.to_string())
+}
+
+/// « Importer depuis… »: the servers another agent's configuration describes (`claude`: the project's `.mcp.json`;
+/// `codex`: `~/.codex/config.toml`). Values are plain: the window offers to move them to the credential store.
+#[tauri::command]
+pub async fn mcp_import(app: AppHandle, workspace: WorkspaceId, from: String) -> Result<Vec<absinthe_agents::mcp::McpServer>, String> {
+    let core = app.state::<Core>();
+    match from.as_str() {
+        "claude" => {
+            let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or("projet fermé")?;
+            match std::fs::read_to_string(root.join(".mcp.json")) {
+                Ok(text) => absinthe_agents::mcp::import_claude(&text),
+                Err(_) => Err("pas de .mcp.json dans ce projet".into()),
+            }
+        }
+        "codex" => {
+            let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).ok_or("dossier personnel introuvable")?;
+            match std::fs::read_to_string(home.join(".codex").join("config.toml")) {
+                Ok(text) => absinthe_agents::mcp::import_codex(&text),
+                Err(_) => Err("pas de ~/.codex/config.toml".into()),
+            }
+        }
+        _ => Err("source inconnue".into()),
+    }
+}
+
 /// « Renommer » a session.
 #[tauri::command]
 pub async fn session_rename(app: AppHandle, id: SessionId, title: String) -> Result<()> {
@@ -565,7 +659,8 @@ pub async fn session_new(app: AppHandle, workspace: WorkspaceId, agent: String, 
     let adapter = agents.adapter(&core, &agent)?;
     let env = agents.env(adapter.as_ref()).await?;
     let title = title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Nouvelle session".into());
-    let opts = SessionOptions { title, unsaved: unsaved(&core, Some(workspace)), env, mcp: Vec::new(), mode };
+    let mcp = agents.mcp_for(&core.store, &root)?;
+    let opts = SessionOptions { title, unsaved: unsaved(&core, Some(workspace)), env, mcp, mode };
     let id = agents.manager.new_session(workspace, &root, adapter, opts).await?;
     Ok(id.0)
 }
@@ -589,7 +684,8 @@ pub async fn session_resume(app: AppHandle, id: SessionId) -> Result<()> {
     crate::project::require_trust(&core, &info.project).await?;
     let adapter = agents.adapter(&core, &info.agent)?;
     let env = agents.env(adapter.as_ref()).await?;
-    agents.manager.resume(&id, adapter, env, Vec::new()).await?;
+    let mcp = agents.mcp_for(&core.store, &info.project)?;
+    agents.manager.resume(&id, adapter, env, mcp).await?;
     Ok(())
 }
 

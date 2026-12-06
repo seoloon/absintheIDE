@@ -7,8 +7,9 @@ import { SecurityPanel } from "./SecurityPanel";
 import { SettingsForm } from "./SettingsForm";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { AgentsSettings } from "./AgentsSettings";
+import { McpSettings } from "./McpSettings";
 
-export type SettingsTab = "general" | "keys" | "modules" | "agents" | "security" | "updates";
+export type SettingsTab = "general" | "keys" | "modules" | "agents" | "mcp" | "security" | "updates";
 type Tab = SettingsTab;
 
 // The tab a command asked for (« Réglages › Raccourcis », « Réglages › Sécurité »): taken when the panel mounts, or at
@@ -35,8 +36,8 @@ export function SettingsPanel(_: IDockviewPanelProps) {
     <div className="h-full overflow-auto bg-surface">
       <div className="mx-auto max-w-2xl px-8 py-6">
         <h1 className="pb-3 text-lg font-semibold">Réglages</h1>
-        <Tabs<Tab> ariaLabel="Réglages" value={tab} onChange={setTab} className="mb-5" tabs={[{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "agents", label: "Agents" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }]} />
-        {tab === "general" ? <SettingsForm /> : tab === "keys" ? <KeybindingsPanel /> : tab === "modules" ? <ModulesPanel /> : tab === "agents" ? <AgentsSettings /> : tab === "updates" ? <UpdatesPanel /> : <SecurityPanel />}
+        <Tabs<Tab> ariaLabel="Réglages" value={tab} onChange={setTab} className="mb-5" tabs={[{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }]} />
+        {tab === "general" ? <SettingsForm /> : tab === "keys" ? <KeybindingsPanel /> : tab === "modules" ? <ModulesPanel /> : tab === "agents" ? <AgentsSettings /> : tab === "mcp" ? <McpSettings /> : tab === "updates" ? <UpdatesPanel /> : <SecurityPanel />}
       </div>
     </div>
   );
