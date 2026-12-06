@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AppModal } from "../lib/AppModal";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -11,7 +11,6 @@ import { TitleRowFrame, WindowControlsIsland } from "./TitleRow";
 import { Mark } from "../brand/Mark";
 import wordmark from "../brand/wordmark.svg?raw";
 import { core, type HomeFound, type HomeOverview, type RecentProject } from "../lib/core";
-import { subscribeSettings, settings, updateSettings, type Theme } from "../lib/settings";
 import { CloneDialog } from "./home/CloneDialog";
 import { DetectionCard } from "./home/DetectionCard";
 import { SettingsTabs, type SettingsTab } from "../settings/SettingsPanel";
@@ -55,7 +54,6 @@ export function Home({ windowLabel }: { windowLabel: string }) {
   const [target, setTarget] = useState<"thisWindow" | "newWindow">("thisWindow");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cloning, setCloning] = useState(false);
-  const theme = useSyncExternalStore(subscribeSettings, settings).theme;
   const [overview, setOverview] = useState<Record<string, HomeOverview>>({});
   const [found, setFound] = useState<HomeFound | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
@@ -150,8 +148,6 @@ export function Home({ windowLabel }: { windowLabel: string }) {
             </div>
             <div className="flex-1 max-[900px]:hidden" />
             <div className="flex items-center gap-2 whitespace-nowrap text-xs text-text-muted">
-              <span>Thème</span>
-              <div className="shrink-0"><Segmented<Theme> ariaLabel="Thème" value={theme} onChange={(t) => void updateSettings({ theme: t })} options={[{ value: "dark", label: "Sombre" }, { value: "light", label: "Clair" }, { value: "system", label: "Système" }]} /></div>
               <span className="flex-1" />
               <button type="button" onClick={() => void openUrl("https://github.com/seoloon").catch(() => {})} className="rounded-[6px] px-1 hover:text-text hover:underline">by Seoloon</button>
             </div>
