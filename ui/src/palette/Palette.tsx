@@ -294,7 +294,7 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
           <span className="flex items-center gap-[5px]"><Kbd keys={["Tab"]} />actions</span>
           <span className="flex-1" />
           <span>
-            <span className="font-mono text-text">&gt;</span> commandes · <span className="font-mono text-text">@</span> symboles · <span className="font-mono text-text">:</span> ligne
+            <span className="font-mono text-text">&gt;</span> commandes · <span className="font-mono text-text">@</span> symboles · <span className="font-mono text-text">#</span> agents · <span className="font-mono text-text">:</span> ligne
           </span>
         </div>
       </div>

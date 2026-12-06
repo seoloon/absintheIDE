@@ -52,11 +52,7 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
     Réglages › MCP (`crates/agents/src/mcp.rs` : fichier utilisateur + `.absinthe/mcp.toml` confirmé avec les autres
     fichiers d'agent, secrets au trousseau, import Claude Code / Codex). Mesures : `docs/perf/phase4-windows.md` (la
     comparaison des fichiers d'une session était 20 fois trop lente : corrigée). Liste de l'auteur :
-    `docs/checklists/phase4.md`. **Reste de la phase 4** (dette connue) : marques de marge des régions acceptées et
-    onglet AGENT lecture seule (Task 8), carte d'erreur / liste Alt+Entrée / onglet Agents et préfixe `#` de la palette /
-    message de commit par un agent (Task 9), vérification des mises à jour par le registre npm et agent par défaut
-    (Task 10), « Initialiser un dépôt Git » sur dépôt trop gros (F33), module-cohérence (Task 12), tests avec de vrais
-    comptes (checklist). Réglage « Densité » remplacé par « Taille de l'interface » (×0,5 à ×2, zoom du webview).
+    `docs/checklists/phase4.md`. **Phase 4 terminée côté code** (2026-12-06) : palette (onglet Agents, `#`), « Demander à l'agent de corriger » (carte d'erreur, Alt+Entrée, Problèmes), message de commit rédigé par un agent, agent par défaut, vérification des versions npm (au clic seulement), marques de marge des régions acceptées (annulables), ouverture d'un fichier proposé dans la relecture (tient lieu d'onglet AGENT), « Initialiser un dépôt Git » (panneau Git), croix de fermeture dans tous les modals. **Reste** (dette connue, pour la phase 7 ou sur demande) : stderr des agents dans « Sortie › Agents », « Modifié hors de la copie de session pendant le tour », « Nouvelle session avec ce contexte », symboles `@` et glisser depuis l'explorateur, badge d'agent dans la liste des worktrees, `session_close(keep_branch)`, trait `AgentAdapter` ; vérifications avec de vrais comptes et sur Mac (`docs/checklists/phase4.md`, `docs/perf/phase4-macos.md`). Réglage « Densité » remplacé par « Taille de l'interface » (×0,5 à ×2, zoom du webview).
   - Phase 5 Docker, bases de données, SSH (`8bec938`) : `bollard` + CLI docker, pilotes de bases natifs, `russh`,
     raccourcis Ctrl+Maj+D/U/H.
   - Phase 6 Plugins, sécurité, distribution (`91540c0`, `6581974`) : **l'identifiant `com.seoloon.absinthe` (avec
@@ -73,12 +69,7 @@ la machine car la phase 7 Task 4 les reprend : `.superpowers/sdd/2026-12-02-phas
 `.superpowers/sdd/2026-12-02-phase3-productivite/progress.md`, avec rapports et revues de chaque tâche dans le même
 dossier.
 
-**Prochaine étape : Phase 4, Task 7** (tableau de bord des agents, maquette `Agents.png`), puis 8 à 11, revue finale de
-la branche, puis phases 5 et 6. Registre de la phase 4 : `.superpowers/sdd/2026-12-02-phase4-agents/progress.md`
-(toutes les « Ruling », reports « Carry to T7/T8 » — dont M10 : Renommer / Arrêter / Clore une session doivent avoir
-une entrée visible, et M6 : une acceptation dont l'écriture échoue ne doit pas compter comme acceptée), `preflight.md`
-(constats F1–F35 et décisions par tâche : lire ceux de la tâche avant chaque envoi), `task-N-brief/report/review`.
-Script de brief : `task-brief` du skill subagent-driven-development (`…/superpowers/7.0.2/skills/subagent-driven-development/scripts`).
+**Prochaine étape** : l'auteur passe `docs/checklists/phase4.md` (vrais agents, Mac), puis fusion de `phase4-agents` dans `main` (rien n'est poussé) ; ensuite phases 5 et 6, sur demande. Registre de la phase 4 : `.superpowers/sdd/2026-12-02-phase4-agents/progress.md`, `preflight.md` (constats F1–F35).
 
 ## Décisions de l'auteur à respecter
 
