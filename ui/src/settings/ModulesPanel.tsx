@@ -3,7 +3,6 @@ import { CircleArrowUp, FolderOpen, LoaderCircle, PackageMinus, PackagePlus, Rot
 import { Button, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type LspModule } from "../lib/core";
 import { serverId, stateLabel, useServers } from "../lsp/ServerStatus";
-import { useWorkbench } from "../workbench/context";
 
 const SOURCE: Record<LspModule["source"], string> = {
   bundled: "Version livrée",
@@ -18,8 +17,7 @@ const megabytes = (bytes: number) => `${new Intl.NumberFormat("fr-FR", { maximum
 /** « Réglages › Modules »: the language servers and debug adapters shipped with the IDE (version, source, size, state
  * of their servers), « Mettre à jour » to the latest version, « Revenir à la version livrée », and « Installer » for
  * what the installer does not ship (codelldb). Nothing changes by itself. */
-export function ModulesPanel() {
-  const { windowLabel } = useWorkbench();
+export function ModulesPanel({ windowLabel }: { windowLabel: string }) {
   const dialogs = useDialogs();
   const { states } = useServers(windowLabel);
   const [modules, setModules] = useState<LspModule[] | null>(null);

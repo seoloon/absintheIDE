@@ -628,11 +628,11 @@ pub async fn mcp_set(app: AppHandle, workspace: Option<WorkspaceId>, servers: Ve
 /// « Importer depuis… »: the servers another agent's configuration describes (`claude`: the project's `.mcp.json`;
 /// `codex`: `~/.codex/config.toml`). Values are plain: the window offers to move them to the credential store.
 #[tauri::command]
-pub async fn mcp_import(app: AppHandle, workspace: WorkspaceId, from: String) -> Result<Vec<absinthe_agents::mcp::McpServer>, String> {
+pub async fn mcp_import(app: AppHandle, workspace: Option<WorkspaceId>, from: String) -> Result<Vec<absinthe_agents::mcp::McpServer>, String> {
     let core = app.state::<Core>();
     match from.as_str() {
         "claude" => {
-            let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or("projet fermé")?;
+            let root = workspace.and_then(|w| core.app.lock().unwrap().workspace(w).map(|w| w.root.clone())).ok_or("projet fermé")?;
             // A repository file starts programs: its servers are only read once the project's agent files are confirmed.
             if !matches!(repo_config::check(&core.store, &root), repo_config::ConfigTrust::Trusted) {
                 return Err("les fichiers de configuration des agents de ce projet ne sont pas confirmés : démarrez une session pour les relire et les approuver, puis réessayez".into());

@@ -8,7 +8,7 @@ export function Segmented<T extends string>({ value, options, onChange, ariaLabe
   ariaLabel: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className="flex gap-1 rounded-md border border-border bg-surface-raised p-[3px]">
+    <div role="radiogroup" aria-label={ariaLabel} className="flex flex-wrap gap-1 rounded-md border border-border bg-surface-raised p-[3px]">
       {options.map((o) => {
         const on = o.value === value;
         return (

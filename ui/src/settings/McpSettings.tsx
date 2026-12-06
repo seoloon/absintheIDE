@@ -4,7 +4,6 @@ import { Download, KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, DropdownMenu, InlineBanner, Modal, TextField, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Segmented } from "../lib/Segmented";
 import { useFail } from "../lib/clipboard";
-import { useWorkbench } from "../workbench/context";
 
 interface Server {
   name: string;
@@ -60,14 +59,14 @@ function ServerForm({ initial, scope, onSave, onClose }: { initial: Server | nul
 
 /** « Réglages › MCP »: the servers every session gets (the user's), and the project's (a repository file, used once
  * confirmed with the project's other agent files). */
-export function McpSettings() {
-  const { workspace } = useWorkbench();
+/** `workspaceId` null (the home): the user's list only. */
+export function McpSettings({ workspaceId }: { workspaceId: number | null }) {
   const dialogs = useDialogs();
   const fail = useFail();
   const [scope, setScope] = useState<"user" | "project">("user");
   const [list, setList] = useState<List | null>(null);
   const [editing, setEditing] = useState<{ server: Server | null } | null>(null);
-  const ws = scope === "project" ? workspace.id : null;
+  const ws = scope === "project" ? workspaceId : null;
   const read = useCallback(() => invoke<List>("mcp_list", { workspace: ws }).then(setList, (e) => void fail(String((e as { message?: string })?.message ?? e))), [ws, fail]);
   useEffect(() => void read(), [read]);
 
@@ -80,7 +79,7 @@ export function McpSettings() {
     if (ok === true) await write((list?.servers ?? []).filter((x) => x.name !== s.name));
   };
   const importFrom = async (from: "claude" | "codex") => {
-    const found = await invoke<Server[]>("mcp_import", { workspace: workspace.id, from }).catch((e) => { void fail(String((e as { message?: string })?.message ?? e)); return [] as Server[]; });
+    const found = await invoke<Server[]>("mcp_import", { workspace: workspaceId, from }).catch((e) => { void fail(String((e as { message?: string })?.message ?? e)); return [] as Server[]; });
     const fresh = found.filter((s) => !(list?.servers ?? []).some((x) => x.name === s.name));
     if (!fresh.length) return void (found.length && dialogs.confirm({ title: "Rien à importer", body: "Ces serveurs sont déjà dans la liste.", confirmLabel: "Fermer", destructive: false }));
     // An imported server is a program the agents will start: its exact command is read first.
@@ -98,7 +97,7 @@ export function McpSettings() {
     await write([...(list?.servers ?? []), ...fresh]);
   };
   const importItems: MenuEntry[] = [
-    { type: "item", key: "claude", label: "Claude Code (.mcp.json du projet)", onSelect: () => void importFrom("claude") },
+    ...(workspaceId !== null ? [{ type: "item" as const, key: "claude", label: "Claude Code (.mcp.json du projet)", onSelect: () => void importFrom("claude") }] : []),
     { type: "item", key: "codex", label: "Codex (~/.codex/config.toml)", onSelect: () => void importFrom("codex") },
   ];
   const button = "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text hover:bg-surface-hover";
@@ -108,7 +107,7 @@ export function McpSettings() {
     <div className="flex flex-col gap-3">
       <p className="text-[12.5px] text-text-muted">Les serveurs MCP donnés aux agents au démarrage d’une session. Une valeur secrète va dans le trousseau : le fichier n’en garde que la référence.</p>
       <div className="flex items-center gap-2">
-        <Segmented ariaLabel="Liste" value={scope} onChange={setScope} options={[{ value: "user", label: "Les miens" }, { value: "project", label: "Ce projet" }]} />
+        {workspaceId !== null && <Segmented ariaLabel="Liste" value={scope} onChange={setScope} options={[{ value: "user", label: "Les miens" }, { value: "project", label: "Ce projet" }]} />}
         <span className="flex-1" />
         <DropdownMenu items={importItems} trigger={(open) => <button type="button" className={button} onClick={open}><Download size={14} strokeWidth={1.75} />Importer depuis…</button>} />
         <button type="button" className={button} onClick={() => setEditing({ server: null })}><Plus size={14} strokeWidth={1.75} />Ajouter</button>

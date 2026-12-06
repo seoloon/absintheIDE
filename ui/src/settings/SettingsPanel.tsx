@@ -8,6 +8,7 @@ import { SettingsForm } from "./SettingsForm";
 import { UpdatesPanel } from "./UpdatesPanel";
 import { AgentsSettings } from "./AgentsSettings";
 import { McpSettings } from "./McpSettings";
+import { useWorkbench } from "../workbench/context";
 
 export type SettingsTab = "general" | "keys" | "modules" | "agents" | "mcp" | "security" | "updates";
 type Tab = SettingsTab;
@@ -21,10 +22,25 @@ export function askSettingsTab(t: Tab) {
   for (const l of listeners) l(t);
 }
 
+/** The tabs of « Réglages », in a project window (all of them) or on the home (`workspaceId` null: no « Agents », which
+ * start in a project's terminal, and only the user's MCP servers). */
+export function SettingsTabs({ tab, onTab, windowLabel, workspaceId }: { tab: Tab; onTab: (t: Tab) => void; windowLabel: string; workspaceId: number | null }) {
+  const all: Array<{ id: Tab; label: string }> = [{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }];
+  const tabs = workspaceId === null ? all.filter((t) => t.id !== "agents") : all;
+  const shown = tabs.some((t) => t.id === tab) ? tab : "general";
+  return (
+    <>
+      <Tabs<Tab> ariaLabel="Réglages" value={shown} onChange={onTab} className="mb-5" tabs={tabs} />
+      {shown === "general" ? <SettingsForm /> : shown === "keys" ? <KeybindingsPanel /> : shown === "modules" ? <ModulesPanel windowLabel={windowLabel} /> : shown === "agents" ? <AgentsSettings /> : shown === "mcp" ? <McpSettings workspaceId={workspaceId} /> : shown === "updates" ? <UpdatesPanel /> : <SecurityPanel />}
+    </>
+  );
+}
+
 /** « Réglages » as a dock panel (movable, detachable like any panel): « Général », « Raccourcis » (the keyboard
  * shortcuts, customizable), « Modules » (the language servers shipped with the IDE) and « Sécurité » (the trusted
  * folders). */
 export function SettingsPanel(_: IDockviewPanelProps) {
+  const { windowLabel, workspace } = useWorkbench();
   const [tab, setTab] = useState<Tab>(() => asked ?? "general");
   useEffect(() => {
     asked = null;
@@ -36,8 +52,7 @@ export function SettingsPanel(_: IDockviewPanelProps) {
     <div className="@container h-full overflow-auto bg-surface">
       <div className="mx-auto max-w-2xl px-4 py-6 @min-[560px]:px-8">
         <h1 className="pb-3 text-lg font-semibold">Réglages</h1>
-        <Tabs<Tab> ariaLabel="Réglages" value={tab} onChange={setTab} className="mb-5" tabs={[{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }]} />
-        {tab === "general" ? <SettingsForm /> : tab === "keys" ? <KeybindingsPanel /> : tab === "modules" ? <ModulesPanel /> : tab === "agents" ? <AgentsSettings /> : tab === "mcp" ? <McpSettings /> : tab === "updates" ? <UpdatesPanel /> : <SecurityPanel />}
+        <SettingsTabs tab={tab} onTab={setTab} windowLabel={windowLabel} workspaceId={workspace.id} />
       </div>
     </div>
   );

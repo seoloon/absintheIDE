@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { FolderOpen, Search, Settings, X } from "lucide-react";
-import { Backdrop, Button, Kbd, Modal, useContextMenu, useDialogs } from "@coresys/cscl-ui";
+import { Button, Kbd, Modal, useContextMenu, useDialogs } from "@coresys/cscl-ui";
+import { WanderingDots } from "./WanderingDots";
 import { Tooltip } from "../lib/Tooltip";
 import { Segmented } from "../lib/Segmented";
 import { TitleRowFrame, WindowControlsIsland } from "./TitleRow";
 import { Mark } from "../brand/Mark";
 import wordmark from "../brand/wordmark.svg?raw";
 import { core, type RecentProject } from "../lib/core";
-import { SettingsForm } from "../settings/SettingsForm";
+import { SettingsTabs, type SettingsTab } from "../settings/SettingsPanel";
 import { isMac } from "./keymap";
 import { bindShortcuts } from "./shortcuts";
 import { open as pickFolder } from "@tauri-apps/plugin-dialog";
@@ -49,6 +50,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
   };
   const [target, setTarget] = useState<"thisWindow" | "newWindow">("thisWindow");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const dialogs = useDialogs();
   useEffect(() => void core.recentProjects().then((r) => { setRecent(r); setSelected(r[0]?.path ?? null); }), []);
 
@@ -80,7 +82,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
 
   return (
     <div className="relative isolate flex h-full flex-col bg-bg">
-      <Backdrop variant="dots" tone="neutral" fade="none" animated={false} />
+      <WanderingDots />
       {/* Window controls float over the page, as in the mockup: the card stays centred in the window. */}
       <div className="absolute inset-x-0 top-0 z-10">
         <TitleRowFrame>
@@ -191,10 +193,10 @@ export function Home({ windowLabel }: { windowLabel: string }) {
       </div>
       {menu.element}
       {settingsOpen && (
-        <Modal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title">
-          <div className="max-h-[80vh] w-[520px] max-w-full overflow-auto p-6">
+        <Modal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title" className="max-w-[760px] p-0">
+          <div className="max-h-[90vh] w-[min(760px,calc(100vw-32px))] overflow-auto p-6">
             <h1 id="home-settings-title" className="pb-4 text-base font-semibold">Réglages</h1>
-            <SettingsForm />
+            <SettingsTabs tab={settingsTab} onTab={setSettingsTab} windowLabel={windowLabel} workspaceId={null} />
           </div>
         </Modal>
       )}
