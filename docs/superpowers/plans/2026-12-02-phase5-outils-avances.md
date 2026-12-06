@@ -280,6 +280,24 @@ pub fn local_host(dirs) -> ProjectHost;                              // LocalFs,
 - [ ] **Step 2: Vérifier** (conteneurs de test : `sshd` + `postgres:17-alpine` sur le même réseau Docker, sans port publié pour Postgres) : connexion « SSH · LECTURE » par tunnel (badge de la maquette), requête, écriture refusée ; panneau Docker sur l'hôte `sshd` de test s'il expose un moteur (sinon test `#[ignore]` documenté) ; faux agent ACP installé dans l'image → session distante, proposition acceptée dans le document distant.
 - [ ] **Step 3:** les 4 commandes ; **Commit** `feat(remote): tunnels des bases de donnees, docker et agents sur la machine distante`
 
+### Task 12b: Accueil conforme à `Welcome.png` — détection, projets récents, thème, cloner — 5c
+
+Ajoutée le 2026-12-06 à la demande de l'auteur : l'accueil est resté celui de la Phase 1 (`ui/src/workbench/Home.tsx`) ; la maquette jet-01 `Welcome.png` (clair et sombre) est appliquée en entier ici, après SSH (Task 11).
+
+**Files:**
+- Create: `crates/git/src/clone.rs` (+ tests `crates/git/tests/clone.rs`), `ui/src/workbench/home/*` si `Home.tsx` dépasse une taille lisible
+- Modify: `ui/src/workbench/Home.tsx`, `crates/core/src/persist.rs` (projets récents : stack détectée et nombre de fenêtres ouvertes), `src-tauri/src/{projects.rs,git.rs}`, `ui/src/lib/core.ts`
+
+**Contenu (maquette `docs/design/jet-01/screens/Welcome.html`, valeurs exactes) :**
+- Colonne gauche : « Ouvrir un dossier » (avec son raccourci actuel), « Cloner un dépôt », « Se connecter en SSH » (Task 11), « Nouveau projet depuis un modèle » **seulement si l'auteur a choisi les modèles** (sinon absent, pas grisé) ; choix du thème Sombre / Clair / Système (`SegmentedControl`, même réglage que « Réglages ») ; signature « by Seoloon » (jamais « coresys »).
+- Projets récents : sigle, nom, chemin (ou `ssh://hôte · chemin`), badges de stack (`Rust · Tauri`, `Next.js`, `Distant`), « N fenêtres » quand le projet est ouvert, sinon date relative (« ce matin », « hier », « lun. »).
+- Carte « Ce que j'ai détecté dans <projet> » pour le projet sélectionné : stack, scripts, services (« Docker non démarré »), temps d'analyse, propositions à cocher (détection de la Phase 3, `DetectedProject`), « Rien n'est modifié dans le projet sans votre accord », « Cette fenêtre / Nouvelle fenêtre », « Ouvrir le projet » qui applique seulement les propositions cochées. Projet distant : détection par l'hôte du projet, sans connexion tant qu'il n'est pas ouvert (carte réduite au chemin).
+- « Cloner un dépôt » : URL + dossier parent, `git clone` par `RepoQueue` (progression, annulation, identifiants par le gestionnaire de Git, jamais par l'IDE), puis ouverture avec la carte de détection.
+
+- [ ] **Step 1:** tests `clone::clones_local_bare_repo`, `clone::cancel_removes_partial_folder`, `clone::existing_non_empty_target_refused`, projets récents `recent_keeps_stack_and_last_open` → échouent → code → passent.
+- [ ] **Step 2:** interface, puis **Vérifier** : captures 1440×900 clair et sombre comparées à `Welcome.png` / `Welcome.light.png`, chaque écart corrigé ; clonage d'un dépôt nu local de test ; projet distant de la Task 11 affiché « Distant » sans connexion.
+- [ ] **Step 3:** les 4 commandes ; **Commit** `feat(accueil): accueil du jet-01 — detection, projets recents, theme, cloner un depot`
+
 ### Task 13: Mesures et point de passage — 5d
 
 - [ ] Mesures conception §9 sous Windows : démarrage, événement Docker → liste (100 conteneurs du faux moteur), journaux 10 000 lignes/s, premier lot → affiché, grille 100 000 × 30, 10 M de lignes (mémoire, annulation), schéma de 5 000 tables (SQLite généré), fichier distant 100 Kio et dossier de 1 000 entrées sur lien simulé de 50 ms, écho du terminal distant, reconnexion, mémoire par connexion SSH, taille de l'installateur ; `docs/perf/phase5-windows.md` et gabarit macOS ; ADR 0006 complété si un budget change.
