@@ -172,6 +172,7 @@ name = "absinthe-remote"
 version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
+ "absinthe-git",
  "async-trait",
  "base64 0.23.1",
  "hmac",
@@ -182,6 +183,7 @@ dependencies = [
  "sha2 0.11.3",
  "tempfile",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

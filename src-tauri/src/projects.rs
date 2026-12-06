@@ -82,7 +82,12 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
     crate::project::resolve_trust(&app, RESOLVE_WAIT).await;
     let ws = core.app.lock().unwrap().open_workspace(root.clone());
     // shortcut: a remote project has no file watcher, Git, detection or tasks yet (they read the local disk).
-    if !remote {
+    if let Some((alias, posix)) = absinthe_core::host::split_virtual(&root) {
+        if let Some(conn) = absinthe_remote::host::connection(&alias) {
+            crate::watcher::watch_remote(&app, ws, alias, posix, conn);
+        }
+        tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
+    } else {
         crate::watcher::watch(&app, ws, root.clone());
         tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
         crate::project::refresh(&app, ws);

@@ -115,3 +115,27 @@ async fn routing_fs_reaches_remote_through_virtual_paths() {
     assert_eq!(names, ["a.txt"]);
     conn.exec(&format!("rm -rf /home/dev/r-{}", std::process::id())).await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn remote_git_and_watch() {
+    use absinthe_core::host::{split_virtual, virtual_path};
+    use absinthe_git::{GitRunner, Repo};
+    let Some((conn, _keep)) = connect().await else { return };
+    let base = format!("/home/dev/g-{}", std::process::id());
+    conn.exec(&format!("mkdir -p {base} && cd {base} && git init -q && git config user.email a@b && git config user.name t && echo x > a.txt")).await.unwrap();
+    let root = virtual_path("sshd", &base).unwrap();
+    let runner: Arc<dyn GitRunner> = Arc::new(absinthe_remote::git::RemoteGit { host: "sshd".into(), conn: conn.clone() });
+    let repo = Repo::discover(runner, &root).await.unwrap().expect("a repository");
+    assert_eq!(split_virtual(&repo.root), Some(("sshd".into(), base.clone())), "the root is a virtual path");
+    assert!(split_virtual(&repo.git_dir).is_some());
+    // The watcher sees a new file within a few seconds.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let task = absinthe_remote::watch::spawn(conn.clone(), "sshd".into(), base.clone(), move |p| { let _ = tx.send(p); });
+    tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
+    conn.exec(&format!("echo y > {base}/b.txt")).await.unwrap();
+    let got = tokio::time::timeout(std::time::Duration::from_secs(8), rx.recv()).await.expect("a change within 8 s").unwrap();
+    assert!(got.iter().any(|p| p.ends_with("b.txt")), "{got:?}");
+    task.abort();
+    conn.exec(&format!("rm -rf {base}")).await.unwrap();
+}

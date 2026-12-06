@@ -6,14 +6,23 @@ use std::time::Duration;
 
 use absinthe_core::ids::WorkspaceId;
 use absinthe_core::watch::{is_git_signal, is_noise, Debouncer, Instant};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{RecursiveMode, Watcher};
 use tauri::{AppHandle, Manager};
 
 #[derive(Default)]
-pub struct Watchers(Mutex<HashMap<WorkspaceId, RecommendedWatcher>>);
+pub struct Watchers(Mutex<HashMap<WorkspaceId, Box<dyn std::any::Any + Send>>>);
+
+/// Ends a remote project's polling task when dropped.
+struct Poll(tokio::task::JoinHandle<()>);
+
+impl Drop for Poll {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
 
 pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(ev) = res {
             for p in ev.paths.into_iter().filter(|p| !is_noise(p)) {
@@ -28,8 +37,23 @@ pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
     if let Err(e) = watcher.watch(&root, RecursiveMode::Recursive) {
         return eprintln!("cannot watch {}: {e}", root.display());
     }
-    app.state::<Watchers>().0.lock().unwrap().insert(ws, watcher);
+    app.state::<Watchers>().0.lock().unwrap().insert(ws, Box::new(watcher));
+    pump(app, ws, rx);
+}
 
+/// A remote project: its host is listed every few seconds (`absinthe_remote::watch`).
+pub fn watch_remote(app: &AppHandle, ws: WorkspaceId, alias: String, root: String, conn: std::sync::Arc<absinthe_remote::connection::Connection>) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
+    let task = absinthe_remote::watch::spawn(conn, alias, root, move |paths| {
+        for p in paths {
+            let _ = tx.send(p);
+        }
+    });
+    app.state::<Watchers>().0.lock().unwrap().insert(ws, Box::new(Poll(task)));
+    pump(app, ws, rx);
+}
+
+fn pump(app: &AppHandle, ws: WorkspaceId, mut rx: tokio::sync::mpsc::UnboundedReceiver<PathBuf>) {
     let app = app.clone();
     // Ends when the watcher (and so the sender) is dropped by `unwatch`.
     tauri::async_runtime::spawn(async move {

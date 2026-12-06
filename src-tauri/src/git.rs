@@ -185,7 +185,16 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     let at = root.clone();
     let place = tauri::async_runtime::spawn_blocking(move || Place::of(&at)).await.unwrap_or_default();
     let trusted = core.trust.lock().unwrap().covers(&place);
-    let (repo, missing, refused) = find_repo(trusted, user.as_deref(), &modules, &root, |program| Arc::new(LocalGit { program })).await;
+    let remote = absinthe_core::host::split_virtual(&root).and_then(|(alias, _)| absinthe_remote::host::connection(&alias).map(|c| (alias, c)));
+    let (repo, missing, refused) = match remote {
+        // The repository's git runs on its own machine (`git` of the remote PATH).
+        Some((host, conn)) if trusted => match Repo::discover(Arc::new(absinthe_remote::git::RemoteGit { host, conn }), &root).await {
+            Ok(repo) => (repo, None, None),
+            Err(e) => (None, None, Some(describe(&e))),
+        },
+        Some(_) => (None, None, None),
+        None => find_repo(trusted, user.as_deref(), &modules, &root, |program| Arc::new(LocalGit { program })).await,
+    };
     let refresher = repo.clone().map(|r| {
         let app = app.clone();
         Refresher::spawn(r, move |status| published(&app, ws, status))

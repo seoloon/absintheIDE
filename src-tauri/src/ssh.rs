@@ -81,4 +81,5 @@ pub async fn ssh_connect(app: AppHandle, window: WindowId, alias: String) -> Res
 #[tauri::command]
 pub async fn ssh_disconnect(app: AppHandle, alias: String) {
     app.state::<Core>().hosts.remove(&alias);
+    absinthe_remote::host::forget(&alias);
 }

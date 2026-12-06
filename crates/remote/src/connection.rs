@@ -166,8 +166,17 @@ impl Connection {
 
     /// Runs `command` (a shell command line, already quoted by the caller) and collects its output.
     pub async fn exec(&self, command: &str) -> Result<ExecOutput, ConnError> {
+        self.exec_with_stdin(command, None).await
+    }
+
+    /// `exec` feeding `stdin` (then closing it). Dropping the future closes the channel: the remote process ends.
+    pub async fn exec_with_stdin(&self, command: &str, stdin: Option<Vec<u8>>) -> Result<ExecOutput, ConnError> {
         let mut channel = self.handle.channel_open_session().await.map_err(other)?;
         channel.exec(true, command).await.map_err(other)?;
+        if let Some(input) = stdin {
+            channel.data(&input[..]).await.map_err(other)?;
+        }
+        channel.eof().await.map_err(other)?;
         let (mut stdout, mut stderr, mut code) = (Vec::new(), Vec::new(), None);
         while let Some(msg) = channel.wait().await {
             match msg {
