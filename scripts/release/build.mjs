@@ -15,7 +15,7 @@ export function refusals({ mismatched, dirty, tags, version, env }) {
   const out = [];
   if (mismatched.length) out.push(`versions divergentes :\n  ${mismatched.join("\n  ")}`);
   if (dirty) out.push("l'arbre Git a des modifications non commitées (fichiers suivis)");
-  if (!tags.includes(`v${version}`)) out.push(`l'étiquette v${version} n'est pas sur HEAD (git tag v${version})`);
+  if (!tags.includes(`v${version}`)) out.push(`l'étiquette v${version} n'est pas sur HEAD (git pull --tags, puis git checkout v${version} ou un commit après lui)`);
   if (!env.TAURI_SIGNING_PRIVATE_KEY) out.push("TAURI_SIGNING_PRIVATE_KEY absente : la clé de l'updater (ou son chemin) doit être dans l'environnement, jamais dans le dépôt");
   if (env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD === undefined) out.push("TAURI_SIGNING_PRIVATE_KEY_PASSWORD absente (chaîne vide si la clé n'a pas de phrase secrète)");
   return out;

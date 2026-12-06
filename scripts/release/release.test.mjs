@@ -86,3 +86,12 @@ test("semver precedence", () => {
   assert.ok(!newer("0.2.0-beta.1", "0.2.0"));
   assert.ok(newer("0.2.0-beta.10", "0.2.0-beta.2"));
 });
+
+test("nextVersion: patch/minor/major reset the lower parts, an explicit version passes, junk is refused", async () => {
+  const { nextVersion } = await import("./lib.mjs");
+  assert.equal(nextVersion("0.1.3", "patch"), "0.1.4");
+  assert.equal(nextVersion("0.1.3", "minor"), "0.2.0");
+  assert.equal(nextVersion("0.1.3-beta.1", "major"), "1.0.0");
+  assert.equal(nextVersion("0.1.0", "0.2.0-beta.1"), "0.2.0-beta.1");
+  assert.equal(nextVersion("0.1.0", "x"), null);
+});

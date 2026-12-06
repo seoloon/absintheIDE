@@ -18,18 +18,18 @@ les fichiers de l'updater. Conception : `docs/superpowers/specs/2026-12-04-phase
 ## Chaque version
 
 ```
-pnpm release:bump 0.2.0            # ou 0.2.0-beta.1 : versions + section de CHANGELOG.md
-# écrire les notes dans CHANGELOG.md, puis :
-cargo check                         # met Cargo.lock à jour
-git commit -am "chore: version 0.2.0" && git tag v0.2.0
-pnpm release:build                  # installateur signé de CETTE machine → target/release/<plateforme>/0.2.0
-pnpm release:upload 0.2.0           # publication GitHub en BROUILLON (à relancer sur le Mac pour les DMG)
-# relire le brouillon sur GitHub, le publier, puis :
-pnpm release:channel 0.2.0 stable   # ou beta : les utilisateurs voient la version à ce moment seulement
+pnpm release patch        # ou minor, major, 0.2.0, 0.2.0-beta.1
+                          #   versions + CHANGELOG (depuis les commits) + cargo check + commit + tag + push
+# sur chaque machine de build (Windows, puis Mac) : git pull --tags
+pnpm release:build        # build signé de CETTE machine + envoi au brouillon GitHub
+# relire les notes du brouillon sur GitHub, puis, une seule fois :
+pnpm release:publish      # publie le brouillon et alimente le canal (stable, ou beta si -beta.N)
 ```
 
+`release` refuse : arbre non propre, autre branche que `main`, versions divergentes, `cargo check` en échec.
 `release:build` refuse : versions divergentes, fichiers suivis modifiés, étiquette absente de `HEAD`, clé absente.
 `stable` alimente aussi `beta` (sans jamais le faire reculer). Une version à suffixe (`-beta.N`) ne va que dans `beta`.
+Les scripts unitaires restent utilisables : `release:bump`, `release:check`, et `node scripts/release/upload.mjs|publish-channel.mjs`.
 
 ## Côté utilisateur
 

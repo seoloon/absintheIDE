@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { changelogSection, channelJson, fail, gh, newer, REPO, SEMVER } from "./lib.mjs";
+import { changelogSection, channelJson, channelOf, currentVersion, fail, gh, newer, REPO, SEMVER } from "./lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -21,7 +21,8 @@ function download(dir, tag, pattern) {
 }
 
 function main() {
-  const [version, channel] = process.argv.slice(2);
+  const version = process.argv[2] ?? currentVersion(root);
+  const channel = process.argv[3] ?? channelOf(version);
   if (!version || !SEMVER.test(version) || !["stable", "beta"].includes(channel)) fail("usage : node scripts/release/publish-channel.mjs <version> <stable|beta>");
   if (channel === "stable" && version.includes("-")) fail("Une version à suffixe (-beta.N) ne va pas dans le canal stable.");
   const dir = mkdtempSync(join(tmpdir(), "absinthe-channel-"));

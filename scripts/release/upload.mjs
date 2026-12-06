@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { changelogSection, fail, gh, REPO, releaseDir, SEMVER } from "./lib.mjs";
+import { changelogSection, currentVersion, fail, gh, REPO, releaseDir, SEMVER } from "./lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -13,7 +13,7 @@ export function createArgs(version, notes) {
 }
 
 function main() {
-  const version = process.argv[2];
+  const version = process.argv[2] ?? currentVersion(root);
   if (!version || !SEMVER.test(version)) fail("usage : node scripts/release/upload.mjs <version>");
   const notes = changelogSection(root, version);
   if (!notes || notes === "-") fail(`La section ${version} de CHANGELOG.md est vide : écrivez les notes de version d'abord.`);
@@ -24,7 +24,7 @@ function main() {
   try { gh(root, "release", "view", `v${version}`, "--repo", REPO); } catch { exists = false; }
   if (!exists) gh(root, ...createArgs(version, notes));
   gh(root, "release", "upload", `v${version}`, "--repo", REPO, "--clobber", ...files, ...fragments);
-  console.log(`Brouillon v${version} à jour. Relisez-le sur GitHub, publiez-le, puis : pnpm release:channel ${version} stable|beta`);
+  console.log(`Brouillon v${version} à jour. Builde l'autre machine (pnpm release:build), relisez les notes sur GitHub, puis : pnpm release:publish`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

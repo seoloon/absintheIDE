@@ -11,11 +11,11 @@
     "tauri": "tauri",
     "app:dev": "tauri dev",
     "app:build": "tauri build",
+    "release": "node scripts/release/release.mjs",
     "release:bump": "node scripts/release/bump.mjs",
     "release:check": "node scripts/release/check-versions.mjs",
-    "release:build": "node scripts/release/build.mjs",
-    "release:upload": "node scripts/release/upload.mjs",
-    "release:channel": "node scripts/release/publish-channel.mjs"
+    "release:build": "node scripts/release/build.mjs && node scripts/release/upload.mjs",
+    "release:publish": "node scripts/release/publish.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"

@@ -38,6 +38,23 @@ export function readVersions(root) {
   return v;
 }
 
+/** The version being released (the one Tauri ships). */
+export const currentVersion = (root) => readVersions(root)["src-tauri/tauri.conf.json"];
+
+/** The updater channel a version feeds: a suffixed version (-beta.N) is beta only. */
+export const channelOf = (version) => (version.includes("-") ? "beta" : "stable");
+
+/** `patch|minor|major` applied to `current` (suffix dropped), or an explicit semver as is. */
+export function nextVersion(current, kind) {
+  if (SEMVER.test(kind)) return kind;
+  const i = ["major", "minor", "patch"].indexOf(kind);
+  if (i < 0) return null;
+  const n = current.split("-")[0].split(".").map(Number);
+  n[i]++;
+  for (let j = i + 1; j < 3; j++) n[j] = 0;
+  return n.join(".");
+}
+
 /** The places whose version differs from `Cargo.toml`'s (empty: consistent). */
 export function mismatches(root) {
   const v = readVersions(root);
