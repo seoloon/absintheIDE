@@ -45,12 +45,18 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
   le 2026-12-04** (rappel des choix) :
   - Phase 4 Agents IA (`5d42b95`, `b11badf`) : ACP seulement, un worktree git par session, règles de permission tenues
     par l'IDE (une configuration d'agent du dépôt demande confirmation), raccourcis Ctrl+Maj+A/K, Alt+Maj+Entrée/A/R.
-    **En cours sur la branche `phase4-agents`** (rien de poussé, `main` intact) : **Tasks 1 à 6 faites, revues et
-    approuvées** (1–5 cœur : client ACP, copie de session, propositions, sessions/permissions, branchement ; 6 panneau
-    de conversation, carte de permission, champ de saisie — `7cdc4c8`, `df5e518`, `f139843`). **Task 7 (tableau de bord)
-    commencée puis arrêtée** sur demande de l'auteur (crédits) : modifications partielles **non commitées** dans
-    `crates/agents/src/manager.rs` et `crates/agents/tests/session.rs` — les relire (travail d'un sous-agent arrêté en
-    cours, non revu) puis les garder ou `git checkout --` avant de relancer la Task 7. Restent Tasks 7 à 11.
+    **Sur la branche `phase4-agents`** (rien de poussé, `main` intact) : Tasks 1 à 6 revues et approuvées ; Tasks 7 à 10
+    faites par l'assistant avec l'auteur (2026-12-06, **revue finale de la branche non faite**) : tableau de bord et
+    disposition Agents, relecture des propositions dans le Diff (bloc par bloc, conflits), « Corriger avec l'agent »
+    (Problèmes, palette), Réglages › Agents (installer, mettre à jour, se connecter dans un terminal visible) et
+    Réglages › MCP (`crates/agents/src/mcp.rs` : fichier utilisateur + `.absinthe/mcp.toml` confirmé avec les autres
+    fichiers d'agent, secrets au trousseau, import Claude Code / Codex). Mesures : `docs/perf/phase4-windows.md` (la
+    comparaison des fichiers d'une session était 20 fois trop lente : corrigée). Liste de l'auteur :
+    `docs/checklists/phase4.md`. **Reste de la phase 4** (dette connue) : marques de marge des régions acceptées et
+    onglet AGENT lecture seule (Task 8), carte d'erreur / liste Alt+Entrée / onglet Agents et préfixe `#` de la palette /
+    message de commit par un agent (Task 9), vérification des mises à jour par le registre npm et agent par défaut
+    (Task 10), « Initialiser un dépôt Git » sur dépôt trop gros (F33), module-cohérence (Task 12), tests avec de vrais
+    comptes (checklist). Réglage « Densité » remplacé par « Taille de l'interface » (×0,5 à ×2, zoom du webview).
   - Phase 5 Docker, bases de données, SSH (`8bec938`) : `bollard` + CLI docker, pilotes de bases natifs, `russh`,
     raccourcis Ctrl+Maj+D/U/H.
   - Phase 6 Plugins, sécurité, distribution (`91540c0`, `6581974`) : **l'identifiant `com.seoloon.absinthe` (avec

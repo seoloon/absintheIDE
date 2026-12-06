@@ -13,6 +13,13 @@ les fichiers de l'updater. Conception : `docs/superpowers/specs/2026-12-04-phase
   $env:TAURI_SIGNING_PRIVATE_KEY = "D:\DEV\_release-keys\absinthe-updater.key"
   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Get-Content D:\DEV\_release-keys\absinthe-updater.password
   ```
+- Sur le Mac, le chemin n'a pas à être le même : copie `absinthe-updater.key` et `.password` où tu veux (ex. `~/.absinthe-release/`) et exporte les
+  deux variables avec ce chemin :
+  ```sh
+  export TAURI_SIGNING_PRIVATE_KEY="$HOME/.absinthe-release/absinthe-updater.key"
+  export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$HOME/.absinthe-release/absinthe-updater.password")"
+  ```
+  Dossier de sortie par défaut du Mac : `~/absinthe-release/<version>` (`ABSINTHE_RELEASE_DIR` le remplace, sur les deux machines).
 - `gh auth login` (publications) et le dépôt GitHub **public** (l'IDE télécharge sans jeton).
 
 ## Chaque version
