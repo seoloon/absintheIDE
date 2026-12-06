@@ -66,6 +66,8 @@ pub enum ManagerEvent {
     /// is a chunk's index in its line).
     Entry { session: SessionId, seq: u64, part: u64, entry: Entry },
     State(SessionInfo),
+    /// « Supprimer l'historique »: the session is gone.
+    Removed(SessionId),
     /// The agent's stderr (« Sortie › Agents »): not in the journal.
     Stderr { session: SessionId, text: String },
 }
@@ -454,6 +456,20 @@ impl SessionManager {
         let s = self.inner.get(id)?;
         self.inner.update(&s, |i| i.title = title.to_string());
         self.inner.save();
+        Ok(())
+    }
+
+    /// « Supprimer l'historique » of a closed session: it leaves the list and its journal is deleted (an open session's
+    /// copy and proposals still need it).
+    pub fn forget(&self, id: &SessionId) -> Result<(), SessionError> {
+        let inner = &self.inner;
+        if inner.get(id)?.info.lock().unwrap().state != SessionState::Finished {
+            return Err(busy("seule une session close perd son historique : « Clore la session » d'abord."));
+        }
+        inner.sessions.lock().unwrap().remove(id);
+        inner.save();
+        journal::remove(&inner.config.data_dir, id).map_err(SessionError::Io)?;
+        inner.emit(ManagerEvent::Removed(id.clone()));
         Ok(())
     }
 

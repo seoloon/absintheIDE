@@ -5,6 +5,7 @@ Références visuelles de l'IDE et de sa marque, produites par jets successifs d
 | Jet | Date | Contenu | Canvas |
 |---|---|---|---|
 | [jet-01](jet-01/README.md) | 2026-12-02 | Interface (6 écrans) et identité de marque complète | https://claude.ai/artifact/NegGynQeXog335XBCf5mXq |
+| [jet-02](jet-02/README.md) | 2026-12-06 | Images des installateurs : NSIS, MSI (BMP) et fond du DMG macOS (PNG) | https://claude.ai/artifact/NegGynQeXog335XBCf5mXq |
 
 ## Conventions
 
@@ -19,6 +20,7 @@ jet-NN/
   screens/        maquettes d'interface : .png (2×), .html (valeurs exactes), .light.* (thème clair)
   brand/          planches d'identité (.png, .html)
   assets/         logo, icônes d'app (SVG vectorisés, PNG 1024)
+                  (un jet peut adapter cette structure à son contenu, ex. jet-02 : html/, png/, bmp/)
   tokens/         absinthe-theme.css (surcharge cscl-ui), tokens.json
   source/         fichiers du canvas (.dc.html, canvas.json) et générateurs
 ```

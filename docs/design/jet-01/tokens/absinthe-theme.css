@@ -12,14 +12,14 @@
  */
 
 @theme {
-  --color-accent: #b4e061;        /* Fée verte */
-  --color-accent-muted: #252c18;  /* Fée verte à 16 % sur surface */
+  --color-accent: #b4e061;        /* Fairy Green */
+  --color-accent-muted: #252c18;  /* Fairy Green at 16% on surface */
   --font-sans: "Sora", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 :root[data-theme="light"] {
-  --color-accent: #4f7a12;        /* Fée verte 600 — 5,1:1 sur blanc */
+  --color-accent: #4f7a12;        /* Fairy Green 600 — 5.1:1 on white */
   --color-accent-muted: #e3f1cf;  /* Louche */
 }
 

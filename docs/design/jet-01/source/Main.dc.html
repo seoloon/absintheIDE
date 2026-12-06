@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>AbsintheIDE — Workbench</title>
@@ -75,25 +75,25 @@ a{color:var(--accent)}a:hover{color:var(--text)}
   </div>
   <div class="panel" style="display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; border-radius: 12px">
     <button class="btn btn-g" style="color: var(--text)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--sx-t)"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8M12 8v8"/></svg>tauri dev<svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-    <button class="ib" aria-label="Lancer" style="color: var(--accent)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z" fill="currentColor"/></svg></button>
-    <button class="ib" aria-label="Déboguer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M19 8l-3 1.5M5 8l3 1.5M19 18l-3-1.5M5 18l3-1.5M20 13h-4M4 13h4M10 3.5l1 2.5M14 3.5l-1 2.5"/></svg></button>
-    <button class="ib" aria-label="Arrêter" style="color: var(--danger)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+    <button class="ib" aria-label="Run" style="color: var(--accent)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z" fill="currentColor"/></svg></button>
+    <button class="ib" aria-label="Debug"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M19 8l-3 1.5M5 8l3 1.5M19 18l-3-1.5M5 18l3-1.5M20 13h-4M4 13h4M10 3.5l1 2.5M14 3.5l-1 2.5"/></svg></button>
+    <button class="ib" aria-label="Stop" style="color: var(--danger)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
   </div>
   <div style="flex: 1; display: flex; justify-content: center; min-width: 0">
     <a href="Palette.dc.html" class="panel" style="display: flex; align-items: center; gap: 10px; width: 100%; max-width: 460px; height: 40px; padding: 0 8px 0 14px; border-radius: 12px; color: var(--muted); text-decoration: none; font-size: 13px">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg>
-      <span style="flex: 1">Rechercher ou lancer une commande</span>
+      <span style="flex: 1">Search or run a command</span>
       <span style="display: flex; gap: 3px"><span class="kbd">Ctrl</span><span class="kbd">K</span></span>
     </a>
   </div>
   <div class="panel" style="display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px; border-radius: 12px">
-    <button class="btn btn-g"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18M9 3v12"/></svg>Disposition : Code<svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-    <button class="btn btn-g"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="13" height="10" rx="2"/><rect x="9" y="10" width="13" height="10" rx="2"/></svg>2 fenêtres</button>
+    <button class="btn btn-g"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 15h18M9 3v12"/></svg>Layout: Code<svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <button class="btn btn-g"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="13" height="10" rx="2"/><rect x="9" y="10" width="13" height="10" rx="2"/></svg>2 windows</button>
   </div>
   <div class="panel" style="display: flex; align-items: stretch; height: 40px; border-radius: 12px">
-    <button aria-label="Réduire" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-    <button aria-label="Agrandir" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></button>
-    <button aria-label="Fermer" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    <button aria-label="Minimise" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button aria-label="Maximise" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></button>
+    <button aria-label="Close" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   </div>
 </header>
 
@@ -101,26 +101,26 @@ a{color:var(--accent)}a:hover{color:var(--text)}
 <div style="flex: 1; min-height: 0; display: flex; gap: 8px">
 
   <!-- Barre d'activités -->
-  <nav class="panel rail" aria-label="Outils">
-    <button class="rb on" aria-label="Fichiers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg></button>
-    <button class="rb" aria-label="Rechercher dans le projet"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg></button>
-    <a class="rb" href="Git.dc.html" aria-label="Git, 4 changements"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span class="dot">4</span></a>
-    <button class="rb" aria-label="Exécuter et déboguer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M7 4.5v15l12-7.5Z"/></svg></button>
-    <a class="rb" href="Agents.dc.html" aria-label="Agents, 1 demande en attente"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/><path d="M19 3v3M20.5 4.5h-3"/></svg><span class="dot" style="background: var(--warn)">1</span></a>
+  <nav class="panel rail" aria-label="Tools">
+    <button class="rb on" aria-label="Files"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg></button>
+    <button class="rb" aria-label="Search in project"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg></button>
+    <a class="rb" href="Git.dc.html" aria-label="Git, 4 changes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span class="dot">4</span></a>
+    <button class="rb" aria-label="Run and debug"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M7 4.5v15l12-7.5Z"/></svg></button>
+    <a class="rb" href="Agents.dc.html" aria-label="Agents, 1 pending request"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/><path d="M19 3v3M20.5 4.5h-3"/></svg><span class="dot" style="background: var(--warn)">1</span></a>
     <span style="width: 20px; height: 1px; background: var(--border); margin: 4px 0"></span>
-    <a class="rb" href="Data.dc.html" aria-label="Bases de données"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></a>
+    <a class="rb" href="Data.dc.html" aria-label="Databases"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></a>
     <button class="rb" aria-label="Docker"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg></button>
-    <button class="rb" aria-label="SSH et distant"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6.5 6.5h.01M6.5 17.5h.01"/></svg></button>
+    <button class="rb" aria-label="SSH and remote"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6.5 6.5h.01M6.5 17.5h.01"/></svg></button>
     <div style="flex: 1"></div>
     <button class="rb" aria-label="Plugins"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg></button>
-    <button class="rb" aria-label="Paramètres"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M20 7h-9M14 17H4"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
+    <button class="rb" aria-label="Settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><path d="M20 7h-9M14 17H4"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
   </nav>
 
   <!-- Explorateur -->
-  <section class="panel" style="width: 256px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Explorateur">
-    <div class="ph"><span style="flex: 1">Explorateur</span>
-      <button class="ib" aria-label="Nouveau fichier"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M12 11v6M9 14h6"/></svg></button>
-      <button class="ib" aria-label="Réduire tout"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 20 5-5 5 5M7 4l5 5 5-5"/></svg></button>
+  <section class="panel" style="width: 256px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Explorer">
+    <div class="ph"><span style="flex: 1">Explorer</span>
+      <button class="ib" aria-label="New file"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M12 11v6M9 14h6"/></svg></button>
+      <button class="ib" aria-label="Collapse all"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 20 5-5 5 5M7 4l5 5 5-5"/></svg></button>
     </div>
     <div style="flex: 1; overflow: hidden; padding: 0 6px 8px">
       <div class="row" style="padding-left: 6px; font-weight: 600"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="m6 9 6 6 6-6"/></svg>AbsintheIDE</div>
@@ -145,7 +145,7 @@ a{color:var(--accent)}a:hover{color:var(--text)}
       <div class="row" style="padding-left: 20px"><span class="mono" style="font-size: 10px; font-weight: 600; color: var(--muted); width: 14px">md</span>CAHIER_DES_CHARGES.md</div>
     </div>
     <div style="border-top: 1px solid var(--border); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px">
-      <div style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">Projet détecté</div>
+      <div style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500">Detected project</div>
       <div style="display: flex; flex-wrap: wrap; gap: 6px">
         <span class="chip"><span style="width: 6px; height: 6px; border-radius: 99px; background: #f97316"></span>Rust 1.91</span>
         <span class="chip"><span style="width: 6px; height: 6px; border-radius: 99px; background: #facc15"></span>Tauri 2</span>
@@ -159,18 +159,18 @@ a{color:var(--accent)}a:hover{color:var(--text)}
   <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
 
     <!-- Groupe d'éditeurs -->
-    <section class="panel" style="flex: 1; display: flex; flex-direction: column" aria-label="Éditeur">
+    <section class="panel" style="flex: 1; display: flex; flex-direction: column" aria-label="Editor">
       <div style="display: flex; align-items: center; border-bottom: 1px solid var(--border); padding: 0 6px 0 4px; flex-shrink: 0">
-        <div role="tablist" aria-label="Fichiers ouverts" style="display: flex; flex: 1; min-width: 0; overflow: hidden">
-          <button role="tab" aria-selected="true" class="tab on"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316">rs</span>workspace.rs<span style="width: 7px; height: 7px; border-radius: 99px; background: var(--text)" aria-label="Non enregistré"></span></button>
+        <div role="tablist" aria-label="Open files" style="display: flex; flex: 1; min-width: 0; overflow: hidden">
+          <button role="tab" aria-selected="true" class="tab on"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316">rs</span>workspace.rs<span style="width: 7px; height: 7px; border-radius: 99px; background: var(--text)" aria-label="Unsaved"></span></button>
           <button role="tab" aria-selected="false" class="tab"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316">rs</span>layout.rs</button>
           <button role="tab" aria-selected="false" class="tab"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316">rs</span>monitor.rs<span class="badge b-acc" style="height: 16px; font-size: 9px">Agent</span></button>
           <button role="tab" aria-selected="false" class="tab"><span class="mono" style="font-size: 10px; font-weight: 600; color: var(--sx-t)">tsx</span>App.tsx</button>
           <button role="tab" aria-selected="false" class="tab"><span class="mono" style="font-size: 10px; font-weight: 600; color: var(--muted)">⚙</span>Cargo.toml</button>
         </div>
-        <button class="ib" aria-label="Diviser à droite"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></svg></button>
-        <button class="ib" aria-label="Détacher dans une nouvelle fenêtre"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
-        <button class="ib" aria-label="Plus d'actions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+        <button class="ib" aria-label="Split right"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></svg></button>
+        <button class="ib" aria-label="Detach into a new window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
+        <button class="ib" aria-label="More actions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
       </div>
       <div style="display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; font-size: 12px; color: var(--muted); flex-shrink: 0">
         <span>crates</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="m9 18 6-6-6-6"/></svg><span>core</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="m9 18 6-6-6-6"/></svg><span>src</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="m9 18 6-6-6-6"/></svg><span>workspace.rs</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="m9 18 6-6-6-6"/></svg><span class="mono" style="color: var(--sx-k)">impl</span><span class="mono">Workspace</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="m9 18 6-6-6-6"/></svg><span class="mono" style="color: var(--text)">detach_panel</span>
@@ -183,8 +183,8 @@ a{color:var(--accent)}a:hover{color:var(--text)}
         <div class="ln g-add"><span class="no">5</span><span><span class="k">use crate</span>::monitor::<span class="t">MonitorId</span>;</span></div>
         <div class="ln"><span class="no">6</span><span><span class="k">use crate</span>::terminal::<span class="t sq-w">TerminalId</span>;</span></div>
         <div class="ln"><span class="no">7</span><span></span></div>
-        <div class="ln"><span class="no">8</span><span class="c">/// Un projet ouvert : ses fenêtres, panneaux, documents et terminaux.</span></div>
-        <div class="ln"><span class="no">9</span><span class="c">/// Le cœur fait autorité, chaque fenêtre n'est qu'une vue.</span></div>
+        <div class="ln"><span class="no">8</span><span class="c">/// An open project: its windows, panels, documents and terminals.</span></div>
+        <div class="ln"><span class="no">9</span><span class="c">/// The core is authoritative; each window is only a view.</span></div>
         <div class="ln"><span class="no">10</span><span><span class="k">pub struct</span> <span class="t">Workspace</span> {</span></div>
         <div class="ln"><span class="no">11</span><span>    root: <span class="t sq-e">PathBuf</span>,</span></div>
         <div class="ln"><span class="no">12</span><span>    windows: <span class="t">HashMap</span>&lt;<span class="t">WindowId</span>, <span class="t">Window</span>&gt;,</span></div>
@@ -193,8 +193,8 @@ a{color:var(--accent)}a:hover{color:var(--text)}
         <div class="ln"><span class="no">15</span><span>}</span></div>
         <div class="ln"><span class="no">16</span><span></span></div>
         <div class="ln"><span class="no">17</span><span><span class="k">impl</span> <span class="t">Workspace</span> {</span></div>
-        <div class="ln"><span class="no">18</span><span class="c">    /// Détache un panneau vers une fenêtre cible, ou une nouvelle fenêtre.</span></div>
-        <div class="ln"><span class="no">19</span><span class="c">    /// La ressource (document, terminal) ne bouge pas.</span></div>
+        <div class="ln"><span class="no">18</span><span class="c">    /// Detaches a panel to a target window, or a new window.</span></div>
+        <div class="ln"><span class="no">19</span><span class="c">    /// The resource (document, terminal) doesn't move.</span></div>
         <div class="ln"><span class="no">20</span><span>    <span class="k">pub fn</span> <span class="f">detach_panel</span>(</span></div>
         <div class="ln"><span class="no">21</span><span>        &amp;<span class="k">mut self</span>,</span></div>
         <div class="ln"><span class="no">22</span><span>        panel: <span class="t">PanelId</span>,</span></div>
@@ -208,7 +208,7 @@ a{color:var(--accent)}a:hover{color:var(--text)}
         <div class="ln"><span class="no">30</span><span>        };</span></div>
         <div class="ln"><span class="no">31</span><span>        <span class="k">self</span>.windows.<span class="f">get_mut</span>(&amp;from).<span class="f">unwrap</span>().layout.<span class="f">remove</span>(panel);</span></div>
         <div class="ln"><span class="no">32</span><span>        <span class="k">self</span>.windows.<span class="f">get_mut</span>(&amp;to).<span class="f">unwrap</span>().layout.<span class="f">attach</span>(panel);</span></div>
-        <div class="ln"><span class="no">33</span><span>        <span class="m">tracing::debug!</span>(<span class="s">"panneau {panel:?} : {from:?} → {to:?}"</span>);</span></div>
+        <div class="ln"><span class="no">33</span><span>        <span class="m">tracing::debug!</span>(<span class="s">"panel {panel:?}: {from:?} → {to:?}"</span>);</span></div>
         <div class="ln"><span class="no">34</span><span>        <span class="t">Ok</span>(to)</span></div>
         <div class="ln"><span class="no">35</span><span>    }</span></div>
 
@@ -217,14 +217,14 @@ a{color:var(--accent)}a:hover{color:var(--text)}
           <div style="display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border)">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--danger); margin-top: 1px"><circle cx="12" cy="12" r="9.5"/><path d="m15 9-6 6M9 9l6 6"/></svg>
             <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
-              <span>Type introuvable dans cette portée : <span class="mono" style="color: var(--sx-t)">PathBuf</span></span>
+              <span>Cannot find type in this scope: <span class="mono" style="color: var(--sx-t)">PathBuf</span></span>
               <span class="mono" style="font-size: 11px; color: var(--muted)">rustc E0412 · rust-analyzer</span>
             </div>
           </div>
           <div style="padding: 6px">
-            <button class="row sel" style="width: 100%; padding-left: 8px; gap: 8px; height: 30px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn)"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/></svg>Importer <span class="mono" style="font-size: 12px">std::path::PathBuf</span><span style="flex: 1"></span><span class="kbd">Alt</span><span class="kbd">↵</span></button>
-            <button class="row" style="width: 100%; padding-left: 8px; gap: 8px; height: 30px"><span style="width: 14px"></span>Remplacer par <span class="mono" style="font-size: 12px">std::path::PathBuf</span></button>
-            <button class="row" style="width: 100%; padding-left: 8px; gap: 8px; height: 30px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/></svg>Demander à Claude Code de corriger</button>
+            <button class="row sel" style="width: 100%; padding-left: 8px; gap: 8px; height: 30px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn)"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6M10 22h4"/></svg>Import <span class="mono" style="font-size: 12px">std::path::PathBuf</span><span style="flex: 1"></span><span class="kbd">Alt</span><span class="kbd">↵</span></button>
+            <button class="row" style="width: 100%; padding-left: 8px; gap: 8px; height: 30px"><span style="width: 14px"></span>Replace with <span class="mono" style="font-size: 12px">std::path::PathBuf</span></button>
+            <button class="row" style="width: 100%; padding-left: 8px; gap: 8px; height: 30px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/></svg>Ask Claude Code to fix it</button>
           </div>
         </div>
       </div>
@@ -233,16 +233,16 @@ a{color:var(--accent)}a:hover{color:var(--text)}
     <!-- Panneau bas : terminal -->
     <section class="panel" style="height: 248px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Terminal">
       <div style="display: flex; align-items: center; border-bottom: 1px solid var(--border); padding: 0 6px 0 4px">
-        <div role="tablist" aria-label="Panneau bas" style="display: flex; flex: 1; min-width: 0">
+        <div role="tablist" aria-label="Bottom panel" style="display: flex; flex: 1; min-width: 0">
           <button role="tab" aria-selected="true" class="tab on"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 17 6-6-6-6M12 19h7"/></svg>pwsh</button>
           <button role="tab" aria-selected="false" class="tab"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--accent)"></span>tauri dev</button>
-          <button role="tab" aria-selected="false" class="tab">Problèmes<span class="badge b-dan" style="height: 16px">1</span><span class="badge b-warn" style="height: 16px">2</span></button>
+          <button role="tab" aria-selected="false" class="tab">Problems<span class="badge b-dan" style="height: 16px">1</span><span class="badge b-warn" style="height: 16px">2</span></button>
           <button role="tab" aria-selected="false" class="tab">Cargo</button>
-          <button role="tab" aria-selected="false" class="tab">Sortie</button>
+          <button role="tab" aria-selected="false" class="tab">Output</button>
         </div>
-        <button class="ib" aria-label="Nouveau terminal"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
-        <button class="ib" aria-label="Détacher dans une nouvelle fenêtre"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
-        <button class="ib" aria-label="Agrandir le panneau"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
+        <button class="ib" aria-label="New terminal"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+        <button class="ib" aria-label="Detach into a new window"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></button>
+        <button class="ib" aria-label="Maximise panel"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button>
       </div>
       <div class="mono selectable" style="flex: 1; padding: 10px 16px; font-size: 12px; line-height: 19px; white-space: pre; overflow: hidden; color: var(--text)"><span style="color: var(--accent)">PS D:\DEV\AbsintheIDE&gt;</span> cargo test -p absinthe-core layout
 <span style="color: var(--accent); font-weight: 500">   Compiling</span> absinthe-core v0.1.0 (D:\DEV\AbsintheIDE\crates\core)
@@ -261,44 +261,44 @@ test result: <span style="color: var(--accent)">ok</span>. 4 passed; 0 failed; 0
   <!-- Panneau agent -->
   <aside class="panel" style="width: 360px; flex-shrink: 0; display: flex; flex-direction: column" aria-label="Agent">
     <div style="display: flex; align-items: center; border-bottom: 1px solid var(--border); padding: 0 6px 0 4px">
-      <div role="tablist" aria-label="Sessions d'agents" style="display: flex; flex: 1; min-width: 0">
+      <div role="tablist" aria-label="Agent sessions" style="display: flex; flex: 1; min-width: 0">
         <button role="tab" aria-selected="true" class="tab on"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--warn)"></span>Claude Code</button>
         <button role="tab" aria-selected="false" class="tab"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--accent)"></span>Codex</button>
       </div>
-      <button class="ib" aria-label="Nouvelle session"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
-      <a class="ib" href="Agents.dc.html" aria-label="Toutes les sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
+      <button class="ib" aria-label="New session"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+      <a class="ib" href="Agents.dc.html" aria-label="All sessions"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
     </div>
     <div style="display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--muted)">
       <svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg>
       <span class="mono">worktree · agent/monitor-fallback</span><span style="flex: 1"></span><span>12 min</span>
     </div>
     <div style="flex: 1; min-height: 0; overflow: hidden; padding: 12px; display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; line-height: 1.55">
-      <div style="align-self: flex-end; max-width: 88%; background: var(--raised); border: 1px solid var(--border); border-radius: 12px 12px 4px 12px; padding: 8px 12px">Quand un écran est débranché, replace les fenêtres orphelines sur l'écran principal.</div>
-      <div style="color: var(--text)">Je stocke l'écran de chaque fenêtre et je les replace au démarrage et à chaque changement de configuration. Deux fichiers modifiés, tests ajoutés.</div>
+      <div style="align-self: flex-end; max-width: 88%; background: var(--raised); border: 1px solid var(--border); border-radius: 12px 12px 4px 12px; padding: 8px 12px">When a display is unplugged, move orphaned windows back to the main display.</div>
+      <div style="color: var(--text)">I store each window's display and move windows back on startup and whenever the setup changes. Two files changed, tests added.</div>
       <div class="card" style="overflow: hidden">
         <div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border)">
           <svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M12 10v6M9 13h6"/></svg>
-          <span style="font-weight: 500">2 fichiers modifiés</span><span style="flex: 1"></span>
+          <span style="font-weight: 500">2 files changed</span><span style="flex: 1"></span>
           <span class="mono" style="color: var(--accent); font-size: 11.5px">+48</span><span class="mono" style="color: var(--danger); font-size: 11.5px">−4</span>
         </div>
-        <div class="row" style="padding-left: 10px; border-radius: 0"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316; width: 14px">rs</span>monitor.rs<span class="badge b-acc" style="height: 16px; font-size: 9px">Nouveau</span><span style="flex: 1"></span><span class="mono" style="color: var(--accent); font-size: 11px">+42</span></div>
+        <div class="row" style="padding-left: 10px; border-radius: 0"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316; width: 14px">rs</span>monitor.rs<span class="badge b-acc" style="height: 16px; font-size: 9px">New</span><span style="flex: 1"></span><span class="mono" style="color: var(--accent); font-size: 11px">+42</span></div>
         <div class="row" style="padding-left: 10px; border-radius: 0"><span class="mono" style="font-size: 10px; font-weight: 600; color: #f97316; width: 14px">rs</span>workspace.rs<span style="flex: 1"></span><span class="mono" style="color: var(--accent); font-size: 11px">+6</span><span class="mono" style="color: var(--danger); font-size: 11px">−4</span></div>
         <div class="mono" style="font-size: 11px; line-height: 18px; padding: 6px 0; border-top: 1px solid var(--border); white-space: pre; background: var(--surface)"><div style="padding: 0 10px; background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger)">-   None =&gt; self.spawn_window()?,</div><div style="padding: 0 10px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent)">+   None =&gt; self.spawn_window(monitor)?,</div></div>
         <div style="display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border)">
-          <button class="btn btn-g">Rejeter</button><span style="flex: 1"></span>
-          <a class="btn btn-s" href="Git.dc.html" style="text-decoration: none">Voir le diff</a>
-          <button class="btn btn-p"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Accepter</button>
+          <button class="btn btn-g">Reject</button><span style="flex: 1"></span>
+          <a class="btn btn-s" href="Git.dc.html" style="text-decoration: none">View diff</a>
+          <button class="btn btn-p"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Accept</button>
         </div>
       </div>
       <div class="card" style="border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-m); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">
         <div style="display: flex; gap: 8px; align-items: flex-start">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn); margin-top: 2px"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
-          <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0"><span style="font-weight: 500">Exécuter une commande ?</span><span class="mono" style="font-size: 11.5px; color: var(--text)">cargo test -p absinthe-core monitor</span></div>
+          <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0"><span style="font-weight: 500">Run a command?</span><span class="mono" style="font-size: 11.5px; color: var(--text)">cargo test -p absinthe-core monitor</span></div>
         </div>
         <div style="display: flex; gap: 6px; flex-wrap: wrap">
-          <button class="btn btn-g" style="color: var(--text)">Refuser</button><span style="flex: 1"></span>
-          <button class="btn btn-s">Toujours pour ce projet</button>
-          <button class="btn" style="background: var(--warn); color: var(--bg)">Autoriser une fois</button>
+          <button class="btn btn-g" style="color: var(--text)">Deny</button><span style="flex: 1"></span>
+          <button class="btn btn-s">Always for this project</button>
+          <button class="btn" style="background: var(--warn); color: var(--bg)">Allow once</button>
         </div>
       </div>
     </div>
@@ -306,15 +306,15 @@ test result: <span style="color: var(--accent)">ok</span>. 4 passed; 0 failed; 0
       <div style="border: 1px solid var(--border); background: var(--raised); border-radius: 12px; padding: 8px 8px 8px 12px; display: flex; flex-direction: column; gap: 8px">
         <div style="display: flex; gap: 6px; flex-wrap: wrap">
           <span class="chip"><span class="mono" style="font-size: 9px; color: #f97316">rs</span>workspace.rs</span>
-          <span class="chip">Sélection L25–30</span>
+          <span class="chip">Selection L25–30</span>
           <span class="chip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>MCP · 2</span>
         </div>
-        <label for="agent-input" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message pour Claude Code</label>
-        <input id="agent-input" placeholder="Demander à Claude Code…" style="border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; height: 22px">
+        <label for="agent-input" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message to Claude Code</label>
+        <input id="agent-input" placeholder="Ask Claude Code…" style="border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; height: 22px">
         <div style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted)">
-          <button class="btn btn-g" style="height: 24px; padding: 0 6px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/></svg>Demander avant d'écrire</button>
+          <button class="btn btn-g" style="height: 24px; padding: 0 6px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/></svg>Ask before writing</button>
           <span style="flex: 1"></span>
-          <button class="ib" aria-label="Envoyer" style="background: var(--accent); color: var(--bg)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg></button>
+          <button class="ib" aria-label="Send" style="background: var(--accent); color: var(--bg)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg></button>
         </div>
       </div>
     </div>
@@ -322,7 +322,7 @@ test result: <span style="color: var(--accent)">ok</span>. 4 passed; 0 failed; 0
 </div>
 
 <!-- Barre d'état -->
-<footer style="display: flex; align-items: center; gap: 2px; height: 32px; flex-shrink: 0; padding: 0 2px 4px" aria-label="Barre d'état">
+<footer style="display: flex; align-items: center; gap: 2px; height: 32px; flex-shrink: 0; padding: 0 2px 4px" aria-label="Status bar">
   <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg>feat/cross-window-dnd</button>
   <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"/></svg>1<svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 12-7 7-7-7M12 5v14"/></svg>0</button>
   <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--danger)"><circle cx="12" cy="12" r="9.5"/><path d="m15 9-6 6M9 9l6 6"/></svg>1<svg class="i i14" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--warn)"><path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3"/><path d="M12 9v4M12 17h.01"/></svg>2</button>
@@ -330,22 +330,22 @@ test result: <span style="color: var(--accent)">ok</span>. 4 passed; 0 failed; 0
   <button class="sb"><span style="width: 6px; height: 6px; border-radius: 99px; background: var(--accent)"></span>tauri dev · :1420</button>
   <span style="flex: 1"></span>
   <button class="sb">Ln 27, Col 52</button>
-  <button class="sb">Espaces : 4</button>
+  <button class="sb">Spaces: 4</button>
   <button class="sb">UTF-8</button>
   <button class="sb">LF</button>
   <button class="sb">Rust</button>
-  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Écran 1 · fenêtre 1/2</button>
-  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg>212 Mo</button>
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Display 1 · window 1/2</button>
+  <button class="sb"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg>212 MB</button>
 </footer>
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Sombre","Clair"],"default":"Sombre","section":"Apparence"},"accent":{"editor":"color","options":["#b4e061","#38d49b","#38bdf8","#f5f5f5"],"default":"#b4e061","section":"Apparence"},"density":{"editor":"enum","options":["Confortable","Compacte"],"default":"Confortable","section":"Apparence"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Dark","Light"],"default":"Dark","section":"Appearance"},"accent":{"editor":"color","options":["#b4e061","#38d49b","#38bdf8","#f5f5f5"],"default":"#b4e061","section":"Appearance"},"density":{"editor":"enum","options":["Comfortable","Compact"],"default":"Comfortable","section":"Appearance"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const light = (this.props.theme ?? 'Sombre') === 'Clair';
+    const light = (this.props.theme ?? 'Dark') === 'Light';
     const a = this.props.accent ?? '#b4e061';
-    const compact = (this.props.density ?? 'Confortable') === 'Compacte';
+    const compact = (this.props.density ?? 'Comfortable') === 'Compact';
     return {
       themeClass: light ? 'ab ab-light' : 'ab ab-dark',
       accent: light ? 'color-mix(in oklab, ' + a + ' 52%, #000)' : a,

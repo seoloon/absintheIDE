@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AbsintheIDE — Accueil</title>
+<title>AbsintheIDE — Welcome</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
 <style>
@@ -63,9 +63,9 @@ a{color:var(--accent)}a:hover{color:var(--text)}
   <svg aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: .5"><defs><pattern id="spoon" width="28" height="28" patternUnits="userSpaceOnUse"><rect x="9" y="12" width="10" height="4" rx="2" fill="var(--border)"/></pattern><radialGradient id="fade" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient><mask id="m"><rect width="100%" height="100%" fill="url(#fade)"/></mask></defs><rect width="100%" height="100%" fill="url(#spoon)" mask="url(#m)"/></svg>
   <div style="position: absolute; top: 10px; right: 12px" class="panel">
     <div style="display: flex; align-items: stretch; height: 40px">
-      <button aria-label="Réduire" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <button aria-label="Agrandir" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></button>
-      <button aria-label="Fermer" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <button aria-label="Minimise" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button aria-label="Maximise" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></button>
+      <button aria-label="Close" style="width: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
   </div>
   <div style="position: relative; height: 100%; display: flex; align-items: center; justify-content: center; padding: 40px">
@@ -75,74 +75,74 @@ a{color:var(--accent)}a:hover{color:var(--text)}
         <div style="display: flex; flex-direction: column; gap: 14px">
           <svg viewBox="0 0 64 64" style="width: 56px; height: 56px; flex-shrink: 0; " role="img" aria-label="Absinthe"><defs><mask id="k2"><rect width="64" height="64" fill="#fff"/><path d="M44.6 7h3.6l-2.6 10.6H42Z" fill="#000"/></mask></defs><rect x="6" y="11" width="52" height="28" rx="14" fill="none" stroke="var(--text)" stroke-width="4" mask="url(#k2)"/><path d="M21.5 31.5 24.5 18.5M30.5 31.5 33.5 18.5M39.5 31.5 42.5 18.5" fill="none" stroke="var(--text)" stroke-width="4" stroke-linecap="round"/><path d="M32 42.5c-3.4 4.4-6.2 7.6-6.2 10.6a6.2 6.2 0 0 0 12.4 0c0-3-2.8-6.2-6.2-10.6Z" fill="var(--accent)"/></svg>
           <div style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 30px; font-weight: 600; letter-spacing: -.035em; line-height: 1">abs<span class="wm-i">ı</span>nthe</span><span style="font-size: 12px; color: var(--muted)">version 0.1 · Phase 1</span></div>
-          <span style="color: var(--muted); font-size: 14px">Code, distillé.</span>
+          <span style="color: var(--muted); font-size: 14px">Code, distilled.</span>
         </div>
         <div style="display: flex; flex-direction: column; gap: 4px">
-          <a href="Main.html" class="row" style="height: 40px; padding-left: 10px; gap: 12px; text-decoration: none; font-size: 13.5px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span style="flex: 1">Ouvrir un dossier</span><span style="display: flex; gap: 3px"><span class="kbd">Ctrl</span><span class="kbd">O</span></span></a>
-          <button class="row" style="height: 40px; padding-left: 10px; gap: 12px; font-size: 13.5px; width: 100%"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span style="flex: 1; text-align: left">Cloner un dépôt</span></button>
-          <button class="row" style="height: 40px; padding-left: 10px; gap: 12px; font-size: 13.5px; width: 100%"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M5 12h14M12 5v14"/></svg><span style="flex: 1; text-align: left">Nouveau projet depuis un modèle</span></button>
-          <button class="row" style="height: 40px; padding-left: 10px; gap: 12px; font-size: 13.5px; width: 100%"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6.5 6.5h.01M6.5 17.5h.01"/></svg><span style="flex: 1; text-align: left">Se connecter en SSH</span></button>
+          <a href="Main.html" class="row" style="height: 40px; padding-left: 10px; gap: 12px; text-decoration: none; font-size: 13.5px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span style="flex: 1">Open a folder</span><span style="display: flex; gap: 3px"><span class="kbd">Ctrl</span><span class="kbd">O</span></span></a>
+          <button class="row" style="height: 40px; padding-left: 10px; gap: 12px; font-size: 13.5px; width: 100%"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span style="flex: 1; text-align: left">Clone a repository</span></button>
+          <button class="row" style="height: 40px; padding-left: 10px; gap: 12px; font-size: 13.5px; width: 100%"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><path d="M5 12h14M12 5v14"/></svg><span style="flex: 1; text-align: left">New project from a template</span></button>
+          <button class="row" style="height: 40px; padding-left: 10px; gap: 12px; font-size: 13.5px; width: 100%"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6.5 6.5h.01M6.5 17.5h.01"/></svg><span style="flex: 1; text-align: left">Connect over SSH</span></button>
         </div>
         <div style="flex: 1"></div>
         <div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted)">
-          <span>Thème</span>
-          <div role="radiogroup" aria-label="Thème" style="display: flex; gap: 4px; border: 1px solid var(--border); background: var(--raised); border-radius: 8px; padding: 3px">
-            <button role="radio" aria-checked="true" class="btn" style="height: 24px; background: var(--hover); color: var(--text)">Sombre</button>
-            <button role="radio" aria-checked="false" class="btn btn-g" style="height: 24px">Clair</button>
-            <button role="radio" aria-checked="false" class="btn btn-g" style="height: 24px">Système</button>
+          <span>Theme</span>
+          <div role="radiogroup" aria-label="Theme" style="display: flex; gap: 4px; border: 1px solid var(--border); background: var(--raised); border-radius: 8px; padding: 3px">
+            <button role="radio" aria-checked="true" class="btn" style="height: 24px; background: var(--hover); color: var(--text)">Dark</button>
+            <button role="radio" aria-checked="false" class="btn btn-g" style="height: 24px">Light</button>
+            <button role="radio" aria-checked="false" class="btn btn-g" style="height: 24px">System</button>
           </div>
-          <span style="flex: 1"></span><span>by coresys</span>
+          <span style="flex: 1"></span><span>by seoloon</span>
         </div>
       </div>
       <!-- Colonne droite -->
       <div style="flex: 999 1 520px; min-width: 0; padding: 28px; display: flex; flex-direction: column; gap: 16px">
         <div style="display: flex; align-items: center; gap: 10px">
-          <span style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500; flex: 1">Projets récents</span>
-          <div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid var(--border); background: var(--raised); border-radius: 8px; color: var(--muted); font-size: 12px; width: 220px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg>Filtrer</div>
+          <span style="font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500; flex: 1">Recent projects</span>
+          <div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid var(--border); background: var(--raised); border-radius: 8px; color: var(--muted); font-size: 12px; width: 220px"><svg class="i i14" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg>Filter</div>
         </div>
         <div style="display: flex; flex-direction: column; gap: 2px">
           <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px">
             <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 12px">AI</span>
             <span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500">AbsintheIDE</span><span class="mono" style="font-size: 11px; color: var(--muted)">D:\DEV\AbsintheIDE</span></span>
-            <span class="chip">Rust · Tauri</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">2 fenêtres</span>
+            <span class="chip">Rust · Tauri</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">2 windows</span>
           </div>
           <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-m); outline: 1px solid color-mix(in srgb, var(--accent) 35%, transparent)">
             <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 12px">CW</span>
             <span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500">core-website</span><span class="mono" style="font-size: 11px; color: var(--muted)">D:\DEV\CORE-TOOLS\core-website</span></span>
-            <span class="chip">Next.js</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">ce matin</span>
+            <span class="chip">Next.js</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">this morning</span>
           </div>
           <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px">
             <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 12px">SL</span>
             <span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500">SLDR</span><span class="mono" style="font-size: 11px; color: var(--muted)">D:\DEV\CORE-TOOLS\SLDR</span></span>
-            <span class="chip">Rust · Slint</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">hier</span>
+            <span class="chip">Rust · Slint</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">yesterday</span>
           </div>
           <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px">
             <span style="width: 32px; height: 32px; border-radius: 8px; background: var(--raised); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 12px">VP</span>
             <span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0"><span style="font-weight: 500">seoloon.work</span><span class="mono" style="font-size: 11px; color: var(--muted)">ssh://vps · /srv/dokploy</span></span>
-            <span class="chip">Distant</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">lun.</span>
+            <span class="chip">Remote</span><span style="font-size: 12px; color: var(--muted); width: 72px; text-align: right">Mon</span>
           </div>
         </div>
         <!-- Détection -->
         <div class="card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px">
-          <div style="display: flex; align-items: center; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg><span style="font-weight: 600; flex: 1">Ce que j'ai détecté dans core-website</span><span style="font-size: 12px; color: var(--muted)">analyse en 180 ms</span></div>
+          <div style="display: flex; align-items: center; gap: 10px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg><span style="font-weight: 600; flex: 1">What I found in core-website</span><span style="font-size: 12px; color: var(--muted)">scanned in 180 ms</span></div>
           <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; font-size: 12.5px">
             <div style="display: flex; flex-direction: column; gap: 6px"><span style="color: var(--muted); font-size: 11.5px">Stack</span><span>Next.js · React</span><span>TypeScript · Tailwind v4</span><span>cscl-ui v2.1.0</span></div>
             <div style="display: flex; flex-direction: column; gap: 6px"><span style="color: var(--muted); font-size: 11.5px">Scripts (pnpm)</span><span class="mono" style="font-size: 12px">dev · build · lint</span><span class="mono" style="font-size: 12px">typecheck</span></div>
-            <div style="display: flex; flex-direction: column; gap: 6px"><span style="color: var(--muted); font-size: 11.5px">Services</span><span>Postgres (compose)</span><span style="color: var(--warn)">Docker non démarré</span></div>
+            <div style="display: flex; flex-direction: column; gap: 6px"><span style="color: var(--muted); font-size: 11.5px">Services</span><span>Postgres (compose)</span><span style="color: var(--warn)">Docker not running</span></div>
           </div>
           <div style="display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12.5px">
-            <span style="color: var(--muted); font-size: 11.5px">Proposé</span>
-            <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--accent)">Disposition « Web » et serveur de dev au lancement</label>
-            <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--accent)">Activer ESLint et Prettier (déjà configurés)</label>
-            <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" style="accent-color: var(--accent)">Démarrer le conteneur Postgres</label>
+            <span style="color: var(--muted); font-size: 11.5px">Suggested</span>
+            <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--accent)">“Web” layout and dev server on launch</label>
+            <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" checked style="accent-color: var(--accent)">Enable ESLint and Prettier (already configured)</label>
+            <label style="display: flex; align-items: center; gap: 8px"><input type="checkbox" style="accent-color: var(--accent)">Start the Postgres container</label>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
-            <span style="font-size: 12px; color: var(--muted); flex: 1">Rien n'est modifié dans le projet sans votre accord.</span>
-            <div role="radiogroup" aria-label="Où ouvrir" style="display: flex; gap: 4px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 3px">
-              <button role="radio" aria-checked="true" class="btn" style="height: 24px; background: var(--hover); color: var(--text)">Cette fenêtre</button>
-              <button role="radio" aria-checked="false" class="btn btn-g" style="height: 24px">Nouvelle fenêtre</button>
+            <span style="font-size: 12px; color: var(--muted); flex: 1">Nothing in the project changes without your approval.</span>
+            <div role="radiogroup" aria-label="Where to open" style="display: flex; gap: 4px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 3px">
+              <button role="radio" aria-checked="true" class="btn" style="height: 24px; background: var(--hover); color: var(--text)">This window</button>
+              <button role="radio" aria-checked="false" class="btn btn-g" style="height: 24px">New window</button>
             </div>
-            <a href="Main.html" class="btn btn-p" style="height: 32px; text-decoration: none">Ouvrir le projet</a>
+            <a href="Main.html" class="btn btn-p" style="height: 32px; text-decoration: none">Open project</a>
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@
 Date : 2026-12-02 · Canvas source : https://claude.ai/artifact/NegGynQeXog335XBCf5mXq (pages « Interface » et « Identité de marque »)
 Références : `CAHIER_DES_CHARGES.md`, `docs/superpowers/specs/2026-12-02-phase0-1-fondations-design.md`, cscl-ui v2.1.0.
 
-Ce dossier est la référence visuelle d'AbsintheIDE pour Claude Code. Il décrit **à quoi l'interface doit ressembler**, pas comment elle est codée : les maquettes sont statiques et leur contenu (fichiers, commits, sessions, chiffres) est fictif.
+Ce dossier est la référence visuelle d'AbsintheIDE pour Claude Code. Toutes les maquettes sont en anglais, la langue de l'interface. Il décrit **à quoi l'interface doit ressembler**, pas comment elle est codée : les maquettes sont statiques et leur contenu (fichiers, commits, sessions, chiffres) est fictif.
 
 ## Comment s'en servir
 
@@ -24,7 +24,7 @@ Ce dossier est la référence visuelle d'AbsintheIDE pour Claude Code. Il décri
 4. **Panneaux = dockview** thémé avec les variables cscl-ui (`ui/src/workbench/dockview-theme.css`). Les panneaux flottent sur le fond noir : rayon `--radius-lg` (14 px), bordure `--color-border`, écart de 8 px entre panneaux, marge de fenêtre de 12 px.
 5. **Éditeur CodeMirror et terminal xterm.js** : leurs thèmes se dérivent des variables `--absinthe-syntax-*` et des jetons cscl-ui, en clair et en sombre (spec §5.7).
 6. **Densité** : deux réglages, confortable (lignes de liste 26 px, ligne de code 21 px) et compacte (22 / 19 px).
-7. **Textes** : en français, phrases courtes, vouvoiement, les boutons nomment l'action (« Autoriser une fois », jamais « OK »), pas de point d'exclamation ni d'emoji, petits libellés en capitales. Les chaînes fixes des composants cscl-ui passent par leur prop `labels`.
+7. **Textes** : l'interface est en anglais. Phrases courtes, on s'adresse à l'utilisateur avec *you*, les boutons nomment l'action (« Allow once », jamais « OK »), pas de point d'exclamation ni d'emoji, petits libellés en capitales. Prévoir l'i18n dès le départ (aucune chaîne en dur dans les composants). Les chaînes fixes des composants cscl-ui passent par leur prop `labels`.
 8. **Icônes** : `lucide-react`, trait 1,75 ; 14 px dans les listes, 16 px dans les boutons.
 
 ## Écrans
@@ -39,34 +39,34 @@ Phase 1 (disposition, éditeur, terminal) ; diagnostics en phase 2, statut Git e
 | Explorateur (256 px) | Arborescence avec statut Git (M en `accent-2`, A en `accent`, erreurs en `danger`), bloc « Projet détecté » | `TreeView`, `Chip` |
 | Groupe d'éditeurs | Onglets (point = non enregistré, badge « Agent »), diviser, détacher dans une fenêtre, fil d'Ariane jusqu'au symbole, gouttière Git, indications de type, soulignés d'erreur, carte de diagnostic et correctifs | dockview + `TabBar`, `Breadcrumbs`, CodeMirror, `Menu` pour les correctifs |
 | Panneau bas (248 px) | Terminaux, tâche `tauri dev`, Problèmes (badges), Cargo, Sortie | xterm.js, `Badge` |
-| Panneau agent (360 px) | Onglets de sessions, worktree, conversation, carte de modifications (+/−, extrait de diff, Rejeter / Voir le diff / Accepter), demande de permission (couleur attention), champ de saisie avec contexte | `CommentCard`-like, `Button` (`primary`, `secondary`, `ghost`, `warning`), `Chip` |
+| Panneau agent (360 px) | Onglets de sessions, worktree, conversation, carte de modifications (+/−, extrait de diff, Reject / View diff / Accept), demande de permission (couleur attention), champ de saisie avec contexte | `CommentCard`-like, `Button` (`primary`, `secondary`, `ghost`, `warning`), `Chip` |
 | Barre d'état | Branche, ↑↓, erreurs et avertissements, rust-analyzer, serveur de dev, position, encodage, langage, écran et fenêtre, mémoire | boutons `ghost` 24 px |
 
 ### Command Palette — `screens/Palette.png`
 Phase 3. Résultats groupés : scripts, commandes (avec raccourci), fichiers, agents, environnements ; filtres par catégorie ; préfixes `>` `@` `#` `:` en pied. → `CommandPalette`, `Kbd`, `Badge`.
 
 ### Git — `screens/Git.png`
-Phase 3. Colonne gauche : branche, Pull / Push / Stash, message de commit, « Commit » et « Commit et push », listes Indexés / Modifiés / Stash / Worktrees. Centre : diff côte à côte ou unifié, navigation entre changements, actions par bloc (dont l'origine « proposé par un agent »). Droite : historique en graphe de branches et pull request. → `TextArea`, `Button`, `SegmentedControl`, `ListRow`, `Badge`.
+Phase 3. Colonne gauche : branche, Pull / Push / Stash, message de commit, « Commit » et « Commit and push », listes Staged / Changes / Stash / Worktrees. Centre : diff côte à côte ou unifié, navigation entre changements, actions par bloc (dont l'origine « proposé par un agent »). Droite : historique en graphe de branches et pull request. → `TextArea`, `Button`, `SegmentedControl`, `ListRow`, `Badge`.
 
 ### Agents — `screens/Agents.png`
-Phase 4. Sessions regroupées par projet avec statut (Permission, En cours, Terminée, Erreur), agents détectés et mises à jour ; conversation avec étapes d'outils, plan à cocher, liste des modifications ; réglages de session : mode de permission (Demander / Éditions / Plan seul), accès au projet, règles Toujours / Demander / Jamais, serveurs MCP. → `SegmentedControl`, `Switch`, `Badge`, `InlineBanner` pour la permission.
+Phase 4. Sessions regroupées par projet avec statut (Permission, Running, Done, Error), agents détectés et mises à jour ; conversation avec étapes d'outils, plan à cocher, liste des modifications ; réglages de session : mode de permission (Ask / Edits / Plan only), accès au projet, règles Always / Ask / Never, serveurs MCP. → `SegmentedControl`, `Switch`, `Badge`, `InlineBanner` pour la permission.
 
 ### Bases de données et Docker — `screens/Data.png`
-Phase 5. Connexions (Postgres via Docker, Redis, SQLite, distante en lecture seule via SSH), « Créer une base de test », éditeur SQL avec connexion active, résultats, conteneurs Docker groupés par Compose, logs. → `TreeView`, `Table`, `LogConsole`, `Button`.
+Phase 5. Connexions (Postgres via Docker, Redis, SQLite, distante en lecture seule via SSH), « Create a test database », éditeur SQL avec connexion active, résultats, conteneurs Docker groupés par Compose, logs. → `TreeView`, `Table`, `LogConsole`, `Button`.
 
 ### Accueil — `screens/Welcome.png`
-Phase 1 (projets récents, ouvrir dans cette fenêtre ou une nouvelle) et phase 3 (détection du projet et propositions à cocher, « Rien n'est modifié dans le projet sans votre accord »). Fond : motif de perforations. → `ListRow`, `Checkbox`, `SegmentedControl`, `Backdrop` (ou le motif de la marque).
+Phase 1 (projets récents, ouvrir dans cette fenêtre ou une nouvelle) et phase 3 (détection du projet et propositions à cocher, « Nothing in the project changes without your approval »). Fond : motif de perforations. → `ListRow`, `Checkbox`, `SegmentedControl`, `Backdrop` (ou le motif de la marque).
 
 ## Identité de marque — `brand/`
 
 - **Nom** : Absinthe (le dépôt reste AbsintheIDE). Logotype en minuscules : « absinthe ».
-- **Signe** : la cuillère à absinthe vue de dessus ; trois fentes inclinées à 14° (`///`, les commentaires de doc Rust), une goutte Fée verte, coupure en haut à droite comme les signes CoreSys. Grille 64, trait 4. Version pleine (`mark-solid.svg`) sous 24 px.
+- **Signe** : la cuillère à absinthe vue de dessus ; trois fentes inclinées à 14° (`///`, les commentaires de doc Rust), une goutte Fairy Green, coupure en haut à droite inclinée à 14°, dans l'axe des fentes. Grille 64, trait 4. Version pleine (`mark-solid.svg`) sous 24 px.
 - **Logotype** : Sora Semibold, interlettrage −0,035 em ; le point du i est la goutte. `assets/logo/wordmark*.svg` sont vectorisés (aucune police requise).
-- **Couleurs** : Fée verte `#b4e061`, Louche `#e3f1cf`, Bouteille `#1e2e10`, Sucre `#f5f3ea`, Comptoir `#000`, Laiton `#c9a54e` (illustration seulement).
+- **Couleurs** : Fairy Green `#b4e061`, Louche `#e3f1cf`, Bottle `#1e2e10`, Sugar `#f5f3ea`, Counter `#000`, Brass `#c9a54e` (illustration seulement).
 - **Polices** : Sora (interface), JetBrains Mono (code), Instrument Serif italique (accroches marketing seulement).
-- **Accroche** : « Code, distillé. »
+- **Accroche** : « Code, distilled. »
 - **À éviter** : rotation, autre couleur de goutte, halo ou ombre, déformation.
-- **Clin d'œil autorisé** : vocabulaire du rituel dans les chargements (« Distillation de l'index… »), jamais dans une erreur.
+- **Clin d'œil autorisé** : vocabulaire du rituel dans les chargements (« Distilling the index… »), jamais dans une erreur.
 
 ## Assets
 

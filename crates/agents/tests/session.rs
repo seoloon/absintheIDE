@@ -187,7 +187,7 @@ async fn rule_answers_without_card() {
             ManagerEvent::State(i) => assert!(i.state != SessionState::Permission && i.pending_permissions.is_empty()),
             ManagerEvent::Entry { entry: Entry::Event { event: SessionEvent::PermissionRequest { .. } }, .. } => panic!("carte affichée"),
             ManagerEvent::Entry { entry: Entry::Decision { .. }, .. } => decisions += 1,
-            ManagerEvent::Entry { .. } | ManagerEvent::Stderr { .. } => {}
+            ManagerEvent::Entry { .. } | ManagerEvent::Stderr { .. } | ManagerEvent::Removed(_) => {}
         }
     }
     assert_eq!(decisions, 1);
@@ -431,4 +431,31 @@ async fn history_read_while_streaming_keeps_one_message() {
     assert_eq!(lines.len(), 1, "{lines:#?}");
     assert_eq!(lines[0]["event"]["data"]["blocks"][0]["text"], "Je regarde.");
     m.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forget_removes_a_closed_session_and_its_history() {
+    let w = World::new();
+    let (m, mut rx) = w.manager(w.config());
+    let id = m.new_session(WorkspaceId(1), &w.project(), fake(&["session_ready.ndjson"]), opts("Une")).await.unwrap();
+    let journal = w.data().join("agents").join("sessions").join(format!("{id}.jsonl"));
+    m.note(&id, "écrit".into()).unwrap();
+    m.close(&id, false).await.unwrap();
+    assert!(journal.exists(), "closing keeps the history");
+    m.forget(&id).unwrap();
+    assert!(m.list().iter().all(|i| i.id != id));
+    assert!(!journal.exists(), "« Supprimer l'historique » removes the journal");
+    assert!(matches!(m.forget(&id), Err(SessionError::Unknown(_))));
+    let mut removed = false;
+    while let Ok(e) = rx.try_recv() {
+        removed |= matches!(e, ManagerEvent::Removed(ref r) if *r == id);
+    }
+    assert!(removed, "the windows are told");
+    let (again, _rx) = w.manager(w.config());
+    assert!(again.list().is_empty(), "gone from sessions.json");
+
+    // A session not closed keeps its history: its copy and proposals still need it.
+    let open = again.new_session(WorkspaceId(1), &w.project(), fake(&["session_ready.ndjson"]), opts("Deux")).await.unwrap();
+    assert!(matches!(again.forget(&open), Err(SessionError::Busy(_))));
+    again.shutdown().await;
 }
