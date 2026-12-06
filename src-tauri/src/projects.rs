@@ -87,6 +87,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
             crate::watcher::watch_remote(&app, ws, alias, posix, conn);
         }
         tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
+        crate::project::refresh(&app, ws);
     } else {
         crate::watcher::watch(&app, ws, root.clone());
         tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));

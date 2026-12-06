@@ -139,3 +139,20 @@ async fn remote_git_and_watch() {
     task.abort();
     conn.exec(&format!("rm -rf {base}")).await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn remote_search_and_file_list() {
+    let Some((conn, _keep)) = connect().await else { return };
+    let base = format!("/home/dev/s-{}", std::process::id());
+    conn.exec(&format!("mkdir -p {base}/src && cd {base} && git init -q && printf 'fn main() {{}}\nlet é = 1;\n' > src/a.rs && echo 'let é = 2;' > b.txt && echo b.txt > .gitignore")).await.unwrap();
+    let q = absinthe_search::Query { pattern: "let".into(), ..Default::default() };
+    let (files, summary) = absinthe_remote::search::search(&conn, "sshd", &base, &q).await.unwrap();
+    assert_eq!((summary.files, summary.matches), (1, 1), "b.txt is ignored: {files:?}");
+    assert_eq!(files[0].matches[0].line, 1);
+    assert_eq!(files[0].matches[0].ranges, [(0, 3)]);
+    let q = absinthe_search::Query { pattern: "let".into(), include_ignored: true, ..Default::default() };
+    assert_eq!(absinthe_remote::search::search(&conn, "sshd", &base, &q).await.unwrap().1.files, 2);
+    assert_eq!(absinthe_remote::search::files(&conn, &base).await.unwrap(), ["src/a.rs"]);
+    conn.exec(&format!("rm -rf {base}")).await.unwrap();
+}

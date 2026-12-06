@@ -39,6 +39,12 @@ fn parent_of(rel: &str) -> &str {
 }
 
 impl FilesIndex {
+    /// An index of files listed elsewhere (a remote host): `files` from the root, `/`-separated.
+    pub fn from_list(root: &Path, files: Vec<String>) -> Self {
+        let dirs = files.iter().flat_map(|f| f.match_indices('/').map(|(i, _)| f[..i].to_string()).collect::<Vec<_>>()).chain(std::iter::once(String::new())).collect();
+        Self { root: root.to_path_buf(), files: files.into_iter().collect(), dirs }
+    }
+
     pub fn build(root: &Path) -> Self {
         let mut index = Self { root: root.to_path_buf(), files: BTreeSet::new(), dirs: HashSet::new() };
         index.walk("", None);
