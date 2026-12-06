@@ -5,6 +5,7 @@ import type { DialogsValue } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { applyLocally } from "../lsp/applyEdit";
 import { flushAll } from "../editor/collab";
+import { ACCEPTED_EVENT } from "./AcceptedMarks";
 
 import { hunkAt as _h, type Hunk } from "./reviewHunks.ts";
 export { _h as hunkAt };
@@ -32,6 +33,7 @@ export async function acceptIds(dialogs: DialogsValue, windowLabel: string, sess
   // Keystrokes not yet pushed would make the core's versions look stale.
   await flushAll();
   const out = await core.proposalsApply(session, windowLabel, [{ path, ids, take }]);
+  if (out.accepted.length) window.dispatchEvent(new Event(ACCEPTED_EVENT));
   const missed: string[] = [];
   for (const l of out.local) if (!(await applyLocally(l).catch(() => false))) missed.push(l.uri);
   const problems = [...out.errors, ...out.unsaved.map((u) => `non enregistré, laissé ouvert : ${u}`), ...missed.map((u) => `changé entre-temps, non modifié : ${u}`)];

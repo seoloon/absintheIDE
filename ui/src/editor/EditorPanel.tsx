@@ -6,7 +6,7 @@ import { EditorView, closeHoverTooltips, drawSelection, highlightActiveLine, hig
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll, toggleComment } from "@codemirror/commands";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
-import { Bug, ChevronRight, CircleDot, CircleDotDashed, CircleMinus, ClipboardPaste, Copy, Eye, FolderOpen, GitCompareArrows, History, ListTree, MessageSquareCode, PenLine, Play, Scissors, TextSelect, Wrench } from "lucide-react";
+import { Bug, ChevronRight, CircleDot, CircleDotDashed, CircleMinus, ClipboardPaste, Copy, Eye, FolderOpen, GitCompareArrows, History, ListTree, MessageSquareCode, PenLine, Play, Scissors, Sparkles, TextSelect, Undo2, Wrench } from "lucide-react";
 import { Button, InlineBanner, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, revealLabel } from "../lib/core";
 import { relativePath, withRootSeparator } from "../lib/paths";
@@ -38,6 +38,9 @@ import { buildWithCargo } from "../lsp/CargoPanel";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { editorShortcuts } from "../workbench/editorKeys";
 import { breakpointsGutter } from "../debug/Breakpoints";
+import { acceptedMarks, ACCEPTED_EVENT, type AcceptedRegion } from "../agents/AcceptedMarks";
+import { selectSession } from "../agents/agentsStore";
+import { applyLocally } from "../lsp/applyEdit";
 import { useDebugActions } from "../debug/DebugToolbar";
 import { debugView, samePath } from "../debug/session";
 import type { Breakpoint } from "../lib/core";
@@ -130,6 +133,16 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     { type: "item", icon: CircleDot, key: "add", label: "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
     { type: "item", icon: CircleDotDashed, key: "addcond", label: "Ajouter un point d’arrêt conditionnel…", onSelect: () => void editCondition(line, undefined) },
   ]);
+  // The margin mark of an accepted region (agents): undo that acceptance, or open the session.
+  const acceptedMenu = (e: MouseEvent, r: AcceptedRegion) => menu.open(e, [
+    { type: "item", icon: Undo2, key: "undo", label: "Annuler l’acceptation", onSelect: () => void core.proposalsUndo(r.session, windowLabel, r.id).then(async (o) => {
+      for (const l of o.local) await applyLocally(l).catch(() => false);
+      window.dispatchEvent(new Event(ACCEPTED_EVENT));
+    }, (err) => void failRef.current(String((err as { message?: string })?.message ?? err))) },
+    { type: "item", icon: Sparkles, key: "session", label: "Ouvrir la session", onSelect: () => { selectSession(r.session); showPanel("agentConversation"); } },
+  ]);
+  const acceptedMenuRef = useRef(acceptedMenu);
+  acceptedMenuRef.current = acceptedMenu;
   const breakpointRef = useRef({ toggle: toggleBreakpoint, menu: breakpointMenu });
   breakpointRef.current = { toggle: toggleBreakpoint, menu: breakpointMenu };
   const runMenuRef = useRef(runMenu);
@@ -207,6 +220,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           state: EditorState.create({
             doc: snap.text,
             extensions: [
+              acceptedMarks(windowLabel, path, (e, r) => acceptedMenuRef.current(e, r)),
               breakpointsGutter(path, (line) => breakpointRef.current.toggle(line), (e, line, bp) => breakpointRef.current.menu(e, line, bp)),
               lineNumbers(), gitGutter((v, pos, e) => blockRef.current(v, pos, e)), conflictMarks,
               highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),

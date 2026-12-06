@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { AppModal } from "../lib/AppModal";
 import { invoke } from "@tauri-apps/api/core";
-import { Button, Modal, TextField, useDialogs } from "@coresys/cscl-ui";
+import { Button, TextField, useDialogs } from "@coresys/cscl-ui";
 import { AgentBadge } from "./AgentBadge";
 import { startSession } from "./actions";
 import { agentName, useAgentSpecs } from "./agentsStore";
@@ -31,7 +32,7 @@ export function NewSessionDialog({ workspace, onClose, onStarted }: { workspace:
     if (id) { onStarted(id); onClose(); }
   };
   return (
-    <Modal onClose={onClose} labelledBy="new-session-title">
+    <AppModal onClose={onClose} labelledBy="new-session-title">
       <form className="flex w-[420px] max-w-full flex-col gap-4 p-6" onSubmit={(e) => { e.preventDefault(); void start(); }}>
         <h1 id="new-session-title" className="text-base font-semibold">Nouvelle session</h1>
         <div role="radiogroup" aria-label="Agent" className="flex flex-col gap-1.5">
@@ -53,6 +54,6 @@ export function NewSessionDialog({ workspace, onClose, onStarted }: { workspace:
           <Button type="submit" disabled={!chosen || busy}>Démarrer</Button>
         </div>
       </form>
-    </Modal>
+    </AppModal>
   );
 }

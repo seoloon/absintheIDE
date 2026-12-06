@@ -1,7 +1,8 @@
 import { createElement, useCallback, useEffect, useState } from "react";
+import { AppModal } from "../lib/AppModal";
 import { invoke } from "@tauri-apps/api/core";
 import { Download, KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
-import { Button, DropdownMenu, InlineBanner, Modal, TextField, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { Button, DropdownMenu, InlineBanner, TextField, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Segmented } from "../lib/Segmented";
 import { useFail } from "../lib/clipboard";
 
@@ -33,7 +34,7 @@ function ServerForm({ initial, scope, onSave, onClose }: { initial: Server | nul
     onSave(http ? { name: name.trim(), url: url.trim(), headers: map } : { name: name.trim(), command: command.trim(), args: args.split(" ").filter(Boolean), env: map }, secrets);
   };
   return (
-    <Modal onClose={onClose} labelledBy="mcp-form-title">
+    <AppModal onClose={onClose} labelledBy="mcp-form-title">
       <form className="flex w-[480px] max-w-full flex-col gap-3 p-6" onSubmit={(e) => { e.preventDefault(); if (valid) save(); }}>
         <h1 id="mcp-form-title" className="text-base font-semibold">{initial ? "Modifier le serveur" : "Nouveau serveur MCP"}</h1>
         <Segmented ariaLabel="Type" value={http ? "http" : "stdio"} onChange={(v) => setHttp(v === "http")} options={[{ value: "stdio", label: "Commande" }, { value: "http", label: "HTTP" }]} />
@@ -53,7 +54,7 @@ function ServerForm({ initial, scope, onSave, onClose }: { initial: Server | nul
           <Button type="submit" disabled={!valid}>Enregistrer</Button>
         </div>
       </form>
-    </Modal>
+    </AppModal>
   );
 }
 

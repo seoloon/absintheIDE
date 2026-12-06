@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { AppModal } from "../lib/AppModal";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, Modal, useContextMenu, useDialogs } from "@coresys/cscl-ui";
+import { Button, useContextMenu, useDialogs } from "@coresys/cscl-ui";
 import { core, type GitRemote } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
 import { forgeName } from "./history";
@@ -57,7 +58,7 @@ export function RemotesDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal onClose={onClose} labelledBy="remotes-title">
+    <AppModal onClose={onClose} labelledBy="remotes-title">
       <div className="flex max-h-[80vh] w-[560px] max-w-full flex-col gap-3 p-6">
         <h1 id="remotes-title" className="text-base font-semibold">Remotes</h1>
         <div className="min-h-0 flex-1 overflow-auto">
@@ -84,6 +85,6 @@ export function RemotesDialog({ onClose }: { onClose: () => void }) {
         </div>
       </div>
       {menu.element}
-    </Modal>
+    </AppModal>
   );
 }

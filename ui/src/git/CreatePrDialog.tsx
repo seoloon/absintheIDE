@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { AppModal } from "../lib/AppModal";
 import { LoaderCircle } from "lucide-react";
-import { Button, Modal, Switch, TextArea, TextField } from "@coresys/cscl-ui";
+import { Button, Switch, TextArea, TextField } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { useWorkbench } from "../workbench/context";
 import { prCreateCommand } from "./history";
@@ -25,7 +26,7 @@ export function CreatePrDialog({ branch, defaultTitle, defaultBase, onClose, onC
     core.gitPrCreate(windowLabel, title, body, base, draft).then(onCreated, (e) => { setError(String(e)); setBusy(false); });
   };
   return (
-    <Modal onClose={() => !busy && onClose()} labelledBy="create-pr-title">
+    <AppModal onClose={() => !busy && onClose()} labelledBy="create-pr-title">
       <form className="flex w-[520px] max-w-full flex-col gap-3 p-6" onSubmit={(e) => { e.preventDefault(); create(); }}>
         <h1 id="create-pr-title" className="text-base font-semibold">Créer une pull request</h1>
         <p className="text-[12.5px] text-text-muted">Depuis <span className="font-mono">{branch}</span>, par GitHub CLI (gh) et sa propre connexion.</p>
@@ -48,6 +49,6 @@ export function CreatePrDialog({ branch, defaultTitle, defaultBase, onClose, onC
           <Button type="submit" disabled={!ready}>{busy && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}Créer la pull request</Button>
         </div>
       </form>
-    </Modal>
+    </AppModal>
   );
 }

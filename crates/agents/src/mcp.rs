@@ -160,6 +160,12 @@ pub fn import_codex(text: &str) -> Result<Vec<McpServer>, String> {
     }).collect())
 }
 
+/// The credential-store keys the servers refer to.
+pub fn secret_keys(servers: &[McpServer]) -> std::collections::BTreeSet<String> {
+    let keys = |m: &BTreeMap<String, Value>| m.values().filter_map(|v| if let Value::Secret { secret } = v { Some(secret.clone()) } else { None }).collect::<Vec<_>>();
+    servers.iter().flat_map(|s| match &s.transport { Transport::Http { headers, .. } => keys(headers), Transport::Stdio { env, .. } => keys(env) }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +182,12 @@ name = "web"
 url = "https://example.invalid/mcp"
 headers = { Authorization = { secret = "mcp:web:Authorization" } }
 "#;
+
+    #[test]
+    fn secret_keys_lists_the_references_of_both_transports() {
+        let keys: Vec<_> = secret_keys(&parse(FILE).unwrap()).into_iter().collect();
+        assert_eq!(keys, ["mcp:fs:TOKEN", "mcp:web:Authorization"]);
+    }
 
     #[test]
     fn untrusted_project_servers_need_confirmation() {

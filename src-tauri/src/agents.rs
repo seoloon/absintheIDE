@@ -646,7 +646,16 @@ pub async fn mcp_set(app: AppHandle, workspace: Option<WorkspaceId>, servers: Ve
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, text).map_err(|e| e.to_string())
+    // The secrets of the servers just removed or renamed would stay in the keyring unused: deleted with them.
+    let before = std::fs::read_to_string(&path).ok().and_then(|t| absinthe_agents::mcp::parse(&t).ok()).unwrap_or_default();
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    let kept = absinthe_agents::mcp::secret_keys(&servers);
+    for key in absinthe_agents::mcp::secret_keys(&before) {
+        if key.starts_with("mcp:") && !kept.contains(&key) {
+            let _ = agents.secrets.delete(&key);
+        }
+    }
+    Ok(())
 }
 
 /// « Importer depuis… »: the servers another agent's configuration describes (`claude`: the project's `.mcp.json`;

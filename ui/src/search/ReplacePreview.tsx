@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { AppModal } from "../lib/AppModal";
 import { Copy, FileText, LoaderCircle } from "lucide-react";
-import { Button, Modal, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { Button, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { flushAll } from "../editor/collab";
 import { copyText, useFail } from "../lib/clipboard";
@@ -88,7 +89,7 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
   };
 
   return (
-    <Modal onClose={() => !busy && onClose()} labelledBy="replace-preview-title" className="max-w-[760px]">
+    <AppModal onClose={() => !busy && onClose()} labelledBy="replace-preview-title" className="max-w-[760px]">
       <div className="flex max-h-[80vh] w-full flex-col gap-3 p-2">
         <h1 id="replace-preview-title" className="text-base font-semibold">Remplacer dans {files.length > 1 ? `${files.length} fichiers` : rel(files[0]?.path ?? "")}</h1>
         <p className="text-[12.5px] text-text-muted">
@@ -139,6 +140,6 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
         </div>
       </div>
       {menu.element}
-    </Modal>
+    </AppModal>
   );
 }

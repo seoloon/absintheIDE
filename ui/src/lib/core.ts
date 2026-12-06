@@ -333,6 +333,7 @@ export const core = {
   proposalsList: (session: string) => invoke<FileSummary[]>("proposals_list", { session }),
   proposalsFile: (session: string, path: string) => invoke<ProposalFile>("proposals_file", { session, path }),
   /** `ids`: hunk ids of a text, the proposal's id for a whole file. */
+  proposalsUndo: (session: string, window: string, id: number) => invoke<{ local: LocalEdit[]; unsaved: string[] }>("proposals_undo", { session, window, id }),
   proposalsApply: (session: string, window: string, selection: { path: string; ids: string[]; take?: boolean }[]) => invoke<ApplyOutcome>("proposals_apply", { session, window, selection }),
   proposalsReject: (session: string, ids: string[]) => invoke<void>("proposals_reject", { session, ids }),
   gitLocate: () => invoke<{ program: string; version: [number, number, number]; source: "user" | "system" | "module" }>("git_locate"),

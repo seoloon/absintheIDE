@@ -200,7 +200,9 @@ impl InstallMethod {
                     InstallShell::Powershell => format!("'{}'", prefix.replace('\'', "''")),
                     InstallShell::Bash => format!("'{}'", prefix.replace('\'', "'\\''")),
                 };
-                self.command.replacen("npm install -g", &format!("npm install -g --prefix {quoted}"), 1)
+                let line = self.command.replacen("npm install -g", &format!("npm install -g --prefix {quoted}"), 1);
+                // Another spelling (`npm i -g`, `--global`): npm takes the prefix anywhere, so it is added at the end.
+                if line == self.command { format!("{line} --prefix {quoted}") } else { line }
             }
         }
     }

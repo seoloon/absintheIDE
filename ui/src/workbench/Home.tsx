@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { AppModal } from "../lib/AppModal";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { FolderOpen, Search, Settings, X } from "lucide-react";
-import { Button, Kbd, Modal, useContextMenu, useDialogs } from "@coresys/cscl-ui";
+import { Button, Kbd, useContextMenu, useDialogs } from "@coresys/cscl-ui";
 import { WanderingDots } from "./WanderingDots";
 import { Tooltip } from "../lib/Tooltip";
 import { Segmented } from "../lib/Segmented";
@@ -193,12 +194,12 @@ export function Home({ windowLabel }: { windowLabel: string }) {
       </div>
       {menu.element}
       {settingsOpen && (
-        <Modal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title" className="max-w-[760px] p-0">
+        <AppModal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title" className="max-w-[760px] p-0">
           <div className="max-h-[90vh] w-[min(760px,calc(100vw-32px))] overflow-auto p-6">
             <h1 id="home-settings-title" className="pb-4 text-base font-semibold">Réglages</h1>
             <SettingsTabs tab={settingsTab} onTab={setSettingsTab} windowLabel={windowLabel} workspaceId={null} />
           </div>
-        </Modal>
+        </AppModal>
       )}
     </div>
   );
