@@ -4,20 +4,11 @@ use std::io;
 use std::path::Path;
 use std::process::Stdio;
 
-use tokio::io::{AsyncRead, AsyncWrite};
-
 use crate::config::ServerConfig;
 use crate::resolve::{self, Dirs};
 use crate::supervisor::BoxFuture;
 
-pub struct Process {
-    pub stdin: Box<dyn AsyncWrite + Send + Unpin>,
-    /// The process is considered gone when this stream ends.
-    pub stdout: Box<dyn AsyncRead + Send + Unpin>,
-    pub stderr: Box<dyn AsyncRead + Send + Unpin>,
-    /// Dropping it kills the process.
-    pub guard: Box<dyn Send>,
-}
+pub use absinthe_core::host::Process;
 
 /// Why a server cannot run on this machine: (message, command that installs what is missing).
 pub type Missing = (String, Option<String>);

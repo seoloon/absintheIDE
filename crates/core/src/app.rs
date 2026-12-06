@@ -15,6 +15,8 @@ pub struct Workspace {
     pub registry: Registry,
     /// Open documents of this project, shared by all its windows.
     pub docs: Documents,
+    /// Where the project's files and processes are (this machine for now).
+    pub host: std::sync::Arc<crate::host::ProjectHost>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -120,7 +122,7 @@ impl App {
         self.next_ws += 1;
         let id = WorkspaceId(self.next_ws);
         let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| root.display().to_string());
-        self.workspaces.insert(id, Workspace { id, root, name, registry: Registry::default(), docs: Documents::default() });
+        self.workspaces.insert(id, Workspace { id, root, name, registry: Registry::default(), docs: Documents::default(), host: crate::host::ProjectHost::local() });
         id
     }
 

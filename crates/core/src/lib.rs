@@ -8,6 +8,7 @@ pub mod environments;
 pub mod events;
 pub mod fs;
 pub mod geometry;
+pub mod host;
 pub mod ids;
 pub mod migrate;
 pub mod persist;
