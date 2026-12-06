@@ -41,6 +41,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useAgentSpecs } from "../agents/agentsStore";
 import { startSession } from "../agents/actions";
 import { applyPreset } from "../agents/layoutPreset";
+import { fixWithAgent } from "../agents/fixActions";
+import { groupProblems } from "../lsp/problems";
 import { shownSession } from "../agents/agentsStore";
 import { canResume, canStop, closeSession, renameSession, resumeSession, stopSession } from "../agents/sessionActions";
 
@@ -228,6 +230,14 @@ define({ id: "task.stop", category: "Tâches", shortcut: "stopTask", icon: Squar
 // Agents (conception phase 4 §10, preflight F26); « Nouvelle session <agent> » per agent of the table, below.
 shortcut("agentsDashboard", "Agents", Sparkles);
 shortcut("askAgent", "Agents", MessageSquarePlus);
+define({
+  id: "agents.fixErrors", title: "Agents : corriger les erreurs du projet", category: "Agents", icon: Sparkles,
+  when: (_, d) => !restricted() && groupProblems(diagnosticsStore, d.wb.workspace.root, { error: true, warning: false, info: false, text: "" }).length > 0,
+  run: (d) => {
+    const files = groupProblems(diagnosticsStore, d.wb.workspace.root, { error: true, warning: false, info: false, text: "" });
+    return fixWithAgent(d.dialogs, d.wb.windowLabel, d.wb.workspace, files.flatMap((f) => f.problems.map((p) => ({ path: f.path, diagnostic: p.diagnostic }))), () => d.wb.showPanel("agentConversation")).catch(d.fail);
+  },
+});
 define({ id: "agents.layout", title: "Agents : disposition Agents (sessions, conversation, réglages)", category: "Agents", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && applyPreset(d.wb.dock, d.wb.windowLabel, "agents").catch(d.fail) });
 define({ id: "agents.layoutCode", title: "Agents : disposition Code", category: "Agents", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && applyPreset(d.wb.dock, d.wb.windowLabel, "code").catch(d.fail) });
 // The session the conversation shows (also in its header's buttons and menus: preflight M10).

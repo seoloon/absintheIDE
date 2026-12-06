@@ -1,0 +1,37 @@
+// « Corriger avec l'agent »: sends diagnostics to the project's ready session (else starts one with the first agent
+// that is installed), and shows the conversation.
+import { invoke } from "@tauri-apps/api/core";
+import type { DialogsValue } from "@coresys/cscl-ui";
+import { core } from "../lib/core";
+import type { LocatedDiagnostic } from "../lsp/diagnosticText";
+import { agentsState, shownSession, selectSession } from "./agentsStore";
+import { startSession } from "./actions";
+import { buildFixPrompt, targetSession } from "./fixWithAgent";
+
+type Detected = [string, { state: string }];
+
+export async function fixWithAgent(
+  dialogs: DialogsValue, windowLabel: string, workspace: { id: number; root: string }, diagnostics: LocatedDiagnostic[], showPanel: () => void,
+): Promise<void> {
+  if (!diagnostics.length) return;
+  const contents = new Map<string, string[]>();
+  for (const path of new Set(diagnostics.map((d) => d.path))) {
+    const t = await core.fileTextAt(windowLabel, path).catch(() => null);
+    contents.set(path, (t?.text ?? "").split(/\r?\n/));
+  }
+  const prompt = buildFixPrompt(diagnostics, workspace.root, (p) => contents.get(p) ?? []);
+  let session = targetSession(agentsState().sessions, workspace.root, shownSession()?.id)?.id ?? null;
+  if (!session) {
+    const detected = await invoke<Detected[]>("agents_detect").catch(() => [] as Detected[]);
+    const agent = detected.find(([, d]) => d.state === "installed" || d.state === "needsAuth")?.[0];
+    if (!agent) {
+      await dialogs.confirm({ title: "Aucun agent installé", body: "Installez un agent (panneau Agents, « Agents détectés ») pour lui demander de corriger.", confirmLabel: "Fermer", destructive: false });
+      return;
+    }
+    session = await startSession(dialogs, workspace.id, agent, "Corrections");
+    if (!session) return;
+  }
+  selectSession(session);
+  showPanel();
+  await core.sessionPrompt(session, prompt);
+}

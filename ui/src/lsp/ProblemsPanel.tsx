@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, CircleX, Copy, FileText, Info, Search, TriangleAlert, Wand } from "lucide-react";
-import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { ArrowDownToLine, CircleX, Copy, FileText, Info, Search, Sparkles, TriangleAlert, Wand } from "lucide-react";
+import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { fixWithAgent } from "../agents/fixActions";
 import { core } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
 import { fileType } from "../lib/fileType";
@@ -26,7 +27,8 @@ const withCode = (text: string) => text.split("`").map((part, i) => (i % 2 ? <co
 /** « Problèmes » (bottom panel, jet-01): every diagnostic of the project's files — open or not — by file,
  * filtered by severity and text; a click opens the file at the problem. */
 export function ProblemsPanel() {
-  const { windowLabel, workspace, openFile } = useWorkbench();
+  const { windowLabel, workspace, openFile, showPanel } = useWorkbench();
+  const dialogs = useDialogs();
   const version = useDiagnosticsVersion(windowLabel);
   const [filter, setFilter] = useState<ProblemFilter>({ error: true, warning: true, info: true, text: "" });
   const root = workspace.root;
@@ -47,9 +49,11 @@ export function ProblemsPanel() {
 
   // Copies use the one format of `diagnosticText`, on what the panel shows (filters applied).
   const copy = (text: string) => void copyText(text, fail);
+  const ask = (d: LocatedDiagnostic[]) => fixWithAgent(dialogs, windowLabel, workspace, d, () => showPanel("agentConversation")).catch(fail);
   const located = (f: ProblemFile): LocatedDiagnostic[] => f.problems.map((p) => ({ path: f.path, diagnostic: p.diagnostic }));
   const fileItems = (f: ProblemFile): MenuEntry[] => [
     { type: "item", icon: Copy, key: "file", label: "Copier les problèmes du fichier", onSelect: () => copy(diagnosticText(located(f), root)) },
+    { type: "item", icon: Sparkles, key: "agent", label: "Corriger les problèmes du fichier avec l’agent", onSelect: () => void ask(located(f)) },
     { type: "item", icon: Copy, key: "all", label: "Copier tous les problèmes affichés", onSelect: () => copy(diagnosticText(files.flatMap(located), root)) },
   ];
   const onFileMenu = (e: React.MouseEvent, f: ProblemFile) => menu.open(e, [
@@ -62,6 +66,7 @@ export function ProblemsPanel() {
     menu.open(e, [
       { type: "item", icon: ArrowDownToLine, key: "go", label: "Aller à", onSelect: () => void go(f.uri, f.path, p) },
       { type: "item", icon: Wand, key: "fix", label: "Afficher les corrections", shortcut: shortcut("quickFix"), onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
+      { type: "item", icon: Sparkles, key: "agent1", label: "Corriger avec l’agent", onSelect: () => void ask([item]) },
       { type: "separator", key: "s1" },
       { type: "item", icon: Copy, key: "msg", label: "Copier le message", onSelect: () => copy(p.diagnostic.message) },
       { type: "item", icon: Copy, key: "loc", label: "Copier avec l’emplacement", onSelect: () => copy(diagnosticText(item, root)) },
