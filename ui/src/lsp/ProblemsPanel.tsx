@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CircleX, Info, Search, TriangleAlert } from "lucide-react";
+import { ArrowDownToLine, CircleX, Copy, FileText, Info, Search, TriangleAlert, Wand } from "lucide-react";
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
@@ -49,24 +49,24 @@ export function ProblemsPanel() {
   const copy = (text: string) => void copyText(text, fail);
   const located = (f: ProblemFile): LocatedDiagnostic[] => f.problems.map((p) => ({ path: f.path, diagnostic: p.diagnostic }));
   const fileItems = (f: ProblemFile): MenuEntry[] => [
-    { type: "item", key: "file", label: "Copier les problèmes du fichier", onSelect: () => copy(diagnosticText(located(f), root)) },
-    { type: "item", key: "all", label: "Copier tous les problèmes affichés", onSelect: () => copy(diagnosticText(files.flatMap(located), root)) },
+    { type: "item", icon: Copy, key: "file", label: "Copier les problèmes du fichier", onSelect: () => copy(diagnosticText(located(f), root)) },
+    { type: "item", icon: Copy, key: "all", label: "Copier tous les problèmes affichés", onSelect: () => copy(diagnosticText(files.flatMap(located), root)) },
   ];
   const onFileMenu = (e: React.MouseEvent, f: ProblemFile) => menu.open(e, [
-    { type: "item", key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) },
+    { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) },
     { type: "separator", key: "s" },
     ...fileItems(f),
   ]);
   const onProblemMenu = (e: React.MouseEvent, f: ProblemFile, p: Problem) => {
     const item = { path: f.path, diagnostic: p.diagnostic };
     menu.open(e, [
-      { type: "item", key: "go", label: "Aller à", onSelect: () => void go(f.uri, f.path, p) },
-      { type: "item", key: "fix", label: "Afficher les corrections", shortcut: shortcut("quickFix"), onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
+      { type: "item", icon: ArrowDownToLine, key: "go", label: "Aller à", onSelect: () => void go(f.uri, f.path, p) },
+      { type: "item", icon: Wand, key: "fix", label: "Afficher les corrections", shortcut: shortcut("quickFix"), onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
       { type: "separator", key: "s1" },
-      { type: "item", key: "msg", label: "Copier le message", onSelect: () => copy(p.diagnostic.message) },
-      { type: "item", key: "loc", label: "Copier avec l’emplacement", onSelect: () => copy(diagnosticText(item, root)) },
+      { type: "item", icon: Copy, key: "msg", label: "Copier le message", onSelect: () => copy(p.diagnostic.message) },
+      { type: "item", icon: Copy, key: "loc", label: "Copier avec l’emplacement", onSelect: () => copy(diagnosticText(item, root)) },
       {
-        type: "item", key: "code", label: "Copier avec la ligne de code",
+        type: "item", icon: Copy, key: "code", label: "Copier avec la ligne de code",
         onSelect: () => void core.lspLines(windowLabel, f.path, [p.diagnostic.range.start.line]).then(([line]) => copy(diagnosticText({ ...item, line }, root)), fail),
       },
       { type: "separator", key: "s2" },

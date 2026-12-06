@@ -280,12 +280,12 @@ export function BuiltinCommands(): null {
   return null;
 }
 
-/** A menu entry for command `id`: the registry's title and keys (`label`: `useShortcutLabel()`), no icon (the menus'
- * other rows have none); `onSelect` by default runs the command in `ctx`. `blocked`: disabled by restricted mode. */
+/** A menu entry for command `id`: the registry's title and keys (`label`: `useShortcutLabel()`) and icon;
+ * `onSelect` by default runs the command in `ctx`. `blocked`: disabled by restricted mode. */
 export function commandEntry(id: string, label: (s: ShortcutId) => string, opts: { ctx?: Ctx; onSelect?: () => void; disabled?: boolean; blocked?: boolean } = {}): MenuEntry {
   const c = getCommand(id)!;
   return {
-    type: "item", key: id, label: blockedLabel(c.title, !!opts.blocked), shortcut: c.shortcut && label(c.shortcut), disabled: opts.disabled || opts.blocked,
+    type: "item", key: id, icon: c.icon, label: blockedLabel(c.title, !!opts.blocked), shortcut: c.shortcut && label(c.shortcut), disabled: opts.disabled || opts.blocked,
     onSelect: opts.onSelect ?? (() => void c.run(opts.ctx ?? { windowLabel: deps?.wb.windowLabel ?? "" })),
   };
 }

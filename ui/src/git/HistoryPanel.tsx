@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { RefreshCw, Search, Tag, X } from "lucide-react";
+import { ArrowRightLeft, Cherry, Copy, ExternalLink, Files, GitBranchPlus, GitCompareArrows, Layers, RefreshCw, Rewind, RotateCcw, Search, Tag, Trash2, X } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { IconButton, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type GitCommit, type GraphRow } from "../lib/core";
@@ -140,17 +140,17 @@ export function HistoryPanel(props: IDockviewPanelProps) {
     setSelected(c.oid);
     const merge = c.parents.length > 1;
     const branch = status?.branch ?? "HEAD";
-    const reset = (mode: "soft" | "mixed" | "hard", label: string): MenuEntry => ({ type: "item", key: mode, label, danger: mode === "hard", onSelect: () => void run({ kind: "reset", to: c.oid, mode }) });
+    const reset = (mode: "soft" | "mixed" | "hard", label: string): MenuEntry => ({ type: "item", icon: { soft: Layers, mixed: Files, hard: Trash2 }[mode], key: mode, label, danger: mode === "hard", onSelect: () => void run({ kind: "reset", to: c.oid, mode }) });
     menu.open(e, [
-      { type: "item", key: "hash", label: "Copier le hash", shortcut: shortcut("copy"), onSelect: () => void copyText(c.oid, fail) },
-      { type: "item", key: "msg", label: "Copier le message", onSelect: () => copyMessage(c) },
+      { type: "item", icon: Copy, key: "hash", label: "Copier le hash", shortcut: shortcut("copy"), onSelect: () => void copyText(c.oid, fail) },
+      { type: "item", icon: Copy, key: "msg", label: "Copier le message", onSelect: () => copyMessage(c) },
       { type: "separator", key: "s1" },
-      { type: "item", key: "checkout", label: "Checkout (HEAD détaché)…", onSelect: () => void run({ kind: "checkout", target: c.oid, create: null }) },
-      { type: "item", key: "branch", label: "Créer une branche ici…", onSelect: () => void createBranch(c) },
-      { type: "item", key: "pick", label: merge ? "Cherry-pick (pas pour une fusion)" : "Cherry-pick", disabled: merge, onSelect: () => void run({ kind: "cherryPick", oid: c.oid }) },
-      { type: "item", key: "revert", label: merge ? "Revert (pas pour une fusion)" : "Revert", disabled: merge, onSelect: () => void run({ kind: "revert", oid: c.oid }) },
+      { type: "item", icon: ArrowRightLeft, key: "checkout", label: "Checkout (HEAD détaché)…", onSelect: () => void run({ kind: "checkout", target: c.oid, create: null }) },
+      { type: "item", icon: GitBranchPlus, key: "branch", label: "Créer une branche ici…", onSelect: () => void createBranch(c) },
+      { type: "item", icon: Cherry, key: "pick", label: merge ? "Cherry-pick (pas pour une fusion)" : "Cherry-pick", disabled: merge, onSelect: () => void run({ kind: "cherryPick", oid: c.oid }) },
+      { type: "item", icon: RotateCcw, key: "revert", label: merge ? "Revert (pas pour une fusion)" : "Revert", disabled: merge, onSelect: () => void run({ kind: "revert", oid: c.oid }) },
       {
-        type: "submenu", key: "reset", label: `Réinitialiser ${branch} ici`,
+        type: "submenu", icon: Rewind, key: "reset", label: `Réinitialiser ${branch} ici`,
         items: [
           reset("soft", "Soft (garde l’index et les fichiers)…"),
           reset("mixed", "Mixed (garde les fichiers)…"),
@@ -158,8 +158,8 @@ export function HistoryPanel(props: IDockviewPanelProps) {
         ],
       },
       { type: "separator", key: "s2" },
-      { type: "item", key: "cmp", label: "Comparer avec la copie de travail", onSelect: () => compareWorktree(c) },
-      { type: "item", key: "web", label: `Ouvrir sur ${web ? forgeName(web) : "GitHub"}`, disabled: !web, onSelect: () => web && void openUrl(`${web}/commit/${c.oid}`).catch(fail) },
+      { type: "item", icon: GitCompareArrows, key: "cmp", label: "Comparer avec la copie de travail", onSelect: () => compareWorktree(c) },
+      { type: "item", icon: ExternalLink, key: "web", label: `Ouvrir sur ${web ? forgeName(web) : "GitHub"}`, disabled: !web, onSelect: () => web && void openUrl(`${web}/commit/${c.oid}`).catch(fail) },
     ]);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {

@@ -6,6 +6,7 @@ import { copyText, useFail } from "../lib/clipboard";
 import { CallStackPanel } from "./CallStackPanel";
 import { VariablesPanel } from "./VariablesPanel";
 import { clearConsole, current, evaluate, useDebug } from "./session";
+import { Copy, Eraser } from "lucide-react";
 
 const COLOR: Record<string, string> = { stderr: "text-danger", console: "text-text-muted", input: "text-text-muted", result: "text-[var(--absinthe-syntax-string)]", important: "text-accent-2" };
 
@@ -31,9 +32,9 @@ export function DebugConsole(props: IDockviewPanelProps) {
     const sel = window.getSelection();
     const selected = sel && body.current?.contains(sel.anchorNode) ? sel.toString() : "";
     menu.open(e, [
-      { type: "item", key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", key: "all", label: "Copier toute la console", disabled: !text, onSelect: () => void copyText(text, fail) },
-      { type: "item", key: "clear", label: "Effacer la console", disabled: !text, onSelect: clearConsole },
+      { type: "item", icon: Copy, key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: Copy, key: "all", label: "Copier toute la console", disabled: !text, onSelect: () => void copyText(text, fail) },
+      { type: "item", icon: Eraser, key: "clear", label: "Effacer la console", disabled: !text, onSelect: clearConsole },
     ]);
   };
 

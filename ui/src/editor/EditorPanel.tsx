@@ -6,7 +6,7 @@ import { EditorView, closeHoverTooltips, drawSelection, highlightActiveLine, hig
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll, toggleComment } from "@codemirror/commands";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { bracketMatching, indentOnInput, indentUnit } from "@codemirror/language";
-import { ChevronRight } from "lucide-react";
+import { Bug, ChevronRight, CircleDot, CircleDotDashed, CircleMinus, ClipboardPaste, Copy, Eye, FolderOpen, GitCompareArrows, History, ListTree, MessageSquareCode, PenLine, Play, Scissors, TextSelect, Wrench } from "lucide-react";
 import { Button, InlineBanner, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, revealLabel } from "../lib/core";
 import { relativePath, withRootSeparator } from "../lib/paths";
@@ -97,14 +97,14 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     // Restricted mode: listed, not runnable.
     const blocked = restricted();
     const runs = list.map((r, i): MenuEntry => ({
-      type: "item", key: String(i), label: blockedLabel(label(verbs[i], i), blocked), disabled: blocked,
+      type: "item", icon: Play, key: String(i), label: blockedLabel(label(verbs[i], i), blocked), disabled: blocked,
       onSelect: () => {
         const { args, cwd } = runnableCommand(r);
         void core.cargoTerminal(windowLabel, args, cwd).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail);
       },
     }));
     const debugs = list.map((r, i): MenuEntry => ({
-      type: "item", key: `d${i}`, label: blockedLabel(label("Déboguer", i), blocked), disabled: blocked,
+      type: "item", icon: Bug, key: `d${i}`, label: blockedLabel(label("Déboguer", i), blocked), disabled: blocked,
       onSelect: () => debug.debugCargo({ name: r.label, args: [...r.args.cargoArgs, ...(r.args.cargoExtraArgs ?? [])], executableArgs: r.args.executableArgs ?? [], cwd: r.args.cwd ?? r.args.workspaceRoot ?? null }),
     })).filter((_, i) => verbs[i] !== "Mesurer");
     menu.open(e, [...runs, ...(debugs.length ? [{ type: "separator", key: "s-debug" } as MenuEntry, ...debugs] : [])]);
@@ -122,12 +122,12 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     if (condition) setBreakpoints([...fileBreakpoints().filter((b) => b.line !== line), { line, condition }]);
   };
   const breakpointMenu = (e: MouseEvent, line: number, bp: Breakpoint | undefined) => menu.open(e, bp ? [
-    { type: "item", key: "remove", label: "Supprimer le point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
-    { type: "item", key: "cond", label: "Modifier la condition…", onSelect: () => void editCondition(line, bp) },
-    ...(bp.condition ? [{ type: "item", key: "uncond", label: "Retirer la condition", onSelect: () => setBreakpoints(fileBreakpoints().map((b) => (b.line === line ? { line } : b))) } as MenuEntry] : []),
+    { type: "item", icon: CircleDot, key: "remove", label: "Supprimer le point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+    { type: "item", icon: PenLine, key: "cond", label: "Modifier la condition…", onSelect: () => void editCondition(line, bp) },
+    ...(bp.condition ? [{ type: "item", icon: CircleMinus, key: "uncond", label: "Retirer la condition", onSelect: () => setBreakpoints(fileBreakpoints().map((b) => (b.line === line ? { line } : b))) } as MenuEntry] : []),
   ] : [
-    { type: "item", key: "add", label: "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
-    { type: "item", key: "addcond", label: "Ajouter un point d’arrêt conditionnel…", onSelect: () => void editCondition(line, undefined) },
+    { type: "item", icon: CircleDot, key: "add", label: "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+    { type: "item", icon: CircleDotDashed, key: "addcond", label: "Ajouter un point d’arrêt conditionnel…", onSelect: () => void editCondition(line, undefined) },
   ]);
   const breakpointRef = useRef({ toggle: toggleBreakpoint, menu: breakpointMenu });
   breakpointRef.current = { toggle: toggleBreakpoint, menu: breakpointMenu };
@@ -361,8 +361,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     if (card) {
       const copy = (text: string) => () => void copyText(text, fail);
       return menu.open(e, [
-        { type: "item", key: "msg", label: "Copier le message", onSelect: copy(card.item.diagnostic.message) },
-        { type: "item", key: "loc", label: "Copier avec l’emplacement", onSelect: copy(diagnosticText(card.item, card.root)) },
+        { type: "item", icon: Copy, key: "msg", label: "Copier le message", onSelect: copy(card.item.diagnostic.message) },
+        { type: "item", icon: Copy, key: "loc", label: "Copier avec l’emplacement", onSelect: copy(diagnosticText(card.item, card.root)) },
       ]);
     }
     const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
@@ -378,37 +378,37 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     // From the repository root (the project may be a folder of it).
     const inRepo = repoPath(filePath, git?.root);
     menu.open(e, [
-      { type: "item", key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !selected, onSelect: () => clip.cut(v) },
-      { type: "item", key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => clip.copy(v) },
-      { type: "item", key: "paste", label: "Coller", shortcut: shortcut("paste"), onSelect: () => clip.paste(v) },
-      { type: "item", key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
-      { type: "item", key: "comment", label: "Commenter la ligne", shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
-      { type: "item", key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? "Supprimer le point d’arrêt" : "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+      { type: "item", icon: Scissors, key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !selected, onSelect: () => clip.cut(v) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => clip.copy(v) },
+      { type: "item", icon: ClipboardPaste, key: "paste", label: "Coller", shortcut: shortcut("paste"), onSelect: () => clip.paste(v) },
+      { type: "item", icon: TextSelect, key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
+      { type: "item", icon: MessageSquareCode, key: "comment", label: "Commenter la ligne", shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
+      { type: "item", icon: CircleDot, key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? "Supprimer le point d’arrêt" : "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
       { type: "separator", key: "s-lsp" },
       // Alt+Entrée: the quick actions also without a language server.
       item("quickFix"),
       ...(servers.length ? [item("rename"), item("definition"), item("references"), item("format")] : []),
       ...(isSlint(path) ? [
         { type: "separator", key: "s-slint" } as const,
-        { type: "item", key: "slint", label: "Aperçu Slint", shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
-        { type: "item", key: "check", label: blockedLabel("Valider (cargo check)", restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
+        { type: "item", icon: Eye, key: "slint", label: "Aperçu Slint", shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
+        { type: "item", icon: Wrench, key: "check", label: blockedLabel("Valider (cargo check)", restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
       ] : []),
       { type: "separator", key: "s-git" },
       {
-        type: "item", key: "cmpHead", label: "Comparer avec HEAD", disabled: !inRepo || !git?.status,
+        type: "item", icon: GitCompareArrows, key: "cmpHead", label: "Comparer avec HEAD", disabled: !inRepo || !git?.status,
         onSelect: () => inRepo && openDiff({ kind: "rev", rev: "HEAD", path: inRepo }, { kind: "worktree", path: filePath }),
       },
       {
-        type: "item", key: "history", label: "Historique du fichier", disabled: !inRepo || !git?.status,
+        type: "item", icon: History, key: "history", label: "Historique du fichier", disabled: !inRepo || !git?.status,
         onSelect: () => { if (inRepo) { setHistoryPath(inRepo); showPanel("history"); } },
       },
       { type: "separator", key: "s-path" },
-      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => copy(filePath) },
-      { type: "item", key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(rel) },
-      { type: "item", key: "line", label: "Copier chemin:ligne", onSelect: () => copy(`${rel}:${line}`) },
+      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => copy(filePath) },
+      { type: "item", icon: Copy, key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(rel) },
+      { type: "item", icon: Copy, key: "line", label: "Copier chemin:ligne", onSelect: () => copy(`${rel}:${line}`) },
       { type: "separator", key: "s-reveal" },
-      { type: "item", key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(filePath) },
-      { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, filePath).catch(fail) },
+      { type: "item", icon: ListTree, key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(filePath) },
+      { type: "item", icon: FolderOpen, key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, filePath).catch(fail) },
     ]);
   };
 

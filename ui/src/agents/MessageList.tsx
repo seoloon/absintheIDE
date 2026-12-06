@@ -1,5 +1,5 @@
 import { memo, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChevronRight, Info, ShieldCheck, ShieldX } from "lucide-react";
+import { ChevronRight, Copy, Info, ShieldCheck, ShieldX, TextQuote } from "lucide-react";
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { MarkdownText } from "@coresys/cscl-ui/markdown";
 import { copyText, useFail } from "../lib/clipboard";
@@ -107,9 +107,9 @@ export function MessageList({ session, conversation, after, openLocation }: {
   const messageMenu = (e: React.MouseEvent, b: Message) => {
     const shown = (e.currentTarget as HTMLElement).innerText;
     const items: MenuEntry[] = [
-      { type: "item", key: "copy", label: "Copier", onSelect: () => void copyText(window.getSelection()?.toString() || shown, fail) },
-      { type: "item", key: "md", label: "Copier en Markdown", onSelect: () => void copyText(b.text, fail) },
-      { type: "item", key: "quote", label: "Citer dans la réponse", onSelect: () => requestCompose([], `${(window.getSelection()?.toString() || b.text).split("\n").map((l) => `> ${l}`).join("\n")}\n\n`) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier", onSelect: () => void copyText(window.getSelection()?.toString() || shown, fail) },
+      { type: "item", icon: Copy, key: "md", label: "Copier en Markdown", onSelect: () => void copyText(b.text, fail) },
+      { type: "item", icon: TextQuote, key: "quote", label: "Citer dans la réponse", onSelect: () => requestCompose([], `${(window.getSelection()?.toString() || b.text).split("\n").map((l) => `> ${l}`).join("\n")}\n\n`) },
     ];
     menu.open(e, items);
   };

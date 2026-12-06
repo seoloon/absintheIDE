@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { Check, CircleX, LoaderCircle, ShieldOff, TriangleAlert, X } from "lucide-react";
+import { Check, CircleAlert, CircleX, LoaderCircle, RotateCw, ScrollText, ShieldOff, TriangleAlert, X } from "lucide-react";
 import { useContextMenu } from "@coresys/cscl-ui";
 import { core, onCore, type LspState } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
@@ -100,7 +100,7 @@ export function ServerStatus() {
   const output = (entry: string) => { selectOutput(entry); showPanel("output"); };
   const menu = useContextMenu();
   const fail = useFail();
-  const problems = { type: "item", key: "problems", label: "Afficher les problèmes", shortcut: shortcut("problems"), onSelect: () => showPanel("problems") } as const;
+  const problems = { type: "item", icon: CircleAlert, key: "problems", label: "Afficher les problèmes", shortcut: shortcut("problems"), onSelect: () => showPanel("problems") } as const;
 
   return (
     <>
@@ -112,7 +112,7 @@ export function ServerStatus() {
       </Tooltip>
       {servers.configError && (
         <Tooltip label="languages.toml ignoré : voir la sortie">
-          <button type="button" className={item} onClick={() => output(CONFIG)} onContextMenu={(e) => menu.open(e, [{ type: "item", key: "out", label: "Afficher la sortie", onSelect: () => output(CONFIG) }])}>
+          <button type="button" className={item} onClick={() => output(CONFIG)} onContextMenu={(e) => menu.open(e, [{ type: "item", icon: ScrollText, key: "out", label: "Afficher la sortie", onSelect: () => output(CONFIG) }])}>
             <X size={14} strokeWidth={1.75} className="text-danger" />languages.toml
           </button>
         </Tooltip>
@@ -124,8 +124,8 @@ export function ServerStatus() {
             className={item}
             onClick={() => output(key)}
             onContextMenu={(e) => menu.open(e, [
-              { type: "item", key: "restart", label: "Redémarrer", onSelect: () => void core.lspRestart(key).catch(fail) },
-              { type: "item", key: "out", label: "Afficher la sortie", onSelect: () => output(key) },
+              { type: "item", icon: RotateCw, key: "restart", label: "Redémarrer", onSelect: () => void core.lspRestart(key).catch(fail) },
+              { type: "item", icon: ScrollText, key: "out", label: "Afficher la sortie", onSelect: () => output(key) },
             ])}
           >
             {state.kind === "failed" ? (

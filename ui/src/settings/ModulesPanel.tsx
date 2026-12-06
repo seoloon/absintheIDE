@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { CircleArrowUp, FolderOpen, LoaderCircle, PackageMinus, PackagePlus, RotateCcw } from "lucide-react";
 import { Button, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type LspModule } from "../lib/core";
 import { serverId, stateLabel, useServers } from "../lsp/ServerStatus";
@@ -58,18 +58,18 @@ export function ModulesPanel() {
   const onRowMenu = (e: React.MouseEvent, m: LspModule) => {
     const items: MenuEntry[] = [
       missing(m)
-        ? { type: "item", key: "install", label: "Installer", disabled: busy !== null, onSelect: () => install(m) }
-        : { type: "item", key: "update", label: updateLabel(m), disabled: busy !== null, onSelect: () => update(m) },
+        ? { type: "item", icon: PackagePlus, key: "install", label: "Installer", disabled: busy !== null, onSelect: () => install(m) }
+        : { type: "item", icon: CircleArrowUp, key: "update", label: updateLabel(m), disabled: busy !== null, onSelect: () => update(m) },
     ];
     if (m.source === "updated") {
       items.push(m.shipped
-        ? { type: "item", key: "reset", label: "Revenir à la version livrée", disabled: busy !== null, onSelect: () => reset(m) }
-        : { type: "item", key: "uninstall", label: "Désinstaller", disabled: busy !== null, onSelect: () => void uninstall(m) });
+        ? { type: "item", icon: RotateCcw, key: "reset", label: "Revenir à la version livrée", disabled: busy !== null, onSelect: () => reset(m) }
+        : { type: "item", icon: PackageMinus, key: "uninstall", label: "Désinstaller", disabled: busy !== null, onSelect: () => void uninstall(m) });
     }
     // Installed in a folder of the IDE (shipped or updated): a module found on the PATH has none.
     if (m.size > 0) {
       items.push({
-        type: "item", key: "dir", label: "Ouvrir le dossier du module",
+        type: "item", icon: FolderOpen, key: "dir", label: "Ouvrir le dossier du module",
         onSelect: () => void core.lspOpenModuleDir(m.id).catch((err) => dialogs.confirm({ title: "Ouverture du dossier impossible", body: String(err), confirmLabel: "Fermer", destructive: false })),
       });
     }

@@ -3,6 +3,7 @@ import { copyText, useFail } from "../lib/clipboard";
 import { baseName, relativePath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { selectFrame, useDebug, type Frame } from "./session";
+import { Copy } from "lucide-react";
 
 /** A frame as one line of « Copier la pile »: `name (file:line)`. */
 export const frameText = (f: Frame, root: string) => `${f.name}${f.source?.path ? ` (${relativePath(f.source.path, root)}:${f.line})` : f.source?.name ? ` (${f.source.name})` : ""}`;
@@ -16,8 +17,8 @@ export function CallStackPanel() {
   const fail = useFail();
   const stack = v.frames.map((f) => frameText(f, workspace.root)).join("\n");
   const items = (f?: Frame): MenuEntry[] => [
-    ...(f ? [{ type: "item", key: "frame", label: "Copier cette ligne", onSelect: () => void copyText(frameText(f, workspace.root), fail) } as MenuEntry] : []),
-    { type: "item", key: "stack", label: "Copier la pile", disabled: !stack, onSelect: () => void copyText(stack, fail) },
+    ...(f ? [{ type: "item", icon: Copy, key: "frame", label: "Copier cette ligne", onSelect: () => void copyText(frameText(f, workspace.root), fail) } as MenuEntry] : []),
+    { type: "item", icon: Copy, key: "stack", label: "Copier la pile", disabled: !stack, onSelect: () => void copyText(stack, fail) },
   ];
 
   return (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, ChevronDown, Copy, GitBranch, Search } from "lucide-react";
+import { AppWindow, ChevronDown, Copy, FolderClock, GitBranch, Search } from "lucide-react";
 import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { WindowControls } from "@coresys/cscl-ui/tauri";
@@ -59,7 +59,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
     ...recent
       .filter((r) => r.path !== workspace.root)
       .slice(0, 8)
-      .map((r): MenuEntry => ({ type: "item", key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
+      .map((r): MenuEntry => ({ type: "item", icon: FolderClock, key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
     { type: "separator", key: "s2" },
     commandEntry("project.resetLayout", label, { disabled: !dock }),
     commandEntry("project.close", label),

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Copy, EyeOff, FileDiff, FileText, FolderOpen, GitCompareArrows, ListTree, Minus, Plus, Trash2, Undo2 } from "lucide-react";
 import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, revealLabel } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
@@ -79,20 +79,20 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
     e.stopPropagation();
     setSelected(`${list}:${entry.path}`);
     const items: MenuEntry[] = [];
-    if (list === "staged") items.push({ type: "item", key: "unstage", label: "Désindexer", onSelect: () => void run({ kind: "unstage", paths: [entry.path] }) });
-    else if (list === "conflicts") items.push({ type: "item", key: "stage", label: "Marquer comme résolu", onSelect: () => void markResolved(entry) });
-    else items.push({ type: "item", key: "stage", label: "Indexer", onSelect: () => void run({ kind: "stage", paths: [entry.path] }) });
-    if (list === "unstaged") items.push({ type: "item", key: "discard", label: "Rejeter les modifications", danger: true, onSelect: () => void run({ kind: "discard", paths: [entry.path] }) });
-    if (list === "untracked") items.push({ type: "item", key: "trash", label: "Mettre à la corbeille", danger: true, onSelect: () => void discardUntracked([entry.path]) });
+    if (list === "staged") items.push({ type: "item", icon: Minus, key: "unstage", label: "Désindexer", onSelect: () => void run({ kind: "unstage", paths: [entry.path] }) });
+    else if (list === "conflicts") items.push({ type: "item", icon: Check, key: "stage", label: "Marquer comme résolu", onSelect: () => void markResolved(entry) });
+    else items.push({ type: "item", icon: Plus, key: "stage", label: "Indexer", onSelect: () => void run({ kind: "stage", paths: [entry.path] }) });
+    if (list === "unstaged") items.push({ type: "item", icon: Undo2, key: "discard", label: "Rejeter les modifications", danger: true, onSelect: () => void run({ kind: "discard", paths: [entry.path] }) });
+    if (list === "untracked") items.push({ type: "item", icon: Trash2, key: "trash", label: "Mettre à la corbeille", danger: true, onSelect: () => void discardUntracked([entry.path]) });
     items.push(
       { type: "separator", key: "s" },
-      { type: "item", key: "diff", label: list === "conflicts" ? "Comparer les versions" : "Ouvrir le diff", onSelect: () => diff(entry, list) },
-      { type: "item", key: "open", label: "Ouvrir", disabled: entry.worktree === "deleted", onSelect: () => openFile(abs(entry.path)) },
-      { type: "item", key: "copy", label: "Copier le chemin", onSelect: () => void copyText(abs(entry.path), fail) },
-      { type: "item", key: "reveal", label: "Afficher dans l’explorateur", disabled: entry.worktree === "deleted", onSelect: () => revealFile(abs(entry.path)) },
-      { type: "item", key: "os", label: revealLabel, disabled: entry.worktree === "deleted", onSelect: () => void core.revealPath(workspace.id, abs(entry.path)).catch(fail) },
+      { type: "item", icon: list === "conflicts" ? GitCompareArrows : FileDiff, key: "diff", label: list === "conflicts" ? "Comparer les versions" : "Ouvrir le diff", onSelect: () => diff(entry, list) },
+      { type: "item", icon: FileText, key: "open", label: "Ouvrir", disabled: entry.worktree === "deleted", onSelect: () => openFile(abs(entry.path)) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier le chemin", onSelect: () => void copyText(abs(entry.path), fail) },
+      { type: "item", icon: ListTree, key: "reveal", label: "Afficher dans l’explorateur", disabled: entry.worktree === "deleted", onSelect: () => revealFile(abs(entry.path)) },
+      { type: "item", icon: FolderOpen, key: "os", label: revealLabel, disabled: entry.worktree === "deleted", onSelect: () => void core.revealPath(workspace.id, abs(entry.path)).catch(fail) },
     );
-    if (list === "untracked") items.push({ type: "item", key: "ignore", label: "Ajouter au .gitignore", onSelect: () => void core.gitIgnore(windowLabel, entry.path).catch(fail) });
+    if (list === "untracked") items.push({ type: "item", icon: EyeOff, key: "ignore", label: "Ajouter au .gitignore", onSelect: () => void core.gitIgnore(windowLabel, entry.path).catch(fail) });
     menu.open(e, items);
   };
 

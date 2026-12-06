@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { Braces, CornerDownRight, FolderOpen } from "lucide-react";
+import { AppWindow, Braces, Bug, Columns2, Copy, CornerDownRight, FileText, FolderOpen, GitCompareArrows, ListTree, Play, SquareTerminal } from "lucide-react";
 import type { DialogsValue, MenuEntry } from "@coresys/cscl-ui";
 import type { DockviewApi } from "dockview-react";
 import { LSPPlugin } from "@codemirror/lsp-client";
@@ -109,11 +109,11 @@ export function scriptItem(item: RunItem, e: Env): Item {
     detail: <span className="text-[12px] text-text-muted">{[toolOf(item), item.cwd].filter(Boolean).join(" · ")}</span>,
     run,
     actions: () => [
-      { type: "item", key: "run", label: "Exécuter", shortcut: "Entrée", onSelect: run },
-      { type: "item", key: "debug", label: debugName ? `Déboguer (${debugName})` : "Déboguer (aucune configuration liée)", disabled: !debugName, onSelect: () => e.close(() => { chooseConfig(debugName!); e.debug.debugOrContinue(); }) },
-      { type: "item", key: "term", label: "Ouvrir un terminal dans son dossier", onSelect: () => e.close(() => core.openTerminal(e.wb.windowLabel, item.cwd ? e.abs(item.cwd) : undefined).then((p) => e.dock?.getPanel(p.id)?.api.setActive(), e.fail)) },
+      { type: "item", icon: Play, key: "run", label: "Exécuter", shortcut: "Entrée", onSelect: run },
+      { type: "item", icon: Bug, key: "debug", label: debugName ? `Déboguer (${debugName})` : "Déboguer (aucune configuration liée)", disabled: !debugName, onSelect: () => e.close(() => { chooseConfig(debugName!); e.debug.debugOrContinue(); }) },
+      { type: "item", icon: SquareTerminal, key: "term", label: "Ouvrir un terminal dans son dossier", onSelect: () => e.close(() => core.openTerminal(e.wb.windowLabel, item.cwd ? e.abs(item.cwd) : undefined).then((p) => e.dock?.getPanel(p.id)?.api.setActive(), e.fail)) },
       { type: "separator", key: "s" },
-      { type: "item", key: "copy", label: "Copier la commande", onSelect: () => e.close(() => copyText(item.command, e.fail)) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier la commande", onSelect: () => e.close(() => copyText(item.command, e.fail)) },
     ],
   };
 }
@@ -125,7 +125,7 @@ export function commandItem(c: Command, e: Env): Item {
   return {
     key: `cmd:${c.id}`, icon: <Icon size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />, label: c.title,
     detail: keys ? <Keys label={keys} /> : <span className="text-[12px] text-text-muted">{c.category}</span>, run,
-    actions: () => [{ type: "item", key: "run", label: "Exécuter", shortcut: keys || "Entrée", onSelect: run }],
+    actions: () => [{ type: "item", icon: Play, key: "run", label: "Exécuter", shortcut: keys || "Entrée", onSelect: run }],
   };
 }
 
@@ -143,16 +143,16 @@ export function fileItem(h: FileHit, e: Env, stale = false): Item {
     detail: <span className={muted}>{h.path.slice(0, Math.max(0, cut - 1))}</span>,
     run: () => close(() => openAt(path).catch(fail)),
     actions: () => [
-      { type: "item", key: "open", label: "Ouvrir", shortcut: "Entrée", onSelect: () => close(() => openAt(path).catch(fail)) },
-      { type: "item", key: "beside", label: "Ouvrir à côté", onSelect: () => close(() => openAt(path, undefined, true).catch(fail)) },
-      { type: "item", key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => close(() => e.wb.revealFile(path)) },
+      { type: "item", icon: FileText, key: "open", label: "Ouvrir", shortcut: "Entrée", onSelect: () => close(() => openAt(path).catch(fail)) },
+      { type: "item", icon: Columns2, key: "beside", label: "Ouvrir à côté", onSelect: () => close(() => openAt(path, undefined, true).catch(fail)) },
+      { type: "item", icon: ListTree, key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => close(() => e.wb.revealFile(path)) },
       ...(ctx.file && ctx.file !== path ? [{
-        type: "item", key: "compare", label: "Comparer avec le fichier actif",
+        type: "item", icon: GitCompareArrows, key: "compare", label: "Comparer avec le fichier actif",
         onSelect: () => close(() => core.openDiff(e.wb.windowLabel, { kind: "worktree", path: ctx.file! }, { kind: "worktree", path }).then((p) => e.dock?.getPanel(p.id)?.api.setActive(), fail)),
       } as MenuEntry] : []),
       { type: "separator", key: "s" },
-      { type: "item", key: "copy", label: "Copier le chemin", onSelect: () => close(() => copyText(path, fail)) },
-      { type: "item", key: "rel", label: "Copier le chemin relatif", onSelect: () => close(() => copyText(h.path, fail)) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier le chemin", onSelect: () => close(() => copyText(path, fail)) },
+      { type: "item", icon: Copy, key: "rel", label: "Copier le chemin relatif", onSelect: () => close(() => copyText(h.path, fail)) },
     ],
   };
 }
@@ -167,11 +167,11 @@ export function symbolItem(s: WorkspaceSymbol, i: number, e: Env): Item {
     detail: <span className={muted}>{where}</span>,
     run: () => close(() => openAt(s.path, s.range).catch(fail)),
     actions: () => [
-      { type: "item", key: "open", label: "Ouvrir", shortcut: "Entrée", onSelect: () => close(() => openAt(s.path, s.range).catch(fail)) },
-      { type: "item", key: "beside", label: "Ouvrir à côté", onSelect: () => close(() => openAt(s.path, s.range, true).catch(fail)) },
+      { type: "item", icon: FileText, key: "open", label: "Ouvrir", shortcut: "Entrée", onSelect: () => close(() => openAt(s.path, s.range).catch(fail)) },
+      { type: "item", icon: Columns2, key: "beside", label: "Ouvrir à côté", onSelect: () => close(() => openAt(s.path, s.range, true).catch(fail)) },
       { type: "separator", key: "s" },
-      { type: "item", key: "name", label: "Copier le nom", onSelect: () => close(() => copyText(s.name, fail)) },
-      { type: "item", key: "where", label: "Copier chemin:ligne", onSelect: () => close(() => copyText(where, fail)) },
+      { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => close(() => copyText(s.name, fail)) },
+      { type: "item", icon: Copy, key: "where", label: "Copier chemin:ligne", onSelect: () => close(() => copyText(where, fail)) },
     ],
   };
 }
@@ -185,10 +185,10 @@ export function projectItem(r: RecentProject, e: Env): Item {
     detail: <span className={muted}>{r.path}</span>,
     run: open,
     actions: () => [
-      { type: "item", key: "open", label: "Ouvrir…", shortcut: "Entrée", onSelect: open },
-      { type: "item", key: "new", label: "Ouvrir dans une nouvelle fenêtre", onSelect: () => e.close(() => core.openProject(r.path, e.wb.windowLabel, "newWindow").catch(e.fail)) },
+      { type: "item", icon: FolderOpen, key: "open", label: "Ouvrir…", shortcut: "Entrée", onSelect: open },
+      { type: "item", icon: AppWindow, key: "new", label: "Ouvrir dans une nouvelle fenêtre", onSelect: () => e.close(() => core.openProject(r.path, e.wb.windowLabel, "newWindow").catch(e.fail)) },
       { type: "separator", key: "s" },
-      { type: "item", key: "copy", label: "Copier le chemin", onSelect: () => e.close(() => copyText(r.path, e.fail)) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier le chemin", onSelect: () => e.close(() => copyText(r.path, e.fail)) },
     ],
   };
 }

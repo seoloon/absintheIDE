@@ -7,6 +7,7 @@ import { forgeName } from "./history";
 import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
 import { useGit } from "./gitStore";
+import { Copy, Download, ExternalLink, Link, Pencil, Trash2 } from "lucide-react";
 
 const action = "whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-50";
 
@@ -45,13 +46,13 @@ export function RemotesDialog({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     e.stopPropagation();
     menu.open(e, [
-      { type: "item", key: "fetch", label: "Fetch", disabled: running > 0, onSelect: () => fetch(r) },
-      { type: "item", key: "rename", label: "Renommer…", onSelect: () => void rename(r) },
-      { type: "item", key: "url", label: "Changer l’URL…", onSelect: () => void setUrl(r) },
-      { type: "item", key: "copy", label: "Copier l’URL", onSelect: () => void copyText(r.fetchUrl, fail) },
-      { type: "item", key: "web", label: `Ouvrir sur ${r.web ? forgeName(r.web) : "GitHub"}`, disabled: !r.web, onSelect: () => r.web && void openUrl(r.web).catch(fail) },
+      { type: "item", icon: Download, key: "fetch", label: "Fetch", disabled: running > 0, onSelect: () => fetch(r) },
+      { type: "item", icon: Pencil, key: "rename", label: "Renommer…", onSelect: () => void rename(r) },
+      { type: "item", icon: Link, key: "url", label: "Changer l’URL…", onSelect: () => void setUrl(r) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier l’URL", onSelect: () => void copyText(r.fetchUrl, fail) },
+      { type: "item", icon: ExternalLink, key: "web", label: `Ouvrir sur ${r.web ? forgeName(r.web) : "GitHub"}`, disabled: !r.web, onSelect: () => r.web && void openUrl(r.web).catch(fail) },
       { type: "separator", key: "s" },
-      { type: "item", key: "remove", label: "Supprimer…", danger: true, onSelect: () => remove(r) },
+      { type: "item", icon: Trash2, key: "remove", label: "Supprimer…", danger: true, onSelect: () => remove(r) },
     ]);
   };
 

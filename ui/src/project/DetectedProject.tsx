@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { TriangleAlert, Check, Download, Play } from "lucide-react";
+import { Check, Copy, Download, FileCode, FileLock, Info, PackagePlus, PenLine, Pin, Play, Save, TriangleAlert } from "lucide-react";
 import { Popover, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type ProjectProfile, type Script, type ToolHint } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
@@ -71,37 +71,37 @@ export function DetectedProject() {
 
   const summary = (p: ProjectProfile) => p.technologies.map((t) => (t.version ? `${t.label} ${t.version}` : t.label)).join(" · ");
   const blockMenu = (e: React.MouseEvent, extra: MenuEntry[] = []) => menu.open(e, [
-    { type: "item", key: "details", label: "Détails…", onSelect: () => setOpen(true) },
-    ...(chosen ? [{ type: "item", key: "run", label: blockedLabel(`Exécuter « ${chosen.display} »`, blocked), shortcut: label("runTask"), disabled: blocked, onSelect: () => actions.run(chosen) } as MenuEntry] : []),
-    { type: "item", key: "edit", label: "Modifier les configurations…", onSelect: () => actions.editFile("run.toml") },
+    { type: "item", icon: Info, key: "details", label: "Détails…", onSelect: () => setOpen(true) },
+    ...(chosen ? [{ type: "item", icon: Play, key: "run", label: blockedLabel(`Exécuter « ${chosen.display} »`, blocked), shortcut: label("runTask"), disabled: blocked, onSelect: () => actions.run(chosen) } as MenuEntry] : []),
+    { type: "item", icon: PenLine, key: "edit", label: "Modifier les configurations…", onSelect: () => actions.editFile("run.toml") },
     { type: "separator", key: "s" },
     ...extra,
-    { type: "item", key: "copy", label: "Copier le résumé", onSelect: () => copy(summary(profile)) },
+    { type: "item", icon: Copy, key: "copy", label: "Copier le résumé", onSelect: () => copy(summary(profile)) },
   ]);
   const scriptItem = (s: Script): RunItem | undefined => items.find((i) => i.id === s.id);
   const scriptMenu = (e: React.MouseEvent, s: Script) => {
     const item = scriptItem(s);
     menu.open(e, [
       ...(item ? [
-        { type: "item", key: "run", label: blockedLabel("Exécuter", blocked), disabled: blocked, onSelect: () => { setOpen(false); actions.run(item); } } as MenuEntry,
-        { type: "item", key: "choose", label: "Choisir dans la barre de titre", onSelect: () => chooseRun({ kind: "task", id: s.id }) } as MenuEntry,
-        { type: "item", key: "save", label: "Enregistrer comme configuration…", onSelect: () => { setOpen(false); actions.saveAs(item); } } as MenuEntry,
+        { type: "item", icon: Play, key: "run", label: blockedLabel("Exécuter", blocked), disabled: blocked, onSelect: () => { setOpen(false); actions.run(item); } } as MenuEntry,
+        { type: "item", icon: Pin, key: "choose", label: "Choisir dans la barre de titre", onSelect: () => chooseRun({ kind: "task", id: s.id }) } as MenuEntry,
+        { type: "item", icon: Save, key: "save", label: "Enregistrer comme configuration…", onSelect: () => { setOpen(false); actions.saveAs(item); } } as MenuEntry,
       ] : []),
       { type: "separator", key: "s" },
-      { type: "item", key: "copy", label: "Copier la commande", onSelect: () => copy(s.command) },
-      { type: "item", key: "manifest", label: "Ouvrir le manifeste", onSelect: () => { setOpen(false); openFile(at(s.cwd, manifestOf(s))); } },
+      { type: "item", icon: Copy, key: "copy", label: "Copier la commande", onSelect: () => copy(s.command) },
+      { type: "item", icon: FileCode, key: "manifest", label: "Ouvrir le manifeste", onSelect: () => { setOpen(false); openFile(at(s.cwd, manifestOf(s))); } },
     ]);
   };
   const managerMenu = (e: React.MouseEvent, m: ProjectProfile["packageManagers"][number]) => menu.open(e, [
-    { type: "item", key: "manifest", label: "Ouvrir le manifeste", onSelect: () => { setOpen(false); openFile(at(m.dir, MANIFEST[m.kind])); } },
-    ...(m.lockfile ? [{ type: "item", key: "lock", label: `Ouvrir ${m.lockfile}`, onSelect: () => { setOpen(false); openFile(at(m.dir, m.lockfile!)); } } as MenuEntry] : []),
-    { type: "item", key: "copy", label: "Copier le dossier", onSelect: () => copy(m.dir ? joinPath(workspace.root, m.dir) : workspace.root) },
+    { type: "item", icon: FileCode, key: "manifest", label: "Ouvrir le manifeste", onSelect: () => { setOpen(false); openFile(at(m.dir, MANIFEST[m.kind])); } },
+    ...(m.lockfile ? [{ type: "item", icon: FileLock, key: "lock", label: `Ouvrir ${m.lockfile}`, onSelect: () => { setOpen(false); openFile(at(m.dir, m.lockfile!)); } } as MenuEntry] : []),
+    { type: "item", icon: Copy, key: "copy", label: "Copier le dossier", onSelect: () => copy(m.dir ? joinPath(workspace.root, m.dir) : workspace.root) },
   ]);
   const toolMenu = (e: React.MouseEvent, t: ToolHint) => menu.open(e, [
-    { type: "item", key: "install", label: "Installer l’outil…", disabled: t.present || !t.install, onSelect: () => void install(t).catch(fail) },
-    { type: "item", key: "copy", label: "Copier la commande d’installation", disabled: !t.install, onSelect: () => t.install && copy(t.install) },
+    { type: "item", icon: PackagePlus, key: "install", label: "Installer l’outil…", disabled: t.present || !t.install, onSelect: () => void install(t).catch(fail) },
+    { type: "item", icon: Copy, key: "copy", label: "Copier la commande d’installation", disabled: !t.install, onSelect: () => t.install && copy(t.install) },
   ]);
-  const textMenu = (e: React.MouseEvent, text: string, what: string) => menu.open(e, [{ type: "item", key: "copy", label: `Copier ${what}`, onSelect: () => copy(text) }]);
+  const textMenu = (e: React.MouseEvent, text: string, what: string) => menu.open(e, [{ type: "item", icon: Copy, key: "copy", label: `Copier ${what}`, onSelect: () => copy(text) }]);
 
   // The popover sits under the menus (cscl Menu is z-50): its rows' context menus show above it.
   return (
@@ -125,7 +125,7 @@ export function DetectedProject() {
         {list.map((c) => (
           <span
             key={c.id}
-            onContextMenu={(e) => { e.stopPropagation(); blockMenu(e, [{ type: "item", key: "chip", label: `Copier « ${c.label} »`, onSelect: () => copy(c.label) }]); }}
+            onContextMenu={(e) => { e.stopPropagation(); blockMenu(e, [{ type: "item", icon: Copy, key: "chip", label: `Copier « ${c.label} »`, onSelect: () => copy(c.label) }]); }}
             className="inline-flex h-[22px] items-center gap-[5px] whitespace-nowrap rounded-[6px] border border-border bg-surface-raised px-2 text-[11px] text-text-muted"
           >
             <span className="size-1.5 shrink-0 rounded-full" style={{ background: c.color }} />

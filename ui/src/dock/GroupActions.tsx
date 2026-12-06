@@ -1,6 +1,6 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { DockviewApi, IDockviewHeaderActionsProps, IDockviewPanel } from "dockview-react";
-import { ChevronDown, ChevronUp, Columns2, Ellipsis, Eye, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { ChevronDown, ChevronUp, Columns2, CopyX, Ellipsis, Eye, Plus, Rows2, SquareArrowOutUpRight, Wrench, XSquare } from "lucide-react";
 import { DropdownMenu, IconButton, useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { core } from "../lib/core";
@@ -92,16 +92,16 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           ] : []),
           // slint-lsp's preview window, and « Valider » = the project's `cargo check` (« Cargo » panel).
           ...(slint ? [
-            { type: "item", key: "slint", label: "Aperçu Slint", shortcut: label("preview"), disabled: !slintReady, onSelect: slintPreview } as MenuEntry,
-            { type: "item", key: "check", label: blockedLabel("Valider (cargo check)", restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail, "check"); } } as MenuEntry,
+            { type: "item", icon: Eye, key: "slint", label: "Aperçu Slint", shortcut: label("preview"), disabled: !slintReady, onSelect: slintPreview } as MenuEntry,
+            { type: "item", icon: Wrench, key: "check", label: blockedLabel("Valider (cargo check)", restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail, "check"); } } as MenuEntry,
             { type: "separator", key: "s-slint" } as MenuEntry,
           ] : []),
         ]
       : []),
-    { type: "item", key: "below", label: "Diviser vers le bas", disabled: !canSplit, onSelect: () => void split("below") },
+    { type: "item", icon: Rows2, key: "below", label: "Diviser vers le bas", disabled: !canSplit, onSelect: () => void split("below") },
     { type: "separator", key: "s2" },
-    { type: "item", key: "others", label: "Fermer les autres onglets", disabled: props.group.panels.length < 2, onSelect: () => close(props.group.panels.filter((p) => p.id !== active.id).map((p) => p.id)) },
-    { type: "item", key: "all", label: "Fermer tous les onglets", onSelect: () => close(props.group.panels.map((p) => p.id)) },
+    { type: "item", icon: CopyX, key: "others", label: "Fermer les autres onglets", disabled: props.group.panels.length < 2, onSelect: () => close(props.group.panels.filter((p) => p.id !== active.id).map((p) => p.id)) },
+    { type: "item", icon: XSquare, key: "all", label: "Fermer tous les onglets", onSelect: () => close(props.group.panels.map((p) => p.id)) },
   ];
   const tip = (label: string, button: React.ReactElement<Record<string, unknown>>, shortcut?: string) => (
     <Tooltip label={label} shortcut={shortcut} side="bottom">{button}</Tooltip>

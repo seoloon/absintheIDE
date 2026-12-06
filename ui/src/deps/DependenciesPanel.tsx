@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CloudDownload, LoaderCircle, Plus, RefreshCw, X } from "lucide-react";
+import { CircleArrowUp, CircleX, CloudDownload, Copy, ExternalLink, FileCode, FileLock, LoaderCircle, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { IconButton, useContextMenu, useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui";
 import type { DockviewApi } from "dockview-react";
 import { core } from "../lib/core";
@@ -125,8 +125,8 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   const addEntries = (sections: DepSection[]): MenuEntry[] =>
     sections.filter((s) => s.manager !== "pip" && !s.missing).flatMap((s, i) => [
       ...(i ? [{ type: "separator", key: `s${i}` } as MenuEntry] : []),
-      { type: "item", key: `a${i}`, label: `Ajouter à ${where(s)}…`, onSelect: () => void add(s, false) },
-      { type: "item", key: `d${i}`, label: `Ajouter à ${where(s)} (développement)…`, onSelect: () => void add(s, true) },
+      { type: "item", icon: Plus, key: `a${i}`, label: `Ajouter à ${where(s)}…`, onSelect: () => void add(s, false) },
+      { type: "item", icon: Plus, key: `d${i}`, label: `Ajouter à ${where(s)} (développement)…`, onSelect: () => void add(s, true) },
     ]);
   const openAdd = (e: React.MouseEvent) => menu.open(e, addEntries(view.sections));
 
@@ -147,9 +147,9 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
 
   const panelItems = (): MenuEntry[] => [
     view.checking
-      ? { type: "item", key: "cancel", label: "Annuler la vérification", onSelect: cancel }
-      : { type: "item", key: "check", label: blockedLabel("Vérifier les mises à jour", blocked), disabled: blocked, onSelect: check },
-    { type: "item", key: "refresh", label: blockedLabel("Actualiser", blocked), disabled: blocked, onSelect: load },
+      ? { type: "item", icon: CircleX, key: "cancel", label: "Annuler la vérification", onSelect: cancel }
+      : { type: "item", icon: CloudDownload, key: "check", label: blockedLabel("Vérifier les mises à jour", blocked), disabled: blocked, onSelect: check },
+    { type: "item", icon: RefreshCw, key: "refresh", label: blockedLabel("Actualiser", blocked), disabled: blocked, onSelect: load },
     { type: "separator", key: "s" },
     ...addEntries(view.sections),
   ];
@@ -158,14 +158,14 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
     const update = (to: string) => void runDepAction(runner, s.manager, s.dir, { kind: "update", name: d.name, to, table: d.kind });
     const page = d.registry ? PAGE[d.manager] : null;
     menu.open(e, [
-      { type: "item", key: "compat", label: compatible ? `Mettre à jour vers ${compatible} (compatible)` : "Mettre à jour (compatible)", disabled: !compatible, onSelect: () => compatible && update(compatible) },
-      { type: "item", key: "latest", label: latest ? `Mettre à jour vers ${latest} (dernière)` : "Mettre à jour (dernière)", disabled: !latest, onSelect: () => latest && update(latest) },
-      { type: "item", key: "remove", label: "Supprimer…", onSelect: () => void runDepAction(runner, s.manager, s.dir, { kind: "remove", name: d.name, table: d.kind }) },
+      { type: "item", icon: CircleArrowUp, key: "compat", label: compatible ? `Mettre à jour vers ${compatible} (compatible)` : "Mettre à jour (compatible)", disabled: !compatible, onSelect: () => compatible && update(compatible) },
+      { type: "item", icon: CircleArrowUp, key: "latest", label: latest ? `Mettre à jour vers ${latest} (dernière)` : "Mettre à jour (dernière)", disabled: !latest, onSelect: () => latest && update(latest) },
+      { type: "item", icon: Trash2, key: "remove", label: "Supprimer…", onSelect: () => void runDepAction(runner, s.manager, s.dir, { kind: "remove", name: d.name, table: d.kind }) },
       { type: "separator", key: "s1" },
-      { type: "item", key: "page", label: `Ouvrir la page (${PAGE_NAME[d.manager]})`, disabled: !page, onSelect: () => page && void openUrl(page(d.name)).catch(fail) },
-      ...d.issues.filter((i) => i.url).slice(0, 5).map((i): MenuEntry => ({ type: "item", key: `i:${i.id}`, label: `Ouvrir l’avis ${i.id}`, onSelect: () => void openUrl(i.url!).catch(fail) })),
-      { type: "item", key: "name", label: "Copier le nom", onSelect: () => copy(d.name) },
-      { type: "item", key: "manifest", label: "Afficher dans le manifeste", onSelect: () => void showInManifest(d, s) },
+      { type: "item", icon: ExternalLink, key: "page", label: `Ouvrir la page (${PAGE_NAME[d.manager]})`, disabled: !page, onSelect: () => page && void openUrl(page(d.name)).catch(fail) },
+      ...d.issues.filter((i) => i.url).slice(0, 5).map((i): MenuEntry => ({ type: "item", icon: ExternalLink, key: `i:${i.id}`, label: `Ouvrir l’avis ${i.id}`, onSelect: () => void openUrl(i.url!).catch(fail) })),
+      { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => copy(d.name) },
+      { type: "item", icon: FileCode, key: "manifest", label: "Afficher dans le manifeste", onSelect: () => void showInManifest(d, s) },
       { type: "separator", key: "s2" },
       ...panelItems().slice(0, 2),
     ]);
@@ -232,8 +232,8 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
         {sections.map((s) => (
           <div key={`${s.manager}:${s.dir}`} role="group" aria-label={where(s)} className="mb-2">
             <div className="flex h-[var(--absinthe-row)] items-center gap-2 px-2 text-[12.5px] font-semibold" onContextMenu={(e) => menu.open(e, [
-              { type: "item", key: "manifest", label: `Ouvrir ${s.manifest}`, onSelect: () => openFile(abs(s.manifest)) },
-              ...(s.lockfile ? [{ type: "item", key: "lock", label: `Ouvrir ${s.lockfile}`, onSelect: () => openFile(abs(s.lockfile!)) } as MenuEntry] : []),
+              { type: "item", icon: FileCode, key: "manifest", label: `Ouvrir ${s.manifest}`, onSelect: () => openFile(abs(s.manifest)) },
+              ...(s.lockfile ? [{ type: "item", icon: FileLock, key: "lock", label: `Ouvrir ${s.lockfile}`, onSelect: () => openFile(abs(s.lockfile!)) } as MenuEntry] : []),
               { type: "separator", key: "s" },
               ...addEntries([s]),
               { type: "separator", key: "s2" },

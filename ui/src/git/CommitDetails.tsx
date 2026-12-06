@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Copy, FileDiff, FileText, GitCompareArrows, History, ListTree, X } from "lucide-react";
 import { IconButton, useContextMenu } from "@coresys/cscl-ui";
 import { core, type GitCommit } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
@@ -38,13 +38,13 @@ export function CommitDetails({ commit, onClose }: { commit: GitCommit; onClose:
     e.stopPropagation();
     const abs = repoAbsolute(f.path, root);
     menu.open(e, [
-      { type: "item", key: "diff", label: "Ouvrir le diff", shortcut: "Entrée", onSelect: () => diff(f) },
-      { type: "item", key: "open", label: "Ouvrir le fichier", onSelect: () => openFile(abs) },
-      { type: "item", key: "cmp", label: "Comparer avec la copie de travail", onSelect: () => openDiff({ kind: "rev", rev: commit.oid, path: f.path }, { kind: "worktree", path: abs }) },
-      { type: "item", key: "history", label: "Historique du fichier", onSelect: () => setHistoryPath(f.path) },
+      { type: "item", icon: FileDiff, key: "diff", label: "Ouvrir le diff", shortcut: "Entrée", onSelect: () => diff(f) },
+      { type: "item", icon: FileText, key: "open", label: "Ouvrir le fichier", onSelect: () => openFile(abs) },
+      { type: "item", icon: GitCompareArrows, key: "cmp", label: "Comparer avec la copie de travail", onSelect: () => openDiff({ kind: "rev", rev: commit.oid, path: f.path }, { kind: "worktree", path: abs }) },
+      { type: "item", icon: History, key: "history", label: "Historique du fichier", onSelect: () => setHistoryPath(f.path) },
       { type: "separator", key: "s" },
-      { type: "item", key: "copy", label: "Copier le chemin", shortcut: shortcut("copy"), onSelect: () => void copyText(f.path, fail) },
-      { type: "item", key: "reveal", label: "Afficher dans l’explorateur", onSelect: () => revealFile(abs) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier le chemin", shortcut: shortcut("copy"), onSelect: () => void copyText(f.path, fail) },
+      { type: "item", icon: ListTree, key: "reveal", label: "Afficher dans l’explorateur", onSelect: () => revealFile(abs) },
     ]);
   };
   const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(commit.time * 1000));

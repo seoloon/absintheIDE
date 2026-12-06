@@ -7,6 +7,7 @@ import { useWorkbench } from "../workbench/context";
 import { chooseConfig } from "../debug/session";
 import { chooseRun, projectView, restricted, RESTRICTED, taskOf } from "./projectStore";
 import type { RunChoice, RunItem } from "./runConfigs";
+import { Folder, Hammer } from "lucide-react";
 
 // The task half of the title bar's run island (jet-01: « tauri dev ▾ », ▶, insect, ■), folded into `DebugToolbar`:
 // one selector for detected scripts, `.absinthe/run.toml` and `.absinthe/launch.toml`, one ▶ and one ■ for both.
@@ -143,8 +144,8 @@ export function choiceEntries(items: RunItem[], launches: string[], chosen: RunC
   const cargo = items.filter((i) => i.source === "cargo");
   section("scripts", "Scripts détectés", [
     ...scripts.filter((i) => !i.cwd).map((i) => entry(i)),
-    ...folders.map((f): MenuEntry => ({ type: "submenu", key: `f:${f}`, label: f, items: scripts.filter((i) => i.cwd === f).map((i) => entry(i, i.label)) })),
-    ...(cargo.length ? [{ type: "submenu", key: "cargo", label: "Cargo", items: cargo.map((i) => entry(i)) } as MenuEntry] : []),
+    ...folders.map((f): MenuEntry => ({ type: "submenu", icon: Folder, key: `f:${f}`, label: f, items: scripts.filter((i) => i.cwd === f).map((i) => entry(i, i.label)) })),
+    ...(cargo.length ? [{ type: "submenu", icon: Hammer, key: "cargo", label: "Cargo", items: cargo.map((i) => entry(i)) } as MenuEntry] : []),
   ]);
   section("launch", "Débogage (.absinthe/launch.toml)", launches.map((name): MenuEntry => {
     const c: RunChoice = { kind: "launch", name };

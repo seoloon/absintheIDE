@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChevronDown, ChevronsDownUp, LoaderCircle, RefreshCw, ReplaceAll } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, Copy, FileMinus, FileText, FolderMinus, LoaderCircle, RefreshCw, Replace, ReplaceAll } from "lucide-react";
 import { IconButton, Switch, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { copyText, useFail } from "../lib/clipboard";
 import { fileType } from "../lib/fileType";
@@ -85,25 +85,25 @@ export function SearchPanel(props: IDockviewPanelProps) {
   const fileItems = (f: FileMatches): MenuEntry[] => {
     const dir = parentPath(rel(f.path));
     return [
-      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(f.path, fail) },
+      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => void copyText(f.path, fail) },
       { type: "separator", key: "s1" },
-      { type: "item", key: "exFile", label: "Exclure ce fichier", onSelect: () => exclude(rel(f.path)) },
-      { type: "item", key: "exDir", label: "Exclure ce dossier", disabled: dir === rel(f.path), onSelect: () => exclude(`${dir}/`) },
+      { type: "item", icon: FileMinus, key: "exFile", label: "Exclure ce fichier", onSelect: () => exclude(rel(f.path)) },
+      { type: "item", icon: FolderMinus, key: "exDir", label: "Exclure ce dossier", disabled: dir === rel(f.path), onSelect: () => exclude(`${dir}/`) },
       { type: "separator", key: "s2" },
-      { type: "item", key: "replace", label: "Remplacer dans ce fichier…", onSelect: () => setPreview([f]) },
+      { type: "item", icon: Replace, key: "replace", label: "Remplacer dans ce fichier…", onSelect: () => setPreview([f]) },
     ];
   };
   const onFileMenu = (e: React.MouseEvent, f: FileMatches) => {
     e.preventDefault();
     e.stopPropagation();
-    menu.open(e, [{ type: "item", key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) }, ...fileItems(f)]);
+    menu.open(e, [{ type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) }, ...fileItems(f)]);
   };
   const onLineMenu = (e: React.MouseEvent, f: FileMatches, m: LineMatch) => {
     e.preventDefault();
     e.stopPropagation();
     menu.open(e, [
-      { type: "item", key: "open", label: "Ouvrir", onSelect: () => void go(f.path, m) },
-      { type: "item", key: "line", label: "Copier la ligne", onSelect: () => void copyText(m.text, fail) },
+      { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => void go(f.path, m) },
+      { type: "item", icon: Copy, key: "line", label: "Copier la ligne", onSelect: () => void copyText(m.text, fail) },
       ...fileItems(f),
     ]);
   };

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { isMac, shortcutLabel, type ShortcutId } from "../workbench/keymap";
 import { copyText, pasteText, useFail, type Fail } from "./clipboard";
+import { ClipboardPaste, Copy, Scissors, TextSelect } from "lucide-react";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 type Anchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -15,11 +16,11 @@ export function textMenu(el: Field, fail: Fail): MenuEntry[] {
   const editable = !el.readOnly && !el.disabled;
   const write = (text: string) => { el.focus(); el.setSelectionRange(from, to); document.execCommand("insertText", false, text); };
   return [
-    { type: "item", key: "cut", label: "Couper", shortcut: key("cut"), disabled: !editable || !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && write("")) },
-    { type: "item", key: "copy", label: "Copier", shortcut: key("copy"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
-    { type: "item", key: "paste", label: "Coller", shortcut: key("paste"), disabled: !editable, onSelect: () => void pasteText(write, fail) },
+    { type: "item", icon: Scissors, key: "cut", label: "Couper", shortcut: key("cut"), disabled: !editable || !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && write("")) },
+    { type: "item", icon: Copy, key: "copy", label: "Copier", shortcut: key("copy"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
+    { type: "item", icon: ClipboardPaste, key: "paste", label: "Coller", shortcut: key("paste"), disabled: !editable, onSelect: () => void pasteText(write, fail) },
     { type: "separator", key: "s" },
-    { type: "item", key: "all", label: "Tout sélectionner", shortcut: key("selectAll"), onSelect: () => { el.focus(); el.select(); } },
+    { type: "item", icon: TextSelect, key: "all", label: "Tout sélectionner", shortcut: key("selectAll"), onSelect: () => { el.focus(); el.select(); } },
   ];
 }
 
@@ -40,8 +41,8 @@ export function installContextMenu(open: (e: Anchor, items: MenuEntry[]) => void
     // Markdown preview, Home, dialogs: text the app lets the user select.
     const region = (e.target as Element | null)?.closest?.(".selectable");
     open(e, [
-      { type: "item", key: "copy", label: "Copier", shortcut: key("copy"), onSelect: () => void copyText(text, fail) },
-      ...(region ? [{ type: "item", key: "all", label: "Tout sélectionner", shortcut: key("selectAll"), onSelect: () => selection!.selectAllChildren(region) } as const] : []),
+      { type: "item", icon: Copy, key: "copy", label: "Copier", shortcut: key("copy"), onSelect: () => void copyText(text, fail) },
+      ...(region ? [{ type: "item", icon: TextSelect, key: "all", label: "Tout sélectionner", shortcut: key("selectAll"), onSelect: () => selection!.selectAllChildren(region) } as const] : []),
     ]);
   };
   window.addEventListener("contextmenu", onCapture, true);

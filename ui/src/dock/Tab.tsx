@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
-import { Eye, FolderTree, GitBranch, GitCompareArrows, History, Package, Play, Route, Search, Settings2, Terminal, X } from "lucide-react";
+import { AppWindow, ArrowRightToLine, Copy, CopyX, Eye, FolderTree, GitBranch, GitCompareArrows, History, ListTree, Package, Play, Route, Search, Settings2, SquareArrowOutUpRight, Terminal, X, XSquare } from "lucide-react";
 import { Badge, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { fileType } from "../lib/fileType";
@@ -70,14 +70,14 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       { type: "separator", key: "s-path" },
       compare.menu(path),
       compare.history(path),
-      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
-      { type: "item", key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(path) },
+      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
+      { type: "item", icon: ListTree, key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(path) },
     ];
     const items: MenuEntry[] = [
       { type: "label", key: "l", label: "Envoyer vers la fenêtre…" },
-      ...others.map((w): MenuEntry => ({ type: "item", key: w, label: w, onSelect: () => void core.movePanel(id, self, w, null) })),
+      ...others.map((w): MenuEntry => ({ type: "item", icon: AppWindow, key: w, label: w, onSelect: () => void core.movePanel(id, self, w, null) })),
       {
-        type: "item", key: "new", label: "Nouvelle fenêtre",
+        type: "item", icon: SquareArrowOutUpRight, key: "new", label: "Nouvelle fenêtre",
         onSelect: async () => {
           const w = await core.newWindow(self, false);
           await core.movePanel(id, self, w, null);
@@ -85,10 +85,10 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       },
       ...(info?.kind.type === "editor" ? editorItems(withRootSeparator(info.kind.path, workspace.root)) : []),
       { type: "separator", key: "s" },
-      { type: "item", key: "close", label: "Fermer", shortcut: shortcut("closeTab"), onSelect: () => void closeTab() },
-      { type: "item", key: "others", label: "Fermer les autres", disabled: tabs.length < 2, onSelect: () => void closeTabs("others") },
-      { type: "item", key: "right", label: "Fermer les onglets à droite", disabled: tabs[tabs.length - 1]?.id === id, onSelect: () => void closeTabs("right") },
-      { type: "item", key: "all", label: "Tout fermer", onSelect: () => void closeTabs("all") },
+      { type: "item", icon: X, key: "close", label: "Fermer", shortcut: shortcut("closeTab"), onSelect: () => void closeTab() },
+      { type: "item", icon: CopyX, key: "others", label: "Fermer les autres", disabled: tabs.length < 2, onSelect: () => void closeTabs("others") },
+      { type: "item", icon: ArrowRightToLine, key: "right", label: "Fermer les onglets à droite", disabled: tabs[tabs.length - 1]?.id === id, onSelect: () => void closeTabs("right") },
+      { type: "item", icon: XSquare, key: "all", label: "Tout fermer", onSelect: () => void closeTabs("all") },
     ];
     menu.open(pos, items);
   };

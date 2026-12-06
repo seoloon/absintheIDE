@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { GitBranch } from "lucide-react";
+import { ExternalLink, GitBranch, GitPullRequestCreate, RefreshCw } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type PrInfo } from "../lib/core";
@@ -80,10 +80,10 @@ export function PullRequestCard({ headSubject }: { headSubject: string }) {
 
   const contextMenu = (e: React.MouseEvent) => {
     const items: MenuEntry[] = [
-      { type: "item", key: "open", label: found ? `Ouvrir #${found.number}` : "Ouvrir dans le navigateur", disabled: !found && !web, onSelect: found ? open : browse },
-      { type: "item", key: "create", label: "Créer une pull request…", disabled: !branch || !!found || !pr?.lookup, onSelect: () => setCreating(true) },
+      { type: "item", icon: ExternalLink, key: "open", label: found ? `Ouvrir #${found.number}` : "Ouvrir dans le navigateur", disabled: !found && !web, onSelect: found ? open : browse },
+      { type: "item", icon: GitPullRequestCreate, key: "create", label: "Créer une pull request…", disabled: !branch || !!found || !pr?.lookup, onSelect: () => setCreating(true) },
       { type: "separator", key: "s" },
-      { type: "item", key: "refresh", label: "Actualiser", disabled: !branch, onSelect: load },
+      { type: "item", icon: RefreshCw, key: "refresh", label: "Actualiser", disabled: !branch, onSelect: load },
     ];
     menu.open(e, items);
   };

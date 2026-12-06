@@ -1,7 +1,7 @@
 import { toolDrag } from "../dock/toolDnd";
 import { useEffect, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ArrowDown, ArrowUp, ChevronDown, Ellipsis, GitBranch, History, LoaderCircle, RefreshCw } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Braces, ChevronDown, Cloud, Download, Ellipsis, FolderArchive, GitBranch, History, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button, DropdownMenu, IconButton, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type GitRemote } from "../lib/core";
 import { useShortcutLabel } from "../workbench/shortcuts";
@@ -104,18 +104,18 @@ export function GitPanel(props: IDockviewPanelProps) {
     if (name) void run({ kind: "checkout", target: "HEAD", create: name });
   };
   const more: MenuEntry[] = [
-    { type: "item", key: "fetch", label: "Fetch", onSelect: () => void run({ kind: "fetch", remote: null, prune: false }) },
-    { type: "item", key: "pull", label: "Pull", onSelect: pull },
-    { type: "item", key: "push", label: "Push", onSelect: push },
-    { type: "item", key: "stash", label: "Stash", onSelect: () => stash(false) },
-    { type: "item", key: "stashU", label: "Stash avec les fichiers non suivis", onSelect: () => stash(true) },
+    { type: "item", icon: Download, key: "fetch", label: "Fetch", onSelect: () => void run({ kind: "fetch", remote: null, prune: false }) },
+    { type: "item", icon: ArrowDown, key: "pull", label: "Pull", onSelect: pull },
+    { type: "item", icon: ArrowUp, key: "push", label: "Push", onSelect: push },
+    { type: "item", icon: Archive, key: "stash", label: "Stash", onSelect: () => stash(false) },
+    { type: "item", icon: FolderArchive, key: "stashU", label: "Stash avec les fichiers non suivis", onSelect: () => stash(true) },
     { type: "separator", key: "s" },
     amendEntry(amend, setAmend),
-    { type: "item", key: "branch", label: "Branche…", onSelect: () => void newBranch() },
-    { type: "item", key: "remotes", label: "Remotes…", onSelect: () => setRemotesOpen(true) },
+    { type: "item", icon: GitBranch, key: "branch", label: "Branche…", onSelect: () => void newBranch() },
+    { type: "item", icon: Cloud, key: "remotes", label: "Remotes…", onSelect: () => setRemotesOpen(true) },
     { type: "separator", key: "s2" },
-    { type: "item", key: "history", label: "Historique", shortcut: shortcut("gitHistory"), onSelect: history },
-    { type: "item", key: "out", label: "Ouvrir la sortie Git", onSelect: () => { selectOutput(GIT_OUTPUT); showPanel("output"); } },
+    { type: "item", icon: History, key: "history", label: "Historique", shortcut: shortcut("gitHistory"), onSelect: history },
+    { type: "item", icon: Braces, key: "out", label: "Ouvrir la sortie Git", onSelect: () => { selectOutput(GIT_OUTPUT); showPanel("output"); } },
   ];
 
   let body: React.ReactNode;

@@ -7,6 +7,7 @@ import { useWorkbench } from "../workbench/context";
 import type { PanelInfo } from "../dock/types";
 import type { DiffSide } from "./diffSides";
 import { setHistoryPath, useGit } from "./gitStore";
+import { Clipboard, FileText, GitBranch, GitCommitHorizontal, GitCompareArrows, History } from "lucide-react";
 
 /** `abs` from the repository root (`/`-separated), or `null` outside it (Windows paths compared without case). */
 export function repoPath(abs: string, root: string | null | undefined): string | null {
@@ -113,13 +114,13 @@ export function useCompareWith() {
   const menu = (abs: string): MenuEntry => {
     const inRepo = repoPath(abs, root) !== null && !!info?.status;
     return {
-      type: "submenu", key: "compare", label: "Comparer avec…",
+      type: "submenu", icon: GitCompareArrows, key: "compare", label: "Comparer avec…",
       items: [
-        { type: "item", key: "head", label: "HEAD", disabled: !inRepo, onSelect: () => withRev(abs, "HEAD") },
-        { type: "item", key: "rev", label: "Une branche ou un commit…", disabled: !inRepo, onSelect: () => void withBranchOrCommit(abs) },
+        { type: "item", icon: GitCommitHorizontal, key: "head", label: "HEAD", disabled: !inRepo, onSelect: () => withRev(abs, "HEAD") },
+        { type: "item", icon: GitBranch, key: "rev", label: "Une branche ou un commit…", disabled: !inRepo, onSelect: () => void withBranchOrCommit(abs) },
         { type: "separator", key: "s" },
-        { type: "item", key: "file", label: "Un fichier…", onSelect: () => void withFile(abs) },
-        { type: "item", key: "clip", label: "Le presse-papiers", onSelect: () => void withClipboard(abs) },
+        { type: "item", icon: FileText, key: "file", label: "Un fichier…", onSelect: () => void withFile(abs) },
+        { type: "item", icon: Clipboard, key: "clip", label: "Le presse-papiers", onSelect: () => void withClipboard(abs) },
       ],
     };
   };
@@ -127,7 +128,7 @@ export function useCompareWith() {
   const history = (abs: string): MenuEntry => {
     const path = repoPath(abs, root);
     return {
-      type: "item", key: "history", label: "Historique du fichier", disabled: !path || !info?.status,
+      type: "item", icon: History, key: "history", label: "Historique du fichier", disabled: !path || !info?.status,
       onSelect: () => { if (path) { setHistoryPath(path); showPanel("history"); } },
     };
   };

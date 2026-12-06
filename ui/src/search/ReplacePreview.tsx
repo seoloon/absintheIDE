@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Copy, FileText, LoaderCircle } from "lucide-react";
 import { Button, Modal, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { flushAll } from "../editor/collab";
@@ -30,10 +30,10 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
     e.preventDefault();
     e.stopPropagation();
     const items: MenuEntry[] = [
-      { type: "item", key: "open", label: "Ouvrir", onSelect: () => openFile(path) },
-      { type: "item", key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
+      { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(path) },
+      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
     ];
-    if (line !== undefined) items.push({ type: "item", key: "line", label: "Copier la ligne", onSelect: () => void copyText(line, fail) });
+    if (line !== undefined) items.push({ type: "item", icon: Copy, key: "line", label: "Copier la ligne", onSelect: () => void copyText(line, fail) });
     menu.open(e, items);
   };
   const s = useSearch();

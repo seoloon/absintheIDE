@@ -7,6 +7,7 @@ import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
 import { Section } from "./ChangesList";
 import { useGit, type GitStatus } from "./gitStore";
+import { AppWindow, FolderPlus, Trash2 } from "lucide-react";
 
 /** « Worktrees » (jet-01: a dot, the folder's name, « actuel »): ouvrir dans une nouvelle fenêtre, ajouter, supprimer
  * (its changes named first). Read again with each status. */
@@ -29,11 +30,11 @@ export function WorktreeList({ status, root }: { status: GitStatus; root: string
   };
   const open = (w: GitWorktree) => void core.openProject(w.path, null, "newWindow").catch(fail);
   const items = (w: GitWorktree): MenuEntry[] => [
-    { type: "item", key: "open", label: "Ouvrir dans une nouvelle fenêtre", disabled: w.current, onSelect: () => open(w) },
-    { type: "item", key: "add", label: "Ajouter un worktree…", onSelect: () => void add() },
+    { type: "item", icon: AppWindow, key: "open", label: "Ouvrir dans une nouvelle fenêtre", disabled: w.current, onSelect: () => open(w) },
+    { type: "item", icon: FolderPlus, key: "add", label: "Ajouter un worktree…", onSelect: () => void add() },
     ...(w.current ? [] : [
       { type: "separator", key: "s" } as MenuEntry,
-      { type: "item", key: "rm", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "worktreeRemove", path: w.path, force: true }) } as MenuEntry,
+      { type: "item", icon: Trash2, key: "rm", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "worktreeRemove", path: w.path, force: true }) } as MenuEntry,
     ]),
   ];
   return (

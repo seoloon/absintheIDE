@@ -6,6 +6,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { useProject } from "./projectStore";
 import { runItems, taskLabel } from "./runConfigs";
 import { useRunActions } from "./RunWidget";
+import { ExternalLink, Square, SquareTerminal } from "lucide-react";
 
 const button = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted hover:bg-surface-hover hover:text-text";
 
@@ -26,9 +27,9 @@ export function TaskStatus() {
         const terminal = () => actions.showTerminal(t.term) || fail("Le terminal de cette tâche est affiché dans une autre fenêtre.");
         const open = () => (t.url ? void openUrl(t.url).catch(fail) : terminal());
         const entries: MenuEntry[] = [
-          ...(t.url ? [{ type: "item", key: "open", label: `Ouvrir ${t.url}`, onSelect: open } as MenuEntry] : []),
-          { type: "item", key: "terminal", label: "Afficher le terminal", onSelect: terminal },
-          { type: "item", key: "stop", label: "Arrêter", shortcut: label("stopTask"), onSelect: () => actions.stop(t.task) },
+          ...(t.url ? [{ type: "item", icon: ExternalLink, key: "open", label: `Ouvrir ${t.url}`, onSelect: open } as MenuEntry] : []),
+          { type: "item", icon: SquareTerminal, key: "terminal", label: "Afficher le terminal", onSelect: terminal },
+          { type: "item", icon: Square, key: "stop", label: "Arrêter", shortcut: label("stopTask"), onSelect: () => actions.stop(t.task) },
         ];
         return (
           <Tooltip key={t.task} label={t.url ? `Ouvrir ${t.url} dans le navigateur (clic droit : arrêter, afficher le terminal)` : "Afficher le terminal (clic droit : arrêter)"}>

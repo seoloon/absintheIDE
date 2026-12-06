@@ -1,6 +1,6 @@
 import type { IDockviewPanelProps } from "dockview-react";
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Copy, FileText, FolderOpen, ListTree, RefreshCw } from "lucide-react";
 import { IconButton, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { copyText, useFail } from "../lib/clipboard";
@@ -36,18 +36,18 @@ export function RoutesPanel(props: IDockviewPanelProps) {
   const copy = (text: string) => void copyText(text, fail);
   const all = (apps ?? []).flatMap((a) => a.routes);
   const panelItems: MenuEntry[] = [
-    { type: "item", key: "refresh", label: "Actualiser", onSelect: () => void load() },
-    { type: "item", key: "urls", label: "Copier toutes les URL", disabled: !all.length, onSelect: () => copy(all.map((r) => r.url).join("\n")) },
+    { type: "item", icon: RefreshCw, key: "refresh", label: "Actualiser", onSelect: () => void load() },
+    { type: "item", icon: Copy, key: "urls", label: "Copier toutes les URL", disabled: !all.length, onSelect: () => copy(all.map((r) => r.url).join("\n")) },
   ];
   const onRouteMenu = (e: React.MouseEvent, r: NextRoute) => menu.open(e, [
-    { type: "item", key: "open", label: "Ouvrir", onSelect: () => openFile(r.file) },
+    { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(r.file) },
     { type: "separator", key: "s1" },
-    { type: "item", key: "url", label: "Copier l’URL", onSelect: () => copy(r.url) },
-    { type: "item", key: "path", label: "Copier le chemin", onSelect: () => copy(r.file) },
-    { type: "item", key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(relativePath(r.file, root)) },
+    { type: "item", icon: Copy, key: "url", label: "Copier l’URL", onSelect: () => copy(r.url) },
+    { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => copy(r.file) },
+    { type: "item", icon: Copy, key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(relativePath(r.file, root)) },
     { type: "separator", key: "s2" },
-    { type: "item", key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(r.file) },
-    { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, r.file).catch(fail) },
+    { type: "item", icon: ListTree, key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(r.file) },
+    { type: "item", icon: FolderOpen, key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, r.file).catch(fail) },
     { type: "separator", key: "s3" },
     ...panelItems,
   ]);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { GitBranch, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { GitBranch, Pencil, Plus, Sparkles, Square, SquareArrowOutUpRight, X } from "lucide-react";
 import { DropdownMenu, IconButton, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { useFail } from "../lib/clipboard";
@@ -116,20 +116,20 @@ export function ConversationPanel(props: IDockviewPanelProps) {
   };
 
   const newItems: MenuEntry[] = specs.length
-    ? specs.map((s) => ({ type: "item", key: s.id, label: s.name, onSelect: () => void startSession(dialogs, workspace.id, s.id) }))
+    ? specs.map((s) => ({ type: "item", icon: Sparkles, key: s.id, label: s.name, onSelect: () => void startSession(dialogs, workspace.id, s.id) }))
     : [{ type: "label", key: "none", label: "Aucun agent dans la table" }];
   const detach = () => void detachPanel(windowLabel, panelId).catch(fail);
 
   const tabMenu = (e: React.MouseEvent, s: SessionInfo) => menu.open(e, [
     {
-      type: "item", key: "rename", label: "Renommer…",
+      type: "item", icon: Pencil, key: "rename", label: "Renommer…",
       onSelect: () => void dialogs.prompt({ title: "Renommer la session", label: "Titre", initialValue: s.title, confirmLabel: "Renommer" })
         .then((t) => { if (t) return core.sessionRename(s.id, t); }).catch(fail),
     },
-    { type: "item", key: "detach", label: "Détacher dans une nouvelle fenêtre", onSelect: () => { selectSession(s.id); localStorage.setItem(`absinthe.agents.session.${panelId}`, s.id); detach(); } },
-    { type: "item", key: "stop", label: "Arrêter", disabled: s.pid === null, onSelect: () => void core.sessionStop(s.id).catch(fail) },
+    { type: "item", icon: SquareArrowOutUpRight, key: "detach", label: "Détacher dans une nouvelle fenêtre", onSelect: () => { selectSession(s.id); localStorage.setItem(`absinthe.agents.session.${panelId}`, s.id); detach(); } },
+    { type: "item", icon: Square, key: "stop", label: "Arrêter", disabled: s.pid === null, onSelect: () => void core.sessionStop(s.id).catch(fail) },
     { type: "separator", key: "s" },
-    { type: "item", key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(s) },
+    { type: "item", icon: X, key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(s) },
   ]);
 
   /** « Clore la session »: the files still to review are counted first (conception §4.5). */

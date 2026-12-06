@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
-import { Activity, ArrowDown, ArrowUp, Cpu, GitBranch, Monitor, ShieldAlert } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Cpu, GitBranch, Monitor, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { DropdownMenu } from "@coresys/cscl-ui";
 import { core, type AppMemory } from "../lib/core";
 import { Tooltip } from "../lib/Tooltip";
@@ -114,9 +114,9 @@ function TrustBadge() {
     <DropdownMenu
       align="start"
       items={[
-        { type: "item", key: "trust", label: "Faire confiance", onSelect: a.trust },
-        ...(a.trustParent ? [{ type: "item", key: "parent", label: `Faire confiance au dossier parent (${a.parent})`, onSelect: a.trustParent } as const] : []),
-        { type: "item", key: "stay", label: "Rester en mode restreint", onSelect: dismissTrust },
+        { type: "item", icon: ShieldCheck, key: "trust", label: "Faire confiance", onSelect: a.trust },
+        ...(a.trustParent ? [{ type: "item", icon: ShieldCheck, key: "parent", label: `Faire confiance au dossier parent (${a.parent})`, onSelect: a.trustParent } as const] : []),
+        { type: "item", icon: Shield, key: "stay", label: "Rester en mode restreint", onSelect: dismissTrust },
       ]}
       trigger={(open) => (
         <Tooltip label="Le code du projet n’est pas exécuté (serveurs de langage, scripts de build, tâches)">
@@ -149,8 +149,8 @@ function GitStatusItems() {
         <DropdownMenu
           align="start"
           items={[
-            { type: "item", key: "pull", label: `Pull (${status.behind} à récupérer)`, disabled: running > 0, onSelect: () => void run({ kind: "pull", remote: null, strategy: null }) },
-            { type: "item", key: "push", label: `Push (${status.ahead} à envoyer)`, disabled: running > 0, onSelect: () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease }) },
+            { type: "item", icon: ArrowDown, key: "pull", label: `Pull (${status.behind} à récupérer)`, disabled: running > 0, onSelect: () => void run({ kind: "pull", remote: null, strategy: null }) },
+            { type: "item", icon: ArrowUp, key: "push", label: `Push (${status.ahead} à envoyer)`, disabled: running > 0, onSelect: () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease }) },
           ]}
           trigger={(open) => (
             <Tooltip label={`${status.ahead} commit(s) à envoyer, ${status.behind} à récupérer (${status.upstream})`}>

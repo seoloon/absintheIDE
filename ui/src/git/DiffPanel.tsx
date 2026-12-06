@@ -6,7 +6,7 @@ import { Decoration, EditorView, GutterMarker, drawSelection, gutterLineClass, h
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll } from "@codemirror/commands";
 import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { MergeView, type Chunk, getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, originalDocChangeEffect, unifiedMergeView } from "@codemirror/merge";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, ClipboardPaste, Copy, FileTextIcon, Minus, Plus, Scissors, Search, TextSelect, Undo2 } from "lucide-react";
 import { IconButton, InlineBanner, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore, type FileText } from "../lib/core";
 import { fileType } from "../lib/fileType";
@@ -352,18 +352,18 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const abs = side?.kind === "worktree" ? side.path : side?.kind === "rev" && root ? repoAbsolute(side.path, root) : null;
     const blockLabel: Record<BlockAction, string> = { discard: "Rejeter le bloc", stage: "Indexer le bloc", unstage: "Désindexer le bloc" };
     menu.open(e, [
-      { type: "item", key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !canEdit || !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
-      { type: "item", key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", key: "paste", label: "Coller", shortcut: shortcut("paste"), disabled: !canEdit, onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
-      { type: "item", key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), disabled: !v, onSelect: () => { if (v) { v.focus(); selectAll(v); } } },
-      { type: "item", key: "find", label: "Rechercher", shortcut: shortcut("find"), disabled: !v, onSelect: () => { if (v) { v.focus(); openSearchPanel(v); } } },
+      { type: "item", icon: Scissors, key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !canEdit || !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
+      { type: "item", icon: Copy, key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: ClipboardPaste, key: "paste", label: "Coller", shortcut: shortcut("paste"), disabled: !canEdit, onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
+      { type: "item", icon: TextSelect, key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), disabled: !v, onSelect: () => { if (v) { v.focus(); selectAll(v); } } },
+      { type: "item", icon: Search, key: "find", label: "Rechercher", shortcut: shortcut("find"), disabled: !v, onSelect: () => { if (v) { v.focus(); openSearchPanel(v); } } },
       { type: "separator", key: "s-blocks" },
-      { type: "item", key: "prev", label: "Bloc précédent", shortcut: shortcut("prevChange"), disabled: !summary.chunks.length, onSelect: () => move(-1) },
-      { type: "item", key: "next", label: "Bloc suivant", shortcut: shortcut("nextChange"), disabled: !summary.chunks.length, onSelect: () => move(1) },
-      ...actions.block.map((x): MenuEntry => ({ type: "item", key: x, label: blockLabel[x], danger: x === "discard", disabled: !chunk, onSelect: () => void blockAction(x) })),
-      ...(actions.file ? [{ type: "item", key: "file", label: actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index", onSelect: () => void fileAction() } as MenuEntry] : []),
+      { type: "item", icon: ChevronUp, key: "prev", label: "Bloc précédent", shortcut: shortcut("prevChange"), disabled: !summary.chunks.length, onSelect: () => move(-1) },
+      { type: "item", icon: ChevronDown, key: "next", label: "Bloc suivant", shortcut: shortcut("nextChange"), disabled: !summary.chunks.length, onSelect: () => move(1) },
+      ...actions.block.map((x): MenuEntry => ({ type: "item", icon: { discard: Undo2, stage: Plus, unstage: Minus }[x], key: x, label: blockLabel[x], danger: x === "discard", disabled: !chunk, onSelect: () => void blockAction(x) })),
+      ...(actions.file ? [{ type: "item", icon: actions.file === "stage" ? Plus : Minus, key: "file", label: actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index", onSelect: () => void fileAction() } as MenuEntry] : []),
       { type: "separator", key: "s-file" },
-      { type: "item", key: "open", label: "Ouvrir le fichier", disabled: !abs, onSelect: () => abs && openFile(abs) },
+      { type: "item", icon: FileTextIcon, key: "open", label: "Ouvrir le fichier", disabled: !abs, onSelect: () => abs && openFile(abs) },
       { type: "separator", key: "s-mode" },
       { type: "checkbox-item", key: "split", label: "Côte à côte", checked: mode === "split", onSelect: () => setMode("split") },
       { type: "checkbox-item", key: "unified", label: "Unifié", checked: mode === "unified", onSelect: () => setMode("unified") },

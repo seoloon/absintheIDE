@@ -6,6 +6,7 @@ import { useRunOp } from "./confirmLoss";
 import { useCompareFiles } from "./compare";
 import { Section } from "./ChangesList";
 import type { GitStatus } from "./gitStore";
+import { ArchiveRestore, GitCompareArrows, PackageOpen, Trash2 } from "lucide-react";
 
 /** « Stash » (jet-01: `stash@{0}` then its message): appliquer, extraire, supprimer (confirmed). Read again with each
  * status. */
@@ -24,11 +25,11 @@ export function StashList({ status }: { status: GitStatus }) {
   useEffect(() => void core.gitStashes(windowLabel).then(setStashes, () => setStashes([])), [status.stashCount, windowLabel]);
   if (!stashes.length) return null;
   const items = (s: GitStash): MenuEntry[] => [
-    { type: "item", key: "apply", label: "Appliquer", onSelect: () => void run({ kind: "stashApply", index: s.index, pop: false }) },
-    { type: "item", key: "pop", label: "Extraire (appliquer et supprimer)", onSelect: () => void run({ kind: "stashApply", index: s.index, pop: true }) },
-    { type: "item", key: "cmp", label: "Comparer", onSelect: () => void compareStash(s) },
+    { type: "item", icon: ArchiveRestore, key: "apply", label: "Appliquer", onSelect: () => void run({ kind: "stashApply", index: s.index, pop: false }) },
+    { type: "item", icon: PackageOpen, key: "pop", label: "Extraire (appliquer et supprimer)", onSelect: () => void run({ kind: "stashApply", index: s.index, pop: true }) },
+    { type: "item", icon: GitCompareArrows, key: "cmp", label: "Comparer", onSelect: () => void compareStash(s) },
     { type: "separator", key: "s" },
-    { type: "item", key: "drop", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "stashDrop", index: s.index }) },
+    { type: "item", icon: Trash2, key: "drop", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "stashDrop", index: s.index }) },
   ];
   return (
     <Section title="Stash" count={stashes.length}>

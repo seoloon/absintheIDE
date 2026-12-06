@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Copy } from "lucide-react";
 import { useContextMenu } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
@@ -71,8 +71,8 @@ export function VariablesPanel() {
   }, [session, frame]);
 
   const onMenu: OpenMenu = (e, v) => menu.open(e, [
-    { type: "item", key: "value", label: "Copier la valeur", onSelect: () => void copyText(v.value, fail) },
-    { type: "item", key: "expr", label: "Copier l’expression", onSelect: () => void copyText(v.evaluateName ?? v.name, fail) },
+    { type: "item", icon: Copy, key: "value", label: "Copier la valeur", onSelect: () => void copyText(v.value, fail) },
+    { type: "item", icon: Copy, key: "expr", label: "Copier l’expression", onSelect: () => void copyText(v.evaluateName ?? v.name, fail) },
   ]);
 
   return (

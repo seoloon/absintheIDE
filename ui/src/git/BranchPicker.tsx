@@ -5,6 +5,7 @@ import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
 import { useGit } from "./gitStore";
 import { repoAbsolute, useCompareFiles } from "./compare";
+import { ArrowRightLeft, Cloud, GitBranchIcon, GitBranchPlus, GitCompareArrows, GitGraph, GitMerge, Pencil, Trash2 } from "lucide-react";
 
 /** The branch menu (panel, status bar, title bar): local and remote branches, each with Basculer, Fusionner dans la
  * courante, Rebaser la courante sur, Renommer, Supprimer; « Nouvelle branche… ». Branches are read again each time
@@ -19,7 +20,7 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
   const { compare, element } = useCompareFiles();
   const root = useGit().info?.root ?? "";
   const compareEntry = (name: string): MenuEntry => ({
-    type: "item", key: "cmp", label: "Comparer avec la copie de travail",
+    type: "item", icon: GitCompareArrows, key: "cmp", label: "Comparer avec la copie de travail",
     onSelect: () => void compare(`${name} ↔ copie de travail`, () => core.gitChangedFrom(windowLabel, name), (path) => [
       { kind: "rev", rev: name, path },
       { kind: "worktree", path: repoAbsolute(path, root) },
@@ -45,23 +46,23 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
     if (ok === true) void run({ kind: "deleteRemoteBranch", remote: b.remote!, name });
   };
   const joins = (name: string): MenuEntry[] => current && name !== current ? [
-    { type: "item", key: "merge", label: `Fusionner dans ${current}`, onSelect: () => void run({ kind: "merge", from: name }) },
-    { type: "item", key: "rebase", label: `Rebaser ${current} sur ${name}`, onSelect: () => void run({ kind: "rebase", onto: name }) },
+    { type: "item", icon: GitMerge, key: "merge", label: `Fusionner dans ${current}`, onSelect: () => void run({ kind: "merge", from: name }) },
+    { type: "item", icon: GitGraph, key: "rebase", label: `Rebaser ${current} sur ${name}`, onSelect: () => void run({ kind: "rebase", onto: name }) },
   ] : [];
 
   const items: MenuEntry[] = [
-    { type: "item", key: "new", label: "Nouvelle branche…", onSelect: () => void create() },
+    { type: "item", icon: GitBranchPlus, key: "new", label: "Nouvelle branche…", onSelect: () => void create() },
     { type: "separator", key: "s0" },
     { type: "label", key: "l", label: branches.length ? "Branches locales" : "Chargement des branches…" },
     ...locals.map((b): MenuEntry => ({
-      type: "submenu", key: `l:${b.name}`, label: b.head ? `${b.name} (actuelle)` : b.name,
+      type: "submenu", icon: GitBranchIcon, key: `l:${b.name}`, label: b.head ? `${b.name} (actuelle)` : b.name,
       items: [
-        ...(b.head ? [] : [{ type: "item", key: "co", label: "Basculer", onSelect: () => void run({ kind: "checkout", target: b.name, create: null }) } as MenuEntry]),
+        ...(b.head ? [] : [{ type: "item", icon: ArrowRightLeft, key: "co", label: "Basculer", onSelect: () => void run({ kind: "checkout", target: b.name, create: null }) } as MenuEntry]),
         ...joins(b.name),
         ...(b.head ? [] : [compareEntry(b.name)]),
         { type: "separator", key: "s" },
-        { type: "item", key: "rn", label: "Renommer…", onSelect: () => void rename(b.name) },
-        ...(b.head ? [] : [{ type: "item", key: "rm", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "deleteBranch", name: b.name, force: true }) } as MenuEntry]),
+        { type: "item", icon: Pencil, key: "rn", label: "Renommer…", onSelect: () => void rename(b.name) },
+        ...(b.head ? [] : [{ type: "item", icon: Trash2, key: "rm", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "deleteBranch", name: b.name, force: true }) } as MenuEntry]),
       ],
     })),
     ...(remotes.length ? [{ type: "label", key: "r", label: "Branches distantes" } as MenuEntry] : []),
@@ -69,13 +70,13 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
       const local = b.name.slice(b.remote!.length + 1);
       const exists = locals.some((l) => l.name === local);
       return {
-        type: "submenu", key: `r:${b.name}`, label: b.name,
+        type: "submenu", icon: Cloud, key: `r:${b.name}`, label: b.name,
         items: [
-          { type: "item", key: "co", label: exists ? `Basculer sur ${local}` : `Basculer (nouvelle branche ${local})`, onSelect: () => void run(exists ? { kind: "checkout", target: local, create: null } : { kind: "checkout", target: b.name, create: local }) },
+          { type: "item", icon: ArrowRightLeft, key: "co", label: exists ? `Basculer sur ${local}` : `Basculer (nouvelle branche ${local})`, onSelect: () => void run(exists ? { kind: "checkout", target: local, create: null } : { kind: "checkout", target: b.name, create: local }) },
           ...joins(b.name),
           compareEntry(b.name),
           { type: "separator", key: "s" },
-          { type: "item", key: "rm", label: `Supprimer sur ${b.remote}…`, danger: true, onSelect: () => void deleteRemote(b) },
+          { type: "item", icon: Trash2, key: "rm", label: `Supprimer sur ${b.remote}…`, danger: true, onSelect: () => void deleteRemote(b) },
         ],
       };
     }),

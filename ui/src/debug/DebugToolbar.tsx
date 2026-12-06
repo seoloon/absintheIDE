@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowDownToDot, ArrowUpFromDot, ChevronDown, LoaderCircle, Pause, Play, Redo2 } from "lucide-react";
+import { ArrowDownToDot, ArrowUpFromDot, BugIcon, ChevronDown, FilePlus, LoaderCircle, Pause, PenLine, Play, Redo2, RefreshCw, Save, Square } from "lucide-react";
 import { DropdownMenu, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import type { DockviewApi } from "dockview-react";
 import { Tooltip } from "../lib/Tooltip";
@@ -240,14 +240,14 @@ export function DebugToolbar({ className }: { className: string }) {
   const items_: MenuEntry[] = [
     ...choiceEntries(items, launches, choice),
     { type: "separator", key: "s" },
-    ...(task ? [{ type: "item", key: "run", label: blockedLabel(`Exécuter « ${task.display} »`, blocked), shortcut: label("runTask"), disabled: blocked, onSelect: () => tasks.run(task) } as MenuEntry] : []),
-    { type: "item", key: "stop", label: "Arrêter", shortcut: label(session ? "debugStop" : "stopTask"), disabled: !session && !stopTarget, onSelect: stop },
+    ...(task ? [{ type: "item", icon: Play, key: "run", label: blockedLabel(`Exécuter « ${task.display} »`, blocked), shortcut: label("runTask"), disabled: blocked, onSelect: () => tasks.run(task) } as MenuEntry] : []),
+    { type: "item", icon: Square, key: "stop", label: "Arrêter", shortcut: label(session ? "debugStop" : "stopTask"), disabled: !session && !stopTarget, onSelect: stop },
     { type: "separator", key: "s2" },
-    ...(task && task.source !== "run" ? [{ type: "item", key: "save", label: "Enregistrer comme configuration…", onSelect: () => tasks.saveAs(task) } as MenuEntry] : []),
-    { type: "item", key: "edit", label: "Modifier les configurations…", onSelect: () => tasks.editFile("run.toml") },
-    { type: "item", key: "debug", label: "Créer une configuration de débogage…", onSelect: createDebug },
-    ...(script && nodeScript(script) ? [{ type: "item", key: "file", label: `Déboguer ${baseName(script)}…`, onSelect: () => actions.debugFile(script) } as MenuEntry] : []),
-    { type: "item", key: "reload", label: "Relire .absinthe/launch.toml", onSelect: () => void refreshDebug(windowLabel) },
+    ...(task && task.source !== "run" ? [{ type: "item", icon: Save, key: "save", label: "Enregistrer comme configuration…", onSelect: () => tasks.saveAs(task) } as MenuEntry] : []),
+    { type: "item", icon: PenLine, key: "edit", label: "Modifier les configurations…", onSelect: () => tasks.editFile("run.toml") },
+    { type: "item", icon: FilePlus, key: "debug", label: "Créer une configuration de débogage…", onSelect: createDebug },
+    ...(script && nodeScript(script) ? [{ type: "item", icon: BugIcon, key: "file", label: `Déboguer ${baseName(script)}…`, onSelect: () => actions.debugFile(script) } as MenuEntry] : []),
+    { type: "item", icon: RefreshCw, key: "reload", label: "Relire .absinthe/launch.toml", onSelect: () => void refreshDebug(windowLabel) },
   ];
 
   // `blocked`: restricted mode. Shown, inert, and its tooltip says why (a `disabled` button gets no hover).

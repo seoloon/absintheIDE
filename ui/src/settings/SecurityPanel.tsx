@@ -3,6 +3,7 @@ import { Button, useContextMenu } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
 import { useProject } from "../project/projectStore";
+import { CircleMinus, Copy } from "lucide-react";
 
 /** « Sécurité »: the trusted folders (conception phase 3 §12). A project in one of them, or under one, runs its code
  * (language servers, build scripts, tasks, debugging, Git hooks); any other opens in restricted mode. */
@@ -33,8 +34,8 @@ export function SecurityPanel() {
               key={p}
               className="flex items-center gap-6 py-2"
               onContextMenu={(e) => menu.open(e, [
-                { type: "item", key: "remove", label: "Retirer", onSelect: () => remove(p) },
-                { type: "item", key: "copy", label: "Copier le chemin", onSelect: () => void copyText(p, fail) },
+                { type: "item", icon: CircleMinus, key: "remove", label: "Retirer", onSelect: () => remove(p) },
+                { type: "item", icon: Copy, key: "copy", label: "Copier le chemin", onSelect: () => void copyText(p, fail) },
               ])}
             >
               <span className="selectable min-w-0 flex-1 truncate font-mono text-[12px]" title={p}>{p}</span>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { CircleCheck, CircleX, FlaskConical, Hammer, LoaderCircle, Paperclip, Square, TextAlignStart, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Copy, Eraser, FlaskConical, Hammer, LoaderCircle, OctagonX, Paperclip, RotateCw, Square, TextAlignStart, type LucideIcon } from "lucide-react";
 import { useContextMenu } from "@coresys/cscl-ui";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -118,16 +118,16 @@ export function CargoPanel(props: IDockviewPanelProps) {
     // Without colours, and without cargo's progress bar (lines it rewrote after a carriage return).
     const all = output.current.replace(ANSI, "").split("\n").map((l) => l.slice(l.lastIndexOf("\r") + 1)).join("\n");
     menu.open(e, [
-      { type: "item", key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", key: "all", label: "Copier toute la sortie", disabled: !all.trim(), onSelect: () => void copyText(all, fail) },
-      { type: "item", key: "clear", label: "Effacer l’affichage", disabled: !all, onSelect: () => { term.clear(); term.write("\x1b[2J\x1b[H"); output.current = ""; } },
+      { type: "item", icon: Copy, key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: Copy, key: "all", label: "Copier toute la sortie", disabled: !all.trim(), onSelect: () => void copyText(all, fail) },
+      { type: "item", icon: Eraser, key: "clear", label: "Effacer l’affichage", disabled: !all, onSelect: () => { term.clear(); term.write("\x1b[2J\x1b[H"); output.current = ""; } },
       { type: "separator", key: "s" },
       {
-        type: "item", key: "again", disabled: !last || running || blocked,
+        type: "item", icon: RotateCw, key: "again", disabled: !last || running || blocked,
         label: blockedLabel(last ? `Relancer « ${run!.command} »` : "Relancer la dernière commande", blocked), shortcut: last === "build" ? shortcut("cargoBuild") : undefined,
         onSelect: () => last && void core.cargoRun(windowLabel, last).catch(fail),
       },
-      { type: "item", key: "stop", label: "Arrêter", disabled: !running, onSelect: stop },
+      { type: "item", icon: OctagonX, key: "stop", label: "Arrêter", disabled: !running, onSelect: stop },
     ]);
   };
 

@@ -5,6 +5,7 @@ import { useFail } from "../lib/clipboard";
 import { BINDINGS, isMac, sameKeys, type Binding, type Scope, type ShortcutId } from "../workbench/keymap";
 import { formatCombo, parseCombo, recordCombo } from "../workbench/keybindings";
 import { saveKeybindings, useKeybindings, useShortcutLabel } from "../workbench/shortcuts";
+import { Ban, RotateCcw } from "lucide-react";
 
 const SCOPES: [Scope, string][] = [["window", "Fenêtre"], ["editor", "Éditeur et champs"], ["terminal", "Terminal"]];
 
@@ -75,8 +76,8 @@ export function KeybindingsPanel() {
                     key={b.id}
                     className="flex items-center gap-3 py-2"
                     onContextMenu={(e) => menu.open(e, [
-                      { type: "item", key: "reset", label: "Rétablir", disabled: unreadable || !overridden(b.id), onSelect: () => write(b.id, null) },
-                      { type: "item", key: "off", label: "Désactiver", disabled: unreadable || !keys, onSelect: () => write(b.id, "") },
+                      { type: "item", icon: RotateCcw, key: "reset", label: "Rétablir", disabled: unreadable || !overridden(b.id), onSelect: () => write(b.id, null) },
+                      { type: "item", icon: Ban, key: "off", label: "Désactiver", disabled: unreadable || !keys, onSelect: () => write(b.id, "") },
                     ])}
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">

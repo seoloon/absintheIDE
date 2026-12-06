@@ -16,6 +16,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { xtermTheme } from "./xtermTheme";
 import { acceptText, extending, InputGate, menuAction, opensMenu } from "./suggest";
 import { Suggestions, type MenuPlace } from "./Suggestions";
+import { ClipboardPaste, Copy, Eraser, SquareTerminal, TextSelect, X } from "lucide-react";
 
 /** Rendered bytes are acknowledged to the core in batches (flow control, ADR 0005). */
 const ACK_BATCH = 64 * 1024;
@@ -262,16 +263,16 @@ export function TerminalPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     if (!term) return;
     const selected = term.getSelection();
     contextMenu.open(e, [
-      { type: "item", key: "copy", label: "Copier", disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", key: "paste", label: "Coller", onSelect: () => void pasteText((t) => { term.focus(); term.paste(t); }, fail) },
-      { type: "item", key: "all", label: "Tout sélectionner", onSelect: () => term.selectAll() },
-      { type: "item", key: "clear", label: "Effacer", onSelect: () => term.clear() },
+      { type: "item", icon: Copy, key: "copy", label: "Copier", disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: ClipboardPaste, key: "paste", label: "Coller", onSelect: () => void pasteText((t) => { term.focus(); term.paste(t); }, fail) },
+      { type: "item", icon: TextSelect, key: "all", label: "Tout sélectionner", onSelect: () => term.selectAll() },
+      { type: "item", icon: Eraser, key: "clear", label: "Effacer", onSelect: () => term.clear() },
       { type: "separator", key: "s1" },
       { type: "checkbox-item", key: "suggestions", label: "Suggestions", checked: enabled, onSelect: () => void updateSettings({ terminalSuggestions: !enabled }) },
-      { type: "item", key: "suggest", label: "Afficher les suggestions", shortcut: shortcut("terminalSuggest"), disabled: !enabled || !gate.current.input, onSelect: () => actions.current.show() },
+      { type: "item", icon: SquareTerminal, key: "suggest", label: "Afficher les suggestions", shortcut: shortcut("terminalSuggest"), disabled: !enabled || !gate.current.input, onSelect: () => actions.current.show() },
       { type: "separator", key: "s" },
-      { type: "item", key: "new", label: "Nouveau terminal", shortcut: shortcut("newTerminal"), onSelect: () => void core.openTerminal(windowLabel).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail) },
-      { type: "item", key: "close", label: "Fermer", onSelect: () => void closePanelSafely(windowLabel, { id: props.api.id, title: props.api.title, close: () => props.api.close() }, dialogs) },
+      { type: "item", icon: SquareTerminal, key: "new", label: "Nouveau terminal", shortcut: shortcut("newTerminal"), onSelect: () => void core.openTerminal(windowLabel).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail) },
+      { type: "item", icon: X, key: "close", label: "Fermer", onSelect: () => void closePanelSafely(windowLabel, { id: props.api.id, title: props.api.title, close: () => props.api.close() }, dialogs) },
     ]);
   };
 

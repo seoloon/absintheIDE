@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChevronRight, ChevronsDownUp, File, FilePlus, Folder, FolderPlus } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, Copy, File, FilePlus, Folder, FolderOpen, FolderPlus, Pencil, SquareTerminal, Trash2 } from "lucide-react";
 import { IconButton, InlineRenameInput, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { copyText, useFail } from "../lib/clipboard";
@@ -147,27 +147,27 @@ export function FileTree(props: IDockviewPanelProps) {
     setSelected(path);
     const dir = isDir ? path : parentPath(path);
     const items: MenuEntry[] = [
-      { type: "item", key: "nf", label: "Nouveau fichier…", onSelect: createIn(dir, "file") },
-      { type: "item", key: "nd", label: "Nouveau dossier…", onSelect: createIn(dir, "dir") },
+      { type: "item", icon: FilePlus, key: "nf", label: "Nouveau fichier…", onSelect: createIn(dir, "file") },
+      { type: "item", icon: FolderPlus, key: "nd", label: "Nouveau dossier…", onSelect: createIn(dir, "dir") },
     ];
     items.push(
       { type: "separator", key: "s0" },
-      { type: "item", key: "cp", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
+      { type: "item", icon: Copy, key: "cp", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
     );
     if (!isDir) items.splice(2, 0, { type: "separator", key: "s-cmp" }, compare.menu(path), compare.history(path));
-    if (path !== root) items.push({ type: "item", key: "cr", label: "Copier le chemin relatif", onSelect: () => void copyText(relativePath(path, root), fail) });
+    if (path !== root) items.push({ type: "item", icon: Copy, key: "cr", label: "Copier le chemin relatif", onSelect: () => void copyText(relativePath(path, root), fail) });
     items.push(
-      { type: "item", key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, path).catch(fail) },
+      { type: "item", icon: FolderOpen, key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, path).catch(fail) },
       {
-        type: "item", key: "term", label: "Ouvrir un terminal ici",
+        type: "item", icon: SquareTerminal, key: "term", label: "Ouvrir un terminal ici",
         onSelect: () => void core.openTerminal(windowLabel, dir).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail),
       },
     );
     if (path !== root) {
       items.push(
         { type: "separator", key: "s" },
-        { type: "item", key: "rn", label: "Renommer", onSelect: () => setRenaming(path) },
-        { type: "item", key: "rm", label: "Mettre à la corbeille", danger: true, onSelect: () => void trash(path, isDir) },
+        { type: "item", icon: Pencil, key: "rn", label: "Renommer", onSelect: () => setRenaming(path) },
+        { type: "item", icon: Trash2, key: "rm", label: "Mettre à la corbeille", danger: true, onSelect: () => void trash(path, isDir) },
       );
     }
     menu.open({ clientX: e.clientX, clientY: e.clientY, preventDefault() {} }, items);

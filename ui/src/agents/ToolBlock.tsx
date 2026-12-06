@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import { Check, ChevronRight, LoaderCircle, X } from "lucide-react";
+import { Check, ChevronRight, Copy, FileText, LoaderCircle, X } from "lucide-react";
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { copyText, useFail } from "../lib/clipboard";
 import { baseName } from "../lib/paths";
@@ -74,9 +74,9 @@ export const ToolBlock = memo(function ToolBlock({ tool, openLocation }: { tool:
   const shown = tool.toolKind === "execute" ? shownCommand(tool.rawInput, undefined) : null;
   const command = shown?.read ? shown.text : null;
   const items: MenuEntry[] = [
-    ...(command ? [{ type: "item", key: "cmd", label: "Copier la commande", onSelect: () => void copyText(command, fail) } as MenuEntry] : []),
-    ...(tool.locations[0] ? [{ type: "item", key: "open", label: "Ouvrir le fichier", onSelect: () => openLocation(tool.locations[0].path, tool.locations[0].line) } as MenuEntry] : []),
-    ...(output ? [{ type: "item", key: "out", label: "Copier la sortie", onSelect: () => void copyText(output, fail) } as MenuEntry] : []),
+    ...(command ? [{ type: "item", icon: Copy, key: "cmd", label: "Copier la commande", onSelect: () => void copyText(command, fail) } as MenuEntry] : []),
+    ...(tool.locations[0] ? [{ type: "item", icon: FileText, key: "open", label: "Ouvrir le fichier", onSelect: () => openLocation(tool.locations[0].path, tool.locations[0].line) } as MenuEntry] : []),
+    ...(output ? [{ type: "item", icon: Copy, key: "out", label: "Copier la sortie", onSelect: () => void copyText(output, fail) } as MenuEntry] : []),
   ];
   const Icon = tool.status === "completed" ? Check : tool.status === "failed" ? X : LoaderCircle;
   const state = tool.status === "completed" ? "terminé" : tool.status === "failed" ? "échec" : "en cours";
