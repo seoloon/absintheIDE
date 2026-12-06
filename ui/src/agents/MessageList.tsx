@@ -3,8 +3,8 @@ import { ChevronRight, Copy, Info, ShieldCheck, ShieldX, TextQuote } from "lucid
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { MarkdownText } from "@coresys/cscl-ui/markdown";
 import { copyText, useFail } from "../lib/clipboard";
-import { loadOlder, requestCompose } from "./agentsStore";
-import { setCommitProposal, useCommitAsked } from "./commitMessage";
+import { loadOlder, requestCompose, useAgents } from "./agentsStore";
+import { commitAnswered, setCommitProposal, useCommitAsked } from "./commitMessage";
 import { blockKey, type Block, type Conversation } from "./conversation";
 import { ToolBlock } from "./ToolBlock";
 
@@ -74,7 +74,8 @@ export function MessageList({ session, conversation, after, openLocation }: {
   const restore = useRef<number | null>(null);
   const menu = useContextMenu();
   const fail = useFail();
-  const commitAsked = useCommitAsked(session);
+  const commitAskedAt = useCommitAsked(session);
+  const running = useAgents().all.find((s) => s.id === session)?.state.state !== "ready";
   const lastAgent = [...conversation.blocks].reverse().find((b): b is Message => b.kind === "agent");
 
   // New content: follow it while at the bottom; an older page added on top: stay on what was shown.
@@ -127,7 +128,7 @@ export function MessageList({ session, conversation, after, openLocation }: {
     <div ref={ref} onScroll={onScroll} role="log" aria-label="Conversation" className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex flex-col gap-3 p-3 text-[12.5px] leading-[1.55] [&>*]:[content-visibility:auto] [&>*]:[contain-intrinsic-size:auto_40px]">
         {conversation.blocks.map((b) => <Row key={blockKey(b)} b={b} openLocation={open} onMenu={onMenu} />)}
-        {commitAsked && lastAgent && <button type="button" onClick={() => setCommitProposal(lastAgent.text)} className="inline-flex h-7 items-center self-start whitespace-nowrap rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text hover:bg-surface-hover">Utiliser comme message du commit</button>}
+        {commitAskedAt !== null && lastAgent && lastAgent.seq > commitAskedAt && !running && <button type="button" onClick={() => { setCommitProposal(lastAgent.text); commitAnswered(session); }} className="inline-flex h-7 items-center self-start whitespace-nowrap rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text hover:bg-surface-hover">Utiliser comme message du commit</button>}
         {after}
       </div>
       {menu.element}

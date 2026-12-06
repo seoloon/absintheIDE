@@ -4,9 +4,11 @@ import { useSyncExternalStore } from "react";
 import type { DialogsValue } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { sendToAgent } from "./fixActions";
+import { conversationOf } from "./agentsStore";
 import { cleanMessage } from "./commitMessage.pure";
 
-const asked = new Set<string>();
+/** Session → the last block's `seq` when the message was asked: only an answer after it is the message. */
+const asked = new Map<string, number>();
 let proposal: { text: string; n: number } | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
@@ -17,14 +19,16 @@ export const PROMPT = "Rédige le message du commit pour les changements indexé
 export async function askCommitMessage(dialogs: DialogsValue, windowLabel: string, workspace: { id: number; root: string }, showPanel: () => void): Promise<void> {
   const diff = await core.gitStagedDiff(windowLabel);
   const id = await sendToAgent(dialogs, workspace, [{ type: "text", text: `${PROMPT}\n\n\`\`\`diff\n${diff}\n\`\`\`` }], showPanel, "Message du commit");
-  if (id) { asked.add(id); emit(); }
+  if (id) { asked.set(id, conversationOf(id).lastSeq); emit(); }
 }
 
 /** Whether `session` was asked for a commit message (its last answer then gets the button). */
-export const hasAskedCommit = (session: string) => asked.has(session);
-export const useCommitAsked = (session: string) => useSyncExternalStore(subscribe, () => asked.has(session));
+export const useCommitAsked = (session: string) => useSyncExternalStore(subscribe, () => asked.get(session) ?? null);
+/** The button was used: it goes away until the next request. */
+export const commitAnswered = (session: string) => { asked.delete(session); emit(); };
 
 
+/** « Utiliser comme message du commit »: `session`'s answer becomes the proposal. */
 export function setCommitProposal(text: string) {
   proposal = { text: cleanMessage(text), n: (proposal?.n ?? 0) + 1 };
   emit();

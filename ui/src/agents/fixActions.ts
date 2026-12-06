@@ -49,6 +49,7 @@ export async function sendToAgent(dialogs: DialogsValue, workspace: { id: number
     if (s.state.state === "error" || s.state.state === "finished") throw new Error("La session n’a pas démarré.");
     await new Promise((r) => setTimeout(r, 100));
   }
+  if (agentsState().all.find((x) => x.id === session)?.state.state !== "ready") throw new Error("La session n’est pas prête : réessayez dans un instant.");
   await core.sessionPrompt(session, prompt);
   return session;
 }

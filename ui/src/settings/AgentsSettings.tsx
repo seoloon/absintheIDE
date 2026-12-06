@@ -93,6 +93,7 @@ export function AgentsSettings() {
               <Icon size={15} strokeWidth={1.75} className={`shrink-0 ${tone}`} />
               <span className="font-medium">{agentName(id)}</span>
               <span className="text-[12px] text-text-muted">{text}{version ? ` · ${version}` : ""}</span>
+              {id in latest && latest[id] === null && <span className="text-[11px] text-danger">Vérification impossible</span>}
               {version && latest[id] && (isNewer(latest[id]!, version)
                 ? <span className="rounded-full border border-border px-2 text-[11px] text-accent">Version {latest[id]} disponible</span>
                 : <span className="text-[11px] text-text-muted">À jour</span>)}

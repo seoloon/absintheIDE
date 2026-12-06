@@ -248,7 +248,8 @@ pub async fn git_init(app: AppHandle, window: WindowId) -> Result<(), String> {
     let found = locate::find_git(user.as_deref(), &modules).await.map_err(|_| "Git n'est pas installé.".to_string())?;
     let out = tokio::process::Command::new(&found.program).args(["init", "-q"]).current_dir(&root).output().await.map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if why.is_empty() { format!("git init a échoué (code {}).", out.status.code().unwrap_or(-1)) } else { why });
     }
     open(app.clone(), ws).await;
     Ok(())

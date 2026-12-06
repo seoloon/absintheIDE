@@ -637,18 +637,19 @@ pub async fn mcp_set(app: AppHandle, workspace: Option<WorkspaceId>, servers: Ve
     // The saved file must read back: duplicate or blank names are refused now, not at the next session start.
     let text = absinthe_agents::mcp::render(&servers);
     absinthe_agents::mcp::parse(&text)?;
-    for (name, value) in &secrets {
-        if !name.starts_with("mcp:") {
-            return Err(format!("nom de secret refusé : {name}"));
-        }
-        agents.secrets.set(name, value)?;
+    if let Some(name) = secrets.keys().find(|n| !n.starts_with("mcp:")) {
+        return Err(format!("nom de secret refusé : {name}"));
     }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     // The secrets of the servers just removed or renamed would stay in the keyring unused: deleted with them.
     let before = std::fs::read_to_string(&path).ok().and_then(|t| absinthe_agents::mcp::parse(&t).ok()).unwrap_or_default();
+    // The file first: a failed write leaves no secret stored without a reference.
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    for (name, value) in &secrets {
+        agents.secrets.set(name, value)?;
+    }
     let kept = absinthe_agents::mcp::secret_keys(&servers);
     for key in absinthe_agents::mcp::secret_keys(&before) {
         if key.starts_with("mcp:") && !kept.contains(&key) {

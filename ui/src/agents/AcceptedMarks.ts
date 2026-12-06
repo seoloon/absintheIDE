@@ -57,8 +57,10 @@ export function acceptedMarks(windowLabel: string, path: string, menu: (e: Mouse
       markers: (v) => v.state.field(marks),
       domEventHandlers: {
         mousedown: (_v, block, e) => {
-          const at = _v.state.field(marks).iter(block.from).value;
-          if (!(at instanceof Mark) || (e as MouseEvent).button !== 0) return false;
+          const it = _v.state.field(marks).iter(block.from);
+          // `iter` finds the next mark: only one on the clicked line counts.
+          const at = it.value;
+          if (!(at instanceof Mark) || it.from !== block.from || (e as MouseEvent).button !== 0) return false;
           menu(e as MouseEvent, at.region);
           return true;
         },
