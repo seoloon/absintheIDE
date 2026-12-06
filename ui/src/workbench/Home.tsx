@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { FolderOpen, Search, Settings } from "lucide-react";
-import { Backdrop, Button, Kbd, Modal, useDialogs } from "@coresys/cscl-ui";
+import { FolderOpen, Search, Settings, X } from "lucide-react";
+import { Backdrop, Button, Kbd, Modal, useContextMenu, useDialogs } from "@coresys/cscl-ui";
+import { Tooltip } from "../lib/Tooltip";
 import { Segmented } from "../lib/Segmented";
 import { TitleRowFrame, WindowControlsIsland } from "./TitleRow";
 import { Mark } from "../brand/Mark";
@@ -34,6 +35,14 @@ export function Home({ windowLabel }: { windowLabel: string }) {
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const menu = useContextMenu();
+  // Off the list right away; written back if the core refuses.
+  const forget = (path: string) => {
+    const before = recent;
+    setRecent(recent.filter((r) => r.path !== path));
+    if (selected === path) setSelected(null);
+    core.forgetRecentProject(path).catch(() => setRecent(before));
+  };
   const [target, setTarget] = useState<"thisWindow" | "newWindow">("thisWindow");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const dialogs = useDialogs();
@@ -108,7 +117,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                 <Settings size={14} strokeWidth={1.75} /> Réglages
               </button>
               <span className="flex-1" />
-              <span>by coresys</span>
+              <span>by Seoloon</span>
             </div>
           </section>
 
@@ -134,14 +143,16 @@ export function Home({ windowLabel }: { windowLabel: string }) {
               {shown.map((r) => {
                 const on = selected === r.path;
                 return (
+                  <div key={r.path} className="group relative shrink-0">
                   <button
-                    key={r.path}
                     type="button"
                     role="option"
                     aria-selected={on}
                     onClick={() => setSelected(r.path)}
                     onDoubleClick={() => void open(r.path)}
-                    className={`flex shrink-0 items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13px] ${
+                    onKeyDown={(e) => { if (e.key === "Delete") { e.preventDefault(); forget(r.path); } }}
+                    onContextMenu={(e) => { e.preventDefault(); setSelected(r.path); menu.open(e, [{ type: "item", key: "forget", label: "Retirer des projets récents", icon: X, shortcut: "Suppr", onSelect: () => forget(r.path) }]); }}
+                    className={`flex w-full items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13px] ${
                       on ? "bg-accent-muted outline outline-1 -outline-offset-1 outline-[color-mix(in_srgb,var(--color-accent)_35%,transparent)]" : "hover:bg-surface-hover"
                     }`}
                   >
@@ -150,8 +161,15 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                       <span className="truncate font-medium">{r.name}</span>
                       <span className="truncate font-mono text-[11px] text-text-muted">{r.path}</span>
                     </span>
-                    <span className="min-w-[72px] shrink-0 whitespace-nowrap text-right text-xs text-text-muted">{when(r.openedAt)}</span>
+                    <span className="min-w-[72px] shrink-0 whitespace-nowrap text-right text-xs text-text-muted group-hover:invisible">{when(r.openedAt)}</span>
                   </button>
+                  {/* Over the date on hover; the folder itself is never touched. */}
+                  <Tooltip label="Retirer des projets récents" shortcut="Suppr">
+                    <button type="button" aria-label={`Retirer ${r.name} des projets récents`} onClick={() => forget(r.path)} className="absolute right-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-muted opacity-0 hover:bg-surface-hover hover:text-text focus-visible:opacity-100 group-hover:opacity-100">
+                      <X size={14} strokeWidth={1.75} />
+                    </button>
+                  </Tooltip>
+                  </div>
                 );
               })}
             </div>
@@ -167,6 +185,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
           </section>
         </div>
       </div>
+      {menu.element}
       {settingsOpen && (
         <Modal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title">
           <div className="max-h-[80vh] w-[520px] max-w-full overflow-auto p-6">

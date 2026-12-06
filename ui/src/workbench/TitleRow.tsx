@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, ChevronDown, Copy, FolderClock, GitBranch, Search } from "lucide-react";
+import { AppWindow, ChevronDown, Copy, FolderClock, GitBranch, Search, X } from "lucide-react";
 import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { WindowControls } from "@coresys/cscl-ui/tauri";
@@ -51,6 +51,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
   const git = useGit().info?.status;
   useEffect(() => void core.recentProjects().then(setRecent), []);
 
+  const others = recent.filter((r) => r.path !== workspace.root);
   const projectItems: MenuEntry[] = [
     commandEntry("shortcut.openProject", label),
     ...(recent.filter((r) => r.path !== workspace.root).length
@@ -60,6 +61,15 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
       .filter((r) => r.path !== workspace.root)
       .slice(0, 8)
       .map((r): MenuEntry => ({ type: "item", icon: FolderClock, key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
+    ...(others.length
+      ? [{
+          type: "submenu", key: "forget", label: "Retirer des projets récents", icon: X,
+          items: others.map((r): MenuEntry => ({ type: "item", icon: X, key: `forget:${r.path}`, label: r.name, onSelect: () => {
+            setRecent((v) => v.filter((p) => p.path !== r.path));
+            void core.forgetRecentProject(r.path);
+          } })),
+        } as MenuEntry]
+      : []),
     { type: "separator", key: "s2" },
     commandEntry("project.resetLayout", label, { disabled: !dock }),
     commandEntry("project.close", label),

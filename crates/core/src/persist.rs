@@ -220,6 +220,13 @@ impl Store {
         v.truncate(MAX_RECENT);
         write_atomic_sync(&self.recent_file(), &serde_json::to_vec_pretty(&v).map_err(io::Error::other)?)
     }
+
+    /// Takes `path` off the recent projects (the folder itself is untouched).
+    pub fn forget_recent(&self, path: &str) -> io::Result<()> {
+        let mut v = self.load_recent();
+        v.retain(|r| r.path != path);
+        write_atomic_sync(&self.recent_file(), &serde_json::to_vec_pretty(&v).map_err(io::Error::other)?)
+    }
 }
 
 #[cfg(test)]
@@ -263,6 +270,17 @@ mod tests {
         let mut v = serde_json::to_value(layout()).unwrap();
         v["version"] = json!(LAYOUT_VERSION + 1);
         assert_eq!(parse_layout(v.to_string().as_bytes()), None);
+    }
+
+    #[test]
+    fn forget_recent_removes_only_that_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        for p in ["/a", "/b"] {
+            store.push_recent(RecentProject { path: p.into(), name: p.into(), opened_at: 1 }).unwrap();
+        }
+        store.forget_recent("/a").unwrap();
+        assert_eq!(store.load_recent().iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["/b"]);
     }
 
     #[test]

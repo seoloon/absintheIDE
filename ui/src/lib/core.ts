@@ -211,6 +211,7 @@ export const core = {
   dropPanelHere: (window: string, drop: DropTarget) => invoke<void>("drop_panel_here", { window, drop }),
   endPanelDragOutside: (window: string, id: string) => invoke<string | null>("end_panel_drag_outside", { window, id }),
   recentProjects: () => invoke<RecentProject[]>("recent_projects"),
+  forgetRecentProject: (path: string) => invoke<void>("forget_recent_project", { path }),
   openProject: (path: string, window: string | null, target: "thisWindow" | "newWindow") => invoke<string>("open_project", { path, window, target }),
   closeWorkspace: (workspace: number, force: boolean) => invoke<CloseCheck>("close_workspace", { workspace, force }),
   closeProject: (window: string, force: boolean) => invoke<CloseCheck>("close_project", { window, force }),

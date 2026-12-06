@@ -28,6 +28,13 @@ pub async fn recent_projects(core: State<'_, Core>) -> Result<Vec<RecentProject>
     tauri::async_runtime::spawn_blocking(move || store.load_recent()).await.map_err(|e| e.to_string())
 }
 
+/// « Retirer des projets récents » (accueil): the list only, never the folder.
+#[tauri::command]
+pub async fn forget_recent_project(core: State<'_, Core>, path: String) -> Result<(), String> {
+    let store = core.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.forget_recent(&path)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
 /// How long opening a project waits for the trusted folders to resolve (an offline share: opened in restricted mode,
 /// trusted once it answers).
 const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);

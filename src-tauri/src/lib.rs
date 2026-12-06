@@ -200,6 +200,7 @@ pub fn run() {
             windows::drop_panel_here,
             windows::end_panel_drag_outside,
             projects::recent_projects,
+            projects::forget_recent_project,
             projects::open_project,
             projects::close_workspace,
             projects::close_project,
