@@ -705,6 +705,11 @@ pub async fn sessions_list(app: AppHandle) -> Result<Vec<Value>, String> {
 pub async fn session_new(app: AppHandle, workspace: WorkspaceId, agent: String, title: Option<String>, mode: Option<String>) -> Result<String> {
     let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
     let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    if absinthe_core::host::split_virtual(&root).is_some() {
+        // shortcut: an agent works in a session copy on this machine, reading and writing through local paths and its own
+        // Node module; running it on the host (worktree there, paths translated in the protocol) is not written.
+        return Err("Les sessions d'agent ne sont pas encore disponibles sur un projet distant : l'agent travaille dans une copie locale du projet. Utilisez un agent dans un terminal distant (le terminal du projet tourne sur l'hôte).".into());
+    }
     let root = crate::project::require_trust(&core, &root).await?;
     let adapter = agents.adapter(&core, &agent)?;
     let env = agents.env(adapter.as_ref()).await?;

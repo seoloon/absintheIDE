@@ -2,12 +2,12 @@
 
 use super::{ProjectProfile, Scan, Service};
 
-const FILES: [&str; 4] = ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"];
+pub const FILES: [&str; 4] = ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"];
 
 /// The `services:` of a Compose file, in order, with their `image:`.
 // shortcut: reads the block layout Compose files use (no flow mappings `{ }`, anchors or merge keys); a YAML parser
 // would be needed for those.
-pub(super) fn services(text: &str) -> Vec<Service> {
+pub fn services(text: &str) -> Vec<Service> {
     let mut out: Vec<Service> = Vec::new();
     let (mut inside, mut service_indent) = (false, None::<usize>);
     for line in text.lines() {

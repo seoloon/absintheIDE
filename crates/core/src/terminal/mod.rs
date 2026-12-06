@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, Child, CommandBuilder, PtySize};
 
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::{TermId, WorkspaceId};
@@ -50,10 +50,41 @@ struct ShellInfo {
     cwd: Option<PathBuf>,
 }
 
+/// The process behind a terminal: a local PTY child or a remote shell.
+pub trait PtyChild: Send {
+    /// `None` while it runs; then whether it succeeded.
+    fn try_wait(&mut self) -> std::io::Result<Option<bool>>;
+    fn kill(&mut self) -> std::io::Result<()>;
+    /// The local process id (`None` for a remote shell: there is no process table to read).
+    fn process_id(&self) -> Option<u32>;
+}
+
+struct LocalChild(Box<dyn Child + Send + Sync>);
+
+impl PtyChild for LocalChild {
+    fn try_wait(&mut self) -> std::io::Result<Option<bool>> {
+        Ok(self.0.try_wait()?.map(|s| s.success()))
+    }
+    fn kill(&mut self) -> std::io::Result<()> {
+        self.0.kill()
+    }
+    fn process_id(&self) -> Option<u32> {
+        self.0.process_id()
+    }
+}
+
+/// A shell running elsewhere (an SSH channel with a PTY), with the pieces a `Terminal` needs.
+pub struct RemotePty {
+    pub reader: Box<dyn Read + Send>,
+    pub writer: Box<dyn Write + Send>,
+    pub resize: Box<dyn Fn(u16, u16) -> Result<(), String> + Send + Sync>,
+    pub child: Box<dyn PtyChild>,
+}
+
 struct Term {
     writer: Mutex<Box<dyn Write + Send>>,
-    master: Mutex<Box<dyn MasterPty + Send>>,
-    child: Mutex<Box<dyn Child + Send + Sync>>,
+    resize: Box<dyn Fn(u16, u16) -> Result<(), String> + Send + Sync>,
+    child: Mutex<Box<dyn PtyChild>>,
     shared: Arc<(Mutex<Shared>, Condvar)>,
     shell: Arc<Mutex<ShellInfo>>,
     kind: launch::ShellKind,
@@ -70,6 +101,9 @@ pub struct Terminals {
     /// `<données>/shell/`; `None` when its scripts could not be written: shells then start as in Phase 1.
     scripts: Option<PathBuf>,
     history: History,
+    /// The variables of each project's active environment: given to the terminals and tasks started from now on, never
+    /// to those already running.
+    env: Mutex<HashMap<WorkspaceId, Vec<(String, String)>>>,
 }
 
 /// PowerShell on Windows, `$SHELL` (else zsh) elsewhere.
@@ -164,7 +198,7 @@ impl Terminals {
                 None
             }
         };
-        Self { next: AtomicU32::new(0), map: Mutex::default(), sink, scripts, history: History::default() }
+        Self { next: AtomicU32::new(0), map: Mutex::default(), sink, scripts, history: History::default(), env: Mutex::default() }
     }
 
     fn get(&self, id: TermId) -> Result<Arc<Term>, String> {
@@ -188,6 +222,15 @@ impl Terminals {
         self.spawn_with(ws, cmd, kind, cwd, cols, rows, None, nonce)
     }
 
+    /// Project `ws`'s environment from now on (`vars` empty: none). Running terminals keep theirs.
+    pub fn set_env(&self, ws: WorkspaceId, vars: Vec<(String, String)>) {
+        self.env.lock().unwrap().insert(ws, vars);
+    }
+
+    pub fn env_of(&self, ws: WorkspaceId) -> Vec<(String, String)> {
+        self.env.lock().unwrap().get(&ws).cloned().unwrap_or_default()
+    }
+
     /// `cmd` in a new PTY for project `ws` (its environment: `CommandBuilder::env`); `observer` sees its output
     /// after the view, once the shell's marks are read. No integration: it never reaches `Input`.
     pub fn spawn_cmd(&self, ws: WorkspaceId, cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
@@ -197,6 +240,10 @@ impl Terminals {
     #[allow(clippy::too_many_arguments)]
     fn spawn_with(&self, ws: WorkspaceId, mut cmd: CommandBuilder, kind: launch::ShellKind, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>, nonce: String) -> Result<TermId, String> {
         cmd.cwd(cwd);
+        launch::allow_local_scripts(&mut cmd);
+        for (k, v) in self.env_of(ws) {
+            cmd.env(k, v);
+        }
         let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let shell = Arc::new(Mutex::new(ShellInfo::default()));
         let observer = self.shell_observer(id, ws, shell.clone(), observer, nonce);
@@ -211,7 +258,24 @@ impl Terminals {
         ));
         let for_reader = shared.clone();
         std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader, observer)).map_err(|e| e.to_string())?;
-        let term = Term { writer: Mutex::new(writer), master: Mutex::new(pair.master), child: Mutex::new(child), shared, shell, kind, dir: cwd.to_path_buf() };
+        let master = Mutex::new(pair.master);
+        let resize = Box::new(move |cols, rows| master.lock().unwrap().resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string()));
+        let term = Term { writer: Mutex::new(writer), resize, child: Mutex::new(Box::new(LocalChild(child))), shared, shell, kind, dir: cwd.to_path_buf() };
+        self.map.lock().unwrap().insert(id, Arc::new(term));
+        Ok(id)
+    }
+
+    /// A terminal showing a shell that runs on another machine; `dir` is where it started (a virtual path). No shell
+    /// integration: its state stays unknown, as for a shell without it.
+    pub fn spawn_remote(&self, ws: WorkspaceId, pty: RemotePty, dir: &Path) -> Result<TermId, String> {
+        let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
+        let shell = Arc::new(Mutex::new(ShellInfo::default()));
+        let observer = self.shell_observer(id, ws, shell.clone(), None, nonce());
+        let shared = Arc::new((Mutex::new(Shared { history: Scrollback::new(SCROLLBACK_BYTES), out: None, flow: Flow::default(), total: 0 }), Condvar::new()));
+        let for_reader = shared.clone();
+        let reader = pty.reader;
+        std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader, observer)).map_err(|e| e.to_string())?;
+        let term = Term { writer: Mutex::new(pty.writer), resize: pty.resize, child: Mutex::new(pty.child), shared, shell, kind: launch::ShellKind::Other, dir: dir.to_path_buf() };
         self.map.lock().unwrap().insert(id, Arc::new(term));
         Ok(id)
     }
@@ -304,8 +368,7 @@ impl Terminals {
 
     pub fn resize(&self, id: TermId, cols: u16, rows: u16) -> Result<(), String> {
         let term = self.get(id)?;
-        let m = term.master.lock().unwrap();
-        m.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())
+        (term.resize)(cols, rows)
     }
 
     /// Ends the shell (its panel was closed). Never called when a panel only moves.
@@ -322,8 +385,7 @@ impl Terminals {
     /// `None` while the terminal's process runs; then whether it succeeded. Unknown terminal (closed): an error.
     pub fn exit_status(&self, id: TermId) -> Result<Option<bool>, String> {
         let term = self.get(id)?;
-        let status = term.child.lock().unwrap().try_wait().map_err(|e| e.to_string())?;
-        Ok(status.map(|s| s.success()))
+        term.child.lock().unwrap().try_wait().map_err(|e| e.to_string())
     }
 
     /// Ends the terminal's process and every process it started (a dev server under `pnpm` under the shell), keeping

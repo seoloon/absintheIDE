@@ -3,7 +3,7 @@ import { useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui"
 import { toggleComment } from "@codemirror/commands";
 import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
-  CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
+  CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Container, Columns2, Database, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitFork, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
   MessageSquarePlus, Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Sparkles, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
@@ -43,6 +43,7 @@ import { startSession } from "../agents/actions";
 import { applyPreset } from "../agents/layoutPreset";
 import { fixWithAgent } from "../agents/fixActions";
 import { groupProblems } from "../lsp/problems";
+import { db as dbApi } from "../db/dbStore";
 import { shownSession } from "../agents/agentsStore";
 import { canResume, canStop, closeSession, continueInNewSession, renameSession, resumeSession, stopSession } from "../agents/sessionActions";
 
@@ -147,6 +148,12 @@ define({ id: "settings.security", title: "Réglages › Sécurité", category: "
 define({ id: "view.files", title: "Explorateur", category: "Affichage", icon: Files, run: (d) => d.wb.showPanel("files") });
 shortcut("searchPanel", "Recherche", Search);
 shortcut("depsPanel", "Affichage", Package);
+shortcut("dockerPanel", "Affichage", Container);
+shortcut("dbPanel", "Affichage", Database);
+define({
+  id: "db.console", title: "Bases de données : nouvelle console SQL", category: "Bases de données", icon: Database,
+  run: (d) => { d.wb.showPanel("dbExplorer"); return dbApi.consoleOpen(d.wb.windowLabel, null).catch(d.fail); },
+});
 define({
   id: "deps.check", title: "Dépendances : vérifier les mises à jour", category: "Dépendances", icon: CloudDownload, when: () => !restricted(),
   run: (d) => { d.wb.showPanel("dependencies"); return depsCore.check(d.wb.windowLabel).catch(d.fail); },

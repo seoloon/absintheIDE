@@ -3,6 +3,9 @@ mod cargo;
 mod chrome;
 mod debug;
 mod deps;
+mod db;
+mod docker;
+mod environments;
 mod documents;
 mod git;
 mod lsp;
@@ -14,6 +17,7 @@ mod quit;
 mod search;
 mod secrets;
 mod settings;
+mod ssh;
 mod state;
 mod status;
 mod term_complete;
@@ -69,7 +73,8 @@ pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<St
         })
         .collect();
     // Closing the project (or the IDE) stops its agents; a session in a turn is named.
-    let cargo: Vec<String> = cargo.into_iter().chain(agents::running(app, roots).await).collect();
+    let temporary = db::temporary_names(&core, &roots).await;
+    let cargo: Vec<String> = cargo.into_iter().chain(agents::running(app, roots).await).chain(temporary).collect();
     if terms.is_empty() {
         return (dirty, cargo);
     }
@@ -213,6 +218,19 @@ pub fn run() {
             windows::drop_panel_here,
             windows::end_panel_drag_outside,
             projects::recent_projects,
+            projects::home_overview,
+            projects::home_detect,
+            docker::docker_hosts,
+            docker::docker_use_host,
+            ssh::ssh_hosts,
+            ssh::ssh_status,
+            ssh::ssh_inspect,
+            ssh::ssh_forward,
+            ssh::ssh_answer,
+            ssh::ssh_connect,
+            ssh::ssh_disconnect,
+            projects::git_clone,
+            projects::git_clone_cancel,
             projects::forget_recent_project,
             projects::open_project,
             projects::close_workspace,
@@ -311,6 +329,45 @@ pub fn run() {
             project::project_trust_get,
             project::project_trust_grant,
             project::project_trust_revoke,
+            docker::docker_open,
+            docker::docker_act,
+            docker::docker_logs,
+            docker::docker_stats,
+            docker::docker_inspect,
+            docker::docker_start_engine,
+            docker::docker_install_command,
+            docker::docker_terminal,
+            docker::compose_info,
+            db::db_list,
+            db::db_save,
+            db::db_delete,
+            db::db_parse_url,
+            db::db_test,
+            db::db_children,
+            db::db_table,
+            db::db_close,
+            db::db_detect,
+            db::db_classify,
+            db::db_console_open,
+            db::db_console_load,
+            db::db_console_save,
+            db::db_run,
+            db::db_run_control,
+            db::db_provision_plan,
+            db::db_provision,
+            db::db_connection_url,
+            db::env_preview,
+            db::env_apply,
+            db::redis_scan,
+            db::redis_value,
+            db::redis_command,
+            environments::env_list,
+            environments::env_save,
+            environments::env_switch,
+            db::db_history,
+            db::db_export,
+            db::db_schema,
+            db::db_statement_at,
             deps::deps_list,
             deps::deps_check,
             deps::deps_cancel,

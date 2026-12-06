@@ -77,6 +77,25 @@ pub enum CoreEvent {
     /// The project's dependencies were listed again or checked (`{ sections: absinthe_project::deps::Section[],
     /// checking }`), after « Vérifier les mises à jour » or a change of a manifest or a lockfile.
     DepsUpdated { workspace: WorkspaceId, deps: serde_json::Value },
+    /// The Docker engine's state and snapshot changed (`absinthe_docker::watch::DockerView`).
+    DockerView { view: serde_json::Value },
+    /// New lines of the followed container log, gathered for 50 ms (`absinthe_docker::model::LogLine[]`); `next`: the
+    /// sequence number after them.
+    DockerLogs { container: String, lines: serde_json::Value, next: u64 },
+    /// The saved database connections changed (added, edited, removed): each window lists them again.
+    DbChanged,
+    /// A step of creating a test database (« Téléchargement de l'image… », « En attente du serveur… »).
+    DbProvision { step: String },
+    /// An SSH host's link changed: `state` is `connected`, `reconnecting` or `offline` (`message`: why, when it failed).
+    SshStatus { alias: String, state: String, message: Option<String> },
+    /// A question of an SSH connection (host key, passphrase, password) for the window that connects; answered by `ssh_answer`.
+    SshPrompt { id: String, alias: String, prompt: serde_json::Value },
+    /// A progress line of `git clone` (the clone `id` the window started).
+    CloneProgress { id: String, line: String },
+    /// The project's active environment changed: new terminals and tasks start with its variables.
+    EnvironmentChanged { workspace: WorkspaceId, name: String },
+    /// A SQL console's statement went on (`absinthe` `db::Update`: statement started, columns, rows, state).
+    DbQuery { console: String, update: serde_json::Value },
     /// The trusted folders changed (`trust::Trust`): each window asks again whether its project is trusted.
     TrustChanged { trusted: Vec<std::path::PathBuf> },
     /// New entries of an agent session's conversation, gathered for 50 ms (`absinthe_agents::session::Entry`, each
@@ -148,6 +167,15 @@ impl EventSink for RecordingSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn docker_events_serialize_with_kind() {
+        let view = serde_json::json!({ "state": { "kind": "stopped", "app": null }, "snapshot": null });
+        let ev = CoreEvent::DockerView { view: view.clone() };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "dockerView", "view": view }));
+        let ev = CoreEvent::DockerLogs { container: "a1".into(), lines: serde_json::json!([]), next: 3 };
+        assert_eq!(serde_json::to_value(ev).unwrap(), serde_json::json!({ "type": "dockerLogs", "container": "a1", "lines": [], "next": 3 }));
+    }
 
     #[test]
     fn git_status_serializes_with_kind() {

@@ -35,6 +35,11 @@ impl FileIndexes {
     /// The watcher's changes (a burst, grouped): applied in the background to an index already walked.
     pub fn on_changes(&self, ws: WorkspaceId, changed: &[PathBuf]) {
         let Some(slot) = self.slots.lock().unwrap().get(&ws).cloned() else { return };
+        // A remote project's list is made again on the next query (it is read from the host, not walked here).
+        if changed.first().is_some_and(|p| absinthe_core::host::split_virtual(p).is_some()) {
+            *slot.lock().unwrap() = None;
+            return;
+        }
         let changed = changed.to_vec();
         tauri::async_runtime::spawn_blocking(move || {
             if let Some(index) = slot.lock().unwrap().as_mut() {
@@ -62,6 +67,14 @@ pub async fn palette_files(core: State<'_, Core>, window: WindowId, query: Strin
         *n += 1;
         *n
     };
+    if let Some((alias, posix)) = absinthe_core::host::split_virtual(&root) {
+        let missing = slot.lock().unwrap().is_none();
+        if missing {
+            let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+            let list = absinthe_remote::search::files(&conn, &posix).await?;
+            *slot.lock().unwrap() = Some(FilesIndex::from_list(&root, list));
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let mut index = slot.lock().unwrap();
         let index = index.get_or_insert_with(|| FilesIndex::build(&root));

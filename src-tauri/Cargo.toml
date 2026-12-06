@@ -16,10 +16,13 @@ tauri-build = { version = "2", features = [] }
 async-trait = "0.1.92"
 absinthe-core = { version = "0.1.0-beta.1", path = "../crates/core" }
 absinthe-dap = { version = "0.1.0-beta.1", path = "../crates/dap" }
+absinthe-db = { version = "0.1.0-beta.1", path = "../crates/db" }
+absinthe-docker = { version = "0.1.0-beta.1", path = "../crates/docker" }
 absinthe-git = { version = "0.1.0-beta.1", path = "../crates/git" }
 absinthe-lsp = { version = "0.1.0-beta.1", path = "../crates/lsp" }
 absinthe-project = { version = "0.1.0-beta.1", path = "../crates/project" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls"] }
+absinthe-remote = { version = "0.1.0-beta.1", path = "../crates/remote" }
 absinthe-search = { version = "0.1.0-beta.1", path = "../crates/search" }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"

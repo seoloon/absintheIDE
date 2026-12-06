@@ -25,8 +25,10 @@ pub struct TermCompletions {
     pub items: Vec<Suggestion>,
 }
 
-/// Sources beyond the core's own: none before Phase 5 (Docker).
-const SOURCES: &[Arc<dyn CompletionSource>] = &[];
+/// Sources beyond the core's own: Docker's names (read from its snapshot).
+fn sources() -> &'static [Arc<dyn CompletionSource>] {
+    crate::docker::sources()
+}
 
 /// Suggestions for `line` (the input typed so far, up to `cursor` characters) of a shell in `state`; none unless it
 /// waits for input. `ctx.entries` is filled here: the folder of the word being typed, from `ctx.cwd`.
@@ -58,10 +60,14 @@ fn listed_dir(cwd: &std::path::Path, dir: &str, shell: ShellKind) -> std::path::
 /// The suggestions of terminal `term` (shown in `window`) for the input typed so far: none when its shell does not wait
 /// for input (no integration, a command running, `vim`).
 #[tauri::command]
-pub async fn term_complete(core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, term: TermId, line: String, cursor: usize) -> Result<TermCompletions, String> {
+pub async fn term_complete(app: tauri::AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, term: TermId, line: String, cursor: usize) -> Result<TermCompletions, String> {
     let state = terms.shell_state(term)?;
     if state != ShellState::Input {
         return Ok(TermCompletions::default());
+    }
+    // Docker's names come from its snapshot: the first `docker …` line of the session opens it, in the background.
+    if line.trim_start().starts_with("docker") {
+        crate::docker::warm(app);
     }
     let (shell, cwd) = terms.shell_place(term)?;
     let (ws, root) = {
@@ -70,7 +76,7 @@ pub async fn term_complete(core: State<'_, Core>, terms: State<'_, Terminals>, w
         (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?)
     };
     let (profile, git, history) = (core.project.profile(ws), crate::git::names(&core, ws), terms.history(ws));
-    let ctx = CompletionCtx { root: &root, cwd: &cwd, profile: profile.as_ref(), git: git.as_ref(), history: &history, entries: &[], sources: SOURCES };
+    let ctx = CompletionCtx { root: &root, cwd: &cwd, profile: profile.as_ref(), git: git.as_ref(), history: &history, entries: &[], sources: sources() };
     Ok(suggestions(core.fs.as_ref(), state, shell, &line, cursor, ctx).await)
 }
 
@@ -132,7 +138,7 @@ mod tests {
 
     async fn at_state(state: ShellState, shell: ShellKind, root: &Path, cwd: &Path, line: &str) -> TermCompletions {
         let (profile, git, history) = (profile(), git(), vec!["cargo test -p absinthe-core".to_string(), "mytool --flag".to_string()]);
-        let ctx = CompletionCtx { root, cwd, profile: Some(&profile), git: Some(&git), history: &history, entries: &[], sources: SOURCES };
+        let ctx = CompletionCtx { root, cwd, profile: Some(&profile), git: Some(&git), history: &history, entries: &[], sources: sources() };
         suggestions(&LocalFs, state, shell, line, line.chars().count(), ctx).await
     }
 
@@ -277,7 +283,7 @@ mod tests {
         let git = GitNames { branches: evil.iter().map(|s| s.to_string()).chain(["evil-ok".into()]).collect(), ..git() };
         let entries: Vec<DirEntry> = evil.iter().map(|n| DirEntry { name: n.to_string(), is_dir: false, is_symlink: false }).collect();
         let history: Vec<String> = evil.iter().map(|n| format!("git checkout {n}")).collect();
-        let ctx = CompletionCtx { root: &root, cwd: &root, profile: None, git: Some(&git), history: &history, entries: &entries, sources: SOURCES };
+        let ctx = CompletionCtx { root: &root, cwd: &root, profile: None, git: Some(&git), history: &history, entries: &entries, sources: sources() };
         for (line, shell) in [("git checkout ev", ShellKind::Bash), ("git checkout ev", ShellKind::PowerShell), ("cat ev", ShellKind::PowerShell), ("mytool ev", ShellKind::Bash), ("git checkout e", ShellKind::Bash)] {
             let got = complete::complete(line, line.len(), shell, &ctx);
             assert!(got.iter().all(|s| !s.insert.chars().any(|c| c < ' ' || c == '\x7f')), "{line}: {got:?}");
@@ -319,7 +325,7 @@ mod tests {
         let spec = Spec::from_json(&json).unwrap();
         let (profile, git) = (profile(), git());
         for line in ["evil ", "evil p", "evil sub ", "evil sub p"] {
-            let ctx = CompletionCtx { root: &root, cwd: &root, profile: Some(&profile), git: Some(&git), history: &[], entries: &[], sources: SOURCES };
+            let ctx = CompletionCtx { root: &root, cwd: &root, profile: Some(&profile), git: Some(&git), history: &[], entries: &[], sources: sources() };
             let got = complete::complete_with_spec(&spec, line, line.len(), ShellKind::PowerShell, &ctx);
             assert!(got.iter().all(|s| !s.label.contains("pwned") && !s.insert.contains("pwned")), "{line}: {got:?}");
         }

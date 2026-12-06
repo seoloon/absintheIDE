@@ -53,6 +53,25 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
     fichiers d'agent, secrets au trousseau, import Claude Code / Codex). Mesures : `docs/perf/phase4-windows.md` (la
     comparaison des fichiers d'une session était 20 fois trop lente : corrigée). Liste de l'auteur :
     `docs/checklists/phase4.md`. **Phase 4 terminée côté code** (2026-12-06) : palette (onglet Agents, `#`), « Demander à l'agent de corriger » (carte d'erreur, Alt+Entrée, Problèmes), message de commit rédigé par un agent, agent par défaut, vérification des versions npm (au clic seulement), marques de marge des régions acceptées (annulables), ouverture d'un fichier proposé dans la relecture (tient lieu d'onglet AGENT), « Initialiser un dépôt Git » (panneau Git), croix de fermeture dans tous les modals. **Aussi livré** : « Nouvelle session avec ce contexte », badge de l'agent dans la liste des worktrees (« Ouvrir la session » au lieu de « Supprimer »), « Garder la branche ? » à la clôture ; déjà présents : stderr des agents dans « Sortie › Agents », notes « Modifié hors de la copie », `@` symboles et glisser depuis l'explorateur, trait `AgentAdapter`. **Reste** : vérifications avec de vrais comptes et sur Mac (`docs/checklists/phase4.md`, `docs/perf/phase4-macos.md`). Réglage « Densité » remplacé par « Taille de l'interface » (×0,5 à ×2, zoom du webview).
+- **Phase 5 — Docker, bases de données, SSH** (branche `phase5-outils-avances`, rien de poussé, 2026-12-06) : **faite en
+  partie**. Plan `docs/superpowers/plans/2026-12-02-phase5-outils-avances.md`. **Fait** : 5a Docker (`crates/docker`,
+  panneau, Compose, complétion) ; 5b bases (`crates/db` : SQLite, PostgreSQL, MySQL/MariaDB, Redis ; explorateur,
+  console SQL, grille en flux, historique, export, bases de test Docker, `.env`, environnements, navigateur Redis) ;
+  12b accueil du jet-01 (pile et fenêtres des projets récents, carte de détection, cloner un dépôt) ; 5c **socle
+  seulement** : `core::host` (URI de projet, chemins distants, `Exec`, `ProjectHost` local) et `crates/remote`
+  (config OpenSSH, known_hosts, connexion `russh` stricte, `RemoteFs` SFTP, `SshExec`, traduction d'URI), testés contre
+  un vrai `sshd` en Docker (`ABSINTHE_TEST_SSHD`, tests `#[ignore]`). **Pas fait** : migration des appelants du `fs`
+  global vers l'hôte du projet (Task 8 étape 2), PTY / Git / recherche / surveillance distants, toute l'interface
+  distante (Task 11), tunnels / Docker / agents distants (Task 12), mesures complètes (Task 13). Détail et liste de
+  l'auteur : `docs/checklists/phase5.md` ; mesures partielles : `docs/perf/phase5-windows.md`.
+  - Piège de la migration distante : un chemin distant dans un `PathBuf` Windows est corrompu par `Path::join` ; il
+    faut un type de chemin par hôte (`ProjectUri`, `join_posix`) avant de migrer les appelants.
+  - Bugs signalés par l'auteur en cours de route : Markdown façon GitHub (code coloré fait, images et HTML bruts non),
+    « Ouvrir dans la même fenêtre fait crash » (non reproduit), interface agent compressée (colonne Plan masquée sous
+    800 px).
+  - Pièges d'outillage : les fichiers du dépôt sont en CRLF (`sub.py` de `D:/DEV/_build/scratch` remplace en
+    respectant le CRLF) ; un heredoc shell mange les antislashs (écrire les fichiers qui en contiennent avec l'outil
+    Write/Edit) ; `docker` peut échouer une fois sur `meta.json` pendant que Docker Desktop démarre (réessayer).
   - Phase 5 Docker, bases de données, SSH (`8bec938`) : `bollard` + CLI docker, pilotes de bases natifs, `russh`,
     raccourcis Ctrl+Maj+D/U/H.
   - Phase 6 Plugins, sécurité, distribution (`91540c0`, `6581974`) : **l'identifiant `com.seoloon.absinthe` (avec

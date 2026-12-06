@@ -92,8 +92,9 @@ const EDITOR_KEYS: [string, string, string?][] = [
   ["Début du document", "Mod+Début", "Mod+Haut"], ["Fin du document", "Mod+Fin", "Mod+Bas"], ["Mode tabulation", "Ctrl+M", "Maj+Alt+M"],
   ["Occurrence suivante", "F3"], ["Occurrence précédente", "Maj+F3"], ["Insérer une ligne vide", "Mod+Entrée"],
 ];
-/** Editor bindings of fields, not of the code editor: CodeMirror's keys are no conflict for them. */
-const FIELDS: ShortcutId[] = ["commit", "searchCase", "searchWord", "searchRegex"];
+/** Editor bindings of fields, not of the code editor: CodeMirror's keys are no conflict for them. The SQL console's run
+ * keys are on purpose (its editor takes Ctrl+Entrée from « Insérer une ligne vide »). */
+const FIELDS: ShortcutId[] = ["commit", "searchCase", "searchWord", "searchRegex", "sqlRun", "sqlRunAll"];
 
 /** Window shortcuts come before everything; the editor and a terminal never have the focus together. */
 const overlap = (a: Scope = "window", b: Scope = "window") => a === b || a === "window" || b === "window";

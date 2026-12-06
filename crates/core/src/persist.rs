@@ -48,6 +48,10 @@ pub enum SavedPanelKind {
     History,
     Search,
     Dependencies,
+    Docker,
+    DbExplorer,
+    /// A SQL console (`console`: its id, its text lives in `<données>/db/consoles/`).
+    SqlConsole { console: String },
     AgentConversation,
     AgentSessions,
     AgentSettings,
@@ -128,6 +132,11 @@ pub(crate) fn set_aside(p: &Path) {
 impl Store {
     pub fn new(dir: PathBuf) -> Self {
         Self { dir }
+    }
+
+    /// The data folder (`<données>`): what the core keeps beside the settings (connections, histories, environments).
+    pub fn data_dir(&self) -> &Path {
+        &self.dir
     }
 
     pub fn layout_file(&self, root: &Path) -> PathBuf {

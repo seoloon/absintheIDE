@@ -74,7 +74,7 @@ fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), Str
 pub async fn search_start(app: AppHandle, core: State<'_, Core>, window: WindowId, query: Query) -> Result<u64, String> {
     let (ws, root) = project(&core, &window)?;
     if !query.pattern.is_empty() {
-        absinthe_search::check(&root, &query).map_err(|e| e.to_string())?;
+        absinthe_search::check(&root, &query).map_err(|e| e.to_string())?; // the patterns are checked here, whatever the host
     }
     let (id, cancel) = core.search.begin(&window.0);
     // The open documents modified since saved are searched as the editor shows them.
@@ -94,6 +94,24 @@ pub async fn search_start(app: AppHandle, core: State<'_, Core>, window: WindowI
             app.state::<Core>().sink.to_window(&window, CoreEvent::SearchResults { search: id, files, done, truncated, error });
         }
     };
+    if let Some((alias, posix)) = absinthe_core::host::split_virtual(&root) {
+        let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+        tauri::async_runtime::spawn(async move {
+            let run = async { if query.pattern.is_empty() { Ok(Default::default()) } else { absinthe_remote::search::search(&conn, &alias, &posix, &query).await } };
+            let result = tokio::select! { r = run => Some(r), () = cancel.cancelled() => None };
+            if let Some(result) = result {
+                match result {
+                    Ok((files, summary)) => {
+                        found.lock().unwrap().extend(files);
+                        send(true, summary.truncated, None);
+                    }
+                    Err(e) => send(true, false, Some(e)),
+                }
+            }
+            app.state::<Core>().search.end(&window.0, id);
+        });
+        return Ok(id);
+    }
     let search = {
         let (cancel, found) = (cancel.clone(), found.clone());
         tauri::async_runtime::spawn_blocking(move || {

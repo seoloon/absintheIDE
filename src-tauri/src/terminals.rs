@@ -26,6 +26,14 @@ impl TermOutput for ChannelOutput {
 /// chosen there (when its program is still there); else the default one, for a line the IDE types (quoted for it).
 /// Also the tab's title: the shell's name.
 pub fn spawn_shell(core: &Core, terms: &Terminals, ws: WorkspaceId, dir: &Path, chosen: bool) -> Result<(TermId, String), String> {
+    if let Some((alias, posix)) = absinthe_core::host::split_virtual(dir) {
+        let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+        let env = terms.env_of(ws);
+        let handle = tauri::async_runtime::handle().inner().clone();
+        // Called from async commands on the multi-thread runtime: blocking here waits for the channel to open.
+        let pty = tokio::task::block_in_place(|| handle.block_on(absinthe_remote::pty::open(&conn, &posix, &env, 80, 24)))?;
+        return Ok((terms.spawn_remote(ws, pty, dir)?, format!("ssh {alias}")));
+    }
     let settings = core.store.load_settings();
     let shell = settings.terminal_shell.as_deref().map(Path::new).filter(|p| chosen && p.is_file());
     let title = shell.map_or_else(default_shell_name, shell_name);

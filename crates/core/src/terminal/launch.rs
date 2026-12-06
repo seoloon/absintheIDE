@@ -49,6 +49,17 @@ pub fn install(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Windows PowerShell refuses every script by default (`Restricted`): `npm run dev` fails with PSSecurityException
+/// because `npm` is `npm.ps1`. The shells the IDE starts accept the machine's own scripts (`RemoteSigned`, for this
+/// process only: nothing is written to the user's settings, a downloaded unsigned script is still refused). A policy
+/// the user or their organisation set for the process (`PSExecutionPolicyPreference`) is left alone.
+pub fn allow_local_scripts(cmd: &mut CommandBuilder) {
+    let is_powershell = cmd.get_argv().first().and_then(|a| Path::new(a).file_stem().map(|s| s.to_string_lossy().to_lowercase())).is_some_and(|s| s == "powershell" || s == "pwsh");
+    if is_powershell && cfg!(windows) && cmd.get_env("PSExecutionPolicyPreference").is_none() && std::env::var_os("PSExecutionPolicyPreference").is_none() {
+        cmd.env("PSExecutionPolicyPreference", "RemoteSigned");
+    }
+}
+
 /// `shell` started in the terminal; with `integration`, reading its script from `dir` (see `install`).
 pub fn shell_command(shell: &Path, kind: ShellKind, integration: bool, dir: &Path) -> CommandBuilder {
     let mut cmd = CommandBuilder::new(shell);
@@ -139,6 +150,19 @@ mod tests {
                 v.to_be_bytes()[1..n].to_vec()
             })
             .collect()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn powershell_accepts_local_scripts_for_its_process_only() {
+        let mut ps = CommandBuilder::new("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe");
+        let inherited = std::env::var("PSExecutionPolicyPreference").ok();
+        allow_local_scripts(&mut ps);
+        // The environment's own choice (here or in the CI) wins; without one, RemoteSigned.
+        assert_eq!(ps.get_env("PSExecutionPolicyPreference").and_then(|v| v.to_str()).map(String::from), Some(inherited.unwrap_or_else(|| "RemoteSigned".into())));
+        let mut other = CommandBuilder::new("bash.exe");
+        allow_local_scripts(&mut other);
+        assert_eq!(other.get_env("PSExecutionPolicyPreference").and_then(|v| v.to_str()).map(String::from), std::env::var("PSExecutionPolicyPreference").ok(), "a shell that is not PowerShell gets nothing added");
     }
 
     #[test]

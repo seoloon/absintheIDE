@@ -14,6 +14,9 @@ import type { LocalEdit } from "../lsp/applyEdit";
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
 export interface RecentProject { path: string; name: string; openedAt: number }
+/** The home list's extras: the stack (« Rust · Tauri ») and how many windows have the project open. */
+export interface HomeOverview { path: string; stack: string[]; windows: number }
+export interface HomeFound { profile: ProjectProfile; ms: number; dockerRunning: boolean | null }
 export interface DirEntry { name: string; isDir: boolean; isSymlink: boolean }
 export interface CloseCheck { dirty: string[]; running: string[] }
 /** Private memory in MB: total, and by group (« IDE », « Interface », each server…), largest first. */
@@ -47,6 +50,17 @@ export type CoreEvent =
   | { type: "projectProfile"; workspace: number; profile: ProjectProfile }
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
+  /** The Docker engine's state and snapshot changed (`DockerView`). */
+  | { type: "dbChanged" }
+  | { type: "dbProvision"; step: string }
+  | { type: "cloneProgress"; id: string; line: string }
+  | { type: "sshPrompt"; id: string; alias: string; prompt: unknown }
+  | { type: "sshStatus"; alias: string; state: string; message: string | null }
+  | { type: "environmentChanged"; workspace: number; name: string }
+  | { type: "dbQuery"; console: string; update: unknown }
+  | { type: "dockerView"; view: unknown }
+  /** New lines of the followed container's log (`LogLine[]`); `next`: the sequence after them. */
+  | { type: "dockerLogs"; container: string; lines: unknown; next: number }
   /** The trusted folders changed: each window asks again whether its project is (`projectTrustGet`). */
   | { type: "trustChanged"; trusted: string[] }
   /** A terminal's shell changed state (its integration's marks; `running` on the alternate screen too). */
@@ -211,6 +225,17 @@ export const core = {
   dropPanelHere: (window: string, drop: DropTarget) => invoke<void>("drop_panel_here", { window, drop }),
   endPanelDragOutside: (window: string, id: string) => invoke<string | null>("end_panel_drag_outside", { window, id }),
   recentProjects: () => invoke<RecentProject[]>("recent_projects"),
+  homeOverview: (paths: string[]) => invoke<HomeOverview[]>("home_overview", { paths }),
+  homeDetect: (path: string) => invoke<HomeFound>("home_detect", { path }),
+  sshStatus: () => invoke<SshHost[]>("ssh_status"),
+  sshDisconnect: (alias: string) => invoke<void>("ssh_disconnect", { alias }),
+  sshInspect: (alias: string) => invoke<SshInspect>("ssh_inspect", { alias }),
+  sshForward: (alias: string, port: number, stop = false) => invoke<number>("ssh_forward", { alias, port, stop }),
+  sshHosts: () => invoke<string[]>("ssh_hosts"),
+  sshConnect: (window: string, alias: string) => invoke<void>("ssh_connect", { window, alias }),
+  sshAnswer: (id: string, yes: boolean, secret?: string) => invoke<void>("ssh_answer", { id, yes, secret }),
+  gitClone: (window: string, id: string, url: string, parent: string) => invoke<string>("git_clone", { window, id, url, parent }),
+  gitCloneCancel: (id: string) => invoke<void>("git_clone_cancel", { id }),
   forgetRecentProject: (path: string) => invoke<void>("forget_recent_project", { path }),
   openProject: (path: string, window: string | null, target: "thisWindow" | "newWindow") => invoke<string>("open_project", { path, window, target }),
   closeWorkspace: (workspace: number, force: boolean) => invoke<CloseCheck>("close_workspace", { workspace, force }),
@@ -339,3 +364,8 @@ export const core = {
   proposalsReject: (session: string, ids: string[]) => invoke<void>("proposals_reject", { session, ids }),
   gitLocate: () => invoke<{ program: string; version: [number, number, number]; source: "user" | "system" | "module" }>("git_locate"),
 };
+
+/** A connected SSH host (`ssh_status`): `state` is `connected` or `reconnecting`. */
+export interface SshHost { alias: string; state: "connected" | "reconnecting" | "offline"; message: string | null; projects: number }
+
+export interface SshInspect { processes: { pid: number; cpu: number; mem: number; command: string }[]; ports: { port: number; address: string; process: string | null }[]; forwards: [number, number][] }

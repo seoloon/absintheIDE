@@ -52,7 +52,35 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
         let place = absinthe_core::trust::Place::of(root);
         trust.lock().unwrap().covers(&place)
     });
-    (Lsp::new(registry, fs, sink, Arc::new(LocalLauncher { dirs: servers.clone() }), Arc::new(ServerEdits(app)), trusted), error)
+    (Lsp::new(registry, fs, sink, Arc::new(HostLauncher { local: LocalLauncher { dirs: servers.clone() } }), Arc::new(ServerEdits(app)), trusted), error)
+}
+
+/// Starts a server where its project is: on this machine, or on the SSH host of a remote project.
+struct HostLauncher {
+    local: LocalLauncher,
+}
+
+fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLauncher, String>> {
+    let (alias, _) = absinthe_core::host::split_virtual(cwd)?;
+    Some(absinthe_remote::host::connection(&alias).map(|conn| absinthe_remote::lsp::RemoteLauncher { conn }).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté")))
+}
+
+impl absinthe_lsp::process::Launcher for HostLauncher {
+    fn prepare<'a>(&'a self, cfg: &'a absinthe_lsp::config::ServerConfig, cwd: &'a Path) -> absinthe_lsp::BoxFuture<'a, Result<(String, Vec<String>), absinthe_lsp::process::Missing>> {
+        match remote_launcher(cwd) {
+            None => self.local.prepare(cfg, cwd),
+            Some(Ok(r)) => Box::pin(async move { absinthe_lsp::process::Launcher::prepare(&r, cfg, cwd).await }),
+            Some(Err(e)) => Box::pin(async move { Err((e, None)) }),
+        }
+    }
+
+    fn launch(&self, command: &str, args: &[String], cwd: &Path) -> std::io::Result<absinthe_lsp::process::Process> {
+        match remote_launcher(cwd) {
+            None => self.local.launch(command, args, cwd),
+            Some(Ok(r)) => r.launch(command, args, cwd),
+            Some(Err(e)) => Err(std::io::Error::new(std::io::ErrorKind::NotConnected, e)),
+        }
+    }
 }
 
 /// `workspace/applyEdit` from a server: applied in the project holding its files (the innermost one).

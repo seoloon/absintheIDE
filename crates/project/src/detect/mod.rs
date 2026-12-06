@@ -3,7 +3,7 @@
 //! `.env.example`. Tools are « present » when found in the `PATH` (looked up, never started).
 
 mod cargo;
-mod compose;
+pub mod compose;
 pub(crate) mod node;
 mod python;
 mod slint;

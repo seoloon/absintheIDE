@@ -17,6 +17,9 @@ export type PanelKind =
   | { type: "history" }
   | { type: "search" }
   | { type: "dependencies" }
+  | { type: "docker" }
+  | { type: "dbExplorer" }
+  | { type: "sqlConsole"; console: string }
   | { type: "agentConversation" }
   | { type: "agentSessions" }
   | { type: "agentSettings" }

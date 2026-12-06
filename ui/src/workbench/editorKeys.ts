@@ -15,7 +15,7 @@ const NATIVE: ShortcutId[] = ["cut", "copy", "paste"];
 export function editorShortcuts(commands: Partial<Record<ShortcutId, (view: EditorView) => unknown>>): Extension {
   return Prec.high(EditorView.domEventHandlers({
     keydown: (e, view) => {
-      for (const scope of ["editor", "window"] as const) {
+      for (const scope of ["sql", "editor", "window"] as const) {
         const id = matchShortcut(e, isMac, scope);
         const run = id && commands[id];
         if (!run) continue;
