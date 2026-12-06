@@ -288,8 +288,16 @@ Révisée le 2026-12-06 à la demande de l'auteur : **les builds de publication 
 - `bump.mjs <version>` : `tauri.conf.json`, `Cargo.toml` (espace de travail et `src-tauri`), `ui/package.json`, section vide de `CHANGELOG.md` ; `check-versions.mjs` échoue si elles divergent.
 - `build.mjs` (lancé par l'auteur sur sa machine, version vérifiée par `check-versions.mjs`, arbre Git propre et étiquette `v<version>` sur `HEAD`) : sous Windows → NSIS (+ MSI si la version n'a pas de suffixe) ; sur le Mac → `aarch64-apple-darwin` et `x86_64-apple-darwin` (DMG + `.app.tar.gz`) ; artefacts de l'updater signés par `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` lues dans l'environnement de l'auteur (absentes → arrêt avec explication) ; fragment `latest-<plateforme>.json` à côté des artefacts ; sortie sous `D:\DEV\_build\release\<version>` (ou l'équivalent sur le Mac).
 - `upload.mjs <version>` : crée ou complète la publication GitHub **brouillon** `v<version>` avec la section du `CHANGELOG.md` et envoie les artefacts de la machine courante (`gh release upload`) ; lancé une fois sur chaque machine.
-- **« Ouvrir avec Absinthe »** (demande de l'auteur, 2026-12-06) : Windows → entrées de menu contextuel par utilisateur
-  posées par l'installateur NSIS (`HKCU\Software\Classes\Directory\shell`, `Directory\Background\shell` et
+- **Pages de l'installateur Windows** (demande de l'auteur, 2026-12-06) : licence **MIT** affichée et acceptée
+  (`bundle.licenseFile` → `LICENSE` à la racine, à créer : le dépôt est encore `license = "UNLICENSED"` dans
+  `Cargo.toml`, à passer en `MIT` partout, `ui/package.json` compris) ; **choix du dossier d'installation** (page
+  « Dossier » de NSIS, défaut `%LOCALAPPDATA%\Programs\Absinthe`, toujours par utilisateur) ; **options à cocher** :
+  « Ajouter « Ouvrir avec Absinthe » au menu clic droit » (cochée par défaut) et « Créer un raccourci sur le Bureau »
+  (décochée) — page de composants par modèle NSIS personnalisé (`windows.nsis.template`) ou par `installerHooks` si
+  Tauri 2 suffit (Step 0) ; le choix est mémorisé pour les mises à jour (une mise à jour silencieuse ne rajoute pas ce
+  qui a été décoché) et la désinstallation retire ce qui a été posé.
+- **« Ouvrir avec Absinthe »** (demande de l'auteur, 2026-12-06) : Windows → entrées de menu contextuel par utilisateur,
+  **si l'option est cochée**, posées par l'installateur NSIS (`HKCU\Software\Classes\Directory\shell`, `Directory\Background\shell` et
   `SystemFileAssociations\<ext>\shell` pour les fichiers de code : `.md .json .jsonc .toml .yaml .yml .rs .ts .tsx .js
   .jsx .mjs .cjs .html .css .scss .py .go .sql .slint .sh .ps1 .txt …`, liste dans `tauri.conf.json`), retirées à la
   désinstallation ; Windows 11 : le menu classique (« Afficher plus d'options ») suffit, le menu moderne demande un
@@ -299,6 +307,9 @@ Révisée le 2026-12-06 à la demande de l'auteur : **les builds de publication 
 - `publish-channel.mjs <version> <stable|beta>` : assemble `stable.json` / `beta.json` (clés `windows-x86_64-nsis`, `windows-x86_64-msi`, `darwin-aarch64`, `darwin-x86_64`) depuis la publication et les dépose dans la publication permanente `updates` (`gh release upload --clobber`) ; à lancer par l'auteur une fois le brouillon relu et publié.
 
 - [ ] **Step 0 (revérification) :** clés de configuration NSIS / WiX / DMG et `createUpdaterArtifacts` de Tauri 2, format de `latest.json`, clés de plateforme `-nsis` / `-msi`, refus des versions à suffixe par WiX ; corriger la conception si besoin.
+- [ ] **Step 0b :** pages de l'installateur (licence, dossier, options) : vérifier ce que Tauri 2 permet sans modèle
+  personnalisé ; installer sous l'identifiant de test, décocher puis cocher chaque option, mise à jour par-dessus,
+  désinstallation : aucune clé de registre ni raccourci laissé.
 - [ ] **Step 1:** test `node --test scripts/release/*.test.mjs` : `bump::updates_every_version_field`, `check_versions::detects_mismatch`, `build::refuses_dirty_tree_or_missing_tag_or_key`, `upload::draft_notes_from_changelog_section`, `publish_channel::builds_updater_json_from_release_assets` (fixtures) → échouent → code → passent.
 - [ ] **Step 2: Construire localement** NSIS et MSI (`pnpm tauri build`) : installer le NSIS **sous l'identifiant de test** (`--config` : `com.seoloon.absinthe.updatetest`, « Absinthe Test »), vérifier éditeur « Seoloon », menu Démarrer, désinstallation propre ; mesurer les tailles NSIS / MSI et la durée de construction du MSI (~7 700 fichiers) ; si le MSI est inutilisable, le retirer et le noter dans la conception. Mesures dans `docs/perf/phase6-installer-windows.md`.
 - [ ] **Step 3:** les 4 commandes ; **Commit** `build(release): installateurs nsis par utilisateur, msi et dmg arm64/x64, flux de publication en deux temps`

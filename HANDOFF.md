@@ -120,7 +120,9 @@ Script de brief : `task-brief` du skill subagent-driven-development (`…/superp
   - **Publication : builds sur les machines de l'auteur, pas de GitHub Actions** (plan et conception phase 6 révisés,
     `8a4add5`) ; la clé de l'updater ne va jamais dans GitHub.
   - **« Ouvrir avec Absinthe »** dans le menu clic droit de l'explorateur (Windows : dossiers de tout type et fichiers
-    de code ; macOS : fichiers) : ajouté au plan de la phase 6, Task 11 (installateurs).
+    de code ; macOS : fichiers) : ajouté au plan de la phase 6, Task 11 (installateurs). Installateur Windows : licence
+    **MIT** affichée, **dossier d'installation au choix**, options à cocher « Ouvrir avec Absinthe » et raccourci sur le
+    Bureau (même Task 11). Le dépôt est encore `UNLICENSED` : passer en MIT (`LICENSE` + manifestes).
 
 ## À valider par l'auteur
 
