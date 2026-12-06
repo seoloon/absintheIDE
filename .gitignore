@@ -10,3 +10,5 @@ src-tauri/resources/servers/*
 
 # Secrets de release (scripts/release)
 .env
+.idea/
+.superpowers/
