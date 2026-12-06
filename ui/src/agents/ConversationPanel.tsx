@@ -49,6 +49,8 @@ function age(created: number, now: number): string {
 
 /** The panel's width from which it shows the header and the plan column. */
 const WIDE = 560;
+/** The plan column (260 px) only when it leaves the conversation room: below this the conversation keeps the whole width. */
+const WITH_PLAN = 800;
 const remembered = (panel: string) => localStorage.getItem(`absinthe.agents.session.${panel}`);
 
 /** « Agents » (jet-01 Main, right column): the project's sessions as tabs (a dot for their state), « + » (choose the
@@ -75,10 +77,11 @@ export function ConversationPanel(props: IDockviewPanelProps) {
   // Wide (the « Agents » layout, jet-01): the session's header and the plan column; narrow: the tabs (jet-01 Main).
   const root = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
+  const [withPlan, setWithPlan] = useState(false);
   useEffect(() => {
     const el = root.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWide(e.contentRect.width >= WIDE));
+    const ro = new ResizeObserver(([e]) => { setWide(e.contentRect.width >= WIDE); setWithPlan(e.contentRect.width >= WITH_PLAN); });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -229,7 +232,7 @@ export function ConversationPanel(props: IDockviewPanelProps) {
           />
           <Composer key={current.id} session={current} commands={conversation.commands} editorContext={editorContext} />
           </div>
-          {wide && (
+          {withPlan && (
             <PlanColumn plan={conversation.plan} files={files} onReview={() => files[0] && void showDiff(windowLabel, current.id, files[0].path).then((id) => dock?.getPanel(id)?.api.setActive()).catch(fail)} />
           )}
         </div>

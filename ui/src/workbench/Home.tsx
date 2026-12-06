@@ -208,7 +208,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
             </div>
             {selected && <DetectionCard name={recent.find((r) => r.path === selected)?.name ?? ""} found={found} />}
             <div className="flex items-center gap-3">
-              <span className="flex-1 text-xs text-text-muted">Rien n’est modifié dans le projet sans votre accord.</span>
+              <span className="flex-1" />
               <Segmented<"thisWindow" | "newWindow">
                 ariaLabel="Où ouvrir le projet"
                 value={target}

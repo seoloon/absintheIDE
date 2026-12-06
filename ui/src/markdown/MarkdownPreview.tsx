@@ -9,6 +9,7 @@ import { joinPath, parentPath } from "../lib/paths";
 import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { slug } from "./slug";
+import { COLORS, highlight } from "./highlight";
 
 
 type Follow = (href: string) => void;
@@ -101,8 +102,7 @@ function blocks(tokens: Token[], follow: Follow): ReactNode {
         const c = tok as Tokens.Code;
         return (
           <pre key={i} className="selectable overflow-auto rounded-md border border-border bg-surface-raised p-3 font-mono text-[12.5px] leading-[1.6]">
-            {c.lang && <span className="mb-1 block text-[11px] uppercase tracking-[0.06em] text-text-muted">{c.lang}</span>}
-            {c.text}
+            {highlight(c.text, c.lang).map((s, j) => (s.cls ? <span key={j} style={{ color: COLORS[s.cls], fontStyle: s.cls === "comment" ? "italic" : undefined }}>{s.text}</span> : s.text))}
           </pre>
         );
       }
