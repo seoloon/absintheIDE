@@ -1,0 +1,85 @@
+//! `RemoteFs` and `exec` against a real sshd (`crates/remote/tests/sshd`): run with
+//! `docker run -d --rm -p 127.0.0.1:2222:22 absinthe-test-sshd` and `ABSINTHE_TEST_SSHD=127.0.0.1:2222`.
+use std::path::Path;
+use std::sync::Arc;
+
+use absinthe_core::fs::Fs;
+use absinthe_remote::config::HostConfig;
+use absinthe_remote::connection::{Answer, Connection, Prompt, Prompter, shell_quote};
+use absinthe_remote::fs::RemoteFs;
+use async_trait::async_trait;
+
+struct Yes;
+
+#[async_trait]
+impl Prompter for Yes {
+    async fn ask(&self, p: Prompt) -> Answer {
+        match p {
+            Prompt::HostKey { .. } => Answer::Yes,
+            _ => Answer::Secret("dev".into()),
+        }
+    }
+}
+
+async fn connect() -> Option<(Arc<Connection>, tempfile::TempDir)> {
+    let addr = std::env::var("ABSINTHE_TEST_SSHD").ok()?;
+    let (host, port) = addr.rsplit_once(':')?;
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = HostConfig { alias: "sshd".into(), host_name: host.into(), user: Some("dev".into()), port: port.parse().ok()?, known_hosts_files: vec![dir.path().join("kh")], ..Default::default() };
+    Some((Connection::open(&cfg, &[], Arc::new(Yes)).await.expect("connect"), dir))
+}
+
+#[tokio::test]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn remote_fs_contract() {
+    let Some((conn, _keep)) = connect().await else { return };
+    let fs = RemoteFs::new(conn.clone());
+    let base = format!("/home/dev/t-{}", std::process::id());
+    let p = |rel: &str| std::path::PathBuf::from(format!("{base}/{rel}"));
+    fs.create_dir(Path::new(&base)).await.unwrap();
+    // create: refuses to overwrite
+    fs.create_file(&p("a.txt")).await.unwrap();
+    assert!(fs.create_file(&p("a.txt")).await.is_err());
+    assert!(fs.create_dir(&p("a.txt")).await.is_err());
+    // atomic write: content readable, no temporary file left, mode bits kept
+    fs.write_atomic(&p("a.txt"), b"one").await.unwrap();
+    conn.exec(&format!("chmod 755 {}", shell_quote(&format!("{base}/a.txt")))).await.unwrap();
+    fs.write_atomic(&p("a.txt"), "deux é".as_bytes()).await.unwrap();
+    assert_eq!(fs.read(&p("a.txt")).await.unwrap(), "deux é".as_bytes());
+    let mode = conn.exec(&format!("stat -c %a {}", shell_quote(&format!("{base}/a.txt")))).await.unwrap().stdout_text();
+    assert_eq!(mode.trim(), "755", "an executable script stays executable");
+    // rename: no overwrite
+    fs.create_file(&p("b.txt")).await.unwrap();
+    assert!(fs.rename(&p("a.txt"), &p("b.txt")).await.is_err());
+    fs.rename(&p("a.txt"), &p("c.txt")).await.unwrap();
+    // read_dir: kinds, a symlink to a folder is a folder and a link
+    fs.create_dir(&p("sub")).await.unwrap();
+    conn.exec(&format!("ln -s {0}/sub {0}/link", shell_quote(&base))).await.unwrap();
+    let mut entries = fs.read_dir(Path::new(&base)).await.unwrap();
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    let got: Vec<_> = entries.iter().map(|e| (e.name.as_str(), e.is_dir, e.is_symlink)).collect();
+    assert_eq!(got, [("b.txt", false, false), ("c.txt", false, false), ("link", true, true), ("sub", true, false)], "no `.tmp` is left behind");
+    // writing through a link keeps the link
+    conn.exec(&format!("ln -s {0}/c.txt {0}/l2", shell_quote(&base))).await.unwrap();
+    fs.write_atomic(&p("l2"), b"via link").await.unwrap();
+    assert_eq!(fs.read(&p("c.txt")).await.unwrap(), b"via link");
+    assert!(conn.exec(&format!("test -L {}/l2", shell_quote(&base))).await.unwrap().code == Some(0));
+    // no trash, no backslash
+    assert_eq!(fs.remove_to_trash(&p("b.txt")).await.unwrap_err().kind(), std::io::ErrorKind::Unsupported);
+    assert!(fs.read(Path::new("/home/dev\\x")).await.is_err());
+    assert_eq!(fs.read(&p("missing")).await.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    conn.exec(&format!("rm -rf {}", shell_quote(&base))).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn exec_env_cwd_and_exit_code() {
+    let Some((conn, _keep)) = connect().await else { return };
+    let out = conn.exec("cd /tmp && echo \"$PWD:$((6*7))\"; echo err >&2; exit 4").await.unwrap();
+    assert_eq!((out.stdout_text().trim(), out.code), ("/tmp:42", Some(4)));
+    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), "err");
+    // a hostile name stays one word
+    let name = "a b$(echo pwned);'q";
+    let out = conn.exec(&format!("printf %s {}", shell_quote(name))).await.unwrap();
+    assert_eq!(out.stdout_text(), name);
+}

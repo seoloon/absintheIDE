@@ -2,4 +2,6 @@
 //! the `known_hosts` check, SSH connections and what runs over them. No Tauri dependency.
 
 pub mod config;
+pub mod connection;
+pub mod fs;
 pub mod known_hosts;
