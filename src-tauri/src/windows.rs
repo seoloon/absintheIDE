@@ -140,7 +140,7 @@ pub fn panel_title(kind: &PanelKind) -> String {
         }
         PanelKind::Diff { right, .. } => {
             let path = match right {
-                DiffSide::Rev { path, .. } | DiffSide::Worktree { path, .. } | DiffSide::File { path } => path.as_str(),
+                DiffSide::Rev { path, .. } | DiffSide::Worktree { path, .. } | DiffSide::File { path } | DiffSide::Agent { path, .. } => path.as_str(),
                 DiffSide::Text { label, .. } => label.as_str(),
             };
             format!("Diff · {}", path.rsplit(['/', '\\']).next().unwrap_or(path))
@@ -257,7 +257,7 @@ fn saved_side(side: DiffSide, root: &Path) -> Option<DiffSide> {
     match side {
         DiffSide::Worktree { path, .. } => Some(DiffSide::Worktree { path: rel(path), doc: None }),
         DiffSide::File { path } => Some(DiffSide::File { path: rel(path) }),
-        DiffSide::Text { .. } => None,
+        DiffSide::Text { .. } | DiffSide::Agent { .. } => None,
         rev @ DiffSide::Rev { .. } => Some(rev),
     }
 }

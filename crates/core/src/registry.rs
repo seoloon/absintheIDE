@@ -58,6 +58,9 @@ pub enum DiffSide {
     },
     /// Any file, read-only.
     File { path: String },
+    /// A session's proposal for `path` (`part`: `user` the working copy's text the proposal is made against, `agent`
+    /// the agent's), read through the agents' commands: read-only, never saved with the layout.
+    Agent { session: String, path: String, part: String },
     /// A text (the clipboard): never saved with the layout.
     Text { label: String, text: String },
 }

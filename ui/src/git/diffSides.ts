@@ -5,7 +5,8 @@ export type DiffSide =
   | { kind: "rev"; rev: string; path: string }
   | { kind: "worktree"; path: string; doc?: number | null }
   | { kind: "file"; path: string }
-  | { kind: "text"; label: string; text: string };
+  | { kind: "text"; label: string; text: string }
+  | { kind: "agent"; session: string; path: string; part: "user" | "agent" };
 
 const STAGES: Record<string, string> = { HEAD: "HEAD", INDEX: "index", ":1": "base", ":2": "nôtre", ":3": "leur" };
 
@@ -18,6 +19,7 @@ export function sideLabel(s: DiffSide): string {
     case "worktree": return "copie de travail";
     case "file": return baseName(s.path);
     case "text": return s.label;
+    case "agent": return s.part === "agent" ? "proposition de l’agent" : "copie de travail";
   }
 }
 

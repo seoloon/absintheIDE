@@ -75,12 +75,9 @@ export async function rejectFiles(session: string, files: FileSummary[]): Promis
   if (ids.length) await core.proposalsReject(session, ids);
 }
 
-/** « Voir le diff »: the user's text against the agent's, side by side (read-only texts; the live review is the
- * Diff panel's session source). */
+/** « Voir le diff »: the review of the session's proposal for `path` (the Diff panel's session source: both sides
+ * read-only, blocks accepted or rejected one at a time). */
 export async function showDiff(windowLabel: string, session: string, path: string): Promise<string> {
-  const f = await core.proposalsFile(session, path);
-  const panel = await core.openDiff(windowLabel,
-    { kind: "text", label: `${path} (copie de travail)`, text: f.user ?? "" },
-    { kind: "text", label: `${path} (proposition de l’agent)`, text: f.agent ?? "" });
+  const panel = await core.openDiff(windowLabel, { kind: "agent", session, path, part: "user" }, { kind: "agent", session, path, part: "agent" });
   return panel.id;
 }

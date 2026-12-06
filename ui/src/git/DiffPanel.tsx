@@ -8,7 +8,7 @@ import { openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { MergeView, type Chunk, getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, originalDocChangeEffect, unifiedMergeView } from "@codemirror/merge";
 import { ChevronDown, ChevronUp, ClipboardPaste, Copy, FileTextIcon, Minus, Plus, Scissors, Search, TextSelect, Undo2 } from "lucide-react";
 import { IconButton, InlineBanner, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
-import { core, onCore, type FileText } from "../lib/core";
+import { core, onCore, type FileText, type ProposalFile } from "../lib/core";
 import { fileType } from "../lib/fileType";
 import { Segmented } from "../lib/Segmented";
 import { Tooltip } from "../lib/Tooltip";
@@ -27,9 +27,12 @@ import { diffActions, diffFileName, diffTitle, editable, type BlockAction, type 
 import { repoAbsolute } from "./compare";
 import { DIFF_CONFIG, chunkLines, discardHunk, lf, stageHunk, toText, unstageHunk } from "./hunks";
 import { useGit } from "./gitStore";
+import { acceptHunk, acceptIds, hunkAt, rejectHunk } from "../agents/reviewActions";
+import { idsOf } from "../agents/agentsStore";
+import { useDialogs } from "@coresys/cscl-ui";
 
 /** A side's content: `raw` as git or the disk gives it (its line endings); `doc`/`version`: the core document. */
-interface Content extends FileText { raw: string; doc?: number; version?: number }
+interface Content extends FileText { raw: string; doc?: number; version?: number; proposal?: ProposalFile }
 
 const LARGE_BYTES = 5 * 1024 * 1024;
 const LARGE_LINES = 50_000;
@@ -43,6 +46,11 @@ async function load(window: string, workspace: number, side: DiffSide): Promise<
   switch (side.kind) {
     case "rev": return of(await core.gitFileAt(window, side.rev, side.path));
     case "file": return of(await core.fileTextAt(window, side.path));
+    case "agent": {
+      const f = await core.proposalsFile(side.session, side.path);
+      const text = (side.part === "agent" ? f.agent : f.user) ?? "";
+      return { text, raw: text, binary: false, size: text.length, exists: true, proposal: f };
+    }
     case "text": return { text: side.text, raw: side.text, binary: false, size: side.text.length, exists: true };
     case "worktree": {
       if (side.doc == null) return of(await core.fileTextAt(window, side.path));
@@ -135,6 +143,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const status = useGit().info?.status;
   const run = useRunOp();
   const fail = useFail();
+  const dialogs = useDialogs();
   const shortcut = useShortcutLabel();
   const [mode, setMode] = useState<"split" | "unified">("split");
   const [contents, setContents] = useState<{ left: Content; right: Content } | null>(null);
@@ -297,6 +306,56 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   // The index's path (a staged rename: HEAD's side has the old one).
   const filePath = repoPathOf(right) ?? repoPathOf(left);
 
+  // The review of a session's proposal: the diff's blocks are the core's (`proposals_file`), accepted or rejected here.
+  const review = right?.kind === "agent" ? right : null;
+  const reviewBlock = () => {
+    const { a, b } = views.current;
+    const chunk = currentChunk();
+    const hunks = contents?.right.proposal?.proposal;
+    if (!a && !b) return null;
+    if (!chunk || hunks?.kind !== "text") return null;
+    const doc = a ? a.state.doc : getOriginalDoc(b!.state);
+    const start = doc.lineAt(chunk.fromA).number - 1;
+    const end = chunk.toA > chunk.fromA ? doc.lineAt(chunk.toA - 1).number : start;
+    return hunkAt(hunks.hunks, start, end) ?? null;
+  };
+  const reviewAct = async (what: "accept" | "reject", whole = false) => {
+    if (!review) return;
+    const f = contents?.right.proposal;
+    const done = async () => { setEpoch((n) => n + 1); };
+    try {
+      if (whole && f) {
+        const ids = idsOf(f, what === "reject");
+        if (!ids.length) return;
+        if (what === "accept") {
+          const ok = await acceptIds(dialogs, windowLabel, review.session, review.path, ids);
+          if (!ok) return;
+        } else {
+          await core.proposalsReject(review.session, ids);
+          const { b } = views.current;
+          if (b && contents) b.dispatch({ changes: { from: 0, to: b.state.doc.length, insert: contents.left.raw } });
+          return;
+        }
+      } else {
+        const h = reviewBlock();
+        if (!h) return;
+        if (what === "accept") { if (!(await acceptHunk(dialogs, windowLabel, review.session, review.path, h))) return; }
+        else {
+          await rejectHunk(review.session, h);
+          // Rejected: the block leaves the view (the right side takes the user's text back; nothing is written).
+          const { a, b } = views.current;
+          const chunk = currentChunk();
+          if (b && chunk) {
+            b.dispatch({ changes: discardHunk(a ? a.state.doc.toString() : getOriginalDoc(b.state).toString(), b.state.doc, chunk) });
+            goToNextChunk(b);
+          }
+          return;
+        }
+      }
+      await done();
+    } catch (e) { void fail(e); }
+  };
+
   /** The block under the cursor (read from the views: a right-click has just moved it). */
   const currentChunk = () => {
     const { a, b } = views.current;
@@ -360,6 +419,10 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "separator", key: "s-blocks" },
       { type: "item", icon: ChevronUp, key: "prev", label: "Bloc précédent", shortcut: shortcut("prevChange"), disabled: !summary.chunks.length, onSelect: () => move(-1) },
       { type: "item", icon: ChevronDown, key: "next", label: "Bloc suivant", shortcut: shortcut("nextChange"), disabled: !summary.chunks.length, onSelect: () => move(1) },
+      ...(review ? [
+        { type: "item", icon: Plus, key: "r-accept", label: "Accepter le bloc", shortcut: "Alt+Maj+A", disabled: !chunk, onSelect: () => void reviewAct("accept") } as MenuEntry,
+        { type: "item", icon: Undo2, key: "r-reject", label: "Rejeter le bloc", shortcut: "Alt+Maj+R", danger: true, disabled: !chunk, onSelect: () => void reviewAct("reject") } as MenuEntry,
+      ] : []),
       ...actions.block.map((x): MenuEntry => ({ type: "item", icon: { discard: Undo2, stage: Plus, unstage: Minus }[x], key: x, label: blockLabel[x], danger: x === "discard", disabled: !chunk, onSelect: () => void blockAction(x) })),
       ...(actions.file ? [{ type: "item", icon: actions.file === "stage" ? Plus : Minus, key: "file", label: actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index", onSelect: () => void fileAction() } as MenuEntry] : []),
       { type: "separator", key: "s-file" },
@@ -371,6 +434,11 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (review && e.altKey && e.shiftKey && (e.code === "KeyA" || e.code === "KeyR")) {
+      e.preventDefault();
+      e.stopPropagation();
+      return void reviewAct(e.code === "KeyA" ? "accept" : "reject");
+    }
     const id = matchShortcut(e.nativeEvent, isMac, "editor");
     if (id !== "nextChange" && id !== "prevChange") return;
     e.preventDefault();
@@ -405,6 +473,12 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         <Tooltip label="Bloc suivant" shortcut={shortcut("nextChange")}>
           <IconButton aria-label="Bloc suivant" className="size-7 rounded-md" disabled={!summary.chunks.length} onClick={() => move(1)}><ChevronDown strokeWidth={1.75} /></IconButton>
         </Tooltip>
+        {review && (
+          <>
+            <button type="button" onClick={() => void reviewAct("reject", true)} className="flex h-7 shrink-0 items-center rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap text-text-muted hover:bg-surface-hover hover:text-text">Tout rejeter</button>
+            <button type="button" onClick={() => void reviewAct("accept", true)} className="flex h-7 shrink-0 items-center rounded-md bg-accent px-2.5 text-[12px] font-medium whitespace-nowrap text-bg">Tout accepter</button>
+          </>
+        )}
         {actions.file && (
           <button type="button" onClick={() => void fileAction()} className="flex h-7 shrink-0 items-center rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium whitespace-nowrap hover:bg-surface-hover">
             {actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index"}
@@ -417,6 +491,22 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         <p className="flex flex-1 items-center justify-center text-[12.5px] text-text-muted">Fichier binaire : {kio(contents.left)} → {kio(contents.right)}</p>
       ) : (
         <div ref={host} className="selectable min-h-0 flex-1 overflow-hidden" onContextMenu={onContextMenu} />
+      )}
+      {review && !binary && (
+        <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-[12px] text-text-muted">
+          <span>{summary.chunks.length === 0 ? "Plus rien à relire" : chunk ? `Bloc ${summary.current + 1} sur ${summary.chunks.length}${reviewBlock()?.conflict ? " · conflit" : ""}` : `${summary.chunks.length} bloc${summary.chunks.length > 1 ? "s" : ""}`}</span>
+          <span className="flex-1" />
+          <Tooltip label="Rejeter le bloc" shortcut="Alt+Maj+R">
+            <button type="button" disabled={!chunk} onClick={() => void reviewAct("reject")} className="flex h-7 items-center rounded-md px-2.5 font-medium text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-50">
+              {reviewBlock()?.conflict ? "Garder la mienne" : "Rejeter le bloc"}
+            </button>
+          </Tooltip>
+          <Tooltip label="Accepter le bloc" shortcut="Alt+Maj+A">
+            <button type="button" disabled={!chunk} onClick={() => void reviewAct("accept")} className="flex h-7 items-center rounded-md border border-border bg-surface-raised px-2.5 font-medium text-text hover:bg-surface-hover disabled:opacity-50">
+              {reviewBlock()?.conflict ? "Prendre celle de l’agent" : "Accepter le bloc"}
+            </button>
+          </Tooltip>
+        </div>
       )}
       {actions.block.length > 0 && !binary && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-[12px] text-text-muted">
