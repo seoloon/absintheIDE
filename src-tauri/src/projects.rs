@@ -326,3 +326,75 @@ pub async fn reveal_path(core: State<'_, Core>, workspace: WorkspaceId, path: St
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{path} : {e}"))
 }
+
+// ---- Home screen: what each project is, what was found in one, cloning ----------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    path: String,
+    /// « Rust · Tauri »: the technologies the detection named (at most two).
+    stack: Vec<String>,
+    /// Windows this project is open in right now.
+    windows: usize,
+}
+
+/// The stack and open windows of each recent project, for the home list. Reads manifests only (no process).
+#[tauri::command]
+pub async fn home_overview(core: State<'_, Core>, paths: Vec<String>) -> Result<Vec<Overview>, String> {
+    let mut out = Vec::new();
+    for path in paths {
+        let root = PathBuf::from(&path);
+        let windows = {
+            let a = core.app.lock().unwrap();
+            a.workspace_by_root(&root).map_or(0, |ws| a.windows_of(ws).len())
+        };
+        let stack = if root.is_dir() { absinthe_project::detect(core.fs.as_ref(), &root).await.technologies.into_iter().filter(|t| t.id != "compose").take(2).map(|t| t.label).collect() } else { Vec::new() };
+        out.push(Overview { path, stack, windows });
+    }
+    Ok(out)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    profile: absinthe_project::ProjectProfile,
+    ms: u64,
+    /// `None`: the project has no Docker service, so it was not asked.
+    docker_running: Option<bool>,
+}
+
+/// « Ce que j'ai détecté dans … »: the detection of a project that is not open, and nothing is written in it.
+#[tauri::command]
+pub async fn home_detect(core: State<'_, Core>, path: String) -> Result<Found, String> {
+    let root = PathBuf::from(path);
+    if !root.is_dir() {
+        return Err("le dossier n'existe plus".into());
+    }
+    let t = std::time::Instant::now();
+    let profile = absinthe_project::detect(core.fs.as_ref(), &root).await;
+    let ms = t.elapsed().as_millis() as u64;
+    let docker_running = if profile.services.is_empty() { None } else { Some(crate::docker::is_running().await) };
+    Ok(Found { profile, ms, docker_running })
+}
+
+static CLONES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>> = std::sync::LazyLock::new(Default::default);
+
+/// Clones `url` into `parent` (progress as `cloneProgress` events for `id`); the new folder's path.
+#[tauri::command]
+pub async fn git_clone(core: State<'_, Core>, window: WindowId, id: String, url: String, parent: String) -> Result<String, String> {
+    let token = tokio_util::sync::CancellationToken::new();
+    CLONES.lock().unwrap().insert(id.clone(), token.clone());
+    let (sink, w, i) = (core.sink.clone(), window, id.clone());
+    let progress = move |line: String| sink.to_window(&w, absinthe_core::events::CoreEvent::CloneProgress { id: i.clone(), line });
+    let out = absinthe_git::clone::clone(&url, Path::new(&parent), None, &token, &progress).await;
+    CLONES.lock().unwrap().remove(&id);
+    out.map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+pub fn git_clone_cancel(id: String) {
+    if let Some(t) = CLONES.lock().unwrap().get(&id) {
+        t.cancel();
+    }
+}

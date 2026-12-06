@@ -74,6 +74,11 @@ pub fn warm(app: AppHandle) {
     });
 }
 
+/// Docker answers (what the home screen says about a project with services).
+pub(crate) async fn is_running() -> bool {
+    matches!(detect::detect(&env()).await, DockerState::Running { .. })
+}
+
 fn env() -> DetectEnv {
     DetectEnv {
         docker_host: std::env::var("DOCKER_HOST").ok(),

@@ -86,6 +86,8 @@ pub enum CoreEvent {
     DbChanged,
     /// A step of creating a test database (« Téléchargement de l'image… », « En attente du serveur… »).
     DbProvision { step: String },
+    /// A progress line of `git clone` (the clone `id` the window started).
+    CloneProgress { id: String, line: String },
     /// The project's active environment changed: new terminals and tasks start with its variables.
     EnvironmentChanged { workspace: WorkspaceId, name: String },
     /// A SQL console's statement went on (`absinthe` `db::Update`: statement started, columns, rows, state).
