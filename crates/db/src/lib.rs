@@ -4,10 +4,14 @@
 pub mod driver;
 pub mod export;
 pub mod history;
+pub mod mysql;
+pub mod postgres;
 pub mod profile;
+pub mod redis_kv;
 pub mod result;
 pub mod sql;
 pub mod sqlite;
+pub mod tls;
 
 use serde::{Deserialize, Serialize};
 

@@ -152,3 +152,50 @@ impl Drop for QueryHandle {
         }
     }
 }
+
+/// A stop signal shared by a handle and the task that feeds it: raised once, seen by a task that waits for room.
+#[derive(Default)]
+pub struct Stop {
+    raised: std::sync::atomic::AtomicBool,
+    finished: std::sync::atomic::AtomicBool,
+    notify: tokio::sync::Notify,
+}
+
+impl Stop {
+    pub fn raise(&self) {
+        self.raised.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.notify.notify_waiters();
+    }
+
+    /// The task that feeds the handle is over: there is nothing left to stop at the server (a late cancel request
+    /// would hit whatever runs next on the connection).
+    pub fn finish(&self) {
+        self.finished.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.finished.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn is_raised(&self) -> bool {
+        self.raised.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub async fn raised(&self) {
+        loop {
+            let waiting = self.notify.notified();
+            if self.is_raised() {
+                return;
+            }
+            waiting.await;
+        }
+    }
+
+    /// Sends `ev` unless stopped first (or the reader is gone): whether it went.
+    pub async fn send(&self, tx: &mpsc::Sender<Event>, ev: Event) -> bool {
+        tokio::select! {
+            r = tx.send(ev) => r.is_ok(),
+            () = self.raised() => false,
+        }
+    }
+}
