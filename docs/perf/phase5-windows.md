@@ -23,5 +23,5 @@ Notes :
 
 Démarrage, événement Docker → liste (100 conteneurs du faux moteur), journaux à 10 000 lignes/s, grille 100 000 × 30,
 10 M de lignes, schéma de 5 000 tables, fichier distant 100 Kio / dossier de 1 000 entrées sur lien de 50 ms, écho du
-terminal distant, reconnexion, mémoire par connexion SSH, taille de l'installateur. Le distant n'étant pas intégré à
-l'interface, ses mesures n'ont pas de sens avant la Task 11.
+terminal distant, reconnexion, mémoire par connexion SSH, taille de l'installateur. Le distant est intégré mais ses mesures
+n'ont pas été prises (pas de lien à latence contrôlée ici).

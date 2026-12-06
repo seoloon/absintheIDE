@@ -39,31 +39,38 @@ l'utilisateur, clé changée = refus quoi qu'il réponde, mot de passe et phrase
 langage. Les tests contre un vrai `sshd` sont `#[ignore]` (`ABSINTHE_TEST_SSHD=127.0.0.1:2222`, image
 `crates/remote/tests/sshd/Dockerfile`).
 
-**Pas fait** :
+Fait depuis, testé contre un vrai `sshd` (Docker) : projet distant complet (`ssh://hôte/dossier`, chemins virtuels
+`/@ssh/<hôte>/…`, `RoutingFs`), Git (`git` sur l'hôte), surveillance par sondage (~2 s, `find` GNU), recherche
+(`rg` sur l'hôte), terminal PTY distant, serveurs de langage (traduction des URI par un tube), tunnels (`ssh -L`),
+`ProxyJump`, reconnexion automatique (1, 2, 4… 30 s), bases de données par tunnel, Docker distant par canal
+`direct-streamlocal` (aucun port local). Interface : boîte « Se connecter en SSH », dialogue « Hôtes SSH » (état,
+connexion, ports en écoute avec redirection, processus), cartes de questions (clé d'hôte, phrase secrète, mot de
+passe) affichées dans la fenêtre même après une coupure, indicateur dans la barre d'état, badge « Distant » dans les
+projets récents.
 
-- [ ] **Projet distant, premier jet** : « Se connecter en SSH » (accueil) demande l'hôte (liste de `~/.ssh/config`) et
-  un dossier absolu, pose les questions (clé d'hôte, phrase secrète, mot de passe) dans la boîte, puis ouvre
-  `ssh://hôte/dossier`. Les chemins distants du cœur sont `/@ssh/<hôte>/…` (`core::host::virtual_path`) : `Path::join`
-  & co. fonctionnent, `RoutingFs` envoie chaque chemin à son hôte (test réel contre `sshd`). **Jamais essayé dans
-  l'interface** (pas de session SSH réelle ici) : à vérifier (explorateur, ouvrir/enregistrer un fichier).
-  Ne passent **pas** encore par l'hôte (ils lisent le disque local, donc inertes ou en erreur sur un projet distant) :
-  surveillance des fichiers, Git, détection / tâches, recherche, serveurs de langage, terminal, agents, bases.
-- [ ] Task 9 : pas d'agent SSH (Pageant, agent OpenSSH de Windows), pas de `ProxyJump` / `ProxyCommand` à la connexion
-  (lus dans la configuration, pas utilisés), pas de clavier interactif, pas de reconnexion automatique, pas de
-  redirection de ports (`forward`).
-- [ ] Task 10 : pas de PTY distant, de lanceur de serveurs de langage, de Git, de surveillance (`inotifywait`), de
-  recherche ni de liste de fichiers distants.
-- [ ] Task 11 : seule la boîte « Se connecter en SSH » existe (pas de panneau Hôtes, hors ligne, processus, ports,
-  indicateur de la barre d'état, badge « Distant », reconnexion).
-- [ ] Task 12 : tunnels des bases, Docker et agents distants.
-- [ ] Vérifications réelles prévues : Pageant et agent OpenSSH de Windows, Trousseau macOS, un vrai serveur, coupure
-  Wi-Fi réelle, tunnel vers une vraie base en lecture seule.
+**À vérifier par l'auteur** (jamais fait ici) :
+
+- [ ] **L'interface distante n'a pas été pilotée** (l'instance de vérification n'a pas pu démarrer avec un profil
+  isolé : Volta exige LocalAppData). Tout le chemin GUI est non vu : explorateur, ouverture/enregistrement, dialogue
+  Hôtes, cartes de questions, indicateur, badge. Les tests couvrent le cœur, pas l'écran.
+- [ ] Agent SSH : Pageant, agent OpenSSH de Windows, `SSH_AUTH_SOCK` (code écrit, non essayé contre un vrai agent).
+  Pas de clavier interactif. Les blocs `Match` sont ignorés.
+- [ ] Docker distant contre un vrai démon (socket standard seulement, API figée en 1.44). Compose et « terminal dans
+  un conteneur » restent locaux.
+- [ ] Serveur de langage réel sur un hôte (testé avec un faux serveur seulement).
+- [ ] Agents d'IA : refusés sur un projet distant, avec explication (worktree distant et traduction des chemins ACP
+  non faits).
+- [ ] Bases par tunnel : TLS `verify-full` refusé à travers un tunnel (pas de rétrogradation silencieuse) ; le tunnel
+  n'est pas rouvert tout seul après une reconnexion.
+- [ ] Hors ligne : les documents ouverts restent à l'écran mais l'enregistrement échoue tant que le lien est coupé.
+- [ ] Lien Wi-Fi réellement coupé, Trousseau macOS, tunnel vers une vraie base en lecture seule.
+- [ ] Mesures de la Task 13 pour le distant (latence, écho du terminal, reconnexion, mémoire par connexion) non prises.
 
 ## Accueil (12b)
 
 - [ ] Comparer à `Welcome.png` / `Welcome.light.png` à 1440×900 (clair et sombre).
 - [ ] Absents volontairement : « Nouveau projet depuis un modèle » (décision de l'auteur en attente), « Se connecter en
-  SSH » (Task 11), choix du thème (retiré à la demande de l'auteur : le thème se règle dans Réglages), cases « Suggéré »
+  SSH » (fait depuis), choix du thème (retiré à la demande de l'auteur : le thème se règle dans Réglages), cases « Suggéré »
   de la carte de détection (aucune action réelle derrière), progression de `git clone` affichée mais sans pourcentage.
 - [ ] « Réglages » est une entrée de la colonne de gauche (la maquette n'en a pas) : à valider.
 
