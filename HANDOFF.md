@@ -1,4 +1,4 @@
-# HANDOFF — AbsintheIDE (2026-12-05)
+# HANDOFF — AbsintheIDE (2026-12-06)
 
 À lire en premier par la session suivante. Le reste du contexte est dans le dépôt :
 `CAHIER_DES_CHARGES.md`, `docs/superpowers/specs/` (conceptions), `docs/superpowers/plans/` (feuille de route + plans
@@ -45,6 +45,12 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
   le 2026-12-04** (rappel des choix) :
   - Phase 4 Agents IA (`5d42b95`, `b11badf`) : ACP seulement, un worktree git par session, règles de permission tenues
     par l'IDE (une configuration d'agent du dépôt demande confirmation), raccourcis Ctrl+Maj+A/K, Alt+Maj+Entrée/A/R.
+    **En cours sur la branche `phase4-agents`** (rien de poussé, `main` intact) : **Tasks 1 à 6 faites, revues et
+    approuvées** (1–5 cœur : client ACP, copie de session, propositions, sessions/permissions, branchement ; 6 panneau
+    de conversation, carte de permission, champ de saisie — `7cdc4c8`, `df5e518`, `f139843`). **Task 7 (tableau de bord)
+    commencée puis arrêtée** sur demande de l'auteur (crédits) : modifications partielles **non commitées** dans
+    `crates/agents/src/manager.rs` et `crates/agents/tests/session.rs` — les relire (travail d'un sous-agent arrêté en
+    cours, non revu) puis les garder ou `git checkout --` avant de relancer la Task 7. Restent Tasks 7 à 11.
   - Phase 5 Docker, bases de données, SSH (`8bec938`) : `bollard` + CLI docker, pilotes de bases natifs, `russh`,
     raccourcis Ctrl+Maj+D/U/H.
   - Phase 6 Plugins, sécurité, distribution (`91540c0`, `6581974`) : **l'identifiant `com.seoloon.absinthe` (avec
@@ -61,9 +67,12 @@ la machine car la phase 7 Task 4 les reprend : `.superpowers/sdd/2026-12-02-phas
 `.superpowers/sdd/2026-12-02-phase3-productivite/progress.md`, avec rapports et revues de chaque tâche dans le même
 dossier.
 
-**Prochaine étape : Phase 4 (agents)** — relire son plan selon la règle de révision (`docs/superpowers/plans/README.md`)
-à la lumière de la phase 3 (registre de commandes, confiance par projet : une session d'agent exige un projet de
-confiance, `trust::is_trusted`), pré-contrôle, puis `superpowers:subagent-driven-development`.
+**Prochaine étape : Phase 4, Task 7** (tableau de bord des agents, maquette `Agents.png`), puis 8 à 11, revue finale de
+la branche, puis phases 5 et 6. Registre de la phase 4 : `.superpowers/sdd/2026-12-02-phase4-agents/progress.md`
+(toutes les « Ruling », reports « Carry to T7/T8 » — dont M10 : Renommer / Arrêter / Clore une session doivent avoir
+une entrée visible, et M6 : une acceptation dont l'écriture échoue ne doit pas compter comme acceptée), `preflight.md`
+(constats F1–F35 et décisions par tâche : lire ceux de la tâche avant chaque envoi), `task-N-brief/report/review`.
+Script de brief : `task-brief` du skill subagent-driven-development (`…/superpowers/7.0.2/skills/subagent-driven-development/scripts`).
 
 ## Décisions de l'auteur à respecter
 
@@ -97,6 +106,21 @@ confiance, `trust::is_trusted`), pré-contrôle, puis `superpowers:subagent-driv
   - cscl-ui **v2.2.0** publiée (champ `shortcut` des menus en amont, tag signé sur `coresys-dev/cscl-ui`) ; patch local
     retiré. pnpm 11 exige `allowBuilds` avec l'adresse exacte de l'archive dans `pnpm-workspace.yaml` : à mettre à
     jour à chaque nouvelle version de cscl-ui.
+
+- **Décisions des 2026-12-05 et 06 (session 3)** :
+  - **Builds sur D: uniquement** (C: plein) : `CARGO_TARGET_DIR=D:\DEV\_build\absinthe`, brouillons, clones et données
+    de vérification sous `D:\DEV\_build\scratch\<tâche>`. À rappeler à chaque sous-agent.
+  - cscl-ui **v2.2.1 → v2.2.4** publiées à sa demande (menus bornés et défilants, sous-menus tolérants au survol sans
+    zone morte, focus sur le menu à l'ouverture, sous-menus gardés dans la fenêtre). AbsintheIDE est sur v2.2.4.
+  - Demandes faites hors plan sur `phase4-agents` : barre d'activité en groupes séparés ; icônes de la barre (et
+    « Historique » de Git) glissables sur le dock ; contrôle avant commit (avertissements signalés, erreurs bloquantes
+    sauf « Commiter quand même ») ; icônes sur toutes les entrées de menu (même action → même icône) ; retirer un projet
+    des projets récents (accueil, menu du projet) ; signature « by Seoloon » sur l'accueil.
+  - **Accueil complet selon `Welcome.png`** : ajouté en **phase 5, Task 12b** (après SSH).
+  - **Publication : builds sur les machines de l'auteur, pas de GitHub Actions** (plan et conception phase 6 révisés,
+    `8a4add5`) ; la clé de l'updater ne va jamais dans GitHub.
+  - **« Ouvrir avec Absinthe »** dans le menu clic droit de l'explorateur (Windows : dossiers de tout type et fichiers
+    de code ; macOS : fichiers) : ajouté au plan de la phase 6, Task 11 (installateurs).
 
 ## À valider par l'auteur
 

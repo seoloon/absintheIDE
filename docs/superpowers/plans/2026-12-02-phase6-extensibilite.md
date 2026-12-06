@@ -288,6 +288,14 @@ Révisée le 2026-12-06 à la demande de l'auteur : **les builds de publication 
 - `bump.mjs <version>` : `tauri.conf.json`, `Cargo.toml` (espace de travail et `src-tauri`), `ui/package.json`, section vide de `CHANGELOG.md` ; `check-versions.mjs` échoue si elles divergent.
 - `build.mjs` (lancé par l'auteur sur sa machine, version vérifiée par `check-versions.mjs`, arbre Git propre et étiquette `v<version>` sur `HEAD`) : sous Windows → NSIS (+ MSI si la version n'a pas de suffixe) ; sur le Mac → `aarch64-apple-darwin` et `x86_64-apple-darwin` (DMG + `.app.tar.gz`) ; artefacts de l'updater signés par `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` lues dans l'environnement de l'auteur (absentes → arrêt avec explication) ; fragment `latest-<plateforme>.json` à côté des artefacts ; sortie sous `D:\DEV\_build\release\<version>` (ou l'équivalent sur le Mac).
 - `upload.mjs <version>` : crée ou complète la publication GitHub **brouillon** `v<version>` avec la section du `CHANGELOG.md` et envoie les artefacts de la machine courante (`gh release upload`) ; lancé une fois sur chaque machine.
+- **« Ouvrir avec Absinthe »** (demande de l'auteur, 2026-12-06) : Windows → entrées de menu contextuel par utilisateur
+  posées par l'installateur NSIS (`HKCU\Software\Classes\Directory\shell`, `Directory\Background\shell` et
+  `SystemFileAssociations\<ext>\shell` pour les fichiers de code : `.md .json .jsonc .toml .yaml .yml .rs .ts .tsx .js
+  .jsx .mjs .cjs .html .css .scss .py .go .sql .slint .sh .ps1 .txt …`, liste dans `tauri.conf.json`), retirées à la
+  désinstallation ; Windows 11 : le menu classique (« Afficher plus d'options ») suffit, le menu moderne demande un
+  paquet signé (noté, pas fait). macOS → `CFBundleDocumentTypes` (rôle Editor, sans prise de possession par défaut)
+  pour les mêmes extensions, « Ouvrir avec › Absinthe ». L'IDE reçoit le chemin par l'instance unique existante :
+  dossier → projet, fichier → ouvert dans le projet qui le contient, sinon dans une fenêtre sans projet.
 - `publish-channel.mjs <version> <stable|beta>` : assemble `stable.json` / `beta.json` (clés `windows-x86_64-nsis`, `windows-x86_64-msi`, `darwin-aarch64`, `darwin-x86_64`) depuis la publication et les dépose dans la publication permanente `updates` (`gh release upload --clobber`) ; à lancer par l'auteur une fois le brouillon relu et publié.
 
 - [ ] **Step 0 (revérification) :** clés de configuration NSIS / WiX / DMG et `createUpdaterArtifacts` de Tauri 2, format de `latest.json`, clés de plateforme `-nsis` / `-msi`, refus des versions à suffixe par WiX ; corriger la conception si besoin.
