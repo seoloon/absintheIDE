@@ -156,3 +156,27 @@ async fn remote_search_and_file_list() {
     assert_eq!(absinthe_remote::search::files(&conn, &base).await.unwrap(), ["src/a.rs"]);
     conn.exec(&format!("rm -rf {base}")).await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn remote_terminal_runs_a_shell() {
+    use std::io::{Read, Write};
+    let Some((conn, _keep)) = connect().await else { return };
+    let mut pty = absinthe_remote::pty::open(&conn, "/tmp", &[("VAR".into(), "ok1".into())], 80, 24).await.unwrap();
+    pty.writer.write_all(b"echo \"in:$PWD:$VAR\"\n").unwrap();
+    (pty.resize)(100, 30).unwrap();
+    let mut seen = String::new();
+    let mut buf = [0u8; 4096];
+    let reading = tokio::task::spawn_blocking(move || {
+        while !seen.contains("in:/tmp:ok1\r\n") {
+            let n = pty.reader.read(&mut buf).unwrap();
+            assert!(n > 0, "the shell ended early: {seen}");
+            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
+        pty.writer.write_all(b"exit\n").unwrap();
+        // The reader ends with the shell.
+        while pty.reader.read(&mut buf).unwrap() > 0 {}
+        assert_eq!(pty.child.try_wait().unwrap(), Some(true));
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), reading).await.expect("within 10 s").unwrap();
+}

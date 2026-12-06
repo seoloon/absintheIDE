@@ -196,6 +196,14 @@ impl Connection {
         Ok(channel)
     }
 
+    /// `command` with a PTY of `cols`×`rows` (a terminal).
+    pub async fn open_exec_pty(&self, command: &str, cols: u16, rows: u16) -> Result<russh::Channel<russh::client::Msg>, ConnError> {
+        let channel = self.handle.channel_open_session().await.map_err(other)?;
+        channel.request_pty(true, "xterm-256color", u32::from(cols), u32::from(rows), 0, 0, &[]).await.map_err(other)?;
+        channel.exec(true, command).await.map_err(other)?;
+        Ok(channel)
+    }
+
     /// The SFTP subsystem of this connection.
     pub async fn sftp(&self) -> Result<russh_sftp::client::SftpSession, ConnError> {
         let channel = self.handle.channel_open_session().await.map_err(other)?;

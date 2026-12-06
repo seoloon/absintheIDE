@@ -108,6 +108,6 @@ mod tests {
         let (files, s) = parse("vps", "/srv/x", out, 100);
         assert_eq!((files.len(), s.files, s.matches), (1, 1, 2));
         assert_eq!(files[0].matches[0], LineMatch { line: 2, text: "é😀 foo".into(), ranges: vec![(4, 7)] });
-        assert_eq!(parse("vps", "/srv/x", out, 1).1.truncated, true);
+        assert!(parse("vps", "/srv/x", out, 1).1.truncated);
     }
 }
