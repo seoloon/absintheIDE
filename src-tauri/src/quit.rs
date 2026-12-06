@@ -59,6 +59,12 @@ pub fn request_quit(app: &AppHandle) {
 
 /// Saves every project's layout, then exits (the user confirmed, or nothing would be lost).
 async fn quit_now(app: &AppHandle) {
+    wind_down(app).await;
+    app.exit(0);
+}
+
+/// Everything before the exit, also what an update does before its installer starts: layouts saved, every child process stopped.
+pub async fn wind_down(app: &AppHandle) {
     let wss: Vec<_> = app.state::<Core>().app.lock().unwrap().workspaces().map(|w| w.id).collect();
     let layouts: Vec<_> = wss.iter().filter_map(|ws| snapshot_layout(app, *ws)).collect();
     let store = app.state::<Core>().store.clone();
@@ -80,7 +86,6 @@ async fn quit_now(app: &AppHandle) {
     app.state::<Core>().dap.stop_all().await;
     app.state::<Core>().lsp.shutdown_all().await;
     crate::agents::shutdown(app).await;
-    app.exit(0);
 }
 
 /// The user confirmed quitting despite unsaved documents or running processes.

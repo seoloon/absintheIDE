@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { FolderOpen, Search, Settings, X } from "lucide-react";
 import { Backdrop, Button, Kbd, Modal, useContextMenu, useDialogs } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
@@ -29,9 +31,11 @@ function when(openedAt: number): string {
 }
 
 /** Window without a project — design jet-01 « Accueil », values from screens/Welcome.html.
- * Phase 1: open a folder or a recent project, in this window or a new one. Cloning, templates, SSH and
- * project detection come with later phases; the theme lives in « Réglages ». */
+ * Open a folder or a recent project, in this window or a new one; the theme lives in « Réglages ». */
 export function Home({ windowLabel }: { windowLabel: string }) {
+  // The installed version (the bundle's), never a literal.
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => void getVersion().then(setVersion, () => {}), []);
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -93,7 +97,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
               <div className="flex items-end gap-2.5">
                 {/* Static SVG bundled with the app (brand wordmark), never user content. */}
                 <span aria-label="absinthe" role="img" className="block h-[38px] w-[118px] text-text" dangerouslySetInnerHTML={{ __html: wordmark }} />
-                <span className="mb-[5px] text-xs text-text-muted">version 0.1 · Phase 1</span>
+                <span className="mb-[5px] text-xs text-text-muted">{version && `version ${version}`}</span>
               </div>
               <span className="text-sm text-text-muted max-[900px]:hidden">Code, distillé.</span>
             </div>
@@ -117,7 +121,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                 <Settings size={14} strokeWidth={1.75} /> Réglages
               </button>
               <span className="flex-1" />
-              <span>by Seoloon</span>
+              <button type="button" onClick={() => void openUrl("https://github.com/seoloon").catch(() => {})} className="rounded-[6px] px-1 hover:text-text hover:underline">by Seoloon</button>
             </div>
           </section>
 

@@ -29,6 +29,15 @@ pub enum Density {
     Compact,
 }
 
+/// Which releases « Mises à jour » follows: `Beta` also sees `-beta.N` versions.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -52,6 +61,10 @@ pub struct Settings {
     pub terminal_shell: Option<String>,
     /// « Suggestions » of the terminals (their menu, `Ctrl+Espace`); off: every key goes to the shell.
     pub terminal_suggestions: bool,
+    /// « Canal » of the IDE's updates.
+    pub update_channel: UpdateChannel,
+    /// « Rechercher les mises à jour automatiquement » (60 s after startup, then every 24 h); the only automatic network access.
+    pub update_auto_check: bool,
 }
 
 impl Default for Settings {
@@ -68,6 +81,8 @@ impl Default for Settings {
             shell_integration: true,
             terminal_shell: None,
             terminal_suggestions: true,
+            update_channel: UpdateChannel::default(),
+            update_auto_check: true,
         }
     }
 }
@@ -137,7 +152,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false };
+        let s = Settings { theme: Theme::System, density: Density::Compact, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, update_channel: UpdateChannel::Beta, update_auto_check: false };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }

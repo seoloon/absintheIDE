@@ -13,6 +13,7 @@ import { useGit } from "../git/gitStore";
 import { settings } from "../lib/settings";
 import { dismissTrust, useRestricted } from "../project/projectStore";
 import { useTrustActions } from "./TrustBanner";
+import { UpdateStatus } from "./UpdateStatus";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
@@ -65,6 +66,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
         </>
       )}
       <div className="flex-1" />
+      <UpdateStatus />
       {ed && (
         <>
           <span className={item}>Ln {ed.line}, Col {ed.col}</span>

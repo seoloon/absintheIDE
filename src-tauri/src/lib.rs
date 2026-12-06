@@ -18,6 +18,7 @@ mod state;
 mod status;
 mod term_complete;
 mod terminals;
+mod update;
 mod watcher;
 mod windows;
 
@@ -127,6 +128,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(chrome::TrafficLights::default())
         .manage(watcher::Watchers::default())
         .manage(git::Picked::default())
@@ -145,6 +147,7 @@ pub fn run() {
             let config_dir = lsp::config_dir(app.path().app_config_dir()?);
             app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
             agents::setup(app.handle(), data_dir.clone(), config_dir.clone());
+            update::setup(app.handle());
             // The trusted folders, resolved in the background (`Trust::load` reads none: startup never waits on a share).
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move { project::resolve_trust(&handle, std::time::Duration::ZERO).await });
@@ -311,6 +314,10 @@ pub fn run() {
             settings::set_keybindings,
             settings::open_keybindings,
             quit::quit_app,
+            update::update_state,
+            update::update_check,
+            update::update_download,
+            update::update_install,
             agents::agents_detect,
             agents::sessions_list,
             agents::agents_specs,

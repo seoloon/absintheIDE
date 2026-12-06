@@ -11,7 +11,18 @@
   },
   "app": {
     "windows": [
-      { "label": "home", "create": false, "title": "Absinthe", "width": 1280, "height": 720, "minWidth": 720, "minHeight": 480, "decorations": false, "dragDropEnabled": false, "browserAcceleratorKeys": false }
+      {
+        "label": "home",
+        "create": false,
+        "title": "Absinthe",
+        "width": 1280,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 480,
+        "decorations": false,
+        "dragDropEnabled": false,
+        "browserAcceleratorKeys": false
+      }
     ],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
@@ -20,7 +31,55 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "resources": { "resources/servers/": "servers/", "../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md" },
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "resources": {
+      "resources/servers/": "servers/",
+      "../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true,
+    "licenseFile": "../LICENSE",
+    "publisher": "Seoloon",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "French"
+        ],
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp",
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "macOS": {
+      "dmg": {
+        "background": "installer/dmg-background.png",
+        "windowSize": {
+          "width": 660,
+          "height": 400
+        },
+        "appPosition": {
+          "x": 170,
+          "y": 200
+        },
+        "applicationFolderPosition": {
+          "x": 490,
+          "y": 200
+        }
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk4Q0RBNTBCMzgyMTE5N0MKUldSOEdTRTRDNlhObUt2eGlNYTB1NWZhb0RnWGkzYURYY1RSYVZqM1NxNTFIbWxmN1hLNHhBdGkK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

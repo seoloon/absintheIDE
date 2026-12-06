@@ -41,7 +41,7 @@ function inline(tokens: Token[] | undefined, follow: Follow, fallback = ""): Rea
         );
       }
       case "image": {
-        // shortcut: images are not loaded in Phase 1 (would need a scoped asset protocol); the alt text stands in.
+        // shortcut: images are not loaded (would need a scoped asset protocol); the alt text stands in.
         const img = tok as Tokens.Image;
         return (
           <span key={i} title={img.href} className="inline-flex items-center gap-1 rounded-[4px] border border-border px-1.5 text-[0.9em] text-text-muted">

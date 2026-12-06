@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 /** User settings: stored by the core (settings.json), shared by every window. */
 export type Theme = "dark" | "light" | "system";
+export type UpdateChannel = "stable" | "beta";
 export type Density = "comfortable" | "compact";
 /** `formatOnSave`: the `FORMAT_LANGUAGES` formatted before saving. */
 /** `gitPath`: the `git` to run (`null`: the PATH's, then the IDE's MinGit); `gitFetchMinutes`: 0 = never. */
@@ -11,11 +12,12 @@ export interface Settings {
   theme: Theme; density: Density; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[];
   gitPath: string | null; gitFetchMinutes: number; gitForceWithLease: boolean;
   shellIntegration: boolean; terminalShell: string | null; terminalSuggestions: boolean;
+  updateChannel: UpdateChannel; updateAutoCheck: boolean;
 }
 
 let current: Settings = {
   theme: "dark", density: "comfortable", inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
-  shellIntegration: true, terminalShell: null, terminalSuggestions: true,
+  shellIntegration: true, terminalShell: null, terminalSuggestions: true, updateChannel: "stable", updateAutoCheck: true,
 };
 
 /** « Formater à l'enregistrement », by language: the files of each. */

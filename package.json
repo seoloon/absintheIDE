@@ -10,7 +10,12 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "tauri": "tauri",
     "app:dev": "tauri dev",
-    "app:build": "tauri build"
+    "app:build": "tauri build",
+    "release:bump": "node scripts/release/bump.mjs",
+    "release:check": "node scripts/release/check-versions.mjs",
+    "release:build": "node scripts/release/build.mjs",
+    "release:upload": "node scripts/release/upload.mjs",
+    "release:channel": "node scripts/release/publish-channel.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"

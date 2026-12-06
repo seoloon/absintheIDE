@@ -3,7 +3,7 @@ import { useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui"
 import { toggleComment } from "@codemirror/commands";
 import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
-  CircleAlert, CircleDot, CloudDownload, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
+  CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
   MessageSquarePlus, Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Sparkles, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
@@ -35,6 +35,7 @@ import { setQuickWindow } from "./quickActions";
 import { runDepAction } from "../deps/DependenciesPanel";
 import { deps as depsCore } from "../deps/depsStore";
 import { askSettingsTab } from "../settings/SettingsPanel";
+import { updateCore } from "../update/updateStore";
 import { terminalSuggestions } from "../terminal/TerminalPanel";
 import { invoke } from "@tauri-apps/api/core";
 import { useAgentSpecs } from "../agents/agentsStore";
@@ -136,6 +137,7 @@ shortcut("settings", "Réglages", Settings2);
 const settingsTab = (tab: Parameters<typeof askSettingsTab>[0]) => (d: Deps) => { d.wb.runShortcut("settings"); askSettingsTab(tab); };
 define({ id: "settings.keys", title: "Réglages › Raccourcis", category: "Réglages", icon: Keyboard, run: settingsTab("keys") });
 define({ id: "settings.keybindingsFile", title: "Ouvrir keybindings.json", category: "Réglages", icon: FileJson, run: (d) => invoke("open_keybindings").catch(d.fail) });
+define({ id: "settings.updates", title: "Rechercher les mises à jour", category: "Réglages", icon: CircleArrowUp, run: (d) => { settingsTab("updates")(d); return updateCore.check().catch(() => {}); } });
 define({ id: "settings.security", title: "Réglages › Sécurité", category: "Réglages", icon: ShieldCheck, run: settingsTab("security") });
 define({ id: "view.files", title: "Explorateur", category: "Affichage", icon: Files, run: (d) => d.wb.showPanel("files") });
 shortcut("searchPanel", "Recherche", Search);
