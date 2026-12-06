@@ -783,6 +783,8 @@ pub async fn db_provision(app: AppHandle, core: State<'_, Core>, secrets: State<
     };
     let mut p = Profile::new(&new_id(&spec.name), spec.name.trim(), kind);
     (p.host, p.port, p.user, p.database) = (Some("127.0.0.1".into()), Some(plan.host_port), plan.user.clone(), plan.database.clone());
+    // A container of an SSH host listens on that host's loopback: the connection goes through the host.
+    p.ssh = crate::docker::current_host(&core);
     (p.ssl, p.container, p.temporary, p.project) = (profile::SslMode::Disable, Some(container.clone()), !spec.persistent, Some(project));
     // The server needs a moment (an image's first start initialises its data): wait for a real connection.
     progress("En attente du serveur…".into());

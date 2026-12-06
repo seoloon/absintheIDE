@@ -8,7 +8,7 @@ import { Tooltip } from "../lib/Tooltip";
 import { PanelHeading } from "../dock/PanelHeading";
 import { useWorkbench } from "../workbench/context";
 import { blockedLabel, useRestricted } from "../project/projectStore";
-import { docker, followLogs, reopen, setStats, startDocker, useDocker } from "./dockerStore";
+import { docker, followLogs, reopen, setStats, startDocker, useDocker, switchHost } from "./dockerStore";
 import { groupContainers, logTime, stripAnsi, subtitle, type ComposeInfo, type DockerContainer, type DockerView, type Group, type LogLine } from "./dockerModel";
 
 type Tab = "containers" | "images" | "volumes" | "networks";
@@ -126,6 +126,22 @@ function LogsBox({ container, lines, follow, setFollow }: { container: string | 
 
 /** « Docker » (jet-01 Data, right column): the engine's containers (Compose projects, then the others), images, volumes
  * and networks; the selected container's log; every action in the menus, nothing removed without naming it. */
+/** « Machine »: this computer's Docker, or a connected SSH host's (hidden while none is connected). */
+function HostPicker() {
+  const [hosts, setHosts] = useState<{ current: string | null; connected: string[] }>({ current: null, connected: [] });
+  const load = useCallback(() => void docker.hosts().then(setHosts), []);
+  useEffect(load, [load]);
+  if (hosts.connected.length === 0 && !hosts.current) return null;
+  return (
+    <select aria-label="Machine" value={hosts.current ?? ""} onFocus={load}
+      onChange={(e) => { const h = e.target.value || null; setHosts((o) => ({ ...o, current: h })); void switchHost(h); }}
+      className="h-6 max-w-[140px] rounded-md border border-border bg-surface-raised px-1 text-[11px] normal-case tracking-normal text-text">
+      <option value="">Cet ordinateur</option>
+      {hosts.connected.map((h) => <option key={h} value={h}>{h}</option>)}
+    </select>
+  );
+}
+
 export function DockerPanel(props: IDockviewPanelProps) {
   const { windowLabel } = useWorkbench();
   const fail = useFail();
@@ -307,6 +323,7 @@ export function DockerPanel(props: IDockviewPanelProps) {
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Docker</span>
+        <HostPicker />
         <span className={`${badge} ${badgeClass}`}>{badgeText}</span>
       </PanelHeading>
       {running && (

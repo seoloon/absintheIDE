@@ -14,6 +14,13 @@ pub fn connection(alias: &str) -> Option<Arc<Connection>> {
     CONNECTIONS.lock().unwrap().get(alias).cloned()
 }
 
+/// The aliases of the hosts connected now.
+pub fn connected() -> Vec<String> {
+    let mut v: Vec<String> = CONNECTIONS.lock().unwrap().keys().cloned().collect();
+    v.sort();
+    v
+}
+
 pub fn forget(alias: &str) {
     CONNECTIONS.lock().unwrap().remove(alias);
 }

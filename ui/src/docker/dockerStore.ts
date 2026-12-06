@@ -9,6 +9,8 @@ import type { ComposeInfo, DockerView, LogLine, Stats, TerminalRequest } from ".
 
 export const docker = {
   open: () => invoke<DockerView>("docker_open"),
+  hosts: () => invoke<{ current: string | null; connected: string[] }>("docker_hosts"),
+  useHost: (host: string | null) => invoke<DockerView>("docker_use_host", { host }),
   act: (id: string, action: "start" | "stop" | "restart" | "remove", confirm: string | null = null, volumes = false) => invoke<void>("docker_act", { id, action, confirm, volumes }),
   logs: (id: string | null) => invoke<void>("docker_logs", { id }),
   stats: (ids: string[]) => invoke<Stats[]>("docker_stats", { ids }),
@@ -44,6 +46,8 @@ export function startDocker(windowLabel: string): () => void {
 }
 
 /** « Réessayer »: detects the engine again (while nothing is watched). */
+/** « Machine »: shows the Docker of an SSH host (`null`: this machine). */
+export const switchHost = (host: string | null) => docker.useHost(host).then((v) => { view = v; failure = null; logs = { container: null, lines: [] }; publish(); }, (e) => { failure = String(e); publish(); });
 export const reopen = () => docker.open().then((v) => { if (!view || view.state.kind !== "running") { view = v; failure = null; publish(); } }, (e) => { failure = String(e); publish(); });
 
 /** Follows `id`'s log (`null`: stops); the lines shown start again from the container's last ones. */

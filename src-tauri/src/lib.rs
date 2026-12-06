@@ -220,6 +220,8 @@ pub fn run() {
             projects::recent_projects,
             projects::home_overview,
             projects::home_detect,
+            docker::docker_hosts,
+            docker::docker_use_host,
             ssh::ssh_hosts,
             ssh::ssh_answer,
             ssh::ssh_connect,
