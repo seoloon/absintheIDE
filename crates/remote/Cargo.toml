@@ -1,0 +1,15 @@
+[package]
+name = "absinthe-remote"
+description = "AbsintheIDE remote development: OpenSSH configuration, known hosts, SSH connections, remote files and processes. No Tauri dependency."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+hmac = "0.13.0"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
