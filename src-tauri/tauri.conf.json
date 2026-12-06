@@ -60,6 +60,7 @@
       }
     },
     "macOS": {
+      "signingIdentity": "-",
       "dmg": {
         "background": "../docs/design/jet-02/png/dmg-background-dark.png",
         "windowSize": {
