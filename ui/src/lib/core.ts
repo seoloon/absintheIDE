@@ -54,6 +54,7 @@ export type CoreEvent =
   | { type: "dbChanged" }
   | { type: "dbProvision"; step: string }
   | { type: "cloneProgress"; id: string; line: string }
+  | { type: "sshPrompt"; id: string; alias: string; prompt: unknown }
   | { type: "environmentChanged"; workspace: number; name: string }
   | { type: "dbQuery"; console: string; update: unknown }
   | { type: "dockerView"; view: unknown }
@@ -225,6 +226,9 @@ export const core = {
   recentProjects: () => invoke<RecentProject[]>("recent_projects"),
   homeOverview: (paths: string[]) => invoke<HomeOverview[]>("home_overview", { paths }),
   homeDetect: (path: string) => invoke<HomeFound>("home_detect", { path }),
+  sshHosts: () => invoke<string[]>("ssh_hosts"),
+  sshConnect: (window: string, alias: string) => invoke<void>("ssh_connect", { window, alias }),
+  sshAnswer: (id: string, yes: boolean, secret?: string) => invoke<void>("ssh_answer", { id, yes, secret }),
   gitClone: (window: string, id: string, url: string, parent: string) => invoke<string>("git_clone", { window, id, url, parent }),
   gitCloneCancel: (id: string) => invoke<void>("git_clone_cancel", { id }),
   forgetRecentProject: (path: string) => invoke<void>("forget_recent_project", { path }),

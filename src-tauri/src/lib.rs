@@ -17,6 +17,7 @@ mod quit;
 mod search;
 mod secrets;
 mod settings;
+mod ssh;
 mod state;
 mod status;
 mod term_complete;
@@ -219,6 +220,10 @@ pub fn run() {
             projects::recent_projects,
             projects::home_overview,
             projects::home_detect,
+            ssh::ssh_hosts,
+            ssh::ssh_answer,
+            ssh::ssh_connect,
+            ssh::ssh_disconnect,
             projects::git_clone,
             projects::git_clone_cancel,
             projects::forget_recent_project,

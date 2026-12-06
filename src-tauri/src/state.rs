@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use absinthe_core::app::App;
 use absinthe_core::events::{CoreEvent, EventSink};
-use absinthe_core::fs::{Fs, LocalFs};
+use absinthe_core::fs::Fs;
 use absinthe_core::ids::{WindowId, WorkspaceId};
 use absinthe_core::persist::Store;
 use absinthe_core::trust::Trust;
@@ -15,6 +15,8 @@ pub struct Core {
     pub app: Mutex<App>,
     pub store: Arc<Store>,
     pub fs: Arc<dyn Fs>,
+    /// This machine and the SSH hosts connected: where a project's files and processes are.
+    pub hosts: Arc<absinthe_core::host::Hosts>,
     /// What `fs` changed lately: not an agent's change of the project (conception §4.7).
     pub written: Arc<crate::agents::outside::Written>,
     pub sink: Arc<dyn EventSink>,
@@ -56,7 +58,8 @@ pub struct Core {
 impl Core {
     pub fn new(app: AppHandle, data_dir: std::path::PathBuf, config_dir: &std::path::Path) -> Self {
         let written = Arc::new(crate::agents::outside::Written::default());
-        let fs: Arc<dyn Fs> = Arc::new(crate::agents::outside::RecordingFs { inner: LocalFs, written: written.clone() });
+        let hosts = absinthe_core::host::Hosts::new();
+        let fs: Arc<dyn Fs> = Arc::new(crate::agents::outside::RecordingFs { inner: absinthe_core::host::RoutingFs(hosts.clone()), written: written.clone() });
         let sink: Arc<dyn EventSink> = Arc::new(TauriSink(app.clone()));
         let servers = Dirs { updated: Some(data_dir.join("servers")), bundled: app.path().resource_dir().ok().map(|r| r.join("servers").join(PLATFORM)) };
         let store = Arc::new(Store::new(data_dir));
@@ -68,6 +71,7 @@ impl Core {
             app: Mutex::new(App::new()),
             store: store.clone(),
             fs,
+            hosts,
             written,
             sink: sink.clone(),
             docks: Mutex::new(HashMap::new()),

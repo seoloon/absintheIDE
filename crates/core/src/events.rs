@@ -86,6 +86,8 @@ pub enum CoreEvent {
     DbChanged,
     /// A step of creating a test database (« Téléchargement de l'image… », « En attente du serveur… »).
     DbProvision { step: String },
+    /// A question of an SSH connection (host key, passphrase, password) for the window that connects; answered by `ssh_answer`.
+    SshPrompt { id: String, alias: String, prompt: serde_json::Value },
     /// A progress line of `git clone` (the clone `id` the window started).
     CloneProgress { id: String, line: String },
     /// The project's active environment changed: new terminals and tasks start with its variables.

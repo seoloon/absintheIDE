@@ -43,11 +43,20 @@ const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 /// (the UI asked for confirmation first); a window without project is reused.
 #[tauri::command]
 pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>, target: Target) -> Result<WindowId, String> {
-    let root = dunce::canonicalize(&path).map_err(|e| format!("{path} : {e}"))?;
-    if !root.is_dir() {
-        return Err(format!("{} n'est pas un dossier", root.display()));
-    }
     let core = app.state::<Core>();
+    let remote = path.starts_with("ssh://");
+    let root = if remote {
+        let root = absinthe_core::host::ProjectUri::parse(&path)?.to_path()?;
+        // The host must be connected, and the folder readable there.
+        core.fs.read_dir(&root).await.map_err(|e| format!("{path} : {e}"))?;
+        root
+    } else {
+        let root = dunce::canonicalize(&path).map_err(|e| format!("{path} : {e}"))?;
+        if !root.is_dir() {
+            return Err(format!("{} n'est pas un dossier", root.display()));
+        }
+        root
+    };
     let existing = core.app.lock().unwrap().workspace_by_root(&root);
     if let Some(ws) = existing {
         let first = core.app.lock().unwrap().windows_of(ws).into_iter().next();
@@ -72,12 +81,15 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
     // Its trust is read as it opens (Git, servers, the banner): the trusted folders not resolved yet first, briefly.
     crate::project::resolve_trust(&app, RESOLVE_WAIT).await;
     let ws = core.app.lock().unwrap().open_workspace(root.clone());
-    crate::watcher::watch(&app, ws, root.clone());
-    tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
-    crate::project::refresh(&app, ws);
+    // shortcut: a remote project has no file watcher, Git, detection or tasks yet (they read the local disk).
+    if !remote {
+        crate::watcher::watch(&app, ws, root.clone());
+        tauri::async_runtime::spawn(crate::git::open(app.clone(), ws));
+        crate::project::refresh(&app, ws);
+    }
     let name = core.app.lock().unwrap().workspace(ws).map(|w| w.name.clone()).unwrap_or_default();
     let store = core.store.clone();
-    let (recent_root, recent_name) = (root.display().to_string(), name.clone());
+    let (recent_root, recent_name) = (if remote { path.clone() } else { root.display().to_string() }, name.clone());
     let layout_root = root.clone();
     let breakpoints = core.breakpoints.clone();
     let layout = tauri::async_runtime::spawn_blocking(move || {

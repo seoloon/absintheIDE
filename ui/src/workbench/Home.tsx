@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppModal } from "../lib/AppModal";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { FolderOpen, GitBranch, Search, Settings, X } from "lucide-react";
+import { FolderOpen, GitBranch, Server, Search, Settings, X } from "lucide-react";
 import { Button, Kbd, useContextMenu, useDialogs } from "@coresys/cscl-ui";
 import { WanderingDots } from "./WanderingDots";
 import { Tooltip } from "../lib/Tooltip";
@@ -12,6 +12,7 @@ import { Mark } from "../brand/Mark";
 import wordmark from "../brand/wordmark.svg?raw";
 import { core, type HomeFound, type HomeOverview, type RecentProject } from "../lib/core";
 import { CloneDialog } from "./home/CloneDialog";
+import { SshDialog } from "./home/SshDialog";
 import { DetectionCard } from "./home/DetectionCard";
 import { SettingsTabs, type SettingsTab } from "../settings/SettingsPanel";
 import { isMac } from "./keymap";
@@ -54,6 +55,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
   const [target, setTarget] = useState<"thisWindow" | "newWindow">("thisWindow");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cloning, setCloning] = useState(false);
+  const [ssh, setSsh] = useState(false);
   const [overview, setOverview] = useState<Record<string, HomeOverview>>({});
   const [found, setFound] = useState<HomeFound | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
@@ -136,6 +138,10 @@ export function Home({ windowLabel }: { windowLabel: string }) {
               <button type="button" onClick={() => setCloning(true)} className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover">
                 <GitBranch size={16} strokeWidth={1.75} className="text-text-muted" />
                 <span className="flex-1 text-left">Cloner un dépôt</span>
+              </button>
+              <button type="button" onClick={() => setSsh(true)} className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover">
+                <Server size={16} strokeWidth={1.75} className="text-text-muted" />
+                <span className="flex-1 text-left">Se connecter en SSH</span>
               </button>
               <button type="button" onClick={() => setSettingsOpen(true)} className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover">
                 <Settings size={16} strokeWidth={1.75} className="text-text-muted" />
@@ -221,6 +227,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
         </div>
       </div>
       {menu.element}
+      {ssh && <SshDialog windowLabel={windowLabel} onClose={() => setSsh(false)} onDone={(u) => { setSsh(false); void open(u); }} />}
       {cloning && <CloneDialog windowLabel={windowLabel} onClose={() => setCloning(false)} onDone={(p) => { setCloning(false); void open(p); }} />}
       {settingsOpen && (
         <AppModal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title" className="max-w-[760px] p-0">

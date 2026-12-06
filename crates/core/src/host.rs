@@ -137,6 +137,141 @@ impl ProjectHost {
     }
 }
 
+/// The marker folder under which a remote project's files live in the core's `Path`s: `/@ssh/<host>/srv/x/a.rs`
+/// (`\@ssh\<host>\srv\x\a.rs` on Windows). Every `Path` operation (join, parent, strip_prefix, file_name) then works as
+/// for a local path, with the OS's own separator; only the host boundary (`RoutingFs`) converts to the POSIX string.
+const MARKER: &str = "@ssh";
+
+/// The core's path for `posix` (absolute, `/`-separated) on SSH host `host`.
+pub fn virtual_path(host: &str, posix: &str) -> Result<std::path::PathBuf, String> {
+    let posix = normalize(posix)?;
+    let mut p = std::path::PathBuf::from(std::path::MAIN_SEPARATOR_STR);
+    p.push(MARKER);
+    p.push(host);
+    for part in posix.split('/').filter(|s| !s.is_empty()) {
+        p.push(part);
+    }
+    Ok(p)
+}
+
+/// `(host, POSIX path)` of a path made by `virtual_path`; `None` for a local path.
+pub fn split_virtual(p: &Path) -> Option<(String, String)> {
+    use std::path::Component;
+    let mut it = p.components();
+    if !matches!(it.next()?, Component::RootDir) {
+        return None;
+    }
+    let (Component::Normal(m), Component::Normal(h)) = (it.next()?, it.next()?) else { return None };
+    if m != MARKER {
+        return None;
+    }
+    let rest: Vec<String> = it.filter_map(|c| match c { Component::Normal(n) => Some(n.to_string_lossy().into_owned()), _ => None }).collect();
+    Some((h.to_string_lossy().into_owned(), format!("/{}", rest.join("/"))))
+}
+
+impl ProjectUri {
+    /// The core's path of this project's folder (`D:\x` as it is for a local one).
+    pub fn to_path(&self) -> Result<std::path::PathBuf, String> {
+        match &self.host {
+            HostId::Local => Ok(std::path::PathBuf::from(&self.path)),
+            HostId::Ssh(h) => virtual_path(h, &self.path),
+        }
+    }
+
+    /// The address of a core path (`ssh://host/…` for a remote one).
+    pub fn from_path(p: &Path) -> Self {
+        match split_virtual(p) {
+            Some((h, path)) => Self { host: HostId::Ssh(h), path },
+            None => Self { host: HostId::Local, path: p.to_string_lossy().into_owned() },
+        }
+    }
+}
+
+/// The hosts projects live on: this machine and the SSH hosts connected so far.
+pub struct Hosts {
+    local: Arc<ProjectHost>,
+    remotes: std::sync::RwLock<std::collections::HashMap<String, Arc<ProjectHost>>>,
+}
+
+impl Hosts {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self { local: ProjectHost::local(), remotes: Default::default() })
+    }
+
+    pub fn register(&self, alias: &str, host: Arc<ProjectHost>) {
+        self.remotes.write().unwrap().insert(alias.to_string(), host);
+    }
+
+    pub fn remove(&self, alias: &str) {
+        self.remotes.write().unwrap().remove(alias);
+    }
+
+    pub fn remote(&self, alias: &str) -> Option<Arc<ProjectHost>> {
+        self.remotes.read().unwrap().get(alias).cloned()
+    }
+
+    /// The host `path` belongs to; `Err` for an SSH host that is not connected (never a silent fall back to the local disk).
+    pub fn of(&self, path: &Path) -> io::Result<(Arc<ProjectHost>, std::path::PathBuf)> {
+        match split_virtual(path) {
+            None => Ok((self.local.clone(), path.to_path_buf())),
+            Some((h, posix)) => {
+                let host = self.remote(&h).ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, format!("l'hôte « {h} » n'est pas connecté")))?;
+                Ok((host, std::path::PathBuf::from(posix)))
+            }
+        }
+    }
+}
+
+/// `Fs` that sends each path to its host: the project's files wherever they are, with no caller changed. A remote host
+/// receives the POSIX form (`/srv/x/a.rs`) of the path.
+pub struct RoutingFs(pub Arc<Hosts>);
+
+#[async_trait]
+impl Fs for RoutingFs {
+    async fn read(&self, p: &Path) -> io::Result<Vec<u8>> {
+        let (h, p) = self.0.of(p)?;
+        h.fs.read(&p).await
+    }
+    async fn write_atomic(&self, p: &Path, data: &[u8]) -> io::Result<()> {
+        let (h, p) = self.0.of(p)?;
+        h.fs.write_atomic(&p, data).await
+    }
+    async fn read_dir(&self, p: &Path) -> io::Result<Vec<crate::fs::DirEntry>> {
+        let (h, p) = self.0.of(p)?;
+        h.fs.read_dir(&p).await
+    }
+    async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let ((h, f), (h2, t)) = (self.0.of(from)?, self.0.of(to)?);
+        if !Arc::ptr_eq(&h, &h2) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "un renommage ne traverse pas deux machines"));
+        }
+        h.fs.rename(&f, &t).await
+    }
+    async fn remove_to_trash(&self, p: &Path) -> io::Result<()> {
+        let (h, p) = self.0.of(p)?;
+        h.fs.remove_to_trash(&p).await
+    }
+    async fn create_dir(&self, p: &Path) -> io::Result<()> {
+        let (h, p) = self.0.of(p)?;
+        h.fs.create_dir(&p).await
+    }
+    async fn create_file(&self, p: &Path) -> io::Result<()> {
+        let (h, p) = self.0.of(p)?;
+        h.fs.create_file(&p).await
+    }
+}
+
+/// `Exec` that starts the program on the machine of the folder it runs in.
+pub struct RoutingExec(pub Arc<Hosts>);
+
+#[async_trait]
+impl Exec for RoutingExec {
+    async fn spawn(&self, program: &str, args: &[String], cwd: &Path, env: &[(String, String)]) -> io::Result<Process> {
+        let (h, cwd) = self.0.of(cwd)?;
+        h.exec.spawn(program, args, &cwd, env).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +304,57 @@ mod tests {
         assert!(a != b && a != c && b != c);
         let set: std::collections::HashSet<_> = [a, b, c].into_iter().collect();
         assert_eq!(set.len(), 3);
+    }
+
+    /// A remote host made of an in-memory map, to see what a path reaches.
+    struct MemFs(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+    #[async_trait]
+    impl Fs for MemFs {
+        async fn read(&self, p: &Path) -> io::Result<Vec<u8>> {
+            self.0.lock().unwrap().get(p.to_str().unwrap()).cloned().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        }
+        async fn write_atomic(&self, p: &Path, d: &[u8]) -> io::Result<()> {
+            self.0.lock().unwrap().insert(p.to_str().unwrap().to_string(), d.to_vec());
+            Ok(())
+        }
+        async fn read_dir(&self, _: &Path) -> io::Result<Vec<crate::fs::DirEntry>> { Ok(vec![]) }
+        async fn rename(&self, _: &Path, _: &Path) -> io::Result<()> { Ok(()) }
+        async fn remove_to_trash(&self, _: &Path) -> io::Result<()> { Ok(()) }
+        async fn create_dir(&self, _: &Path) -> io::Result<()> { Ok(()) }
+        async fn create_file(&self, _: &Path) -> io::Result<()> { Ok(()) }
+    }
+
+    #[test]
+    fn virtual_paths_roundtrip_and_behave_like_paths() {
+        let root = virtual_path("vps", "/srv/a b").unwrap();
+        assert_eq!(split_virtual(&root), Some(("vps".into(), "/srv/a b".into())));
+        let file = root.join("src").join("main.rs");
+        assert_eq!(split_virtual(&file), Some(("vps".into(), "/srv/a b/src/main.rs".into())));
+        assert_eq!(file.strip_prefix(&root).unwrap(), Path::new("src").join("main.rs"));
+        assert_eq!(file.parent().unwrap().parent().unwrap(), root);
+        let uri = ProjectUri::parse("ssh://vps/srv/a b").unwrap();
+        assert_eq!(ProjectUri::from_path(&uri.to_path().unwrap()), uri);
+        assert_eq!(split_virtual(Path::new("C:\\x\\y")), None);
+    }
+
+    #[tokio::test]
+    async fn workspace_uses_its_host_fs() {
+        let hosts = Hosts::new();
+        let mem = Arc::new(MemFs(Default::default()));
+        hosts.register("vps", Arc::new(ProjectHost { id: HostId::Ssh("vps".into()), fs: mem.clone(), exec: Arc::new(LocalExec) }));
+        let fs = RoutingFs(hosts.clone());
+        let file = virtual_path("vps", "/srv/x").unwrap().join("a.txt");
+        fs.write_atomic(&file, b"remote").await.unwrap();
+        assert_eq!(mem.0.lock().unwrap().get("/srv/x/a.txt").map(Vec::as_slice), Some(&b"remote"[..]), "the host got the POSIX path");
+        assert_eq!(fs.read(&file).await.unwrap(), b"remote");
+        // Never the local disk, never silently: an unknown host is an error.
+        let other = virtual_path("nope", "/srv/x").unwrap().join("a.txt");
+        assert_eq!(fs.read(&other).await.unwrap_err().kind(), io::ErrorKind::NotConnected);
+        // A local file still goes to the local disk.
+        let d = std::env::temp_dir().join(format!("absinthe-route-{}", std::process::id()));
+        fs.write_atomic(&d, b"local").await.unwrap();
+        assert_eq!(std::fs::read(&d).unwrap(), b"local");
+        let _ = std::fs::remove_file(&d);
     }
 }

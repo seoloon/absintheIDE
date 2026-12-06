@@ -41,17 +41,20 @@ langage. Les tests contre un vrai `sshd` sont `#[ignore]` (`ABSINTHE_TEST_SSHD=1
 
 **Pas fait** :
 
-- [ ] Task 8, étape 2 : les appelants du `fs` global (documents, explorateur, détection, Git, LSP, recherche, agents,
-  tâches) ne passent pas encore par l'hôte du projet ; `Workspace.host` existe (local) mais n'est pas lu. Un chemin
-  distant dans un `PathBuf` Windows est de plus corrompu par `Path::join` : la migration demande un type de chemin
-  d'hôte, pas seulement un remplacement de `core.fs`.
+- [ ] **Projet distant, premier jet** : « Se connecter en SSH » (accueil) demande l'hôte (liste de `~/.ssh/config`) et
+  un dossier absolu, pose les questions (clé d'hôte, phrase secrète, mot de passe) dans la boîte, puis ouvre
+  `ssh://hôte/dossier`. Les chemins distants du cœur sont `/@ssh/<hôte>/…` (`core::host::virtual_path`) : `Path::join`
+  & co. fonctionnent, `RoutingFs` envoie chaque chemin à son hôte (test réel contre `sshd`). **Jamais essayé dans
+  l'interface** (pas de session SSH réelle ici) : à vérifier (explorateur, ouvrir/enregistrer un fichier).
+  Ne passent **pas** encore par l'hôte (ils lisent le disque local, donc inertes ou en erreur sur un projet distant) :
+  surveillance des fichiers, Git, détection / tâches, recherche, serveurs de langage, terminal, agents, bases.
 - [ ] Task 9 : pas d'agent SSH (Pageant, agent OpenSSH de Windows), pas de `ProxyJump` / `ProxyCommand` à la connexion
   (lus dans la configuration, pas utilisés), pas de clavier interactif, pas de reconnexion automatique, pas de
   redirection de ports (`forward`).
 - [ ] Task 10 : pas de PTY distant, de lanceur de serveurs de langage, de Git, de surveillance (`inotifywait`), de
   recherche ni de liste de fichiers distants.
-- [ ] Task 11 : aucune interface (panneau Hôtes, cartes d'authentification, projet distant, hors ligne, processus,
-  ports, barre d'état, « Se connecter en SSH » de l'accueil).
+- [ ] Task 11 : seule la boîte « Se connecter en SSH » existe (pas de panneau Hôtes, hors ligne, processus, ports,
+  indicateur de la barre d'état, badge « Distant », reconnexion).
 - [ ] Task 12 : tunnels des bases, Docker et agents distants.
 - [ ] Vérifications réelles prévues : Pageant et agent OpenSSH de Windows, Trousseau macOS, un vrai serveur, coupure
   Wi-Fi réelle, tunnel vers une vraie base en lecture seule.

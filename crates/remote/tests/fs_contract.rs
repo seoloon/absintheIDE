@@ -97,3 +97,21 @@ async fn ssh_exec_streams_stdin_and_env() {
     p.stdout.read_to_string(&mut out).await.unwrap();
     assert_eq!(out.trim(), "got:ping:x y:/tmp");
 }
+
+#[tokio::test]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn routing_fs_reaches_remote_through_virtual_paths() {
+    use absinthe_core::host::{Hosts, RoutingFs, virtual_path};
+    let Some((conn, _keep)) = connect().await else { return };
+    let hosts = Hosts::new();
+    hosts.register("sshd", absinthe_remote::host::ssh_host(conn.clone()));
+    let fs = RoutingFs(hosts);
+    let root = virtual_path("sshd", &format!("/home/dev/r-{}", std::process::id())).unwrap();
+    fs.create_dir(&root).await.unwrap();
+    let f = root.join("a.txt");
+    fs.write_atomic(&f, b"hi").await.unwrap();
+    assert_eq!(fs.read(&f).await.unwrap(), b"hi");
+    let names: Vec<_> = fs.read_dir(&root).await.unwrap().into_iter().map(|e| e.name).collect();
+    assert_eq!(names, ["a.txt"]);
+    conn.exec(&format!("rm -rf /home/dev/r-{}", std::process::id())).await.unwrap();
+}
