@@ -68,6 +68,7 @@ pub struct IndexInfo {
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct ForeignKey {
     pub columns: Vec<String>,
     pub target: String,
@@ -75,6 +76,7 @@ pub struct ForeignKey {
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct TableInfo {
     pub columns: Vec<ColumnInfo>,
     pub indexes: Vec<IndexInfo>,

@@ -7,7 +7,7 @@ export interface Profile {
   id: string; name: string; engine: Engine;
   host?: string | null; port?: number | null; database?: string | null; user?: string | null; secret?: string | null;
   ssl: SslMode; ca?: string | null; ssh?: string | null; path?: string | null; redisDb?: number | null;
-  readOnly: boolean; production: boolean; color?: string | null;
+  readOnly: boolean; production: boolean; color?: string | null; container?: string | null; temporary?: boolean;
 }
 
 export type NodeKind = "database" | "schema" | "folder" | "table" | "view" | "function" | "sequence" | "trigger" | "column";
@@ -20,6 +20,16 @@ export interface TableInfo {
 export interface DbList { profiles: Profile[]; connected: string[]; withSecret: string[] }
 export interface Suggestion { source: string; profile: Profile; hadPassword: boolean }
 
+export interface ProvisionSpec { engine: "postgres" | "mysql" | "mariadb" | "redis"; version: string; name: string; persistent: boolean }
+export interface ProvisionPlanInfo { image: string; hostPort: number; volume: string | null; user: string | null; database: string | null; summary: string }
+export interface EnvDiff { file: string; before: string | null; after: string; replaced: boolean; ignored: boolean | null }
+export type EnvValue = { kind: "plain"; value: string } | { kind: "secret"; reference: string };
+export interface Environment { name: string; vars: [string, EnvValue][]; services: unknown[]; connection: string | null }
+export interface EnvList { environments: Environment[]; active: string }
+export type Resp = { kind: "nil" } | { kind: "int"; value: number } | { kind: "text"; text: string } | { kind: "array"; items: Resp[] } | { kind: "error"; message: string };
+export interface RedisValue { key: string; data: { type: string; [k: string]: unknown }; ttlMs: number | null; size: number; truncated: boolean }
+export type RedisReply = { kind: "confirm"; reason: string } | { kind: "result"; resp: Resp };
+
 export const ENGINES: Record<Engine, { label: string; badge: string; port: number | null }> = {
   postgres: { label: "PostgreSQL", badge: "PG", port: 5432 },
   mysql: { label: "MySQL", badge: "MYSQL", port: 3306 },
@@ -31,6 +41,8 @@ export const ENGINES: Record<Engine, { label: string; badge: string; port: numbe
 /** The small caps next to a connection (Data.png): `PG`, `REDIS`, `SQLITE`, `SSH · LECTURE`, `PRODUCTION`. */
 export function badges(p: Profile): string[] {
   const out = [ENGINES[p.engine].badge];
+  if (p.container) out.push("DOCKER");
+  if (p.temporary) out.push("TEST");
   if (p.ssh && p.readOnly) out.push("SSH · LECTURE");
   else if (p.ssh) out.push("SSH");
   else if (p.readOnly) out.push("LECTURE");

@@ -49,6 +49,8 @@ export type CoreEvent =
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
   /** The Docker engine's state and snapshot changed (`DockerView`). */
   | { type: "dbChanged" }
+  | { type: "dbProvision"; step: string }
+  | { type: "environmentChanged"; workspace: number; name: string }
   | { type: "dbQuery"; console: string; update: unknown }
   | { type: "dockerView"; view: unknown }
   /** New lines of the followed container's log (`LogLine[]`); `next`: the sequence after them. */

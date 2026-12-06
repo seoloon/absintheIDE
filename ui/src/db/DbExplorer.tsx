@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChevronDown, ChevronRight, Columns3, Copy, Database, KeyRound, Plug, PlugZap, Plus, SquareTerminal, Table2, Pencil, Trash2, Eye, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Columns3, Copy, Database, KeyRound, Plug, PlugZap, Box, Plus, SquareTerminal, Table2, Pencil, Trash2, Eye, X } from "lucide-react";
 import { Button, IconButton, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { copyText, useFail } from "../lib/clipboard";
 import { Tooltip } from "../lib/Tooltip";
 import { PanelHeading } from "../dock/PanelHeading";
 import { useWorkbench } from "../workbench/context";
 import { ConnectionDialog } from "./ConnectionDialog";
+import { CreateTestDbDialog } from "./CreateTestDbDialog";
+import { RedisBrowser } from "./RedisBrowser";
+import { RedisConsole } from "./RedisConsole";
 import { db, hideStructure, reload, showStructure, startDb, toggle, useDb } from "./dbStore";
 import { badges, expandable, isTable, nodeKey, rows, target, type DbNode, type Profile, type TableInfo } from "./dbModel";
 
@@ -16,7 +19,8 @@ const kindIcon = (n: DbNode) => (isTable(n) ? <Table2 size={14} strokeWidth={1.7
 
 function Structure({ id, path, info, open }: { id: string; path: string[]; info: TableInfo; open: (path: string[]) => void }) {
   const fail = useFail();
-  const [schema, , name] = path;
+  const name = path[path.length - 1];
+  const schema = path.length > 2 ? path[0] : "";
   const th = "px-2 py-1 text-left text-[10.5px] font-medium uppercase tracking-[0.05em] text-text-muted";
   return (
     <section aria-label="Structure" className="mx-2.5 mb-2.5 flex min-h-[160px] flex-1 flex-col overflow-hidden rounded-lg border border-border bg-bg">
@@ -35,7 +39,7 @@ function Structure({ id, path, info, open }: { id: string; path: string[]; info:
         {info.indexes.length > 0 && <><h3 className={`${th} mt-2`}>Index</h3>{info.indexes.map((i) => <div key={i.name} className="px-2 py-0.5 font-mono text-text-muted"><span className="text-text">{i.name}</span> ({i.columns.join(", ")}){i.unique ? " · unique" : ""}</div>)}</>}
         {info.foreignKeys.length > 0 && <><h3 className={`${th} mt-2`}>Clés étrangères</h3>{info.foreignKeys.map((f, n) => {
           const t = f.target.split(".");
-          return <div key={n} className="px-2 py-0.5 font-mono text-text-muted">({f.columns.join(", ")}) → <button type="button" className="text-accent hover:underline" onClick={() => open(t.length > 1 ? [t[0], "Tables", t[1]] : [schema, "Tables", t[0]])}>{f.target}</button> ({f.targetColumns.join(", ")})</div>;
+          return <div key={n} className="px-2 py-0.5 font-mono text-text-muted">({f.columns.join(", ")}) → <button type="button" className="text-accent hover:underline" onClick={() => open(t.length > 1 ? [t[0], "Tables", t[1]] : [...path.slice(0, -1), t[0]])}>{f.target}</button> ({f.targetColumns.join(", ")})</div>;
         })}</>}
         {info.ddl && <><div className="mt-2 flex items-center justify-between"><h3 className={th}>DDL</h3><IconButton aria-label="Copier le DDL" size="sm" variant="ghost" onClick={() => void copyText(info.ddl, fail)}><Copy size={13} strokeWidth={1.75} /></IconButton></div><pre className="whitespace-pre-wrap break-all rounded-md bg-surface-raised px-2 py-1.5 font-mono text-[11.5px] text-text">{info.ddl}</pre></>}
         <span hidden>{id}</span>
@@ -54,6 +58,8 @@ export function DbExplorer(props: IDockviewPanelProps) {
   const { list, suggestions, tree, loading, failure, structure } = useDb();
   const [editing, setEditing] = useState<{ profile?: Profile } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [testDb, setTestDb] = useState(false);
+  const [redisConsole, setRedisConsole] = useState<Profile | null>(null);
   useEffect(() => startDb(windowLabel), [windowLabel]);
   const flat = useMemo(() => rows(list.profiles, tree), [list.profiles, tree]);
 
@@ -66,7 +72,8 @@ export function DbExplorer(props: IDockviewPanelProps) {
     const open = list.connected.includes(p.id);
     const entries: MenuEntry[] = [
       open ? { type: "item", icon: PlugZap, key: "close", label: "Se déconnecter", onSelect: () => void db.close(p.id).catch(fail) } : { type: "item", icon: Plug, key: "open", label: "Se connecter", onSelect: () => void toggle(p.id, []) },
-      ...(p.engine !== "redis" ? [{ type: "item" as const, icon: SquareTerminal, key: "console", label: "Ouvrir une console SQL", onSelect: () => console_(p.id) }] : []),
+      ...(p.engine !== "redis" ? [{ type: "item" as const, icon: SquareTerminal, key: "console", label: "Ouvrir une console SQL", onSelect: () => console_(p.id) }]
+        : [{ type: "item" as const, icon: SquareTerminal, key: "redis", label: "Console Redis", onSelect: () => setRedisConsole(p) }]),
       { type: "item", icon: Pencil, key: "edit", label: "Modifier…", onSelect: () => setEditing({ profile: p }) },
       { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => void copyText(p.name, fail) },
       { type: "separator", key: "s" },
@@ -108,16 +115,20 @@ LIMIT 100;`) },
         )}
         {flat.map((r) => {
           if (r.type === "connection") {
+            const redis = r.profile.engine === "redis";
             const p = r.profile;
             const open = tree.expanded.has(r.key);
             const on = list.connected.includes(p.id);
             return (
-              <div key={r.key} role="treeitem" aria-expanded={open} tabIndex={0} onClick={() => void toggle(p.id, [])} onContextMenu={(e) => connectionMenu(e, p)} onKeyDown={(e) => { if (e.key === "Enter") void toggle(p.id, []); }}
+              <div key={r.key}>
+              <div role="treeitem" aria-expanded={open} tabIndex={0} onClick={() => void toggle(p.id, [])} onContextMenu={(e) => connectionMenu(e, p)} onKeyDown={(e) => { if (e.key === "Enter") void toggle(p.id, []); }}
                 title={target(p)} className="mx-1.5 flex h-[34px] cursor-default items-center gap-1.5 rounded-md px-2 hover:bg-surface-hover">
                 {open ? <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" /> : <ChevronRight size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />}
                 <span aria-hidden className={`size-2 shrink-0 rounded-full ${on ? "bg-accent" : "bg-text-muted/60"}`} />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text">{p.name}</span>
                 {badges(p).map((b) => <span key={b} className={`${caps} ${b.startsWith("SSH") || b === "LECTURE" || b === "PRODUCTION" ? warn : ""}`}>{b}</span>)}
+              </div>
+              {redis && open && <RedisBrowser id={p.id} />}
               </div>
             );
           }
@@ -153,7 +164,13 @@ LIMIT 100;`) },
         )}
       </div>
       {structure && <Structure id={structure.id} path={structure.path} info={structure.info} open={(path) => void showStructure(structure.id, path)} />}
+      <div className="shrink-0 border-t border-border p-3.5">
+        <Button variant="secondary" className="w-full" onClick={() => setTestDb(true)}><Box size={14} strokeWidth={1.75} />Créer une base de test</Button>
+        <p className="mt-2.5 text-[12px] leading-snug text-text-muted">Un conteneur Docker temporaire, avec son port, ses identifiants et ses variables d’environnement prêts.</p>
+      </div>
       {menu.element}
+      {testDb && <CreateTestDbDialog onClose={() => { setTestDb(false); void reload(windowLabel); }} />}
+      {redisConsole && <RedisConsole id={redisConsole.id} name={redisConsole.name} onClose={() => setRedisConsole(null)} />}
       {editing && <ConnectionDialog initial={editing.profile} hasSecret={!!editing.profile && list.withSecret.includes(editing.profile.id)} onClose={() => { setEditing(null); void reload(windowLabel); }} />}
     </div>
   );

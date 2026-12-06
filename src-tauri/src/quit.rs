@@ -86,6 +86,7 @@ pub async fn wind_down(app: &AppHandle) {
     app.state::<Core>().dap.stop_all().await;
     app.state::<Core>().lsp.shutdown_all().await;
     crate::agents::shutdown(app).await;
+    crate::db::remove_temporary(app, None).await;
 }
 
 /// The user confirmed quitting despite unsaved documents or running processes.

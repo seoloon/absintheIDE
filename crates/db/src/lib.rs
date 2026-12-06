@@ -3,6 +3,7 @@
 
 pub mod detect;
 pub mod driver;
+pub mod envfile;
 pub mod export;
 pub mod history;
 pub mod mysql;

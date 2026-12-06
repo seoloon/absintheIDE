@@ -114,7 +114,7 @@ pub async fn ensure_open(core: &Core) -> Result<DockerView, String> {
     Ok(DockerView { state, snapshot: None })
 }
 
-async fn engine(core: &Core) -> Result<Engine, String> {
+pub(crate) async fn engine(core: &Core) -> Result<Engine, String> {
     let live = core.docker.live.lock().await;
     let l = live.as_ref().ok_or("Docker n'est pas ouvert")?;
     Engine::connect(&l.endpoint).map_err(|e| e.to_string())

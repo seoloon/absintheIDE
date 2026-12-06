@@ -59,11 +59,20 @@ pub struct Profile {
     pub production: bool,
     #[serde(default)]
     pub color: Option<String>,
+    /// A container the IDE created for this connection (its id): « DOCKER ».
+    #[serde(default)]
+    pub container: Option<String>,
+    /// That container goes away when the project closes: « TEST ».
+    #[serde(default)]
+    pub temporary: bool,
+    /// The project (a short fingerprint of its folder) a test database was created for.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 impl Profile {
     pub fn new(id: &str, name: &str, engine: Engine) -> Self {
-        Self { id: id.into(), name: name.into(), engine, host: None, port: None, database: None, user: None, secret: None, ssl: SslMode::default(), ca: None, ssh: None, path: None, redis_db: None, read_only: false, production: false, color: None }
+        Self { id: id.into(), name: name.into(), engine, host: None, port: None, database: None, user: None, secret: None, ssl: SslMode::default(), ca: None, ssh: None, path: None, redis_db: None, read_only: false, production: false, color: None, container: None, temporary: false, project: None }
     }
 }
 

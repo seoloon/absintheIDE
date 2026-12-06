@@ -7,13 +7,13 @@ export type Row = Cell[];
 /** What the cell shows as text; `null` for SQL NULL. */
 export const cellText = (c: Cell): string | null => (c.kind === "null" ? null : c.kind === "text" ? c.text : c.head);
 
-const CHAR = 7.4;
+const CHAR = 8.2;
 /** Column widths in pixels from the header and the first `sample` rows (a long value does not widen it past `max`). */
 export function columnWidths(columns: Column[], rows: Row[], sample = 200, min = 72, max = 360): number[] {
   return columns.map((c, i) => {
     let longest = c.name.length + 2;
     for (const r of rows.slice(0, sample)) longest = Math.max(longest, (r[i] ? cellText(r[i]) ?? "NULL" : "").split("\n")[0].length);
-    return Math.round(Math.min(max, Math.max(min, longest * CHAR + 28)));
+    return Math.round(Math.min(max, Math.max(min, longest * CHAR + 32)));
   });
 }
 

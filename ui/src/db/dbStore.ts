@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { onCore } from "../lib/core.ts";
-import { nodeKey, type DbList, type DbNode, type Profile, type Suggestion, type TableInfo, type TreeState } from "./dbModel.ts";
+import { nodeKey, type EnvDiff, type EnvList, type ProvisionPlanInfo, type ProvisionSpec, type RedisReply, type RedisValue, type DbList, type DbNode, type Profile, type Suggestion, type TableInfo, type TreeState } from "./dbModel.ts";
 
 import type { PanelInfo } from "../dock/types.ts";
 
@@ -15,6 +15,16 @@ export type RunReply = { kind: "started" } | { kind: "confirm"; statements: { te
 export interface HistoryEntry { stmt: string; at: number; durationMs: number; rows: number | null; status: string }
 
 export const db = {
+  provisionPlan: (spec: ProvisionSpec) => invoke<ProvisionPlanInfo>("db_provision_plan", { spec }),
+  provision: (window: string, spec: ProvisionSpec) => invoke<Profile>("db_provision", { window, spec }),
+  envPreview: (window: string, file: string, variable: string, value: string) => invoke<EnvDiff>("env_preview", { window, file, variable, value }),
+  envApply: (window: string, file: string, variable: string, value: string) => invoke<void>("env_apply", { window, file, variable, value }),
+  envList: (window: string) => invoke<EnvList>("env_list", { window }),
+  envSwitch: (window: string, name: string) => invoke<void>("env_switch", { window, name }),
+  connectionUrl: (id: string) => invoke<string>("db_connection_url", { id }),
+  redisScan: (id: string, pattern: string, cursor: number, count: number) => invoke<[number, string[]]>("redis_scan", { id, pattern, cursor, count }),
+  redisValue: (id: string, key: string) => invoke<RedisValue>("redis_value", { id, key }),
+  redisCommand: (id: string, line: string, confirmed: boolean) => invoke<RedisReply>("redis_command", { id, line, confirmed }),
   consoleOpen: (window: string, connection: string | null, text: string | null = null) => invoke<PanelInfo>("db_console_open", { window, connection, text }),
   consoleLoad: (console: string) => invoke<{ connection: string | null; text: string }>("db_console_load", { console }),
   consoleSave: (console: string, connection: string | null, text: string) => invoke<void>("db_console_save", { console, connection, text }),

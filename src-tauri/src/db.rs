@@ -42,6 +42,8 @@ pub struct Dbs {
     reaper: std::sync::atomic::AtomicBool,
     /// The statement each console runs (or holds paused).
     runs: Mutex<HashMap<String, Run>>,
+    /// Leftover temporary containers were looked for (once per session).
+    swept: std::sync::atomic::AtomicBool,
 }
 
 pub fn secret_name(id: &str) -> String {
@@ -147,6 +149,9 @@ pub struct DbList {
 
 #[tauri::command]
 pub async fn db_list(app: tauri::AppHandle, core: State<'_, Core>) -> Result<DbList, String> {
+    if !core.db.swept.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tauri::async_runtime::spawn(sweep(app.clone()));
+    }
     reap(app);
     let profiles = list_profiles(&core).await?;
     let connected = core.db.open.lock().await.keys().cloned().collect();
@@ -451,7 +456,7 @@ enum Update {
 
 const FIRST_PAGE: usize = 500;
 const PAGE: usize = 5_000;
-/// « Tout charger »: what the core holds at most (also capped by bytes in the handle).
+/// The most rows one `more` can ask for.
 const ALL_CAP: usize = 2_000_000;
 
 #[derive(Serialize)]
@@ -515,8 +520,9 @@ pub async fn db_run(core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, con
                     break;
                 }
             };
-            let (mut sent, mut columns_sent, mut want) = (0, false, FIRST_PAGE);
+            let (mut sent, mut columns_sent, mut want, mut all) = (0, false, FIRST_PAGE, false);
             loop {
+                let before = q.rows.len();
                 tokio::select! {
                     () = q.more(want) => {}
                     Some(Cmd::Cancel) = rx.recv() => q.cancel(),
@@ -533,10 +539,16 @@ pub async fn db_run(core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, con
                 if !matches!(q.state, QueryState::Paused { .. }) {
                     break;
                 }
+                // « Tout charger »: page after page (a window never receives one giant message), until the result ends,
+                // the core's memory cap stops it (no progress) or the user cancels.
+                if all && q.rows.len() > before {
+                    continue;
+                }
+                all = false;
                 // Paused: nothing is read until the window asks.
                 match rx.recv().await {
                     Some(Cmd::More(n)) => want = n,
-                    Some(Cmd::All) => want = ALL_CAP,
+                    Some(Cmd::All) => (want, all) = (PAGE, true),
                     Some(Cmd::Cancel) | None => {
                         q.cancel();
                         emit(Update::State { index, state: QueryState::Cancelled });
@@ -650,4 +662,309 @@ pub async fn db_statement_at(core: State<'_, Core>, connection: String, text: St
     let byte = text.char_indices().scan(0usize, |units, (i, c)| { let at = *units; *units += c.len_utf16(); Some((at, i)) }).find(|(u, _)| *u >= cursor).map_or(text.len(), |(_, i)| i);
     let stmts = sql::split(d, &text);
     sql::statement_at(&stmts, byte).map(|s| text[s.range.clone()].to_string()).ok_or_else(|| "aucune instruction ici".to_string())
+}
+
+// ---- Test databases (Docker), `.env`, Redis browsing ---------------------------------------------
+
+use absinthe_docker::provision::{self as prov, DbEngine};
+use absinthe_docker::{Action, DockerState};
+use tauri::{AppHandle, Manager};
+
+#[derive(serde::Deserialize)]
+pub struct ProvisionIn {
+    engine: String,
+    version: String,
+    name: String,
+    persistent: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanInfo {
+    image: String,
+    host_port: u16,
+    volume: Option<String>,
+    user: Option<String>,
+    database: Option<String>,
+    summary: String,
+}
+
+/// A short fingerprint of a project's folder: what ties a test database to its project.
+fn project_hash(root: &std::path::Path) -> String {
+    absinthe_core::persist::fingerprint(root.to_string_lossy().as_bytes()).chars().take(8).collect()
+}
+
+fn root_of_window(core: &Core, window: &WindowId) -> Result<PathBuf, String> {
+    let a = core.app.lock().unwrap();
+    let ws = a.workspace_of(window).ok_or("cette fenêtre n'a pas de projet")?;
+    a.workspace(ws).map(|w| w.root.clone()).ok_or_else(|| "projet inconnu".to_string())
+}
+
+fn spec_of(i: &ProvisionIn, project: &str) -> Result<prov::ProvisionSpec, String> {
+    let engine = match i.engine.as_str() {
+        "postgres" => DbEngine::Postgres,
+        "mysql" => DbEngine::MySql,
+        "mariadb" => DbEngine::MariaDb,
+        "redis" => DbEngine::Redis,
+        other => return Err(format!("moteur inconnu : {other}")),
+    };
+    Ok(prov::ProvisionSpec { engine, version: i.version.trim().to_string(), name: i.name.clone(), persistent: i.persistent, project_hash: project.to_string() })
+}
+
+fn port_in_use(p: u16) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", p)).is_err()
+}
+
+/// 24 hex characters from the OS-seeded hasher keys. shortcut: not a CSPRNG, enough for a database bound to loopback
+/// that lives for a project's session; use `getrandom` if these ever face a network.
+fn random_password() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    (0..2).map(|_| format!("{:012x}", std::collections::hash_map::RandomState::new().build_hasher().finish() & 0xffff_ffff_ffff)).collect()
+}
+
+#[tauri::command]
+pub fn db_provision_plan(spec: ProvisionIn) -> Result<PlanInfo, String> {
+    let plan = prov::plan(&spec_of(&spec, "apercu")?, &port_in_use, "x")?;
+    let life = match &plan.volume {
+        Some(v) => format!("données gardées dans le volume « {v} »"),
+        None => "supprimée à la fermeture du projet".to_string(),
+    };
+    Ok(PlanInfo { summary: format!("Image {} · port {} sur 127.0.0.1 · {life}", plan.image, plan.host_port), image: plan.image, host_port: plan.host_port, volume: plan.volume, user: plan.user, database: plan.database })
+}
+
+#[tauri::command]
+pub async fn db_provision(app: AppHandle, core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, window: WindowId, spec: ProvisionIn) -> Result<Profile, String> {
+    let project = project_hash(&root_of_window(&core, &window)?);
+    let spec = spec_of(&spec, &project)?;
+    let view = crate::docker::ensure_open(&core).await?;
+    if !matches!(view.state, DockerState::Running { .. }) {
+        return Err("Docker n'est pas démarré : lancez Docker Desktop (ou le service) puis réessayez".into());
+    }
+    let pw = random_password();
+    let plan = prov::plan(&spec, &port_in_use, &pw)?;
+    let engine = crate::docker::engine(&core).await?;
+    let (sink, w) = (core.sink.clone(), window.clone());
+    let progress = move |step: String| sink.to_window(&w, CoreEvent::DbProvision { step });
+    progress(format!("Création du conteneur {}…", plan.container_name));
+    let container = engine.provision(&plan, &progress).await.map_err(|e| e.to_string())?;
+    let kind = match &spec.engine {
+        DbEngine::Postgres => Engine::Postgres,
+        DbEngine::MySql => Engine::Mysql,
+        DbEngine::MariaDb => Engine::Mariadb,
+        DbEngine::Redis => Engine::Redis,
+    };
+    let mut p = Profile::new(&new_id(&spec.name), spec.name.trim(), kind);
+    (p.host, p.port, p.user, p.database) = (Some("127.0.0.1".into()), Some(plan.host_port), plan.user.clone(), plan.database.clone());
+    (p.ssl, p.container, p.temporary, p.project) = (profile::SslMode::Disable, Some(container.clone()), !spec.persistent, Some(project));
+    // The server needs a moment (an image's first start initialises its data): wait for a real connection.
+    progress("En attente du serveur…".into());
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        match connect(&p, Some(&pw)).await {
+            Ok(_) => break,
+            Err(e) if Instant::now() >= deadline => {
+                let _ = remove_container(&core, &container, true).await;
+                return Err(format!("le serveur n'a pas répondu en 60 s : {e}"));
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
+        }
+    }
+    let p = store_profile(&file(&core), &core.db.file, secrets.inner(), p, Some(pw)).await?;
+    core.sink.to_all(CoreEvent::DbChanged);
+    let _ = app;
+    Ok(p)
+}
+
+async fn remove_container(core: &Core, id: &str, volumes: bool) -> Result<(), String> {
+    let engine = crate::docker::engine(core).await?;
+    let _ = engine.act(id, Action::Stop).await;
+    engine.act(id, Action::Remove { volumes }).await.map_err(|e| e.to_string())
+}
+
+async fn forget(core: &Core, secrets: &Arc<Secrets>, ids: &[String]) {
+    let path = file(core);
+    {
+        let _g = core.db.file.lock().unwrap();
+        if let Ok(mut all) = profile::load(&path) {
+            all.retain(|p| !ids.contains(&p.id));
+            let _ = profile::save(&path, &all);
+        }
+    }
+    for id in ids {
+        core.db.open.lock().await.remove(id);
+        let (s, name) = (secrets.clone(), secret_name(id));
+        let _ = blocking(move || s.delete(&name)).await;
+    }
+    core.sink.to_all(CoreEvent::DbChanged);
+}
+
+/// The temporary test databases of these projects: what closing them would remove.
+pub async fn temporary_names(core: &Core, roots: &[PathBuf]) -> Vec<String> {
+    let hashes: Vec<String> = roots.iter().map(|r| project_hash(r)).collect();
+    list_profiles(core).await.unwrap_or_default().into_iter().filter(|p| p.temporary && p.project.as_ref().is_some_and(|h| hashes.contains(h))).map(|p| format!("Base de test : {}", p.name)).collect()
+}
+
+/// A project closed (or the IDE quits, `roots` empty meaning every project): its temporary databases and their
+/// connections go. Docker not answering leaves the containers for the next start's sweep.
+pub async fn remove_temporary(app: &AppHandle, root: Option<PathBuf>) {
+    let core = app.state::<Core>();
+    let secrets = app.state::<Arc<Secrets>>().inner().clone();
+    let hash = root.as_deref().map(project_hash);
+    let mine: Vec<Profile> = list_profiles(&core).await.unwrap_or_default().into_iter().filter(|p| p.temporary && (hash.is_none() || p.project == hash)).collect();
+    let mut gone = Vec::new();
+    for p in mine {
+        if let Some(c) = &p.container
+            && remove_container(&core, c, true).await.is_err()
+        {
+            continue;
+        }
+        gone.push(p.id);
+    }
+    if !gone.is_empty() {
+        forget(&core, &secrets, &gone).await;
+    }
+}
+
+/// Once per session: temporary containers a crash left behind (labelled by this IDE, with no project of theirs open) are removed.
+async fn sweep(app: AppHandle) {
+    let core = app.state::<Core>();
+    let Ok(view) = crate::docker::ensure_open(&core).await else { return };
+    if !matches!(view.state, DockerState::Running { .. }) {
+        return;
+    }
+    let Ok(engine) = crate::docker::engine(&core).await else { return };
+    let Ok(snapshot) = engine.snapshot().await else { return };
+    let open: Vec<String> = core.app.lock().unwrap().workspaces().map(|w| project_hash(&w.root)).collect();
+    let leftovers: Vec<String> = prov::cleanup_candidates(&snapshot).into_iter().filter(|c| c.labels.get(prov::PROJECT).is_none_or(|h| !open.contains(h))).map(|c| c.id.clone()).collect();
+    let mut removed = Vec::new();
+    for id in leftovers {
+        if remove_container(&core, &id, true).await.is_ok() {
+            removed.push(id);
+        }
+    }
+    let ids: Vec<String> = list_profiles(&core).await.unwrap_or_default().into_iter().filter(|p| p.temporary && p.container.as_ref().is_some_and(|c| removed.contains(c))).map(|p| p.id).collect();
+    if !ids.is_empty() {
+        forget(&core, app.state::<Arc<Secrets>>().inner(), &ids).await;
+    }
+}
+
+/// `scheme://user:password@host:port/database`: what a project's code connects with.
+#[tauri::command]
+pub async fn db_connection_url(core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, id: String) -> Result<String, String> {
+    let p = list_profiles(&core).await?.into_iter().find(|p| p.id == id).ok_or("connexion inconnue")?;
+    let pw = password(secrets.inner(), &p).await?;
+    let enc = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+    let scheme = match p.engine {
+        Engine::Postgres => "postgresql",
+        Engine::Mysql | Engine::Mariadb => "mysql",
+        Engine::Redis => "redis",
+        Engine::Sqlite => return Ok(format!("sqlite://{}", p.path.map(|x| x.display().to_string()).unwrap_or_default())),
+    };
+    let auth = match (&p.user, &pw) {
+        (Some(u), Some(w)) => format!("{}:{}@", enc(u), enc(w)),
+        (None, Some(w)) => format!(":{}@", enc(w)),
+        (Some(u), None) => format!("{}@", enc(u)),
+        _ => String::new(),
+    };
+    let db = p.database.clone().or_else(|| p.redis_db.map(|n| n.to_string())).map(|d| format!("/{d}")).unwrap_or_default();
+    Ok(format!("{scheme}://{auth}{}:{}{db}", p.host.as_deref().unwrap_or("127.0.0.1"), p.port.unwrap_or_default()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvDiff {
+    file: String,
+    before: Option<String>,
+    after: String,
+    replaced: bool,
+    /// Git ignores the file (`None`: not a Git project, or Git is missing).
+    ignored: Option<bool>,
+}
+
+/// A bare file name in the project's root: never a path out of it.
+fn env_path(core: &Core, window: &WindowId, file: &str) -> Result<PathBuf, String> {
+    if file.is_empty() || file.contains(['/', '\\']) || file.starts_with("..") {
+        return Err(format!("fichier refusé : {file:?} (un nom de fichier du dossier du projet)"));
+    }
+    Ok(root_of_window(core, window)?.join(file))
+}
+
+fn read_env(path: &std::path::Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn env_preview(core: State<'_, Core>, window: WindowId, file: String, variable: String, value: String) -> Result<EnvDiff, String> {
+    let path = env_path(&core, &window, &file)?;
+    let root = root_of_window(&core, &window)?;
+    let name = file.clone();
+    blocking(move || {
+        let before = read_env(&path)?;
+        let edit = absinthe_db::envfile::set(before.as_deref(), &variable, &value)?;
+        let ignored = absinthe_project::detect::which("git").and_then(|git| {
+            let mut c = std::process::Command::new(git);
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+            match c.args(["check-ignore", "-q", &name]).current_dir(&root).output().ok()?.status.code()? {
+                0 => Some(true),
+                1 => Some(false),
+                _ => None,
+            }
+        });
+        Ok(EnvDiff { file: name, before, after: edit.after, replaced: edit.replaced, ignored })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn env_apply(core: State<'_, Core>, window: WindowId, file: String, variable: String, value: String) -> Result<(), String> {
+    let path = env_path(&core, &window, &file)?;
+    blocking(move || {
+        let edit = absinthe_db::envfile::set(read_env(&path)?.as_deref(), &variable, &value)?;
+        std::fs::write(&path, edit.after).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+async fn redis_of(core: &Core, secrets: &Arc<Secrets>, id: &str) -> Result<Arc<tokio::sync::Mutex<RedisSession>>, String> {
+    match session(core, secrets, id).await? {
+        Opened::Redis(r) => Ok(r),
+        Opened::Sql(_) => Err("ce n'est pas une connexion Redis".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn redis_scan(core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, id: String, pattern: String, cursor: u64, count: usize) -> Result<(u64, Vec<String>), String> {
+    let r = redis_of(&core, secrets.inner(), &id).await?;
+    r.lock().await.scan(&pattern, cursor, count.clamp(1, 1000)).await.map_err(|e| e.message)
+}
+
+#[tauri::command]
+pub async fn redis_value(core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, id: String, key: String) -> Result<absinthe_db::redis_kv::RedisValue, String> {
+    let r = redis_of(&core, secrets.inner(), &id).await?;
+    r.lock().await.value(&key).await.map_err(|e| e.message)
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum RedisReply {
+    Confirm { reason: String },
+    Result { resp: absinthe_db::redis_kv::Resp },
+}
+
+/// A typed command line: what `classify` calls destructive is sent back as a question first.
+#[tauri::command]
+pub async fn redis_command(core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, id: String, line: String, confirmed: bool) -> Result<RedisReply, String> {
+    use absinthe_db::redis_kv::{classify, split_args, Class};
+    let argv = split_args(&line)?;
+    if let (Class::Destructive { reason }, false) = (classify(&argv), confirmed) {
+        return Ok(RedisReply::Confirm { reason });
+    }
+    let r = redis_of(&core, secrets.inner(), &id).await?;
+    let resp = r.lock().await.command(&argv).await.map_err(|e| e.message)?;
+    Ok(RedisReply::Result { resp })
 }

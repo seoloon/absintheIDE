@@ -24,6 +24,10 @@ pub enum Action {
 }
 
 impl Engine {
+    pub(crate) fn client(&self) -> &Docker {
+        &self.docker
+    }
+
     /// `npipe://`, `unix://` or `tcp://`; `ssh://` is the IDE's SSH connection's job.
     pub fn connect(endpoint: &str) -> Result<Engine, DockerError> {
         if endpoint.starts_with("ssh://") {

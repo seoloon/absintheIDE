@@ -120,7 +120,7 @@ export function SqlConsole(props: IDockviewPanelProps<{ info: { kind: { type: "s
         if (ok !== true) return;
         reply = await db.run(console_, conn, text, true);
       }
-      dispatch({ kind: "reset" });
+      // The first `statement` event (which may arrive before this call returns) starts the results over.
     } catch (e) {
       setError(String(e));
     }

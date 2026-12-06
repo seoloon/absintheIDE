@@ -4,6 +4,7 @@
 pub mod app;
 pub mod changeset;
 pub mod document;
+pub mod environments;
 pub mod events;
 pub mod fs;
 pub mod geometry;

@@ -7,6 +7,7 @@ pub mod detect;
 pub mod engine;
 pub mod logs;
 pub mod model;
+pub mod provision;
 pub mod watch;
 
 pub use detect::{DetectEnv, DockerState, Os};

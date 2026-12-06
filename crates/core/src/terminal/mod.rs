@@ -70,6 +70,9 @@ pub struct Terminals {
     /// `<données>/shell/`; `None` when its scripts could not be written: shells then start as in Phase 1.
     scripts: Option<PathBuf>,
     history: History,
+    /// The variables of each project's active environment: given to the terminals and tasks started from now on, never
+    /// to those already running.
+    env: Mutex<HashMap<WorkspaceId, Vec<(String, String)>>>,
 }
 
 /// PowerShell on Windows, `$SHELL` (else zsh) elsewhere.
@@ -164,7 +167,7 @@ impl Terminals {
                 None
             }
         };
-        Self { next: AtomicU32::new(0), map: Mutex::default(), sink, scripts, history: History::default() }
+        Self { next: AtomicU32::new(0), map: Mutex::default(), sink, scripts, history: History::default(), env: Mutex::default() }
     }
 
     fn get(&self, id: TermId) -> Result<Arc<Term>, String> {
@@ -188,6 +191,15 @@ impl Terminals {
         self.spawn_with(ws, cmd, kind, cwd, cols, rows, None, nonce)
     }
 
+    /// Project `ws`'s environment from now on (`vars` empty: none). Running terminals keep theirs.
+    pub fn set_env(&self, ws: WorkspaceId, vars: Vec<(String, String)>) {
+        self.env.lock().unwrap().insert(ws, vars);
+    }
+
+    pub fn env_of(&self, ws: WorkspaceId) -> Vec<(String, String)> {
+        self.env.lock().unwrap().get(&ws).cloned().unwrap_or_default()
+    }
+
     /// `cmd` in a new PTY for project `ws` (its environment: `CommandBuilder::env`); `observer` sees its output
     /// after the view, once the shell's marks are read. No integration: it never reaches `Input`.
     pub fn spawn_cmd(&self, ws: WorkspaceId, cmd: CommandBuilder, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>) -> Result<TermId, String> {
@@ -197,6 +209,9 @@ impl Terminals {
     #[allow(clippy::too_many_arguments)]
     fn spawn_with(&self, ws: WorkspaceId, mut cmd: CommandBuilder, kind: launch::ShellKind, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>, nonce: String) -> Result<TermId, String> {
         cmd.cwd(cwd);
+        for (k, v) in self.env_of(ws) {
+            cmd.env(k, v);
+        }
         let id = TermId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
         let shell = Arc::new(Mutex::new(ShellInfo::default()));
         let observer = self.shell_observer(id, ws, shell.clone(), observer, nonce);

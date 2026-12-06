@@ -84,6 +84,10 @@ pub enum CoreEvent {
     DockerLogs { container: String, lines: serde_json::Value, next: u64 },
     /// The saved database connections changed (added, edited, removed): each window lists them again.
     DbChanged,
+    /// A step of creating a test database (« Téléchargement de l'image… », « En attente du serveur… »).
+    DbProvision { step: String },
+    /// The project's active environment changed: new terminals and tasks start with its variables.
+    EnvironmentChanged { workspace: WorkspaceId, name: String },
     /// A SQL console's statement went on (`absinthe` `db::Update`: statement started, columns, rows, state).
     DbQuery { console: String, update: serde_json::Value },
     /// The trusted folders changed (`trust::Trust`): each window asks again whether its project is trusted.

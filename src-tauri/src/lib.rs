@@ -5,6 +5,7 @@ mod debug;
 mod deps;
 mod db;
 mod docker;
+mod environments;
 mod documents;
 mod git;
 mod lsp;
@@ -71,7 +72,8 @@ pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<St
         })
         .collect();
     // Closing the project (or the IDE) stops its agents; a session in a turn is named.
-    let cargo: Vec<String> = cargo.into_iter().chain(agents::running(app, roots).await).collect();
+    let temporary = db::temporary_names(&core, &roots).await;
+    let cargo: Vec<String> = cargo.into_iter().chain(agents::running(app, roots).await).chain(temporary).collect();
     if terms.is_empty() {
         return (dirty, cargo);
     }
@@ -337,6 +339,17 @@ pub fn run() {
             db::db_console_save,
             db::db_run,
             db::db_run_control,
+            db::db_provision_plan,
+            db::db_provision,
+            db::db_connection_url,
+            db::env_preview,
+            db::env_apply,
+            db::redis_scan,
+            db::redis_value,
+            db::redis_command,
+            environments::env_list,
+            environments::env_save,
+            environments::env_switch,
             db::db_history,
             db::db_export,
             db::db_schema,
