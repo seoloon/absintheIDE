@@ -240,6 +240,7 @@ impl Terminals {
     #[allow(clippy::too_many_arguments)]
     fn spawn_with(&self, ws: WorkspaceId, mut cmd: CommandBuilder, kind: launch::ShellKind, cwd: &Path, cols: u16, rows: u16, observer: Option<Observer>, nonce: String) -> Result<TermId, String> {
         cmd.cwd(cwd);
+        launch::allow_local_scripts(&mut cmd);
         for (k, v) in self.env_of(ws) {
             cmd.env(k, v);
         }
