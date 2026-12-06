@@ -21,6 +21,8 @@ import { isMarkdown } from "../markdown/openPreview";
 import { useDebugActions } from "../debug/DebugToolbar";
 import { current, debugView } from "../debug/session";
 import { useRunOp } from "../git/confirmLoss";
+import { countProblems } from "../lsp/problems";
+import { diagnosticsStore } from "../lsp/clients";
 import { GIT_OUTPUT, groups, setHistoryPath, useGit } from "../git/gitStore";
 import { blockedLabel, projectView, restricted } from "../project/projectStore";
 import { resolveChoice, runItems } from "../project/runConfigs";
@@ -181,7 +183,19 @@ define({
   when: (ctx, d) => repo(ctx, d) && groups(d.gitView.info!.status!.entries).staged.length > 0,
   run: async (d) => {
     const message = await d.dialogs.prompt({ title: "Commit des fichiers indexés", label: "Message", confirmLabel: "Commit" });
-    if (message?.trim()) await d.git({ kind: "commit", message, amend: false, signOff: false });
+    if (!message?.trim()) return;
+    // Same rule as the panel's commit box: errors in « Problèmes » hold the commit unless confirmed.
+    const errors = countProblems(diagnosticsStore, d.wb.workspace.root).error;
+    if (errors > 0) {
+      const ok = await d.dialogs.confirm({
+        title: "Commiter malgré les erreurs ?",
+        body: `${errors} erreur${errors > 1 ? "s" : ""} dans le projet (voir « Problèmes »).`,
+        confirmLabel: "Commiter quand même",
+        destructive: true,
+      });
+      if (ok !== true) return;
+    }
+    await d.git({ kind: "commit", message, amend: false, signOff: false });
   },
 });
 define({ id: "git.fetch", title: "Git : fetch", category: "Git", icon: Download, when: repo, run: (d) => d.git({ kind: "fetch", remote: null, prune: false }) });

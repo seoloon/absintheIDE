@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Check } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Check, CircleAlert, TriangleAlert } from "lucide-react";
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { Tooltip } from "../lib/Tooltip";
 import { textMenu } from "../lib/textMenu";
@@ -9,6 +9,9 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { settings } from "../lib/settings";
 import { useRunOp } from "./confirmLoss";
 import { waitOp } from "./gitStore";
+import { useWorkbench } from "../workbench/context";
+import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
+import { countProblems } from "../lsp/problems";
 
 /** The subject line git tools show whole (jet-01: the first line past 72 characters is pointed out). */
 const SUBJECT = 72;
@@ -28,7 +31,13 @@ export function CommitBox({ staged, amend, setAmend, busy }: { staged: number; a
   const menu = useContextMenu();
   const fail = useFail();
   const subject = message.split("\n")[0].length;
-  const can = message.trim() !== "" && (staged > 0 || amend) && !busy;
+  // The project's problems (« Problèmes »): warnings only point it out, errors hold the commit until « Commiter quand même ».
+  const { windowLabel, workspace, showPanel } = useWorkbench();
+  const v = useDiagnosticsVersion(windowLabel);
+  const { error: errors, warning: warnings } = useMemo(() => countProblems(diagnosticsStore, workspace.root), [v, workspace.root]);
+  const [forced, setForced] = useState(false);
+  const held = errors > 0 && !forced;
+  const can = message.trim() !== "" && (staged > 0 || amend) && !busy && !held;
 
   const commit = async (push: boolean) => {
     if (!can) return;
@@ -38,6 +47,7 @@ export function CommitBox({ staged, amend, setAmend, busy }: { staged: number; a
     if (error) return;
     setMessage("");
     setAmend(false);
+    setForced(false);
     // An amended commit already pushed replaces the remote one: only with --force-with-lease, confirmed.
     if (push) void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: amend || settings().gitForceWithLease });
   };
@@ -60,6 +70,20 @@ export function CommitBox({ staged, amend, setAmend, busy }: { staged: number; a
         className="resize-none rounded-lg border border-border bg-surface-raised px-2.5 py-2 text-[12.5px] leading-[1.26] text-text outline-none placeholder:text-text-muted focus:border-accent"
       />
       {subject > SUBJECT && <span className="-mt-1 text-[11px] text-accent-2">Première ligne : {subject} caractères ({SUBJECT} conseillés).</span>}
+      {errors > 0 ? (
+        <div className="-mt-0.5 flex items-start gap-1.5 text-[11px] text-danger">
+          <CircleAlert size={13} strokeWidth={1.75} className="mt-px shrink-0" />
+          <span className="flex-1">
+            <button type="button" onClick={() => showPanel("problems")} className="underline-offset-2 hover:underline">{errors} erreur{errors > 1 ? "s" : ""} dans le projet</button>
+            {forced ? " : commit autorisé quand même." : " : commit bloqué. "}
+            {!forced && <button type="button" onClick={() => setForced(true)} className="font-medium underline underline-offset-2">Commiter quand même</button>}
+          </span>
+        </div>
+      ) : warnings > 0 && (
+        <button type="button" onClick={() => showPanel("problems")} className="-mt-0.5 flex items-center gap-1.5 self-start text-[11px] text-accent-2 underline-offset-2 hover:underline">
+          <TriangleAlert size={13} strokeWidth={1.75} className="shrink-0" />{warnings} avertissement{warnings > 1 ? "s" : ""} dans le projet
+        </button>
+      )}
       <div className="flex gap-1.5" onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); menu.open(e, [amendItem]); }}>
         <Tooltip label={amend ? "Modifier le dernier commit (Amend)" : "Valider les fichiers indexés"} shortcut={label("commit")}>
           <button type="button" disabled={!can} onClick={() => void commit(false)} className={`${button} min-w-0 flex-1 bg-accent text-bg`}>
