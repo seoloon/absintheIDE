@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addEntries, EMPTY, MAX_BLOCKS, prependHistory, type Entry } from "./conversation.ts";
+import { addEntries, blockKey, commandOf, EMPTY, MAX_BLOCKS, prependHistory, shownCommand, type Entry } from "./conversation.ts";
 
 const message = (seq: number, role: "agent" | "thought" | "user", text: string): Entry =>
   ({ type: "event", seq, event: { kind: "message", data: { role, blocks: [{ type: "text", text }] } } });
@@ -11,7 +11,9 @@ test("merges_chunks_and_caps_blocks", () => {
   let c = addEntries(EMPTY, [message(1, "agent", "Bon"), message(1, "agent", "jour"), message(2, "thought", "Je relis."), message(3, "agent", "Fait.")]);
   assert.deepEqual(c.blocks.map((b) => [b.kind, "text" in b ? b.text : ""]), [["agent", "Bonjour"], ["thought", "Je relis."], ["agent", "Fait."]]);
   // The user's message (the IDE's own entry) and an entry seen already (history, then the same live event).
-  c = addEntries(c, [{ type: "user", seq: 4, blocks: [{ type: "text", text: "Merci" }] }, note(3, "doublon")]);
+  c = addEntries(c, [{ type: "user", seq: 4, blocks: [{ type: "text", text: "Merci" }, { type: "text", text: "> la sélection" }] }, note(3, "doublon")]);
+  // The user's text and a selection chip are two blocks of one prompt: shown as two paragraphs, not glued.
+  assert.equal((c.blocks[3] as { text: string }).text, "Merci" + String.fromCharCode(10, 10) + "> la sélection");
   assert.deepEqual(c.blocks.map((b) => b.kind), ["agent", "thought", "agent", "user"]);
   assert.equal(c.lastSeq, 4);
   // Past MAX_BLOCKS the oldest go (the journal keeps them: `session_history` when scrolling up).
@@ -54,4 +56,27 @@ test("tool_update_replaces_by_id", () => {
   c = addEntries(c, [{ type: "event", seq: 6, event: { kind: "toolCallUpdate", data: { toolCallId: "t9", status: "failed" } } }]);
   const lost = c.blocks[c.blocks.length - 1];
   assert.ok(lost.kind === "tool" && lost.id === "t9" && lost.status === "failed");
+});
+
+const tool = (seq: number, kind: "toolCall" | "toolCallUpdate", data: object): Entry => ({ type: "event", seq, event: { kind, data } });
+
+test("older_page_completes_a_cut_tool_call", () => {
+  // The newest page starts after the call: its update alone is an orphan block until the older page brings the call.
+  const c = addEntries(EMPTY, [tool(10, "toolCallUpdate", { toolCallId: "t1", status: "completed" }), message(11, "agent", "Fait.")]);
+  const back = prependHistory(c, [tool(9, "toolCall", { toolCallId: "t1", title: "cargo test", kind: "execute", status: "in_progress", rawInput: { command: "cargo test" } })], 200);
+  assert.deepEqual(back.blocks.map((b) => blockKey(b)), ["tool:t1", "agent:11"]);
+  const t = back.blocks[0] as Extract<typeof back.blocks[0], { kind: "tool" }>;
+  assert.deepEqual([t.seq, t.title, t.toolKind, t.status, commandOf(t.rawInput)], [9, "cargo test", "execute", "completed", "cargo test"]);
+});
+
+test("command_shown_like_the_core_reads_it", () => {
+  // As `rules::command_text`: a line, or `[shell, -c|-lc, line]`; any other list is not read (its quoting is lost).
+  assert.equal(commandOf({ command: "ls -la" }), "ls -la");
+  assert.equal(commandOf({ command: ["bash", "-lc", "cargo test && ls"] }), "cargo test && ls");
+  assert.equal(commandOf({ command: ["sh", "-c", "echo"] }), "echo");
+  assert.equal(commandOf({ command: ["rm", "-rf", "a b"] }), null);
+  // Not read: the card still shows what will run, and says so.
+  assert.deepEqual(shownCommand({ command: ["rm", "-rf", "a b"] }, "rm"), { text: 'rm\n["rm","-rf","a b"]', read: false });
+  assert.deepEqual(shownCommand(undefined, "Lancer les tests"), { text: "Lancer les tests", read: false });
+  assert.deepEqual(shownCommand({ command: "ls" }, "Lister"), { text: "ls", read: true });
 });

@@ -70,6 +70,12 @@ impl Journal {
         seq
     }
 
+    /// The lines not written yet (the last one maybe a message still growing): a read shows them without writing
+    /// them, so later chunks still join their message.
+    pub fn unwritten(&self) -> Vec<Value> {
+        self.pending.clone()
+    }
+
     pub fn flush(&mut self) -> io::Result<()> {
         if self.pending.is_empty() {
             return Ok(());
@@ -136,17 +142,19 @@ fn merge(last: &mut Value, next: &Value) -> bool {
     true
 }
 
-/// Up to `limit` lines before sequence number `before` (`None`: the newest), oldest first.
+/// Up to `limit` lines before sequence number `before` (`None`: the newest), oldest first: the file's, then
+/// `unwritten` (`Journal::unwritten`).
 /// shortcut: reads the whole file for each page (50 MiB at most); index the line offsets if paging is measured slow.
-pub fn page(data_dir: &Path, id: &SessionId, before: Option<u64>, limit: usize) -> io::Result<Vec<Value>> {
+pub fn page(data_dir: &Path, id: &SessionId, before: Option<u64>, limit: usize, unwritten: Vec<Value>) -> io::Result<Vec<Value>> {
     let text = match std::fs::read_to_string(journal_file(data_dir, id)) {
         Ok(t) => t,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
     let lines: Vec<Value> = text
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .chain(unwritten)
         .filter(|v| before.is_none_or(|b| v["seq"].as_u64().is_some_and(|s| s < b)))
         .collect();
     Ok(lines[lines.len().saturating_sub(limit)..].to_vec())
@@ -192,19 +200,20 @@ mod tests {
         // Chunks of one message share a line, written with the next other entry.
         assert_eq!(j.push(&chunk(Role::Agent, "Je "), 2), 1);
         assert_eq!(j.push(&chunk(Role::Agent, "regarde."), 3), 1);
-        assert!(page(data.path(), &id, None, 10).unwrap().len() == 1, "the message is still growing");
+        assert!(page(data.path(), &id, None, 10, Vec::new()).unwrap().len() == 1, "the message is still growing");
+        assert_eq!(page(data.path(), &id, None, 10, j.unwritten()).unwrap()[1]["event"]["data"]["blocks"][0]["text"], "Je regarde.", "shown unwritten");
         assert_eq!(j.push(&chunk(Role::Thought, "hmm"), 4), 2);
         assert_eq!(j.push(&Entry::Note { text: "fin".into() }, 5), 3);
-        let all = page(data.path(), &id, None, 10).unwrap();
+        let all = page(data.path(), &id, None, 10, Vec::new()).unwrap();
         assert_eq!(all.iter().map(|v| v["seq"].as_u64().unwrap()).collect::<Vec<_>>(), [0, 1, 2, 3]);
         assert_eq!(all[1]["event"]["data"]["blocks"], json!([{"type": "text", "text": "Je regarde."}]));
         assert_eq!(all[0]["blocks"][0]["text"], "Bonjour");
         assert_eq!(all[3]["at"], 5);
 
         // Pages go back from `before`, oldest first.
-        assert_eq!(page(data.path(), &id, Some(3), 2).unwrap().iter().map(|v| v["seq"].as_u64().unwrap()).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!(page(data.path(), &id, Some(1), 5).unwrap().len(), 1);
-        assert!(page(data.path(), &SessionId("absente".into()), None, 5).unwrap().is_empty());
+        assert_eq!(page(data.path(), &id, Some(3), 2, Vec::new()).unwrap().iter().map(|v| v["seq"].as_u64().unwrap()).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(page(data.path(), &id, Some(1), 5, Vec::new()).unwrap().len(), 1);
+        assert!(page(data.path(), &SessionId("absente".into()), None, 5, Vec::new()).unwrap().is_empty());
 
         // Reopened (after a restart), it goes on after the last line.
         drop(j);
@@ -214,7 +223,7 @@ mod tests {
         for n in 0..10 {
             j.push(&Entry::Note { text: format!("note {n} {}", "x".repeat(40)) }, 7);
         }
-        let all = page(data.path(), &id, None, 100).unwrap();
+        let all = page(data.path(), &id, None, 100, Vec::new()).unwrap();
         let bytes = std::fs::metadata(journal_file(data.path(), &id)).unwrap().len();
         assert!(bytes <= 400, "{bytes}");
         assert_eq!(all[0]["type"], "older");

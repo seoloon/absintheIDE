@@ -3,10 +3,10 @@
 // here, then the action is tried again.
 import { createElement } from "react";
 import type { DialogsValue } from "@coresys/cscl-ui";
-import { core, type AgentsError, type ProposalFile } from "../lib/core";
+import { core, type AgentsError } from "../lib/core";
 import { applyLocally } from "../lsp/applyEdit";
 import { flushAll } from "../editor/collab";
-import { selectSession, type FileSummary } from "./agentsStore";
+import { idsOf, selectSession, type FileSummary } from "./agentsStore";
 
 const asError = (e: unknown): AgentsError => (typeof e === "object" && e && "kind" in e ? (e as AgentsError) : { kind: "message", message: String(e) });
 
@@ -49,16 +49,6 @@ export async function startSession(dialogs: DialogsValue, workspace: number, age
   const id = await withAgentErrors(dialogs, workspace, () => core.sessionNew(workspace, agent));
   if (id) selectSession(id);
   return id;
-}
-
-/** The ids `proposals_apply` / `proposals_reject` take for a file: a text's blocks (`conflicts` too, or not), a whole
- * file's id. */
-function idsOf(f: ProposalFile, conflicts: boolean): string[] {
-  const p = f.proposal;
-  if (!p) return [];
-  if (p.kind === "text") return p.hunks.filter((h) => conflicts || !h.conflict).map((h) => h.id);
-  if (p.kind === "binary" && p.conflict && !conflicts) return [];
-  return [p.id];
 }
 
 /** « Accepter »: every block of these files that is not a conflict (a conflict is never applied as is, §4.3). A file

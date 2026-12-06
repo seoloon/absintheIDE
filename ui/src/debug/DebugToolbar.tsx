@@ -217,10 +217,11 @@ export function DebugToolbar({ className }: { className: string }) {
 
   // The debugging and task keys, from anywhere in the window (the workbench already keeps them from the webview: F5
   // reloads). Maj+F10 stays the context menu of lists, trees and fields.
-  const ref = useRef({ actions, play, bug, stop });
-  ref.current = { actions, play, bug, stop };
+  const fail = useFail();
+  const ref = useRef({ actions, play, bug, stop, fail });
+  ref.current = { actions, play, bug, stop, fail };
   useEffect(() => bindShortcuts((id, e) => {
-    const { actions: a, play, bug, stop } = ref.current;
+    const { actions: a, play, bug, stop, fail } = ref.current;
     if (id === "debugStart") return debugView().sessions.length ? a.debugOrContinue() : bug();
     if (id === "debugRun") a.debugOrContinue(true);
     else if (id === "debugStop") a.stop();
@@ -231,7 +232,7 @@ export function DebugToolbar({ className }: { className: string }) {
     else if (id === "runTask" && !keepsShiftF10(e.target as HTMLElement | null)) play();
     else if (id === "stopTask") {
       const turn = agentTurnAt(e.target as Element | null);
-      if (turn) void core.sessionCancel(turn);
+      if (turn) void core.sessionCancel(turn).catch(fail);
       else stop();
     }
   }), []);

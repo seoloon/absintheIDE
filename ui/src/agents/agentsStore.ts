@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { addEntries, EMPTY, prependHistory, type Conversation, type Entry, type ToolCall } from "./conversation.ts";
 import type { Chip } from "./contextChips.ts";
+import type { ProposalFile } from "../lib/core.ts";
 
 export type SessionState =
   | { state: "starting" } | { state: "ready" } | { state: "running"; tool: string | null } | { state: "permission" }
@@ -88,6 +89,17 @@ export function historyLoaded(s: AgentsState, id: string, lines: Entry[]): Agent
 
 export const HISTORY_PAGE = 200;
 
+/** The ids `proposals_apply` / `proposals_reject` take for a file: a text's blocks (`conflicts` too, or not), a whole
+ * file's id. */
+export function idsOf(f: ProposalFile, conflicts: boolean): string[] {
+  const p = f.proposal;
+  if (!p) return [];
+  if (p.kind === "text") return p.hunks.filter((h) => conflicts || !h.conflict).map((h) => h.id);
+  if (p.kind === "binary" && p.conflict && !conflicts) return [];
+  return [p.id];
+}
+
+
 /** Permissions waiting in the project's sessions, oldest session first. */
 export const pendingPermissions = (s: AgentsState) =>
   s.sessions.flatMap((session) => session.pendingPermissions.map((permission) => ({ session, permission })));
@@ -109,10 +121,15 @@ let specs: AgentSpec[] = [];
 const watchers = new Set<() => void>();
 const loading = new Set<string>();
 
+/** Whether `next` changes what a panel shows: entries only kept waiting (another project's session, a history not
+ * read yet) do not, so they cost no render. */
+export const shownChanged = (a: AgentsState, b: AgentsState) =>
+  a.project !== b.project || a.sessions !== b.sessions || a.conversations !== b.conversations || a.changes !== b.changes || a.listed !== b.listed;
+
 function set(next: AgentsState) {
-  if (next === state) return;
+  const shown = shownChanged(state, next);
   state = next;
-  notify();
+  if (shown) notify();
 }
 
 /** Follows the core's sessions of the project at `root` for this window (from the `core` events it gets). */
@@ -124,7 +141,7 @@ export function bindAgents(listen: (handler: (e: { type: string }) => void) => P
     if (e.type === "agentSessionState" || e.type === "agentSession" || e.type === "agentChanges") set(reduce(state, e as AgentEvent));
   });
   void off.then(async () => {
-    const [list, table] = await Promise.all([invoke<SessionInfo[]>("sessions_list"), invoke<AgentSpec[]>("agents_specs").catch(() => [])]);
+    const [list, table] = await Promise.all([invoke<SessionInfo[]>("sessions_list").catch(() => [] as SessionInfo[]), invoke<AgentSpec[]>("agents_specs").catch(() => [])]);
     specs = table;
     notify();
     const mine = list.filter((x) => x.project === root);
@@ -182,6 +199,12 @@ export function requestCompose(chips: Chip[], text = "") {
   notify();
 }
 export const useComposeRequest = (): ComposeRequest | null => useSyncExternalStore(subscribe, () => compose);
+/** The request not taken yet (made before the composer mounted, e.g. the panel was closed), taken once. */
+export function takeCompose(): ComposeRequest | null {
+  const r = compose;
+  compose = null;
+  return r;
+}
 
 export const agentsState = () => state;
 

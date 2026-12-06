@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { badgeCount, emptyState, historyLoaded, pendingPermissions, reduce, type SessionInfo } from "./agentsStore.ts";
+import { badgeCount, emptyState, historyLoaded, idsOf, pendingPermissions, reduce, requestCompose, shownChanged, takeCompose, type SessionInfo } from "./agentsStore.ts";
 
 const info = (over: Partial<SessionInfo> = {}): SessionInfo => ({
   id: "s1-0", workspace: 1, project: "D:\\p", agent: "fake", title: "Docking", state: { state: "ready" },
@@ -48,4 +48,33 @@ test("entries_before_history_wait_for_it", () => {
   s = reduce(s, { type: "agentSession", session: "s2-0", events: [note(0, "x")] });
   s = reduce(s, { type: "agentSessionState", info: info({ id: "s2-0" }) });
   assert.deepEqual(s.conversations["s2-0"].blocks.map((b) => b.seq), [0]);
+});
+
+test("other_projects_entries_render_nothing", () => {
+  // Every window gets every session's entries: those it only keeps waiting (another project's session) must not
+  // re-render its panel (review I2), while its own sessions' entries do.
+  let s = emptyState("D:\\p", []);
+  s = reduce(s, { type: "agentSessionState", info: info() });
+  const note = (seq: number) => ({ type: "note", seq, text: "n" });
+  const other = reduce(s, { type: "agentSession", session: "ailleurs-0", events: [note(1)] });
+  assert.notEqual(other, s);
+  assert.equal(shownChanged(s, other), false);
+  assert.equal(shownChanged(s, reduce(s, { type: "agentSession", session: "s1-0", events: [note(1)] })), true);
+});
+
+test("compose_request_taken_once", () => {
+  // « Demander à l’agent » with the panel closed: the request waits for the composer that mounts, then is gone.
+  requestCompose([{ kind: "file", path: "D:\\p\\a.rs" }]);
+  assert.deepEqual(takeCompose()?.chips, [{ kind: "file", path: "D:\\p\\a.rs" }]);
+  assert.equal(takeCompose(), null);
+});
+
+test("accept_skips_conflicts_reject_takes_them", () => {
+  const hunk = (id: string, conflict: boolean) => ({ id, baseRange: { start: 0, end: 1 }, userRange: { start: 0, end: 1 }, userText: "a", agentText: "b", conflict });
+  const text = { proposal: { kind: "text" as const, path: "a.rs", hunks: [hunk("h1", false), hunk("h2", true)] }, base: "", agent: "", user: "" };
+  assert.deepEqual(idsOf(text, false), ["h1"], "a conflict is never accepted as is");
+  assert.deepEqual(idsOf(text, true), ["h1", "h2"]);
+  const binary = { proposal: { kind: "binary" as const, path: "a.png", before: 1, after: 2, conflict: true, id: "b1" }, base: null, agent: null, user: null };
+  assert.deepEqual([idsOf(binary, false), idsOf(binary, true)], [[], ["b1"]]);
+  assert.deepEqual(idsOf({ proposal: null, base: null, agent: null, user: null }, true), []);
 });

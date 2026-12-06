@@ -90,7 +90,8 @@ export function addEntries(c: Conversation, entries: readonly Entry[]): Conversa
     if (firstSeq === null) firstSeq = e.seq;
     switch (e.type) {
       case "user":
-        blocks.push({ kind: "user", seq: e.seq, text: textOf(e.blocks), links: linksOf(e.blocks) });
+        // The prompt's parts (the text, a selection, problems): paragraphs, unlike an agent's chunks.
+        blocks.push({ kind: "user", seq: e.seq, text: e.blocks.filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n\n"), links: linksOf(e.blocks) });
         break;
       case "decision":
         blocks.push({ kind: "decision", seq: e.seq, title: e.title, verdict: e.verdict, rule: e.rule, byUser: e.byUser });
@@ -149,14 +150,45 @@ export function addEntries(c: Conversation, entries: readonly Entry[]): Conversa
   return { blocks, plan, mode, commands, lastSeq, firstSeq, older };
 }
 
-/** `c` with an older page of the journal (`lines`, read with `limit`) before it. */
+type Tool = Extract<Block, { kind: "tool" }>;
+
+/** `c` with an older page of the journal (`lines`, read with `limit`) before it. A tool call cut by the page's end
+ * (its update shown alone) is completed by its call: one block, at the call's place, the update's fields winning. */
 export function prependHistory(c: Conversation, lines: readonly Entry[], limit: number): Conversation {
   const head = addEntries(EMPTY, lines);
+  const orphans = new Map(c.blocks.flatMap((b) => (b.kind === "tool" && head.blocks.some((h) => h.kind === "tool" && h.id === b.id) ? [[b.id, b] as const] : [])));
+  const merged = head.blocks.map((h) => {
+    const o = h.kind === "tool" ? orphans.get(h.id) : undefined;
+    if (!o || h.kind !== "tool") return h;
+    // The orphan only knows what its update said: the rest (defaults) comes from the call.
+    return { ...o, seq: h.seq, title: o.title || h.title, toolKind: o.toolKind === "other" ? h.toolKind : o.toolKind, locations: o.locations.length ? o.locations : h.locations, content: o.content.length ? o.content : h.content, rawInput: o.rawInput ?? h.rawInput } satisfies Tool;
+  });
   return {
     ...c,
-    blocks: [...head.blocks, ...c.blocks],
+    blocks: [...merged, ...c.blocks.filter((b) => !(b.kind === "tool" && orphans.has(b.id)))],
     plan: c.plan.length ? c.plan : head.plan,
     firstSeq: head.firstSeq ?? c.firstSeq,
     older: lines.length >= limit && lines[0].type !== "older",
   };
+}
+
+/** A block's React key: a tool call by its id (updated in place), anything else by its journal number. */
+export const blockKey = (b: Block) => (b.kind === "tool" ? `tool:${b.id}` : `${b.kind}:${b.seq}`);
+
+/** The command line of an `execute` call as the core reads it for rules (`rules::command_text`): `rawInput.command`,
+ * a line or `[shell, "-c" | "-lc", line]`. Any other argument list is not read: its quoting would be lost. */
+export function commandOf(raw: unknown): string | null {
+  const c = (raw as { command?: unknown } | undefined)?.command;
+  if (typeof c === "string") return c;
+  if (Array.isArray(c) && c.length === 3 && c.every((x) => typeof x === "string") && (c[1] === "-c" || c[1] === "-lc")) return c[2];
+  return null;
+}
+
+/** What an `execute` call will run, for the permission card and the tool block: the command read, or else its title
+ * and its raw input as received (`read: false`: the IDE could not read it, the user must check it). */
+export function shownCommand(raw: unknown, title: string | undefined): { text: string; read: boolean } {
+  const command = commandOf(raw);
+  if (command !== null) return { text: command, read: true };
+  const input = (raw as { command?: unknown } | undefined)?.command ?? raw;
+  return { text: [title, input === undefined ? undefined : JSON.stringify(input)].filter(Boolean).join("\n"), read: false };
 }

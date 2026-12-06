@@ -173,7 +173,7 @@ export interface WorkspaceSymbol { name: string; kind: number; container: string
 export interface ProposalFile {
   proposal:
     | { kind: "text"; path: string; hunks: { id: string; baseRange: { start: number; end: number }; userRange: { start: number; end: number }; userText: string; agentText: string; conflict: boolean }[] }
-    | { kind: "created"; path: string; bytes: number; id: string }
+    | { kind: "created"; path: string; bytes: number; lines: number; id: string }
     | { kind: "deleted"; path: string; id: string }
     | { kind: "renamed"; from: string; to: string; id: string }
     | { kind: "binary"; path: string; before: number | null; after: number | null; conflict: boolean; id: string }

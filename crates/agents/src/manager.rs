@@ -510,9 +510,9 @@ impl SessionManager {
     /// Journal lines before `before` (`None`: the newest), `limit` at most, oldest first.
     pub async fn history(&self, id: &SessionId, before: Option<u64>, limit: usize) -> Result<Vec<Value>, SessionError> {
         let s = self.inner.get(id)?;
-        s.journal.lock().unwrap().flush().map_err(SessionError::Io)?;
+        let unwritten = s.journal.lock().unwrap().unwritten();
         let (data, id) = (self.inner.config.data_dir.clone(), id.clone());
-        tokio::task::spawn_blocking(move || journal::page(&data, &id, before, limit)).await.map_err(|e| SessionError::Io(io::Error::other(e)))?.map_err(SessionError::Io)
+        tokio::task::spawn_blocking(move || journal::page(&data, &id, before, limit, unwritten)).await.map_err(|e| SessionError::Io(io::Error::other(e)))?.map_err(SessionError::Io)
     }
 
     /// « Nouvelle session avec ce contexte »: the end of the conversation, as a first message the user can edit.

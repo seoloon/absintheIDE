@@ -102,7 +102,9 @@ export function ConversationPanel(props: IDockviewPanelProps) {
     if (!current) return;
     const copy = current.copy.root.replace(/[\\/]+$/, "");
     const sep = workspace.root.includes("\\") ? "\\" : "/";
-    const inside = path.toLowerCase().startsWith(copy.toLowerCase()) ? path.slice(copy.length).replace(/^[\\/]/, "") : /^([a-z]:|[\\/])/i.test(path) ? null : path;
+    // In the copy: its root then a separator (`…\agent-a` is not the root of `…\agent-ab\x.rs`).
+    const inCopy = path.toLowerCase().startsWith(copy.toLowerCase()) && /^([\\/]|$)/.test(path.slice(copy.length));
+    const inside = inCopy ?path.slice(copy.length).replace(/^[\\/]/, "") : /^([a-z]:|[\\/])/i.test(path) ? null : path;
     const target = inside === null ? path : `${workspace.root}${sep}${inside.replace(/[\\/]/g, sep)}`;
     openFile(target);
     if (line != null) void viewFor(pathToUri(target), 10_000).then((v) => {
@@ -211,7 +213,7 @@ export function ConversationPanel(props: IDockviewPanelProps) {
               </>
             )}
           />
-          <Composer session={current} commands={conversation.commands} editorContext={editorContext} />
+          <Composer key={current.id} session={current} commands={conversation.commands} editorContext={editorContext} />
         </>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">

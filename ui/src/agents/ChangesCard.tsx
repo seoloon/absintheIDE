@@ -70,7 +70,7 @@ export function ChangesCard({ session, files }: { session: string; files: FileSu
       })}
       {first.length > 0 && <div className="border-t border-border bg-surface py-1.5"><DiffLines lines={first} /></div>}
       <div className="flex gap-1.5 border-t border-border px-2.5 py-2">
-        <button type="button" disabled={busy} onClick={() => run(() => rejectFiles(session, files))} className={`${button} text-text-muted hover:bg-surface-hover hover:text-text`}>Rejeter</button>
+        <button type="button" disabled={busy} title={`Rejeter les propositions de ${files.length} fichier${files.length > 1 ? "s" : ""} : elles restent dans la copie de session et ne reviennent que si l’agent les modifie encore.`} onClick={() => run(() => rejectFiles(session, files))} className={`${button} text-text-muted hover:bg-surface-hover hover:text-text`}>Rejeter</button>
         <span className="flex-1" />
         <button type="button" disabled={busy} onClick={() => diff(files[0].path)} className={`${button} border border-border bg-surface-raised text-text hover:bg-surface-hover`}>Voir le diff</button>
         <button type="button" disabled={busy} onClick={() => run(() => acceptFiles(dialogs, windowLabel, session, files))} className={`${button} bg-accent text-bg`}>

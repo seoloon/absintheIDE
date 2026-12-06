@@ -4,7 +4,7 @@ import { core, type PermissionAnswer } from "../lib/core";
 import { useFail } from "../lib/clipboard";
 import { baseName } from "../lib/paths";
 import { agentName, type PendingPermission, type SessionInfo } from "./agentsStore";
-import { commandOf } from "./ToolBlock";
+import { shownCommand } from "./conversation";
 
 const button = "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -42,8 +42,9 @@ export function permissionTitle(agent: string, p: PendingPermission): string {
 export function PermissionCard({ session, permission }: { session: SessionInfo; permission: PendingPermission }) {
   const fail = useFail();
   const [busy, setBusy] = useState(false);
-  const command = permission.toolCall.kind === "execute" ? commandOf(permission.toolCall.rawInput) : null;
-  const detail = command ?? pathsOf(permission).join("\n");
+  // A command the IDE cannot read is still shown (title, raw input), with a warning: never an allow asked blind.
+  const command = permission.toolCall.kind === "execute" ? shownCommand(permission.toolCall.rawInput, permission.toolCall.title) : null;
+  const detail = command?.text || pathsOf(permission).join("\n");
   const branch = session.copy.kind.type === "worktree" ? session.copy.kind.branch : null;
   const answer = (a: PermissionAnswer) => {
     setBusy(true);
@@ -60,12 +61,14 @@ export function PermissionCard({ session, permission }: { session: SessionInfo; 
         <div className="flex min-w-0 flex-col gap-1">
           <span className="font-medium">{permissionTitle(agentName(session.agent), permission)}</span>
           {detail && <span className="whitespace-pre-wrap break-all font-mono text-[11.5px] text-text">{detail}</span>}
+          {command && !command.read && <span className="text-[11.5px] text-text-muted">Commande non lue par l’IDE : vérifiez-la avant d’autoriser.</span>}
           <span className="text-[11.5px] text-text-muted">
             {branch ? <>Dans le worktree <span className="font-mono">{branch}</span></> : "Dans la copie de session"}
           </span>
         </div>
       </div>
-      {/* Narrow panel: « Autoriser une fois » on its own full-width row, the two others side by side under it. */}
+      {/* Narrow panel: « Refuser » and « Toujours » side by side, « Autoriser une fois » on its own full-width row under
+          them. The DOM order is the visual order in both layouts (Tab order). */}
       <div className="grid grid-cols-2 gap-1.5 @[22rem]:flex">
         <button type="button" disabled={busy} onClick={() => answer("reject")} className={`${button} justify-center text-text hover:bg-surface-hover`}>Refuser</button>
         <span className="hidden flex-1 @[22rem]:block" />
@@ -79,7 +82,7 @@ export function PermissionCard({ session, permission }: { session: SessionInfo; 
           Toujours pour ce projet
         </button>
         {/* Light theme: the mockup's darker amber (jet-01), white text readable on it. */}
-        <button type="button" disabled={busy || !permission.allowOnce} title={allowTitle} onClick={() => answer("allowOnce")} className={`${button} order-first col-span-2 justify-center @[22rem]:order-none bg-accent-2 text-bg [:root[data-theme=light]_&]:bg-[color-mix(in_srgb,var(--color-accent-2),black_17%)]`}>
+        <button type="button" disabled={busy || !permission.allowOnce} title={allowTitle} onClick={() => answer("allowOnce")} className={`${button} col-span-2 justify-center bg-accent-2 text-bg [:root[data-theme=light]_&]:bg-[color-mix(in_srgb,var(--color-accent-2),black_17%)]`}>
           Autoriser une fois
         </button>
       </div>

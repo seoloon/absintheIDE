@@ -410,3 +410,25 @@ async fn rename_is_kept_for_the_next_start() {
     let (again, _rx) = w.manager(w.config());
     assert_eq!(info(&again, &id).title, "Docking", "saved in sessions.json");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_read_while_streaming_keeps_one_message() {
+    let w = World::new();
+    let (m, _rx) = w.manager(w.config());
+    let id = m.new_session(WorkspaceId(1), &w.project(), fake(&["streaming.ndjson"]), opts("Flux")).await.unwrap();
+    m.prompt(&id, text("Regarde"), vec![]).await.unwrap();
+    // A second window opens the panel mid-message (review M7): its read must not cut the message in the journal.
+    let agent_lines = |h: &[serde_json::Value]| h.iter().filter(|l| l["event"]["data"]["role"] == "agent").cloned().collect::<Vec<_>>();
+    let start = std::time::Instant::now();
+    while agent_lines(&m.history(&id, None, 100).await.unwrap()).is_empty() {
+        assert!(start.elapsed() < WAIT, "premier morceau jamais lu");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // The scenario sends the rest of the message once the mode is set.
+    m.set_mode(&id, "plan").await.unwrap();
+    wait_for(&m, &id, |i| i.state == SessionState::Ready).await;
+    let lines = agent_lines(&m.history(&id, None, 100).await.unwrap());
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert_eq!(lines[0]["event"]["data"]["blocks"][0]["text"], "Je regarde.");
+    m.shutdown().await;
+}

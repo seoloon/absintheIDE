@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Check, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { copyText, useFail } from "../lib/clipboard";
 import { baseName } from "../lib/paths";
-import type { Block, ToolContent, ToolKind } from "./conversation";
+import { shownCommand, type Block, type ToolContent, type ToolKind } from "./conversation";
 
 type Tool = Extract<Block, { kind: "tool" }>;
 
@@ -44,14 +44,6 @@ export function DiffLines({ lines }: { lines: { sign: "-" | "+"; text: string }[
 
 /** The text of a tool's output (its `content` blocks). */
 const outputOf = (content: ToolContent[]) => content.flatMap((c) => (c.type === "content" && c.content.type === "text" ? [c.content.text ?? ""] : [])).join("\n");
-/** The command line of an `execute` call (`rawInput.command`: a line, or `[shell, "-c", line]`). */
-export function commandOf(raw: unknown): string | null {
-  const c = (raw as { command?: unknown } | undefined)?.command;
-  if (typeof c === "string") return c;
-  if (Array.isArray(c) && c.every((x) => typeof x === "string")) return c.length === 3 && c[1] === "-c" ? c[2] : c.join(" ");
-  return null;
-}
-
 function Cut({ lines, children }: { lines: number; children: (all: boolean) => React.ReactNode }) {
   const [all, setAll] = useState(false);
   return (
@@ -69,16 +61,18 @@ function Cut({ lines, children }: { lines: number; children: (all: boolean) => R
 /** A tool call (conception phase 4 §10): folded to one line (✓ done, turning while it runs, ✗ failed), its kind,
  * title and `+a −r`; unfolded, its locations (each opens the project's file), diffs and output in monospace, cut past
  * CUT lines. Right click: copy the command, open the file, copy the output. */
-export function ToolBlock({ tool, openLocation }: { tool: Tool; openLocation: (path: string, line?: number) => void }) {
+export const ToolBlock = memo(function ToolBlock({ tool, openLocation }: { tool: Tool; openLocation: (path: string, line?: number) => void }) {
   const [open, setOpen] = useState(false);
   const menu = useContextMenu();
   const fail = useFail();
-  const diffs = tool.content.filter((c): c is Extract<ToolContent, { type: "diff" }> => c.type === "diff");
-  const changed = diffs.flatMap((d) => diffLines(d.oldText, d.newText));
-  const added = changed.filter((l) => l.sign === "+").length;
-  const removed = changed.length - added;
-  const command = tool.toolKind === "execute" ? commandOf(tool.rawInput) : null;
-  const output = outputOf(tool.content);
+  // Whole-file diffs: computed again only when the call's content changes.
+  const { diffs, added, removed, output } = useMemo(() => {
+    const diffs = tool.content.filter((c): c is Extract<ToolContent, { type: "diff" }> => c.type === "diff").map((d) => diffLines(d.oldText, d.newText));
+    const added = diffs.flat().filter((l) => l.sign === "+").length;
+    return { diffs, added, removed: diffs.flat().length - added, output: outputOf(tool.content) };
+  }, [tool.content]);
+  const shown = tool.toolKind === "execute" ? shownCommand(tool.rawInput, undefined) : null;
+  const command = shown?.read ? shown.text : null;
   const items: MenuEntry[] = [
     ...(command ? [{ type: "item", key: "cmd", label: "Copier la commande", onSelect: () => void copyText(command, fail) } as MenuEntry] : []),
     ...(tool.locations[0] ? [{ type: "item", key: "open", label: "Ouvrir le fichier", onSelect: () => openLocation(tool.locations[0].path, tool.locations[0].line) } as MenuEntry] : []),
@@ -112,9 +106,13 @@ export function ToolBlock({ tool, openLocation }: { tool: Tool; openLocation: (p
               ))}
             </div>
           )}
-          {command && <div className="border-t border-border px-2.5 py-1.5 font-mono text-[11px] text-text">{command}</div>}
-          {diffs.map((d, i) => {
-            const lines = diffLines(d.oldText, d.newText);
+          {shown?.text && (
+            <div className="flex flex-col gap-0.5 border-t border-border px-2.5 py-1.5">
+              <span className="whitespace-pre-wrap break-all font-mono text-[11px] text-text">{shown.text}</span>
+              {!shown.read && <span className="text-[11px] text-text-muted">Commande non lue par l’IDE, telle que l’agent l’a envoyée.</span>}
+            </div>
+          )}
+          {diffs.map((lines, i) => {
             return (
               <div key={i} className="flex flex-col border-t border-border py-1">
                 <Cut lines={lines.length}>{(all) => <DiffLines lines={all ? lines : lines.slice(0, CUT)} />}</Cut>
@@ -134,4 +132,4 @@ export function ToolBlock({ tool, openLocation }: { tool: Tool; openLocation: (p
       {menu.element}
     </div>
   );
-}
+});

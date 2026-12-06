@@ -13,7 +13,7 @@ import { diagnosticText } from "../lsp/diagnosticText";
 import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { withAgentErrors } from "./actions";
-import { agentName, useComposeRequest, type SessionInfo, type SessionMode } from "./agentsStore";
+import { agentName, takeCompose, useComposeRequest, type SessionInfo, type SessionMode } from "./agentsStore";
 import { chipLabel, commandAt, mentionAt, PATH_DRAG, promptBlocks, sameChip, type Chip } from "./contextChips";
 import type { AvailableCommand } from "./conversation";
 
@@ -25,6 +25,9 @@ export const modeLabel = (m: SessionMode) => MODE_LABEL[m.id] ?? m.name;
 
 /** The file and selection of the editor the user last worked in (this window), as chips. */
 export type EditorContext = () => Chip[];
+
+/** Each session's draft, kept while this window lives. */
+const drafts = new Map<string, { text: string; chips: Chip[] }>();
 
 /** One of the `@` / `/` list's items. */
 interface Item { key: string; label: string; detail?: string; icon: typeof FileText; pick: () => void }
@@ -42,8 +45,13 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
   const menu = useContextMenu();
   const field = useRef<HTMLTextAreaElement>(null);
   const modeButton = useRef<HTMLButtonElement>(null);
-  const [text, setText] = useState("");
-  const [chips, setChips] = useState<Chip[]>([]);
+  const [text, setText] = useState(() => drafts.get(session.id)?.text ?? "");
+  const [chips, setChips] = useState<Chip[]>(() => drafts.get(session.id)?.chips ?? []);
+  // The draft stays with its session when another tab is shown (the composer is keyed by session).
+  useEffect(() => {
+    if (text || chips.length) drafts.set(session.id, { text, chips });
+    else drafts.delete(session.id);
+  }, [session.id, text, chips]);
   const [auto, setAuto] = useState<Chip[]>([]);
   const [dismissed, setDismissed] = useState<Chip[]>([]);
   const [items, setItems] = useState<Item[]>([]);
@@ -72,16 +80,16 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
   useEffect(() => subscribeEditorStatus(refreshAuto), []);
 
   // « Demander à l’agent », « Citer dans la réponse »: chips and text added, the field focused.
-  const request = useComposeRequest();
-  const seen = useRef(request?.n ?? 0);
+  // A request made before this composer mounted (the panel was opening) is taken too.
+  const pending = useComposeRequest();
   useEffect(() => {
-    if (!request || request.n === seen.current) return;
-    seen.current = request.n;
+    const request = takeCompose();
+    if (!request) return;
     setChips((cs) => [...cs, ...request.chips.filter((c) => !cs.some((x) => sameChip(x, c)))]);
     if (request.text) setText((t) => (t ? `${t}\n${request.text}` : request.text));
     refreshAuto();
     field.current?.focus();
-  }, [request]);
+  }, [pending]);
 
   const add = (c: Chip) => setChips((cs) => (cs.some((x) => sameChip(x, c)) ? cs : [...cs, c]));
   const remove = (c: Chip) => {
@@ -144,8 +152,9 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
   };
 
   const send = async () => {
+    // The automatic chips alone (the current file) are not a message: text or a chip the user added is.
+    if ((!text.trim() && !chips.length) || inTurn || sending) return;
     const blocks = promptBlocks(text, shown, root);
-    if (!blocks.length || inTurn || sending) return;
     setSending(true);
     const done = await withAgentErrors(dialogs, workspace.id, () => core.sessionPrompt(session.id, blocks).then(() => true));
     setSending(false);
@@ -275,7 +284,7 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
             </Tooltip>
           ) : (
             <Tooltip label="Envoyer" shortcut="Entrée">
-              <button type="button" aria-label="Envoyer" disabled={sending} onClick={() => void send()} className={`${iconButton} bg-accent text-bg disabled:opacity-50`}>
+              <button type="button" aria-label="Envoyer" disabled={sending || (!text.trim() && !chips.length)} onClick={() => void send()} className={`${iconButton} bg-accent text-bg disabled:opacity-50`}>
                 <ArrowUp size={16} strokeWidth={2} />
               </button>
             </Tooltip>
