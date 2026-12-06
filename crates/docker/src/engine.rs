@@ -94,6 +94,12 @@ impl Engine {
         })
     }
 
+    /// Removes `id` even when it runs (killed, not stopped: a throwaway test database has nothing to flush).
+    pub async fn remove_now(&self, id: &str, volumes: bool) -> Result<(), DockerError> {
+        self.docker.remove_container(id, Some(RemoveContainerOptionsBuilder::default().v(volumes).force(true).build())).await?;
+        Ok(())
+    }
+
     pub async fn act(&self, id: &str, action: Action) -> Result<(), DockerError> {
         let d = &self.docker;
         match action {

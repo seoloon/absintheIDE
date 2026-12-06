@@ -667,7 +667,7 @@ pub async fn db_statement_at(core: State<'_, Core>, connection: String, text: St
 // ---- Test databases (Docker), `.env`, Redis browsing ---------------------------------------------
 
 use absinthe_docker::provision::{self as prov, DbEngine};
-use absinthe_docker::{Action, DockerState};
+use absinthe_docker::DockerState;
 use tauri::{AppHandle, Manager};
 
 #[derive(serde::Deserialize)]
@@ -777,8 +777,7 @@ pub async fn db_provision(app: AppHandle, core: State<'_, Core>, secrets: State<
 
 async fn remove_container(core: &Core, id: &str, volumes: bool) -> Result<(), String> {
     let engine = crate::docker::engine(core).await?;
-    let _ = engine.act(id, Action::Stop).await;
-    engine.act(id, Action::Remove { volumes }).await.map_err(|e| e.to_string())
+    engine.remove_now(id, volumes).await.map_err(|e| e.to_string())
 }
 
 async fn forget(core: &Core, secrets: &Arc<Secrets>, ids: &[String]) {

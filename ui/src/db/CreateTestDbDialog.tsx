@@ -39,7 +39,7 @@ export function CreateTestDbDialog({ onClose }: { onClose: () => void }) {
               {(["postgres", "mysql", "mariadb", "redis"] as const).map((k) => <option key={k} value={k}>{ENGINES[k].label}</option>)}
             </select>
           </label>
-          <TextField label="Version (étiquette de l’image)" mono className="flex-1" value={spec.version} onChange={(e) => setSpec((s) => ({ ...s, version: e.target.value }))} />
+          <TextField label="Version de l’image" mono className="flex-1" value={spec.version} onChange={(e) => setSpec((s) => ({ ...s, version: e.target.value }))} />
         </div>
         <TextField label="Nom" className="flex-1" value={spec.name} onChange={(e) => setSpec((s) => ({ ...s, name: e.target.value }))} autoFocus />
         <fieldset className="flex flex-col gap-1.5 text-[13px]">
