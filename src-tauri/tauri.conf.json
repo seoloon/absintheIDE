@@ -51,25 +51,26 @@
         "languages": [
           "French"
         ],
-        "headerImage": "installer/header.bmp",
-        "sidebarImage": "installer/sidebar.bmp",
-        "installerIcon": "icons/icon.ico"
+        "headerImage": "../docs/design/jet-02/bmp/nsis-header.bmp",
+        "sidebarImage": "../docs/design/jet-02/bmp/nsis-sidebar.bmp",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerHeaderImage": "../docs/design/jet-02/bmp/nsis-header.bmp"
       }
     },
     "macOS": {
       "dmg": {
-        "background": "installer/dmg-background.png",
+        "background": "../docs/design/jet-02/png/dmg-background-dark.png",
         "windowSize": {
           "width": 660,
           "height": 400
         },
         "appPosition": {
-          "x": 170,
-          "y": 200
+          "x": 180,
+          "y": 170
         },
         "applicationFolderPosition": {
-          "x": 490,
-          "y": 200
+          "x": 480,
+          "y": 170
         }
       }
     }
