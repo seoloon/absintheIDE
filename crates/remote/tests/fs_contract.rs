@@ -25,7 +25,7 @@ async fn connect() -> Option<(Arc<Connection>, tempfile::TempDir)> {
     let addr = std::env::var("ABSINTHE_TEST_SSHD").ok()?;
     let (host, port) = addr.rsplit_once(':')?;
     let dir = tempfile::tempdir().unwrap();
-    let cfg = HostConfig { alias: "sshd".into(), host_name: host.into(), user: Some("dev".into()), port: port.parse().ok()?, known_hosts_files: vec![dir.path().join("kh")], ..Default::default() };
+    let cfg = HostConfig { alias: "sshd".into(), host_name: host.into(), user: Some("dev".into()), port: port.parse().ok()?, known_hosts_files: vec![dir.path().join("kh")], identity_agent: Some("none".into()), ..Default::default() };
     Some((Connection::open(&cfg, &[], Arc::new(Yes)).await.expect("connect"), dir))
 }
 
@@ -217,4 +217,21 @@ async fn tunnel_reaches_a_port_of_the_host() {
     drop(t);
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn proxy_jump_and_reconnection() {
+    let Some((conn, dir)) = connect().await else { return };
+    // Through the host itself: its own sshd, reached from inside (127.0.0.1:22), as a second hop's target.
+    let hop = conn.config.clone();
+    let target = HostConfig { alias: "inner".into(), host_name: "127.0.0.1".into(), user: Some("dev".into()), port: 22, proxy_jump: vec![hop], known_hosts_files: vec![dir.path().join("kh2")], identity_agent: Some("none".into()), ..Default::default() };
+    let inner = Connection::open(&target, &[], Arc::new(Yes)).await.expect("connect through the jump host");
+    assert_eq!(inner.exec("echo via-jump").await.unwrap().stdout_text().trim(), "via-jump");
+    // The link drops: the next use connects again by itself.
+    conn.close().await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(conn.status().await, absinthe_remote::connection::Status::Disconnected);
+    assert_eq!(conn.exec("echo back").await.unwrap().stdout_text().trim(), "back");
+    assert_eq!(conn.status().await, absinthe_remote::connection::Status::Connected);
 }

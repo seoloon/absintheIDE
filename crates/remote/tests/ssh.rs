@@ -31,7 +31,7 @@ impl Prompter for Script {
 }
 
 fn config(port: u16, known: &std::path::Path) -> HostConfig {
-    HostConfig { alias: "t".into(), host_name: "127.0.0.1".into(), user: Some("dev".into()), port, known_hosts_files: vec![known.to_path_buf()], strict: Strict::Ask, ..Default::default() }
+    HostConfig { alias: "t".into(), host_name: "127.0.0.1".into(), user: Some("dev".into()), port, known_hosts_files: vec![known.to_path_buf()], strict: Strict::Ask, identity_agent: Some("none".into()), ..Default::default() }
 }
 
 #[tokio::test]
