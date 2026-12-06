@@ -204,6 +204,15 @@ impl Connection {
         Ok(channel)
     }
 
+    /// A channel to `target` as the remote machine reaches it (`direct-tcpip`, or `direct-streamlocal` for a socket).
+    pub async fn open_forward(&self, target: &crate::tunnel::Target, from_host: &str, from_port: u16) -> Result<russh::Channel<russh::client::Msg>, ConnError> {
+        match target {
+            crate::tunnel::Target::Tcp(h, p) => self.handle.channel_open_direct_tcpip(h.clone(), u32::from(*p), from_host.to_string(), u32::from(from_port)).await,
+            crate::tunnel::Target::Unix(path) => self.handle.channel_open_direct_streamlocal(path.clone()).await,
+        }
+        .map_err(other)
+    }
+
     /// The SFTP subsystem of this connection.
     pub async fn sftp(&self) -> Result<russh_sftp::client::SftpSession, ConnError> {
         let channel = self.handle.channel_open_session().await.map_err(other)?;

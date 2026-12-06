@@ -11,5 +11,6 @@ pub mod known_hosts;
 pub mod lsp;
 pub mod pty;
 pub mod search;
+pub mod tunnel;
 pub mod uri;
 pub mod watch;

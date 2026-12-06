@@ -199,3 +199,22 @@ async fn remote_language_server_pipe_translates_uris() {
     assert!(text.ends_with(body), "{text}");
     assert!(text.starts_with(&format!("Content-Length: {}\r\n", body.len())), "{text}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn tunnel_reaches_a_port_of_the_host() {
+    use absinthe_remote::tunnel::{Target, Tunnel};
+    use tokio::io::AsyncReadExt;
+    let Some((conn, _keep)) = connect().await else { return };
+    // The host's own sshd, reached from the host: its banner comes back through the tunnel.
+    let t = Tunnel::open(conn, Target::Tcp("127.0.0.1".into(), 22)).await.unwrap();
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", t.port)).await.unwrap();
+    let mut buf = [0u8; 8];
+    tokio::time::timeout(std::time::Duration::from_secs(5), s.read_exact(&mut buf)).await.unwrap().unwrap();
+    assert_eq!(&buf[..4], b"SSH-");
+    // Closing the tunnel stops accepting.
+    let port = t.port;
+    drop(t);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
+}
