@@ -4,7 +4,7 @@ import { toggleComment } from "@codemirror/commands";
 import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
   CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
-  GitBranch, GitBranchPlus, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
+  GitBranch, GitBranchPlus, GitFork, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
   MessageSquarePlus, Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Sparkles, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
 } from "lucide-react";
@@ -44,7 +44,7 @@ import { applyPreset } from "../agents/layoutPreset";
 import { fixWithAgent } from "../agents/fixActions";
 import { groupProblems } from "../lsp/problems";
 import { shownSession } from "../agents/agentsStore";
-import { canResume, canStop, closeSession, renameSession, resumeSession, stopSession } from "../agents/sessionActions";
+import { canResume, canStop, closeSession, continueInNewSession, renameSession, resumeSession, stopSession } from "../agents/sessionActions";
 
 // The actions the IDE already had (fichiers, éditeur, onglets, fenêtres, terminal, réglages, affichage, langage, Cargo,
 // débogage, Git, recherche, tâches), declared once in the registry: the palette lists them, menus read their title and
@@ -250,6 +250,7 @@ define({ id: "agents.layoutCode", title: "Agents : disposition Code", category: 
 define({ id: "agents.rename", title: "Agents : renommer la session", category: "Agents", icon: Pencil, when: () => Boolean(shownSession()), run: (d) => renameSession(d.dialogs, d.fail, shownSession()!) });
 define({ id: "agents.stop", title: "Agents : arrêter la session", category: "Agents", icon: Square, when: () => Boolean(shownSession() && canStop(shownSession()!)), run: (d) => stopSession(d.fail, shownSession()!) });
 define({ id: "agents.resume", title: "Agents : reprendre la session", category: "Agents", icon: Play, when: () => Boolean(shownSession() && canResume(shownSession()!)), run: (d) => resumeSession(d.fail, shownSession()!) });
+define({ id: "agents.continue", title: "Agents : nouvelle session avec le contexte de celle-ci", category: "Agents", icon: GitFork, when: () => Boolean(shownSession()), run: (d) => continueInNewSession(d.dialogs, d.fail, shownSession()!, () => d.wb.showPanel("agentConversation")) });
 define({ id: "agents.close", title: "Agents : clore la session", category: "Agents", icon: X, when: () => Boolean(shownSession()), run: (d) => closeSession(d.dialogs, d.fail, shownSession()!) });
 
 /** « Retirer la confiance »: when the project is trusted through a parent folder, that folder goes too, and every

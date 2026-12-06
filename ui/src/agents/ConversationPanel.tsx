@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { GitBranch, Pencil, Plus, Sparkles, Square, SquareArrowOutUpRight, X } from "lucide-react";
+import { GitBranch, GitFork, Pencil, Plus, Sparkles, Square, SquareArrowOutUpRight, X } from "lucide-react";
 import { DropdownMenu, IconButton, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { useFail } from "../lib/clipboard";
@@ -24,7 +24,7 @@ import { MessageList } from "./MessageList";
 import { PermissionCard } from "./PermissionCard";
 import { PlanColumn } from "./PlanColumn";
 import { SessionHeader } from "./SessionHeader";
-import { closeSession } from "./sessionActions";
+import { closeSession, continueInNewSession } from "./sessionActions";
 
 /** A session's dot (jet-01 Main): waiting for the user, working, or stopped short. */
 function dotColor(s: SessionInfo): string {
@@ -156,6 +156,7 @@ export function ConversationPanel(props: IDockviewPanelProps) {
     { type: "item", icon: SquareArrowOutUpRight, key: "detach", label: "Détacher dans une nouvelle fenêtre", onSelect: () => { selectSession(s.id); localStorage.setItem(`absinthe.agents.session.${panelId}`, s.id); detach(); } },
     { type: "item", icon: Square, key: "stop", label: "Arrêter", disabled: s.pid === null, onSelect: () => void core.sessionStop(s.id).catch(fail) },
     { type: "separator", key: "s" },
+    { type: "item", icon: GitFork, key: "continue", label: "Nouvelle session avec ce contexte", onSelect: () => void continueInNewSession(dialogs, fail, s, () => {}) },
     { type: "item", icon: X, key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(dialogs, fail, s) },
   ]);
 

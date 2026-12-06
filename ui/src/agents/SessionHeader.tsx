@@ -1,10 +1,10 @@
-import { Eraser, MoreHorizontal, Pencil, Play, Square, SquareArrowOutUpRight, X } from "lucide-react";
+import { Eraser, GitFork, MoreHorizontal, Pencil, Play, Square, SquareArrowOutUpRight, X } from "lucide-react";
 import { Button, DropdownMenu, IconButton, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { useFail } from "../lib/clipboard";
 import { Tooltip } from "../lib/Tooltip";
 import { agentName, type SessionInfo } from "./agentsStore";
 import { projectName } from "./sessionsFilter";
-import { canResume, canStop, closeSession, forgetSession, isOpen, renameSession, resumeSession, stopSession } from "./sessionActions";
+import { canResume, canStop, closeSession, continueInNewSession, forgetSession, isOpen, renameSession, resumeSession, stopSession } from "./sessionActions";
 
 /** The conversation's heading when it is wide (jet-01 Agents): the title, « Agent · projet · worktree agent/<nom> », then
  * « Détacher » and « Arrêter » (« Reprendre » when the agent stopped), and « … » with the rest (« Renommer », « Clore la
@@ -15,6 +15,7 @@ export function SessionHeader({ s, onDetach }: { s: SessionInfo; onDetach: () =>
   const where = s.copy.kind.type === "worktree" ? `worktree ${s.copy.kind.branch ?? ""}`.trim() : "copie de session";
   const items: MenuEntry[] = [
     { type: "item", icon: Pencil, key: "rename", label: "Renommer…", onSelect: () => void renameSession(dialogs, fail, s) },
+    { type: "item", icon: GitFork, key: "continue", label: "Nouvelle session avec ce contexte", onSelect: () => void continueInNewSession(dialogs, fail, s, () => {}) },
     isOpen(s)
       ? { type: "item", icon: X, key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(dialogs, fail, s) }
       : { type: "item", icon: Eraser, key: "forget", label: "Supprimer l’historique…", danger: true, onSelect: () => void forgetSession(dialogs, fail, s) },

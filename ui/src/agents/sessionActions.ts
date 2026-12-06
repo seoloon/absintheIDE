@@ -3,7 +3,10 @@
 import type { DialogsValue } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import type { Fail } from "../lib/clipboard";
-import { filesToReview, agentsState, type SessionInfo } from "./agentsStore";
+import { filesToReview, agentsState, conversationOf, ensureHistory, type SessionInfo } from "./agentsStore";
+import { startSession } from "./actions";
+import { waitReady } from "./fixActions";
+import { contextText } from "./contextText";
 
 const message = (e: unknown) => (e as { message?: string })?.message ?? e;
 
@@ -30,11 +33,29 @@ export async function closeSession(dialogs: DialogsValue, fail: Fail, s: Session
     confirmLabel: "Clore la session",
   });
   if (ok !== true) return;
+  // A worktree's branch is deleted with it unless the agent committed: the user may want it anyway.
+  const keep = s.copy.kind.type === "worktree" && (await dialogs.confirm({ title: "Garder la branche ?", body: `La branche ${s.copy.kind.branch ?? "de l’agent"} est supprimée avec la copie si l’agent n’y a rien commité. La garder quand même ?`, confirmLabel: "Garder la branche", destructive: false })) === true;
   try {
-    const kept = await core.sessionClose(s.id, false);
+    const kept = await core.sessionClose(s.id, keep);
     if (kept && s.copy.kind.type === "worktree") {
       await dialogs.confirm({ title: "Branche gardée", body: `L’agent a fait des commits dans ${s.copy.kind.branch ?? "sa branche"} : elle est gardée.`, confirmLabel: "Fermer", destructive: false });
     }
+  } catch (e) {
+    fail(message(e));
+  }
+}
+
+/** « Nouvelle session avec ce contexte »: the same agent, in a new session told what the earlier one said and left. */
+export async function continueInNewSession(dialogs: DialogsValue, fail: Fail, s: SessionInfo, showPanel: () => void) {
+  try {
+    ensureHistory(s.id);
+    for (let i = 0; i < 30 && !conversationOf(s.id).blocks.length; i++) await new Promise((r) => setTimeout(r, 100));
+    const files = (agentsState().changes[s.id] ?? []).map((f) => f.path);
+    const id = await startSession(dialogs, s.workspace, s.agent, `${s.title} (suite)`);
+    if (!id) return;
+    showPanel();
+    await waitReady(id);
+    await core.sessionPrompt(id, [{ type: "text", text: contextText(s, conversationOf(s.id).blocks as never, files) }]);
   } catch (e) {
     fail(message(e));
   }

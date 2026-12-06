@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { Eraser, FolderOpen, Pencil, Play, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react";
+import { Eraser, FolderOpen, GitFork, Pencil, Play, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react";
 import { Button, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { core } from "../lib/core";
@@ -12,7 +12,7 @@ import { DetectedAgents } from "./DetectedAgents";
 import { NewSessionDialog } from "./NewSessionDialog";
 import { SessionRow } from "./SessionRow";
 import { filesToReview, openSessions, selectSession, useAgents, useSelectedSession, type SessionInfo } from "./agentsStore";
-import { canResume, canStop, closeSession, forgetSession, isOpen, renameSession, resumeSession, stopSession } from "./sessionActions";
+import { canResume, canStop, closeSession, continueInNewSession, forgetSession, isOpen, renameSession, resumeSession, stopSession } from "./sessionActions";
 import { countsOf, groupsOf, type SessionsFilter } from "./sessionsFilter";
 
 const FILTERS: [SessionsFilter, string][] = [["all", "Toutes"], ["waiting", "En attente"], ["active", "Actives"]];
@@ -65,6 +65,7 @@ export function SessionsPanel(props: IDockviewPanelProps) {
       { type: "item", icon: Pencil, key: "rename", label: "Renommer…", onSelect: () => void renameSession(dialogs, fail, s) },
       { type: "item", icon: Square, key: "stop", label: "Arrêter", disabled: !canStop(s), onSelect: () => void stopSession(fail, s) },
       { type: "item", icon: Play, key: "resume", label: "Reprendre", disabled: !canResume(s), onSelect: () => void resumeSession(fail, s) },
+      { type: "item", icon: GitFork, key: "continue", label: "Nouvelle session avec ce contexte", disabled: !mine(s), onSelect: () => void continueInNewSession(dialogs, fail, s, () => showPanel("agentConversation")) },
       { type: "separator", key: "s2" },
       isOpen(s)
         ? { type: "item", icon: X, key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(dialogs, fail, s) }

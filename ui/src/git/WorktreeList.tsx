@@ -7,12 +7,19 @@ import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
 import { Section } from "./ChangesList";
 import { useGit, type GitStatus } from "./gitStore";
-import { AppWindow, FolderPlus, Trash2 } from "lucide-react";
+import { AppWindow, FolderPlus, Sparkles, Trash2 } from "lucide-react";
+import { agentBadge, agentName, selectSession, useAgents } from "../agents/agentsStore";
+
+const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const sameFolder = (a: string, b: string) => norm(a) === norm(b);
 
 /** « Worktrees » (jet-01: a dot, the folder's name, « actuel »): ouvrir dans une nouvelle fenêtre, ajouter, supprimer
  * (its changes named first). Read again with each status. */
 export function WorktreeList({ status, root }: { status: GitStatus; root: string }) {
-  const { windowLabel } = useWorkbench();
+  const { windowLabel, showPanel } = useWorkbench();
+  const agents = useAgents();
+  // A worktree an agent session works in: its badge, and its session instead of a bare « Supprimer ».
+  const sessionOf = (w: GitWorktree) => agents.all.find((s) => s.copy.kind.type === "worktree" && sameFolder(s.copy.root, w.path));
   const run = useRunOp();
   const dialogs = useDialogs();
   const fail = useFail();
@@ -32,7 +39,10 @@ export function WorktreeList({ status, root }: { status: GitStatus; root: string
   const items = (w: GitWorktree): MenuEntry[] => [
     { type: "item", icon: AppWindow, key: "open", label: "Ouvrir dans une nouvelle fenêtre", disabled: w.current, onSelect: () => open(w) },
     { type: "item", icon: FolderPlus, key: "add", label: "Ajouter un worktree…", onSelect: () => void add() },
-    ...(w.current ? [] : [
+    ...(sessionOf(w) ? [
+      { type: "separator", key: "s" } as MenuEntry,
+      { type: "item", icon: Sparkles, key: "session", label: "Ouvrir la session de l’agent", onSelect: () => { selectSession(sessionOf(w)!.id); showPanel("agentConversation"); } } as MenuEntry,
+    ] : w.current ? [] : [
       { type: "separator", key: "s" } as MenuEntry,
       { type: "item", icon: Trash2, key: "rm", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "worktreeRemove", path: w.path, force: true }) } as MenuEntry,
     ]),
@@ -55,6 +65,7 @@ export function WorktreeList({ status, root }: { status: GitStatus; root: string
         >
           <span className={`size-1.5 shrink-0 rounded-full ${w.current ? "bg-accent" : "bg-accent-2"}`} />
           <span className="min-w-0 truncate">{baseName(w.path)}</span>
+          {sessionOf(w) && <span title={`Session « ${sessionOf(w)!.title} » (${agentName(sessionOf(w)!.agent)})`} className="shrink-0 rounded-[4px] border border-border px-1 font-mono text-[9.5px] font-semibold text-text-muted">{agentBadge(sessionOf(w)!.agent)}</span>}
           {w.current ? <span className="text-[11px] text-text-muted">actuel</span> : w.branch && <span className="min-w-0 truncate text-[11px] text-text-muted">{w.branch}</span>}
         </div>
       ))}
