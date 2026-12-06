@@ -83,3 +83,17 @@ async fn exec_env_cwd_and_exit_code() {
     let out = conn.exec(&format!("printf %s {}", shell_quote(name))).await.unwrap();
     assert_eq!(out.stdout_text(), name);
 }
+
+#[tokio::test]
+#[ignore = "needs ABSINTHE_TEST_SSHD (a Docker sshd)"]
+async fn ssh_exec_streams_stdin_and_env() {
+    use absinthe_core::host::Exec;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Some((conn, _keep)) = connect().await else { return };
+    let exec = absinthe_remote::exec::SshExec::new(conn);
+    let mut p = exec.spawn("sh", &["-c".into(), "read l; echo \"got:$l:$VAR:$PWD\"".into()], Path::new("/tmp"), &[("VAR".into(), "x y".into())]).await.unwrap();
+    p.stdin.write_all(b"ping\n").await.unwrap();
+    let mut out = String::new();
+    p.stdout.read_to_string(&mut out).await.unwrap();
+    assert_eq!(out.trim(), "got:ping:x y:/tmp");
+}

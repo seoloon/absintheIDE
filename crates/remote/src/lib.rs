@@ -3,5 +3,8 @@
 
 pub mod config;
 pub mod connection;
+pub mod exec;
 pub mod fs;
+pub mod host;
 pub mod known_hosts;
+pub mod uri;

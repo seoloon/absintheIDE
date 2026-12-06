@@ -180,6 +180,13 @@ impl Connection {
         Ok(ExecOutput { stdout, stderr, code: code.map(|c| c as i32) })
     }
 
+    /// A channel running `command`, for the caller to read and write as it goes (`SshExec`).
+    pub async fn open_exec(&self, command: &str) -> Result<russh::Channel<russh::client::Msg>, ConnError> {
+        let channel = self.handle.channel_open_session().await.map_err(other)?;
+        channel.exec(true, command).await.map_err(other)?;
+        Ok(channel)
+    }
+
     /// The SFTP subsystem of this connection.
     pub async fn sftp(&self) -> Result<russh_sftp::client::SftpSession, ConnError> {
         let channel = self.handle.channel_open_session().await.map_err(other)?;
