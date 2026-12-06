@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { core } from "../lib/core";
 import { LoaderCircle } from "lucide-react";
 import { Button, Switch, TextField } from "@coresys/cscl-ui";
 import { AppModal } from "../lib/AppModal";
@@ -18,6 +19,8 @@ export function ConnectionDialog({ initial, hasSecret, onClose }: { initial?: Pr
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<"test" | "save" | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [hosts, setHosts] = useState<string[]>([]);
+  useEffect(() => { void core.sshHosts().then(setHosts); }, []);
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setP((o) => ({ ...o, [k]: v }));
   const file = p.engine === "sqlite";
   const ready = p.name.trim() !== "" && (file ? !!p.path : !!p.host) && !busy;
@@ -66,6 +69,13 @@ export function ConnectionDialog({ initial, hasSecret, onClose }: { initial?: Pr
             <TextField label="Mot de passe" type="password" autoComplete="off" value={password} onChange={(e) => { setPassword(e.target.value); setForget(false); }}
               placeholder={hasSecret && !forget ? "Enregistré dans le trousseau : laissez vide pour le garder" : "Enregistré dans le trousseau du système"} />
             {hasSecret && <label className="flex items-center gap-2 text-[12px] text-text-muted"><input type="checkbox" checked={forget} onChange={(e) => { setForget(e.target.checked); if (e.target.checked) setPassword(""); }} />Oublier le mot de passe enregistré</label>}
+            <label className="flex flex-col gap-1 text-[12px] text-text-muted">Passer par un hôte SSH
+              <select className={select} value={p.ssh ?? ""} onChange={(e) => set("ssh", e.target.value || null)}>
+                <option value="">Non : connexion directe</option>
+                {[...new Set([...(p.ssh ? [p.ssh] : []), ...hosts])].map((h) => <option key={h} value={h}>{h}</option>)}
+              </select>
+              {p.ssh && <span>L'hôte et le port ci-dessus sont ceux vus depuis « {p.ssh} » (souvent localhost). Connectez d'abord l'hôte : « Se connecter en SSH » sur l'accueil.</span>}
+            </label>
             <label className="flex flex-col gap-1 text-[12px] text-text-muted">Chiffrement
               <select className={select} value={p.ssl} onChange={(e) => set("ssl", e.target.value as SslMode)}>{SSL.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             </label>

@@ -98,9 +98,11 @@ pub async fn connect(p: &Profile, password: Option<&str>) -> Result<Opened, Stri
         local.ssh = None;
         local.host = Some("127.0.0.1".into());
         local.port = Some(tunnel.port);
-        // The tunnel is already encrypted and its end is not the database's name: no TLS verification against 127.0.0.1.
+        // shortcut: the drivers verify the certificate against the address they connect to (127.0.0.1 here), so
+        // « vérifier le serveur » cannot hold through a tunnel; refused rather than silently weakened. Add a TLS server
+        // name to the profile when a database needs both.
         if local.ssl == absinthe_db::profile::SslMode::VerifyFull {
-            local.ssl = absinthe_db::profile::SslMode::Require;
+            return Err("« Chiffrer et vérifier le serveur » n'est pas possible à travers un tunnel SSH (le certificat est vérifié contre 127.0.0.1). Le tunnel chiffre déjà le trajet : choisissez « Chiffrer si possible » ou « Sans chiffrement ».".into());
         }
         let opened = Box::pin(connect(&local, password)).await?;
         TUNNELS.lock().unwrap().insert(p.id.clone(), tunnel);
