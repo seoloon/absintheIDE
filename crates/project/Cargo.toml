@@ -6,7 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-absinthe-core = { version = "0.1.0", path = "../core" }
+absinthe-core = { version = "0.1.0-beta.1", path = "../core" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 portable-pty = "0.9"

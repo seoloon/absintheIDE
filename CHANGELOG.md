@@ -1,5 +1,219 @@
 # Journal des modifications
 
+## 0.1.0-beta.1 — 2026-12-06
+
+- chore: ignorer .idea et .superpowers
+- feat(release): pnpm release (bump+tag+push), release:build envoie au brouillon, release:publish publie et alimente le canal
+- feat(release): cle de l'updater lue dans .env, sortie dans target/release/<plateforme>
+- docs: README vitrine, TECHNICAL.md, logo et apercu
+- feat(agents): nouvelle session avec ce contexte, badge de l'agent dans les worktrees, garder la branche a la cloture
+- fix(agents): corrections de la revue finale (marque de marge sur sa ligne, reqwest json, session prete avant envoi, bouton du message de commit lie a sa reponse, ecriture du fichier MCP avant les secrets, erreurs visibles)
+- docs(phase4): etat final dans HANDOFF ; palette: rappel du prefixe #
+- feat(agents): initialiser un depot git, carte d'erreur, ouverture des fichiers proposes dans la relecture ; docs: mesures memoire et defilement
+- feat(agents): marques de marge des regions acceptees, nettoyage des secrets MCP retires, message d'une copie trop grande ; feat(ui): croix de fermeture dans les modals
+- feat(agents): onglet Agents de la palette (#), demander a l'agent, agent par defaut, verification des versions npm, message de commit redige par un agent, action Alt+Entree
+- feat(home): reglages en grand modal avec leurs onglets, point lumineux du fond qui se promene au hasard
+- fix(agents): corrections de la revue (mcp.toml non confirme ignore s'il est casse, liste MCP validee avant ecriture, ligne de connexion PowerShell, session de correction attendue prete, secrets vides, session supprimee deselectionnee)
+- docs(phase4): mesures Windows, liste de verification de l'auteur, etat dans HANDOFF
+- fix(agents): comparaison des fichiers de session 20 fois plus rapide, colonnes et lignes des reglages en petite fenetre ; feat(settings): taille de l'interface x0,5 a x2 a la place de la densite
+- feat(agents): serveurs mcp (listes, confiance du fichier projet, secrets au trousseau, import) et reglages MCP
+- feat(agents): reglages des agents, installation, mise a jour et connexion confirmees dans un terminal visible
+- feat(agents): corriger avec l'agent depuis le panneau Problemes et la palette
+- feat(agents): relecture des propositions dans le diff, accepter ou rejeter par bloc et par fichier
+- feat(agents): tableau de bord des sessions, plan, modifications et reglages de session
+- feat(app): identifiant com.seoloon.absinthe, migration des donnees et du trousseau par copie, garde d'installation
+- docs(design): mises a jour du jet 01 ; wip(agents): oubli de l'historique d'une session close et filtre des sessions (Task 7, incomplet, ne compile pas encore)
+- build(installer): images des installateurs du jet 02 (NSIS, DMG sombre)
+- feat(update): mises a jour signees (canaux stable/beta), scripts de publication, installateur habille, version reelle sur l'accueil
+- chore: licence MIT recuperee du depot distant, manifestes en MIT
+- plan(phase6): installateur Windows avec licence MIT, dossier au choix et options a cocher — demande de l'auteur
+- docs: handoff du 2026-12-06 (phase 4 jusqu'a la task 6, task 7 arretee) ; plan(phase6): « Ouvrir avec Absinthe » dans l'explorateur
+- plan(phase6): publication construite sur les machines de l'auteur, sans GitHub Actions — decision de l'auteur
+- chore(ui): cscl-ui v2.2.4 (sous-menus gardes dans la fenetre)
+- feat(accueil): retirer un projet des projets recents (accueil, menu du projet), signature Seoloon
+- fix(agents): morceaux du message en cours gardes a la lecture de l'historique, ligne deja ecrite jamais doublee, brouillon envoye oublie
+- plan(phase5): Task 12b accueil du jet-01 — l'accueil est reste celui de la phase 1, demande de l'auteur
+- chore(ui): cscl-ui v2.2.3 (focus du menu a l'ouverture)
+- feat(ui): icones sur les entrees des menus
+- fix(agents): commande non lue montree sur la carte, conversation memoisee, demande a l'agent gardee a l'ouverture du panneau, historique sans couper le message en cours
+- feat(git): avertissements signales et erreurs bloquant le commit, sauf « Commiter quand meme »
+- fix(ui): Historique de Git glissable depuis l'en-tete du panneau
+- feat(ui): icones de la barre d'activites et Historique deposables sur le dock, le panneau s'ouvre ou se deplace la
+- feat(ui): barre d'activites rangee en groupes separes par un filet
+- chore(ui): cscl-ui v2.2.2 (sous-menus tolerants au survol)
+- fix(agents): boutons de la carte de permission empiles proprement dans un panneau etroit
+- feat(agents): panneau conversation, carte de permission et champ de saisie
+- fix(agents): fichier temporaire des enregistrements du coeur jamais signale hors de la copie, git du filtrage sans GIT_DIR herite
+- fix(agents): sortie des agents, copie de session surveillee, modifications du projet hors de la copie signalees, sorties de compilation parcourues sauf ignorees et non suivies
+- feat(agents): branchement du coeur, propositions appliquees aux documents, secrets dans le trousseau, modules adaptateurs
+- fix(agents): chemin avec .. ou alias Windows hors de la copie, noms courts et .env toujours demandes, configuration du depot lue sans fichier d'exclusion, .env juge dans la copie
+- fix(agents): lien pendant hors de la copie, configuration d'agent dans la copie toujours demandee, metacaracteres de cmd.exe, dossiers d'agent imbriques, .env et JSONC montres, contenu genere de la copie ignore
+- fix(agents): commandes au guillemetage incertain toujours demandees, allow_once seulement, reponse prise une fois, configuration d'agent reverifiee a chaque lancement et entierement listee, liens hors de la copie
+- feat(agents): sessions detenues par le coeur, regles de permission de l'ide, confiance du projet, journal
+- fix(agents): propositions, conflit sur fichier entier, rejet stable a cote d'une modification de l'utilisateur, sauts de ligne de l'editeur proposes en entier
+- feat(agents): propositions calculees sur trois textes, conflits et rejets memorises
+- fix(agents): copie de session, document non enregistre dans un sous-module ou derriere un lien laisse de cote sans bloquer la session
+- fix(agents): copie de session, depot imbrique non suivi accepte, fichiers ignores jamais copies (documents non enregistres, synchronisation)
+- feat(agents): copie de session (worktree sans commit, instantane de l'utilisateur, copie hors git)
+- chore(ui): cscl-ui 2.2.1 (menus bornes et defilants en amont, patch local retire)
+- fix(ui): menus plus hauts que la fenetre bornes et defilants (patch local de cscl-ui)
+- fix(agents): faux agent qui lance des commandes, auth_required, permission illisible montree, session chargee seulement si reussie
+- feat(agents): table des agents, detection et client acp teste par un faux agent
+- plan(bonus): build distant PC vers Mac par SSH — faisabilite confrontee, 6 taches apres la Phase 5
+- docs: handoff, decisions de l'auteur de la phase 3
+- docs: handoff, phase 3 terminee (taches 1 a 14, revue finale corrigee)
+- fix(git): mot de passe avec / masque dans les Remotes
+- fix(git): frappe rapide dans un fichier largement modifie
+- fix(terminal): une commande en cours est toujours signalee a la fermeture
+- test(trust): clippy sur le test des dossiers non resolus
+- docs(perf): diff et recherche remesures apres la vague de corrections
+- fix(design): ecarts Git et palette avec les maquettes jet-01
+- docs(phase3): defilement de l'Historique, machine non au repos, procedure Mac
+- fix(trust): le demarrage ne lit plus les dossiers de confiance
+- feat(commands): commandes des fonctions ajoutees apres la Task 8
+- fix(terminal): fermer un Git Bash au repos ne demande plus de confirmation
+- fix(trust): « Installer… » d'un serveur refuse en mode restreint
+- fix(terminal): lignes tapees citees pour le shell du terminal
+- fix(git): mot de passe avec ?, #, @ ou :// masque en entier
+- fix(git): identifiants masques en entier quels que soient leurs caracteres
+- fix(trust): dependances dans le dossier canonique, porte de confiance testee
+- fix(search): liste de resultats virtualisee
+- fix(keys): Ctrl+S et la recherche depuis le champ de recherche de l'editeur
+- fix(git): diff precis au-dela de 1000 lignes
+- docs(phase3): mesures et liste de verification
+- fix(trust): rust-analyzer et Git coupés en mode restreint, dépendances verrouillées, chemin écrit et canonique
+- fix(trust): cargo fmt, dépendances, outils, gh et « Réessayer dans un terminal » en mode restreint
+- feat(trust): confiance par projet et mode restreint
+- fix(terminal): suggestions citees pour le shell du terminal, acceptation dans la file des touches, menu en moins de 50 ms
+- fix(terminal): suggestions citees par shell_quote, jamais de caractere de controle tape
+- feat(terminal): autocompletion du terminal (specifications fig sans generateurs, scripts, branches, chemins)
+- fix(terminal): integration du shell sure (B seulement si C peut suivre, nonce, HISTFILE de zsh, titres, historique libere)
+- feat(terminal): integration du shell (osc 133/633) sans toucher aux fichiers de l'utilisateur
+- fix(deps): ctrl+maj+j, audit cargo une fois par lockfile sans perdre les mises a jour, verification annulable, echecs de outdated signales
+- feat(deps): panneau des dependances, mises a jour et commandes confirmees
+- fix(ui): detail de la memoire en colonnes dans l'infobulle
+- fix(ui): raccourcis de l'éditeur pilotés par les liaisons en usage, keybindings.json invalide jamais réécrit
+- feat(ui): raccourcis personnalisables et actions rapides contextuelles
+- fix(workbench): la barre d'activite rouvre un panneau lateral la ou il etait, jamais parmi les editeurs par defaut
+- feat(workbench): barre de titre deplacable partout, islands alignees, panneaux libres, 1280x720
+- fix(palette): toutes les actions au registre, requetes du coeur annulees, index prepare, resultats perimes ignores, utf-16 teste
+- feat(palette): registre de commandes et palette ctrl+k
+- plan(phase7): parcours complet de l'app par l'assistant avant le passage de l'auteur — demande de l'auteur
+- fix(search): lignes numerotees comme le coeur, arret qui tient, BOM, mot entier, cap sans fichiers binaires, menus de l'apercu
+- docs: conception de la phase 4 validee par l'auteur
+- plan(phase3): confiance par projet (Task 14, conception §12) — decisions de l'auteur du 2026-12-04 : budget memoire hors rust-analyzer, depot public, conceptions validees
+- perf(editor): completion sans la pause de 100 ms apres la frappe
+- chore(ui): cscl-ui 2.2.0 (raccourcis des menus en amont, patch local retire), test de l'assainissement HTML sous jsdom
+- feat(search): recherche et remplacement dans le projet
+- docs: handoff, phase 3 taches 1 a 6 faites
+- fix(project): noms des manifestes cites pour le shell, menus du projet detecte, adresse locale stricte
+- feat(project): detection du projet, taches et configurations d'execution
+- fix(git): menus des fichiers et des remotes, identifiants masques en entier, historique relu apres ecriture, disposition reinitialisee sans fermer de panneau
+- feat(git): historique en graphe, remotes et pull requests github
+- fix(git): fins de ligne gardees par bloc, fichiers hors projet choisis par le coeur, prendre un cote confirme, menu du diff
+- feat(git): diff interactif, comparaison de fichiers et resolution des conflits
+- fix(git): ecritures annulables, identifiants masques, lectures sans fsmonitor
+- feat(git): panneau git, rafraichissement regroupe, operations confirmees
+- fix(git): commande sure pour le terminal, conflits lus dans le depot, aucun editeur ni invite cachee
+- feat(git): ecritures en file d'attente, erreurs classees, pertes annoncees
+- fix(git): echecs de git signales (depot refuse, lecture de fichier), branche sans commit, URL sans mot de passe
+- feat(git): lecture du depot par la commande git (statut, historique, graphe, references)
+- docs(plans): phase 2 terminee, phase 3 en cours
+- fix(core): points d'arret ecrits avant de quitter, acces disque hors des threads async
+- docs(phase2): risque accepte, le code du projet s'execute a l'ouverture
+- fix(dap): l'autorisation de launch.toml montre les valeurs de env
+- fix(lsp): modification d'espace de travail sans perte silencieuse
+- fix(core): aucun evenement vers les fenetres sous un verrou de Core
+- fix(lsp): « Installer… » tape la commande affichee, dans le dossier du serveur
+- fix(lsp): l'acteur garde les commandes recues pendant l'arret du processus
+- docs(phase2): mesures et liste de verification
+- perf(lsp): rust-analyzer garde le pre-calcul du workspace
+- feat(ui): memoire detaillee par processus dans l'infobulle de la barre d'etat
+- perf(lsp): rust-analyzer sans pre-calcul du workspace, reglages envoyes au demarrage
+- fix(dap): configurations de launch.toml autorisees avant execution, pause, compilation dans Cargo
+- feat(dap): interface de debogage
+- plan: ligne phase 6 de la feuille de route, identifiant deplace en phase 6
+- plan(phase5): conception et plan detaille — redige par l'assistant pendant l'absence de l'auteur
+- plan(phase6): conception et plan detaille — redige par l'assistant pendant l'absence de l'auteur
+- plan(phase4): renvois de la conception alignes sur le plan — redige par l'assistant pendant l'absence de l'auteur
+- plan(phase4): conception et plan detaille — redige par l'assistant pendant l'absence de l'auteur
+- plan(phase3): conception et plan detaille — redige par l'assistant pendant l'absence de l'auteur
+- feat(dap): sessions de debogage detenues par le coeur
+- fix(files): nouveau fichier ou dossier cree dans le dossier selectionne
+- fix(lsp): serveur embarque en echec ou lent passe la main, serveurs dans un job windows, apercu slint sans serveur signale
+- feat(slint): slint-lsp, coloration semantique et apercu
+- plan(phase7): identifiant com.seoloon.absinthe, cscl-ui garde — decision de l'auteur
+- plan(phase7): marque et editeur, seoloon et non coresys — demande de l'auteur
+- fix(dock): l'explorateur deja present est affiche quand on y envoie un doublon
+- fix(dock): un seul explorateur par fenetre, doublons enregistres retires a la restauration
+- plan(phase7): refonte des elements de bibliotheque bruts (recherche codemirror...) — demande de l'auteur
+- fix(lsp): ContentModified dans les canaux, TypeScript du paquet dans un monorepo, Prettier en CRLF
+- plan(phase7): phase de finition — demande de l'auteur (fidelite, completion, fluidite, dette)
+- feat(lsp): typescript, tailwind, eslint, prettier et canaux multi-serveurs
+- feat(ui): raccourcis des menus affiches en touches
+- fix(cargo): builds arretes avec l'ide, diagnostics cargo sans doublon ni perime, arguments du terminal proteges
+- feat(cargo): taches cargo, diagnostics et runnables
+- fix(ui): raccourci commenter sur azerty, erreurs de copie signalees, menu copier sur le texte selectionne
+- feat(ui): menus contextuels de l'ide et copie des diagnostics
+- fix(dock): la zone d'edition absorbe le redimensionnement de la fenetre
+- plan(phase2): menus contextuels et copie des diagnostics (task 5c), correction par l'agent en phase 4 — demande de l'auteur
+- fix(lsp): npm ci refait s'il a echoue, empreintes exigees au build, sonde rust sans installation
+- feat(lsp): serveurs livres avec l'ide et onglet modules
+- plan(phase2): serveurs livres avec l'ide et onglet modules — decision de l'auteur (ide cle en main)
+- fix(lsp): installation robuste (chemin cite, ligne videe, erreur signalee), cause d'echec affichee
+- feat(lsp): problemes, sortie, etat des serveurs et installation confirmee
+- docs: handoff apres les tasks 3 et 4 de la phase 2
+- fix(lsp): modifications annulables dans l'editeur, aucun fichier modifie ferme sans etre enregistre
+- feat(lsp): renommage, actions de code et indices en ligne appliques par le coeur
+- plan(phase3): autocompletion dans le terminal — demande de l'auteur
+- fix(lsp): references dans les fichiers fermes, html des serveurs assaini
+- feat(lsp): branchement editeur (diagnostics, completion, survol, navigation, formatage)
+- feat(lsp): registre languages.toml, racines et superviseur de serveurs
+- feat(lsp): multiplexeur lsp (cadrage, uri, changements utf-16, routage)
+- plan(phase2): conception et etapes detaillees — redigees pendant l'absence de l'auteur
+- docs: liste de verification de la revue finale de la phase 1
+- feat(ui): nouveau dossier, navigation clavier de l'arbre, menu du groupe et liste des raccourcis
+- feat(ui): bouton nouveau terminal dans la barre d'activite
+- fix(ui): infobulles
+- fix(ui): raccourcis sur clavier AZERTY, ecran d'accueil et touches du navigateur
+- fix: corrections mineures de la revue finale de la phase 1
+- fix(core): ecriture atomique qui garde liens symboliques et permissions
+- fix: raccourcis laisses au terminal, confirmation avant de fermer un terminal actif
+- fix(core): enregistrement exact, sans ecrasement, journal borne
+- fix(macos): Cmd+Q demande confirmation avant de quitter
+- fix: verification de fermeture hors du thread principal
+- fix: plus d'appel aux fenetres natives sous les verrous du coeur
+- docs(phase1): mesures et liste de verification
+- chore: scripts racine (ui, clippy, tests, tauri)
+- feat: taille minimale des fenetres, interface responsive et reinitialisation de la disposition
+- feat: apercu Markdown, document propre si retour au texte enregistre, logo vers l'accueil
+- feat: systeme de reglages et passe de fidelite au design jet-01
+- design: application du jet-01 (marque, jetons, workbench, accueil)
+- feat(ui): raccourcis de base
+- feat: terminaux integres avec regulation du flux
+- feat: editeur codemirror synchronise et surveillance des fichiers
+- feat(core): documents autoritaires avec synchronisation collab
+- feat: fenetres natives, projets et workbench
+- feat(core): modele app/workspace et cycle de vie
+- feat(core): geometrie des fenetres et decisions de glisser
+- feat(core): persistance des dispositions et projets recents
+- feat(core): identifiants, evenements, fs et registre
+- chore: workspace, app tauri et CI windows/macos
+- plan(phase1): revision apres la phase 0 — etapes detaillees, regulation du flux terminal, securite, glisser A + repli B
+- spike(phase0): corrections de la revue finale
+- docs(phase0): mesures windows, procedure macos, ADR
+- spike(phase0): instrumentation et scripts de mesure
+- spike(phase0): glisser-deposer entre fenetres
+- spike(phase0): retire un fichier parasite
+- spike(phase0): terminal et envoi vers une autre fenetre
+- spike(phase0): registre panneaux/fenetres
+- spike(phase0): terminaux pty avec historique
+- spike(phase0): panneau editeur codemirror
+- spike(phase0): squelette tauri + cscl-ui + dockview
+- docs: plans provisoires des phases 1 a 6 et feuille de route
+- docs: plan d'implementation Phase 0 (prototype mesure)
+- docs: cahier des charges et design Phase 0/1 (fondations)
+
 ## 0.1.0 — 2026-12-07
 
 - Première version d'essai (alpha) : éditeur, intelligence du code, Git, terminal, mises à jour automatiques signées.
