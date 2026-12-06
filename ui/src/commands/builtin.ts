@@ -238,6 +238,12 @@ define({
     return fixWithAgent(d.dialogs, d.wb.windowLabel, d.wb.workspace, files.flatMap((f) => f.problems.map((p) => ({ path: f.path, diagnostic: p.diagnostic }))), () => d.wb.showPanel("agentConversation")).catch(d.fail);
   },
 });
+// Alt+Entrée's list, under the diagnostics of the cursor (the error card's own button is the same action).
+define({
+  id: "agents.fixHere", title: "Demander à l’agent de corriger", category: "Agents", icon: Sparkles, quick: true,
+  when: (ctx) => !restricted() && Boolean(ctx.file && ctx.diagnostics?.length),
+  run: (d, ctx) => fixWithAgent(d.dialogs, d.wb.windowLabel, d.wb.workspace, (ctx.diagnostics ?? []).map((diagnostic) => ({ path: ctx.file!, diagnostic })), () => d.wb.showPanel("agentConversation")).catch(d.fail),
+});
 define({ id: "agents.layout", title: "Agents : disposition Agents (sessions, conversation, réglages)", category: "Agents", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && applyPreset(d.wb.dock, d.wb.windowLabel, "agents").catch(d.fail) });
 define({ id: "agents.layoutCode", title: "Agents : disposition Code", category: "Agents", icon: LayoutDashboard, when: (_, d) => Boolean(d.wb.dock), run: (d) => d.wb.dock && applyPreset(d.wb.dock, d.wb.windowLabel, "code").catch(d.fail) });
 // The session the conversation shows (also in its header's buttons and menus: preflight M10).

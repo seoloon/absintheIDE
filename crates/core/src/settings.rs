@@ -57,6 +57,8 @@ pub struct Settings {
     pub update_channel: UpdateChannel,
     /// « Rechercher les mises à jour automatiquement » (60 s after startup, then every 24 h); the only automatic network access.
     pub update_auto_check: bool,
+    /// « Agent par défaut » (Réglages › Agents): the one « Corriger avec l'agent » and « Demander… » start; `None`: the first installed.
+    pub default_agent: Option<String>,
 }
 
 impl Default for Settings {
@@ -75,6 +77,7 @@ impl Default for Settings {
             terminal_suggestions: true,
             update_channel: UpdateChannel::default(),
             update_auto_check: true,
+            default_agent: None,
         }
     }
 }
@@ -144,7 +147,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, update_channel: UpdateChannel::Beta, update_auto_check: false };
+        let s = Settings { theme: Theme::System, ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()) };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }

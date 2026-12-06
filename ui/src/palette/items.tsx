@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { AppWindow, Braces, Bug, Columns2, Copy, CornerDownRight, FileText, FolderOpen, GitCompareArrows, ListTree, Play, SquareTerminal } from "lucide-react";
+import { AppWindow, Braces, Sparkles, Bug, Columns2, Copy, CornerDownRight, FileText, FolderOpen, GitCompareArrows, ListTree, Play, SquareTerminal } from "lucide-react";
 import type { DialogsValue, MenuEntry } from "@coresys/cscl-ui";
 import type { DockviewApi } from "dockview-react";
 import { LSPPlugin } from "@codemirror/lsp-client";
@@ -18,6 +18,9 @@ import type { RunItem } from "../project/runConfigs";
 import type { useRunActions } from "../project/RunWidget";
 import type { Command, Ctx } from "../commands/registry";
 import { splitCommand } from "./sources";
+import { agentName, selectSession, type AgentSpec, type SessionInfo } from "../agents/agentsStore";
+import { sendToAgent } from "../agents/fixActions";
+import { startSession } from "../agents/actions";
 
 // The palette's rows, one builder per kind of item: what each shows (jet-01 `Palette.png`), what Entrée runs and what
 // `Tab` (or a right click) offers.
@@ -209,5 +212,39 @@ export function lineItem(view: EditorView | undefined, wanted: number | null, e:
         view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
       });
     },
+  };
+}
+
+const STATE: Record<string, string> = { starting: "démarre", ready: "prête", running: "travaille", permission: "attend une permission", finished: "terminée", interrupted: "interrompue", error: "en erreur" };
+
+/** `#`: a session (shown in the conversation panel). */
+export function sessionItem(s: SessionInfo, e: Env): Item {
+  const open = () => e.close(() => { selectSession(s.id); e.wb.showPanel("agentConversation"); });
+  return {
+    key: `session:${s.id}`,
+    icon: <Sparkles size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />,
+    label: s.title,
+    detail: <span className="text-[12px] text-text-muted">{agentName(s.agent)} · {STATE[s.state.state] ?? s.state.state}</span>,
+    run: open,
+  };
+}
+
+/** `#`: « Nouvelle session <agent> ». */
+export function newSessionItem(a: AgentSpec, e: Env): Item {
+  return {
+    key: `new-session:${a.id}`,
+    icon: <Sparkles size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />,
+    label: `Nouvelle session ${a.name}`,
+    run: () => e.close(() => void startSession(e.dialogs, e.wb.workspace.id, a.id).then((id) => id && e.wb.showPanel("agentConversation"))),
+  };
+}
+
+/** `#` followed by text: « Demander à l'agent : <text> », to the ready session or a new one. */
+export function askItem(text: string, e: Env): Item {
+  return {
+    key: "ask-agent",
+    icon: <Sparkles size={ICON} strokeWidth={1.75} className="shrink-0 text-accent" />,
+    label: <>Demander à l’agent : <span className="text-text-muted">{text}</span></>,
+    run: () => e.close(() => void sendToAgent(e.dialogs, e.wb.workspace, [{ type: "text", text }], () => e.wb.showPanel("agentConversation"), text.slice(0, 40)).catch(e.fail)),
   };
 }

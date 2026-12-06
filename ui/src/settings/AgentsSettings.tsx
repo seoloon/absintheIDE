@@ -1,9 +1,12 @@
-import { createElement, useCallback, useEffect, useState } from "react";
+import { createElement, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, CircleAlert, CircleHelp, Download, LogIn, RefreshCw, X } from "lucide-react";
 import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { agentName } from "../agents/agentsStore";
 import { useFail } from "../lib/clipboard";
+import { Segmented } from "../lib/Segmented";
+import { isNewer } from "./versions";
+import { settings, subscribeSettings, updateSettings } from "../lib/settings";
 import { useWorkbench } from "../workbench/context";
 
 type Detection =
@@ -26,7 +29,10 @@ export function AgentsSettings() {
   const { windowLabel } = useWorkbench();
   const dialogs = useDialogs();
   const fail = useFail();
+  const s = useSyncExternalStore(subscribeSettings, settings);
   const [list, setList] = useState<Detected[] | null>(null);
+  const [latest, setLatest] = useState<Record<string, string | null>>({});
+  const [checking, setChecking] = useState(false);
   const [actions, setActions] = useState<Record<string, Actions>>({});
   const read = useCallback(async () => {
     const l = await invoke<Detected[]>("agents_detect").catch(() => [] as Detected[]);
@@ -36,6 +42,13 @@ export function AgentsSettings() {
   }, []);
   useEffect(() => void read(), [read]);
 
+  // « Vérifier les mises à jour »: the npm registry, on this click only (nothing is asked in the background).
+  const check = async () => {
+    setChecking(true);
+    const found = await Promise.all((list ?? []).map(async ([id]) => [id, await invoke<string | null>("agent_latest", { agent: id }).catch(() => null)] as const));
+    setLatest(Object.fromEntries(found));
+    setChecking(false);
+  };
   const run = async (agent: string, kind: "install" | "update" | "login", index: number, command: string, title: string, scope?: string) => {
     const ok = await dialogs.confirm({
       title,
@@ -55,6 +68,20 @@ export function AgentsSettings() {
     <div className="flex flex-col gap-3">
       <p className="text-[12.5px] text-text-muted">Les agents que l’IDE sait piloter. Une action tape sa commande dans un terminal visible, après votre confirmation ; la liste se relit ensuite.</p>
       {list === null && <p className="text-[12.5px] text-text-muted">Recherche des agents…</p>}
+      {list && list.length > 0 && (
+        <button type="button" className={`${button} self-start`} disabled={checking} onClick={() => void check()}><RefreshCw size={14} strokeWidth={1.75} />{checking ? "Vérification…" : "Vérifier les mises à jour"}</button>
+      )}
+      {list && list.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <span className="text-[12.5px]">Agent par défaut</span>
+          <Segmented<string>
+            ariaLabel="Agent par défaut"
+            value={s.defaultAgent ?? ""}
+            onChange={(v) => void updateSettings({ defaultAgent: v || null })}
+            options={[{ value: "", label: "Le premier installé" }, ...list.map(([id]) => ({ value: id, label: agentName(id) }))]}
+          />
+        </div>
+      )}
       {list?.map(([id, d]) => {
         const [text, Icon, tone] = STATE(d);
         const a = actions[id];
@@ -66,6 +93,9 @@ export function AgentsSettings() {
               <Icon size={15} strokeWidth={1.75} className={`shrink-0 ${tone}`} />
               <span className="font-medium">{agentName(id)}</span>
               <span className="text-[12px] text-text-muted">{text}{version ? ` · ${version}` : ""}</span>
+              {version && latest[id] && (isNewer(latest[id]!, version)
+                ? <span className="rounded-full border border-border px-2 text-[11px] text-accent">Version {latest[id]} disponible</span>
+                : <span className="text-[11px] text-text-muted">À jour</span>)}
               <span className="flex-1" />
               {a && missing && a.install.length > 0 && (a.install.length === 1
                 ? <button type="button" className={button} onClick={() => void run(id, "install", 0, a.install[0].command, `Installer ${agentName(id)}`, a.install[0].scope).then(read)}><Download size={14} strokeWidth={1.75} />Installer</button>

@@ -167,6 +167,21 @@ impl Repo {
         Ok(worktrees)
     }
 
+    /// What is staged, as a patch (the base of « Rédiger le message avec un agent »), cut at `max` bytes on a line.
+    pub async fn staged_diff(&self, max: usize) -> Result<String, GitError> {
+        let out = self.read(&["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"]).await?;
+        let text = String::from_utf8_lossy(&out);
+        if text.len() <= max {
+            return Ok(text.into_owned());
+        }
+        let mut cut = max;
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let end = text[..cut].rfind('\n').unwrap_or(cut);
+        Ok(format!("{}\n… (patch tronqué)\n", &text[..end]))
+    }
+
     /// Many files of one commit at once: one `ls-tree` says which exist (an absent one costs no process), the others are
     /// read eight at a time. Same answers as `file_at(Rev::Commit(oid), path)` for each path, in order.
     pub async fn files_at(&self, oid: &str, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, GitError> {

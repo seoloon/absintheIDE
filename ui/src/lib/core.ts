@@ -275,6 +275,7 @@ export const core = {
   gitLoss: (window: string, op: GitOp) => invoke<GitLoss | null>("git_loss", { window, op }),
   gitCommandLine: (window: string, op: GitOp) => invoke<string>("git_command_line", { window, op }),
   gitRetryInTerminal: (window: string, op: GitOp) => invoke<PanelInfo>("git_retry_in_terminal", { window, op }),
+  gitStagedDiff: (window: string) => invoke<string>("git_staged_diff", { window }),
   gitBranches: (window: string) => invoke<GitBranch[]>("git_branches", { window }),
   gitRemotes: (window: string) => invoke<GitRemote[]>("git_remotes", { window }),
   gitStashes: (window: string) => invoke<GitStash[]>("git_stashes", { window }),

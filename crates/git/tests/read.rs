@@ -345,3 +345,18 @@ async fn files_at_reads_many_files_like_file_at() {
     assert_eq!(got[3], None);
     assert!(matches!(repo.files_at("-x", &paths).await, Err(GitError::Failed { .. })));
 }
+
+#[tokio::test]
+async fn staged_diff_shows_the_index_and_is_cut_on_a_line() {
+    let tmp = tempdir();
+    let dir = tmp.path();
+    init(dir, true);
+    commit(dir, "a.txt", "one\n", "first");
+    std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
+    git(dir, &["add", "a.txt"]);
+    let repo = open(dir).await;
+    let full = repo.staged_diff(10_000).await.unwrap();
+    assert!(full.contains("+two"), "{full}");
+    let cut = repo.staged_diff(60).await.unwrap();
+    assert!(cut.ends_with("(patch tronqué)\n") && cut.len() < full.len() + 30, "{cut}");
+}

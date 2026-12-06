@@ -2,12 +2,12 @@ import { fuzzyFilter, type FuzzyMatch } from "../commands/fuzzy.ts";
 
 // What the palette lists for what is typed (pure: tested). Prefixes: `>` commands, `@` symbols, `:` line.
 
-export type Tab = "all" | "files" | "commands" | "scripts" | "symbols" | "projects";
-export type Source = "scripts" | "commands" | "files" | "symbols" | "projects" | "line";
+export type Tab = "all" | "files" | "commands" | "scripts" | "symbols" | "projects" | "agents";
+export type Source = "scripts" | "commands" | "files" | "symbols" | "projects" | "agents" | "line";
 
 export const TABS: { id: Tab; label: string }[] = [
   { id: "all", label: "Tout" }, { id: "files", label: "Fichiers" }, { id: "commands", label: "Commandes" },
-  { id: "scripts", label: "Scripts" }, { id: "symbols", label: "Symboles" }, { id: "projects", label: "Projets" },
+  { id: "scripts", label: "Scripts" }, { id: "symbols", label: "Symboles" }, { id: "projects", label: "Projets" }, { id: "agents", label: "Agents" },
 ];
 
 export interface Parsed {
@@ -20,7 +20,7 @@ export interface Parsed {
 }
 
 const ALL: Source[] = ["scripts", "commands", "files", "projects"];
-const PREFIXES: Record<string, Tab> = { ">": "commands", "@": "symbols" };
+const PREFIXES: Record<string, Tab> = { ">": "commands", "@": "symbols", "#": "agents" };
 
 export function parseInput(input: string, tab: Tab): Parsed {
   const text = input.trimStart();

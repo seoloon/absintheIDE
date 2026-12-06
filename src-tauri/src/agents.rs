@@ -511,6 +511,30 @@ fn lines_of(methods: &[absinthe_agents::spec::InstallMethod], prefix: &Path) -> 
     }).collect()
 }
 
+/// The npm registry's latest version of each agent's package, kept 24 h: asked only by « Vérifier les mises à jour ».
+static LATEST: std::sync::Mutex<Vec<(String, std::time::Instant, String)>> = std::sync::Mutex::new(Vec::new());
+
+#[tauri::command]
+pub async fn agent_latest(app: AppHandle, agent: String) -> Result<Option<String>, String> {
+    let spec = app.state::<Agents>().specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| format!("agent inconnu : {agent}"))?;
+    let Some(package) = spec.npm_package else { return Ok(None) };
+    let day = std::time::Duration::from_secs(24 * 3600);
+    if let Some((_, _, v)) = LATEST.lock().unwrap().iter().find(|(p, at, _)| *p == package && at.elapsed() < day) {
+        return Ok(Some(v.clone()));
+    }
+    let client = reqwest::Client::builder().user_agent("AbsintheIDE (agent version check)").timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+    let resp = client.get(format!("https://registry.npmjs.org/{package}/latest")).send().await.map_err(|e| format!("le registre npm est injoignable : {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("le registre npm a répondu {} pour « {package} »", resp.status().as_u16()));
+    }
+    let body: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let version = body.get("version").and_then(Value::as_str).ok_or("réponse du registre npm illisible")?.to_string();
+    let mut cache = LATEST.lock().unwrap();
+    cache.retain(|(p, ..)| *p != package);
+    cache.push((package, std::time::Instant::now(), version.clone()));
+    Ok(Some(version))
+}
+
 #[tauri::command]
 pub async fn agent_actions(app: AppHandle, agent: String) -> Result<AgentActions, String> {
     let agents = app.state::<Agents>();

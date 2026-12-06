@@ -499,6 +499,11 @@ pub async fn git_branches(core: State<'_, Core>, window: WindowId) -> Result<Vec
 }
 
 #[tauri::command]
+pub async fn git_staged_diff(core: State<'_, Core>, window: WindowId) -> Result<String, String> {
+    repo_of(&core, &window)?.1.staged_diff(60_000).await.map_err(|e| describe(&e))
+}
+
+#[tauri::command]
 pub async fn git_remotes(core: State<'_, Core>, window: WindowId) -> Result<Vec<Remote>, String> {
     repo_of(&core, &window)?.1.remotes().await.map_err(|e| describe(&e))
 }

@@ -3,6 +3,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { DialogsValue } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
+import { settings } from "../lib/settings";
+import type { ContentBlock } from "./conversation";
 import type { LocatedDiagnostic } from "../lsp/diagnosticText";
 import { agentsState, shownSession, selectSession } from "./agentsStore";
 import { startSession } from "./actions";
@@ -19,17 +21,24 @@ export async function fixWithAgent(
     const t = await core.fileTextAt(windowLabel, path).catch(() => null);
     contents.set(path, (t?.text ?? "").split(/\r?\n/));
   }
-  const prompt = buildFixPrompt(diagnostics, workspace.root, (p) => contents.get(p) ?? []);
+  await sendToAgent(dialogs, workspace, buildFixPrompt(diagnostics, workspace.root, (p) => contents.get(p) ?? []), showPanel, "Corrections");
+}
+
+/** `prompt` to the project's ready session, else to a new one (`title`) with the first installed agent; the conversation
+ * is shown. Used by « Corriger avec l'agent » and the palette's « Demander à… ». */
+export async function sendToAgent(dialogs: DialogsValue, workspace: { id: number; root: string }, prompt: ContentBlock[], showPanel: () => void, title: string): Promise<string | null> {
   let session = targetSession(agentsState().sessions, workspace.root, shownSession()?.id)?.id ?? null;
   if (!session) {
     const detected = await invoke<Detected[]>("agents_detect").catch(() => [] as Detected[]);
-    const agent = detected.find(([, d]) => d.state === "installed" || d.state === "needsAuth")?.[0];
+    const ready = ([, d]: Detected) => d.state === "installed" || d.state === "needsAuth";
+    const wanted = settings().defaultAgent;
+    const agent = (detected.find((d) => d[0] === wanted && ready(d)) ?? detected.find(ready))?.[0];
     if (!agent) {
       await dialogs.confirm({ title: "Aucun agent installé", body: "Installez un agent (panneau Agents, « Agents détectés ») pour lui demander de corriger.", confirmLabel: "Fermer", destructive: false });
-      return;
+      return null;
     }
-    session = await startSession(dialogs, workspace.id, agent, "Corrections");
-    if (!session) return;
+    session = await startSession(dialogs, workspace.id, agent, title);
+    if (!session) return null;
   }
   selectSession(session);
   showPanel();
@@ -41,4 +50,5 @@ export async function fixWithAgent(
     await new Promise((r) => setTimeout(r, 100));
   }
   await core.sessionPrompt(session, prompt);
+  return session;
 }

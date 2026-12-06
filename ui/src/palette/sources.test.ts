@@ -69,3 +69,8 @@ test("equal_scripts_take_each_source_in_turn", () => {
   assert.deepEqual(ids.slice(0, 3), ["cargo:test:absinthe-core", "npm::test", "cargo:test:absinthe-git"], "the project's task first, then each source in turn");
   assert.equal(ids.length, 5);
 });
+
+test("hash_prefix_selects_agents", () => {
+  assert.deepEqual(parseInput("#fix it", "all"), { tab: "agents", query: "fix it", sources: ["agents"], line: null });
+  assert.deepEqual(parseInput("x", "agents").sources, ["agents"]);
+});

@@ -24,7 +24,8 @@ import { docStatus, setDocStatus, subscribeDocStatus } from "./docStatus";
 import { clearEditorStatus, setEditorStatus } from "./editorStatus";
 import { isSlint, languageFor, languageName } from "./languages";
 import { latencyProbe, summarize } from "./latency";
-import { cardDiagnostic, diagnosticsExtension } from "../lsp/diagnostics";
+import { cardDiagnostic, diagnosticsExtension, originOf, type LspDiagnostic } from "../lsp/diagnostics";
+import { forEachDiagnostic } from "@codemirror/lint";
 import { diagnosticText } from "../lsp/diagnosticText";
 import { diagnosticsFeed, lspClient } from "../lsp/clients";
 import { formatBeforeSave, lspCommands, lspExtensions, showSlintPreview, type LspCommandId } from "../lsp/extensions";
@@ -334,7 +335,14 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   };
   quickCtxRef.current = (v) => {
     const sel = v.state.selection.main;
+    // The diagnostics under the cursor (the quick action « Demander à l'agent de corriger »).
+    const diagnostics: LspDiagnostic[] = [];
+    forEachDiagnostic(v.state, (d, f, t) => {
+      const o = originOf(d);
+      if (o && f <= sel.to && t >= sel.from) diagnostics.push(o.diagnostic);
+    });
     return {
+      diagnostics: diagnostics.length ? diagnostics : undefined,
       windowLabel, workspace, file: filePath, language: languageName(path), profile: projectView().profile ?? undefined,
       selection: sel.empty ? undefined : { from: sel.from, to: sel.to, text: v.state.sliceDoc(sel.from, sel.to) },
       gitHunk: gitBlockAt(v.state, sel.head)?.chunk, editor: editorCommands(props.api.id),

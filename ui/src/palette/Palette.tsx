@@ -19,7 +19,8 @@ import { runItems } from "../project/runConfigs";
 import { useRunActions } from "../project/RunWidget";
 import { commands as registered, type Ctx } from "../commands/registry";
 import { fuzzyFilter } from "../commands/fuzzy";
-import { commandItem, documentSymbols, fileItem, lineItem, projectItem, scriptItem, symbolItem, type Env, type Group, type Item } from "./items";
+import { agentSpecs, openSessions, useAgents } from "../agents/agentsStore";
+import { askItem, commandItem, documentSymbols, fileItem, lineItem, newSessionItem, projectItem, scriptItem, sessionItem, symbolItem, type Env, type Group, type Item } from "./items";
 import { limitOf, parseInput, rankCommands, rankProjects, rankScripts, TABS, type Tab } from "./sources";
 
 // The palette (conception phase 3 §5, jet-01 `Palette.png`): one field over the project's scripts and tasks, the
@@ -44,6 +45,7 @@ const painted = (name: string, start: number, then?: () => void) =>
 
 export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: Tab; text: string; onClose: () => void }) {
   const wb = useWorkbench();
+  const agents = useAgents();
   const { windowLabel, workspace, dock } = wb;
   const project = useProject();
   const label = useShortcutLabel();
@@ -167,10 +169,16 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
     if (sources.includes("projects") && recent && (query || parsed.tab === "projects")) {
       push("Projets récents", rankProjects(query, recent.filter((r) => r.path !== workspace.root)).slice(0, limit("projects")).map((h) => projectItem(h.item, env)));
     }
+    if (sources.includes("agents")) {
+      const mine = openSessions(agents).filter((s) => s.project === workspace.root);
+      push("Sessions", fuzzyFilter(query, mine, (s) => s.title).map((h) => sessionItem(h.item, env)));
+      push("Agents", fuzzyFilter(query, agentSpecs(), (a) => `Nouvelle session ${a.name}`).map((h) => newSessionItem(h.item, env)));
+      if (query) push("Demander", [askItem(query, env)]);
+    }
     if (sources.includes("line")) push("Ligne", [lineItem(editor?.view, parsed.line, env)]);
     return out;
     // `label`, the hooks' actions and `onClose` are new functions at each render but act the same.
-  }, [text, tab, files, symbols, recent, project, ctx, editor, dock, workspace]);
+  }, [text, tab, files, symbols, recent, project, ctx, editor, dock, workspace, agents]);
 
   const flat = groups.flatMap((g) => g.items);
   const current = Math.min(active, Math.max(flat.length - 1, 0));

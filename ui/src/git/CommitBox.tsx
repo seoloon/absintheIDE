@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
-import { Check, CircleAlert, TriangleAlert } from "lucide-react";
-import { useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, CircleAlert, Sparkles, TriangleAlert } from "lucide-react";
+import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
+import { askCommitMessage, useCommitProposal } from "../agents/commitMessage";
 import { Tooltip } from "../lib/Tooltip";
 import { textMenu } from "../lib/textMenu";
 import { useFail } from "../lib/clipboard";
@@ -30,6 +31,11 @@ export function CommitBox({ staged, amend, setAmend, busy }: { staged: number; a
   const label = useShortcutLabel();
   const menu = useContextMenu();
   const fail = useFail();
+  const dialogs = useDialogs();
+  const proposal = useCommitProposal();
+  const taken = useRef(proposal?.n ?? 0);
+  // The agent's answer, used as the message (the user commits it, or edits it first).
+  useEffect(() => { if (proposal && proposal.n !== taken.current) { taken.current = proposal.n; setMessage(proposal.text); } }, [proposal]);
   const subject = message.split("\n")[0].length;
   // The project's problems (« Problèmes »): warnings only point it out, errors hold the commit until « Commiter quand même ».
   const { windowLabel, workspace, showPanel } = useWorkbench();
@@ -69,6 +75,9 @@ export function CommitBox({ staged, amend, setAmend, busy }: { staged: number; a
         placeholder={`Message (${label("commit")} pour valider)`}
         className="resize-none rounded-lg border border-border bg-surface-raised px-2.5 py-2 text-[12.5px] leading-[1.26] text-text outline-none placeholder:text-text-muted focus:border-accent"
       />
+      <button type="button" disabled={staged === 0} onClick={() => void askCommitMessage(dialogs, windowLabel, workspace, () => showPanel("agentConversation")).catch(fail)} className="-mt-0.5 flex items-center gap-1.5 self-start text-[11.5px] text-text-muted underline-offset-2 hover:text-text hover:underline disabled:opacity-50">
+        <Sparkles size={13} strokeWidth={1.75} className="shrink-0" />Rédiger le message avec un agent
+      </button>
       {subject > SUBJECT && <span className="-mt-1 text-[11px] text-accent-2">Première ligne : {subject} caractères ({SUBJECT} conseillés).</span>}
       {errors > 0 ? (
         <div className="-mt-0.5 flex items-start gap-1.5 text-[11px] text-danger">
