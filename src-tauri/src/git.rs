@@ -224,6 +224,36 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
     }
 }
 
+/// « Initialiser un dépôt Git »: `git init` in the project's folder (outside any repository), then its Git is opened
+/// again. Refused in restricted mode and where a repository already is.
+#[tauri::command]
+pub async fn git_init(app: AppHandle, window: WindowId) -> Result<(), String> {
+    let core = app.state::<Core>();
+    let (ws, root) = {
+        let a = core.app.lock().unwrap();
+        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
+        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?)
+    };
+    if core.git.projects.lock().unwrap().get(&ws).is_some_and(|p| p.repo.is_some()) {
+        return Err("Ce projet est déjà dans un dépôt Git.".into());
+    }
+    let place = Place::of(&root);
+    if !core.trust.lock().unwrap().covers(&place) {
+        return Err(RESTRICTED_GIT.into());
+    }
+    let store = core.store.clone();
+    let settings = tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.unwrap_or_default();
+    let user = settings.git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+    let modules = core.servers.updated.clone().unwrap_or_default();
+    let found = locate::find_git(user.as_deref(), &modules).await.map_err(|_| "Git n'est pas installé.".to_string())?;
+    let out = tokio::process::Command::new(&found.program).args(["init", "-q"]).current_dir(&root).output().await.map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    open(app.clone(), ws).await;
+    Ok(())
+}
+
 /// Every open project's Git found again (git path changed, MinGit installed or removed).
 pub fn reopen_all(app: &AppHandle) {
     let all: Vec<WorkspaceId> = app.state::<Core>().app.lock().unwrap().workspaces().map(|w| w.id).collect();

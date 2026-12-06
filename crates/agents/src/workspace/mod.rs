@@ -45,7 +45,7 @@ impl std::fmt::Display for CopyError {
             CopyError::Io(e) => write!(f, "copie de session : {e}"),
             CopyError::TooLarge { files, bytes } => write!(
                 f,
-                "le projet dépasse la limite d'une copie hors Git (20 000 fichiers, 500 Mo) : au moins {files} fichiers, {} Mo. Dans un dépôt Git, la session travaille sur une copie légère : initialisez-en un (« git init » dans le dossier, un fichier .gitignore pour les dépendances et les dossiers de build, puis un premier commit) et relancez la session.",
+                "le projet dépasse la limite d'une copie hors Git (20 000 fichiers, 500 Mo) : au moins {files} fichiers, {} Mo. Dans un dépôt Git, la session travaille sur une copie légère : « Initialiser un dépôt Git » (panneau Git), un fichier .gitignore pour les dépendances et les dossiers de build, un premier commit, puis relancez la session.",
                 bytes / (1024 * 1024)
             ),
         }

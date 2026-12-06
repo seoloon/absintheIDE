@@ -300,11 +300,15 @@ export function codeActions(servers: string[]): Extension {
       const from = Math.min(...found.map((f) => f.from));
       const to = Math.max(...found.map((f) => f.to));
       const actions = await fetchActions(view, from, to, found.map((f) => f.lsp), false);
-      if (!actions.length) return null;
+      // « Demander à l'agent de corriger » on the card (the error card of the mockup), for the diagnostics under the pointer.
+      const base = view.state.facet(quickCtx)?.(view) ?? null;
+      const ctx = base && { ...base, diagnostics: found.map((f) => f.lsp) };
+      const commands = ctx ? contextCommands(ctx).filter((c) => c.id === "agents.fixHere") : [];
+      if (!actions.length && !commands.length) return null;
       return {
         pos: from, end: to,
         create: (v) => {
-          const t = reactTooltip("cm-lsp-actions-hover", <ActionList actions={actions} selected={0} apply={(a) => apply(v, a)} />);
+          const t = reactTooltip("cm-lsp-actions-hover", <ActionList actions={actions} commands={commands} selected={actions.length ? 0 : -1} apply={(a) => apply(v, a)} runCommand={(c) => { if (ctx) void c.run(ctx); }} />);
           hoverActions.set(v, actions);
           return { ...t, destroy: () => { if (hoverActions.get(v) === actions) hoverActions.delete(v); t.destroy?.(); } };
         },

@@ -128,7 +128,12 @@ export function GitPanel(props: IDockviewPanelProps) {
   );
   else if (info.missing) body = <GitMissingView info={info} />;
   else if (info.error) body = <p className="selectable whitespace-pre-wrap break-words px-3.5 py-2 text-xs text-danger">Git refuse ce dépôt : {info.error}</p>;
-  else if (!status || !g || !info.root) body = <p className="px-3.5 py-2 text-xs text-text-muted">Ce projet n’est pas dans un dépôt Git.</p>;
+  else if (!status || !g || !info.root) body = (
+    <div className="flex flex-col items-start gap-2 px-3.5 py-2 text-xs text-text-muted">
+      <p>Ce projet n’est pas dans un dépôt Git. Les sessions d’agent y travaillent sur une copie complète du dossier ; un dépôt Git la rend légère et permet de suivre leurs changements.</p>
+      <Button size="sm" variant="primary" onClick={() => void core.gitInit(windowLabel).catch(fail)}>Initialiser un dépôt Git</Button>
+    </div>
+  );
   else {
     body = (
       <>

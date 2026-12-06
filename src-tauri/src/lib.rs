@@ -282,6 +282,7 @@ pub fn run() {
             git::git_command_line,
             git::git_retry_in_terminal,
             git::git_branches,
+            git::git_init,
             git::git_staged_diff,
             git::git_remotes,
             git::git_stashes,

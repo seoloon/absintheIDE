@@ -26,10 +26,17 @@ absent de la base) par fichier**, et à chaque salve d'écritures. Correction (`
 sont lus huit à la fois. `proposals_file` ne compare plus que le fichier demandé (sauf créé / supprimé : un renommage
 a besoin des autres). Test : `files_at_reads_many_files_like_file_at`.
 
-## Non mesuré (à faire avant la revue finale)
+## Mémoire et défilement (build de débogage, faux agent)
 
-- Mémoire par session côté IDE (le champ `memoryBytes` revenait à 0 pour la session du faux agent : le faux agent
-  n'a pas de processus fils à mesurer ; à refaire avec un vrai agent).
-- Défilement d'une conversation de 2 000 blocs, latence fragment → affichage et permission → carte (nécessitent une
-  sonde dans la fenêtre).
-- 10 sessions enregistrées au démarrage ; acceptation d'un fichier de 10 000 lignes.
+| Mesure | Résultat | Budget |
+|---|---|---|
+| Mémoire d'une session (processus de l'agent), 3 sessions | 4,2 Mo chacune (le faux agent est minuscule : un vrai agent pèse 150 à 400 Mo, à mesurer sur le Mac 8 Go) | — |
+| Défilement d'une conversation de 501 blocs (2 000 événements fusionnés), 348 images | p50 8,3 ms, **p95 11,7 ms**, max 21 ms | 60 ips (16,7 ms) au p95 : tenu |
+
+La mesure de mémoire n'est faite que lorsqu'un panneau Sessions est ouvert (toutes les 5 s), par conception.
+
+## Non mesuré
+
+- Mémoire avec de vrais agents (Claude Code, Codex), latence fragment → affichage et permission → carte, 10 sessions
+  enregistrées au démarrage, acceptation d'un fichier de 10 000 lignes : à faire à la main avec l'auteur (liste
+  `docs/checklists/phase4.md`) et sur le Mac 8 Go (`phase4-macos.md`).

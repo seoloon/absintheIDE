@@ -126,6 +126,13 @@ export function ConversationPanel(props: IDockviewPanelProps) {
     const inCopy = path.toLowerCase().startsWith(copy.toLowerCase()) && /^([\\/]|$)/.test(path.slice(copy.length));
     const inside = inCopy ? path.slice(copy.length).replace(/^[\\/]/, "") : /^([a-z]:|[\\/])/i.test(path) ? null : path;
     const target = inside === null ? path : `${workspace.root}${sep}${inside.replace(/[\\/]/g, sep)}`;
+    // A file the session created or changed and that is not accepted yet: its proposal is what there is to read (a
+    // created file does not exist in the project), in the review, where it can be accepted or rejected.
+    const proposed = inside !== null && files.find((f) => f.path === inside.replace(/\\/g, "/"));
+    if (proposed) {
+      void showDiff(windowLabel, current.id, proposed.path).then((id) => dock?.getPanel(id)?.api.setActive()).catch(fail);
+      return;
+    }
     openFile(target);
     if (line != null) void viewFor(pathToUri(target), 10_000).then((v) => {
       if (!v) return;
