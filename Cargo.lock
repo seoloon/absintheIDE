@@ -9,6 +9,7 @@ dependencies = [
  "absinthe-agents",
  "absinthe-core",
  "absinthe-dap",
+ "absinthe-db",
  "absinthe-docker",
  "absinthe-git",
  "absinthe-lsp",

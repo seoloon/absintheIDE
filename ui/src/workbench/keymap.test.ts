@@ -217,11 +217,15 @@ test("ctrl_shift_j_is_the_dependencies_panel", () => {
   // D is kept for « Bases de données » (phase 5); J is a letter on every layout, no AltGr.
   assert.equal(matchShortcut(key("J", { ctrlKey: true, shiftKey: true }), false), "depsPanel");
   assert.equal(matchShortcut(key("J", { metaKey: true, shiftKey: true }), true), "depsPanel");
-  assert.equal(matchShortcut(key("D", { ctrlKey: true, shiftKey: true }), false), null);
+  assert.equal(matchShortcut(key("D", { ctrlKey: true, shiftKey: true }), false), "dbPanel", "D is « Bases de données »");
   assert.equal(shortcutLabel("depsPanel", false), "Ctrl+Maj+J");
 });
 
 test("ctrl_shift_o_is_the_docker_panel", () => {
   assert.equal(matchShortcut(key("O", { ctrlKey: true, shiftKey: true }), false), "dockerPanel");
   assert.equal(shortcutLabel("dockerPanel", false), "Ctrl+Maj+O");
+});
+
+test("ctrl_shift_d_is_the_databases_panel", () => {
+  assert.equal(shortcutLabel("dbPanel", false), "Ctrl+Maj+D");
 });

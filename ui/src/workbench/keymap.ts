@@ -7,7 +7,7 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
   | "gitPanel" | "gitHistory" | "commit" | "nextChange" | "prevChange"
   | "runTask" | "stopTask"
-  | "searchPanel" | "searchCase" | "searchWord" | "searchRegex" | "depsPanel" | "dockerPanel"
+  | "searchPanel" | "searchCase" | "searchWord" | "searchRegex" | "depsPanel" | "dockerPanel" | "dbPanel"
   | "palette" | "quickOpen" | "commands" | "goToLine"
   | "terminalSuggest"
   | "agentsDashboard" | "askAgent";
@@ -47,6 +47,7 @@ export const BINDINGS: Binding[] = [
   { id: "searchPanel", label: "Rechercher dans le projet", key: "f", mod: true, shift: true },
   // A letter (no AltGr on any layout), bound by none of CodeMirror's keymaps; D is « Bases de données » (phase 5).
   { id: "depsPanel", label: "Panneau des dépendances", key: "j", mod: true, shift: true },
+  { id: "dbPanel", label: "Panneau des bases de données", key: "d", mod: true, shift: true },
   // A letter (no AltGr on any layout); not U as the plan said: on macOS Cmd+Maj+U is CodeMirror's « rétablir la sélection ».
   // D is « Bases de données », H « SSH et distant » (phase 5).
   { id: "dockerPanel", label: "Panneau Docker", key: "o", mod: true, shift: true },

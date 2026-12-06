@@ -47,6 +47,8 @@ pub struct Core {
     pub deps: crate::deps::Deps,
     /// The Docker engine's watcher and the followed log (« Docker »), once a window opened it.
     pub docker: crate::docker::Docker,
+    /// The open database connections (« Bases de données »), closed after 10 minutes without use.
+    pub db: crate::db::Dbs,
     /// The trusted folders (conception phase 3 §12). Held briefly, never while taking another lock.
     pub trust: Arc<Mutex<Trust>>,
 }
@@ -83,6 +85,7 @@ impl Core {
             palette: Default::default(),
             deps: Default::default(),
             docker: Default::default(),
+            db: Default::default(),
             trust,
         }
     }

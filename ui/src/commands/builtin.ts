@@ -3,7 +3,7 @@ import { useDialogs, type DialogsValue, type MenuEntry } from "@coresys/cscl-ui"
 import { toggleComment } from "@codemirror/commands";
 import {
   AlignLeft, AppWindow, Archive, ArrowDown, ArrowDownToDot, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromDot, Braces, Bug,
-  CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Container, Columns2, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
+  CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Container, Columns2, Database, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitFork, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
   MessageSquarePlus, Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Sparkles, Square, SquareArrowOutUpRight,
   SquareTerminal, Wand, Wrench, X, XSquare,
@@ -148,6 +148,7 @@ define({ id: "view.files", title: "Explorateur", category: "Affichage", icon: Fi
 shortcut("searchPanel", "Recherche", Search);
 shortcut("depsPanel", "Affichage", Package);
 shortcut("dockerPanel", "Affichage", Container);
+shortcut("dbPanel", "Affichage", Database);
 define({
   id: "deps.check", title: "Dépendances : vérifier les mises à jour", category: "Dépendances", icon: CloudDownload, when: () => !restricted(),
   run: (d) => { d.wb.showPanel("dependencies"); return depsCore.check(d.wb.windowLabel).catch(d.fail); },

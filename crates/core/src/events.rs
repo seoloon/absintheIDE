@@ -82,6 +82,8 @@ pub enum CoreEvent {
     /// New lines of the followed container log, gathered for 50 ms (`absinthe_docker::model::LogLine[]`); `next`: the
     /// sequence number after them.
     DockerLogs { container: String, lines: serde_json::Value, next: u64 },
+    /// The saved database connections changed (added, edited, removed): each window lists them again.
+    DbChanged,
     /// The trusted folders changed (`trust::Trust`): each window asks again whether its project is trusted.
     TrustChanged { trusted: Vec<std::path::PathBuf> },
     /// New entries of an agent session's conversation, gathered for 50 ms (`absinthe_agents::session::Entry`, each

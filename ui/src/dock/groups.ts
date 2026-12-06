@@ -3,7 +3,7 @@ import type { DropTarget } from "./types";
 /** The bottom panel's tabs (jet-01): terminals, « Problèmes », « Cargo », « Sortie », then « Console de débogage ». */
 export const BOTTOM = ["terminal", "problems", "cargo", "output", "debugConsole"];
 /** The side panels, shown one at a time by the activity bar. */
-export const SIDE = ["files", "git", "search", "dependencies", "routes", "debug"];
+export const SIDE = ["files", "git", "search", "dependencies", "dbExplorer", "routes", "debug"];
 /** The editors' right column (jet-01): « Historique » (Git.png), « Agents » (Main.png), each alone in its group. */
 export const RIGHT = ["history", "docker", "agentConversation", "agentSessions", "agentSettings"];
 

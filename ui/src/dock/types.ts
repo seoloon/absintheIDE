@@ -18,6 +18,7 @@ export type PanelKind =
   | { type: "search" }
   | { type: "dependencies" }
   | { type: "docker" }
+  | { type: "dbExplorer" }
   | { type: "agentConversation" }
   | { type: "agentSessions" }
   | { type: "agentSettings" }

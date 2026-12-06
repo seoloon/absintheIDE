@@ -3,6 +3,7 @@ mod cargo;
 mod chrome;
 mod debug;
 mod deps;
+mod db;
 mod docker;
 mod documents;
 mod git;
@@ -321,6 +322,16 @@ pub fn run() {
             docker::docker_install_command,
             docker::docker_terminal,
             docker::compose_info,
+            db::db_list,
+            db::db_save,
+            db::db_delete,
+            db::db_parse_url,
+            db::db_test,
+            db::db_children,
+            db::db_table,
+            db::db_close,
+            db::db_detect,
+            db::db_classify,
             deps::deps_list,
             deps::deps_check,
             deps::deps_cancel,

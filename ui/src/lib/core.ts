@@ -48,6 +48,7 @@ export type CoreEvent =
   | { type: "taskState"; workspace: number; task: string; term: number; running: boolean; url: string | null }
   | { type: "depsUpdated"; workspace: number; deps: DepsView }
   /** The Docker engine's state and snapshot changed (`DockerView`). */
+  | { type: "dbChanged" }
   | { type: "dockerView"; view: unknown }
   /** New lines of the followed container's log (`LogLine[]`); `next`: the sequence after them. */
   | { type: "dockerLogs"; container: string; lines: unknown; next: number }

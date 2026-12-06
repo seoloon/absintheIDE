@@ -35,6 +35,8 @@ pub enum PanelKind {
     Dependencies,
     /// Docker: containers, images, volumes, networks and the followed log (« Docker »).
     Docker,
+    /// The database connections and what they hold (« Bases de données »).
+    DbExplorer,
     /// Two versions of a file side by side (« Diff », conception §3).
     Diff { left: DiffSide, right: DiffSide },
     /// The project's agent sessions, one conversation at a time (« Agents », conception phase 4 §10).
@@ -113,6 +115,7 @@ impl PanelKind {
             | PanelKind::Search
             | PanelKind::Dependencies
             | PanelKind::Docker
+            | PanelKind::DbExplorer
             | PanelKind::AgentConversation
             | PanelKind::AgentSessions
             | PanelKind::AgentSettings => true,

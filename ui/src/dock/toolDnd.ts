@@ -5,7 +5,7 @@ import { core } from "../lib/core";
 /** Marks a drag from an activity-bar icon (or « Historique » in Git): dropped on the dock, that panel opens there. */
 const TOOL_MIME = "application/x-absinthe-tool";
 
-export type Tool = "files" | "search" | "git" | "dependencies" | "docker" | "routes" | "debug" | "agentConversation" | "history" | "terminal";
+export type Tool = "files" | "search" | "git" | "dependencies" | "dbExplorer" | "docker" | "routes" | "debug" | "agentConversation" | "history" | "terminal";
 
 /** Props that make an icon draggable as `tool`. */
 export const toolDrag = (tool: Tool) => ({
