@@ -43,6 +43,7 @@ import { startSession } from "../agents/actions";
 import { applyPreset } from "../agents/layoutPreset";
 import { fixWithAgent } from "../agents/fixActions";
 import { groupProblems } from "../lsp/problems";
+import { db as dbApi } from "../db/dbStore";
 import { shownSession } from "../agents/agentsStore";
 import { canResume, canStop, closeSession, continueInNewSession, renameSession, resumeSession, stopSession } from "../agents/sessionActions";
 
@@ -149,6 +150,10 @@ shortcut("searchPanel", "Recherche", Search);
 shortcut("depsPanel", "Affichage", Package);
 shortcut("dockerPanel", "Affichage", Container);
 shortcut("dbPanel", "Affichage", Database);
+define({
+  id: "db.console", title: "Bases de données : nouvelle console SQL", category: "Bases de données", icon: Database,
+  run: (d) => { d.wb.showPanel("dbExplorer"); return dbApi.consoleOpen(d.wb.windowLabel, null).catch(d.fail); },
+});
 define({
   id: "deps.check", title: "Dépendances : vérifier les mises à jour", category: "Dépendances", icon: CloudDownload, when: () => !restricted(),
   run: (d) => { d.wb.showPanel("dependencies"); return depsCore.check(d.wb.windowLabel).catch(d.fail); },

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import { ChevronDown, ChevronRight, Columns3, Copy, Database, KeyRound, Plug, PlugZap, Plus, Table2, Pencil, Trash2, Eye, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Columns3, Copy, Database, KeyRound, Plug, PlugZap, Plus, SquareTerminal, Table2, Pencil, Trash2, Eye, X } from "lucide-react";
 import { Button, IconButton, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { copyText, useFail } from "../lib/clipboard";
 import { Tooltip } from "../lib/Tooltip";
@@ -66,6 +66,7 @@ export function DbExplorer(props: IDockviewPanelProps) {
     const open = list.connected.includes(p.id);
     const entries: MenuEntry[] = [
       open ? { type: "item", icon: PlugZap, key: "close", label: "Se déconnecter", onSelect: () => void db.close(p.id).catch(fail) } : { type: "item", icon: Plug, key: "open", label: "Se connecter", onSelect: () => void toggle(p.id, []) },
+      ...(p.engine !== "redis" ? [{ type: "item" as const, icon: SquareTerminal, key: "console", label: "Ouvrir une console SQL", onSelect: () => console_(p.id) }] : []),
       { type: "item", icon: Pencil, key: "edit", label: "Modifier…", onSelect: () => setEditing({ profile: p }) },
       { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => void copyText(p.name, fail) },
       { type: "separator", key: "s" },
@@ -73,10 +74,17 @@ export function DbExplorer(props: IDockviewPanelProps) {
     ];
     menu.open(e, entries);
   };
+  const console_ = (id: string | null, text: string | null = null) => void db.consoleOpen(windowLabel, id, text).catch(fail);
   const nodeMenu = (e: React.MouseEvent, id: string, n: DbNode) => {
     e.preventDefault();
     const entries: MenuEntry[] = [
-      ...(isTable(n) ? [{ type: "item" as const, icon: Eye, key: "structure", label: "Voir la structure", onSelect: () => void showStructure(id, n.path) }] : []),
+      ...(isTable(n) ? [
+        { type: "item" as const, icon: Eye, key: "structure", label: "Voir la structure", onSelect: () => void showStructure(id, n.path) },
+        // Written in a console, never run behind the user's back.
+        { type: "item" as const, icon: SquareTerminal, key: "select", label: "Écrire SELECT dans une console", onSelect: () => console_(id, `SELECT *
+FROM ${list.profiles.find((p) => p.id === id)?.engine === "mysql" || list.profiles.find((p) => p.id === id)?.engine === "mariadb" ? `\`${n.label}\`` : `"${n.label}"`}
+LIMIT 100;`) },
+      ] : []),
       { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => void copyText(n.label, fail) },
       { type: "item", icon: Copy, key: "path", label: "Copier le nom complet", onSelect: () => void copyText(n.path.filter((p) => !["Tables", "Views", "Functions", "Sequences"].includes(p)).join("."), fail) },
     ];
@@ -87,6 +95,7 @@ export function DbExplorer(props: IDockviewPanelProps) {
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Bases de données</span>
+        <Tooltip label="Nouvelle console SQL" side="top"><IconButton aria-label="Nouvelle console SQL" size="sm" variant="ghost" onClick={() => console_(list.profiles.find((p) => p.engine !== "redis")?.id ?? null)}><SquareTerminal size={15} strokeWidth={1.75} /></IconButton></Tooltip>
         <Tooltip label="Nouvelle connexion" side="top"><IconButton aria-label="Nouvelle connexion" size="sm" variant="ghost" onClick={() => setEditing({})}><Plus size={15} strokeWidth={1.75} /></IconButton></Tooltip>
       </PanelHeading>
       <div role="tree" className="min-h-0 flex-1 overflow-auto py-1">

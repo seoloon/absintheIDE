@@ -50,6 +50,8 @@ pub enum SavedPanelKind {
     Dependencies,
     Docker,
     DbExplorer,
+    /// A SQL console (`console`: its id, its text lives in `<données>/db/consoles/`).
+    SqlConsole { console: String },
     AgentConversation,
     AgentSessions,
     AgentSettings,

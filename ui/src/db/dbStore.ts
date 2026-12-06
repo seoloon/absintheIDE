@@ -6,7 +6,24 @@ import { invoke } from "@tauri-apps/api/core";
 import { onCore } from "../lib/core.ts";
 import { nodeKey, type DbList, type DbNode, type Profile, type Suggestion, type TableInfo, type TreeState } from "./dbModel.ts";
 
+import type { PanelInfo } from "../dock/types.ts";
+
+export type QueryState =
+  | { kind: "running" } | { kind: "paused"; rows: number } | { kind: "done"; rows: number; affected: number | null; durationMs: number }
+  | { kind: "cancelled" } | { kind: "failed"; message: string; position: number | null };
+export type RunReply = { kind: "started" } | { kind: "confirm"; statements: { text: string; reason: string; production: boolean; connection: string }[] };
+export interface HistoryEntry { stmt: string; at: number; durationMs: number; rows: number | null; status: string }
+
 export const db = {
+  consoleOpen: (window: string, connection: string | null, text: string | null = null) => invoke<PanelInfo>("db_console_open", { window, connection, text }),
+  consoleLoad: (console: string) => invoke<{ connection: string | null; text: string }>("db_console_load", { console }),
+  consoleSave: (console: string, connection: string | null, text: string) => invoke<void>("db_console_save", { console, connection, text }),
+  run: (console: string, connection: string, sql: string, confirmed: boolean) => invoke<RunReply>("db_run", { console, connection, sql, confirmed }),
+  runControl: (console: string, command: "more" | "all" | "cancel", n: number | null = null) => invoke<void>("db_run_control", { console, command, n }),
+  history: (connection: string, filter: string) => invoke<HistoryEntry[]>("db_history", { connection, filter }),
+  exportTo: (connection: string, sql: string, format: "csv" | "json" | "markdown", path: string) => invoke<number>("db_export", { connection, sql, format, path }),
+  statementAt: (connection: string, text: string, cursor: number) => invoke<string>("db_statement_at", { connection, text, cursor }),
+  schema: (connection: string) => invoke<Record<string, string[]>>("db_schema", { connection }),
   list: () => invoke<DbList>("db_list"),
   save: (profile: Profile, password: string | null) => invoke<Profile>("db_save", { profile, password }),
   remove: (id: string) => invoke<void>("db_delete", { id }),

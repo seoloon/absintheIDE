@@ -84,6 +84,8 @@ pub enum CoreEvent {
     DockerLogs { container: String, lines: serde_json::Value, next: u64 },
     /// The saved database connections changed (added, edited, removed): each window lists them again.
     DbChanged,
+    /// A SQL console's statement went on (`absinthe` `db::Update`: statement started, columns, rows, state).
+    DbQuery { console: String, update: serde_json::Value },
     /// The trusted folders changed (`trust::Trust`): each window asks again whether its project is trusted.
     TrustChanged { trusted: Vec<std::path::PathBuf> },
     /// New entries of an agent session's conversation, gathered for 50 ms (`absinthe_agents::session::Entry`, each

@@ -41,6 +41,7 @@ import { SearchPanel } from "../search/SearchPanel";
 import { DependenciesPanel } from "../deps/DependenciesPanel";
 import { DockerPanel } from "../docker/DockerPanel";
 import { DbExplorer } from "../db/DbExplorer";
+import { SqlConsole } from "../db/SqlConsole";
 import { bindDeps } from "../deps/depsStore";
 import { bindSearch, focusSearch } from "../search/searchStore";
 import { Palette } from "../palette/Palette";
@@ -67,7 +68,7 @@ function Welcome(_: IDockviewPanelProps) {
 const components = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
-  git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel, dependencies: DependenciesPanel, docker: DockerPanel, dbExplorer: DbExplorer,
+  git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel, dependencies: DependenciesPanel, docker: DockerPanel, dbExplorer: DbExplorer, sqlConsole: SqlConsole,
   agentConversation: ConversationPanel, agentSessions: SessionsPanel, agentSettings: SessionSettingsPanel,
 };
 

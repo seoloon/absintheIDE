@@ -9,14 +9,14 @@ export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTermi
   | "runTask" | "stopTask"
   | "searchPanel" | "searchCase" | "searchWord" | "searchRegex" | "depsPanel" | "dockerPanel" | "dbPanel"
   | "palette" | "quickOpen" | "commands" | "goToLine"
-  | "terminalSuggest"
+  | "terminalSuggest" | "sqlRun" | "sqlRunAll"
   | "agentsDashboard" | "askAgent";
 
 export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
 /** Where a shortcut is matched: the whole window (before any focused widget), the focused code editor or field
  * (search, commit message, diff), or the focused terminal. */
-export type Scope = "window" | "editor" | "terminal";
+export type Scope = "window" | "editor" | "terminal" | "sql";
 
 /** `key`: the character (follows the keyboard layout), lowercase. `code`: the physical key, for keys whose
  * character needs AltGr on some layouts. `display`: how the key is written when it is not its own label.
@@ -75,6 +75,9 @@ export const BINDINGS: Binding[] = [
   { id: "quickFix", label: "Afficher les corrections", key: "Enter", display: "Entrée", alt: true, scope: "editor" },
   // The terminal's suggestions: the editor's keys, in the terminal (its own scope: no conflict with « completion »).
   { id: "terminalSuggest", label: "Afficher les suggestions (terminal)", key: " ", display: "Espace", ctrl: true, scope: "terminal" },
+  // In a SQL console (its own scope: Ctrl+Entrée is also the commit message's). Ctrl+F2, « Arrêter », stops its query.
+  { id: "sqlRun", label: "Exécuter l’instruction (SQL)", key: "Enter", display: "Entrée", mod: true, scope: "sql" },
+  { id: "sqlRunAll", label: "Exécuter tout le script (SQL)", key: "Enter", display: "Entrée", mod: true, shift: true, scope: "sql" },
   // Debugging, as in VS Code (F-keys: the same on every layout). The window takes them before the webview, whose F5
   // would reload it. F5 starts the chosen configuration, or continues a stopped program.
   { id: "debugStart", label: "Déboguer / Continuer", key: "f5", display: "F5" },

@@ -19,6 +19,7 @@ export type PanelKind =
   | { type: "dependencies" }
   | { type: "docker" }
   | { type: "dbExplorer" }
+  | { type: "sqlConsole"; console: string }
   | { type: "agentConversation" }
   | { type: "agentSessions" }
   | { type: "agentSettings" }

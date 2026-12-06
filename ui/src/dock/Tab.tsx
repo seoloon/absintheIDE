@@ -109,6 +109,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       {info?.kind.type === "history" && <History size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "search" && <Search size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "dependencies" && <Package size={14} strokeWidth={1.75} className="shrink-0" />}
+      {info?.kind.type === "sqlConsole" && <Database size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "dbExplorer" && <Database size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "docker" && <Container size={14} strokeWidth={1.75} className="shrink-0" />}
       {info?.kind.type === "git" && <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />}
