@@ -340,9 +340,12 @@ async fn relay(app: AppHandle, mut rx: UnboundedReceiver<ManagerEvent>) {
         let mut log = String::new();
         for e in batch {
             match e {
-                ManagerEvent::Entry { session, seq, entry } => {
+                ManagerEvent::Entry { session, seq, part, entry } => {
                     let mut v = serde_json::to_value(&entry).unwrap_or_default();
                     v["seq"] = seq.into();
+                    if part > 0 {
+                        v["part"] = part.into();
+                    }
                     if touches_files(&v) && !changed.contains(&session) {
                         changed.push(session.clone());
                     }

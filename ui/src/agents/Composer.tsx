@@ -159,6 +159,8 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
     const done = await withAgentErrors(dialogs, workspace.id, () => core.sessionPrompt(session.id, blocks).then(() => true));
     setSending(false);
     if (done) {
+      // Here too: switched to another tab meanwhile, this composer is gone and its effect would not run.
+      drafts.delete(session.id);
       setText("");
       setChips([]);
       setDismissed([]);

@@ -77,12 +77,14 @@ export function reduce(s: AgentsState, e: AgentEvent): AgentsState {
   }
 }
 
-/** The session's history read (`session_history`, newest page): then the entries that came after it.
- * shortcut: a message chunk relayed while the history was read may already be in it and shows twice until the
- * conversation is read again; read the history before subscribing if that is seen. */
+/** The session's history read (`session_history`, newest page): then the entries that came after it. Its last line
+ * may be a message still growing: it holds its first `parts` chunks, the live chunks from `part` = `parts` on are
+ * added (the core numbers both). */
 export function historyLoaded(s: AgentsState, id: string, lines: Entry[]): AgentsState {
   const read = addEntries(EMPTY, lines);
-  const after = (s.waiting[id] ?? []).filter((e) => e.seq > read.lastSeq);
+  const last = lines[lines.length - 1];
+  const parts = last?.type === "event" && last.seq === read.lastSeq ? last.parts : undefined;
+  const after = (s.waiting[id] ?? []).filter((e) => e.seq > read.lastSeq || (e.seq === read.lastSeq && parts !== undefined && e.type === "event" && (e.part ?? 0) >= parts));
   const { [id]: _, ...waiting } = s.waiting;
   return { ...s, waiting, conversations: { ...s.conversations, [id]: { ...addEntries(read, after), older: read.older || (lines.length >= HISTORY_PAGE && lines[0].type !== "older") } } };
 }

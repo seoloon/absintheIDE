@@ -62,8 +62,9 @@ impl ManagerConfig {
 
 #[derive(Clone, Debug)]
 pub enum ManagerEvent {
-    /// An entry of a session's conversation, as journaled (message chunks one by one; the journal merges them).
-    Entry { session: SessionId, seq: u64, entry: Entry },
+    /// An entry of a session's conversation, as journaled (message chunks one by one; the journal merges them, `part`
+    /// is a chunk's index in its line).
+    Entry { session: SessionId, seq: u64, part: u64, entry: Entry },
     State(SessionInfo),
     /// The agent's stderr (« Sortie › Agents »): not in the journal.
     Stderr { session: SessionId, text: String },
@@ -589,8 +590,8 @@ impl Inner {
     }
 
     fn log(&self, s: &Session, entry: Entry) {
-        let seq = s.journal.lock().unwrap().push(&entry, now());
-        self.emit(ManagerEvent::Entry { session: s.id.clone(), seq, entry });
+        let (seq, part) = s.journal.lock().unwrap().push(&entry, now());
+        self.emit(ManagerEvent::Entry { session: s.id.clone(), seq, part, entry });
     }
 
     fn update(&self, s: &Session, f: impl FnOnce(&mut SessionInfo)) {

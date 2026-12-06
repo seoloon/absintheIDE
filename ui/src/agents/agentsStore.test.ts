@@ -78,3 +78,17 @@ test("accept_skips_conflicts_reject_takes_them", () => {
   assert.deepEqual([idsOf(binary, false), idsOf(binary, true)], [[], ["b1"]]);
   assert.deepEqual(idsOf({ proposal: null, base: null, agent: null, user: null }, true), []);
 });
+
+test("history_read_mid_message_keeps_every_chunk", () => {
+  // A window shows the panel while the agent streams (review N1): the history holds the growing message with the
+  // chunks merged so far (`parts`); live chunks carry their index (`part`) in that line. Those not in the history are
+  // kept, those in it are not shown twice.
+  const chunk = (part: number, text: string) => ({ type: "event", seq: 5, part, event: { kind: "message", data: { role: "agent", blocks: [{ type: "text", text }] } } });
+  let s = emptyState("D:\\p", ["s1-0"]);
+  s = reduce(s, { type: "agentSessionState", info: info() });
+  s = reduce(s, { type: "agentSession", session: "s1-0", events: [chunk(0, "Je ")] }); // in the core's snapshot
+  s = reduce(s, { type: "agentSession", session: "s1-0", events: [chunk(1, "regarde ")] }); // after it, before the reply
+  s = historyLoaded(s, "s1-0", [{ ...chunk(0, "Je "), parts: 1 } as never]);
+  s = reduce(s, { type: "agentSession", session: "s1-0", events: [chunk(2, "le fichier.")] });
+  assert.deepEqual(s.conversations["s1-0"].blocks.map((b) => (b as { text: string }).text), ["Je regarde le fichier."]);
+});

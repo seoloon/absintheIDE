@@ -22,7 +22,8 @@ export interface AvailableCommand { name: string; description: string }
 
 /** A journal line (live or read back). `event.data` is the ACP payload as relayed. */
 export type Entry =
-  | { type: "event"; seq: number; event: { kind: string; data?: unknown } }
+  /** A message's chunks share its `seq`: a live chunk's index in it is `part`, a journal line holds `parts` of them. */
+  | { type: "event"; seq: number; event: { kind: string; data?: unknown }; part?: number; parts?: number }
   | { type: "user"; seq: number; blocks: ContentBlock[] }
   | { type: "decision"; seq: number; request: unknown; title: string | null; verdict: "always" | "ask" | "never"; rule: string | null; byUser: boolean }
   | { type: "note"; seq: number; text: string }

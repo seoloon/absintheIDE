@@ -14,7 +14,7 @@ import { useWorkbench } from "../workbench/context";
 import { startSession } from "./actions";
 import { AgentBadge } from "./AgentBadge";
 import {
-  agentName, conversationOf, ensureHistory, filesToReview, openSessions, selectSession, useAgents, useAgentSpecs, useSelectedSession,
+  agentName, conversationOf, ensureHistory, filesToReview, openSessions, selectSession, takeCompose, useAgents, useAgentSpecs, useSelectedSession,
   type SessionInfo,
 } from "./agentsStore";
 import { ChangesCard } from "./ChangesCard";
@@ -60,6 +60,11 @@ export function ConversationPanel(props: IDockviewPanelProps) {
   const panelId = props.api.id;
   const sessions = openSessions(state);
   const selected = useSelectedSession() ?? remembered(panelId);
+  const empty = state.listed !== null && !sessions.length; // listed: the core's sessions read
+  // « Demander à l’agent » with no session: nothing to ask it in; not kept for a session started much later.
+  useEffect(() => {
+    if (empty) takeCompose();
+  });
   const current = sessions.find((s) => s.id === selected) ?? sessions[sessions.length - 1];
   const [now, setNow] = useState(Date.now());
 
@@ -104,7 +109,7 @@ export function ConversationPanel(props: IDockviewPanelProps) {
     const sep = workspace.root.includes("\\") ? "\\" : "/";
     // In the copy: its root then a separator (`…\agent-a` is not the root of `…\agent-ab\x.rs`).
     const inCopy = path.toLowerCase().startsWith(copy.toLowerCase()) && /^([\\/]|$)/.test(path.slice(copy.length));
-    const inside = inCopy ?path.slice(copy.length).replace(/^[\\/]/, "") : /^([a-z]:|[\\/])/i.test(path) ? null : path;
+    const inside = inCopy ? path.slice(copy.length).replace(/^[\\/]/, "") : /^([a-z]:|[\\/])/i.test(path) ? null : path;
     const target = inside === null ? path : `${workspace.root}${sep}${inside.replace(/[\\/]/g, sep)}`;
     openFile(target);
     if (line != null) void viewFor(pathToUri(target), 10_000).then((v) => {

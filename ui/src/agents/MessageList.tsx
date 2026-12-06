@@ -5,9 +5,9 @@ import { MarkdownText } from "@coresys/cscl-ui/markdown";
 import { copyText, useFail } from "../lib/clipboard";
 import { loadOlder, requestCompose } from "./agentsStore";
 import { blockKey, type Block, type Conversation } from "./conversation";
+import { ToolBlock } from "./ToolBlock";
 
 type Message = Extract<Block, { kind: "user" | "agent" | "thought" }>;
-import { ToolBlock } from "./ToolBlock";
 
 /** Scrolled this close to the bottom, the list follows what comes in. */
 const STICK = 40;

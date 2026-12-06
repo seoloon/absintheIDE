@@ -48,26 +48,33 @@ impl Journal {
         next
     }
 
-    /// Adds `entry` (at `at`, milliseconds): its sequence number. A message chunk merged into the message before
-    /// shares its number. Anything but a message writes what waits.
-    pub fn push(&mut self, entry: &Entry, at: u64) -> u64 {
+    /// Adds `entry` (at `at`, milliseconds): its sequence number, and its index among the chunks of its line. A
+    /// message chunk merged into the message before shares its number; a message line counts its chunks (`parts`),
+    /// so a window that read it while it grew knows which live chunks it holds. Anything but a message writes what
+    /// waits.
+    pub fn push(&mut self, entry: &Entry, at: u64) -> (u64, u64) {
         let mut line = serde_json::to_value(entry).unwrap_or_default();
         if let Some(last) = self.pending.last_mut()
             && merge(last, &line)
         {
-            return last["seq"].as_u64().unwrap_or_default();
+            let part = last["parts"].as_u64().unwrap_or(1);
+            last["parts"] = (part + 1).into();
+            return (last["seq"].as_u64().unwrap_or_default(), part);
         }
         let seq = self.next_seq();
         line["seq"] = seq.into();
         line["at"] = at.into();
         let message = role(&line).is_some();
+        if message {
+            line["parts"] = 1.into();
+        }
         self.pending.push(line);
         if !message {
             // A full disk loses lines, never the session.
             // shortcut: one append per non-message entry; batch on a timer if tool-call updates are measured costly.
             let _ = self.flush();
         }
-        seq
+        (seq, 0)
     }
 
     /// The lines not written yet (the last one maybe a message still growing): a read shows them without writing
@@ -151,10 +158,12 @@ pub fn page(data_dir: &Path, id: &SessionId, before: Option<u64>, limit: usize, 
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
-    let lines: Vec<Value> = text
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .chain(unwritten)
+    let file: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect();
+    // Cloned before a flush that wrote them: the file has them already.
+    let written = file.last().and_then(|l| l["seq"].as_u64());
+    let lines: Vec<Value> = file
+        .into_iter()
+        .chain(unwritten.into_iter().filter(|l| written.is_none_or(|w| l["seq"].as_u64().is_some_and(|s| s > w))))
         .filter(|v| before.is_none_or(|b| v["seq"].as_u64().is_some_and(|s| s < b)))
         .collect();
     Ok(lines[lines.len().saturating_sub(limit)..].to_vec())
@@ -196,14 +205,20 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let id = SessionId("s1".into());
         let mut j = Journal::open(data.path(), &id, MAX_BYTES);
-        assert_eq!(j.push(&Entry::User { blocks: vec![ContentBlock::text("Bonjour")] }, 1), 0);
+        assert_eq!(j.push(&Entry::User { blocks: vec![ContentBlock::text("Bonjour")] }, 1), (0, 0));
         // Chunks of one message share a line, written with the next other entry.
-        assert_eq!(j.push(&chunk(Role::Agent, "Je "), 2), 1);
-        assert_eq!(j.push(&chunk(Role::Agent, "regarde."), 3), 1);
+        // Each chunk has its index in the line, the line the count of its chunks (review N1).
+        assert_eq!(j.push(&chunk(Role::Agent, "Je "), 2), (1, 0));
+        assert_eq!(j.push(&chunk(Role::Agent, "regarde."), 3), (1, 1));
+        assert_eq!(j.unwritten()[0]["parts"], 2);
         assert!(page(data.path(), &id, None, 10, Vec::new()).unwrap().len() == 1, "the message is still growing");
         assert_eq!(page(data.path(), &id, None, 10, j.unwritten()).unwrap()[1]["event"]["data"]["blocks"][0]["text"], "Je regarde.", "shown unwritten");
-        assert_eq!(j.push(&chunk(Role::Thought, "hmm"), 4), 2);
-        assert_eq!(j.push(&Entry::Note { text: "fin".into() }, 5), 3);
+        // Unwritten lines cloned before a flush that wrote them (review N2): not shown twice.
+        let snapshot = j.unwritten();
+        j.flush().unwrap();
+        assert_eq!(page(data.path(), &id, None, 10, snapshot).unwrap().len(), 2, "message line once");
+        assert_eq!(j.push(&chunk(Role::Thought, "hmm"), 4), (2, 0));
+        assert_eq!(j.push(&Entry::Note { text: "fin".into() }, 5), (3, 0));
         let all = page(data.path(), &id, None, 10, Vec::new()).unwrap();
         assert_eq!(all.iter().map(|v| v["seq"].as_u64().unwrap()).collect::<Vec<_>>(), [0, 1, 2, 3]);
         assert_eq!(all[1]["event"]["data"]["blocks"], json!([{"type": "text", "text": "Je regarde."}]));
@@ -218,7 +233,7 @@ mod tests {
         // Reopened (after a restart), it goes on after the last line.
         drop(j);
         let mut j = Journal::open(data.path(), &id, 400);
-        assert_eq!(j.push(&Entry::Note { text: "reprise".into() }, 6), 4);
+        assert_eq!(j.push(&Entry::Note { text: "reprise".into() }, 6), (4, 0));
         // Past the cap, the oldest lines are counted in one line.
         for n in 0..10 {
             j.push(&Entry::Note { text: format!("note {n} {}", "x".repeat(40)) }, 7);
