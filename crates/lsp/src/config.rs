@@ -215,7 +215,7 @@ mod tests {
         let (mut reg, _) = Registry::load(Some(user));
         reg.set_servers_dir(Path::new("C:/Users/A B/absinthe/servers"));
         assert_eq!(reg.server("pyright").unwrap().install.as_deref(), Some("npm install --prefix 'C:/Users/A B/absinthe/servers' pyright"));
-        assert_eq!(shell_quote("C:/Users/ab_1/AppData/dev.coresys.absinthe/servers").unwrap(), "C:/Users/ab_1/AppData/dev.coresys.absinthe/servers", "plain: as is");
+        assert_eq!(shell_quote("C:/Users/ab_1/AppData/com.seoloon.absinthe/servers").unwrap(), "C:/Users/ab_1/AppData/com.seoloon.absinthe/servers", "plain: as is");
         if cfg!(windows) {
             assert_eq!(shell_quote(r"C:\Users\ab_1").unwrap(), r"C:\Users\ab_1", "a Windows path is plain for PowerShell");
         }

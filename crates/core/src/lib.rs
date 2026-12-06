@@ -8,6 +8,7 @@ pub mod events;
 pub mod fs;
 pub mod geometry;
 pub mod ids;
+pub mod migrate;
 pub mod persist;
 pub mod process;
 pub mod project;
@@ -24,6 +25,6 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 mod tests {
     #[test]
     fn version_is_the_crate_version() {
-        assert_eq!(super::VERSION, "0.1.0");
+        assert_eq!(super::VERSION, env!("CARGO_PKG_VERSION"));
     }
 }

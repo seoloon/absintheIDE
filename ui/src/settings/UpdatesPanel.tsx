@@ -32,7 +32,7 @@ export function UpdatesPanel() {
   const u = useUpdate();
   const s = useSyncExternalStore(subscribeSettings, settings);
   const install = useInstallUpdate();
-  const busy = u?.kind === "checking" || u?.kind === "downloading";
+  const busy = u?.kind === "checking" || u?.kind === "downloading" || u?.kind === "installing";
   const last = u?.lastCheck ? new Date(u.lastCheck * 1000).toLocaleString("fr-FR") : "jamais";
   return (
     <div className="flex flex-col">

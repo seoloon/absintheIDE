@@ -17,6 +17,7 @@ export function UpdateStatus() {
     u.kind === "available" ? [<CircleArrowUp key="i" size={14} strokeWidth={1.75} />, `Mise à jour ${u.version}`, "Une nouvelle version est disponible"]
     : u.kind === "downloading" ? [<LoaderCircle key="i" size={14} strokeWidth={1.75} className="animate-spin" />, u.total ? `Téléchargement ${Math.round((u.done / u.total) * 100)} %` : "Téléchargement…", "Téléchargement de la mise à jour"]
     : u.kind === "ready" ? [<CircleArrowUp key="i" size={14} strokeWidth={1.75} />, `Redémarrer pour ${u.version}`, "Mise à jour prête : redémarrer pour l’installer"]
+    : u.kind === "installing" ? [<LoaderCircle key="i" size={14} strokeWidth={1.75} className="animate-spin" />, "Installation…", "L’IDE redémarre pour installer la mise à jour"]
     : u.kind === "incomplete" ? [<TriangleAlert key="i" size={14} strokeWidth={1.75} />, `Mise à jour ${u.version} non terminée`, "La dernière installation n’a pas abouti"]
     : [null, "", ""];
   if (!icon) return null;

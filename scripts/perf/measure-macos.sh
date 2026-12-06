@@ -8,7 +8,7 @@ set -euo pipefail
 BIG="${1:?usage: measure-macos.sh <big file> [runs]}"; RUNS="${2:-5}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 EXE="${EXE:-$HERE/../../target/release/absinthe}"
-CSV="$HOME/Library/Application Support/dev.coresys.absinthe/metrics.csv"
+CSV="$HOME/Library/Application Support/com.seoloon.absinthe/metrics.csv"
 lines() { [ -f "$CSV" ] && wc -l < "$CSV" | tr -d ' ' || echo 0; }
 # Wait until the process is really gone: a launch while it lingers is forwarded to it (single instance).
 stop_app() { pkill -x absinthe 2>/dev/null || true; while pgrep -x absinthe >/dev/null; do sleep 0.1; done; sleep 1; }

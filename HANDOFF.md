@@ -80,8 +80,8 @@ Script de brief : `task-brief` du skill subagent-driven-development (`…/superp
   binaires vérifiés par SHA-256), mis à jour depuis « Réglages › Modules » ; rien de système installé sans accord
   (commande montrée, exécutée dans un terminal visible). Un adaptateur de débogage est livré s'il ajoute ≤ 25 Mo à
   l'installateur, sinon module en un clic (codelldb : +34,8 Mo mesurés → module).
-- **Éditeur : Seoloon**, jamais CoreSys, dans tout ce qui est nouveau. Identifiant définitif `com.seoloon.absinthe`
-  (Phase 6 Task 1). L'instance de vérification garde provisoirement `dev.coresys.absinthe.verify`.
+- **Éditeur : Seoloon**, jamais CoreSys, dans tout ce qui est nouveau. Identifiant `com.seoloon.absinthe` **en place** (migration par copie
+  de `dev.coresys.absinthe`, `crates/core/src/migrate.rs`, jamais sur une instance `.verify`). Instance de vérification : `com.seoloon.absinthe.verify`.
 - **Clavier AZERTY** : chaque action a une entrée visible et un raccourci sûr sur AZERTY (`KeyboardEvent.code` si
   AltGr, ni `Ctrl+.` ni `Ctrl+Alt+…`).
 - **Liberté totale de disposition** (2026-12-04, mémoire `layout-freedom`) : aucun panneau verrouillé ; masquer un

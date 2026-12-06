@@ -11,31 +11,37 @@ use tauri::State;
 pub struct Secrets {
     store: Option<Arc<CredentialStore>>,
     service: String,
+    /// The service of the previous identifier: a secret found only there is copied under `service` when it is read.
+    legacy: Option<String>,
 }
 
 impl Secrets {
     /// The system's store; `None` where there is none (a secret is then refused, never written elsewhere).
-    pub fn system(service: &str) -> Secrets {
+    pub fn system(service: &str, legacy: Option<&str>) -> Secrets {
         #[cfg(windows)]
         let store: Option<Arc<CredentialStore>> = windows_native_keyring_store::Store::new().ok().map(|s| s as Arc<CredentialStore>);
         #[cfg(target_os = "macos")]
         let store: Option<Arc<CredentialStore>> = apple_native_keyring_store::keychain::Store::new().ok().map(|s| s as Arc<CredentialStore>);
         #[cfg(not(any(windows, target_os = "macos")))]
         let store: Option<Arc<CredentialStore>> = None;
-        Secrets { store, service: service.into() }
+        Secrets { store, service: service.into(), legacy: legacy.map(String::from) }
     }
 
     #[cfg(test)]
-    pub fn with_store(store: Arc<CredentialStore>, service: &str) -> Secrets {
-        Secrets { store: Some(store), service: service.into() }
+    pub fn with_store(store: Arc<CredentialStore>, service: &str, legacy: Option<&str>) -> Secrets {
+        Secrets { store: Some(store), service: service.into(), legacy: legacy.map(String::from) }
     }
 
-    fn entry(&self, name: &str) -> Result<Entry, String> {
+    fn entry_in(&self, service: &str, name: &str) -> Result<Entry, String> {
         if name.trim().is_empty() {
             return Err("nom de secret vide".into());
         }
         let store = self.store.as_ref().ok_or("aucun trousseau du système n'est disponible : le secret n'est pas enregistré.")?;
-        Entry::new_in_store(store, &self.service, name).map_err(|e| format!("trousseau : {e}"))
+        Entry::new_in_store(store, service, name).map_err(|e| format!("trousseau : {e}"))
+    }
+
+    fn entry(&self, name: &str) -> Result<Entry, String> {
+        self.entry_in(&self.service, name)
     }
 
     pub fn set(&self, name: &str, value: &str) -> Result<(), String> {
@@ -45,17 +51,32 @@ impl Secrets {
     /// `None`: no such secret.
     pub fn get(&self, name: &str) -> Result<Option<String>, String> {
         match self.entry(name)?.get_password() {
-            Ok(v) => Ok(Some(v)),
+            Ok(v) => return Ok(Some(v)),
+            Err(Error::NoEntry) => {}
+            Err(e) => return Err(format!("trousseau : {e}")),
+        }
+        // Saved under the previous identifier: copied here (the old entry stays), then used as if it had always been here.
+        let Some(old) = &self.legacy else { return Ok(None) };
+        match self.entry_in(old, name)?.get_password() {
+            Ok(v) => {
+                self.set(name, &v)?;
+                Ok(Some(v))
+            }
             Err(Error::NoEntry) => Ok(None),
             Err(e) => Err(format!("trousseau : {e}")),
         }
     }
 
+    /// Deleted under both services: a secret the user removed must not come back from the previous identifier.
     pub fn delete(&self, name: &str) -> Result<(), String> {
-        match self.entry(name)?.delete_credential() {
-            Ok(()) | Err(Error::NoEntry) => Ok(()),
-            Err(e) => Err(format!("trousseau : {e}")),
+        let old = self.legacy.as_ref().map(|l| self.entry_in(l, name)).transpose()?;
+        for e in std::iter::once(self.entry(name)?).chain(old) {
+            match e.delete_credential() {
+                Ok(()) | Err(Error::NoEntry) => {}
+                Err(e) => return Err(format!("trousseau : {e}")),
+            }
         }
+        Ok(())
     }
 }
 
@@ -100,7 +121,7 @@ mod tests {
         let store = Store::new(dir.path().to_path_buf());
         store.save_settings(&store.load_settings()).unwrap();
         // The mock store, never the author's Credential Manager (preflight F14).
-        let secrets = Secrets::with_store(keyring_core::mock::Store::new().unwrap(), "dev.coresys.absinthe.test");
+        let secrets = Secrets::with_store(keyring_core::mock::Store::new().unwrap(), "com.seoloon.absinthe.test", None);
         let name = api_key_name("claude-code", "ANTHROPIC_API_KEY");
         assert_eq!(secrets.get(&name).unwrap(), None);
         secrets.set(&name, "sk-ant-secret-value-42").unwrap();
@@ -115,10 +136,23 @@ mod tests {
         assert_eq!(secrets.get(&name).unwrap(), None);
         secrets.delete(&name).unwrap();
         assert!(secrets.set(" ", "x").is_err());
-        assert!(Secrets { store: None, service: "x".into() }.set(&name, "x").is_err(), "no store: refused, never written elsewhere");
+        assert!(Secrets { store: None, service: "x".into(), legacy: None }.set(&name, "x").is_err(), "no store: refused, never written elsewhere");
     }
 
     fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         std::fs::read_dir(dir).unwrap().flatten().flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path()] }).collect()
+    }
+
+    #[test]
+    fn secret_saved_under_the_previous_identifier_is_copied_on_read_and_deleted_everywhere() {
+        let store: Arc<CredentialStore> = keyring_core::mock::Store::new().unwrap();
+        let old = Secrets::with_store(store.clone(), "dev.old", None);
+        old.set("agent:x:KEY", "sk-1").unwrap();
+        let new = Secrets::with_store(store.clone(), "com.new", Some("dev.old"));
+        assert_eq!(new.get("agent:x:KEY").unwrap().as_deref(), Some("sk-1"));
+        assert_eq!(Secrets::with_store(store.clone(), "com.new", None).get("agent:x:KEY").unwrap().as_deref(), Some("sk-1"), "now under the new service");
+        assert_eq!(new.get("other").unwrap(), None);
+        new.delete("agent:x:KEY").unwrap();
+        assert_eq!(new.get("agent:x:KEY").unwrap(), None, "a deleted secret does not come back from the old service");
     }
 }

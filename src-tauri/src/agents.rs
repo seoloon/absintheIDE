@@ -90,7 +90,7 @@ impl GitRunner for LazyGit {
 /// Starts the agents' part of the core: the sessions of the last run come back (ended), their events are relayed.
 pub fn setup(app: &AppHandle, data_dir: PathBuf, config_dir: PathBuf) {
     // Service = the app's identifier: an instance with another identifier never sees these secrets (preflight F14).
-    let secrets = Arc::new(Secrets::system(&app.config().identifier));
+    let secrets = Arc::new(Secrets::system(&app.config().identifier, (app.config().identifier == absinthe_core::migrate::IDENTIFIER).then_some(absinthe_core::migrate::OLD_IDENTIFIER)));
     app.manage(secrets.clone());
     let core = app.state::<Core>();
     let git = LazyGit { user: core.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from), modules: core.servers.updated.clone().unwrap_or_default(), program: Arc::default() };
@@ -358,6 +358,8 @@ async fn relay(app: AppHandle, mut rx: UnboundedReceiver<ManagerEvent>) {
                     Some(last) => *last = info,
                     None => states.push(info),
                 },
+                // shortcut: the windows are not told yet (Task 7 sends it with the dashboard).
+                ManagerEvent::Removed(_) => {}
                 ManagerEvent::Stderr { session, text } => {
                     let title = app.state::<Agents>().info(&session).map(|i| i.title).unwrap_or(session.0);
                     log.push_str(&push_log(&mut app.state::<Agents>().log.lock().unwrap(), &title, &text));

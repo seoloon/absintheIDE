@@ -25,6 +25,8 @@ pub enum Phase {
     Available { version: String, notes: Option<String> },
     Downloading { version: String, done: u64, total: Option<u64> },
     Ready { version: String },
+    /// The installer is about to start (a second click does nothing).
+    Installing { version: String },
     /// The last installation did not finish: the running version is not the one the installer was started for.
     Incomplete { version: String },
     Error { message: String },
@@ -215,6 +217,9 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
     let (update, bytes) = {
         let updates = app.state::<Updates>();
         let i = updates.inner.lock().unwrap();
+        if !matches!(i.snap.phase, Phase::Ready { .. }) {
+            return Err("aucune mise à jour prête à installer".into());
+        }
         (i.found.clone(), i.bytes.clone())
     };
     let (Some(update), Some(bytes)) = (update, bytes) else { return Err("aucune mise à jour téléchargée".into()) };
@@ -226,6 +231,7 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
             return Ok(dirty.into_iter().chain(running).collect());
         }
     }
+    set_phase(&app, Phase::Installing { version: update.version.clone() });
     // Written before the installer starts: a version that is not this one at the next launch means it did not finish.
     if let Some(file) = pending_file(&app) {
         let text = serde_json::json!({ "version": update.version }).to_string();

@@ -9,6 +9,7 @@ export type UpdateSnapshot = { current: string; lastCheck: number | null } & (
   | { kind: "available"; version: string; notes: string | null }
   | { kind: "downloading"; version: string; done: number; total: number | null }
   | { kind: "ready"; version: string }
+  | { kind: "installing"; version: string }
   | { kind: "incomplete"; version: string }
   | { kind: "error"; message: string }
 );

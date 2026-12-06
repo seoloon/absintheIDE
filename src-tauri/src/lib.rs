@@ -144,7 +144,17 @@ pub fn run() {
     let app = builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            let config_dir = lsp::config_dir(app.path().app_config_dir()?);
+            // Before anything reads the data: the previous identifier's folders are copied once (never moved).
+            let config_home = app.path().app_config_dir()?;
+            let shipped = app.config().identifier == absinthe_core::migrate::IDENTIFIER;
+            for dir in std::iter::once(&data_dir).chain((config_home != data_dir).then_some(&config_home)).filter(|_| shipped) {
+                match absinthe_core::migrate::migrate_data_dir(&absinthe_core::migrate::old_dir_of(dir), dir) {
+                    Ok(Some(r)) => eprintln!("données de {} copiées ({} fichiers, {} échecs)", r.from.display(), r.copied, r.failed.len()),
+                    Ok(None) => {}
+                    Err(e) => eprintln!("migration des données de {} impossible : {e}", dir.display()),
+                }
+            }
+            let config_dir = lsp::config_dir(config_home);
             app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
             agents::setup(app.handle(), data_dir.clone(), config_dir.clone());
             update::setup(app.handle());
@@ -313,6 +323,8 @@ pub fn run() {
             settings::get_keybindings,
             settings::set_keybindings,
             settings::open_keybindings,
+            settings::legacy_data,
+            settings::legacy_data_delete,
             quit::quit_app,
             update::update_state,
             update::update_check,

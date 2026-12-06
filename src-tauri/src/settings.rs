@@ -126,3 +126,17 @@ pub async fn open_keybindings(core: State<'_, Core>, keys: State<'_, Keybindings
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
 }
+
+/// The previous identifier's data folder, while it is still there after the copy (« Anciennes données »).
+#[tauri::command]
+pub async fn legacy_data(app: AppHandle) -> Result<Option<absinthe_core::migrate::Legacy>, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || absinthe_core::migrate::legacy(&dir)).await.map_err(|e| e.to_string())
+}
+
+/// Deletes that folder (the core knows which one: the interface names no path).
+#[tauri::command]
+pub async fn legacy_data_delete(app: AppHandle) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || absinthe_core::migrate::delete_legacy(&dir)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}

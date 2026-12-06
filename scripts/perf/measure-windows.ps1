@@ -15,7 +15,7 @@ $ErrorActionPreference = "Stop"
 if (-not $Exe) { $Exe = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "target/release/absinthe.exe" }
 $Exe = (Resolve-Path $Exe).Path
 $BigFile = (Resolve-Path $BigFile).Path
-$csv = Join-Path $env:APPDATA "dev.coresys.absinthe/metrics.csv"
+$csv = Join-Path $env:APPDATA "com.seoloon.absinthe/metrics.csv"
 
 # Wait until the process is really gone: a launch while it lingers is forwarded to it (single instance) and exits at once.
 function Stop-App {

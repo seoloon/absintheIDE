@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Switch, TextField } from "@coresys/cscl-ui";
+import { Button, Switch, TextField, useDialogs } from "@coresys/cscl-ui";
+import { invoke } from "@tauri-apps/api/core";
 import { core } from "../lib/core";
 import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
@@ -73,6 +74,7 @@ export function SettingsForm() {
       </div>
       <GitSettings />
       <TerminalSettings />
+      <LegacyData />
     </div>
   );
 }
@@ -114,6 +116,43 @@ function GitSettings() {
         <Row label="Toujours --force-with-lease" hint="Push remplace les commits distants s’il le faut (jamais --force nu), après une confirmation qui les compte.">
           <Switch label="Toujours --force-with-lease" checked={s.gitForceWithLease} onChange={(gitForceWithLease) => void updateSettings({ gitForceWithLease })} />
         </Row>
+      </div>
+    </>
+  );
+}
+
+interface Legacy { path: string; bytes: number; failed: [string, string][] }
+
+/** « Anciennes données »: the folder of the previous identifier (`dev.coresys.absinthe`), kept after its copy. Shown only
+ * while it exists; deleting it is the user's choice, after a confirmation. What could not be copied is listed. */
+function LegacyData() {
+  const dialogs = useDialogs();
+  const [legacy, setLegacy] = useState<Legacy | null>(null);
+  useEffect(() => void invoke<Legacy | null>("legacy_data").then(setLegacy, () => setLegacy(null)), []);
+  if (!legacy) return null;
+  const mb = `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(legacy.bytes / 1e6)} Mo`;
+  const remove = async () => {
+    const ok = await dialogs.confirm({ title: "Supprimer l’ancien dossier de données ?", body: `${legacy.path} (${mb}) sera supprimé définitivement. Vos réglages et projets récents actuels sont ailleurs et ne sont pas touchés.`, confirmLabel: "Supprimer" });
+    if (ok !== true) return;
+    try {
+      await invoke("legacy_data_delete");
+      setLegacy(null);
+    } catch (e) {
+      void dialogs.confirm({ title: "Suppression impossible", body: String(e), confirmLabel: "Fermer", destructive: false });
+    }
+  };
+  return (
+    <>
+      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Anciennes données</h2>
+      <div className="divide-y divide-border">
+        <Row label="Ancien dossier de données" hint={`${legacy.path} · ${mb}. Copié vers le dossier actuel au premier lancement, jamais modifié depuis.`}>
+          <Button size="sm" variant="secondary" onClick={() => void remove()}>Supprimer</Button>
+        </Row>
+        {legacy.failed.length > 0 && (
+          <Row label={`${legacy.failed.length} fichier(s) non copié(s)`} hint={legacy.failed.slice(0, 5).map(([p, why]) => `${p} : ${why}`).join(" · ")}>
+            <span />
+          </Row>
+        )}
       </div>
     </>
   );
