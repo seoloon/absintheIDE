@@ -23,4 +23,4 @@
 - **Conséquences :** un seul processus par serveur quel que soit le nombre de fenêtres ; serveurs indépendants des
   fenêtres (redémarrage, arrêt à l'inactivité, journal par le cœur) ; le transport doit attendre que les frappes locales
   soient acceptées par le cœur avant d'envoyer une requête (ordre `didChange` → requête) ; lancement par un trait
-  `Launcher`, qui accueillera le distant (Phase 5). Conception : `docs/superpowers/specs/2026-12-02-phase2-intelligence-design.md`.
+  `Launcher`, qui accueillera le distant (Phase 5).

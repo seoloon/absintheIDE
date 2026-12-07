@@ -1,7 +1,7 @@
 # Publier une version d'Absinthe (alpha comprise)
 
 Les builds se font **sur les machines de l'auteur** (jamais GitHub Actions) ; GitHub héberge seulement les publications et
-les fichiers de l'updater. Conception : `docs/superpowers/specs/2026-12-04-phase6-extensibilite-design.md` §4.
+les fichiers de l'updater.
 
 ## Une fois : la clé de l'updater
 

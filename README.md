@@ -14,7 +14,7 @@
   <img alt="Absinthe showing a Rust project" src="docs/assets/preview.png" width="900">
 </p>
 
-> **Early alpha.** Absinthe is usable every day on Windows and is changing fast. macOS builds exist but are not validated yet. Expect rough edges, and tell us about them.
+> **Early alpha.** Absinthe is usable every day on Windows and is changing fast. macOS builds are not fully validated yet. Expect rough edges, and tell us about them.
 
 ## Why Absinthe
 
@@ -36,9 +36,11 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 **AI agents, on your terms.** Run Claude Code, Codex, OpenCode or Gemini CLI side by side, each in its own isolated copy of your project. Review what an agent proposes block by block, accept or reject each change, and keep full control of what it is allowed to do. Your files are never touched until you say so.
 
+**Containers, databases, remote hosts.** A Docker panel, a database explorer with SQL and Redis consoles, and projects opened over SSH.
+
 **Safe by default.** Opening an unknown folder starts in a restricted mode: nothing from the project runs until you trust it.
 
-**Yours to shape.** Light and dark themes, an interface scale from ×0.5 to ×2, and keyboard shortcuts you can change. Works on AZERTY, QWERTY and QWERTZ keyboards.
+**Yours to shape.** English or French interface, light and dark themes, an interface scale from ×0.5 to ×2, and keyboard shortcuts you can change. Works on AZERTY, QWERTY and QWERTZ keyboards.
 
 **Plugins.** Themes, languages, snippets, commands and panels of their own, sandboxed, with permissions you accept first. See [Writing plugins](docs/book/src/plugins-write.md).
 
@@ -46,11 +48,11 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 ## What is coming
 
-More Docker, database and SSH tooling, and an official plugin catalogue.
+Polish: design fidelity, richer completion, smoother interaction, and an official plugin catalogue.
 
 ## Download
 
-Releases will be published on the [Releases](../../releases) page once the first public alpha is out. Until then, you can build it yourself (below).
+Beta builds are on the [Releases](../../releases) page. You can also build it yourself (below).
 
 ## License
 

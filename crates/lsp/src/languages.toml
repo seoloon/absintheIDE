@@ -76,7 +76,7 @@ root_markers = ["Cargo.toml"]
 workspace_markers = [{ file = "Cargo.toml", contains = "[workspace]" }]
 module = "rust-analyzer"
 # Aucun réglage de mémoire : mesurés dans l'IDE, ils ne la baissent pas (cachePriming.enable = false l'augmente de
-# ~500 Mo, docs/perf/phase2-windows.md). Ses réglages vont dans [server.settings.rust-analyzer] (workspace/configuration).
+# ~500 Mo). Ses réglages vont dans [server.settings.rust-analyzer] (workspace/configuration).
 # Mode restreint : pas démarré. Même sans scripts de build ni macros, son `cargo metadata` et ses sondes `rustc`
 # suivent le `.cargo/config.toml` (rustc-wrapper, build.rustc) et le `rust-toolchain.toml` du projet : son code.
 

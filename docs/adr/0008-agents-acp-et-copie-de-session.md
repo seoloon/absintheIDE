@@ -3,8 +3,7 @@
 - **Statut :** proposé (assistant, 2026-12-05) — à valider par l'auteur.
 - **Contexte :** cahier §5 (piloter Claude Code, Codex, OpenCode depuis l'IDE, interfaces officielles, aucun
   enfermement), §9 (secrets), §12 (processus externes) ; ADR 0002 (ressources détenues par le cœur), ADR 0007 (cadrage
-  JSON-RPC écrit à la main). Conception `docs/superpowers/specs/2026-12-04-phase4-agents-design.md` (validée par l'auteur
-  le 2026-12-04), pré-contrôle de la phase 4 (F1, F15, F17, F32, F33).
+  JSON-RPC écrit à la main)., pré-contrôle de la phase 4 (F1, F15, F17, F32, F33).
 - **Options :**
   - **A — ACP pour tous** : un client Agent Client Protocol (JSON-RPC 2.0, une ligne par message sur stdio) dans le
     cœur ; OpenCode et Gemini CLI le parlent nativement, Claude Code et Codex par les adaptateurs officiels de

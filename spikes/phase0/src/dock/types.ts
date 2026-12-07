@@ -1,4 +1,0 @@
-export type PanelKind = { type: "editor"; path: string } | { type: "terminal"; termId: number } | { type: "welcome" };
-export interface PanelInfo { id: string; title: string; kind: PanelKind }
-export type DropPosition = "left" | "right" | "top" | "bottom" | "center";
-export interface DropTarget { groupId: string | null; position: DropPosition }

@@ -116,8 +116,8 @@ url = "https://github.com/microsoft/vscode-js-debug/releases/download/v1.140.1/j
 sha256 = "c72fab31bcbfdce6ad1f42adfd28eff8d4681dd3b03b5e2e6f9e72e6f9927faf"
 root = "js-debug"
 
-# Adaptateur de débogage Rust (DAP), avec son LLDB. Trop lourd pour l'installateur (+33 Mo compressés, voir
-# docs/perf/phase2-installer-windows.md) : installé à la demande. `root` : le dossier de l'extension (adapter/ et lldb/).
+# Adaptateur de débogage Rust (DAP), avec son LLDB. Trop lourd pour l'installateur (+33 Mo compressés) :
+# installé à la demande. `root` : le dossier de l'extension (adapter/ et lldb/).
 [codelldb]
 version = "1.12.3"
 license = "MIT (LLDB : Apache-2.0 WITH LLVM-exception)"

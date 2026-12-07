@@ -10,9 +10,9 @@
 | Frappe p95 (100 000 lignes) | < 16 ms | 11,5 ms | à mesurer |
 | Terminal 50 Mo : gel max | < 100 ms | 33 ms | à mesurer |
 
-- **Méthode :** scripts `spikes/phase0/scripts/measure-windows.ps1` / `measure-macos.sh` (mémoire de tous les processus, WebView compris), sondes dans l'app (latence, intervalle entre images), détails dans `docs/perf/`.
+- **Méthode :** scripts `measure-windows.ps1` / `measure-macos.sh` du prototype (historique Git) (mémoire de tous les processus, WebView compris), sondes dans l'app (latence, intervalle entre images), détails dans `docs/perf/`.
 - **Décision go / no-go de la Phase 1 :** à l'auteur, après les mesures macOS et la vérification du glisser à la souris (ADR 0004).
-- **Remesure de fin de phase 3 (2026-12-05, `docs/perf/phase3-windows.md`)** : terminal 50 Mo, gel max **17 ms** au
+- **Remesure de fin de phase 3 (2026-12-05)** : terminal 50 Mo, gel max **17 ms** au
   premier passage d'un terminal neuf, mais **médiane 117 ms, max 233 ms** sur 10 passages répétés dans le même
   terminal (le gel croît d'un passage à l'autre, dans deux instances). **Machine non au repos** pendant la mesure
   (processeur à 17–58 %, 46–58 % juste avant le 5ᵉ passage) : verdict « non tenu » **provisoire**, à confirmer par une

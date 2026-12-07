@@ -16,7 +16,7 @@ registres des phases (`.superpowers/sdd/*/progress.md`, lignes `minor (deferred)
 
 ## Global Constraints
 
-- Fidélité : méthode `HANDOFF.md` (« Fidélité au design ») sur **chaque** écran des jets, clair et sombre, à 1440×900 et
+- Fidélité : méthode `handoff.md` (« Fidélité au design ») sur **chaque** écran des jets, clair et sombre, à 1440×900 et
   à la taille minimale ; tout écart corrigé ou justifié par écrit. Les écrans sans maquette (Réglages, Modules, Cargo,
   Routes, Sortie, Problèmes…) sont soit maquettés par un nouveau jet Claude Design, soit alignés sur les règles du jet
   le plus proche — décision de l'auteur au début de la phase.
@@ -26,7 +26,7 @@ registres des phases (`.superpowers/sdd/*/progress.md`, lignes `minor (deferred)
 
 ## Task 1: Audit de fidélité et corrections
 - [ ] Captures comparées de tous les écrans (jet-01 : Main, Agents, Data, Git, Palette, Welcome, clair/sombre) → liste
-  d'écarts par écran dans `docs/checklists/phase7-fidelite.md`, corrigés un à un.
+  d'écarts par écran dans `docs/phase7-fidelite.md`, corrigés un à un.
 - [ ] Inventaire et refonte de **tous les éléments de bibliothèques encore bruts** (signalé par l'auteur le 2026-12-03 :
   panneau Rechercher / Remplacer de CodeMirror sur `Ctrl/Cmd+F`, boutons et cases non stylés) : recherche et
   remplacement, aller à la ligne, listes de complétion, info-bulles, panneaux et boîtes de CodeMirror, menus et
@@ -74,11 +74,11 @@ l'a supposé à tort). Retirer toute trace de CoreSys et mentionner Seoloon.
 Demande de l'auteur (2026-12-04) : avant son propre passage, l'assistant parcourt **toute** l'app, visuellement et
 fonctionnellement, et corrige ce qu'il trouve.
 - [ ] Liste des parcours tirée du cahier des charges et des listes de vérification des phases 1 à 6
-  (`docs/checklists/`) : chaque écran, panneau, menu (barre, contextuels), boîte de dialogue, raccourci (AZERTY) et
+  (`docs/`) : chaque écran, panneau, menu (barre, contextuels), boîte de dialogue, raccourci (AZERTY) et
   réglage ; projets de test réels (Rust/Tauri, Next/pnpm, Slint, uv, sans Git, dépôt en conflit, projet restreint).
-- [ ] Parcours dans une instance isolée pilotée par CDP (méthode `HANDOFF.md`) : chaque parcours joué de bout en bout,
+- [ ] Parcours dans une instance isolée pilotée par CDP (méthode `handoff.md`) : chaque parcours joué de bout en bout,
   capture à 1440×900 et à la taille minimale, clair et sombre, console sans erreur ; chaque défaut (visuel, texte,
-  comportement, lenteur) consigné dans `docs/checklists/phase7-parcours.md` puis corrigé et rejoué.
+  comportement, lenteur) consigné dans `docs/phase7-parcours.md` puis corrigé et rejoué.
 - [ ] Limites dites par écrit : la souris réelle (glisser-déposer entre fenêtres, survols) et macOS restent au passage
   de l'auteur (Task 5).
 

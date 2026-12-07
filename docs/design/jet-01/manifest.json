@@ -4,7 +4,7 @@
   "canvas": "https://claude.ai/artifact/NegGynQeXog335XBCf5mXq",
   "based_on": {
     "cscl-ui": "v2.1.0",
-    "spec": "CAHIER_DES_CHARGES.md"
+    "spec": "docs/cahier-des-charges.md"
   },
   "replaces": [],
   "screens": [

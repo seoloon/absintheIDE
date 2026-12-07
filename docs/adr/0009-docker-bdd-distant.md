@@ -2,7 +2,6 @@
 
 - **Statut :** proposé (assistant, 2026-12-06) — à valider par l'auteur.
 - **Contexte :** cahier §8, §9 ; ADR 0002 (ressources détenues par le cœur) ; conception
-  `docs/superpowers/specs/2026-12-04-phase5-outils-avances-design.md`.
 - **Décision :**
   1. **Docker hybride.** L'API du moteur par `bollard` 0.22 (pipe nommé, socket Unix, `tcp://`) pour l'état, les
      événements, les journaux, les statistiques, le pilotage et `exec` ; la commande `docker` de l'utilisateur pour

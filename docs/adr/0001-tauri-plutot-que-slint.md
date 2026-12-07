@@ -7,4 +7,4 @@
   - **Tauri** : réutilise cscl-ui et les briques web matures (CodeMirror, xterm.js). Coût : mémoire du moteur web, différences WebView2/WKWebView.
   - **Code-OSS/Theia** : Electron, workbench incompatible avec cscl-ui.
 - **Décision :** Tauri 2.
-- **Conséquences :** mesures Windows (doc `docs/perf/2026-phase0-windows.md`) : démarrage 586 ms, 153 Mo avec un fichier de 100 000 lignes et un terminal, +31 Mo par fenêtre — loin des budgets. Tout ce qui est propre à macOS (WKWebView, barre de titre) reste à valider sur le Mac 8 Go.
+- **Conséquences :** mesures Windows : démarrage 586 ms, 153 Mo avec un fichier de 100 000 lignes et un terminal, +31 Mo par fenêtre — loin des budgets. Tout ce qui est propre à macOS (WKWebView, barre de titre) reste à valider sur le Mac 8 Go.

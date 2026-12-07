@@ -1,7 +1,7 @@
 # Jet 01 — Interface et identité de marque
 
 Date : 2026-12-02 · Canvas source : https://claude.ai/artifact/NegGynQeXog335XBCf5mXq (pages « Interface » et « Identité de marque »)
-Références : `CAHIER_DES_CHARGES.md`, `docs/superpowers/specs/2026-12-02-phase0-1-fondations-design.md`, cscl-ui v2.1.0.
+Références : `docs/cahier-des-charges.md`, cscl-ui v2.1.0.
 
 Ce dossier est la référence visuelle d'AbsintheIDE pour Claude Code. Toutes les maquettes sont en anglais, la langue de l'interface. Il décrit **à quoi l'interface doit ressembler**, pas comment elle est codée : les maquettes sont statiques et leur contenu (fichiers, commits, sessions, chiffres) est fictif.
 

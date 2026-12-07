@@ -28,6 +28,7 @@ crates/
   git/        Git read side, serialised write queue, status refresher, pull-request card (via `gh`)
   project/    project detection (Cargo, npm, pnpm…) and tasks
   search/     project search and replace, file index
+  i18n/       English and French messages of the core
   agents/     ACP client, session manager, worktree/copy workspaces, proposals, MCP, journal
 src-tauri/    the Tauri app: commands, events, windows, capabilities, updater
 ui/           the React front end (src/<feature>/ per area: editor, git, agents, lsp, palette, settings…)
@@ -86,8 +87,8 @@ Rust build output can be large. Point `CARGO_TARGET_DIR` at a disk with room (th
   # ABSINTHE_CONFIG_DIR=<scratch dir> keeps your real settings untouched
   node scripts/test/cdp.mjs <window> eval '<js>'      # also: shotat, key, type
   ```
-- **Performance:** `docs/perf/` holds the budgets (ADR 0006), the measurements per phase and the macOS procedure. `ABSINTHE_PERF*` variables switch the probes on.
-- **Manual checks** that need real accounts or a Mac: `docs/checklists/`.
+- **Performance:** budgets in `docs/adr/0006-budgets-de-performance.md`, probes in `scripts/perf/`; `ABSINTHE_PERF*` variables switch them on.
+- **Manual checks** that need a mouse, real accounts or a Mac: `docs/a-verifier.md` (French).
 
 ## Environment variables
 
@@ -109,7 +110,7 @@ Builds are made on the maintainer's machines (not in CI); GitHub hosts the relea
 ## Conventions
 
 - Windows and macOS are the targets. Linux is not supported yet.
-- The interface is currently in French and is meant to be translated; keep user-facing strings together, never concatenated from fragments.
+- The interface is in English and French: every message has a key in both `locales/en.json` and `locales/fr.json` (see `CLAUDE.md`).
 - Every action has a visible entry point (menu, button or palette), not only a shortcut or a right-click.
 - Shortcuts that depend on a typed character work on AZERTY, QWERTY and QWERTZ; punctuation shortcuts are bound by physical key (`code`).
 - Keep the UI responsive: no fixed waits when typing, the smallest debounce that fits the budget.
@@ -117,7 +118,8 @@ Builds are made on the maintainer's machines (not in CI); GitHub hosts the relea
 
 ## More documentation
 
-- `CAHIER_DES_CHARGES.md`: the original product brief (French).
-- `docs/superpowers/specs/`: design of each phase. `docs/adr/`: decisions.
-- `docs/design/jet-01/`: the visual reference (mockups, tokens, brand).
-- `HANDOFF.md`: current state and known debt (French).
+- [`docs/book/`](docs/book/): the user and plugin guide (also shown in the app with F1).
+- [`docs/adr/`](docs/adr/): decisions (French). [`docs/design/`](docs/design/): the visual reference (mockups, tokens, brand).
+- [`docs/release.md`](docs/release.md): publishing a version (French).
+- [`docs/cahier-des-charges.md`](docs/cahier-des-charges.md): the original product brief (French).
+- [`docs/handoff.md`](docs/handoff.md), [`docs/phase7-finition.md`](docs/phase7-finition.md), [`docs/a-verifier.md`](docs/a-verifier.md): working notes (French).

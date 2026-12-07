@@ -1,4 +1,4 @@
-// Phase 3 probes over CDP (isolated instance started with --remote-debugging-port=9222; docs/perf/phase3-windows.md).
+// Phase 3 probes over CDP (isolated instance started with --remote-debugging-port=9222).
 // node scripts/perf/phase3-probes.mjs <cmd> [args]
 //   palette <n>                Ctrl+K n times → `palette-open` measures
 //   filter <query...>          palette, each query typed one key at a time → `palette-filter` measures
