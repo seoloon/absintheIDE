@@ -1,6 +1,6 @@
 # Getting started
 
-Absinthe is a desktop IDE published by Seoloon, for Windows and macOS. The interface is currently in French.
+Absinthe is a desktop IDE published by Seoloon, for Windows and macOS. The interface is in English and French.
 
 ## Installing
 

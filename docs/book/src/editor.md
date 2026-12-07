@@ -1,6 +1,6 @@
 # Editor and projects
 
-- Open a folder (`Ctrl+O`) or a single file with *Ouvrir avec Absinthe* in the file manager: it opens in the project
+- Open a folder (`Ctrl+O`) or a single file with *Open with Absinthe* in the file manager: it opens in the project
   that holds it, or its folder becomes the project.
 - Every panel can be moved, split or pulled out into its own window; each project keeps its layout.
 - `Ctrl+K` searches files, commands, symbols, tasks and projects. `Ctrl+P` goes to a file, `Ctrl+G` to a line.

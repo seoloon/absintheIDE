@@ -16,6 +16,6 @@ is now older than the shipped one is replaced by it, and you are told.
 
 ## Logs and diagnostics
 
-- *Sortie › Absinthe*: the IDE's log, live.
-- Command palette, *Ouvrir le dossier des journaux*: the logs (known secret formats are masked).
+- *Output › Absinthe*: the IDE's log, live.
+- Command palette, *Open the logs folder*: the logs (known secret formats are masked).
 - *Create a diagnostic bundle*: a zip you can read before sending it. Absinthe never sends it by itself.
