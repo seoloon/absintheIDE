@@ -8,7 +8,7 @@ use absinthe_core::persist::{RecentProject, SavedPanelKind};
 use absinthe_core::project::{confine, sort_entries};
 use absinthe_core::registry::PanelKind;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{Emitter, AppHandle, Manager, State};
 
 use crate::state::Core;
 use absinthe_core::registry::{DropPosition, DropTarget};
@@ -417,3 +417,43 @@ pub fn git_clone_cancel(id: String) {
         t.cancel();
     }
 }
+
+/// Files asked to be opened (« Ouvrir avec Absinthe », a second launch), waiting for their window's interface.
+#[derive(Default)]
+pub struct PendingFiles(std::sync::Mutex<std::collections::HashMap<WindowId, Vec<String>>>);
+
+/// The window already showing the project that holds `file`, the closest one first.
+fn window_holding(app: &AppHandle, file: &std::path::Path) -> Option<WindowId> {
+    let core = app.state::<Core>();
+    let a = core.app.lock().unwrap();
+    file.ancestors().skip(1).find_map(|dir| a.workspace_by_root(dir)).and_then(|ws| a.windows_of(ws).into_iter().next())
+}
+
+/// What the system asks to open: a folder is a project; a file opens in the project that holds it, else its folder
+/// becomes the project.
+pub async fn open_path(app: AppHandle, path: PathBuf, window: Option<WindowId>, target: Target) -> Result<WindowId, String> {
+    let path = dunce::canonicalize(&path).map_err(|e| format!("{} : {e}", path.display()))?;
+    if path.is_dir() {
+        return open_project(app, path.display().to_string(), window, target).await;
+    }
+    let holder = match window_holding(&app, &path) {
+        Some(w) => w,
+        None => {
+            let parent = path.parent().ok_or("fichier sans dossier")?.display().to_string();
+            open_project(app.clone(), parent, window, target).await?
+        }
+    };
+    app.state::<PendingFiles>().0.lock().unwrap().entry(holder.clone()).or_default().push(path.display().to_string());
+    if let Some(w) = app.get_webview_window(&holder.0) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    let _ = app.emit_to(holder.0.as_str(), "open-files", ());
+    Ok(holder)
+}
+
+#[tauri::command]
+pub fn take_pending_files(files: tauri::State<'_, PendingFiles>, window: WindowId) -> Vec<String> {
+    files.0.lock().unwrap().remove(&window).unwrap_or_default()
+}
+

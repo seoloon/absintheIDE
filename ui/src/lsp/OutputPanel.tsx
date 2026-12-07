@@ -36,8 +36,11 @@ function useServerLog(windowLabel: string, server: string | null): [string, () =
     if (!server || server === CONFIG || server === KEYBINDINGS) return;
     if (server === IDE_OUTPUT) {
       let current = true;
-      void invoke<string>("logs_read").then((log) => current && setText(log), () => {});
-      return () => { current = false; };
+      // Read again while it is the chosen output: the log is a file, nothing announces its lines.
+      const read = () => void invoke<string>("logs_read").then((log) => current && setText(log), () => {});
+      read();
+      const timer = setInterval(read, 1000);
+      return () => { current = false; clearInterval(timer); };
     }
     let alive = true;
     let early: string[] | null = []; // events received before the log itself

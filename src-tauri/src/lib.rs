@@ -122,11 +122,11 @@ pub fn run() {
     perf::START.get_or_init(std::time::Instant::now);
     let builder = tauri::Builder::default()
         // Must be registered first: a second launch forwards its arguments here, then exits.
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if let Some(path) = argv.get(1).cloned() {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if let Some(path) = argv.get(1).map(|a| std::path::Path::new(&cwd).join(a)) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = projects::open_project(app, path, None, projects::Target::NewWindow).await {
+                    if let Err(e) = projects::open_path(app, path, None, projects::Target::NewWindow).await {
                         tracing::warn!("open from second instance failed: {e}");
                     }
                 });
@@ -139,6 +139,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(chrome::TrafficLights::default())
         .manage(plugins::Plugins::default())
+        .manage(projects::PendingFiles::default())
         .register_asynchronous_uri_scheme_protocol("absinthe-plugin", |context, request, responder| {
             let app = context.app_handle().clone();
             tauri::async_runtime::spawn_blocking(move || responder.respond(plugins::serve_panel(&app, request.uri().path())));
@@ -183,11 +184,11 @@ pub fn run() {
             tauri::WebviewWindowBuilder::from_config(app.handle(), &home)?.enable_clipboard_access().build()?;
             let core = app.state::<Core>();
             core.app.lock().unwrap().register_window(WindowId("home".into()), None);
-            // `absinthe <dossier>` opens that project at startup.
+            // `absinthe <dossier ou fichier>` opens it at startup.
             if let Some(path) = std::env::args().nth(1) {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Ok(w) = projects::open_project(handle.clone(), path, Some(WindowId("home".into())), projects::Target::ThisWindow).await {
+                    if let Ok(w) = projects::open_path(handle.clone(), path.into(), Some(WindowId("home".into())), projects::Target::ThisWindow).await {
                         perf::scenario(handle, w).await;
                     }
                 });
@@ -242,6 +243,7 @@ pub fn run() {
             projects::git_clone_cancel,
             projects::forget_recent_project,
             projects::open_project,
+            projects::take_pending_files,
             projects::close_workspace,
             projects::close_project,
             projects::list_dir,
@@ -483,6 +485,18 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => {
             let _ = windows::create_window(app, windows::NewWindow { workspace: None, bounds: None, maximized: false, at: None });
+        }
+        // « Ouvrir avec › Absinthe »: macOS sends the files as events, not as arguments.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            for path in urls.iter().filter_map(|u| u.to_file_path().ok()) {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = projects::open_path(app, path, None, projects::Target::NewWindow).await {
+                        tracing::warn!("ouverture demandée par le système : {e}");
+                    }
+                });
+            }
         }
         _ => {
             let _ = app;

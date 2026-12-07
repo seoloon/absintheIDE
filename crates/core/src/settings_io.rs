@@ -13,6 +13,39 @@ const FORMAT: &str = "absinthe-settings";
 /// Written in `<data>/settings.json`; the others in the config folder.
 const SETTINGS: &str = "settings.json";
 const FILES: [&str; 5] = [SETTINGS, crate::settings::KEYBINDINGS, "languages.toml", "agents.toml", "mcp.toml"];
+/// The installed plugins, as a list to read after an import: they are installed by hand, with their permissions shown.
+const PLUGINS: &str = "plugins.json";
+
+/// The part a file of an export belongs to; `None` for a name we never write.
+fn part(name: &str) -> Option<&'static str> {
+    // The names are paths: layouts are `layouts/<hexadecimal fingerprint>.json`.
+    if let Some(hash) = name.strip_prefix("layouts/").and_then(|n| n.strip_suffix(".json")) {
+        return (!hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some("layouts");
+    }
+    match name {
+        SETTINGS => Some("settings"),
+        crate::settings::KEYBINDINGS => Some("keybindings"),
+        "languages.toml" => Some("languages"),
+        "agents.toml" => Some("agents"),
+        "mcp.toml" => Some("mcp"),
+        PLUGINS => Some("plugins"),
+        _ => None,
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PluginRef {
+    pub id: String,
+    pub version: String,
+    pub origin: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Preview {
+    /// The parts the file holds.
+    pub parts: Vec<String>,
+    pub plugins: Vec<PluginRef>,
+}
 
 pub struct Sources {
     pub data: PathBuf,
@@ -21,7 +54,7 @@ pub struct Sources {
 
 impl Sources {
     fn path(&self, name: &str) -> PathBuf {
-        if name == SETTINGS { self.data.join(name) } else { self.config.join(name) }
+        if name == SETTINGS || name.starts_with("layouts/") { self.data.join(name) } else { self.config.join(name) }
     }
 
     fn backup(&self) -> PathBuf {
@@ -66,15 +99,26 @@ impl std::fmt::Display for ImportError {
     }
 }
 
-pub fn export(sources: &Sources, app: &str) -> Export {
+/// `parts` as named by `part`; `plugins` is the JSON list of the installed ones.
+pub fn export(sources: &Sources, app: &str, parts: &[&str], plugins: Option<String>) -> Export {
     let mut out = Export { format: FORMAT.into(), version: SETTINGS_VERSION, app: app.into(), files: BTreeMap::new(), skipped: Vec::new() };
-    for name in FILES {
-        let Ok(text) = std::fs::read_to_string(sources.path(name)) else { continue };
-        if crate::logging::has_literal_secret(&text) {
-            out.skipped.push(name.into());
-        } else {
-            out.files.insert(name.into(), text);
+    let mut names: Vec<String> = FILES.map(String::from).into();
+    if let Ok(dir) = std::fs::read_dir(sources.data.join("layouts")) {
+        names.extend(dir.flatten().map(|e| format!("layouts/{}", e.file_name().to_string_lossy())));
+    }
+    for name in names {
+        if part(&name).is_none_or(|p| !parts.contains(&p)) {
+            continue;
         }
+        let Ok(text) = std::fs::read_to_string(sources.path(&name)) else { continue };
+        if crate::logging::has_literal_secret(&text) {
+            out.skipped.push(name);
+        } else {
+            out.files.insert(name, text);
+        }
+    }
+    if let Some(list) = plugins.filter(|_| parts.contains(&"plugins")) {
+        out.files.insert(PLUGINS.into(), list);
     }
     out
 }
@@ -89,28 +133,36 @@ fn parse(file: &[u8]) -> Result<Export, ImportError> {
         return Err(ImportError::TooNew);
     }
     let export: Export = serde_json::from_value(value).map_err(|_| ImportError::Corrupt)?;
-    // The names are paths: only the known ones.
-    if export.files.keys().any(|n| !FILES.contains(&n.as_str())) {
+    if export.files.keys().any(|n| part(n).is_none()) {
         return Err(ImportError::NotASettingsFile);
     }
     let bad = |name: &str, ok: fn(&str) -> bool| export.files.get(name).is_some_and(|t| !ok(t));
     if bad(SETTINGS, |t| serde_json::from_str::<Settings>(t).is_ok()) || bad(crate::settings::KEYBINDINGS, |t| serde_json::from_str::<crate::settings::Keybindings>(t).is_ok()) {
         return Err(ImportError::Corrupt);
     }
+    if bad(PLUGINS, |t| serde_json::from_str::<Vec<PluginRef>>(t).is_ok()) || export.files.iter().any(|(n, t)| part(n) == Some("layouts") && crate::persist::parse_layout(t.as_bytes()).is_none()) {
+        return Err(ImportError::Corrupt);
+    }
     Ok(export)
 }
 
-/// The files an import would replace.
-pub fn preview(file: &[u8]) -> Result<Vec<String>, ImportError> {
-    Ok(parse(file)?.files.into_keys().collect())
+/// What an import holds.
+pub fn preview(file: &[u8]) -> Result<Preview, ImportError> {
+    let export = parse(file)?;
+    let mut parts: Vec<String> = export.files.keys().filter_map(|n| part(n)).map(String::from).collect();
+    parts.sort();
+    parts.dedup();
+    let plugins = export.files.get(PLUGINS).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+    Ok(Preview { parts, plugins })
 }
 
 fn io(e: std::io::Error) -> ImportError {
     ImportError::Io(e.to_string())
 }
 
-pub fn apply(sources: &Sources, file: &[u8]) -> Result<(), ImportError> {
-    let export = parse(file)?;
+pub fn apply(sources: &Sources, file: &[u8], parts: &[&str]) -> Result<(), ImportError> {
+    let mut export = parse(file)?;
+    export.files.retain(|n, _| n != PLUGINS && part(n).is_some_and(|p| parts.contains(&p)));
     let before: BTreeMap<&String, Option<String>> = export.files.keys().map(|n| (n, std::fs::read_to_string(sources.path(n)).ok())).collect();
     write_atomic_sync(&sources.backup(), &serde_json::to_vec_pretty(&before).expect("strings only")).map_err(io)?;
     for (name, text) in &export.files {
@@ -123,7 +175,7 @@ pub fn apply(sources: &Sources, file: &[u8]) -> Result<(), ImportError> {
 pub fn undo(sources: &Sources) -> Result<(), ImportError> {
     let backup = std::fs::read(sources.backup()).map_err(|_| ImportError::Io("aucun import à annuler".into()))?;
     let before: BTreeMap<String, Option<String>> = serde_json::from_slice(&backup).map_err(|_| ImportError::Corrupt)?;
-    for (name, text) in before.iter().filter(|(n, _)| FILES.contains(&n.as_str())) {
+    for (name, text) in before.iter().filter(|(n, _)| part(n).is_some()) {
         match text {
             Some(text) => write_atomic_sync(&sources.path(name), text.as_bytes()).map_err(io)?,
             None => std::fs::remove_file(sources.path(name)).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(io(e)) })?,

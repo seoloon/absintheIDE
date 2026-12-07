@@ -108,6 +108,14 @@ impl Store {
     pub fn load_settings(&self) -> Settings {
         let file = self.settings_file();
         let Ok(bytes) = std::fs::read(&file) else { return Settings::default() };
+        // An older format is kept as it was before the next save rewrites it.
+        if let Ok(old) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            let version = old["version"].as_u64().unwrap_or(0);
+            let kept = file.with_file_name(format!("settings.v{version}.json.bak"));
+            if version < u64::from(SETTINGS_VERSION) && !kept.exists() {
+                let _ = std::fs::write(kept, &bytes);
+            }
+        }
         serde_json::from_slice(&bytes).unwrap_or_else(|_| {
             crate::persist::set_aside(&file);
             Settings::default()

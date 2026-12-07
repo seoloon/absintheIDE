@@ -63,20 +63,22 @@ pub fn dir() -> Option<PathBuf> {
     DIR.get().cloned()
 }
 
+/// 20 in each minute.
+fn allow(window: &mut Option<(Instant, u32)>, now: Instant) -> bool {
+    let w = window.get_or_insert((now, 0));
+    if now.duration_since(w.0).as_secs() >= 60 {
+        *w = (now, 0);
+    }
+    w.1 = w.1.saturating_add(1);
+    w.1 <= 20
+}
+
 /// Errors of the interface, 20 a minute at most (a render loop must not fill the disk).
 #[tauri::command]
 pub async fn log_frontend(message: String, stack: Option<String>) {
     static WINDOW: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
-    {
-        let mut w = WINDOW.lock().unwrap();
-        let w = w.get_or_insert((Instant::now(), 0));
-        if w.0.elapsed().as_secs() >= 60 {
-            *w = (Instant::now(), 0);
-        }
-        w.1 += 1;
-        if w.1 > 20 {
-            return;
-        }
+    if !allow(&mut WINDOW.lock().unwrap(), Instant::now()) {
+        return;
     }
     let cut = |s: String| s.chars().take(4000).collect::<String>();
     tracing::error!("interface : {}\n{}", cut(message), cut(stack.unwrap_or_default()));
@@ -130,5 +132,19 @@ pub async fn last_crash() -> Option<CrashReport> {
 pub async fn dismiss_crash() {
     if let Some(file) = crashes().last() {
         let _ = std::fs::write(file.with_extension("seen"), "");
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn the_interface_logs_twenty_errors_a_minute() {
+        let (mut window, start) = (None, Instant::now());
+        assert_eq!((0..100).filter(|_| allow(&mut window, start)).count(), 20);
+        assert!(!allow(&mut window, start + Duration::from_secs(59)));
+        assert!(allow(&mut window, start + Duration::from_secs(60)));
     }
 }

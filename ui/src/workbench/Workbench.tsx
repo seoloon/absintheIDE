@@ -12,6 +12,8 @@ import { closePanelSafely } from "../dock/closePanel";
 import { FileTree, revealInTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { askSettingsTab, SettingsPanel } from "../settings/SettingsPanel";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import { ProblemsPanel } from "../lsp/ProblemsPanel";
@@ -325,6 +327,13 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     [api, dialogs, openPalette, runShortcut, showPanel, windowLabel, workspace],
   );
   openRef.current = value.openFile;
+  // « Ouvrir avec Absinthe » and second launches: what is waiting for this window, now and when told.
+  useEffect(() => {
+    const take = () => void invoke<string[]>("take_pending_files", { window: windowLabel }).then((files) => files.forEach((f) => openRef.current(f)), () => {});
+    const off = getCurrentWebviewWindow().listen("open-files", take);
+    void off.then(take);
+    return () => void off.then((f) => f());
+  }, [windowLabel]);
 
   return (
     <WorkbenchContext.Provider value={value}>
