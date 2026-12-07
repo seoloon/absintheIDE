@@ -26,6 +26,11 @@ struct State {
     granted: BTreeSet<String>,
     /// A development folder, used where it is.
     folder: Option<PathBuf>,
+    /// Where it came from: an index's URL, `git:<url>`; none for a file or a folder.
+    origin: Option<String>,
+    revoked: Option<String>,
+    /// Projects it is off for.
+    disabled_in: BTreeSet<String>,
 }
 
 pub struct Installed {
@@ -34,10 +39,17 @@ pub struct Installed {
     pub enabled: bool,
     pub dev: bool,
     pub can_roll_back: bool,
+    pub origin: Option<String>,
+    pub revoked: Option<String>,
+    pub disabled_in: BTreeSet<String>,
     granted: BTreeSet<String>,
 }
 
 impl Installed {
+    pub fn enabled_for(&self, project: Option<&str>) -> bool {
+        self.enabled && self.revoked.is_none() && project.is_none_or(|p| !self.disabled_in.contains(p))
+    }
+
     /// The manifest with only the granted permissions: what its contributions are checked against.
     pub fn effective(&self) -> Manifest {
         Manifest { permissions: self.granted(), ..self.manifest.clone() }
@@ -153,7 +165,17 @@ impl Store {
             .filter_map(|(id, s)| {
                 let dir = s.folder.clone().unwrap_or_else(|| self.root.join(&id).join(&s.version));
                 let manifest = load(&dir).ok().filter(|m| m.id == id)?;
-                Some(Installed { manifest, dir, enabled: !s.disabled, dev: s.folder.is_some(), can_roll_back: s.previous.is_some(), granted: s.granted })
+                Some(Installed {
+                    manifest,
+                    dir,
+                    enabled: !s.disabled,
+                    dev: s.folder.is_some(),
+                    can_roll_back: s.previous.is_some(),
+                    origin: s.origin,
+                    revoked: s.revoked,
+                    disabled_in: s.disabled_in,
+                    granted: s.granted,
+                })
             })
             .collect()
     }
@@ -173,9 +195,77 @@ impl Store {
         Ok(Plan { id: m.id, name: m.name, version: m.version.to_string(), publisher: m.publisher, new_permissions })
     }
 
+    /// A folder of its own for each operation: two windows may install at once.
+    fn scratch(&self, kind: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.root.join(format!(".{kind}-{}-{n}", std::process::id()))
+    }
+
+    /// The highest `v<version>` tag of a Git repository, packed like a downloaded package (nothing is built).
+    pub fn download_git(&self, url: &str) -> Result<PathBuf, String> {
+        if !(url.starts_with("https://") || url.starts_with("ssh://") || url.starts_with("git@") || Path::new(url).is_dir()) {
+            return Err("adresse Git refusée : https, ssh ou un dossier".into());
+        }
+        let git = |args: &[&str]| -> Result<String, String> {
+            let mut command = std::process::Command::new("git");
+            command.args(["-c", "protocol.ext.allow=never"]).args(args).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null());
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
+            let out = command.output().map_err(|e| format!("git : {e}"))?;
+            if !out.status.success() {
+                return Err(format!("git : {}", String::from_utf8_lossy(&out.stderr).trim()));
+            }
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        let tags = git(&["ls-remote", "--tags", "--refs", "--", url])?;
+        let (_, tag) = tags
+            .lines()
+            .filter_map(|l| {
+                let tag = l.rsplit_once("refs/tags/")?.1;
+                Some((semver::Version::parse(tag.strip_prefix('v')?).ok()?, tag.to_string()))
+            })
+            .max()
+            .ok_or("aucune étiquette « v<version> » dans ce dépôt")?;
+        let checkout = self.scratch("git");
+        std::fs::create_dir_all(&self.root).map_err(|e| e.to_string())?;
+        let target = checkout.display().to_string();
+        let result = git(&["clone", "--quiet", "--depth", "1", "--branch", &tag, "--", url, &target]).and_then(|_| {
+            let package = self.root.join(".download.absplugin");
+            pack(&checkout, &package).map(|()| package)
+        });
+        // Git marks its objects read-only: removal is best effort.
+        let _ = std::fs::remove_dir_all(&checkout);
+        result
+    }
+
+    pub fn set_origin(&self, id: &str, origin: Option<String>) -> Result<(), String> {
+        self.change(id, |s| {
+            s.origin = origin;
+            Ok(())
+        })
+    }
+
+    pub fn set_revoked(&self, id: &str, reason: Option<String>) -> Result<(), String> {
+        self.change(id, |s| {
+            s.revoked = reason;
+            Ok(())
+        })
+    }
+
+    pub fn set_enabled_in(&self, id: &str, project: &str, enabled: bool) -> Result<(), String> {
+        self.change(id, |s| {
+            if enabled {
+                s.disabled_in.remove(project);
+            } else {
+                s.disabled_in.insert(project.into());
+            }
+            Ok(())
+        })
+    }
+
     fn staging(&self, package: &Path) -> Result<PathBuf, String> {
-        let staging = self.root.join(".staging");
-        let _ = std::fs::remove_dir_all(&staging);
+        let staging = self.scratch("staging");
         extract(package, &staging, LIMITS).inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&staging);
         })?;
@@ -215,6 +305,7 @@ impl Store {
             state.folder = None;
         }
         state.version = plan.version;
+        state.revoked = None;
         states.insert(plan.id, state);
         self.save(&states)
     }
@@ -237,6 +328,7 @@ impl Store {
         self.change(id, |s| {
             let previous = s.previous.take().ok_or("pas de version précédente")?;
             s.version = previous;
+            s.revoked = None;
             Ok(())
         })
     }

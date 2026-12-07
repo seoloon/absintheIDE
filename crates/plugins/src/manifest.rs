@@ -24,6 +24,10 @@ pub struct Manifest {
     pub api: VersionReq,
     /// `plugin.wasm`, for plugins with logic.
     pub wasm: Option<String>,
+    /// Which files' events the code wants: `startup` (all), `language:<id>`, `file:*.<ext>`. Commands and panels
+    /// always load it on demand.
+    #[serde(default)]
+    pub activation: Vec<String>,
     #[serde(default)]
     pub dependencies: BTreeMap<String, VersionReq>,
     #[serde(default)]
@@ -41,7 +45,7 @@ pub struct Permissions {
     pub network: Vec<String>,
     /// `project:read`, `project:write`.
     pub fs: Vec<String>,
-    /// `read`: the text of open documents.
+    /// `read`: the text of open documents; `write`: changing them in the editor.
     pub documents: Vec<String>,
     pub secrets: bool,
 }
@@ -77,6 +81,45 @@ pub struct Contributes {
     pub languages: Option<String>,
     pub themes: Vec<ThemeDecl>,
     pub commands: Vec<CommandDecl>,
+    pub keybindings: Vec<Keybinding>,
+    pub menus: Vec<Menu>,
+    pub snippets: Vec<SnippetDecl>,
+    pub panels: Vec<PanelDecl>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Keybinding {
+    pub command: String,
+    pub key: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Menu {
+    /// `editor`, `editor-tab`, `explorer` or `problems`.
+    #[serde(rename = "where")]
+    pub place: String,
+    pub command: String,
+    /// `language:<id>`.
+    pub when: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SnippetDecl {
+    pub language: String,
+    /// A file in VS Code's snippet format.
+    pub path: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PanelDecl {
+    pub id: String,
+    pub title: String,
+    /// The HTML page, inside the plugin.
+    pub entry: String,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -99,6 +142,18 @@ pub struct CommandDecl {
     /// Handled by the plugin's WebAssembly.
     #[serde(default)]
     pub wasm: bool,
+}
+
+impl Manifest {
+    /// Whether an event about `file` (of `language`) is for this plugin's code.
+    pub fn wants_event(&self, language: Option<&str>, file: &str) -> bool {
+        self.wasm.is_some()
+            && self.activation.iter().any(|a| match a.split_once(':') {
+                Some(("language", id)) => language == Some(id),
+                Some(("file", pattern)) => pattern.strip_prefix('*').map_or(file == pattern, |end| file.ends_with(end)),
+                _ => a == "startup",
+            })
+    }
 }
 
 /// `[a-z0-9-]`, not empty: safe as a folder name, a URL host label and a keychain service part.
@@ -127,7 +182,7 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if !is_id(&m.id) {
         return Err(format!("identifiant invalide « {} » (éditeur.nom en [a-z0-9-])", m.id));
     }
-    let files = m.wasm.iter().chain(c.languages.iter()).chain(c.themes.iter().map(|t| &t.tokens));
+    let files = m.wasm.iter().chain(c.languages.iter()).chain(c.themes.iter().map(|t| &t.tokens)).chain(c.snippets.iter().map(|s| &s.path)).chain(c.panels.iter().map(|p| &p.entry));
     if let Some(bad) = files.into_iter().find(|f| !is_inside(f)) {
         return Err(format!("chemin hors du plugin : {bad}"));
     }
@@ -140,7 +195,7 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if let Some(bad) = m.permissions.fs.iter().find(|a| !["project:read", "project:write"].contains(&a.as_str())) {
         return Err(format!("permission de fichiers inconnue : {bad}"));
     }
-    if let Some(bad) = m.permissions.documents.iter().find(|a| a.as_str() != "read") {
+    if let Some(bad) = m.permissions.documents.iter().find(|a| !["read", "write"].contains(&a.as_str())) {
         return Err(format!("permission de documents inconnue : {bad}"));
     }
     let own = format!("{}.", m.id);
@@ -158,6 +213,16 @@ fn validate(m: &Manifest) -> Result<(), String> {
             None if m.wasm.is_none() => return Err(format!("la commande {} demande wasm, que le plugin n'a pas", cmd.id)),
             None => {}
         }
+    }
+    let own = |id: &str| c.commands.iter().any(|x| x.id == id);
+    if let Some(bad) = c.keybindings.iter().map(|k| &k.command).chain(c.menus.iter().map(|x| &x.command)).find(|id| !own(id)) {
+        return Err(format!("commande inconnue de ce plugin : {bad}"));
+    }
+    if let Some(bad) = c.menus.iter().find(|x| !["editor", "editor-tab", "explorer", "problems"].contains(&x.place.as_str())) {
+        return Err(format!("menu inconnu : {}", bad.place));
+    }
+    if let Some(bad) = c.panels.iter().find(|p| !is_name(&p.id)) {
+        return Err(format!("identifiant de panneau invalide : {}", bad.id));
     }
     if let Some(t) = c.themes.iter().find(|t| !is_name(&t.id) || !["dark", "light"].contains(&t.kind.as_str())) {
         return Err(format!("thème invalide : {}", t.id));

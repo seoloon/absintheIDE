@@ -13,6 +13,9 @@ toml = "1.2.3"
 wasmtime = { version = "51", default-features = false, features = ["runtime", "component-model", "cranelift", "std", "parallel-compilation"] }
 wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 regex = "1.13.2"
+sha2 = "0.10"
+minisign-verify = "0.2"
+minisign = "0.8"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

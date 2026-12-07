@@ -7,6 +7,7 @@ interface host {
     denied(string),
     failed(string),
   }
+  record text-edit { start-line: u32, start-character: u32, end-line: u32, end-character: u32, text: string }
   record output { code: option<s32>, stdout: string, stderr: string }
   record request { method: string, url: string, headers: list<tuple<string, string>>, body: option<list<u8>> }
   record response { status: u16, body: list<u8> }
@@ -19,8 +20,17 @@ interface host {
   storage-get: func(key: string) -> option<string>;
   storage-set: func(key: string, value: option<string>) -> result<_, error>;
 
-  /// `documents:read`.
+  /// `documents:read`. Paths are relative to the project.
   document-text: func(path: string) -> result<string, error>;
+  active-document: func() -> result<option<string>, error>;
+  selection: func() -> result<option<string>, error>;
+  /// `documents:write`: applied in the editor, undoable, never saved to disk. Lines and characters start at 0.
+  apply-edits: func(path: string, edits: list<text-edit>) -> result<_, error>;
+
+  /// Always allowed: the user chooses in a list; `none` if they close it.
+  pick: func(title: string, items: list<string>) -> option<u32>;
+  /// Always allowed: a message to one of the plugin's own panels.
+  post-to-panel: func(panel: string, message: string);
   /// `fs:project:read`. Paths are relative to the project.
   read-file: func(path: string) -> result<list<u8>, error>;
   list-dir: func(path: string) -> result<list<string>, error>;
@@ -29,6 +39,8 @@ interface host {
 
   /// `process:<program>`, in a trusted project. No shell.
   run: func(program: string, args: list<string>, timeout-ms: u32) -> result<output, error>;
+  /// `process:<program>`: runs it in a terminal the user sees.
+  open-terminal: func(program: string, args: list<string>) -> result<_, error>;
   /// `network:<host>`. HTTPS only.
   fetch: func(req: request) -> result<response, error>;
   /// `secrets`: the plugin's own entries of the system keychain.
@@ -42,4 +54,8 @@ world plugin {
   export activate: func() -> result<_, string>;
   /// Arguments and result are JSON.
   export run-command: func(id: string, args: string) -> result<string, string>;
+  /// `document-opened` or `document-saved`, for plugins whose `activation` asks for that file.
+  export on-event: func(kind: string, path: string);
+  /// A message from one of the plugin's panels; the answer goes back to it.
+  export on-panel-message: func(panel: string, message: string) -> option<string>;
 }

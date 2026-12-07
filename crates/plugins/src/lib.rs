@@ -2,6 +2,7 @@
 
 pub mod contributions;
 pub mod host;
+pub mod index;
 pub mod manifest;
 pub mod resolve;
 pub mod store;

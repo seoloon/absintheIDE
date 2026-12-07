@@ -37,8 +37,24 @@ impl Guest for Plugin {
                 Ok(host::storage_get("k").unwrap_or_default())
             }
             "env" => Ok(format!("{} {}", std::env::vars().count(), std::fs::read_dir("/").is_ok())),
+            "context" => Ok(format!("{} {}", show(host::active_document())?, show(host::selection())?).replace(['"', ')'], "").replace("Some(", "")),
+            "edit" => show(host::apply_edits(&args, &[host::TextEdit { start_line: 0, start_character: 0, end_line: 0, end_character: 1, text: "replaced".into() }])),
+            "terminal" => show(host::open_terminal(&args, &["--version".into()])),
+            "post" => {
+                host::post_to_panel(&args, "ping");
+                Ok(String::new())
+            }
+            "pick" => Ok(format!("{:?}", host::pick("Which?", &["a".into(), "b".into()]))),
             other => Err(format!("unknown command {other}")),
         }
+    }
+
+    fn on_event(kind: String, path: String) {
+        host::post_to_panel("events", &format!("{kind} {path}"));
+    }
+
+    fn on_panel_message(panel: String, message: String) -> Option<String> {
+        Some(format!("{panel}:{message}"))
     }
 
 }

@@ -19,6 +19,12 @@ impl Guest for WordCount {
         let text = host::document_text(file).map_err(|e| format!("{e:?}"))?;
         Ok(format!("{} words, {} lines", text.split_whitespace().count(), text.lines().count()))
     }
+
+    fn on_event(_kind: String, _path: String) {}
+
+    fn on_panel_message(_panel: String, _message: String) -> Option<String> {
+        None
+    }
 }
 
 export!(WordCount);

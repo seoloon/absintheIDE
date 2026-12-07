@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
+use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::manifest::{Permissions, is_inside};
@@ -17,9 +17,10 @@ mod wit {
 }
 
 use wit::absinthe::plugin::host::{Error, Output, Request, Response};
+pub use wit::absinthe::plugin::host::TextEdit;
 
 const TICK: Duration = Duration::from_millis(100);
-/// Ticks a command may run; activation gets less.
+/// Ticks a command or a panel message may run; activation and events get less.
 const COMMAND: u64 = 50;
 const ACTIVATE: u64 = 10;
 const MEMORY: usize = 256 << 20;
@@ -37,6 +38,23 @@ pub trait Host: Send + Sync {
     }
     fn log(&self, _plugin: &str, _message: &str) {}
     fn notify(&self, _plugin: &str, _message: &str) {}
+    /// Relative to the project.
+    fn active_document(&self) -> Option<String> {
+        None
+    }
+    fn selection(&self) -> Option<String> {
+        None
+    }
+    fn apply_edits(&self, _path: &str, _edits: Vec<TextEdit>) -> Result<(), String> {
+        Err("documents indisponibles".into())
+    }
+    fn open_terminal(&self, _program: &str, _args: &[String]) -> Result<(), String> {
+        Err("terminal indisponible".into())
+    }
+    fn pick(&self, _plugin: &str, _title: &str, _items: &[String]) -> Option<u32> {
+        None
+    }
+    fn post_to_panel(&self, _plugin: &str, _panel: &str, _message: &str) {}
     fn document_text(&self, _path: &Path) -> Result<String, String> {
         Err("documents indisponibles".into())
     }
@@ -58,6 +76,8 @@ struct State {
     data: PathBuf,
     host: Arc<dyn Host>,
     denied: u32,
+    /// Spent waiting for the IDE since the deadline was last checked: not the plugin's time.
+    waited: Duration,
     wasi: WasiCtx,
     table: ResourceTable,
     limits: StoreLimits,
@@ -102,6 +122,19 @@ impl State {
         self.denied += 1;
         self.host.log(&self.plugin, &format!("accès refusé : {what}"));
         Err(Error::Denied(what.to_string()))
+    }
+
+    /// Runs a call that may take long without counting it against the plugin.
+    fn waiting<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let start = Instant::now();
+        let out = f(self);
+        self.waited += start.elapsed();
+        out
+    }
+
+    fn documents(&mut self, access: &str) -> Result<(), Error> {
+        let granted = self.granted.documents.iter().any(|a| a == access);
+        self.need(granted, &format!("documents:{access}"))
     }
 
     fn need(&mut self, ok: bool, what: &str) -> Result<(), Error> {
@@ -172,13 +205,49 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn document_text(&mut self, path: String) -> Result<String, Error> {
-        let granted = self.granted.documents.iter().any(|a| a == "read");
-        self.need(granted, "documents:read")?;
+        self.documents("read")?;
         let root = self.host.project_root().ok_or_else(|| failed("aucun projet"))?;
         if !is_inside(&path) {
             return self.deny(&format!("chemin hors du projet : {path}"));
         }
         self.host.document_text(&root.join(path)).map_err(failed)
+    }
+
+    fn active_document(&mut self) -> Result<Option<String>, Error> {
+        self.documents("read")?;
+        Ok(self.host.active_document())
+    }
+
+    fn selection(&mut self) -> Result<Option<String>, Error> {
+        self.documents("read")?;
+        Ok(self.host.selection())
+    }
+
+    fn apply_edits(&mut self, path: String, edits: Vec<TextEdit>) -> Result<(), Error> {
+        self.documents("write")?;
+        if !is_inside(&path) {
+            return self.deny(&format!("chemin hors du projet : {path}"));
+        }
+        self.host.apply_edits(&path, edits).map_err(failed)
+    }
+
+    fn pick(&mut self, title: String, mut items: Vec<String>) -> Option<u32> {
+        items.truncate(200);
+        self.waiting(|s| s.host.pick(&s.plugin, &title, &items))
+    }
+
+    fn post_to_panel(&mut self, panel: String, message: String) {
+        if message.len() <= 1 << 20 {
+            self.host.post_to_panel(&self.plugin, &panel, &message);
+        }
+    }
+
+    fn open_terminal(&mut self, program: String, args: Vec<String>) -> Result<(), Error> {
+        let granted = self.granted.process.contains(&program);
+        self.need(granted, &format!("process:{program}"))?;
+        let trusted = self.host.trusted();
+        self.need(trusted, "projet non approuvé")?;
+        self.host.open_terminal(&program, &args).map_err(failed)
     }
 
     fn read_file(&mut self, path: String) -> Result<Vec<u8>, Error> {
@@ -225,7 +294,8 @@ impl wit::absinthe::plugin::host::Host for State {
         };
         let stdout = drain(child.stdout.take().map(|s| Box::new(s) as _));
         let stderr = drain(child.stderr.take().map(|s| Box::new(s) as _));
-        let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms.min(600_000)));
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(u64::from(timeout_ms.min(600_000)));
         let status = loop {
             if let Some(status) = child.try_wait().map_err(failed)? {
                 break status;
@@ -237,6 +307,7 @@ impl wit::absinthe::plugin::host::Host for State {
             }
             std::thread::sleep(Duration::from_millis(20));
         };
+        self.waited += started.elapsed();
         Ok(Output { code: status.code(), stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
     }
 
@@ -244,7 +315,7 @@ impl wit::absinthe::plugin::host::Host for State {
         let host = https_host(&req.url).map(str::to_ascii_lowercase);
         let allowed = host.as_deref().is_some_and(|h| self.granted.network.iter().any(|n| n.eq_ignore_ascii_case(h)));
         self.need(allowed, &format!("network:{}", host.unwrap_or_else(|| req.url.clone())))?;
-        let (status, body) = self.host.fetch(&req.method, &req.url, &req.headers, req.body).map_err(failed)?;
+        let (status, body) = self.waiting(|s| s.host.fetch(&req.method, &req.url, &req.headers, req.body)).map_err(failed)?;
         Ok(Response { status, body })
     }
 
@@ -314,12 +385,17 @@ impl Runtime {
             data: data.into(),
             host,
             denied: 0,
+            waited: Duration::ZERO,
             wasi: WasiCtxBuilder::new().build(),
             table: ResourceTable::new(),
             limits: StoreLimitsBuilder::new().memory_size(MEMORY).build(),
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
+        store.epoch_deadline_callback(|mut context| {
+            let ticks = std::mem::take(&mut context.data_mut().waited).as_millis() as u64 / TICK.as_millis() as u64;
+            if ticks > 0 { Ok(UpdateDeadline::Continue(ticks)) } else { Err(Trap::Interrupt.into()) }
+        });
         store.set_epoch_deadline(ACTIVATE);
         let bindings = Bindings::instantiate(&mut store, &component, &linker).map_err(err)?;
         let mut plugin = Plugin { store, bindings, stopped: false };
@@ -341,8 +417,7 @@ impl Plugin {
         if self.stopped {
             return Err(PluginError::Stopped);
         }
-        // shortcut: time spent in host functions (a slow program or request) counts against the deadline only once
-        // the plugin runs again; a long `run` can end a command. Count it apart when a plugin needs it.
+        self.store.data_mut().waited = Duration::ZERO;
         self.store.set_epoch_deadline(ticks);
         f(&self.bindings, &mut self.store).map_err(|e| {
             self.stopped = true;
@@ -352,6 +427,14 @@ impl Plugin {
 
     pub fn run_command(&mut self, id: &str, args: &str) -> Result<Result<String, String>, PluginError> {
         self.call(COMMAND, |b, s| b.call_run_command(s, id, args))
+    }
+
+    pub fn on_event(&mut self, kind: &str, path: &str) -> Result<(), PluginError> {
+        self.call(ACTIVATE, |b, s| b.call_on_event(s, kind, path))
+    }
+
+    pub fn panel_message(&mut self, panel: &str, message: &str) -> Result<Option<String>, PluginError> {
+        self.call(COMMAND, |b, s| b.call_on_panel_message(s, panel, message))
     }
 
     /// How many calls were refused since it was loaded.

@@ -8,13 +8,19 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 
-use crate::manifest::{CommandDecl, Manifest};
+use crate::manifest::{CommandDecl, Keybinding, Manifest, Menu, PanelDecl};
 
 #[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Merged {
     pub themes: Vec<Theme>,
     pub commands: Vec<Owned<CommandDecl>>,
+    pub keybindings: Vec<Owned<Keybinding>>,
+    pub menus: Vec<Owned<Menu>>,
+    pub panels: Vec<Owned<PanelDecl>>,
+    pub snippets: Vec<Snippet>,
+    /// Languages colored with one of CodeMirror's legacy modes.
+    pub highlights: Vec<Highlight>,
     /// `languages.toml` texts, one per plugin, in merge order.
     pub languages: Vec<Owned<String>>,
     pub problems: Vec<Problem>,
@@ -33,6 +39,37 @@ pub struct Theme {
     pub label: String,
     pub kind: String,
     pub tokens: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Snippet {
+    pub plugin: String,
+    pub language: String,
+    pub prefix: String,
+    pub body: String,
+    pub description: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Highlight {
+    pub mode: String,
+    pub extensions: Vec<String>,
+}
+
+/// VS Code's format: `{ name: { prefix, body: string | string[], description } }`.
+fn snippets(plugin: &str, language: &str, text: &str) -> Result<Vec<Snippet>, String> {
+    let all: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    all.into_iter()
+        .map(|(name, s)| {
+            let prefix = s["prefix"].as_str().ok_or_else(|| format!("extrait {name} sans « prefix »"))?;
+            let body = match &s["body"] {
+                serde_json::Value::String(line) => line.clone(),
+                serde_json::Value::Array(lines) => lines.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join("\n"),
+                _ => return Err(format!("extrait {name} sans « body »")),
+            };
+            Ok(Snippet { plugin: plugin.into(), language: language.into(), prefix: prefix.into(), body, description: s["description"].as_str().unwrap_or(&name).into() })
+        })
+        .collect()
 }
 
 #[derive(Serialize, Debug)]
@@ -78,18 +115,35 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
                 Err(e) => problem(format!("thème {} : {e}", t.id)),
             }
         }
+        for s in &c.snippets {
+            match read(dir, &s.path).and_then(|text| snippets(&m.id, &s.language, &text)) {
+                Ok(found) => out.snippets.extend(found),
+                Err(e) => problem(format!("{} : {e}", s.path)),
+            }
+        }
         if let Some(file) = &c.languages {
             match read(dir, file).and_then(|text| check_languages(m, &text, &mut languages).map(|warnings| (text, warnings))) {
                 Ok((text, warnings)) => {
                     warnings.into_iter().for_each(&mut problem);
+                    out.highlights.extend(highlights(&text));
                     out.languages.push(Owned { plugin: m.id.clone(), item: text });
                 }
                 Err(e) => problem(e),
             }
         }
         out.commands.extend(c.commands.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
+        out.keybindings.extend(c.keybindings.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
+        out.menus.extend(c.menus.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
+        out.panels.extend(c.panels.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
     }
     out
+}
+
+fn highlights(text: &str) -> Vec<Highlight> {
+    let doc: toml::Table = toml::from_str(text).unwrap_or_default();
+    let strings = |v: Option<&toml::Value>| v.and_then(toml::Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>();
+    let languages = doc.get("language").and_then(toml::Value::as_array).into_iter().flatten();
+    languages.filter_map(|l| Some(Highlight { mode: l.get("highlight")?.as_str()?.to_string(), extensions: strings(l.get("extensions")) })).collect()
 }
 
 /// A declared server is a program that runs: its command must be asked for. Returns the conflicts (not fatal).
