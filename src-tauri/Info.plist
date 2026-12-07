@@ -6,10 +6,10 @@
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Fichier de code</string>
+      <string>Code file</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
-      <!-- Offered in « Ouvrir avec », never taken as the default application. -->
+      <!-- Offered in "Open with", never taken as the default application. -->
       <key>LSHandlerRank</key>
       <string>Alternate</string>
       <key>CFBundleTypeExtensions</key>
@@ -57,7 +57,7 @@
     </dict>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Dossier</string>
+      <string>Folder</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
