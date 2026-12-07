@@ -1,0 +1,13 @@
+id = "seoloon.lua"
+name = "Lua"
+version = "1.0.0"
+publisher = "Seoloon"
+description = "Lua files, lua-language-server and a « run this file » command."
+api = "^1.0"
+
+[permissions]
+process = ["lua", "lua-language-server"]
+
+[contributes]
+languages = "languages.toml"
+commands = [{ id = "seoloon.lua.run", title = "Lua: run the current file", terminal = ["lua", "${file}"] }]

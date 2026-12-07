@@ -1,0 +1,9 @@
+[[language]]
+id = "lua"
+extensions = ["lua"]
+
+[[server]]
+id = "lua-language-server"
+command = "lua-language-server"
+languages = ["lua"]
+root_markers = [".luarc.json", ".git"]

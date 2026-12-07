@@ -86,3 +86,22 @@ fn a_development_folder_is_linked_not_copied() {
     store.uninstall("a.b", true).unwrap();
     assert!(dev.join("absinthe-plugin.toml").exists());
 }
+
+#[test]
+fn a_revoked_program_declares_no_language_server() {
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::new(t.path().join("plugins"));
+    let dir = t.path().join("srv");
+    std::fs::create_dir_all(&dir).unwrap();
+    let head = "id=\"a.b\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.0\"\n";
+    std::fs::write(dir.join("absinthe-plugin.toml"), format!("{head}[permissions]\nprocess=[\"ls\"]\n[contributes]\nlanguages=\"l.toml\"\n")).unwrap();
+    std::fs::write(dir.join("l.toml"), "[[server]]\nid=\"x\"\ncommand=\"ls\"\nlanguages=[\"lua\"]\n").unwrap();
+    store.install(&dir, &["process:ls".into()]).unwrap();
+    let languages = || {
+        let one = &store.list()[0];
+        absinthe_plugins::contributions::merge(&[(&one.effective(), one.dir.as_path())]).languages.len()
+    };
+    assert_eq!(languages(), 1);
+    store.revoke("a.b", "process:ls").unwrap();
+    assert_eq!(languages(), 0);
+}

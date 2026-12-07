@@ -38,6 +38,11 @@ pub struct Installed {
 }
 
 impl Installed {
+    /// The manifest with only the granted permissions: what its contributions are checked against.
+    pub fn effective(&self) -> Manifest {
+        Manifest { permissions: self.granted(), ..self.manifest.clone() }
+    }
+
     /// What the plugin may do now: asked for by this version and accepted by the user.
     pub fn granted(&self) -> Permissions {
         self.manifest.permissions.only(&self.granted)

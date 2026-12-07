@@ -1,0 +1,64 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use absinthe_plugins::contributions::merge;
+use absinthe_plugins::host::{Host, Runtime};
+use absinthe_plugins::store::{Store, pack};
+
+fn examples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins")
+}
+
+struct OneDocument(PathBuf);
+impl Host for OneDocument {
+    fn project_root(&self) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+    fn document_text(&self, path: &Path) -> Result<String, String> {
+        std::fs::read_to_string(path).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn every_example_packs_installs_and_works() {
+    let dir = examples().join("word-count");
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| dir.join("target"), |t| PathBuf::from(t).join("wasm-example"));
+    let built = std::process::Command::new(env!("CARGO"))
+        .args(["build", "--release", "--target", "wasm32-wasip2"])
+        .current_dir(&dir)
+        .env("CARGO_TARGET_DIR", &target)
+        .status()
+        .unwrap();
+    assert!(built.success());
+
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::new(t.path().join("plugins"));
+    for name in ["night-theme", "lua-language", "word-count"] {
+        let source = t.path().join(name);
+        std::fs::create_dir_all(&source).unwrap();
+        for file in ["absinthe-plugin.toml", "languages.toml", "themes/night.json"] {
+            if examples().join(name).join(file).is_file() {
+                std::fs::create_dir_all(source.join(file).parent().unwrap()).unwrap();
+                std::fs::copy(examples().join(name).join(file), source.join(file)).unwrap();
+            }
+        }
+        if name == "word-count" {
+            std::fs::copy(target.join("wasm32-wasip2/release/word_count.wasm"), source.join("plugin.wasm")).unwrap();
+        }
+        let package = t.path().join(format!("{name}.absplugin"));
+        pack(&source, &package).unwrap();
+        store.install(&package, &store.plan(&package).unwrap().new_permissions).unwrap();
+    }
+    let installed = store.list();
+    let merged = merge(&installed.iter().map(|i| (&i.manifest, i.dir.as_path())).collect::<Vec<_>>());
+    assert!(merged.problems.is_empty(), "{:?}", merged.problems);
+    assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len()), (1, 2, 1));
+
+    std::fs::write(t.path().join("a.txt"), "one two\nthree").unwrap();
+    let counter = installed.iter().find(|i| i.manifest.id == "seoloon.word-count").unwrap();
+    let mut plugin = Runtime::new()
+        .unwrap()
+        .load("seoloon.word-count", &counter.dir.join("plugin.wasm"), counter.granted(), t.path(), Arc::new(OneDocument(t.path().into())))
+        .unwrap();
+    assert_eq!(plugin.run_command("count", r#"{"file":"a.txt"}"#).unwrap(), Ok("3 words, 2 lines".into()));
+}

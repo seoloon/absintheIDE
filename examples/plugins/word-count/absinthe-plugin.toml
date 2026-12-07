@@ -1,0 +1,13 @@
+id = "seoloon.word-count"
+name = "Word count"
+version = "1.0.0"
+publisher = "Seoloon"
+description = "Counts the words of the current document. A plugin with WebAssembly code."
+api = "^1.0"
+wasm = "plugin.wasm"
+
+[permissions]
+documents = ["read"]
+
+[contributes]
+commands = [{ id = "seoloon.word-count.count", title = "Word count: current document", wasm = true }]

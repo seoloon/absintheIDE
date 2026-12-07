@@ -44,8 +44,9 @@ fn active(installed: &[Installed]) -> Vec<&Installed> {
 /// What the active plugins declare.
 pub fn merged(data: &Path) -> Merged {
     let installed = store(data).list();
-    let active = active(&installed);
-    merge(&active.iter().map(|i| (&i.manifest, i.dir.as_path())).collect::<Vec<_>>())
+    // With what the user granted, not what is asked: a revoked program starts no server.
+    let active: Vec<(Manifest, &Path)> = active(&installed).iter().map(|i| (i.effective(), i.dir.as_path())).collect();
+    merge(&active.iter().map(|(m, dir)| (m, *dir)).collect::<Vec<_>>())
 }
 
 struct AppHost {
@@ -224,12 +225,18 @@ fn window_root(core: &Core, window: &WindowId) -> Result<PathBuf, String> {
     a.workspace_of(window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or_else(|| "fenêtre sans projet".into())
 }
 
-/// A command handled by the plugin's WebAssembly; `args` is JSON.
+/// `file` as a plugin names it: relative to the project, with `/`. Outside the project: not told.
+fn relative(root: &Path, file: Option<&str>) -> Option<String> {
+    Some(Path::new(file?).strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))
+}
+
+/// A command handled by the plugin's WebAssembly; it is given the active `file`.
 #[tauri::command]
-pub async fn plugin_run_command(app: AppHandle, window: WindowId, plugin: String, command: String, args: String) -> Result<CommandResult, String> {
+pub async fn plugin_run_command(app: AppHandle, window: WindowId, plugin: String, command: String, file: Option<String>) -> Result<CommandResult, String> {
     let store = app_store(&app)?;
     let root = window_root(&app.state::<Core>(), &window)?;
     let trusted = crate::project::trusted(&app.state::<Core>(), &root).await;
+    let args = serde_json::json!({ "file": relative(&root, file.as_deref()) }).to_string();
     blocking(move || {
         let plugins = app.state::<Plugins>();
         let key = (plugin.clone(), root.clone());
@@ -292,4 +299,16 @@ pub async fn plugin_run_terminal(app: AppHandle, core: State<'_, Core>, terms: S
         crate::terminals::type_when_ready(app, term_id, line).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plugin_is_told_project_relative_paths_only() {
+        let root = Path::new("/p");
+        assert_eq!(relative(root, Some("/p/src/a.rs")).as_deref(), Some("src/a.rs"));
+        assert_eq!(relative(root, Some("/other/a.rs")), None);
+    }
 }

@@ -1,0 +1,11 @@
+{
+  "--color-bg": "#0b1020",
+  "--color-surface": "#111830",
+  "--color-surface-raised": "#18213f",
+  "--color-surface-hover": "#1f2a4f",
+  "--color-border": "#2a3764",
+  "--color-text": "#e6e9f5",
+  "--color-text-muted": "#8f9ac2",
+  "--color-accent": "#7dd3fc",
+  "--color-accent-muted": "#12314a"
+}

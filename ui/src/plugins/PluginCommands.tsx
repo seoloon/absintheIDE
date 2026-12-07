@@ -18,7 +18,7 @@ export function PluginCommands() {
       const file = (dock?.activePanel?.params as { info?: { kind: { path?: string } } } | undefined)?.info?.kind.path ?? null;
       try {
         if (c.item.terminal) return void (await invoke("plugin_run_terminal", { window: windowLabel, plugin: c.plugin, command: c.item.id, file }));
-        const r = await invoke<{ output: string; notices: string[] }>("plugin_run_command", { window: windowLabel, plugin: c.plugin, command: c.item.id.slice(c.plugin.length + 1), args: JSON.stringify({ file }) });
+        const r = await invoke<{ output: string; notices: string[] }>("plugin_run_command", { window: windowLabel, plugin: c.plugin, command: c.item.id.slice(c.plugin.length + 1), file });
         const text = [...r.notices, r.output].filter(Boolean).join("\n");
         if (text) void dialogs.confirm({ title: c.item.title, body: <pre className="selectable max-h-96 overflow-auto whitespace-pre-wrap text-xs">{text}</pre>, confirmLabel: "Fermer", destructive: false });
       } catch (e) {
