@@ -21,12 +21,18 @@ pub enum Theme {
 }
 
 /// Which releases « Mises à jour » follows: `Beta` also sees `-beta.N` versions.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum UpdateChannel {
-    #[default]
     Stable,
     Beta,
+}
+
+/// A pre-release build follows the pre-releases, until the user chooses otherwise.
+impl Default for UpdateChannel {
+    fn default() -> Self {
+        if env!("CARGO_PKG_VERSION").contains('-') { Self::Beta } else { Self::Stable }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

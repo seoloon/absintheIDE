@@ -56,7 +56,8 @@
         "headerImage": "../docs/design/jet-02/bmp/nsis-header.bmp",
         "sidebarImage": "../docs/design/jet-02/bmp/nsis-sidebar.bmp",
         "installerIcon": "icons/icon.ico",
-        "uninstallerHeaderImage": "../docs/design/jet-02/bmp/nsis-header.bmp"
+        "uninstallerHeaderImage": "../docs/design/jet-02/bmp/nsis-header.bmp",
+        "installerHooks": "nsis/hooks.nsh"
       }
     },
     "macOS": {
@@ -81,6 +82,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk4Q0RBNTBCMzgyMTE5N0MKUldSOEdTRTRDNlhObUt2eGlNYTB1NWZhb0RnWGkzYURYY1RSYVZqM1NxNTFIbWxmN1hLNHhBdGkK",
+      "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"
       }

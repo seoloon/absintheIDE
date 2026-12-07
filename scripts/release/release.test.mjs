@@ -95,3 +95,8 @@ test("nextVersion: patch/minor/major reset the lower parts, an explicit version 
   assert.equal(nextVersion("0.1.0", "0.2.0-beta.1"), "0.2.0-beta.1");
   assert.equal(nextVersion("0.1.0", "x"), null);
 });
+
+test("publishing an older version moves no channel back", () => {
+  const newest = { version: "0.4.0" };
+  assert.deepEqual(Object.keys(channelFiles("stable", { version: "0.3.1" }, newest, newest)), []);
+});

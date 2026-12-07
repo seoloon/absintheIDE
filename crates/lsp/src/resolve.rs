@@ -86,6 +86,44 @@ pub fn version(cfg: &ServerConfig, dir: &Path) -> Option<String> {
     }
 }
 
+/// Sets aside every updated module the shipped one has caught up with, so an old update never hides a newer server
+/// installed by an IDE update (conception phase 6 §4.4). Returns the modules set aside.
+pub fn retire_outdated(registry: &Registry, dirs: &Dirs) -> Vec<String> {
+    let (Some(updated), Some(bundled)) = (&dirs.updated, &dirs.bundled) else { return Vec::new() };
+    let mut retired = Vec::new();
+    for cfg in registry.servers() {
+        let Some(module) = cfg.module.as_deref() else { continue };
+        let current = updated.join(module);
+        let shipped = bundled.join(if cfg.package.is_some() { "npm" } else { module });
+        let (Some(mine), Some(theirs)) = (version(cfg, &current), version(cfg, &shipped)) else { continue };
+        // `.ancien-`: deleted the next time « Modules » is listed.
+        if caught_up(&theirs, &mine) && std::fs::rename(&current, updated.join(format!(".ancien-{module}"))).is_ok() {
+            retired.push(module.to_string());
+        }
+    }
+    retired
+}
+
+/// Whether `shipped` is at least `updated`: semver or `AAAA-MM-JJ`, number by number. Anything else is not comparable
+/// and the user's update stays.
+fn caught_up(shipped: &str, updated: &str) -> bool {
+    let numbers = |v: &str| v.trim_start_matches('v').split(['.', '-']).map(|n| n.parse::<u64>().ok()).collect::<Option<Vec<_>>>();
+    shipped == updated || matches!((numbers(shipped), numbers(updated)), (Some(s), Some(u)) if s >= u)
+}
+
+#[cfg(test)]
+mod retire_tests {
+    use super::caught_up;
+
+    #[test]
+    fn an_update_is_kept_only_while_newer_than_the_shipped_one() {
+        assert!(caught_up("1.10.0", "1.9.3"));
+        assert!(caught_up("2026-11-30", "2026-11-30"));
+        assert!(!caught_up("2026-11-30", "2026-12-07"));
+        assert!(!caught_up("1.0.0", "nightly"));
+    }
+}
+
 /// A module shipped with the IDE, as « Réglages › Modules » lists it.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Module {

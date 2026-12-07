@@ -1,14 +1,14 @@
 //! Updates of the IDE itself (conception phase 6 §4): `tauri-plugin-updater` checks `stable.json` / `beta.json` (signed
 //! artifacts, public key in `tauri.conf.json`), the download is never automatic, and installing goes through the same
 //! safeguards as quitting. Every change of state is broadcast as the `update` event.
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use absinthe_core::settings::UpdateChannel;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 use crate::state::Core;
 
@@ -51,7 +51,7 @@ pub struct Updates {
 struct Inner {
     snap: Snapshot,
     found: Option<Update>,
-    bytes: Option<Vec<u8>>,
+    bytes: Option<Arc<Vec<u8>>>,
 }
 
 fn set(app: &AppHandle, f: impl FnOnce(&mut Inner)) {
@@ -81,8 +81,60 @@ fn base_url() -> String {
     std::env::var("ABSINTHE_UPDATE_BASE_URL").ok().or_else(|| option_env!("ABSINTHE_UPDATE_BASE_URL").map(String::from)).unwrap_or_else(|| DEFAULT_BASE.into())
 }
 
+/// A download that sends nothing for this long is given up (the plugin sets no timeout on it).
+const STALL: Duration = Duration::from_secs(60);
+
+fn updates_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join("updates"))
+}
+
 fn pending_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join("updates").join("pending-update.json"))
+    updates_dir(app).map(|d| d.join("pending-update.json"))
+}
+
+/// The downloaded package kept on disk, so quitting (or a failed installation) does not download it again.
+/// It is verified against the channel's signature before use, never trusted for being there.
+fn package(dir: &Path, version: &str) -> PathBuf {
+    dir.join(format!("{version}.bin"))
+}
+
+/// Removes every kept package but `keep`'s.
+fn forget_packages(dir: &Path, keep: Option<&str>) {
+    let keep = keep.map(|v| package(dir, v));
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = e.path();
+        if path.extension().is_some_and(|x| x == "bin" || x == "part") && Some(&path) != keep.as_ref() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Written aside then renamed: a cut write never leaves a half package under the final name.
+fn keep_package(dir: &Path, version: &str, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    forget_packages(dir, None);
+    let part = dir.join(format!("{version}.part"));
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(part, package(dir, version))
+}
+
+/// The kept package of `update`, if it is there and its signature matches.
+async fn kept(app: &AppHandle, update: &Update) -> Option<Arc<Vec<u8>>> {
+    let (dir, update) = (updates_dir(app)?, update.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(package(&dir, &update.version)).ok()?;
+        update.verify(&bytes).is_ok().then(|| Arc::new(bytes))
+    })
+    .await
+    .ok()?
+}
+
+fn explain(e: &Error) -> String {
+    match e {
+        Error::ReleaseNotFound => "aucune version publiée sur ce canal, ou serveur indisponible".into(),
+        Error::TargetNotFound(_) | Error::TargetsNotFound(_) => "la dernière version n'est pas encore publiée pour ce système".into(),
+        e => e.to_string(),
+    }
 }
 
 /// Registers the state, reports an installation that did not finish, and starts the periodic check.
@@ -109,10 +161,12 @@ pub fn setup(app: &AppHandle) {
         // The only automatic network access: never during the first minute (startup stays offline).
         tokio::time::sleep(Duration::from_secs(60)).await;
         loop {
-            if settings(&app).await.update_auto_check {
-                let _ = check_now(&app).await;
+            let mut wait = Duration::from_secs(24 * 3600);
+            // A failed check (offline at that moment) is tried again within the hour, not the next day.
+            if settings(&app).await.update_auto_check && check_now(&app, false).await.is_err() {
+                wait = Duration::from_secs(3600);
             }
-            tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+            tokio::time::sleep(wait).await;
         }
     });
 }
@@ -122,34 +176,50 @@ async fn settings(app: &AppHandle) -> absinthe_core::settings::Settings {
     tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.unwrap_or_default()
 }
 
-/// Asks the channel for a newer version. Does nothing while a download runs or a downloaded update waits.
-async fn check_now(app: &AppHandle) -> Result<(), String> {
-    let busy = matches!(app.state::<Updates>().inner.lock().unwrap().snap.phase, Phase::Checking | Phase::Downloading { .. } | Phase::Ready { .. });
-    if busy {
-        return Ok(());
-    }
-    set_phase(app, Phase::Checking);
+/// Asks the channel for a newer version. A failure keeps what was already known (an announced or downloaded version);
+/// a background one (`manual` false) shows nothing at all.
+async fn check_now(app: &AppHandle, manual: bool) -> Result<(), String> {
+    // Tested and claimed under one lock: two callers never check at once.
+    let mut previous = None;
+    set(app, |i| {
+        if !matches!(i.snap.phase, Phase::Checking | Phase::Downloading { .. } | Phase::Installing { .. }) {
+            previous = Some(std::mem::replace(&mut i.snap.phase, Phase::Checking));
+        }
+    });
+    let Some(previous) = previous else { return Ok(()) };
     let result = async {
         let url = endpoint(&base_url(), settings(app).await.update_channel).parse().map_err(|e| format!("adresse invalide : {e}"))?;
-        let updater = app.updater_builder().endpoints(vec![url]).map_err(|e| e.to_string())?.timeout(Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
-        updater.check().await.map_err(|e| e.to_string())
+        let updater = app.updater_builder().endpoints(vec![url]).map_err(|e| explain(&e))?.timeout(Duration::from_secs(20)).build().map_err(|e| explain(&e))?;
+        updater.check().await.map_err(|e| explain(&e))
     }
     .await;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).ok();
     match result {
         Ok(found) => {
+            let bytes = match &found {
+                Some(u) => kept(app, u).await,
+                None => {
+                    if let Some(dir) = updates_dir(app) {
+                        forget_packages(&dir, None);
+                    }
+                    None
+                }
+            };
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).ok();
             set(app, |i| {
                 i.snap.last_check = now;
                 i.snap.phase = match &found {
+                    Some(u) if bytes.is_some() => Phase::Ready { version: u.version.clone() },
                     Some(u) => Phase::Available { version: u.version.clone(), notes: u.body.clone() },
                     None => Phase::Idle,
                 };
                 i.found = found;
+                i.bytes = bytes;
             });
             Ok(())
         }
         Err(message) => {
-            set_phase(app, Phase::Error { message: message.clone() });
+            let keep = !manual || matches!(previous, Phase::Available { .. } | Phase::Ready { .. } | Phase::Incomplete { .. });
+            set_phase(app, if keep { previous } else { Phase::Error { message: message.clone() } });
             Err(message)
         }
     }
@@ -162,48 +232,64 @@ pub fn update_state(updates: State<'_, Updates>) -> Snapshot {
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> Result<(), String> {
-    check_now(&app).await
+    check_now(&app, true).await
 }
 
 /// Downloads and verifies the announced version (the plugin refuses a signature that does not match).
 #[tauri::command]
 pub async fn update_download(app: AppHandle) -> Result<(), String> {
-    let found = {
-        let updates = app.state::<Updates>();
-        let i = updates.inner.lock().unwrap();
-        if matches!(i.snap.phase, Phase::Downloading { .. }) {
-            return Ok(());
+    let mut claimed = None;
+    set(&app, |i| {
+        if matches!(i.snap.phase, Phase::Downloading { .. } | Phase::Ready { .. } | Phase::Installing { .. }) {
+            claimed = Some(None);
+        } else if let Some(found) = i.found.clone() {
+            i.snap.phase = Phase::Downloading { version: found.version.clone(), done: 0, total: None };
+            claimed = Some(Some(found));
         }
-        i.found.clone().ok_or("aucune mise à jour à télécharger")?
-    };
+    });
+    let Some(found) = claimed.ok_or("aucune mise à jour à télécharger")? else { return Ok(()) };
     let version = found.version.clone();
-    set_phase(&app, Phase::Downloading { version: version.clone(), done: 0, total: None });
+    let seen = Arc::new(Mutex::new(Instant::now()));
     let (mut done, mut last) = (0u64, Instant::now());
-    let handle = app.clone();
-    let progress = version.clone();
-    let result = found
-        .download(
-            move |n, total| {
-                done += n as u64;
-                if last.elapsed() > Duration::from_millis(150) {
-                    last = Instant::now();
-                    set_phase(&handle, Phase::Downloading { version: progress.clone(), done, total });
-                }
-            },
-            || {},
-        )
-        .await;
+    let (handle, progress, alive) = (app.clone(), version.clone(), seen.clone());
+    let download = found.download(
+        move |n, total| {
+            done += n as u64;
+            *alive.lock().unwrap() = Instant::now();
+            if last.elapsed() > Duration::from_millis(150) {
+                last = Instant::now();
+                set_phase(&handle, Phase::Downloading { version: progress.clone(), done, total });
+            }
+        },
+        || {},
+    );
+    let stalled = async {
+        while seen.lock().unwrap().elapsed() < STALL {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
+    let result = tokio::select! {
+        r = download => r.map_err(|e| explain(&e)),
+        () = stalled => Err("le téléchargement ne répond plus".into()),
+    };
     match result {
         Ok(bytes) => {
+            let bytes = Arc::new(bytes);
+            if let Some(dir) = updates_dir(&app) {
+                let (v, b) = (version.clone(), bytes.clone());
+                // Not kept (disk full): the update still installs from memory.
+                if let Ok(Err(e)) = tauri::async_runtime::spawn_blocking(move || keep_package(&dir, &v, &b)).await {
+                    eprintln!("mise à jour non gardée sur le disque : {e}");
+                }
+            }
             set(&app, |i| {
                 i.bytes = Some(bytes);
                 i.snap.phase = Phase::Ready { version };
             });
             Ok(())
         }
-        Err(e) => {
-            // The announced version stays: « Réessayer » downloads again, nothing was changed.
-            let message = e.to_string();
+        Err(message) => {
+            // The announced version stays: « Réessayer » checks and downloads again, nothing was changed.
             set_phase(&app, Phase::Error { message: message.clone() });
             Err(message)
         }
@@ -223,7 +309,6 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
         (i.found.clone(), i.bytes.clone())
     };
     let (Some(update), Some(bytes)) = (update, bytes) else { return Err("aucune mise à jour téléchargée".into()) };
-    update.verify(&bytes).map_err(|e| e.to_string())?;
     if !force {
         let wss: Vec<_> = app.state::<Core>().app.lock().unwrap().workspaces().map(|w| w.id).collect();
         let (dirty, running) = crate::close_check(&app, &wss).await;
@@ -231,7 +316,18 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
             return Ok(dirty.into_iter().chain(running).collect());
         }
     }
-    set_phase(&app, Phase::Installing { version: update.version.clone() });
+    // Verified before anything is stopped, and claimed: a second click does nothing.
+    update.verify(&bytes).map_err(|e| explain(&e))?;
+    let mut claimed = false;
+    set(&app, |i| {
+        if matches!(i.snap.phase, Phase::Ready { .. }) {
+            i.snap.phase = Phase::Installing { version: update.version.clone() };
+            claimed = true;
+        }
+    });
+    if !claimed {
+        return Ok(Vec::new());
+    }
     // Written before the installer starts: a version that is not this one at the next launch means it did not finish.
     if let Some(file) = pending_file(&app) {
         let text = serde_json::json!({ "version": update.version }).to_string();
@@ -241,7 +337,7 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
     // Every child process stops first: a running `node.exe` or `rust-analyzer.exe` would lock files the installer replaces.
     crate::quit::wind_down(&app).await;
     // Windows: the installer starts and this process exits, nothing below runs.
-    let installed = tauri::async_runtime::spawn_blocking(move || update.install(bytes)).await.map_err(|e| e.to_string())?;
+    let installed = tauri::async_runtime::spawn_blocking(move || update.install(bytes.as_slice())).await.map_err(|e| e.to_string())?;
     match installed {
         Ok(()) => app.restart(),
         Err(e) => {
@@ -260,5 +356,18 @@ mod tests {
     fn endpoint_follows_channel_and_ignores_trailing_slash() {
         assert_eq!(endpoint("https://x.test/u/", UpdateChannel::Stable), "https://x.test/u/stable.json");
         assert_eq!(endpoint("https://x.test/u", UpdateChannel::Beta), "https://x.test/u/beta.json");
+    }
+
+    #[test]
+    fn only_the_latest_package_is_kept() {
+        let dir = std::env::temp_dir().join(format!("absinthe-updates-{}", std::process::id()));
+        keep_package(&dir, "0.2.0", b"a").unwrap();
+        std::fs::write(dir.join("pending-update.json"), "{}").unwrap();
+        keep_package(&dir, "0.3.0", b"b").unwrap();
+        assert!(!package(&dir, "0.2.0").exists());
+        assert_eq!(std::fs::read(package(&dir, "0.3.0")).unwrap(), b"b");
+        forget_packages(&dir, None);
+        assert!(!package(&dir, "0.3.0").exists() && dir.join("pending-update.json").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

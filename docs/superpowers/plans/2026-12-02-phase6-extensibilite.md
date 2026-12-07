@@ -22,6 +22,8 @@
 
 ## Global Constraints
 
+- **Documentation publique en anglais** (décision de l'auteur, 2026-12-07) : guide utilisateur, guide des plugins, référence de l'API (WIT), README des exemples. Remplace « en français » de la conception §10 et de la Task 15 ; l'interface reste en français.
+
 - **Isolation** : un plugin n'atteint le monde que par les fonctions de l'hôte WIT ; chacune vérifie la permission accordée (`fs` limité à la racine du projet après résolution des liens, `process` = programmes listés sans shell, `network` = hôtes HTTPS listés, `documents`, `secrets` sous le service `com.seoloon.absinthe.plugin.<id>`). Refus → `host-error::denied`, journal du plugin, compteur visible ; jamais de rafale de boîtes de dialogue. WASI sans dossier ouvert, sans réseau, sans variables d'environnement. Panneaux : iframe sans `allow-same-origin`, aucun accès IPC ni réseau.
 - **Accord explicite** : permissions montrées en français à l'installation (tout ou rien), retirables ensuite ; une mise à jour qui demande une permission nouvelle attend l'accord (la version actuelle reste active) ; aucun plugin installé, mis à jour ou activé en silence, ni à cause du contenu d'un dépôt. Un serveur LSP/DAP déclaré par un plugin est un programme lancé : sa commande doit être dans `permissions.process`.
 - **Robustesse** : plugin incompatible (`api`), dépendance manquante ou cycle → désactivé avec la raison, jamais chargé « pour voir » ; dépassement de délai (époques : 5 s commande et panneau, 1 s événement et activation), de mémoire (256 Mo) ou piège → désactivé pour la session, IDE réactif, « Réactiver » proposé.
