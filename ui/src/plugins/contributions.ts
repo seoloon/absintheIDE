@@ -1,6 +1,6 @@
 // What the active plugins declare, as the interface reads it. Pure: tested without the app.
 import { parseCombo, type Combo } from "../workbench/keybindings.ts";
-import { sameKeys, type Binding } from "../workbench/keymap.ts";
+import { matchShortcut, sameKeys, type Binding, type ShortcutId } from "../workbench/keymap.ts";
 
 export interface Command { id: string; title: string; terminal: string[] | null; wasm: boolean }
 export type Place = "editor" | "editor-tab" | "explorer" | "problems";
@@ -15,6 +15,16 @@ export interface Merged {
   problems: { plugin: string; message: string }[];
 }
 export const EMPTY: Merged = { themes: [], commands: [], keybindings: [], menus: [], panels: [], snippets: [], highlights: [], problems: [] };
+
+/** The only shortcuts a panel may ask for: moving around. A page must never be able to run, debug or open a shell. */
+const FROM_PANEL: ShortcutId[] = ["palette", "quickOpen", "commands", "closeTab", "nextTab", "prevTab", "settings", "searchPanel", "gitPanel", "problems"];
+
+/** What a panel's key message stands for, rebuilt field by field. */
+export function panelShortcut(value: unknown, isMac: boolean): ShortcutId | null {
+  const k = (value ?? {}) as Record<string, unknown>;
+  const id = matchShortcut({ key: String(k.key), code: String(k.code), ctrlKey: k.ctrlKey === true, metaKey: k.metaKey === true, shiftKey: k.shiftKey === true, altKey: k.altKey === true }, isMac);
+  return id && FROM_PANEL.includes(id) ? id : null;
+}
 
 export interface PluginBinding { plugin: string; command: string; combo: Combo }
 

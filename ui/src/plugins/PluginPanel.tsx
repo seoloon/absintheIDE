@@ -8,6 +8,8 @@ import { useWorkbench } from "../workbench/context";
 import { subscribeSettings, settings } from "../lib/settings";
 import { contributions, subscribeContributions } from "./store";
 import { TO_PANEL } from "./PluginHost";
+import { panelShortcut } from "./contributions";
+import { isMac } from "../workbench/keymap";
 
 const TOKENS = ["--color-bg", "--color-surface", "--color-surface-raised", "--color-surface-hover", "--color-border", "--color-text", "--color-text-muted", "--color-accent", "--color-accent-muted", "--color-danger"];
 /** Where the webview serves a plugin's files (`absinthe-plugin://` is `http://absinthe-plugin.localhost` on Windows). */
@@ -15,7 +17,7 @@ const base = navigator.userAgent.includes("Windows") ? "http://absinthe-plugin.l
 
 /** A plugin's page, in a frame with an opaque origin: it reaches the IDE only through these messages. */
 export function PluginPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
-  const { windowLabel } = useWorkbench();
+  const { windowLabel, runShortcut } = useWorkbench();
   const kind = props.params.info.kind;
   const { plugin, panel } = kind.type === "plugin" ? kind : { plugin: "", panel: "" };
   const merged = useSyncExternalStore(subscribeContributions, contributions);
@@ -46,8 +48,8 @@ export function PluginPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       else if (type === "state-get") send("reply", localStorage.getItem(stateKey), id);
       else if (type === "state-set") localStorage.setItem(stateKey, String(value));
       else if (type === "key") {
-        const k = value as KeyboardEventInit;
-        window.dispatchEvent(new KeyboardEvent("keydown", { ...k, bubbles: true }));
+        const shortcut = document.activeElement === frame.current ? panelShortcut(value, isMac) : null;
+        if (shortcut) runShortcut(shortcut);
       } else if (type === "menu") {
         const { items, x, y } = value as { items: unknown[]; x: number; y: number };
         const box = frame.current!.getBoundingClientRect();
@@ -65,7 +67,7 @@ export function PluginPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       window.removeEventListener("message", onMessage);
       window.removeEventListener(TO_PANEL, fromPlugin);
     };
-  }, [plugin, panel, windowLabel, menu]);
+  }, [plugin, panel, windowLabel, menu, runShortcut]);
 
   if (!entry) return <p className="p-4 text-xs text-text-muted">Le panneau de « {plugin} » n’est pas disponible (plugin désactivé ou désinstallé).</p>;
   return (

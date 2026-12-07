@@ -21,7 +21,7 @@
       for (const [name, color] of Object.entries(value)) document.documentElement.style.setProperty(name, color);
     }
   });
-  // The IDE's shortcuts keep working while the panel has the focus.
+  // Moving around the IDE (palette, tabs, files) keeps working while the panel has the focus; the IDE ignores the rest.
   addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey || /^F\d+$/.test(e.key))) return;
     send("key", { value: { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, altKey: e.altKey } });

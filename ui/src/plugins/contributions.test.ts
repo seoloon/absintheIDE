@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BINDINGS } from "../workbench/keymap.ts";
 import { effectiveBindings } from "../workbench/keybindings.ts";
-import { menuCommands, pluginBindings, snippetBody, toChanges, type Merged } from "./contributions.ts";
+import { menuCommands, panelShortcut, pluginBindings, snippetBody, toChanges, type Merged } from "./contributions.ts";
 
 const merged = {
   commands: [{ plugin: "a.b", item: { id: "a.b.go", title: "Go", terminal: null, wasm: true } }],
@@ -45,4 +45,13 @@ test("positions of a plugin's edit are clamped to the document", () => {
   const lines = ["ab", "cde"];
   const doc = { lines: 2, line: (n: number) => ({ from: n === 1 ? 0 : 3, to: n === 1 ? 2 : 6, text: lines[n - 1] }), length: 6 };
   assert.deepEqual(toChanges(doc, [{ startLine: 1, startCharacter: 1, endLine: 9, endCharacter: 9, text: "x" }]), [{ from: 4, to: 6, insert: "x" }]);
+});
+
+test("a panel can ask to move around, never to run anything", () => {
+  const ctrl = { ctrlKey: true, metaKey: false, shiftKey: false, altKey: false };
+  assert.equal(panelShortcut({ ...ctrl, key: "k", code: "KeyK" }, false), "palette");
+  assert.equal(panelShortcut({ ...ctrl, key: "F5", code: "F5" }, false), null);
+  assert.equal(panelShortcut({ ...ctrl, ctrlKey: false, key: "F5", code: "F5" }, false), null);
+  assert.equal(panelShortcut({ ...ctrl, key: "`", code: "Backquote" }, false), null);
+  assert.equal(panelShortcut(null, false), null);
 });
