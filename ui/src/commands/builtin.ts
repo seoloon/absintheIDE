@@ -145,6 +145,7 @@ define({ id: "settings.keys", title: "Réglages › Raccourcis", category: "Rég
 define({ id: "settings.keybindingsFile", title: "Ouvrir keybindings.json", category: "Réglages", icon: FileJson, run: (d) => invoke("open_keybindings").catch(d.fail) });
 define({ id: "settings.updates", title: "Rechercher les mises à jour", category: "Réglages", icon: CircleArrowUp, run: (d) => { settingsTab("updates")(d); return updateCore.check().catch(() => {}); } });
 define({ id: "settings.security", title: "Réglages › Sécurité", category: "Réglages", icon: ShieldCheck, run: settingsTab("security") });
+define({ id: "help.diagnostics", title: "Créer un paquet de diagnostic", category: "Réglages", icon: FileSearch, run: () => window.dispatchEvent(new Event("absinthe:diagnostics")) });
 define({ id: "help.logs", title: "Ouvrir le dossier des journaux", category: "Réglages", icon: FolderOpen, run: (d) => invoke("logs_open_folder").catch(d.fail) });
 define({ id: "view.files", title: "Explorateur", category: "Affichage", icon: Files, run: (d) => d.wb.showPanel("files") });
 shortcut("searchPanel", "Recherche", Search);

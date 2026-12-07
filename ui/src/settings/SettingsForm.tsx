@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { core } from "../lib/core";
 import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
+import { DiagnosticsDialog } from "./DiagnosticsDialog";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Settings, type Theme, UI_SCALES } from "../lib/settings";
 
@@ -22,6 +23,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 /** Settings: appearance, editor, formatting, Git, terminal (the shortcuts have their own tab). Changes apply at once to every window. */
 export function SettingsForm() {
+  const [diagnostics, setDiagnostics] = useState(false);
   const s = useSyncExternalStore(subscribeSettings, settings);
   const shortcut = useShortcutLabel();
   return (
@@ -55,6 +57,8 @@ export function SettingsForm() {
             options={[{ value: "error", label: "Erreurs" }, { value: "warn", label: "Alertes" }, { value: "info", label: "Infos" }, { value: "debug", label: "Débogage" }]}
           />
           <Button size="sm" variant="secondary" onClick={() => void invoke("logs_open_folder")}>Ouvrir le dossier</Button>
+          <Button size="sm" variant="secondary" onClick={() => setDiagnostics(true)}>Paquet de diagnostic…</Button>
+          {diagnostics && <DiagnosticsDialog onClose={() => setDiagnostics(false)} />}
         </Row>
         <Row label="Indices en ligne" hint="Types et noms de paramètres affichés dans le code par le serveur de langage.">
           <Switch label="Indices en ligne" checked={s.inlayHints} onChange={(inlayHints) => void updateSettings({ inlayHints })} />

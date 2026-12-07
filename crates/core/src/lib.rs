@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod changeset;
+pub mod diagnostics;
 pub mod document;
 pub mod environments;
 pub mod events;

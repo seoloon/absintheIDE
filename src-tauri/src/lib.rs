@@ -24,6 +24,7 @@ mod term_complete;
 mod terminals;
 mod update;
 mod logs;
+mod diagnostics;
 mod watcher;
 mod windows;
 
@@ -396,6 +397,8 @@ pub fn run() {
             logs::logs_open_folder,
             logs::last_crash,
             logs::dismiss_crash,
+            diagnostics::diagnostics_prepare,
+            diagnostics::diagnostics_save,
             agents::agents_detect,
             agents::sessions_list,
             agents::agents_specs,
