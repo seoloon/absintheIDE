@@ -1,0 +1,16 @@
+[package]
+name = "absinthe-plugins"
+description = "AbsintheIDE plugins: manifest, packages, state, WebAssembly host. No Tauri dependency."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+semver = { version = "1.0.28", features = ["serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.2.3"
+regex = "1.13.2"
+
+[dev-dependencies]
+tempfile = "3.27.0"

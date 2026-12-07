@@ -160,6 +160,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "absinthe-plugins"
+version = "0.1.0-beta.1"
+dependencies = [
+ "regex",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "absinthe-project"
 version = "0.1.0-beta.1"
 dependencies = [
