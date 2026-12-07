@@ -1,0 +1,120 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use absinthe_plugins::host::{Host, PluginError, Runtime};
+use absinthe_plugins::manifest::Permissions;
+
+fn wasm() -> &'static Path {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture");
+        let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| dir.join("target"), |t| PathBuf::from(t).join("wasm-fixture"));
+        let status = std::process::Command::new(env!("CARGO"))
+            .args(["build", "--release", "--target", "wasm32-wasip2"])
+            .current_dir(&dir)
+            .env("CARGO_TARGET_DIR", &target)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        target.join("wasm32-wasip2/release/fixture.wasm")
+    })
+}
+
+struct Fake(Option<PathBuf>);
+impl Host for Fake {
+    fn project_root(&self) -> Option<PathBuf> {
+        self.0.clone()
+    }
+    fn trusted(&self) -> bool {
+        true
+    }
+}
+
+fn permissions(fs: &[&str]) -> Permissions {
+    Permissions { fs: fs.iter().map(|s| s.to_string()).collect(), ..Permissions::default() }
+}
+
+struct Env {
+    dir: tempfile::TempDir,
+    runtime: Runtime,
+}
+
+fn env() -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("project")).unwrap();
+    std::fs::write(dir.path().join("project/inside.txt"), "inside").unwrap();
+    std::fs::write(dir.path().join("outside.txt"), "outside").unwrap();
+    Env { runtime: Runtime::new().unwrap(), dir }
+}
+
+fn load(e: &Env, granted: Permissions) -> absinthe_plugins::host::Plugin {
+    let host = Arc::new(Fake(Some(e.dir.path().join("project"))));
+    e.runtime.load("test.fixture", wasm(), granted, &e.dir.path().join("data"), host).unwrap()
+}
+
+#[test]
+fn runs_commands_and_keeps_its_storage() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    assert_eq!(p.run_command("echo", "{\"a\":1}").unwrap(), Ok("{\"a\":1}".into()));
+    assert_eq!(p.run_command("store", "v").unwrap(), Ok("v".into()));
+    assert_eq!(p.panel_message("x", "hi").unwrap(), Some("hi".into()));
+    assert_eq!(p.denied(), 0);
+}
+
+#[test]
+fn what_was_not_granted_is_denied_and_counted() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    for (command, arg) in [("read", "inside.txt"), ("write", "new.txt"), ("run", "cargo"), ("fetch", "https://example.com/"), ("secret", "k")] {
+        let got = p.run_command(command, arg).unwrap().unwrap_err();
+        assert!(got.contains("Denied"), "{command}: {got}");
+    }
+    assert_eq!(p.denied(), 5);
+    assert!(!e.dir.path().join("project/new.txt").exists());
+}
+
+#[test]
+fn granted_files_stay_inside_the_project() {
+    let e = env();
+    let mut p = load(&e, permissions(&["project:read", "project:write"]));
+    assert!(p.run_command("read", "inside.txt").unwrap().unwrap().contains("inside"));
+    p.run_command("write", "sub/new.txt").unwrap().unwrap();
+    assert!(e.dir.path().join("project/sub/new.txt").is_file());
+    let abs = e.dir.path().join("outside.txt").display().to_string();
+    for path in ["../outside.txt", "sub/../../outside.txt", abs.as_str(), "\\\\server\\share\\f", "inside.txt:stream"] {
+        assert!(p.run_command("read", path).unwrap().is_err(), "{path}");
+        assert!(p.run_command("write", path).unwrap().is_err(), "{path}");
+    }
+    assert_eq!(std::fs::read_to_string(e.dir.path().join("outside.txt")).unwrap(), "outside");
+}
+
+#[test]
+fn only_listed_programs_and_hosts() {
+    let e = env();
+    let mut p = load(&e, Permissions { process: vec!["cargo".into()], network: vec!["example.com".into()], ..Permissions::default() });
+    assert!(p.run_command("run", "cargo").unwrap().unwrap().contains('0'));
+    assert!(p.run_command("run", "git").unwrap().unwrap_err().contains("Denied"));
+    for url in ["http://example.com/", "https://other.com/", "https://example.com.evil.com/", "https://example.com@evil.com/"] {
+        assert!(p.run_command("fetch", url).unwrap().unwrap_err().contains("Denied"), "{url}");
+    }
+}
+
+#[test]
+fn no_environment_nor_filesystem_through_wasi() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    assert_eq!(p.run_command("env", "").unwrap(), Ok("0 false".into()));
+}
+
+#[test]
+fn a_runaway_or_greedy_plugin_is_stopped() {
+    let e = env();
+    let start = std::time::Instant::now();
+    let mut p = load(&e, Permissions::default());
+    assert!(matches!(p.run_command("loop", ""), Err(PluginError::Timeout)));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+    assert!(matches!(p.run_command("echo", ""), Err(PluginError::Stopped)), "not reused after a trap");
+    let mut p = load(&e, Permissions::default());
+    assert!(p.run_command("memory", "").is_err());
+}

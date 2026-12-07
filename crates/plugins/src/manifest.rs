@@ -41,7 +41,7 @@ pub struct Permissions {
     pub network: Vec<String>,
     /// `project:read`, `project:write`.
     pub fs: Vec<String>,
-    /// `read`, `write`.
+    /// `read`: the text of open documents.
     pub documents: Vec<String>,
     pub secrets: bool,
 }
@@ -175,7 +175,7 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if let Some(bad) = m.permissions.fs.iter().find(|a| !["project:read", "project:write"].contains(&a.as_str())) {
         return Err(format!("permission de fichiers inconnue : {bad}"));
     }
-    if let Some(bad) = m.permissions.documents.iter().find(|a| !["read", "write"].contains(&a.as_str())) {
+    if let Some(bad) = m.permissions.documents.iter().find(|a| a.as_str() != "read") {
         return Err(format!("permission de documents inconnue : {bad}"));
     }
     let own = format!("{}.", m.id);

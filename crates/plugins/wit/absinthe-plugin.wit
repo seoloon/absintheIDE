@@ -1,0 +1,48 @@
+package absinthe:plugin@1.0.0;
+
+/// Everything a plugin can reach. Each function checks the permission the user granted.
+interface host {
+  /// Why a call was refused or failed.
+  variant error {
+    denied(string),
+    failed(string),
+  }
+  record output { code: option<s32>, stdout: string, stderr: string }
+  record request { method: string, url: string, headers: list<tuple<string, string>>, body: option<list<u8>> }
+  record response { status: u16, body: list<u8> }
+
+  /// Always allowed: written to the IDE's log.
+  log: func(message: string);
+  /// Always allowed: a notification.
+  notify: func(message: string);
+  /// Always allowed: the plugin's own key-value storage. `none` removes.
+  storage-get: func(key: string) -> option<string>;
+  storage-set: func(key: string, value: option<string>) -> result<_, error>;
+
+  /// `documents:read`.
+  document-text: func(path: string) -> result<string, error>;
+  /// `fs:project:read`. Paths are relative to the project.
+  read-file: func(path: string) -> result<list<u8>, error>;
+  list-dir: func(path: string) -> result<list<string>, error>;
+  /// `fs:project:write`.
+  write-file: func(path: string, data: list<u8>) -> result<_, error>;
+
+  /// `process:<program>`, in a trusted project. No shell.
+  run: func(program: string, args: list<string>, timeout-ms: u32) -> result<output, error>;
+  /// `network:<host>`. HTTPS only.
+  fetch: func(req: request) -> result<response, error>;
+  /// `secrets`: the plugin's own entries of the system keychain.
+  secret-get: func(name: string) -> result<option<string>, error>;
+  secret-set: func(name: string, value: option<string>) -> result<_, error>;
+}
+
+world plugin {
+  import host;
+
+  export activate: func() -> result<_, string>;
+  /// Arguments and result are JSON.
+  export run-command: func(id: string, args: string) -> result<string, string>;
+  /// `kind`: `document-saved`, `document-opened` or `project-opened`.
+  export on-event: func(kind: string, path: string);
+  export on-panel-message: func(panel: string, message: string) -> option<string>;
+}
