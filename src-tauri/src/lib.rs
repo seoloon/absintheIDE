@@ -173,6 +173,7 @@ pub fn run() {
             app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
             agents::setup(app.handle(), data_dir.clone(), config_dir.clone());
             update::setup(app.handle());
+            lsp::check_modules_after_update(app.handle());
             // The trusted folders, resolved in the background (`Trust::load` reads none: startup never waits on a share).
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move { project::resolve_trust(&handle, std::time::Duration::ZERO).await });
@@ -398,6 +399,8 @@ pub fn run() {
             quit::quit_app,
             update::update_state,
             update::update_check,
+            update::update_at_next_start,
+            lsp::take_module_notices,
             update::update_download,
             update::update_install,
             logs::log_frontend,

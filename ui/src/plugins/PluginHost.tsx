@@ -98,6 +98,10 @@ export function PluginHost() {
         else setNotices((all) => [...all.slice(-3), { id: ++id, plugin: "Plugin", message: `Ouvrez ${payload.path} pour le modifier.` }]);
       }
     });
+    const note = (plugin: string, message: string) => setNotices((all) => [...all.slice(-3), { id: ++id, plugin, message }]);
+    const offUpdates = getCurrentWebviewWindow().listen<number>("plugin-updates", (e) => note("Plugins", `${e.payload} mise(s) à jour disponible(s) : Réglages › Plugins.`));
+    // The first launch of a new version may have put a module aside.
+    const modules = setTimeout(() => void invoke<string[]>("take_module_notices").then((all) => all.forEach((m) => note("Modules", m)), () => {}), 4000);
     const output = (e: Event) => {
       const { title, text } = (e as CustomEvent<{ title: string; text: string }>).detail;
       void dialogs.confirm({ title, body: <pre className="selectable max-h-96 overflow-auto whitespace-pre-wrap text-xs">{text}</pre>, confirmLabel: "Fermer", destructive: false });
@@ -105,6 +109,8 @@ export function PluginHost() {
     window.addEventListener(OUTPUT, output);
     return () => {
       void off.then((f) => f());
+      void offUpdates.then((f) => f());
+      clearTimeout(modules);
       window.removeEventListener(OUTPUT, output);
     };
   }, [dock, dialogs, workspace.root]);

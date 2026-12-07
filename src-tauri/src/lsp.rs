@@ -612,6 +612,50 @@ pub async fn lsp_reset_module(app: AppHandle, core: State<'_, Core>, id: String)
     Ok(())
 }
 
+/// What the first launch of a new version did to the modules, shown once.
+static NOTICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Once per version of the IDE: an updated module now older than the shipped one is set aside, and an optional one
+/// older than the pinned version is mentioned (downloading it stays the user's click).
+pub fn check_modules_after_update(app: &AppHandle) {
+    let (core, version) = (app.state::<Core>(), app.package_info().version.to_string());
+    let (registry, dirs) = (core.lsp.registry().clone(), core.servers.clone());
+    let Some(updated) = dirs.updated.clone() else { return };
+    let marker = updated.join(".checked-version");
+    if !updated.is_dir() || std::fs::read_to_string(&marker).is_ok_and(|v| v == version) {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use absinthe_lsp::bundled_update::{older, pinned_version};
+        let all = |d: &Dirs| resolve::modules(&registry, d).into_iter().chain(absinthe_dap::launch::modules(d)).chain(git_module(d)).collect::<Vec<_>>();
+        let shipped = all(&Dirs { updated: None, bundled: dirs.bundled.clone() });
+        let manifest = dirs.bundled.as_ref().and_then(|b| std::fs::read_to_string(b.join("manifest.toml")).ok()).unwrap_or_default();
+        for m in all(&dirs).into_iter().filter(|m| m.source == resolve::Source::Updated) {
+            let Some(mine) = &m.version else { continue };
+            let bundled = shipped.iter().find(|s| s.id == m.id && s.source == resolve::Source::Bundled).and_then(|s| s.version.clone());
+            let note = match bundled {
+                Some(new) if older(mine, &new) => match replace_module(&updated, &m.id, None) {
+                    Ok(()) => format!("{} {mine} remplacé par la version {new} livrée avec l’IDE.", m.id),
+                    Err(e) => format!("{} {mine} est plus ancien que la version livrée {new} et n’a pas pu être mis de côté : {e}", m.id),
+                },
+                Some(_) => continue,
+                None => match pinned_version(&manifest, &m.id) {
+                    Some(new) if older(mine, &new) => format!("{} {new} est disponible (installé : {mine}) : Réglages › Modules.", m.id),
+                    _ => continue,
+                },
+            };
+            tracing::info!("module : {note}");
+            NOTICES.lock().unwrap().push(note);
+        }
+        let _ = std::fs::write(marker, version);
+    });
+}
+
+#[tauri::command]
+pub fn take_module_notices() -> Vec<String> {
+    std::mem::take(&mut NOTICES.lock().unwrap())
+}
+
 /// Rename and code actions: `window`'s project takes the edit, whole or not at all. `local`: URIs of the
 /// documents the window has an editor for; their changes come back for the window to apply (undoable).
 #[tauri::command]

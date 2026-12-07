@@ -326,6 +326,12 @@ pub struct Browse {
     errors: Vec<String>,
 }
 
+impl Browse {
+    pub fn updates(&self) -> usize {
+        self.updates.len()
+    }
+}
+
 /// Reads every index: what can be installed or updated. Versions an index withdrew are turned off.
 #[tauri::command]
 pub async fn plugins_browse(app: AppHandle) -> Result<Browse, String> {

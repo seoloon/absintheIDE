@@ -84,6 +84,14 @@ fn base_url() -> String {
 /// A download that sends nothing for this long is given up (the plugin sets no timeout on it).
 const STALL: Duration = Duration::from_secs(60);
 
+const AT_START: &str = "install-at-startup";
+
+#[tauri::command]
+pub fn update_at_next_start(app: AppHandle) -> Result<(), String> {
+    let dir = updates_dir(&app).ok_or("dossier des données introuvable")?;
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(AT_START), "")).map_err(|e| e.to_string())
+}
+
 fn updates_dir(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("updates"))
 }
@@ -152,6 +160,20 @@ pub fn setup(app: &AppHandle) {
         }
     }
     app.manage(Updates { inner: Mutex::new(Inner { snap: Snapshot { current, last_check: None, phase }, ..Inner::default() }) });
+    // « Au prochain démarrage »: asked once. The version is checked and verified again; anything that closing would
+    // lose leaves it ready, for the user to start.
+    if let Some(flag) = updates_dir(app).map(|d| d.join(AT_START))
+        && std::fs::remove_file(flag).is_ok()
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if check_now(&app, false).await.is_ok()
+                && let Err(e) = update_install(app, false).await
+            {
+                tracing::warn!("installation au démarrage : {e}");
+            }
+        });
+    }
     // A development build has nothing to update, unless a test server is given.
     if cfg!(debug_assertions) && std::env::var_os("ABSINTHE_UPDATE_BASE_URL").is_none() {
         return;
@@ -163,8 +185,18 @@ pub fn setup(app: &AppHandle) {
         loop {
             let mut wait = Duration::from_secs(24 * 3600);
             // A failed check (offline at that moment) is tried again within the hour, not the next day.
-            if settings(&app).await.update_auto_check && check_now(&app, false).await.is_err() {
-                wait = Duration::from_secs(3600);
+            if settings(&app).await.update_auto_check {
+                if check_now(&app, false).await.is_err() {
+                    wait = Duration::from_secs(3600);
+                }
+                // The plugins at the same moment (no index added: no request).
+                match crate::plugins::plugins_browse(app.clone()).await {
+                    Ok(found) if found.updates() > 0 => {
+                        let _ = app.emit("plugin-updates", found.updates());
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("mises à jour des plugins : {e}"),
+                }
             }
             tokio::time::sleep(wait).await;
         }
