@@ -89,6 +89,14 @@ fn find_program(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d.is_absolute()).map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
+fn configures_programs(path: &Path) -> bool {
+    path.components().any(|c| {
+        // Windows ignores case and trailing dots and spaces.
+        let name = c.as_os_str().to_string_lossy().trim_end_matches(['.', ' ']).to_ascii_lowercase();
+        [".git", ".absinthe", ".vscode", ".husky"].contains(&name.as_str()) || name.starts_with("git~")
+    })
+}
+
 impl State {
     fn deny<T>(&mut self, what: &str) -> Result<T, Error> {
         self.denied += 1;
@@ -116,6 +124,10 @@ impl State {
         let full = root.join(path);
         let existing = full.ancestors().find(|p| p.symlink_metadata().is_ok()).unwrap_or(&root);
         match existing.canonicalize() {
+            // Writing where Git, the IDE or an editor look for commands would be a way to run programs.
+            Ok(real) if write && (configures_programs(Path::new(path)) || real.strip_prefix(&root).is_ok_and(configures_programs)) => {
+                self.deny(&format!("écriture protégée : {path}"))
+            }
             Ok(real) if real.starts_with(&root) => Ok(full),
             _ => self.deny(&format!("chemin hors du projet : {path}")),
         }

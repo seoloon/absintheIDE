@@ -117,3 +117,14 @@ fn a_runaway_or_greedy_plugin_is_stopped() {
     let mut p = load(&e, Permissions::default());
     assert!(p.run_command("memory", "").is_err());
 }
+
+#[test]
+fn write_permission_does_not_reach_what_makes_code_run() {
+    let e = env();
+    std::fs::create_dir_all(e.dir.path().join("project/.git/hooks")).unwrap();
+    let mut p = load(&e, permissions(&["project:write"]));
+    for path in [".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".absinthe/run.toml", ".git./config", ".vscode/tasks.json"] {
+        assert!(p.run_command("write", path).unwrap().is_err(), "{path}");
+    }
+    assert!(!e.dir.path().join("project/.git/hooks/pre-commit").exists());
+}
