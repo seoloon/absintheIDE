@@ -19,9 +19,9 @@ mod wit {
 use wit::absinthe::plugin::host::{Error, Output, Request, Response};
 
 const TICK: Duration = Duration::from_millis(100);
-/// Ticks a command or a panel message may run; events and activation get less.
+/// Ticks a command may run; activation gets less.
 const COMMAND: u64 = 50;
-const EVENT: u64 = 10;
+const ACTIVATE: u64 = 10;
 const MEMORY: usize = 256 << 20;
 const FILE: u64 = 20 << 20;
 const OUTPUT: u64 = 1 << 20;
@@ -308,10 +308,10 @@ impl Runtime {
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
-        store.set_epoch_deadline(EVENT);
+        store.set_epoch_deadline(ACTIVATE);
         let bindings = Bindings::instantiate(&mut store, &component, &linker).map_err(err)?;
         let mut plugin = Plugin { store, bindings, stopped: false };
-        plugin.call(EVENT, |b, s| b.call_activate(s))?.map_err(PluginError::Load)?;
+        plugin.call(ACTIVATE, |b, s| b.call_activate(s))?.map_err(PluginError::Load)?;
         Ok(plugin)
     }
 }
@@ -340,14 +340,6 @@ impl Plugin {
 
     pub fn run_command(&mut self, id: &str, args: &str) -> Result<Result<String, String>, PluginError> {
         self.call(COMMAND, |b, s| b.call_run_command(s, id, args))
-    }
-
-    pub fn on_event(&mut self, kind: &str, path: &str) -> Result<(), PluginError> {
-        self.call(EVENT, |b, s| b.call_on_event(s, kind, path))
-    }
-
-    pub fn panel_message(&mut self, panel: &str, message: &str) -> Result<Option<String>, PluginError> {
-        self.call(COMMAND, |b, s| b.call_on_panel_message(s, panel, message))
     }
 
     /// How many calls were refused since it was loaded.

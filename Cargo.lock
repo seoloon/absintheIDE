@@ -13,6 +13,7 @@ dependencies = [
  "absinthe-docker",
  "absinthe-git",
  "absinthe-lsp",
+ "absinthe-plugins",
  "absinthe-project",
  "absinthe-remote",
  "absinthe-search",

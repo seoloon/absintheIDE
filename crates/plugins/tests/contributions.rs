@@ -25,8 +25,8 @@ fn theme_values_must_be_colors() {
 
 #[test]
 fn contributions_are_merged_and_conflicts_reported() {
-    let one = format!("id=\"a.one\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\nthemes=[{{id=\"t\",label=\"T\",kind=\"dark\",tokens=\"t.json\"}}]\nkeybindings=[{{command=\"a.one.go\",key=\"F6\"}}]\ncommands=[{{id=\"a.one.go\",title=\"Go\",wasm=true}}]\n");
-    let two = format!("id=\"a.two\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\nkeybindings=[{{command=\"a.two.go\",key=\"F6\"}}]\ncommands=[{{id=\"a.two.go\",title=\"Go\",wasm=true}}]\n");
+    let one = format!("id=\"a.one\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\nthemes=[{{id=\"t\",label=\"T\",kind=\"dark\",tokens=\"t.json\"}}]\ncommands=[{{id=\"a.one.go\",title=\"Go\",wasm=true}}]\n");
+    let two = format!("id=\"a.two\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\ncommands=[{{id=\"a.two.go\",title=\"Go\",wasm=true}}]\n");
     let (one, two) = (one.replace("[contributes]", "wasm=\"p.wasm\"\n[contributes]"), two.replace("[contributes]", "wasm=\"p.wasm\"\n[contributes]"));
     let language = "[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\n";
     let (d1, m1) = dir_with(&one, &[("l.toml", language), ("t.json", "{\"--color-surface\":\"#000\"}")]);
@@ -34,8 +34,6 @@ fn contributions_are_merged_and_conflicts_reported() {
     let merged = merge(&[(&m1, d1.path()), (&m2, d2.path())]);
     assert_eq!(merged.themes.len(), 1);
     assert_eq!(merged.commands.len(), 2);
-    assert_eq!(merged.keybindings.len(), 1, "the first plugin keeps the key");
-    assert!(merged.problems.iter().any(|p| p.plugin == "a.two" && p.message.contains("F6")), "{:?}", merged.problems);
     assert!(merged.problems.iter().any(|p| p.plugin == "a.two" && p.message.contains("lua")));
 }
 

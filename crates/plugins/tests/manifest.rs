@@ -22,8 +22,6 @@ fs = ["project:read"]
 languages = "languages.toml"
 themes = [{ id = "nuit", label = "Nuit", kind = "dark", tokens = "themes/nuit.json" }]
 commands = [{ id = "seoloon.lua.run", title = "Run", terminal = ["lua", "${file}"] }]
-menus = [{ where = "editor", command = "seoloon.lua.run" }]
-panels = [{ id = "view", title = "View", entry = "panels/view/index.html" }]
 "#;
 
 fn plugin(id: &str, extra: &str) -> Manifest {
@@ -48,10 +46,9 @@ fn rejects_what_could_escape_or_lie() {
         "wasm = \"../x.wasm\"",
         "wasm = \"C:/x.wasm\"",
         "[contributes]\nlanguages = \"/etc/passwd\"",
-        // A command of another plugin's namespace, a program not asked for, a menu on a foreign command.
+        // A command of another plugin's namespace, a program not asked for.
         "[contributes]\ncommands = [{ id = \"other.x.run\", title = \"t\", wasm = true }]",
         "[contributes]\ncommands = [{ id = \"a.b.run\", title = \"t\", terminal = [\"rm\"] }]",
-        "[contributes]\nmenus = [{ where = \"editor\", command = \"save\" }]",
         "[permissions]\nprocess = [\"/bin/sh\"]",
     ] {
         assert!(base("a.b", extra).is_err(), "{extra}");

@@ -76,11 +76,7 @@ pub struct Contributes {
     /// A file in the `languages.toml` format.
     pub languages: Option<String>,
     pub themes: Vec<ThemeDecl>,
-    pub keybindings: Vec<Keybinding>,
-    pub snippets: Vec<SnippetDecl>,
     pub commands: Vec<CommandDecl>,
-    pub menus: Vec<Menu>,
-    pub panels: Vec<PanelDecl>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -95,20 +91,6 @@ pub struct ThemeDecl {
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct Keybinding {
-    pub command: String,
-    pub key: String,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct SnippetDecl {
-    pub language: String,
-    pub path: String,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub struct CommandDecl {
     pub id: String,
     pub title: String,
@@ -117,23 +99,6 @@ pub struct CommandDecl {
     /// Handled by the plugin's WebAssembly.
     #[serde(default)]
     pub wasm: bool,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Menu {
-    /// `editor`, `editor-tab`, `explorer` or `problems`.
-    #[serde(rename = "where")]
-    pub place: String,
-    pub command: String,
-}
-
-#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct PanelDecl {
-    pub id: String,
-    pub title: String,
-    pub entry: String,
 }
 
 /// `[a-z0-9-]`, not empty: safe as a folder name, a URL host label and a keychain service part.
@@ -162,11 +127,11 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if !is_id(&m.id) {
         return Err(format!("identifiant invalide « {} » (éditeur.nom en [a-z0-9-])", m.id));
     }
-    let files = m.wasm.iter().chain(c.languages.iter()).chain(c.themes.iter().map(|t| &t.tokens)).chain(c.snippets.iter().map(|s| &s.path)).chain(c.panels.iter().map(|p| &p.entry));
+    let files = m.wasm.iter().chain(c.languages.iter()).chain(c.themes.iter().map(|t| &t.tokens));
     if let Some(bad) = files.into_iter().find(|f| !is_inside(f)) {
         return Err(format!("chemin hors du plugin : {bad}"));
     }
-    if let Some(bad) = m.permissions.process.iter().find(|p| p.is_empty() || p.contains(['/', '\\', ':'])) {
+    if let Some(bad) = m.permissions.process.iter().find(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))) {
         return Err(format!("programme à nommer sans chemin : {bad}"));
     }
     if let Some(bad) = m.permissions.network.iter().find(|h| h.is_empty() || !h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')) {
@@ -194,18 +159,8 @@ fn validate(m: &Manifest) -> Result<(), String> {
             None => {}
         }
     }
-    let known = |id: &str| c.commands.iter().any(|x| x.id == id);
-    if let Some(menu) = c.menus.iter().find(|x| !known(&x.command) || !["editor", "editor-tab", "explorer", "problems"].contains(&x.place.as_str())) {
-        return Err(format!("menu invalide : {} / {}", menu.place, menu.command));
-    }
-    if let Some(k) = c.keybindings.iter().find(|k| !known(&k.command)) {
-        return Err(format!("raccourci sur une commande d'un autre : {}", k.command));
-    }
     if let Some(t) = c.themes.iter().find(|t| !is_name(&t.id) || !["dark", "light"].contains(&t.kind.as_str())) {
         return Err(format!("thème invalide : {}", t.id));
-    }
-    if let Some(p) = c.panels.iter().find(|p| !is_name(&p.id)) {
-        return Err(format!("panneau invalide : {}", p.id));
     }
     Ok(())
 }

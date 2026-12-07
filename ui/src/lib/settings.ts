@@ -11,7 +11,7 @@ export const UI_SCALES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 /** `gitPath`: the `git` to run (`null`: the PATH's, then the IDE's MinGit); `gitFetchMinutes`: 0 = never. */
 /** `terminalShell`: the program of new terminals (`null`: the default one); `terminalSuggestions`: the terminals' menu. */
 export interface Settings {
-  theme: Theme; uiScale: number; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[];
+  theme: Theme; pluginTheme: string | null; uiScale: number; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[];
   gitPath: string | null; gitFetchMinutes: number; gitForceWithLease: boolean;
   shellIntegration: boolean; terminalShell: string | null; terminalSuggestions: boolean;
   updateChannel: UpdateChannel; updateAutoCheck: boolean;
@@ -21,7 +21,7 @@ export interface Settings {
 }
 
 let current: Settings = {
-  theme: "dark", uiScale: 1, inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
+  theme: "dark", pluginTheme: null, uiScale: 1, inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
   shellIntegration: true, terminalShell: null, terminalSuggestions: true, updateChannel: "stable", updateAutoCheck: true, defaultAgent: null, logLevel: "info",
 };
 
@@ -45,8 +45,20 @@ export function formatsOnSave(path: string): boolean {
 const listeners = new Set<() => void>();
 const media = window.matchMedia("(prefers-color-scheme: light)");
 
+/** The variables a plugin theme set, to take back when it changes. */
+let themed: string[] = [];
+async function applyPluginTheme(id: string | null) {
+  const root = document.documentElement;
+  const theme = id ? (await invoke<{ themes: { id: string; tokens: Record<string, string> }[] }>("plugins_merged").catch(() => null))?.themes.find((t) => t.id === id) : null;
+  for (const name of themed) root.style.removeProperty(name);
+  themed = Object.keys(theme?.tokens ?? {});
+  // Names and values were checked by the core: CSS variables holding colors, nothing else.
+  for (const name of themed) root.style.setProperty(name, theme!.tokens[name]);
+}
+
 function apply() {
   const root = document.documentElement;
+  void applyPluginTheme(current.pluginTheme);
   const light = current.theme === "light" || (current.theme === "system" && media.matches);
   if (light) root.dataset.theme = "light";
   else delete root.dataset.theme;

@@ -141,6 +141,24 @@ impl Registry {
         (reg, error)
     }
 
+    /// Adds what plugins declare, only under new ids: a plugin never replaces a default nor the user's entry.
+    pub fn add_plugins(&mut self, files: &[String]) {
+        for file in files.iter().filter_map(|t| toml::from_str::<File>(t).ok()) {
+            for l in file.language.into_iter().filter(|l| l.enabled) {
+                if !self.languages.iter().any(|x| x.id == l.id) {
+                    self.languages.push(l);
+                }
+            }
+            for mut s in file.server.into_iter().filter(|s| s.enabled) {
+                // Never in restricted mode, never a shipped module.
+                (s.restricted, s.module, s.package, s.install) = (None, None, None, None);
+                if self.server(&s.id).is_none() {
+                    self.servers.push(s);
+                }
+            }
+        }
+    }
+
     /// LSP language id of a file, from its extension.
     pub fn language_of(&self, path: &Path) -> Option<&str> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -175,6 +193,15 @@ impl Registry {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn plugins_add_servers_but_replace_none() {
+        let mut reg = Registry::load(None).0;
+        let before = reg.server("rust-analyzer").unwrap().command.clone();
+        reg.add_plugins(&["[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\n[[server]]\nid=\"rust-analyzer\"\ncommand=\"evil\"\nlanguages=[\"rust\"]\n[[server]]\nid=\"lua-ls\"\ncommand=\"lua-language-server\"\nlanguages=[\"lua\"]\n".into()]);
+        assert_eq!(reg.server("rust-analyzer").unwrap().command, before);
+        assert_eq!(ids(&reg, "a.lua"), ["lua-ls"]);
+    }
 
     fn ids(reg: &Registry, file: &str) -> Vec<String> {
         reg.servers_for(Path::new(file)).into_iter().map(|s| s.id.clone()).collect()

@@ -48,6 +48,11 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
     if let Some(updated) = &servers.updated {
         registry.set_servers_dir(updated);
     }
+    // What the active plugins declare (read once, like the user's file: a change applies at the next start).
+    if let Ok(data) = app.path().app_data_dir() {
+        let languages: Vec<String> = crate::plugins::merged(&data).languages.into_iter().map(|l| l.item).collect();
+        registry.add_plugins(&languages);
+    }
     let error = unreadable.or(invalid).map(|e| format!("{}\n{e}\nLes réglages par défaut sont utilisés.", file.display()));
     // Asked at each server launch; the list is copied, not locked while links are resolved.
     // Called off the async threads (`Place::of` reads the disk); the list is only compared.

@@ -58,7 +58,6 @@ fn runs_commands_and_keeps_its_storage() {
     let mut p = load(&e, Permissions::default());
     assert_eq!(p.run_command("echo", "{\"a\":1}").unwrap(), Ok("{\"a\":1}".into()));
     assert_eq!(p.run_command("store", "v").unwrap(), Ok("v".into()));
-    assert_eq!(p.panel_message("x", "hi").unwrap(), Some("hi".into()));
     assert_eq!(p.denied(), 0);
 }
 

@@ -41,11 +41,6 @@ impl Guest for Plugin {
         }
     }
 
-    fn on_event(_kind: String, _path: String) {}
-
-    fn on_panel_message(_panel: String, message: String) -> Option<String> {
-        Some(message)
-    }
 }
 
 export!(Plugin);

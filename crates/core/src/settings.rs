@@ -46,6 +46,8 @@ pub struct Settings {
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
     pub theme: Theme,
+    /// A theme of a plugin (`<plugin>/<theme>`), applied over `theme`.
+    pub plugin_theme: Option<String>,
     /// « Taille de l'interface »: the whole interface's zoom factor (0.5 to 2, 1 by default).
     pub ui_scale: f64,
     /// Types and parameter names shown in the code by the language server.
@@ -82,6 +84,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             extra: Default::default(),
             theme: Theme::default(),
+            plugin_theme: None,
             ui_scale: 1.0,
             inlay_hints: true,
             clippy_check: false,
@@ -165,7 +168,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { version: SETTINGS_VERSION, extra: Default::default(), theme: Theme::System, ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()) };
+        let s = Settings { version: SETTINGS_VERSION, extra: Default::default(), theme: Theme::System, plugin_theme: Some("a.b/c".into()), ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()) };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }

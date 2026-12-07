@@ -24,6 +24,7 @@ mod term_complete;
 mod terminals;
 mod update;
 mod logs;
+mod plugins;
 mod diagnostics;
 mod watcher;
 mod windows;
@@ -137,6 +138,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(chrome::TrafficLights::default())
+        .manage(plugins::Plugins::default())
         .manage(watcher::Watchers::default())
         .manage(git::Picked::default())
         // Fires only for the macOS app menu (no menu elsewhere).
@@ -402,6 +404,12 @@ pub fn run() {
             settings::settings_export,
             settings::settings_import_preview,
             settings::settings_import,
+            plugins::plugins_list,
+            plugins::plugins_merged,
+            plugins::plugin_plan,
+            plugins::plugin_change,
+            plugins::plugin_run_command,
+            plugins::plugin_run_terminal,
             agents::agents_detect,
             agents::sessions_list,
             agents::agents_specs,

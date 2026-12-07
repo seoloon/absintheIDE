@@ -42,7 +42,4 @@ world plugin {
   export activate: func() -> result<_, string>;
   /// Arguments and result are JSON.
   export run-command: func(id: string, args: string) -> result<string, string>;
-  /// `kind`: `document-saved`, `document-opened` or `project-opened`.
-  export on-event: func(kind: string, path: string);
-  export on-panel-message: func(panel: string, message: string) -> option<string>;
 }

@@ -8,17 +8,13 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 
-use crate::manifest::{CommandDecl, Manifest, Menu, PanelDecl};
+use crate::manifest::{CommandDecl, Manifest};
 
 #[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Merged {
     pub themes: Vec<Theme>,
-    pub keybindings: Vec<Owned<crate::manifest::Keybinding>>,
     pub commands: Vec<Owned<CommandDecl>>,
-    pub menus: Vec<Owned<Menu>>,
-    pub panels: Vec<Owned<PanelDecl>>,
-    pub snippets: Vec<Snippets>,
     /// `languages.toml` texts, one per plugin, in merge order.
     pub languages: Vec<Owned<String>>,
     pub problems: Vec<Problem>,
@@ -37,13 +33,6 @@ pub struct Theme {
     pub label: String,
     pub kind: String,
     pub tokens: BTreeMap<String, String>,
-}
-
-#[derive(Serialize, Debug)]
-pub struct Snippets {
-    pub plugin: String,
-    pub language: String,
-    pub json: serde_json::Value,
 }
 
 #[derive(Serialize, Debug)]
@@ -79,7 +68,7 @@ fn read(dir: &Path, file: &str) -> Result<String, String> {
 
 pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
     let mut out = Merged::default();
-    let (mut keys, mut languages) = (BTreeMap::<String, String>::new(), BTreeSet::<String>::new());
+    let mut languages = BTreeSet::<String>::new();
     for (m, dir) in active {
         let mut problem = |message: String| out.problems.push(Problem { plugin: m.id.clone(), message });
         let c = &m.contributes;
@@ -87,12 +76,6 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
             match read(dir, &t.tokens).and_then(|text| validate_theme(&serde_json::from_str(&text).map_err(|e| e.to_string())?)) {
                 Ok(tokens) => out.themes.push(Theme { id: format!("{}/{}", m.id, t.id), label: t.label.clone(), kind: t.kind.clone(), tokens }),
                 Err(e) => problem(format!("thème {} : {e}", t.id)),
-            }
-        }
-        for s in &c.snippets {
-            match read(dir, &s.path).and_then(|text| serde_json::from_str(&text).map_err(|e| e.to_string())) {
-                Ok(json) => out.snippets.push(Snippets { plugin: m.id.clone(), language: s.language.clone(), json }),
-                Err(e) => problem(format!("extraits {} : {e}", s.path)),
             }
         }
         if let Some(file) = &c.languages {
@@ -104,18 +87,7 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
                 Err(e) => problem(e),
             }
         }
-        for k in &c.keybindings {
-            match keys.get(&k.key.to_lowercase()) {
-                Some(other) => problem(format!("raccourci {} déjà pris par {other}", k.key)),
-                None => {
-                    keys.insert(k.key.to_lowercase(), m.id.clone());
-                    out.keybindings.push(Owned { plugin: m.id.clone(), item: k.clone() });
-                }
-            }
-        }
         out.commands.extend(c.commands.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
-        out.menus.extend(c.menus.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
-        out.panels.extend(c.panels.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
     }
     out
 }

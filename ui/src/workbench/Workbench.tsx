@@ -26,6 +26,7 @@ import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { TrustBanner } from "./TrustBanner";
 import { CrashBanner } from "./CrashBanner";
+import { PluginCommands } from "../plugins/PluginCommands";
 import { withBoundary } from "../lib/ErrorBoundary";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
@@ -348,6 +349,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         <StatusBar win={win} />
       </div>
       <BuiltinCommands />
+      <PluginCommands />
       {palette && <Palette key={palette.key} tab={palette.tab} text={palette.text} onClose={() => setPalette(null)} />}
     </WorkbenchContext.Provider>
   );
