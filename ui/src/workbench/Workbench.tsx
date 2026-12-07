@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FunctionComponent } from "react";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from "dockview-react";
 import { useDialogs } from "@coresys/cscl-ui";
 import { EditorView } from "@codemirror/view";
@@ -25,6 +25,8 @@ import { ActivityBar } from "./ActivityBar";
 import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { TrustBanner } from "./TrustBanner";
+import { CrashBanner } from "./CrashBanner";
+import { withBoundary } from "../lib/ErrorBoundary";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
 import { isMac, windowLeaves, type ShortcutId } from "./keymap";
@@ -65,12 +67,14 @@ function Welcome(_: IDockviewPanelProps) {
   );
 }
 
-const components = {
+const panels = {
   welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
   git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel, dependencies: DependenciesPanel, docker: DockerPanel, dbExplorer: DbExplorer, sqlConsole: SqlConsole,
   agentConversation: ConversationPanel, agentSessions: SessionsPanel, agentSettings: SessionSettingsPanel,
 };
+
+const components = Object.fromEntries(Object.entries(panels).map(([k, v]) => [k, withBoundary(v as FunctionComponent<IDockviewPanelProps>)]));
 
 const kindOf = (p: { params?: unknown }) => (p.params as { info?: { kind: { type: string } } } | undefined)?.info?.kind.type;
 const isFiles = (p: { params?: unknown }) => kindOf(p) === "files";
@@ -320,6 +324,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     <WorkbenchContext.Provider value={value}>
       <div className="flex h-full flex-col bg-bg">
         <TitleRow windowCount={win?.windowCount ?? 1} />
+        <CrashBanner />
         <TrustBanner />
         <div className="flex min-h-0 flex-1 gap-2 px-3 pt-2">
           <ActivityBar

@@ -15,13 +15,14 @@ export interface Settings {
   gitPath: string | null; gitFetchMinutes: number; gitForceWithLease: boolean;
   shellIntegration: boolean; terminalShell: string | null; terminalSuggestions: boolean;
   updateChannel: UpdateChannel; updateAutoCheck: boolean;
+  logLevel: "error" | "warn" | "info" | "debug";
   /** « Agent par défaut »: the agent « Corriger avec l'agent » starts (`null`: the first installed). */
   defaultAgent: string | null;
 }
 
 let current: Settings = {
   theme: "dark", uiScale: 1, inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
-  shellIntegration: true, terminalShell: null, terminalSuggestions: true, updateChannel: "stable", updateAutoCheck: true, defaultAgent: null,
+  shellIntegration: true, terminalShell: null, terminalSuggestions: true, updateChannel: "stable", updateAutoCheck: true, defaultAgent: null, logLevel: "info",
 };
 
 /** « Formater à l'enregistrement », by language: the files of each. */

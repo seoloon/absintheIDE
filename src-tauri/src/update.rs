@@ -279,7 +279,7 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
                 let (v, b) = (version.clone(), bytes.clone());
                 // Not kept (disk full): the update still installs from memory.
                 if let Ok(Err(e)) = tauri::async_runtime::spawn_blocking(move || keep_package(&dir, &v, &b)).await {
-                    eprintln!("mise à jour non gardée sur le disque : {e}");
+                    tracing::warn!("mise à jour non gardée sur le disque : {e}");
                 }
             }
             set(&app, |i| {
@@ -342,7 +342,7 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
         Ok(()) => app.restart(),
         Err(e) => {
             // The servers are stopped: start again rather than leave a half-alive IDE (« Relancer l'installation » is offered).
-            eprintln!("update install failed: {e}");
+            tracing::warn!("update install failed: {e}");
             app.restart()
         }
     }

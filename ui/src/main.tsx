@@ -9,6 +9,9 @@ import "./theme.css";
 import { installSettings } from "./lib/settings";
 import { installKeybindings } from "./workbench/shortcuts";
 import App from "./App";
+import { installErrorReporting } from "./lib/reportError";
+
+installErrorReporting();
 
 void installSettings();
 void installKeybindings();

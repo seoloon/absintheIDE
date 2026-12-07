@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
+import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, Copy, Eraser, RotateCw } from "lucide-react";
 import { Button, DropdownMenu, useContextMenu, type MenuEntry } from "@coresys/cscl-ui";
 import { core, onCore } from "../lib/core";
@@ -14,6 +15,8 @@ import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, st
 const KEYBINDINGS = "keybindings.json";
 /** The agents' stderr, each line naming its session. */
 export const AGENTS_OUTPUT = "Agents";
+/** The IDE's own log (its end, read when chosen). */
+export const IDE_OUTPUT = "Absinthe";
 
 /** Like the core's log (256 KiB). */
 const CAP = 256 * 1024;
@@ -31,6 +34,11 @@ function useServerLog(windowLabel: string, server: string | null): [string, () =
   useEffect(() => {
     setText("");
     if (!server || server === CONFIG || server === KEYBINDINGS) return;
+    if (server === IDE_OUTPUT) {
+      let current = true;
+      void invoke<string>("logs_read").then((log) => current && setText(log), () => {});
+      return () => { current = false; };
+    }
     let alive = true;
     let early: string[] | null = []; // events received before the log itself
     const git = server === GIT_OUTPUT;
@@ -58,16 +66,16 @@ export function OutputPanel(props: IDockviewPanelProps) {
   const chosen = useOutputEntry();
   const keys = projectServers(servers, workspace.root).map(([k]) => k);
   const keysError = useKeybindings().error;
-  const entries = [...(servers.configError ? [CONFIG] : []), ...(keysError ? [KEYBINDINGS] : []), ...keys, GIT_OUTPUT, AGENTS_OUTPUT];
+  const entries = [...(servers.configError ? [CONFIG] : []), ...(keysError ? [KEYBINDINGS] : []), ...keys, GIT_OUTPUT, AGENTS_OUTPUT, IDE_OUTPUT];
   const entry = chosen && entries.includes(chosen) ? chosen : entries[0] ?? null;
   const [log, clearLog] = useServerLog(windowLabel, entry);
   const menu = useContextMenu();
   const fail = useFail();
   const text = entry === CONFIG ? servers.configError ?? "" : entry === KEYBINDINGS ? keysError ?? "" : log;
-  const state = entry && entry !== CONFIG && entry !== KEYBINDINGS && entry !== GIT_OUTPUT && entry !== AGENTS_OUTPUT ? servers.states.get(entry) : undefined;
+  const state = entry && entry !== CONFIG && entry !== KEYBINDINGS && entry !== GIT_OUTPUT && entry !== AGENTS_OUTPUT && entry !== IDE_OUTPUT ? servers.states.get(entry) : undefined;
 
   // Several roots of one server: the root's folder tells them apart.
-  const name = (k: string) => (k === CONFIG || k === KEYBINDINGS || k === GIT_OUTPUT || k === AGENTS_OUTPUT ? k : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
+  const name = (k: string) => (k === CONFIG || k === KEYBINDINGS || k === GIT_OUTPUT || k === AGENTS_OUTPUT || k === IDE_OUTPUT ? k : keys.filter((o) => serverId(o) === serverId(k)).length > 1 ? `${serverId(k)} · ${baseName(serverRoot(k))}` : serverId(k));
   const items: MenuEntry[] = entries.map((k) => ({ type: "checkbox-item", key: k, label: name(k), checked: k === entry, onSelect: () => selectOutput(k) }));
 
   // Follows the end of the log unless the user scrolled up (also after lines arrived while the tab was hidden).

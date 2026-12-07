@@ -587,7 +587,7 @@ impl Agents {
         let (given, missing) = mcp::resolve(&loaded.servers, &|key| secrets.get(key).ok().flatten());
         // Left out, not silently: the log says which servers the session starts without.
         if !missing.is_empty() || !loaded.unconfirmed.is_empty() {
-            eprintln!("MCP : serveurs non donnés à la session — secret absent : {missing:?} ; fichier du projet non confirmé : {:?}", loaded.unconfirmed);
+            tracing::warn!("MCP : serveurs non donnés à la session — secret absent : {missing:?} ; fichier du projet non confirmé : {:?}", loaded.unconfirmed);
         }
         Ok(given)
     }

@@ -43,7 +43,7 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
     };
     let (mut registry, invalid) = Registry::load(user.as_deref());
     for module in absinthe_lsp::resolve::retire_outdated(&registry, servers) {
-        eprintln!("module {module} : la version livrée remplace la mise à jour plus ancienne");
+        tracing::warn!("module {module} : la version livrée remplace la mise à jour plus ancienne");
     }
     if let Some(updated) = &servers.updated {
         registry.set_servers_dir(updated);
@@ -392,7 +392,7 @@ pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_,
     let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(key.root.display().to_string()), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
-            eprintln!("installation de {} : commande non tapée : {e}", key.server);
+            tracing::warn!("installation de {} : commande non tapée : {e}", key.server);
             format!("La commande d'installation n'a pas pu être tapée dans le terminal : {e}")
         })?;
     }

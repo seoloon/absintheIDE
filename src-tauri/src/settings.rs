@@ -28,6 +28,7 @@ pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Setti
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
+    crate::logs::set_level(&settings.log_level);
     // Theme or interface size changes are none of the servers' business.
     if before.clippy_check != settings.clippy_check {
         apply_to_servers(&core.lsp, &settings);
@@ -79,7 +80,7 @@ pub fn watch_keybindings(app: &AppHandle, file: PathBuf) -> KeybindingsFile {
         Some(w)
     });
     if watcher.is_none() {
-        eprintln!("keybindings.json not watched: {}", file.display());
+        tracing::warn!("keybindings.json not watched: {}", file.display());
     }
     let (app, path) = (app.clone(), file.clone());
     // Ends with the app (the watcher, and so the sender, lives as long).

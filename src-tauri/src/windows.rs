@@ -273,7 +273,7 @@ fn write_layout(app: &AppHandle, ws: WorkspaceId) {
     let store = app.state::<Core>().store.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = store.save_layout(&root, &layout) {
-            eprintln!("layout not saved for {}: {e}", root.display());
+            tracing::warn!("layout not saved for {}: {e}", root.display());
         }
     });
 }

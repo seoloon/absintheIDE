@@ -32,10 +32,10 @@ pub fn watch(app: &AppHandle, ws: WorkspaceId, root: PathBuf) {
     });
     let mut watcher = match watcher {
         Ok(w) => w,
-        Err(e) => return eprintln!("watcher unavailable for {}: {e}", root.display()),
+        Err(e) => return tracing::warn!("watcher unavailable for {}: {e}", root.display()),
     };
     if let Err(e) = watcher.watch(&root, RecursiveMode::Recursive) {
-        return eprintln!("cannot watch {}: {e}", root.display());
+        return tracing::warn!("cannot watch {}: {e}", root.display());
     }
     app.state::<Watchers>().0.lock().unwrap().insert(ws, Box::new(watcher));
     pump(app, ws, rx);

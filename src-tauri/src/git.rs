@@ -373,7 +373,7 @@ fn watch_git_dir(app: &AppHandle, ws: WorkspaceId, root: &Path, repo: &Repo) -> 
     })
     .ok()?;
     if let Err(e) = watcher.watch(&dir, RecursiveMode::Recursive) {
-        eprintln!("cannot watch {}: {e}", dir.display());
+        tracing::warn!("cannot watch {}: {e}", dir.display());
         return None;
     }
     Some(watcher)

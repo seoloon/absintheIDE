@@ -23,6 +23,7 @@ mod status;
 mod term_complete;
 mod terminals;
 mod update;
+mod logs;
 mod watcher;
 mod windows;
 
@@ -124,7 +125,7 @@ pub fn run() {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = projects::open_project(app, path, None, projects::Target::NewWindow).await {
-                        eprintln!("open from second instance failed: {e}");
+                        tracing::warn!("open from second instance failed: {e}");
                     }
                 });
             } else if let Some(w) = app.webview_windows().values().next() {
@@ -149,14 +150,15 @@ pub fn run() {
     let app = builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
+            logs::init(app.handle(), &absinthe_core::persist::Store::new(data_dir.clone()).load_settings().log_level);
             // Before anything reads the data: the previous identifier's folders are copied once (never moved).
             let config_home = app.path().app_config_dir()?;
             let shipped = app.config().identifier == absinthe_core::migrate::IDENTIFIER;
             for dir in std::iter::once(&data_dir).chain((config_home != data_dir).then_some(&config_home)).filter(|_| shipped) {
                 match absinthe_core::migrate::migrate_data_dir(&absinthe_core::migrate::old_dir_of(dir), dir) {
-                    Ok(Some(r)) => eprintln!("données de {} copiées ({} fichiers, {} échecs)", r.from.display(), r.copied, r.failed.len()),
+                    Ok(Some(r)) => tracing::warn!("données de {} copiées ({} fichiers, {} échecs)", r.from.display(), r.copied, r.failed.len()),
                     Ok(None) => {}
-                    Err(e) => eprintln!("migration des données de {} impossible : {e}", dir.display()),
+                    Err(e) => tracing::warn!("migration des données de {} impossible : {e}", dir.display()),
                 }
             }
             let config_dir = lsp::config_dir(config_home);
@@ -389,6 +391,11 @@ pub fn run() {
             update::update_check,
             update::update_download,
             update::update_install,
+            logs::log_frontend,
+            logs::logs_read,
+            logs::logs_open_folder,
+            logs::last_crash,
+            logs::dismiss_crash,
             agents::agents_detect,
             agents::sessions_list,
             agents::agents_specs,

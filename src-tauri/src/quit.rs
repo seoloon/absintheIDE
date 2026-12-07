@@ -76,7 +76,7 @@ pub async fn wind_down(app: &AppHandle) {
         breakpoints.save_closed();
         for (root, layout) in layouts {
             if let Err(e) = store.save_layout(&root, &layout) {
-                eprintln!("layout not saved for {}: {e}", root.display());
+                tracing::warn!("layout not saved for {}: {e}", root.display());
             }
         }
     })

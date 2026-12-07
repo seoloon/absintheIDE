@@ -136,7 +136,7 @@ pub async fn search_start(app: AppHandle, core: State<'_, Core>, window: WindowI
             match result {
                 Ok(summary) => send(true, summary.truncated, None),
                 Err(e) => {
-                    eprintln!("search {id}: {e}");
+                    tracing::warn!("search {id}: {e}");
                     send(true, false, Some(e));
                 }
             }
