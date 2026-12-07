@@ -91,7 +91,8 @@ impl Host for AppHost {
         // No redirect followed: the host that was checked is the one reached.
         let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
         let mut request = client.request(method, url);
-        for (name, value) in headers {
+        // `Host` would name another site than the one that was allowed.
+        for (name, value) in headers.iter().filter(|(n, _)| !n.eq_ignore_ascii_case("host")) {
             request = request.header(name, value);
         }
         if let Some(body) = body {

@@ -56,6 +56,9 @@ async function applyPluginTheme(id: string | null) {
   for (const name of themed) root.style.setProperty(name, theme!.tokens[name]);
 }
 
+// A plugin disabled or removed takes its theme with it.
+if (typeof window !== "undefined") window.addEventListener("absinthe:plugins", () => void applyPluginTheme(current.pluginTheme));
+
 function apply() {
   const root = document.documentElement;
   void applyPluginTheme(current.pluginTheme);

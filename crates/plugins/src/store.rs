@@ -198,7 +198,7 @@ impl Store {
             let staging = self.staging(source)?;
             // The manifest that was accepted is the one installed.
             let m = load(&staging)?;
-            if m.version.to_string() != plan.version || m.id != plan.id || m.permissions.list().iter().any(|p| !state.granted.contains(p) && plan.new_permissions.contains(p)) {
+            if m.version.to_string() != plan.version || m.id != plan.id || m.permissions.list().iter().any(|p| !state.granted.contains(p)) {
                 return Err("le paquet a changé pendant l'installation".into());
             }
             let dest = self.root.join(&plan.id).join(&plan.version);
