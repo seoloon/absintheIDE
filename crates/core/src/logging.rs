@@ -24,6 +24,11 @@ static SECRETS: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid pattern")
 });
 
+/// A token written in the clear (by its shape, or in a URL): a reference by name to the keychain is not one.
+pub fn has_literal_secret(text: &str) -> bool {
+    SECRETS.captures_iter(text).any(|c| c.name("name").is_none() && c.name("scheme").is_none())
+}
+
 /// `line` with every secret-looking part replaced by `***`.
 pub fn redact(line: &str) -> Cow<'_, str> {
     SECRETS.replace_all(line, |c: &regex::Captures| {

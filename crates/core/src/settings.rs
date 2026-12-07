@@ -35,9 +35,16 @@ impl Default for UpdateChannel {
     }
 }
 
+pub const SETTINGS_VERSION: u32 = 1;
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    /// Of the file's format.
+    pub version: u32,
+    /// Fields this version does not know (written by a newer one): kept as they are.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
     pub theme: Theme,
     /// « Taille de l'interface »: the whole interface's zoom factor (0.5 to 2, 1 by default).
     pub ui_scale: f64,
@@ -72,6 +79,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            version: SETTINGS_VERSION,
+            extra: Default::default(),
             theme: Theme::default(),
             ui_scale: 1.0,
             inlay_hints: true,
@@ -156,7 +165,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { theme: Theme::System, ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()) };
+        let s = Settings { version: SETTINGS_VERSION, extra: Default::default(), theme: Theme::System, ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()) };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }
@@ -172,7 +181,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
         std::fs::write(store.settings_file(), r#"{"theme":"light","futureOption":42}"#).unwrap();
-        assert_eq!(store.load_settings(), Settings { theme: Theme::Light, ..Settings::default() });
+        let extra = [("futureOption".to_string(), 42.into())].into_iter().collect();
+        assert_eq!(store.load_settings(), Settings { theme: Theme::Light, extra, ..Settings::default() });
     }
 
     #[tokio::test]

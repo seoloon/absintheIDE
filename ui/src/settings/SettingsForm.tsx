@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { core } from "../lib/core";
 import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
+import { ImportExport } from "./ImportExport";
 import { DiagnosticsDialog } from "./DiagnosticsDialog";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Settings, type Theme, UI_SCALES } from "../lib/settings";
@@ -49,6 +50,7 @@ export function SettingsForm() {
       </div>
       <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Éditeur</h2>
       <div className="divide-y divide-border">
+        <ImportExport Row={Row} />
         <Row label="Journal" hint="Fichiers gardés sur cette machine, secrets masqués, jamais envoyés.">
           <Segmented<Settings["logLevel"]>
             ariaLabel="Niveau du journal"

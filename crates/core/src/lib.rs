@@ -19,6 +19,7 @@ pub mod project;
 pub mod quote;
 pub mod registry;
 pub mod settings;
+pub mod settings_io;
 pub mod terminal;
 pub mod trust;
 pub mod watch;

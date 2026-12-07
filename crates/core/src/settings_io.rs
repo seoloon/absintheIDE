@@ -1,0 +1,133 @@
+//! Export and import of the user's settings files (conception phase 6 §6). No secret leaves, nothing is changed
+//! by a file that cannot be read whole, and the last import can be undone.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::persist::write_atomic_sync;
+use crate::settings::{SETTINGS_VERSION, Settings};
+
+const FORMAT: &str = "absinthe-settings";
+/// Written in `<data>/settings.json`; the others in the config folder.
+const SETTINGS: &str = "settings.json";
+const FILES: [&str; 5] = [SETTINGS, crate::settings::KEYBINDINGS, "languages.toml", "agents.toml", "mcp.toml"];
+
+pub struct Sources {
+    pub data: PathBuf,
+    pub config: PathBuf,
+}
+
+impl Sources {
+    fn path(&self, name: &str) -> PathBuf {
+        if name == SETTINGS { self.data.join(name) } else { self.config.join(name) }
+    }
+
+    fn backup(&self) -> PathBuf {
+        self.data.join("backups").join("before-import.json")
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Export {
+    format: String,
+    version: u32,
+    #[serde(default)]
+    app: String,
+    pub files: BTreeMap<String, String>,
+    /// Left out because they hold what looks like a secret written in the clear.
+    #[serde(default)]
+    pub skipped: Vec<String>,
+}
+
+impl Export {
+    pub fn to_json(&self) -> Vec<u8> {
+        serde_json::to_vec_pretty(self).expect("strings only")
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ImportError {
+    Corrupt,
+    NotASettingsFile,
+    TooNew,
+    Io(String),
+}
+
+impl std::fmt::Display for ImportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Corrupt => f.write_str("fichier illisible ou abîmé : rien n'a été changé"),
+            Self::NotASettingsFile => f.write_str("ce n'est pas un export de réglages Absinthe : rien n'a été changé"),
+            Self::TooNew => f.write_str("exporté par une version plus récente : mettez l'IDE à jour. Rien n'a été changé"),
+            Self::Io(e) => f.write_str(e),
+        }
+    }
+}
+
+pub fn export(sources: &Sources, app: &str) -> Export {
+    let mut out = Export { format: FORMAT.into(), version: SETTINGS_VERSION, app: app.into(), files: BTreeMap::new(), skipped: Vec::new() };
+    for name in FILES {
+        let Ok(text) = std::fs::read_to_string(sources.path(name)) else { continue };
+        if crate::logging::has_literal_secret(&text) {
+            out.skipped.push(name.into());
+        } else {
+            out.files.insert(name.into(), text);
+        }
+    }
+    out
+}
+
+/// Everything is checked here, before anything is written.
+fn parse(file: &[u8]) -> Result<Export, ImportError> {
+    let value: serde_json::Value = serde_json::from_slice(file).map_err(|_| ImportError::Corrupt)?;
+    if value["format"] != FORMAT {
+        return Err(ImportError::NotASettingsFile);
+    }
+    if value["version"].as_u64().is_none_or(|v| v > u64::from(SETTINGS_VERSION)) {
+        return Err(ImportError::TooNew);
+    }
+    let export: Export = serde_json::from_value(value).map_err(|_| ImportError::Corrupt)?;
+    // The names are paths: only the known ones.
+    if export.files.keys().any(|n| !FILES.contains(&n.as_str())) {
+        return Err(ImportError::NotASettingsFile);
+    }
+    let bad = |name: &str, ok: fn(&str) -> bool| export.files.get(name).is_some_and(|t| !ok(t));
+    if bad(SETTINGS, |t| serde_json::from_str::<Settings>(t).is_ok()) || bad(crate::settings::KEYBINDINGS, |t| serde_json::from_str::<crate::settings::Keybindings>(t).is_ok()) {
+        return Err(ImportError::Corrupt);
+    }
+    Ok(export)
+}
+
+/// The files an import would replace.
+pub fn preview(file: &[u8]) -> Result<Vec<String>, ImportError> {
+    Ok(parse(file)?.files.into_keys().collect())
+}
+
+fn io(e: std::io::Error) -> ImportError {
+    ImportError::Io(e.to_string())
+}
+
+pub fn apply(sources: &Sources, file: &[u8]) -> Result<(), ImportError> {
+    let export = parse(file)?;
+    let before: BTreeMap<&String, Option<String>> = export.files.keys().map(|n| (n, std::fs::read_to_string(sources.path(n)).ok())).collect();
+    write_atomic_sync(&sources.backup(), &serde_json::to_vec_pretty(&before).expect("strings only")).map_err(io)?;
+    for (name, text) in &export.files {
+        write_atomic_sync(&sources.path(name), text.as_bytes()).map_err(io)?;
+    }
+    Ok(())
+}
+
+/// Puts back what the last import replaced (a file it created is removed).
+pub fn undo(sources: &Sources) -> Result<(), ImportError> {
+    let backup = std::fs::read(sources.backup()).map_err(|_| ImportError::Io("aucun import à annuler".into()))?;
+    let before: BTreeMap<String, Option<String>> = serde_json::from_slice(&backup).map_err(|_| ImportError::Corrupt)?;
+    for (name, text) in before.iter().filter(|(n, _)| FILES.contains(&n.as_str())) {
+        match text {
+            Some(text) => write_atomic_sync(&sources.path(name), text.as_bytes()).map_err(io)?,
+            None => std::fs::remove_file(sources.path(name)).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(io(e)) })?,
+        }
+    }
+    std::fs::remove_file(sources.backup()).map_err(io)
+}

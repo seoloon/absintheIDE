@@ -1,5 +1,6 @@
 //! Settings commands: read, and write + broadcast to every window. Also `<config>/keybindings.json` (the user's
 //! shortcuts), reloaded when it changes on disk.
+use absinthe_core::settings_io::{self, Sources};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -15,6 +16,43 @@ use crate::state::Core;
 pub async fn get_settings(core: State<'_, Core>) -> Result<Settings, String> {
     let store = core.store.clone();
     tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.map_err(|e| e.to_string())
+}
+
+fn sources(app: &AppHandle) -> Result<Sources, String> {
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(Sources { data, config: crate::lsp::config_dir(app.path().app_config_dir().map_err(|e| e.to_string())?) })
+}
+
+/// Writes the export to `dest`; returns the files left out (they hold a secret in the clear).
+#[tauri::command]
+pub async fn settings_export(app: AppHandle, dest: std::path::PathBuf) -> Result<Vec<String>, String> {
+    let (sources, version) = (sources(&app)?, app.package_info().version.to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = settings_io::export(&sources, &version);
+        std::fs::write(&dest, out.to_json()).map_err(|e| format!("{} : {e}", dest.display()))?;
+        Ok(out.skipped)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn settings_import_preview(path: std::path::PathBuf) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || settings_io::preview(&std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// `path` `None`: undoes the last import. The files are read again at the next start (said by the window).
+#[tauri::command]
+pub async fn settings_import(app: AppHandle, path: Option<std::path::PathBuf>) -> Result<(), String> {
+    let sources = sources(&app)?;
+    tauri::async_runtime::spawn_blocking(move || match path {
+        Some(path) => settings_io::apply(&sources, &std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string()),
+        None => settings_io::undo(&sources).map_err(|e| e.to_string()),
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
