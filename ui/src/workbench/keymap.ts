@@ -1,7 +1,7 @@
 /** Default shortcuts (`Mod` = Cmd on macOS, Ctrl elsewhere), the single source of the default combinations; the
  * user's `keybindings.json` changes them (`keybindings.ts`). Matching, tooltips, menus and « Réglages › Raccourcis »
  * all read the bindings in use (`effectiveBindings`). */
-export type ShortcutId = "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems" | "cargoBuild"
+export type ShortcutId = "help" | "pluginsPanel" | "save" | "closeTab" | "nextTab" | "prevTab" | "newTerminal" | "newWindow" | "openProject" | "find" | "settings" | "preview" | "problems" | "cargoBuild"
   | "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix"
   | "cut" | "copy" | "paste" | "selectAll" | "toggleComment"
   | "debugStart" | "debugRun" | "debugStop" | "debugPause" | "stepOver" | "stepInto" | "stepOut" | "toggleBreakpoint"
@@ -35,6 +35,9 @@ export const BINDINGS: Binding[] = [
   { id: "openProject", label: "Ouvrir un dossier…", key: "o", mod: true },
   { id: "preview", label: "Aperçu Markdown / Slint", key: "v", mod: true, shift: true },
   { id: "settings", label: "Réglages", key: ",", mod: true },
+  { id: "help", label: "Aide", key: "f1", display: "F1" },
+  // A letter (no AltGr on any layout).
+  { id: "pluginsPanel", label: "Réglages › Plugins", key: "x", mod: true, shift: true },
   // A letter: matched on the character (« M » is on the « ; » key of AZERTY).
   { id: "problems", label: "Problèmes", key: "m", mod: true, shift: true },
   // `key` is `KeyboardEvent.key` lowercased, as matched.
@@ -118,6 +121,7 @@ export function setEffectiveBindings(bindings: Binding[]): void {
   for (const l of listeners) l();
 }
 export const bindingsVersion = () => version;
+export const bindingsInUse = () => effective;
 export function subscribeBindings(l: () => void): () => void {
   listeners.add(l);
   return () => void listeners.delete(l);

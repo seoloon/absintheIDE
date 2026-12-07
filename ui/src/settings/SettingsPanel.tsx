@@ -6,11 +6,12 @@ import { ModulesPanel } from "./ModulesPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { SettingsForm } from "./SettingsForm";
 import { UpdatesPanel } from "./UpdatesPanel";
+import { PluginsPanel } from "./PluginsPanel";
 import { AgentsSettings } from "./AgentsSettings";
 import { McpSettings } from "./McpSettings";
 import { useWorkbench } from "../workbench/context";
 
-export type SettingsTab = "general" | "keys" | "modules" | "agents" | "mcp" | "security" | "updates";
+export type SettingsTab = "general" | "keys" | "modules" | "agents" | "mcp" | "security" | "updates" | "plugins";
 type Tab = SettingsTab;
 
 // The tab a command asked for (« Réglages › Raccourcis », « Réglages › Sécurité »): taken when the panel mounts, or at
@@ -25,13 +26,13 @@ export function askSettingsTab(t: Tab) {
 /** The tabs of « Réglages », in a project window (all of them) or on the home (`workspaceId` null: no « Agents », which
  * start in a project's terminal, and only the user's MCP servers). */
 export function SettingsTabs({ tab, onTab, windowLabel, workspaceId }: { tab: Tab; onTab: (t: Tab) => void; windowLabel: string; workspaceId: number | null }) {
-  const all: Array<{ id: Tab; label: string }> = [{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }];
+  const all: Array<{ id: Tab; label: string }> = [{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "plugins", label: "Plugins" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }];
   const tabs = workspaceId === null ? all.filter((t) => t.id !== "agents") : all;
   const shown = tabs.some((t) => t.id === tab) ? tab : "general";
   return (
     <>
       <Tabs<Tab> ariaLabel="Réglages" value={shown} onChange={onTab} className="mb-5" tabs={tabs} />
-      {shown === "general" ? <SettingsForm /> : shown === "keys" ? <KeybindingsPanel /> : shown === "modules" ? <ModulesPanel windowLabel={windowLabel} /> : shown === "agents" ? <AgentsSettings /> : shown === "mcp" ? <McpSettings workspaceId={workspaceId} /> : shown === "updates" ? <UpdatesPanel /> : <SecurityPanel />}
+      {shown === "general" ? <SettingsForm /> : shown === "keys" ? <KeybindingsPanel /> : shown === "plugins" ? <PluginsPanel /> : shown === "modules" ? <ModulesPanel windowLabel={windowLabel} /> : shown === "agents" ? <AgentsSettings /> : shown === "mcp" ? <McpSettings workspaceId={workspaceId} /> : shown === "updates" ? <UpdatesPanel /> : <SecurityPanel />}
     </>
   );
 }

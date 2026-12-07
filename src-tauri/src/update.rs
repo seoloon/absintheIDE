@@ -84,6 +84,14 @@ fn base_url() -> String {
 /// A download that sends nothing for this long is given up (the plugin sets no timeout on it).
 const STALL: Duration = Duration::from_secs(60);
 
+const AT_START: &str = "install-at-startup";
+
+#[tauri::command]
+pub fn update_at_next_start(app: AppHandle) -> Result<(), String> {
+    let dir = updates_dir(&app).ok_or("dossier des données introuvable")?;
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(AT_START), "")).map_err(|e| e.to_string())
+}
+
 fn updates_dir(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("updates"))
 }
@@ -137,6 +145,11 @@ fn explain(e: &Error) -> String {
     }
 }
 
+/// The version `pending-update.json` was written for, when the running one is not it.
+fn unfinished(text: &str, current: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(text).ok()?["version"].as_str().filter(|v| *v != current).map(String::from)
+}
+
 /// Registers the state, reports an installation that did not finish, and starts the periodic check.
 pub fn setup(app: &AppHandle) {
     let current = app.package_info().version.to_string();
@@ -144,14 +157,28 @@ pub fn setup(app: &AppHandle) {
     if let Some(file) = pending_file(app)
         && let Ok(text) = std::fs::read_to_string(&file)
     {
-        match serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["version"].as_str().map(String::from)) {
-            Some(v) if v != current => phase = Phase::Incomplete { version: v },
-            _ => {
+        match unfinished(&text, &current) {
+            Some(version) => phase = Phase::Incomplete { version },
+            None => {
                 let _ = std::fs::remove_file(&file);
             }
         }
     }
     app.manage(Updates { inner: Mutex::new(Inner { snap: Snapshot { current, last_check: None, phase }, ..Inner::default() }) });
+    // « Au prochain démarrage »: asked once. The version is checked and verified again; anything that closing would
+    // lose leaves it ready, for the user to start.
+    if let Some(flag) = updates_dir(app).map(|d| d.join(AT_START))
+        && std::fs::remove_file(flag).is_ok()
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if check_now(&app, false).await.is_ok()
+                && let Err(e) = update_install(app, false).await
+            {
+                tracing::warn!("installation au démarrage : {e}");
+            }
+        });
+    }
     // A development build has nothing to update, unless a test server is given.
     if cfg!(debug_assertions) && std::env::var_os("ABSINTHE_UPDATE_BASE_URL").is_none() {
         return;
@@ -163,8 +190,18 @@ pub fn setup(app: &AppHandle) {
         loop {
             let mut wait = Duration::from_secs(24 * 3600);
             // A failed check (offline at that moment) is tried again within the hour, not the next day.
-            if settings(&app).await.update_auto_check && check_now(&app, false).await.is_err() {
-                wait = Duration::from_secs(3600);
+            if settings(&app).await.update_auto_check {
+                if check_now(&app, false).await.is_err() {
+                    wait = Duration::from_secs(3600);
+                }
+                // The plugins at the same moment (no index added: no request).
+                match crate::plugins::plugins_browse(app.clone()).await {
+                    Ok(found) if found.updates() > 0 => {
+                        let _ = app.emit("plugin-updates", found.updates());
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("mises à jour des plugins : {e}"),
+                }
             }
             tokio::time::sleep(wait).await;
         }
@@ -279,7 +316,7 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
                 let (v, b) = (version.clone(), bytes.clone());
                 // Not kept (disk full): the update still installs from memory.
                 if let Ok(Err(e)) = tauri::async_runtime::spawn_blocking(move || keep_package(&dir, &v, &b)).await {
-                    eprintln!("mise à jour non gardée sur le disque : {e}");
+                    tracing::warn!("mise à jour non gardée sur le disque : {e}");
                 }
             }
             set(&app, |i| {
@@ -342,7 +379,7 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
         Ok(()) => app.restart(),
         Err(e) => {
             // The servers are stopped: start again rather than leave a half-alive IDE (« Relancer l'installation » is offered).
-            eprintln!("update install failed: {e}");
+            tracing::warn!("update install failed: {e}");
             app.restart()
         }
     }
@@ -356,6 +393,13 @@ mod tests {
     fn endpoint_follows_channel_and_ignores_trailing_slash() {
         assert_eq!(endpoint("https://x.test/u/", UpdateChannel::Stable), "https://x.test/u/stable.json");
         assert_eq!(endpoint("https://x.test/u", UpdateChannel::Beta), "https://x.test/u/beta.json");
+    }
+
+    #[test]
+    fn pending_update_mismatch_offers_reinstall() {
+        assert_eq!(unfinished(r#"{"version":"0.3.0"}"#, "0.2.0").as_deref(), Some("0.3.0"));
+        assert_eq!(unfinished(r#"{"version":"0.3.0"}"#, "0.3.0"), None);
+        assert_eq!(unfinished("cut", "0.2.0"), None);
     }
 
     #[test]

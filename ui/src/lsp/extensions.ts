@@ -73,7 +73,7 @@ export async function formatBeforeSave(view: EditorView): Promise<void> {
   }
 }
 
-export function lspExtensions(client: LSPClient, uri: string, servers: string[], dialogs: DialogsValue, report: (r: LspReport) => void): Extension {
+export function lspExtensions(client: LSPClient, uri: string, servers: string[], dialogs: DialogsValue, report: (r: LspReport) => void, snippets: CompletionSource): Extension {
   return [
     client.plugin(uri),
     lspDialogs.of(dialogs),
@@ -81,7 +81,7 @@ export function lspExtensions(client: LSPClient, uri: string, servers: string[],
     codeActions(servers),
     inlayHints,
     // No 100 ms typing pause: the server's list is filtered locally while typing (`validFor` from lsp-client).
-    autocompletion({ override: [completion], activateOnTypingDelay: 0 }),
+    autocompletion({ override: [completion, snippets], activateOnTypingDelay: 0 }),
     hoverTooltips(),
     signatureHelp({ keymap: false }),
     referencesPanel,

@@ -1,6 +1,6 @@
 import { Button, Switch, useDialogs } from "@coresys/cscl-ui";
 import { MarkdownText } from "@coresys/cscl-ui/markdown";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Segmented } from "../lib/Segmented";
 import { settings, subscribeSettings, updateSettings, type UpdateChannel } from "../lib/settings";
 import { updateCore, useUpdate } from "../update/updateStore";
@@ -32,6 +32,7 @@ export function UpdatesPanel() {
   const u = useUpdate();
   const s = useSyncExternalStore(subscribeSettings, settings);
   const install = useInstallUpdate();
+  const [later, setLater] = useState(false);
   const busy = u?.kind === "checking" || u?.kind === "downloading" || u?.kind === "installing";
   const last = u?.lastCheck ? new Date(u.lastCheck * 1000).toLocaleString("fr-FR") : "jamais";
   return (
@@ -75,7 +76,13 @@ export function UpdatesPanel() {
             {u.kind === "downloading" && <p className="text-xs text-text-muted">Téléchargement… {megabytes(u.done)}{u.total ? ` sur ${megabytes(u.total)}` : ""}</p>}
             <div>
               {u.kind === "available" && <Button size="sm" onClick={() => void updateCore.download().catch(() => {})}>Télécharger</Button>}
-              {u.kind === "ready" && <Button size="sm" onClick={() => void install()}>Redémarrer pour mettre à jour</Button>}
+              {u.kind === "ready" && (
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <Button size="sm" onClick={() => void install()}>Redémarrer pour mettre à jour</Button>
+                  <Button size="sm" variant="secondary" disabled={later} onClick={() => void updateCore.atNextStart().then(() => setLater(true), () => {})}>Au prochain démarrage</Button>
+                  {later && <span className="text-xs text-text-muted">Sera installée au prochain lancement.</span>}
+                </span>
+              )}
             </div>
           </div>
         )}

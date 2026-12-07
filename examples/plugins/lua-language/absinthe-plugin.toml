@@ -1,0 +1,16 @@
+id = "seoloon.lua"
+name = "Lua"
+version = "1.1.0"
+publisher = "Seoloon"
+description = "Lua: colouring, snippets, lua-language-server and a « run this file » command (menu and F8)."
+api = "^1.0"
+
+[permissions]
+process = ["lua", "lua-language-server"]
+
+[contributes]
+languages = "languages.toml"
+commands = [{ id = "seoloon.lua.run", title = "Lua: run the current file", terminal = ["lua", "${file}"] }]
+keybindings = [{ command = "seoloon.lua.run", key = "F8" }]
+menus = [{ where = "editor", command = "seoloon.lua.run", when = "language:lua" }, { where = "explorer", command = "seoloon.lua.run", when = "language:lua" }]
+snippets = [{ language = "lua", path = "snippets/lua.json" }]

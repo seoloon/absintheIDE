@@ -43,10 +43,15 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
     };
     let (mut registry, invalid) = Registry::load(user.as_deref());
     for module in absinthe_lsp::resolve::retire_outdated(&registry, servers) {
-        eprintln!("module {module} : la version livrée remplace la mise à jour plus ancienne");
+        tracing::warn!("module {module} : la version livrée remplace la mise à jour plus ancienne");
     }
     if let Some(updated) = &servers.updated {
         registry.set_servers_dir(updated);
+    }
+    // What the active plugins declare (read once, like the user's file: a change applies at the next start).
+    if let Ok(data) = app.path().app_data_dir() {
+        let languages: Vec<String> = crate::plugins::merged(&data).languages.into_iter().map(|l| l.item).collect();
+        registry.add_plugins(&languages);
     }
     let error = unreadable.or(invalid).map(|e| format!("{}\n{e}\nLes réglages par défaut sont utilisés.", file.display()));
     // Asked at each server launch; the list is copied, not locked while links are resolved.
@@ -392,7 +397,7 @@ pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_,
     let info = crate::terminals::open_in(app.clone(), core, terms, window, Some(key.root.display().to_string()), false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
-            eprintln!("installation de {} : commande non tapée : {e}", key.server);
+            tracing::warn!("installation de {} : commande non tapée : {e}", key.server);
             format!("La commande d'installation n'a pas pu être tapée dans le terminal : {e}")
         })?;
     }
@@ -605,6 +610,65 @@ pub async fn lsp_reset_module(app: AppHandle, core: State<'_, Core>, id: String)
     restart_servers(&core, &servers);
     git_changed(&app, &id);
     Ok(())
+}
+
+/// What the first launch of a new version did to the modules, shown once.
+static NOTICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn all_modules(registry: &Registry, dirs: &Dirs) -> Vec<Module> {
+    resolve::modules(registry, dirs).into_iter().chain(absinthe_dap::launch::modules(dirs)).chain(git_module(dirs)).collect()
+}
+
+/// One line per module (version, where it comes from), for the diagnostic bundle.
+pub fn module_list(app: &AppHandle) -> String {
+    let core = app.state::<Core>();
+    let registry = core.lsp.registry().clone();
+    all_modules(&registry, &core.servers).iter().map(|m| format!("{} {} : {:?}\n", m.id, m.version.as_deref().unwrap_or("-"), m.source)).collect()
+}
+
+/// Once per version of the IDE: an updated module now older than the shipped one is set aside, and an optional one
+/// older than the pinned version is mentioned (downloading it stays the user's click).
+pub fn check_modules_after_update(app: &AppHandle) {
+    let (core, version) = (app.state::<Core>(), app.package_info().version.to_string());
+    let (registry, dirs) = (core.lsp.registry().clone(), core.servers.clone());
+    let Some(updated) = dirs.updated.clone() else { return };
+    let marker = updated.join(".checked-version");
+    if !updated.is_dir() || std::fs::read_to_string(&marker).is_ok_and(|v| v == version) {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use absinthe_lsp::bundled_update::{older, pinned_version};
+        let all = |d: &Dirs| all_modules(&registry, d);
+        let shipped = all(&Dirs { updated: None, bundled: dirs.bundled.clone() });
+        let manifest = dirs.bundled.as_ref().and_then(|b| std::fs::read_to_string(b.join("manifest.toml")).ok()).unwrap_or_default();
+        let mut failed = false;
+        for m in all(&dirs).into_iter().filter(|m| m.source == resolve::Source::Updated) {
+            let Some(mine) = &m.version else { continue };
+            let bundled = shipped.iter().find(|s| s.id == m.id && s.source == resolve::Source::Bundled).and_then(|s| s.version.clone());
+            let note = match bundled {
+                Some(new) if older(mine, &new) => match replace_module(&updated, &m.id, None) {
+                    Ok(()) => format!("{} {mine} remplacé par la version {new} livrée avec l’IDE.", m.id),
+                    Err(e) => { failed = true; format!("{} {mine} est plus ancien que la version livrée {new} et n’a pas pu être mis de côté : {e}", m.id) }
+                },
+                Some(_) => continue,
+                None => match pinned_version(&manifest, &m.id) {
+                    Some(new) if older(mine, &new) => format!("{} {new} est disponible (installé : {mine}) : Réglages › Modules.", m.id),
+                    _ => continue,
+                },
+            };
+            tracing::info!("module : {note}");
+            NOTICES.lock().unwrap().push(note);
+        }
+        // A module that could not be moved is tried again at the next start.
+        if !failed {
+            let _ = std::fs::write(marker, version);
+        }
+    });
+}
+
+#[tauri::command]
+pub fn take_module_notices() -> Vec<String> {
+    std::mem::take(&mut NOTICES.lock().unwrap())
 }
 
 /// Rename and code actions: `window`'s project takes the edit, whole or not at all. `local`: URIs of the

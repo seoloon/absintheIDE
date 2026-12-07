@@ -7,6 +7,14 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
 
 ## Où on en est
 
+- **Phase 6 — Extensibilité** (branche `phase6-extensibilite`, ni fusionnée ni poussée, 2026-12-07) : **faite**.
+  Plugins (thèmes, langages, coloration, extraits, commandes, menus, raccourcis, panneaux isolés, WebAssembly,
+  événements, index signé, Git), quatre exemples, export / import par parties, « Ouvrir avec Absinthe » et options de
+  l'installateur, mises à jour (modules, au prochain démarrage), guide intégré (`F1`, `docs/book`, anglais),
+  `deny.toml`, mesures. Ce qui reste à regarder : `docs/checklists/phase6.md`.
+  - Pièges : les tests des plugins exigent la cible `wasm32-wasip2` ; le manifeste refuse les clés inconnues ; la CSP
+    `frame-src` de `tauri.conf.json` est ce qui enferme les panneaux (testée) ; après un changement de raccourci,
+    `UPDATE_DOCS=1 pnpm -C ui test` réécrit `docs/book/src/shortcuts.md`.
 - **Phases 0 et 1** : faites sous Windows. Restent côté auteur : `docs/checklists/phase1.md` (souris, macOS) et les
   mesures sur le Mac 8 Go (`docs/perf/PROCEDURE-macos.md`).
 - **Phase 2 — Intelligence** : **faite sous Windows, revue finale passée et corrigée** (Tasks 1–11, `36b3fbb`). Conception

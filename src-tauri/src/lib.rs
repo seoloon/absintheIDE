@@ -23,6 +23,9 @@ mod status;
 mod term_complete;
 mod terminals;
 mod update;
+mod logs;
+mod plugins;
+mod diagnostics;
 mod watcher;
 mod windows;
 
@@ -119,12 +122,12 @@ pub fn run() {
     perf::START.get_or_init(std::time::Instant::now);
     let builder = tauri::Builder::default()
         // Must be registered first: a second launch forwards its arguments here, then exits.
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if let Some(path) = argv.get(1).cloned() {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            if let Some(path) = argv.get(1).map(|a| std::path::Path::new(&cwd).join(a)) {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = projects::open_project(app, path, None, projects::Target::NewWindow).await {
-                        eprintln!("open from second instance failed: {e}");
+                    if let Err(e) = projects::open_path(app, path, None, projects::Target::NewWindow).await {
+                        tracing::warn!("open from second instance failed: {e}");
                     }
                 });
             } else if let Some(w) = app.webview_windows().values().next() {
@@ -135,6 +138,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(chrome::TrafficLights::default())
+        .manage(plugins::Plugins::default())
+        .manage(projects::PendingFiles::default())
+        .register_asynchronous_uri_scheme_protocol("absinthe-plugin", |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(plugins::serve_panel(&app, request.uri().path())));
+        })
         .manage(watcher::Watchers::default())
         .manage(git::Picked::default())
         // Fires only for the macOS app menu (no menu elsewhere).
@@ -149,20 +158,22 @@ pub fn run() {
     let app = builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
+            logs::init(app.handle(), &absinthe_core::persist::Store::new(data_dir.clone()).load_settings().log_level);
             // Before anything reads the data: the previous identifier's folders are copied once (never moved).
             let config_home = app.path().app_config_dir()?;
             let shipped = app.config().identifier == absinthe_core::migrate::IDENTIFIER;
             for dir in std::iter::once(&data_dir).chain((config_home != data_dir).then_some(&config_home)).filter(|_| shipped) {
                 match absinthe_core::migrate::migrate_data_dir(&absinthe_core::migrate::old_dir_of(dir), dir) {
-                    Ok(Some(r)) => eprintln!("données de {} copiées ({} fichiers, {} échecs)", r.from.display(), r.copied, r.failed.len()),
+                    Ok(Some(r)) => tracing::warn!("données de {} copiées ({} fichiers, {} échecs)", r.from.display(), r.copied, r.failed.len()),
                     Ok(None) => {}
-                    Err(e) => eprintln!("migration des données de {} impossible : {e}", dir.display()),
+                    Err(e) => tracing::warn!("migration des données de {} impossible : {e}", dir.display()),
                 }
             }
             let config_dir = lsp::config_dir(config_home);
             app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
             agents::setup(app.handle(), data_dir.clone(), config_dir.clone());
             update::setup(app.handle());
+            lsp::check_modules_after_update(app.handle());
             // The trusted folders, resolved in the background (`Trust::load` reads none: startup never waits on a share).
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move { project::resolve_trust(&handle, std::time::Duration::ZERO).await });
@@ -174,11 +185,11 @@ pub fn run() {
             tauri::WebviewWindowBuilder::from_config(app.handle(), &home)?.enable_clipboard_access().build()?;
             let core = app.state::<Core>();
             core.app.lock().unwrap().register_window(WindowId("home".into()), None);
-            // `absinthe <dossier>` opens that project at startup.
+            // `absinthe <dossier ou fichier>` opens it at startup.
             if let Some(path) = std::env::args().nth(1) {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Ok(w) = projects::open_project(handle.clone(), path, Some(WindowId("home".into())), projects::Target::ThisWindow).await {
+                    if let Ok(w) = projects::open_path(handle.clone(), path.into(), Some(WindowId("home".into())), projects::Target::ThisWindow).await {
                         perf::scenario(handle, w).await;
                     }
                 });
@@ -233,6 +244,7 @@ pub fn run() {
             projects::git_clone_cancel,
             projects::forget_recent_project,
             projects::open_project,
+            projects::take_pending_files,
             projects::close_workspace,
             projects::close_project,
             projects::list_dir,
@@ -387,8 +399,33 @@ pub fn run() {
             quit::quit_app,
             update::update_state,
             update::update_check,
+            update::update_at_next_start,
+            lsp::take_module_notices,
             update::update_download,
             update::update_install,
+            logs::log_frontend,
+            logs::logs_read,
+            logs::logs_open_folder,
+            logs::last_crash,
+            logs::dismiss_crash,
+            diagnostics::diagnostics_prepare,
+            diagnostics::diagnostics_save,
+            settings::settings_export,
+            settings::settings_import_preview,
+            settings::settings_import,
+            plugins::plugins_list,
+            plugins::plugins_merged,
+            plugins::plugin_plan,
+            plugins::plugin_change,
+            plugins::plugin_run_command,
+            plugins::plugin_run_terminal,
+            plugins::plugin_panel_message,
+            plugins::plugin_event,
+            plugins::plugin_log,
+            plugins::plugin_pick_answer,
+            plugins::plugins_browse,
+            plugins::plugin_indexes,
+            plugins::plugin_indexes_set,
             agents::agents_detect,
             agents::sessions_list,
             agents::agents_specs,
@@ -452,6 +489,18 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { has_visible_windows: false, .. } => {
             let _ = windows::create_window(app, windows::NewWindow { workspace: None, bounds: None, maximized: false, at: None });
+        }
+        // « Ouvrir avec › Absinthe »: macOS sends the files as events, not as arguments.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            for path in urls.iter().filter_map(|u| u.to_file_path().ok()) {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = projects::open_path(app, path, None, projects::Target::NewWindow).await {
+                        tracing::warn!("ouverture demandée par le système : {e}");
+                    }
+                });
+            }
         }
         _ => {
             let _ = app;

@@ -1,0 +1,9 @@
+id = "seoloon.night-theme"
+name = "Night theme"
+version = "1.0.0"
+publisher = "Seoloon"
+description = "A deep blue dark theme. A plugin with no code at all."
+api = "^1.0"
+
+[contributes]
+themes = [{ id = "night", label = "Night", kind = "dark", tokens = "themes/night.json" }]

@@ -11,6 +11,7 @@ import { docStatus, subscribeDocStatus } from "../editor/docStatus";
 import type { PanelInfo } from "./types";
 import { closePanelSafely } from "./closePanel";
 import { useWorkbench } from "../workbench/context";
+import { languageId, pluginMenu } from "../plugins/run";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { useCompareWith } from "../git/compare";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
@@ -37,7 +38,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
   const menu = useContextMenu();
   const compare = useCompareWith();
   const dialogs = useDialogs();
-  const { revealFile, workspace } = useWorkbench();
+  const { revealFile, workspace, windowLabel } = useWorkbench();
   const shortcut = useShortcutLabel();
   const fail = useFail();
   const id = props.api.id;
@@ -90,6 +91,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       { type: "item", icon: ArrowRightToLine, key: "right", label: "Fermer les onglets à droite", disabled: tabs[tabs.length - 1]?.id === id, onSelect: () => void closeTabs("right") },
       { type: "item", icon: XSquare, key: "all", label: "Tout fermer", onSelect: () => void closeTabs("all") },
     ];
+    if (info?.kind.type === "editor") items.push(...pluginMenu("editor-tab", languageId(info.kind.path), { window: windowLabel, file: withRootSeparator(info.kind.path, workspace.root) }));
     menu.open(pos, items);
   };
 

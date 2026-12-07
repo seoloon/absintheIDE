@@ -58,6 +58,9 @@ function apply(user: Record<string, unknown>, fileError: string | null) {
 }
 
 /** The user's shortcuts, their conflicts and errors, kept up to date. */
+/** The user's file as last applied. */
+export const userKeybindings = () => state.user;
+
 export function useKeybindings(): Keybindings {
   return useSyncExternalStore((l) => { watchers.add(l); return () => void watchers.delete(l); }, () => state);
 }

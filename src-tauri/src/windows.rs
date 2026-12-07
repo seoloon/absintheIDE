@@ -124,6 +124,7 @@ pub fn panel_title(kind: &PanelKind) -> String {
         PanelKind::Settings => "Réglages".into(),
         PanelKind::Problems => "Problèmes".into(),
         PanelKind::Output => "Sortie".into(),
+        PanelKind::Plugin { title, .. } => title.clone(),
         PanelKind::Cargo => "Cargo".into(),
         PanelKind::Routes => "Routes".into(),
         PanelKind::Debug => "Débogage".into(),
@@ -213,6 +214,7 @@ pub fn snapshot_layout(app: &AppHandle, ws: WorkspaceId) -> Option<(std::path::P
                             PanelKind::Settings => SavedPanelKind::Settings,
                             PanelKind::Problems => SavedPanelKind::Problems,
                             PanelKind::Output => SavedPanelKind::Output,
+                            PanelKind::Plugin { plugin, panel, title } => SavedPanelKind::Plugin { plugin: plugin.clone(), panel: panel.clone(), title: title.clone() },
                             PanelKind::Cargo => SavedPanelKind::Cargo,
                             PanelKind::Routes => SavedPanelKind::Routes,
                             PanelKind::Debug => SavedPanelKind::Debug,
@@ -273,7 +275,7 @@ fn write_layout(app: &AppHandle, ws: WorkspaceId) {
     let store = app.state::<Core>().store.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = store.save_layout(&root, &layout) {
-            eprintln!("layout not saved for {}: {e}", root.display());
+            tracing::warn!("layout not saved for {}: {e}", root.display());
         }
     });
 }
@@ -563,6 +565,7 @@ pub fn on_window_event(w: &Window, e: &WindowEvent) {
         }
         WindowEvent::Destroyed => {
             core.lsp.client_gone(&label);
+            app.state::<crate::plugins::Plugins>().window_gone(&label.0);
             core.app.lock().unwrap().forget_window(&label);
             core.docks.lock().unwrap().remove(&label);
         }

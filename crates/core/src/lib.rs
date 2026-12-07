@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod changeset;
+pub mod diagnostics;
 pub mod document;
 pub mod environments;
 pub mod events;
@@ -10,6 +11,7 @@ pub mod fs;
 pub mod geometry;
 pub mod host;
 pub mod ids;
+pub mod logging;
 pub mod migrate;
 pub mod persist;
 pub mod process;
@@ -17,6 +19,7 @@ pub mod project;
 pub mod quote;
 pub mod registry;
 pub mod settings;
+pub mod settings_io;
 pub mod terminal;
 pub mod trust;
 pub mod watch;

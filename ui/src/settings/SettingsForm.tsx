@@ -4,8 +4,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { core } from "../lib/core";
 import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
+import { ImportExport } from "./ImportExport";
+import { DiagnosticsDialog } from "./DiagnosticsDialog";
 import { useShortcutLabel } from "../workbench/shortcuts";
-import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Theme, UI_SCALES } from "../lib/settings";
+import { FORMAT_LANGUAGES, settings, subscribeSettings, updateSettings, type Settings, type Theme, UI_SCALES } from "../lib/settings";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -22,6 +24,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 /** Settings: appearance, editor, formatting, Git, terminal (the shortcuts have their own tab). Changes apply at once to every window. */
 export function SettingsForm() {
+  const [diagnostics, setDiagnostics] = useState(false);
   const s = useSyncExternalStore(subscribeSettings, settings);
   const shortcut = useShortcutLabel();
   return (
@@ -47,10 +50,23 @@ export function SettingsForm() {
       </div>
       <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Éditeur</h2>
       <div className="divide-y divide-border">
+        <ImportExport Row={Row} />
+        <Row label="Journal" hint="Fichiers gardés sur cette machine, secrets masqués, jamais envoyés.">
+          <Segmented<Settings["logLevel"]>
+            ariaLabel="Niveau du journal"
+            value={s.logLevel}
+            onChange={(logLevel) => void updateSettings({ logLevel })}
+            options={[{ value: "error", label: "Erreurs" }, { value: "warn", label: "Alertes" }, { value: "info", label: "Infos" }, { value: "debug", label: "Débogage" }]}
+          />
+          <Button size="sm" variant="secondary" onClick={() => void invoke("logs_open_folder")}>Ouvrir le dossier</Button>
+          <Button size="sm" variant="secondary" onClick={() => setDiagnostics(true)}>Paquet de diagnostic…</Button>
+          {diagnostics && <DiagnosticsDialog onClose={() => setDiagnostics(false)} />}
+        </Row>
         <Row label="Indices en ligne" hint="Types et noms de paramètres affichés dans le code par le serveur de langage.">
           <Switch label="Indices en ligne" checked={s.inlayHints} onChange={(inlayHints) => void updateSettings({ inlayHints })} />
         </Row>
         <Row label="Vérifier avec Clippy" hint="rust-analyzer vérifie le code Rust avec cargo clippy au lieu de cargo check.">
+
           <Switch label="Vérifier avec Clippy" checked={s.clippyCheck} onChange={(clippyCheck) => void updateSettings({ clippyCheck })} />
         </Row>
       </div>

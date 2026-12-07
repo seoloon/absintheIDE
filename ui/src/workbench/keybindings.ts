@@ -92,6 +92,14 @@ const EDITOR_KEYS: [string, string, string?][] = [
   ["Début du document", "Mod+Début", "Mod+Haut"], ["Fin du document", "Mod+Fin", "Mod+Bas"], ["Mode tabulation", "Ctrl+M", "Maj+Alt+M"],
   ["Occurrence suivante", "F3"], ["Occurrence précédente", "Maj+F3"], ["Insérer une ligne vide", "Mod+Entrée"],
 ];
+/** CodeMirror's command on those keys, if it has one. */
+export function editorKeyName(keys: Combo, isMac: boolean): string | undefined {
+  return EDITOR_KEYS.find(([, text, mac]) => {
+    const c = parseCombo((isMac && mac) || text, isMac);
+    return typeof c !== "string" && sameKeys(c, keys, isMac);
+  })?.[0];
+}
+
 /** Editor bindings of fields, not of the code editor: CodeMirror's keys are no conflict for them. The SQL console's run
  * keys are on purpose (its editor takes Ctrl+Entrée from « Insérer une ligne vide »). */
 const FIELDS: ShortcutId[] = ["commit", "searchCase", "searchWord", "searchRegex", "sqlRun", "sqlRunAll"];
@@ -108,6 +116,7 @@ export function effectiveBindings(defaults: Binding[], user: Record<string, unkn
   const errors: string[] = [];
   const over = new Map<string, Combo | null>();
   for (const [id, text] of Object.entries(user)) {
+    if (id.startsWith("plugin.")) continue; // a plugin's shortcut: read by `pluginBindings`
     if (!defaults.some((d) => d.id === id)) errors.push(`« ${id} » : aucune commande de ce nom`);
     else if (typeof text !== "string") errors.push(`« ${id} » : la combinaison s’écrit entre guillemets, par exemple "Ctrl+Maj+K"`);
     else if (!text.trim()) over.set(id, null);

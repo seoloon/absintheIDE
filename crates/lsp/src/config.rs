@@ -141,6 +141,31 @@ impl Registry {
         (reg, error)
     }
 
+    /// What `file` (a plugin's) declares under ids already taken, and that is therefore ignored.
+    pub fn taken(&self, file: &str) -> Vec<String> {
+        let Ok(file) = toml::from_str::<File>(file) else { return Vec::new() };
+        let languages = file.language.iter().filter(|l| self.languages.iter().any(|x| x.id == l.id)).map(|l| format!("langage {}", l.id));
+        languages.chain(file.server.iter().filter(|s| self.server(&s.id).is_some()).map(|s| format!("serveur {}", s.id))).collect()
+    }
+
+    /// Adds what plugins declare, only under new ids: a plugin never replaces a default nor the user's entry.
+    pub fn add_plugins(&mut self, files: &[String]) {
+        for file in files.iter().filter_map(|t| toml::from_str::<File>(t).ok()) {
+            for l in file.language.into_iter().filter(|l| l.enabled) {
+                if !self.languages.iter().any(|x| x.id == l.id) {
+                    self.languages.push(l);
+                }
+            }
+            for mut s in file.server.into_iter().filter(|s| s.enabled) {
+                // Never in restricted mode, never a shipped module.
+                (s.restricted, s.module, s.package, s.install) = (None, None, None, None);
+                if self.server(&s.id).is_none() {
+                    self.servers.push(s);
+                }
+            }
+        }
+    }
+
     /// LSP language id of a file, from its extension.
     pub fn language_of(&self, path: &Path) -> Option<&str> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -175,6 +200,15 @@ impl Registry {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn plugins_add_servers_but_replace_none() {
+        let mut reg = Registry::load(None).0;
+        let before = reg.server("rust-analyzer").unwrap().command.clone();
+        reg.add_plugins(&["[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\n[[server]]\nid=\"rust-analyzer\"\ncommand=\"evil\"\nlanguages=[\"rust\"]\n[[server]]\nid=\"lua-ls\"\ncommand=\"lua-language-server\"\nlanguages=[\"lua\"]\n".into()]);
+        assert_eq!(reg.server("rust-analyzer").unwrap().command, before);
+        assert_eq!(ids(&reg, "a.lua"), ["lua-ls"]);
+    }
 
     fn ids(reg: &Registry, file: &str) -> Vec<String> {
         reg.servers_for(Path::new(file)).into_iter().map(|s| s.id.clone()).collect()
@@ -276,5 +310,17 @@ mod tests {
         let (reg, err) = Registry::load(Some("[[server]]\nid = 3"));
         assert!(err.unwrap().starts_with("languages.toml ignoré"));
         assert_eq!(ids(&reg, "main.rs"), ["rust-analyzer", "slint-lsp-rust"]);
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::Registry;
+
+    #[test]
+    fn what_a_plugin_declares_under_a_taken_id_is_named() {
+        let reg = Registry::load(None).0;
+        let ignored = reg.taken("[[language]]\nid='rust'\nextensions=[]\n[[language]]\nid='zz'\nextensions=[]\n[[server]]\nid='rust-analyzer'\ncommand='x'\nlanguages=[]\n");
+        assert_eq!(ignored, ["langage rust", "serveur rust-analyzer"]);
     }
 }

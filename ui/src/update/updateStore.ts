@@ -38,4 +38,5 @@ export const updateCore = {
   download: () => invoke<void>("update_download"),
   /** What closing would lose (nothing was done), or `[]` when the installer starts. */
   install: (force: boolean) => invoke<string[]>("update_install", { force }),
+  atNextStart: () => invoke<void>("update_at_next_start"),
 };

@@ -1,5 +1,6 @@
 //! Settings commands: read, and write + broadcast to every window. Also `<config>/keybindings.json` (the user's
 //! shortcuts), reloaded when it changes on disk.
+use absinthe_core::settings_io::{self, Sources};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -17,6 +18,61 @@ pub async fn get_settings(core: State<'_, Core>) -> Result<Settings, String> {
     tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.map_err(|e| e.to_string())
 }
 
+fn sources(app: &AppHandle) -> Result<Sources, String> {
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(Sources { data, config: crate::lsp::config_dir(app.path().app_config_dir().map_err(|e| e.to_string())?) })
+}
+
+/// Writes the chosen `parts` to `dest`; returns the files left out (they hold a secret in the clear).
+#[tauri::command]
+pub async fn settings_export(app: AppHandle, dest: std::path::PathBuf, parts: Vec<String>) -> Result<Vec<String>, String> {
+    let (sources, version) = (sources(&app)?, app.package_info().version.to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        let plugins: Vec<_> = crate::plugins::store(&sources.data)
+            .list()
+            .into_iter()
+            .filter(|i| !i.dev)
+            .map(|i| settings_io::PluginRef { id: i.manifest.id, version: i.manifest.version.to_string(), origin: i.origin })
+            .collect();
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        let out = settings_io::export(&sources, &version, &parts, serde_json::to_string(&plugins).ok());
+        std::fs::write(&dest, out.to_json()).map_err(|e| format!("{} : {e}", dest.display()))?;
+        Ok(out.skipped)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn settings_import_preview(path: std::path::PathBuf) -> Result<settings_io::Preview, String> {
+    tauri::async_runtime::spawn_blocking(move || settings_io::preview(&std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// `path` `None`: undoes the last import. The files are read again at the next start (said by the window).
+#[tauri::command]
+pub async fn settings_import(app: AppHandle, path: Option<std::path::PathBuf>, parts: Option<Vec<String>>) -> Result<(), String> {
+    let sources = sources(&app)?;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || match path {
+        Some(path) => {
+            let parts = parts.unwrap_or_default();
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            settings_io::apply(&sources, &std::fs::read(path).map_err(|e| e.to_string())?, &parts).map_err(|e| e.to_string())
+        }
+        None => settings_io::undo(&sources).map_err(|e| e.to_string()),
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    // The windows hold the settings in memory: their next change would write the old ones back.
+    let core = handle.state::<Core>();
+    let store = core.store.clone();
+    let settings = tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.map_err(|e| e.to_string())?;
+    core.sink.to_all(CoreEvent::SettingsChanged { settings });
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Settings) -> Result<(), String> {
     let store = core.store.clone();
@@ -28,6 +84,7 @@ pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Setti
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
+    crate::logs::set_level(&settings.log_level);
     // Theme or interface size changes are none of the servers' business.
     if before.clippy_check != settings.clippy_check {
         apply_to_servers(&core.lsp, &settings);
@@ -79,7 +136,7 @@ pub fn watch_keybindings(app: &AppHandle, file: PathBuf) -> KeybindingsFile {
         Some(w)
     });
     if watcher.is_none() {
-        eprintln!("keybindings.json not watched: {}", file.display());
+        tracing::warn!("keybindings.json not watched: {}", file.display());
     }
     let (app, path) = (app.clone(), file.clone());
     // Ends with the app (the watcher, and so the sender, lives as long).

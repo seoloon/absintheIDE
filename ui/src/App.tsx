@@ -7,6 +7,7 @@ import { GlobalMenu } from "./lib/textMenu";
 import { Home } from "./workbench/Home";
 import { Workbench } from "./workbench/Workbench";
 import { SshPrompts } from "./ssh/SshPrompts";
+import { HelpDialog } from "./help/HelpDialog";
 
 const windowLabel = getCurrentWebviewWindow().label;
 // Lets the CDP test driver tell windows apart.
@@ -24,6 +25,7 @@ export default function App() {
     <DialogsProvider cancelLabel="Annuler">
       <GlobalMenu />
       <SshPrompts windowLabel={windowLabel} />
+      <HelpDialog />
       {info === null ? null : info.workspace ? <Workbench info={info} workspace={info.workspace} /> : <Home windowLabel={windowLabel} />}
     </DialogsProvider>
   );
