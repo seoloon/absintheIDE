@@ -3,6 +3,18 @@
 État (2026-12-07) : phases 0 à 6 et interface EN/FR dans `main`. Reste la phase 7 (`phase7-finition.md`) et les
 vérifications manuelles (`a-verifier.md`). Demander avant de pousser.
 
+## Maintenant (2026-12-08, phase 7 en pause)
+
+Travail sur la branche **`phase7-finition`** (part de `v0.1.0-beta.2`), rien de poussé ni fusionné. L'auteur a demandé
+la phase 7 en sous-agents, sans arrêt jusqu'au bout, puis a arrêté pour la nuit : reprendre sur demande.
+
+- Fait : tâche 1b (Seoloon, `d953451`) ; début de la tâche 4 : guide mis à jour EN/FR (`82b77c4`, relu).
+- Ensuite, dans l'ordre : fin de la tâche 4 (dette ; `docs/phase7-dette.md` pas encore créé), 2 (complétion),
+  1 (fidélité), 3 (fluidité), 4b (parcours), revue finale. La tâche 5 est le passage manuel de l'auteur.
+- Registre, décisions prises et consignes des sous-agents : `.superpowers/sdd/phase7-finition/`
+  (`progress.md`, `constraints.md`).
+- Le dossier de travail est partagé : si l'auteur veut builder, arrêter les agents et repasser sur `main`.
+
 ## Décisions de l'auteur à respecter
 
 - **IDE « clé en main »** (2026-12-03) : serveurs officiels livrés en versions figées (Node + paquets npm d'un lockfile,
