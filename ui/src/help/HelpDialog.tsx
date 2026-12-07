@@ -10,6 +10,15 @@ const page = (name: string) => (PAGES[`../../../docs/book/src/${name}`] ?? "").r
 // The summary's links, in its order.
 const SUMMARY = [...page("SUMMARY.md").matchAll(/\[([^\]]+)\]\(([^)]+\.md)\)/g)].map(([, title, file]) => ({ title, file }));
 
+/** A cell without its code delimiters (a backtick inside `` ` `` stays). */
+const unquote = (cell: string) => cell.replace(/``\s?(.*?)\s?``|`([^`]*)`/g, (_, double, single) => double ?? single);
+
+/** The page cut at its tables: text as it is, a table as its rows of cells. */
+function blocks(markdown: string): (string | string[][])[] {
+  return markdown.split(/((?:^\|.*\|[ \t]*\r?\n?)+)/m).map((part) =>
+    !part.startsWith("|") ? part : part.trim().split(/\r?\n/).filter((l) => !/^\|[-| :]+\|$/.test(l)).map((l) => l.slice(1, -1).split("|").map((c) => c.trim())));
+}
+
 /** Opened by F1 or the palette (`absinthe:help`). */
 export function HelpDialog() {
   const [file, setFile] = useState<string | null>(null);
@@ -35,7 +44,18 @@ export function HelpDialog() {
           <Button size="sm" variant="ghost" onClick={close}>Fermer</Button>
         </nav>
         <article key={file} className="selectable flex min-w-0 flex-1 flex-col gap-3 overflow-auto p-6 text-[13px] leading-relaxed">
-          <MarkdownText text={page(file)} />
+          {blocks(page(file)).map((b, i) => typeof b === "string" ? <MarkdownText key={i} text={b} /> : (
+            // `MarkdownText` has no tables.
+            <table key={i} className="w-full border-collapse text-left">
+              <tbody>
+                {b.map((row, r) => (
+                  <tr key={r} className="border-b border-border">
+                    {row.map((cell, c) => { const Tag = r === 0 ? "th" : "td"; return <Tag key={c} className="py-1 pr-3 align-top">{unquote(cell)}</Tag>; })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
         </article>
       </div>
     </div>

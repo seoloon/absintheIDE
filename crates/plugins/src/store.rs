@@ -132,6 +132,12 @@ pub struct Store {
     root: PathBuf,
 }
 
+/// One change of `state.json` at a time (windows and the update check change it too).
+fn writing() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl Store {
     pub fn new(root: PathBuf) -> Self {
         Store { root }
@@ -142,7 +148,13 @@ impl Store {
     }
 
     fn states(&self) -> BTreeMap<String, State> {
-        std::fs::read(self.root.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let file = self.root.join("state.json");
+        let Ok(bytes) = std::fs::read(&file) else { return BTreeMap::new() };
+        serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+            // Kept before the next save replaces it.
+            let _ = std::fs::copy(&file, self.root.join("state.json.bak"));
+            BTreeMap::new()
+        })
     }
 
     fn save(&self, states: &BTreeMap<String, State>) -> Result<(), String> {
@@ -153,6 +165,7 @@ impl Store {
     }
 
     fn change(&self, id: &str, f: impl FnOnce(&mut State) -> Result<(), String>) -> Result<(), String> {
+        let _writing = writing();
         let mut states = self.states();
         f(states.get_mut(id).ok_or_else(|| format!("plugin non installé : {id}"))?)?;
         self.save(&states)
@@ -231,12 +244,19 @@ impl Store {
         std::fs::create_dir_all(&self.root).map_err(|e| e.to_string())?;
         let target = checkout.display().to_string();
         let result = git(&["clone", "--quiet", "--depth", "1", "--branch", &tag, "--", url, &target]).and_then(|_| {
-            let package = self.root.join(".download.absplugin");
+            let package = self.download_path();
             pack(&checkout, &package).map(|()| package)
         });
         // Git marks its objects read-only: removal is best effort.
         let _ = std::fs::remove_dir_all(&checkout);
         result
+    }
+
+    /// A package being downloaded: its own file, so two windows never swap packages.
+    pub fn download_path(&self) -> PathBuf {
+        let mut path = self.scratch("download").into_os_string();
+        path.push(".absplugin");
+        path.into()
     }
 
     pub fn set_origin(&self, id: &str, origin: Option<String>) -> Result<(), String> {
@@ -274,6 +294,7 @@ impl Store {
 
     /// Installs or updates. `accepted` must cover every permission not granted before: all or nothing.
     pub fn install(&self, source: &Path, accepted: &[String]) -> Result<(), String> {
+        let _writing = writing();
         let plan = self.plan(source)?;
         if let Some(missing) = plan.new_permissions.iter().find(|p| !accepted.contains(p)) {
             return Err(format!("permission non acceptée : {missing}"));
@@ -335,6 +356,7 @@ impl Store {
 
     /// Removes the plugin's files (never a development folder); `data` also removes what it stored.
     pub fn uninstall(&self, id: &str, data: bool) -> Result<(), String> {
+        let _writing = writing();
         let mut states = self.states();
         states.remove(id).ok_or_else(|| format!("plugin non installé : {id}"))?;
         self.save(&states)?;

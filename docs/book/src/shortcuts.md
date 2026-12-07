@@ -11,7 +11,7 @@ The names are the interface's (French). Change them in *Réglages › Raccourcis
 | Fermer l’onglet | `Ctrl+W` | `⌘W` |
 | Onglet suivant | `Ctrl+Tab` | `⌃Tab` |
 | Onglet précédent | `Ctrl+Maj+Tab` | `⌃⇧Tab` |
-| Nouveau terminal | `Ctrl+`` | `⌃`` |
+| Nouveau terminal | `` Ctrl+` `` | `` ⌃` `` |
 | Nouvelle fenêtre | `Ctrl+Maj+N` | `⇧⌘N` |
 | Ouvrir un dossier… | `Ctrl+O` | `⌘O` |
 | Aperçu Markdown / Slint | `Ctrl+Maj+V` | `⇧⌘V` |

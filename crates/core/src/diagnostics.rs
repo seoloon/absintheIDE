@@ -48,10 +48,11 @@ pub fn build_bundle(inputs: &DiagnosticInputs) -> Vec<BundleFile> {
     files.extend(inputs.extra.iter().map(|(name, content)| BundleFile { name: name.clone(), content: clean(content) }));
     let mut names: Vec<String> = std::fs::read_dir(&inputs.logs).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
-    let mut logs: Vec<&String> = names.iter().filter(|n| n.starts_with("absinthe-") && n.ends_with(".log")).collect();
+    // In writing order (`.10` comes after `.2`).
+    let mut logs: Vec<String> = crate::logging::files(&inputs.logs).iter().filter_map(|p| p.file_name()?.to_str().map(String::from)).collect();
     logs.drain(..logs.len().saturating_sub(2));
     let crashes = names.iter().filter(|n| n.starts_with("crash-") && n.ends_with(".txt"));
-    for (folder, name) in logs.into_iter().map(|n| ("logs", n)).chain(crashes.map(|n| ("crashes", n))) {
+    for (folder, name) in logs.iter().map(|n| ("logs", n)).chain(crashes.map(|n| ("crashes", n))) {
         if let Ok(bytes) = std::fs::read(inputs.logs.join(name)) {
             files.push(BundleFile { name: format!("{folder}/{name}"), content: clean(&String::from_utf8_lossy(&bytes)) });
         }

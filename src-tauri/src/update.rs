@@ -145,6 +145,11 @@ fn explain(e: &Error) -> String {
     }
 }
 
+/// The version `pending-update.json` was written for, when the running one is not it.
+fn unfinished(text: &str, current: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(text).ok()?["version"].as_str().filter(|v| *v != current).map(String::from)
+}
+
 /// Registers the state, reports an installation that did not finish, and starts the periodic check.
 pub fn setup(app: &AppHandle) {
     let current = app.package_info().version.to_string();
@@ -152,9 +157,9 @@ pub fn setup(app: &AppHandle) {
     if let Some(file) = pending_file(app)
         && let Ok(text) = std::fs::read_to_string(&file)
     {
-        match serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["version"].as_str().map(String::from)) {
-            Some(v) if v != current => phase = Phase::Incomplete { version: v },
-            _ => {
+        match unfinished(&text, &current) {
+            Some(version) => phase = Phase::Incomplete { version },
+            None => {
                 let _ = std::fs::remove_file(&file);
             }
         }
@@ -388,6 +393,13 @@ mod tests {
     fn endpoint_follows_channel_and_ignores_trailing_slash() {
         assert_eq!(endpoint("https://x.test/u/", UpdateChannel::Stable), "https://x.test/u/stable.json");
         assert_eq!(endpoint("https://x.test/u", UpdateChannel::Beta), "https://x.test/u/beta.json");
+    }
+
+    #[test]
+    fn pending_update_mismatch_offers_reinstall() {
+        assert_eq!(unfinished(r#"{"version":"0.3.0"}"#, "0.2.0").as_deref(), Some("0.3.0"));
+        assert_eq!(unfinished(r#"{"version":"0.3.0"}"#, "0.3.0"), None);
+        assert_eq!(unfinished("cut", "0.2.0"), None);
     }
 
     #[test]

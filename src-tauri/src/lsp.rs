@@ -630,13 +630,14 @@ pub fn check_modules_after_update(app: &AppHandle) {
         let all = |d: &Dirs| resolve::modules(&registry, d).into_iter().chain(absinthe_dap::launch::modules(d)).chain(git_module(d)).collect::<Vec<_>>();
         let shipped = all(&Dirs { updated: None, bundled: dirs.bundled.clone() });
         let manifest = dirs.bundled.as_ref().and_then(|b| std::fs::read_to_string(b.join("manifest.toml")).ok()).unwrap_or_default();
+        let mut failed = false;
         for m in all(&dirs).into_iter().filter(|m| m.source == resolve::Source::Updated) {
             let Some(mine) = &m.version else { continue };
             let bundled = shipped.iter().find(|s| s.id == m.id && s.source == resolve::Source::Bundled).and_then(|s| s.version.clone());
             let note = match bundled {
                 Some(new) if older(mine, &new) => match replace_module(&updated, &m.id, None) {
                     Ok(()) => format!("{} {mine} remplacé par la version {new} livrée avec l’IDE.", m.id),
-                    Err(e) => format!("{} {mine} est plus ancien que la version livrée {new} et n’a pas pu être mis de côté : {e}", m.id),
+                    Err(e) => { failed = true; format!("{} {mine} est plus ancien que la version livrée {new} et n’a pas pu être mis de côté : {e}", m.id) }
                 },
                 Some(_) => continue,
                 None => match pinned_version(&manifest, &m.id) {
@@ -647,7 +648,10 @@ pub fn check_modules_after_update(app: &AppHandle) {
             tracing::info!("module : {note}");
             NOTICES.lock().unwrap().push(note);
         }
-        let _ = std::fs::write(marker, version);
+        // A module that could not be moved is tried again at the next start.
+        if !failed {
+            let _ = std::fs::write(marker, version);
+        }
     });
 }
 

@@ -128,3 +128,14 @@ fn write_permission_does_not_reach_what_makes_code_run() {
     }
     assert!(!e.dir.path().join("project/.git/hooks/pre-commit").exists());
 }
+
+/// `start /b` leaves a program holding the output open after the one that was run has ended.
+#[cfg(windows)]
+#[test]
+fn a_program_left_behind_does_not_hold_the_plugin() {
+    let e = env();
+    let mut p = load(&e, Permissions { process: vec!["cmd".into()], ..Permissions::default() });
+    let started = std::time::Instant::now();
+    assert!(p.run_command("run-line", "cmd /c start /b ping -n 40 127.0.0.1").unwrap().unwrap().contains('0'));
+    assert!(started.elapsed() < std::time::Duration::from_secs(15), "{:?}", started.elapsed());
+}

@@ -69,7 +69,7 @@ fn now() -> u64 {
 }
 
 /// The log files of `dir`, oldest first (their names sort by date, then by part).
-fn files(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn files(dir: &Path) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()

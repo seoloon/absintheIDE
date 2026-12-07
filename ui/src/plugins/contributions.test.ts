@@ -55,3 +55,10 @@ test("a panel can ask to move around, never to run anything", () => {
   assert.equal(panelShortcut({ ...ctrl, key: "`", code: "Backquote" }, false), null);
   assert.equal(panelShortcut(null, false), null);
 });
+
+test("a plugin never takes the editor's own keys", () => {
+  const only = { ...merged, keybindings: [{ plugin: "a.b", item: { command: "a.b.go", key: "Ctrl+Z" } }] } as Merged;
+  const { bindings, problems } = pluginBindings(only, BINDINGS, {}, false);
+  assert.equal(bindings.length, 0);
+  assert.match(problems[0], /Annuler/);
+});

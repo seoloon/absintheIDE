@@ -9,6 +9,7 @@ installateur (entrées du clic droit, choix mémorisé, désinstallation), ouver
 - [ ] `F1` (guide), Réglages › Exporter et importer (cases à cocher), Sortie › Absinthe.
 - [ ] Installateur à la main : page « Options » (case clic droit), case « raccourci bureau » décochée à la fin.
 - [ ] Explorateur : « Ouvrir avec Absinthe » (sous Windows 11 : « Afficher plus d'options »).
+- [ ] `node scripts/test/plugin-panel-isolation.mjs` après toute montée de version de Tauri ou de WebView2.
 - [ ] Journaux, paquet de diagnostic, bandeau après plantage, export de la console SQL.
 
 ## Publication

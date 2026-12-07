@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Button, useDialogs } from "@coresys/cscl-ui";
@@ -6,7 +6,7 @@ import { Package } from "lucide-react";
 import { getCommand, registerCommand } from "../commands/registry";
 import { editorCommands } from "../editor/commands";
 import { userKeybindings } from "../workbench/shortcuts";
-import { BINDINGS, isMac, keysMatch } from "../workbench/keymap";
+import { bindingsInUse, isMac, keysMatch } from "../workbench/keymap";
 import { useWorkbench } from "../workbench/context";
 import { relativePath } from "../lib/paths";
 import { pluginBindings, toChanges, type Edit } from "./contributions";
@@ -30,6 +30,7 @@ export function PluginHost() {
   const [notices, setNotices] = useState<{ id: number; plugin: string; message: string }[]>([]);
   const [pick, setPick] = useState<Extract<Action, { kind: "pick" }> | null>(null);
 
+  const asked = useRef<number | null>(null);
   useEffect(() => watchContributions(windowLabel), [windowLabel]);
 
   // The active editor's file and selection, as a command gets them.
@@ -65,7 +66,7 @@ export function PluginHost() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.defaultPrevented) return;
-      const found = pluginBindings(merged, BINDINGS, userKeybindings(), isMac).bindings.find((b) => keysMatch(e, b.combo, isMac));
+      const found = pluginBindings(merged, bindingsInUse(), userKeybindings(), isMac).bindings.find((b) => keysMatch(e, b.combo, isMac));
       const command = found && getCommand(`plugin.${found.command}`);
       if (!command) return;
       e.preventDefault();
@@ -86,6 +87,9 @@ export function PluginHost() {
       } else if (payload.kind === "panel") {
         window.dispatchEvent(new CustomEvent(TO_PANEL, { detail: payload }));
       } else if (payload.kind === "pick") {
+        // One choice at a time: the one it replaces is answered, its plugin does not wait.
+        if (asked.current !== null) void invoke("plugin_pick_answer", { id: asked.current, choice: null });
+        asked.current = payload.id;
         setPick(payload);
       } else {
         // Only an open editor: the change is a local one, undone by Ctrl+Z, saved by the user.
@@ -117,6 +121,7 @@ export function PluginHost() {
 
   const choose = (choice: number | null) => {
     if (pick) void invoke("plugin_pick_answer", { id: pick.id, choice });
+    asked.current = null;
     setPick(null);
   };
 

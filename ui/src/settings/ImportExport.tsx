@@ -71,7 +71,7 @@ export function ImportExport({ Row }: { Row: ComponentType<RowProps> }) {
         </div>
         {incoming && (
           <div className="flex flex-col gap-2 rounded-md border border-border p-2">
-            <p className="text-xs text-text-muted">Contenu du fichier : cochez ce qui doit être repris.</p>
+            <p className="text-xs text-text-muted">Contenu du fichier : cochez ce qui doit être repris. Réglages, langages, agents et MCP peuvent désigner des programmes que l’IDE lancera : ne reprenez que d’un fichier de confiance. Fermez les projets dont vous reprenez la disposition.</p>
             <Parts among={incoming.parts} chosen={incoming.chosen} onChange={(c) => setIncoming({ ...incoming, chosen: c })} />
             <div className="flex gap-1.5">
               <Button size="sm" disabled={!incoming.chosen.length} onClick={run(doImport)}>Reprendre</Button>

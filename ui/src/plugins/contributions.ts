@@ -1,5 +1,5 @@
 // What the active plugins declare, as the interface reads it. Pure: tested without the app.
-import { parseCombo, type Combo } from "../workbench/keybindings.ts";
+import { editorKeyName, parseCombo, type Combo } from "../workbench/keybindings.ts";
 import { matchShortcut, sameKeys, type Binding, type ShortcutId } from "../workbench/keymap.ts";
 
 export interface Command { id: string; title: string; terminal: string[] | null; wasm: boolean }
@@ -41,7 +41,7 @@ export function pluginBindings(merged: Merged, builtin: Binding[], user: Record<
       problems.push(`${item.command} : ${combo}`);
       continue;
     }
-    const taken = builtin.find((b) => sameKeys(b, combo, isMac))?.label ?? bindings.find((b) => sameKeys(b.combo, combo, isMac))?.command;
+    const taken = builtin.find((b) => sameKeys(b, combo, isMac))?.label ?? editorKeyName(combo, isMac) ?? bindings.find((b) => sameKeys(b.combo, combo, isMac))?.command;
     if (taken) problems.push(`${item.command} : « ${item.key} » est déjà pris par « ${taken} »`);
     else bindings.push({ plugin, command: item.command, combo });
   }

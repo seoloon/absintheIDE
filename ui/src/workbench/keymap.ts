@@ -121,6 +121,7 @@ export function setEffectiveBindings(bindings: Binding[]): void {
   for (const l of listeners) l();
 }
 export const bindingsVersion = () => version;
+export const bindingsInUse = () => effective;
 export function subscribeBindings(l: () => void): () => void {
   listeners.add(l);
   return () => void listeners.delete(l);

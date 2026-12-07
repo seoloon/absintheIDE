@@ -30,6 +30,11 @@ impl Guest for Plugin {
             "read" => show(host::read_file(&args).map(|b| String::from_utf8_lossy(&b).into_owned())),
             "write" => show(host::write_file(&args, b"written")),
             "run" => show(host::run(&args, &["--version".into()], 10_000).map(|o| o.code)),
+            "run-line" => {
+                let mut words = args.split(' ').map(String::from);
+                let program = words.next().unwrap_or_default();
+                show(host::run(&program, &words.collect::<Vec<_>>(), 10_000).map(|o| o.code))
+            }
             "fetch" => show(host::fetch(&host::Request { method: "GET".into(), url: args, headers: vec![], body: None }).map(|r| r.status)),
             "secret" => show(host::secret_get(&args)),
             "store" => {

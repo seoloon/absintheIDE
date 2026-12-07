@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline};
+use wasmtime::{Config, Engine, Store, Trap, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::manifest::{Permissions, is_inside};
@@ -78,9 +78,11 @@ struct State {
     denied: u32,
     /// Spent waiting for the IDE since the deadline was last checked: not the plugin's time.
     waited: Duration,
+    started: Instant,
+    budget: Duration,
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: Limiter,
 }
 
 impl WasiView for State {
@@ -115,6 +117,35 @@ fn configures_programs(path: &Path) -> bool {
         let name = c.as_os_str().to_string_lossy().trim_end_matches(['.', ' ']).to_ascii_lowercase();
         [".git", ".absinthe", ".vscode", ".husky"].contains(&name.as_str()) || name.starts_with("git~")
     })
+}
+
+/// The limits are the plugin's, not each memory's: a component may hold several.
+#[derive(Default)]
+struct Limiter {
+    memory: usize,
+}
+
+impl wasmtime::ResourceLimiter for Limiter {
+    fn memory_growing(&mut self, current: usize, desired: usize, _: Option<usize>) -> wasmtime::Result<bool> {
+        let total = self.memory.saturating_add(desired.saturating_sub(current));
+        let ok = total <= MEMORY;
+        if ok {
+            self.memory = total;
+        }
+        Ok(ok)
+    }
+    fn table_growing(&mut self, _: usize, desired: usize, _: Option<usize>) -> wasmtime::Result<bool> {
+        Ok(desired <= 100_000)
+    }
+    fn instances(&self) -> usize {
+        32
+    }
+    fn tables(&self) -> usize {
+        32
+    }
+    fn memories(&self) -> usize {
+        8
+    }
 }
 
 impl State {
@@ -281,34 +312,49 @@ impl wit::absinthe::plugin::host::Host for State {
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
         let mut child = command.spawn().map_err(failed)?;
+        // Windows: the programs it starts end with it (they would keep its output open).
+        #[cfg(windows)]
+        let job = {
+            use std::os::windows::io::AsRawHandle;
+            absinthe_core::process::KillOnClose::holding(child.as_raw_handle())
+        };
         // Drained on their own threads: a full pipe would block the program.
         let drain = |r: Option<Box<dyn std::io::Read + Send>>| {
+            let (send, receive) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let mut kept = Vec::new();
                 if let Some(mut r) = r {
                     let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut r, OUTPUT), &mut kept);
+                    let _ = send.send(String::from_utf8_lossy(&kept).into_owned());
                     let _ = std::io::copy(&mut r, &mut std::io::sink());
                 }
-                String::from_utf8_lossy(&kept).into_owned()
-            })
+            });
+            receive
         };
         let stdout = drain(child.stdout.take().map(|s| Box::new(s) as _));
         let stderr = drain(child.stderr.take().map(|s| Box::new(s) as _));
-        let started = Instant::now();
-        let deadline = started + Duration::from_millis(u64::from(timeout_ms.min(600_000)));
-        let status = loop {
-            if let Some(status) = child.try_wait().map_err(failed)? {
-                break status;
+        self.waiting(|_| {
+            let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms.min(600_000)));
+            let status = loop {
+                if let Some(status) = child.try_wait().map_err(failed)? {
+                    break Some(status);
+                }
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            #[cfg(windows)]
+            if let Some(job) = &job {
+                job.terminate();
             }
-            if Instant::now() > deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(failed("délai dépassé"));
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        self.waited += started.elapsed();
-        Ok(Output { code: status.code(), stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
+            let status = status.ok_or_else(|| failed("délai dépassé"))?;
+            // Elsewhere a program left behind may hold the pipe: its output is not waited for beyond this.
+            let read = |r: std::sync::mpsc::Receiver<String>| r.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+            Ok(Output { code: status.code(), stdout: read(stdout), stderr: read(stderr) })
+        })
     }
 
     fn fetch(&mut self, req: Request) -> Result<Response, Error> {
@@ -386,14 +432,19 @@ impl Runtime {
             host,
             denied: 0,
             waited: Duration::ZERO,
+            started: Instant::now(),
+            budget: TICK * ACTIVATE as u32,
             wasi: WasiCtxBuilder::new().build(),
             table: ResourceTable::new(),
-            limits: StoreLimitsBuilder::new().memory_size(MEMORY).build(),
+            limits: Limiter::default(),
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
-        store.epoch_deadline_callback(|mut context| {
-            let ticks = std::mem::take(&mut context.data_mut().waited).as_millis() as u64 / TICK.as_millis() as u64;
+        store.epoch_deadline_callback(|context| {
+            // What is left of the budget once the waiting is taken out.
+            let state = context.data();
+            let left = state.budget.saturating_sub(state.started.elapsed().saturating_sub(state.waited));
+            let ticks = (left.as_millis() / TICK.as_millis()) as u64;
             if ticks > 0 { Ok(UpdateDeadline::Continue(ticks)) } else { Err(Trap::Interrupt.into()) }
         });
         store.set_epoch_deadline(ACTIVATE);
@@ -417,7 +468,8 @@ impl Plugin {
         if self.stopped {
             return Err(PluginError::Stopped);
         }
-        self.store.data_mut().waited = Duration::ZERO;
+        let state = self.store.data_mut();
+        (state.waited, state.started, state.budget) = (Duration::ZERO, Instant::now(), TICK * ticks as u32);
         self.store.set_epoch_deadline(ticks);
         f(&self.bindings, &mut self.store).map_err(|e| {
             self.stopped = true;
@@ -440,5 +492,19 @@ impl Plugin {
     /// How many calls were refused since it was loaded.
     pub fn denied(&self) -> u32 {
         self.store.data().denied
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+    use wasmtime::ResourceLimiter;
+
+    #[test]
+    fn the_memory_cap_counts_every_memory_together() {
+        let mut limits = Limiter::default();
+        assert!(limits.memory_growing(0, MEMORY / 2 + 1, None).unwrap());
+        assert!(!limits.memory_growing(0, MEMORY / 2 + 1, None).unwrap(), "a second memory");
+        assert!(!limits.table_growing(0, 1 << 30, None).unwrap());
     }
 }

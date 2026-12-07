@@ -64,7 +64,7 @@ const MODES: Record<string, () => Promise<StreamParser<unknown>>> = {
 
 function pluginHighlight(ext: string): Extension[] {
   const mode = contributions().highlights.find((h) => h.extensions.some((e) => e.toLowerCase() === ext))?.mode;
-  const load = mode ? MODES[mode] : undefined;
+  const load = mode && Object.prototype.hasOwnProperty.call(MODES, mode) ? MODES[mode] : undefined;
   if (!load) return [];
   const slot = new Compartment();
   let asked = false;

@@ -7,7 +7,7 @@ import { plugins, type Browse, type Change, type IndexSource, type PluginInfo, t
 import { permissionText } from "../plugins/permissionText";
 import { pluginBindings } from "../plugins/contributions";
 import { contributions, subscribeContributions } from "../plugins/store";
-import { BINDINGS, comboLabel, isMac } from "../workbench/keymap";
+import { bindingsInUse, comboLabel, isMac } from "../workbench/keymap";
 import { useKeybindings } from "../workbench/shortcuts";
 import { useWorkbench } from "../workbench/context";
 
@@ -35,7 +35,7 @@ export function PluginsPanel() {
   const [busy, setBusy] = useState(false);
   const merged = useSyncExternalStore(subscribeContributions, contributions);
   const s = useSyncExternalStore(subscribeSettings, settings);
-  const keys = pluginBindings(merged, BINDINGS, useKeybindings().user, isMac);
+  const keys = pluginBindings(merged, bindingsInUse(), useKeybindings().user, isMac);
   const dialogs = useDialogs();
 
   const load = useCallback(() => void plugins.list(windowLabel).then(setList, (e) => setError(String(e))), [windowLabel]);

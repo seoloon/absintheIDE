@@ -165,6 +165,7 @@ dependencies = [
 name = "absinthe-plugins"
 version = "0.1.0-beta.1"
 dependencies = [
+ "absinthe-core",
  "minisign",
  "minisign-verify 0.2.5",
  "regex",

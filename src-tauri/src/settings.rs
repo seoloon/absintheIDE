@@ -54,6 +54,7 @@ pub async fn settings_import_preview(path: std::path::PathBuf) -> Result<setting
 #[tauri::command]
 pub async fn settings_import(app: AppHandle, path: Option<std::path::PathBuf>, parts: Option<Vec<String>>) -> Result<(), String> {
     let sources = sources(&app)?;
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || match path {
         Some(path) => {
             let parts = parts.unwrap_or_default();
@@ -63,7 +64,13 @@ pub async fn settings_import(app: AppHandle, path: Option<std::path::PathBuf>, p
         None => settings_io::undo(&sources).map_err(|e| e.to_string()),
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    // The windows hold the settings in memory: their next change would write the old ones back.
+    let core = handle.state::<Core>();
+    let store = core.store.clone();
+    let settings = tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.map_err(|e| e.to_string())?;
+    core.sink.to_all(CoreEvent::SettingsChanged { settings });
+    Ok(())
 }
 
 #[tauri::command]

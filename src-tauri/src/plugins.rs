@@ -136,6 +136,13 @@ impl AppHost {
 
 /// `argv` typed in a new, visible terminal: `argv[0]` is a bare program name, the rest is quoted.
 async fn terminal(app: AppHandle, window: WindowId, root: PathBuf, argv: Vec<String>) -> Result<(), String> {
+    if absinthe_core::host::split_virtual(&root).is_some() {
+        return Err("les programmes des plugins ne sont pas lancés dans un projet distant".into());
+    }
+    // PowerShell 5.1 does not escape `"` when it passes an argument to a program: it would split it.
+    if cfg!(windows) && argv.iter().skip(1).any(|a| a.contains('"')) {
+        return Err("un argument contient un guillemet : non transmis au terminal".into());
+    }
     let mut line = argv.first().ok_or("commande vide")?.clone();
     for arg in &argv[1..] {
         line.push(' ');
@@ -197,6 +204,7 @@ impl Host for AppHost {
     }
 
     fn pick(&self, plugin: &str, title: &str, items: &[String]) -> Option<u32> {
+        self.app.get_webview_window(&self.window.0)?;
         let plugins = self.app.state::<Plugins>();
         let id = plugins.next_pick.fetch_add(1, Ordering::Relaxed);
         let (answer, wait) = std::sync::mpsc::sync_channel(1);
@@ -473,7 +481,7 @@ pub async fn plugin_plan(app: AppHandle, source: Source) -> Result<Vec<Planned>,
                 let data = download(&version.url).await?;
                 index::check(&data, &version.sha256)?;
                 std::fs::create_dir_all(store.root()).map_err(|e| e.to_string())?;
-                let package = store.root().join(format!(".download-{id}.absplugin"));
+                let package = store.download_path();
                 std::fs::write(&package, data).map_err(|e| e.to_string())?;
                 let plan = store.plan(&package)?;
                 if plan.id != id {
@@ -519,6 +527,9 @@ pub async fn plugin_change(app: AppHandle, window: WindowId, change: Change) -> 
         Change::Install { source, accepted, origin } => {
             let id = store.plan(&source)?.id;
             store.install(&source, &accepted)?;
+            if source.starts_with(store.root()) && source.extension().is_some_and(|e| e == "absplugin") {
+                let _ = std::fs::remove_file(&source);
+            }
             store.set_origin(&id, origin)
         }
         Change::Enable { id, enabled } => store.set_enabled(&id, enabled),
@@ -529,6 +540,8 @@ pub async fn plugin_change(app: AppHandle, window: WindowId, change: Change) -> 
         Change::Retry { .. } => Ok(()),
     })
     .await?;
+    // Again: a call made during the change may have loaded the permissions of before.
+    app.state::<Plugins>().loaded.lock().unwrap().clear();
     // Every window reads the contributions again.
     app.emit("plugins-changed", ()).map_err(|e| e.to_string())
 }
