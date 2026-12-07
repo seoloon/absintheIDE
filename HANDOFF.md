@@ -1,20 +1,44 @@
-# HANDOFF — AbsintheIDE (2026-12-06)
+# HANDOFF — AbsintheIDE (2026-12-07)
 
 À lire en premier par la session suivante. Le reste du contexte est dans le dépôt :
 `CAHIER_DES_CHARGES.md`, `docs/superpowers/specs/` (conceptions), `docs/superpowers/plans/` (feuille de route + plans
-par phase, règle de révision dans `README.md`), `docs/adr/` (décisions, dont 0007 pour le LSP), `docs/perf/` (mesures
-et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklists/` (vérifications de fin de phase).
+par phase, règle de révision dans `README.md`), `docs/adr/` (décisions, dont 0007 pour le LSP, 0010 pour les plugins),
+`docs/perf/` (mesures et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklists/`.
+
+## Maintenant
+
+- **Phases 0 à 6 fusionnées dans `main`** (phase 6 : `0f252a1`). Les mentions « sur la branche …, rien de poussé » plus
+  bas sont l'historique, pas l'état actuel.
+- **`main` n'est pas poussé** : 28 commits d’avance sur `origin/main` (2026-12-07). L'auteur a réglé
+  Settings › Pages › « GitHub Actions » et demandé la fusion seulement : **demander avant de pousser**.
+- Au premier push : l'action `pages` publie le guide (`https://seoloon.github.io/absintheIDE/`) et `ci` compile sous
+  Windows et macOS. Ni `pages.yml` ni le code macOS de la phase 6 n'ont jamais tourné : regarder l'onglet Actions
+  (`gh run list`).
+- Ensuite : phase 7 (finition, `docs/superpowers/plans/2026-12-03-phase7-finition.md`), sur demande.
+- Restent à l'auteur : `docs/checklists/phase6.md` (et phase 4 / 5), sauvegarde de la clé de l'updater, la publication
+  GitHub `updates` (`docs/release.md`), un index de plugins officiel (dépôt et clé à lui).
+- Version dans `tauri.conf.json` : `0.1.0-beta.1`.
 
 ## Où on en est
 
-- **Phase 6 — Extensibilité** (branche `phase6-extensibilite`, ni fusionnée ni poussée, 2026-12-07) : **faite**.
-  Plugins (thèmes, langages, coloration, extraits, commandes, menus, raccourcis, panneaux isolés, WebAssembly,
-  événements, index signé, Git), quatre exemples, export / import par parties, « Ouvrir avec Absinthe » et options de
-  l'installateur, mises à jour (modules, au prochain démarrage), guide intégré (`F1`, `docs/book`, anglais),
-  `deny.toml`, mesures. Ce qui reste à regarder : `docs/checklists/phase6.md`.
+- **Phase 6 — Extensibilité** : **faite sous Windows, revue finale passée, tous les points corrigés** (2026-12-07).
+  Plugins (thèmes, langages, coloration, extraits, commandes, menus, raccourcis, panneaux isolés, WebAssembly avec
+  cache, événements, journal par plugin, index signé, Git), quatre exemples, export / import par parties, « Ouvrir avec
+  Absinthe » et options de l'installateur, mises à jour (modules, au prochain démarrage), guide anglais (`docs/book` :
+  dans l'application par `F1`, en site mdBook aux couleurs d'Absinthe), `deny.toml`, mesures.
+  - Pas essayé en vrai : macOS, la page « Options » de l'installateur au clic, le message « fichier à la racine d'un
+    disque », la fermeture d'une fenêtre pendant un choix de plugin (les deux derniers ont un test). MSI jamais essayé.
+  - Choix faits sans l'auteur : guide affiché par l'application ; un fichier ouvert hors projet fait de son dossier le
+    projet (refusé à la racine d'un disque) ; case « clic droit » après la copie des fichiers ; installation silencieuse
+    avec raccourci bureau ; thèmes et langages intégrés non reconditionnés en plugin.
   - Pièges : les tests des plugins exigent la cible `wasm32-wasip2` ; le manifeste refuse les clés inconnues ; la CSP
     `frame-src` de `tauri.conf.json` est ce qui enferme les panneaux (testée) ; après un changement de raccourci,
-    `UPDATE_DOCS=1 pnpm -C ui test` réécrit `docs/book/src/shortcuts.md`.
+    `UPDATE_DOCS=1 pnpm -C ui test` réécrit `docs/book/src/shortcuts.md` ; `node scripts/test/plugin-panel-isolation.mjs`
+    après une montée de Tauri ou WebView2 (son dernier contrôle laisse le panneau bloqué : normal).
+  - **Disque** : les dossiers de build ont rempli D: (~170 Go, `link.exe` LNK1318). Compiler avec
+    `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0` et supprimer ses dossiers de build à la fin d'une phase.
+  - Outils hors dépôt : `D:\DEV\_build\tools\bin` (`cargo-deny.exe`, `mdbook.exe` 0.5.4). Instance de test :
+    `pnpm tauri build --debug --no-bundle --config 'D:\DEV\_build\scratch\p6\verify.json'`.
 - **Phases 0 et 1** : faites sous Windows. Restent côté auteur : `docs/checklists/phase1.md` (souris, macOS) et les
   mesures sur le Mac 8 Go (`docs/perf/PROCEDURE-macos.md`).
 - **Phase 2 — Intelligence** : **faite sous Windows, revue finale passée et corrigée** (Tasks 1–11, `36b3fbb`). Conception
@@ -96,7 +120,7 @@ la machine car la phase 7 Task 4 les reprend : `.superpowers/sdd/2026-12-02-phas
 `.superpowers/sdd/2026-12-02-phase3-productivite/progress.md`, avec rapports et revues de chaque tâche dans le même
 dossier.
 
-**Prochaine étape** : l'auteur passe `docs/checklists/phase4.md` (vrais agents, Mac), puis fusion de `phase4-agents` dans `main` (rien n'est poussé) ; ensuite phases 5 et 6, sur demande. Registre de la phase 4 : `.superpowers/sdd/2026-12-02-phase4-agents/progress.md`, `preflight.md` (constats F1–F35).
+**Prochaine étape** : voir « Maintenant » en tête.
 
 ## Décisions de l'auteur à respecter
 
@@ -105,7 +129,7 @@ dossier.
   (commande montrée, exécutée dans un terminal visible). Un adaptateur de débogage est livré s'il ajoute ≤ 25 Mo à
   l'installateur, sinon module en un clic (codelldb : +34,8 Mo mesurés → module).
 - **Éditeur : Seoloon**, jamais CoreSys, dans tout ce qui est nouveau. Identifiant `com.seoloon.absinthe` **en place** (migration par copie
-  de `dev.coresys.absinthe`, `crates/core/src/migrate.rs`, jamais sur une instance `.verify`). Instance de vérification : `com.seoloon.absinthe.verify`.
+  de `dev.coresys.absinthe`, `crates/core/src/migrate.rs`, jamais sur une instance `.verify`). Instance de vérification : `com.seoloon.absinthe.verify` (les commandes plus bas en `dev.coresys.absinthe.verify` sont anciennes).
 - **Clavier AZERTY** : chaque action a une entrée visible et un raccourci sûr sur AZERTY (`KeyboardEvent.code` si
   AltGr, ni `Ctrl+.` ni `Ctrl+Alt+…`).
 - **Liberté totale de disposition** (2026-12-04, mémoire `layout-freedom`) : aucun panneau verrouillé ; masquer un
