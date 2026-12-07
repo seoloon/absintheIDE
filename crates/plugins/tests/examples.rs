@@ -36,7 +36,7 @@ fn every_example_packs_installs_and_works() {
     for name in ["night-theme", "lua-language", "word-count", "notes-panel"] {
         let source = t.path().join(name);
         std::fs::create_dir_all(&source).unwrap();
-        for file in ["absinthe-plugin.toml", "languages.toml", "themes/night.json", "panel/index.html", "panel/panel.js"] {
+        for file in ["absinthe-plugin.toml", "languages.toml", "snippets/lua.json", "themes/night.json", "panel/index.html", "panel/panel.js"] {
             if examples().join(name).join(file).is_file() {
                 std::fs::create_dir_all(source.join(file).parent().unwrap()).unwrap();
                 std::fs::copy(examples().join(name).join(file), source.join(file)).unwrap();

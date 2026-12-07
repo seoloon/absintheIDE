@@ -20,7 +20,7 @@ const reason = (p: PluginInfo) =>
 
 const badge = (p: PluginInfo) => (p.dev ? "développement" : !p.origin ? "non vérifié (fichier)" : p.origin.startsWith("git:") ? "non vérifié (Git)" : "index signé");
 
-const input = "min-w-0 flex-1 rounded-md border border-border bg-surface px-2 py-1 text-[13px]";
+const input = "min-w-56 flex-1 rounded-md border border-border bg-surface px-2 py-1 text-[13px]";
 
 /** « Réglages › Plugins »: installed plugins and what they may do, catalogues of signed indexes, updates. */
 export function PluginsPanel() {

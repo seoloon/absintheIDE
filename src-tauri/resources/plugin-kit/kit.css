@@ -1,5 +1,6 @@
 /* The IDE's theme variables are set on :root by kit.js. */
 :root { color-scheme: dark light; }
+*, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; padding: 12px; background: var(--color-surface, #111); color: var(--color-text, #eee); font: 13px/1.5 system-ui, sans-serif; }
 button, input, select, textarea { font: inherit; color: inherit; background: var(--color-surface-raised, #222); border: 1px solid var(--color-border, #444); border-radius: 8px; padding: 4px 10px; }
 button { cursor: pointer; }

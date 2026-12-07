@@ -719,6 +719,15 @@ mod tests {
         assert_eq!(relative(root, Some("/other/a.rs")), None);
     }
 
+    /// Verified live: this is what stops a panel from navigating itself to the network (and its panels' CSP from the IPC).
+    #[test]
+    fn the_window_lets_a_frame_go_nowhere_but_the_plugin_scheme() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().unwrap();
+        assert!(csp.split(';').any(|d| d.trim() == "frame-src http://absinthe-plugin.localhost absinthe-plugin:"), "{csp}");
+        assert!(CSP.contains("connect-src 'none'") && CSP.contains("form-action 'none'"));
+    }
+
     #[test]
     fn a_panel_reads_only_its_own_plugin() {
         let t = tempfile::tempdir().unwrap();

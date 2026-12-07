@@ -87,5 +87,7 @@ const NAMES: Record<string, string> = {
 
 /** Language name for the status bar. */
 export function languageName(path: string): string {
-  return NAMES[path.toLowerCase().split(".").pop() ?? ""] ?? "Texte brut";
+  const ext = path.toLowerCase().split(".").pop() ?? "";
+  const mode = contributions().highlights.find((h) => h.extensions.some((e) => e.toLowerCase() === ext))?.mode;
+  return NAMES[ext] ?? (mode ? mode[0].toUpperCase() + mode.slice(1) : "Texte brut");
 }

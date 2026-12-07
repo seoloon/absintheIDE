@@ -12,7 +12,7 @@ import { closePanelSafely } from "../dock/closePanel";
 import { FileTree, revealInTree } from "../files/FileTree";
 import { EditorPanel, bindDocStatus } from "../editor/EditorPanel";
 import { TerminalPanel } from "../terminal/TerminalPanel";
-import { SettingsPanel } from "../settings/SettingsPanel";
+import { askSettingsTab, SettingsPanel } from "../settings/SettingsPanel";
 import { MarkdownPreview } from "../markdown/MarkdownPreview";
 import { ProblemsPanel } from "../lsp/ProblemsPanel";
 import { OutputPanel } from "../lsp/OutputPanel";
@@ -196,6 +196,10 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         break;
       case "openProject":
         void chooseAndOpenProject(windowLabel, true, dialogs);
+        break;
+      case "pluginsPanel":
+        openSettings();
+        askSettingsTab("plugins");
         break;
       case "settings":
         openSettings();
