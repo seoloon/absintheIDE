@@ -111,6 +111,22 @@ fn find_program(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).filter(|d| d.is_absolute()).map(|d| d.join(&file)).find(|p| p.is_file())
 }
 
+/// `<data>/plugin.log`, secrets redacted; one previous file is kept.
+pub fn append_log(data: &Path, message: &str) {
+    use std::io::Write;
+    let file = data.join("plugin.log");
+    if file.metadata().is_ok_and(|m| m.len() > 256 * 1024) {
+        let _ = std::fs::rename(&file, data.join("plugin.log.1"));
+    }
+    let line = message.replace(['\r', '\n'], " ");
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    // A log that cannot be written stops nothing.
+    let _ = std::fs::create_dir_all(data);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(f, "{at} {}", absinthe_core::logging::redact(&line));
+    }
+}
+
 fn configures_programs(path: &Path) -> bool {
     path.components().any(|c| {
         // Windows ignores case and trailing dots and spaces.
@@ -151,8 +167,14 @@ impl wasmtime::ResourceLimiter for Limiter {
 impl State {
     fn deny<T>(&mut self, what: &str) -> Result<T, Error> {
         self.denied += 1;
-        self.host.log(&self.plugin, &format!("accès refusé : {what}"));
+        self.record(&format!("accès refusé : {what}"));
         Err(Error::Denied(what.to_string()))
+    }
+
+    /// The IDE's log, and the plugin's own.
+    fn record(&self, message: &str) {
+        self.host.log(&self.plugin, message);
+        append_log(&self.data, message);
     }
 
     /// Runs a call that may take long without counting it against the plugin.
@@ -210,7 +232,7 @@ impl State {
 
 impl wit::absinthe::plugin::host::Host for State {
     fn log(&mut self, message: String) {
-        self.host.log(&self.plugin, &message.chars().take(4000).collect::<String>());
+        self.record(&message.chars().take(4000).collect::<String>());
     }
 
     fn notify(&mut self, message: String) {
@@ -404,7 +426,20 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new() -> Result<Self, PluginError> {
+        Self::with(Config::new())
+    }
+
+    /// Compiled code is kept in `folder`, for the next start.
+    pub fn cached(folder: &Path) -> Result<Self, PluginError> {
+        let err = |e: wasmtime::Error| PluginError::Load(e.to_string());
+        let mut cache = wasmtime::CacheConfig::new();
+        cache.with_directory(folder);
         let mut config = Config::new();
+        config.cache(Some(wasmtime::Cache::new(cache).map_err(err)?));
+        Self::with(config)
+    }
+
+    fn with(mut config: Config) -> Result<Self, PluginError> {
         config.epoch_interruption(true);
         let engine = Engine::new(&config).map_err(|e| PluginError::Load(e.to_string()))?;
         let weak = engine.weak();

@@ -91,6 +91,9 @@ export function PluginsPanel() {
     if (path) await install({ kind: "path", path });
   };
 
+  const [journal, setJournal] = useState<{ id: string; text: string } | null>(null);
+  const toggleLog = async (id: string) => setJournal(journal?.id === id ? null : { id, text: await plugins.log(id).catch(String) });
+
   const remove = async (p: PluginInfo) => {
     if ((await dialogs.confirm({ title: `Désinstaller ${p.name} ?`, body: "Ses données sont supprimées aussi.", confirmLabel: "Désinstaller" })) === true) await change({ kind: "uninstall", id: p.id });
   };
@@ -123,11 +126,13 @@ export function PluginsPanel() {
                   <span className="min-w-0 flex-1 text-[13px]">{p.name} <span className="text-text-muted">{p.version} · {p.publisher} · {badge(p)}</span></span>
                   {p.failed && <Button size="sm" variant="secondary" onClick={() => void change({ kind: "retry", id: p.id })}>Réactiver</Button>}
                   {p.canRollBack && <Button size="sm" variant="secondary" onClick={() => void change({ kind: "rollback", id: p.id })}>Version précédente</Button>}
+                  <Button size="sm" variant="secondary" onClick={() => void toggleLog(p.id)}>Journal</Button>
                   <Button size="sm" variant="secondary" onClick={() => void remove(p)}>Désinstaller</Button>
                   <Switch label={`Activer ${p.name}`} checked={p.enabled} onChange={(enabled) => void change({ kind: "enable", id: p.id, enabled })} />
                 </div>
                 {p.description && <p className="text-xs text-text-muted">{p.description}</p>}
                 {p.failed && <p className="text-xs text-danger">Arrêté : {p.failed}</p>}
+                {journal?.id === p.id && <pre className="selectable max-h-40 overflow-auto rounded-md border border-border p-2 text-xs">{journal.text || "Rien d’écrit."}</pre>}
                 {reason(p) && <p className="text-xs text-danger">{reason(p)}</p>}
                 {p.enabled && (
                   <label className="flex items-center gap-2 text-xs text-text-muted">

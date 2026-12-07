@@ -139,3 +139,22 @@ fn a_program_left_behind_does_not_hold_the_plugin() {
     assert!(p.run_command("run-line", "cmd /c start /b ping -n 40 127.0.0.1").unwrap().unwrap().contains('0'));
     assert!(started.elapsed() < std::time::Duration::from_secs(15), "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_plugin_keeps_its_own_log() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    assert!(p.run_command("read", "inside.txt").unwrap().is_err());
+    let log = std::fs::read_to_string(e.dir.path().join("data/plugin.log")).unwrap();
+    assert!(log.contains("accès refusé : fs:project:read"), "{log}");
+}
+
+#[test]
+fn compiled_code_is_kept_for_the_next_start() {
+    let e = env();
+    let cache = e.dir.path().join("cache");
+    let runtime = Runtime::cached(&cache).unwrap();
+    runtime.load("test.fixture", wasm(), Permissions::default(), &e.dir.path().join("data"), Arc::new(Fake(None))).unwrap();
+    drop(runtime);
+    assert!(std::fs::read_dir(&cache).is_ok_and(|mut d| d.next().is_some()));
+}

@@ -421,6 +421,7 @@ pub fn run() {
             plugins::plugin_run_terminal,
             plugins::plugin_panel_message,
             plugins::plugin_event,
+            plugins::plugin_log,
             plugins::plugin_pick_answer,
             plugins::plugins_browse,
             plugins::plugin_indexes,

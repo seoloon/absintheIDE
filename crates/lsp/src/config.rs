@@ -141,6 +141,13 @@ impl Registry {
         (reg, error)
     }
 
+    /// What `file` (a plugin's) declares under ids already taken, and that is therefore ignored.
+    pub fn taken(&self, file: &str) -> Vec<String> {
+        let Ok(file) = toml::from_str::<File>(file) else { return Vec::new() };
+        let languages = file.language.iter().filter(|l| self.languages.iter().any(|x| x.id == l.id)).map(|l| format!("langage {}", l.id));
+        languages.chain(file.server.iter().filter(|s| self.server(&s.id).is_some()).map(|s| format!("serveur {}", s.id))).collect()
+    }
+
     /// Adds what plugins declare, only under new ids: a plugin never replaces a default nor the user's entry.
     pub fn add_plugins(&mut self, files: &[String]) {
         for file in files.iter().filter_map(|t| toml::from_str::<File>(t).ok()) {
@@ -303,5 +310,17 @@ mod tests {
         let (reg, err) = Registry::load(Some("[[server]]\nid = 3"));
         assert!(err.unwrap().starts_with("languages.toml ignoré"));
         assert_eq!(ids(&reg, "main.rs"), ["rust-analyzer", "slint-lsp-rust"]);
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::Registry;
+
+    #[test]
+    fn what_a_plugin_declares_under_a_taken_id_is_named() {
+        let reg = Registry::load(None).0;
+        let ignored = reg.taken("[[language]]\nid='rust'\nextensions=[]\n[[language]]\nid='zz'\nextensions=[]\n[[server]]\nid='rust-analyzer'\ncommand='x'\nlanguages=[]\n");
+        assert_eq!(ignored, ["langage rust", "serveur rust-analyzer"]);
     }
 }

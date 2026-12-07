@@ -25,6 +25,7 @@ export type Change =
   | { kind: "retry"; id: string };
 
 export const plugins = {
+  log: (id: string) => invoke<string>("plugin_log", { id }),
   list: (window: string) => invoke<PluginInfo[]>("plugins_list", { window }),
   plan: (source: Source) => invoke<Planned[]>("plugin_plan", { source }),
   change: (window: string, change: Change) => invoke<void>("plugin_change", { window, change }),

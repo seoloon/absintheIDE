@@ -439,7 +439,14 @@ pub async fn open_path(app: AppHandle, path: PathBuf, window: Option<WindowId>, 
     let holder = match window_holding(&app, &path) {
         Some(w) => w,
         None => {
-            let parent = path.parent().ok_or("fichier sans dossier")?.display().to_string();
+            let parent = match folder_of(&path) {
+                Ok(parent) => parent.display().to_string(),
+                Err(why) => {
+                    use tauri_plugin_dialog::DialogExt;
+                    app.dialog().message(why.clone()).title("Absinthe").show(|_| {});
+                    return Err(why);
+                }
+            };
             open_project(app.clone(), parent, window, target).await?
         }
     };
@@ -452,8 +459,27 @@ pub async fn open_path(app: AppHandle, path: PathBuf, window: Option<WindowId>, 
     Ok(holder)
 }
 
+/// The folder that becomes the project of a file opened outside any.
+fn folder_of(file: &std::path::Path) -> Result<PathBuf, String> {
+    file.parent()
+        .filter(|p| p.parent().is_some())
+        .map(PathBuf::from)
+        .ok_or_else(|| format!("{} est à la racine d’un disque : le disque entier ne devient pas un projet. Placez le fichier dans un dossier.", file.display()))
+}
+
 #[tauri::command]
 pub fn take_pending_files(files: tauri::State<'_, PendingFiles>, window: WindowId) -> Vec<String> {
     files.0.lock().unwrap().remove(&window).unwrap_or_default()
 }
 
+#[cfg(test)]
+mod open_path_tests {
+    use std::path::Path;
+
+    #[test]
+    fn a_whole_drive_never_becomes_a_project() {
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        assert!(super::folder_of(&Path::new(root).join("a.txt")).is_err());
+        assert_eq!(super::folder_of(&Path::new(root).join("p").join("a.txt")).unwrap(), Path::new(root).join("p"));
+    }
+}

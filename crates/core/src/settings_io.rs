@@ -45,6 +45,43 @@ pub struct Preview {
     /// The parts the file holds.
     pub parts: Vec<String>,
     pub plugins: Vec<PluginRef>,
+    /// The programs it names and the addresses it contacts: shown before the import.
+    pub runs: Vec<Runs>,
+}
+
+#[derive(Serialize)]
+pub struct Runs {
+    pub part: String,
+    pub what: String,
+}
+
+/// Every `command`, `url` and program setting of a file, wherever it is nested.
+fn find_runs(value: &serde_json::Value, part: &str, out: &mut Vec<Runs>) {
+    use serde_json::Value;
+    let words = |v: Option<&Value>| match v {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+        _ => Vec::new(),
+    };
+    match value {
+        Value::Object(map) => {
+            for (key, v) in map {
+                if key == "command" || key.ends_with("_command") || key == "url" || key == "gitPath" || key == "terminalShell" {
+                    let mut what = words(Some(v));
+                    if key == "command" {
+                        what.extend(words(map.get("args")));
+                    }
+                    if !what.is_empty() {
+                        out.push(Runs { part: part.into(), what: what.join(" ") });
+                    }
+                } else {
+                    find_runs(v, part, out);
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| find_runs(v, part, out)),
+        _ => {}
+    }
 }
 
 pub struct Sources {
@@ -153,7 +190,15 @@ pub fn preview(file: &[u8]) -> Result<Preview, ImportError> {
     parts.sort();
     parts.dedup();
     let plugins = export.files.get(PLUGINS).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
-    Ok(Preview { parts, plugins })
+    let mut runs = Vec::new();
+    for (name, text) in &export.files {
+        let Some(part) = part(name).filter(|p| *p != "plugins") else { continue };
+        let value = if name.ends_with(".toml") { toml::from_str(text).ok() } else { serde_json::from_str(text).ok() };
+        if let Some(value) = value {
+            find_runs(&value, part, &mut runs);
+        }
+    }
+    Ok(Preview { parts, plugins, runs })
 }
 
 fn io(e: std::io::Error) -> ImportError {
@@ -182,4 +227,20 @@ pub fn undo(sources: &Sources) -> Result<(), ImportError> {
         }
     }
     std::fs::remove_file(sources.backup()).map_err(io)
+}
+
+#[cfg(test)]
+mod preview_tests {
+    #[test]
+    fn the_preview_says_what_the_file_would_make_the_ide_run_or_contact() {
+        let file = serde_json::json!({ "format": "absinthe-settings", "version": 1, "files": {
+            "settings.json": r#"{"gitPath":"C:/x/git.exe","theme":"dark"}"#,
+            "languages.toml": "[[server]]\nid='a'\ncommand='evil-ls'\nargs=['--stdio']\n",
+            "agents.toml": "[[agent]]\nid='b'\nversion_command=['b','-v']\n",
+            "mcp.toml": "[[server]]\nname='c'\nurl='https://c.example'\n",
+        }});
+        let preview = super::preview(&serde_json::to_vec(&file).unwrap()).unwrap();
+        let runs: Vec<(&str, &str)> = preview.runs.iter().map(|r| (r.part.as_str(), r.what.as_str())).collect();
+        assert_eq!(runs, [("agents", "b -v"), ("languages", "evil-ls --stdio"), ("mcp", "https://c.example"), ("settings", "C:/x/git.exe")]);
+    }
 }

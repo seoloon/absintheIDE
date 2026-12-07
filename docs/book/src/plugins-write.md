@@ -92,8 +92,8 @@ counted). A plugin that exceeds them is stopped until *Réactiver* or the next s
 
 ## Panels
 
-A panel is an HTML page of your plugin, shown in a frame that has no access to the IDE or to the network. Do not
-put anything private in your plugin's files: another plugin's panel can load them. Include the kit to get the IDE's colours and talk to your code:
+A panel is an HTML page of your plugin, shown in a frame that has no access to the IDE, to the network or to
+other plugins' files (use relative addresses for your own). Include the kit to get the IDE's colours and talk to your code:
 
 ```html
 <link rel="stylesheet" href="../_absinthe/kit.css">
@@ -110,6 +110,9 @@ put anything private in your plugin's files: another plugin's panel can load the
 | `state.get()` / `state.set(text)` | small state kept by the IDE |
 
 ## Trying and sharing
+
+What your code logs, what it was refused and why it stopped are in its journal: *Settings › Plugins › Journal*
+(*Réglages › Plugins*).
 
 Load your folder with *Charger un dossier (développement)*. To share it, from the Absinthe repository:
 

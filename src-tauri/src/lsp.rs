@@ -615,6 +615,17 @@ pub async fn lsp_reset_module(app: AppHandle, core: State<'_, Core>, id: String)
 /// What the first launch of a new version did to the modules, shown once.
 static NOTICES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+fn all_modules(registry: &Registry, dirs: &Dirs) -> Vec<Module> {
+    resolve::modules(registry, dirs).into_iter().chain(absinthe_dap::launch::modules(dirs)).chain(git_module(dirs)).collect()
+}
+
+/// One line per module (version, where it comes from), for the diagnostic bundle.
+pub fn module_list(app: &AppHandle) -> String {
+    let core = app.state::<Core>();
+    let registry = core.lsp.registry().clone();
+    all_modules(&registry, &core.servers).iter().map(|m| format!("{} {} : {:?}\n", m.id, m.version.as_deref().unwrap_or("-"), m.source)).collect()
+}
+
 /// Once per version of the IDE: an updated module now older than the shipped one is set aside, and an optional one
 /// older than the pinned version is mentioned (downloading it stays the user's click).
 pub fn check_modules_after_update(app: &AppHandle) {
@@ -627,7 +638,7 @@ pub fn check_modules_after_update(app: &AppHandle) {
     }
     tauri::async_runtime::spawn_blocking(move || {
         use absinthe_lsp::bundled_update::{older, pinned_version};
-        let all = |d: &Dirs| resolve::modules(&registry, d).into_iter().chain(absinthe_dap::launch::modules(d)).chain(git_module(d)).collect::<Vec<_>>();
+        let all = |d: &Dirs| all_modules(&registry, d);
         let shipped = all(&Dirs { updated: None, bundled: dirs.bundled.clone() });
         let manifest = dirs.bundled.as_ref().and_then(|b| std::fs::read_to_string(b.join("manifest.toml")).ok()).unwrap_or_default();
         let mut failed = false;

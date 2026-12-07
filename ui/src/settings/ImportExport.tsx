@@ -8,7 +8,7 @@ const PARTS: [string, string][] = [
   ["settings", "Réglages"], ["keybindings", "Raccourcis"], ["languages", "Langages"], ["agents", "Agents"],
   ["mcp", "Serveurs MCP"], ["layouts", "Dispositions des projets"], ["plugins", "Liste des plugins"],
 ];
-interface Preview { parts: string[]; plugins: { id: string; version: string; origin: string | null }[] }
+interface Preview { runs: { part: string; what: string }[]; parts: string[]; plugins: { id: string; version: string; origin: string | null }[] }
 
 function Parts({ among, chosen, onChange }: { among: string[]; chosen: string[]; onChange: (c: string[]) => void }) {
   return (
@@ -71,7 +71,15 @@ export function ImportExport({ Row }: { Row: ComponentType<RowProps> }) {
         </div>
         {incoming && (
           <div className="flex flex-col gap-2 rounded-md border border-border p-2">
-            <p className="text-xs text-text-muted">Contenu du fichier : cochez ce qui doit être repris. Réglages, langages, agents et MCP peuvent désigner des programmes que l’IDE lancera : ne reprenez que d’un fichier de confiance. Fermez les projets dont vous reprenez la disposition.</p>
+            <p className="text-xs text-text-muted">Contenu du fichier : cochez ce qui doit être repris. Fermez les projets dont vous reprenez la disposition.</p>
+          {incoming.runs.some((r) => incoming.chosen.includes(r.part)) && (
+            <div className="rounded-md border border-border p-2 text-xs">
+              <p>Programmes que l’IDE pourra lancer et adresses qu’il pourra contacter. Ne reprenez que d’un fichier de confiance.</p>
+              <ul className="selectable mt-1 max-h-32 overflow-auto font-mono">
+                {incoming.runs.filter((r) => incoming.chosen.includes(r.part)).map((r, n) => <li key={n}>{r.part} : {r.what}</li>)}
+              </ul>
+            </div>
+          )}
             <Parts among={incoming.parts} chosen={incoming.chosen} onChange={(c) => setIncoming({ ...incoming, chosen: c })} />
             <div className="flex gap-1.5">
               <Button size="sm" disabled={!incoming.chosen.length} onClick={run(doImport)}>Reprendre</Button>

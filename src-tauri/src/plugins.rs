@@ -10,7 +10,7 @@ use std::time::Duration;
 use absinthe_core::ids::WindowId;
 use absinthe_core::registry::PanelKind;
 use absinthe_core::terminal::Terminals;
-use absinthe_plugins::contributions::{Merged, merge};
+use absinthe_plugins::contributions::{Merged, Problem, merge};
 use absinthe_plugins::host::{Host, Plugin, PluginError, Runtime, TextEdit};
 use absinthe_plugins::index::{self, Index};
 use absinthe_plugins::manifest::{API_VERSION, Manifest, is_id, is_inside};
@@ -22,6 +22,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::state::Core;
 
 type Instance = Arc<Mutex<(Plugin, Arc<AppHost>)>>;
+/// The window that was asked, and where its answer goes.
+type Asked = (String, SyncSender<Option<u32>>);
 
 #[derive(Default)]
 pub struct Plugins {
@@ -32,8 +34,42 @@ pub struct Plugins {
     /// Stopped by a failure: not loaded again before « Réactiver » or the next start.
     failed: Mutex<BTreeMap<String, String>>,
     /// `pick` calls waiting for the user.
-    picks: Mutex<HashMap<u64, SyncSender<Option<u32>>>>,
+    picks: Mutex<HashMap<u64, Asked>>,
     next_pick: AtomicU64,
+}
+
+impl Plugins {
+    /// Its instances end, and the choices it was asked are answered by nobody: their plugins go on.
+    pub fn window_gone(&self, window: &str) {
+        self.picks.lock().unwrap().retain(|_, (w, _)| w != window);
+        self.loaded.lock().unwrap().retain(|(_, w), _| w != window);
+    }
+}
+
+/// One line per installed plugin, for the diagnostic bundle.
+pub fn summary(app: &AppHandle) -> String {
+    let Ok(store) = app_store(app) else { return String::new() };
+    let installed = store.list();
+    let status = statuses(&installed, None);
+    let failed = app.state::<Plugins>().failed.lock().unwrap().clone();
+    installed
+        .iter()
+        .map(|i| {
+            let id = &i.manifest.id;
+            format!("{id} {} : {:?}{}\n", i.manifest.version, status.get(id), failed.get(id).map(|f| format!(", arrêté ({f})")).unwrap_or_default())
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn plugin_log(app: AppHandle, id: String) -> Result<String, String> {
+    let store = app_store(&app)?;
+    blocking(move || {
+        // Only an installed id names a folder.
+        let id = store.list().into_iter().map(|i| i.manifest.id).find(|i| *i == id).ok_or("plugin non installé")?;
+        Ok(std::fs::read_to_string(store.root().join(id).join("data").join("plugin.log")).unwrap_or_default())
+    })
+    .await
 }
 
 pub fn store(data: &Path) -> Store {
@@ -55,10 +91,22 @@ fn active(installed: Vec<Installed>, project: Option<&str>) -> Vec<Installed> {
     installed.into_iter().filter(|i| status.get(&i.manifest.id) == Some(&Status::Active)).collect()
 }
 
+/// Ids the IDE already has: what a plugin declares under them is not used, and Réglages › Plugins says so.
+fn report_taken(merged: &mut Merged) {
+    let builtin = absinthe_lsp::config::Registry::load(None).0;
+    for file in &merged.languages {
+        for what in builtin.taken(&file.item) {
+            merged.problems.push(Problem { plugin: file.plugin.clone(), message: format!("{what} : déjà fourni par Absinthe, ignoré") });
+        }
+    }
+}
+
 fn merge_active(active: &[Installed]) -> Merged {
     // With what the user granted, not what is asked: a revoked program starts no server.
     let effective: Vec<(Manifest, &Path)> = active.iter().map(|i| (i.effective(), i.dir.as_path())).collect();
-    merge(&effective.iter().map(|(m, dir)| (m, *dir)).collect::<Vec<_>>())
+    let mut merged = merge(&effective.iter().map(|(m, dir)| (m, *dir)).collect::<Vec<_>>());
+    report_taken(&mut merged);
+    merged
 }
 
 /// What the plugins active everywhere declare (read when the language registry is created).
@@ -208,7 +256,7 @@ impl Host for AppHost {
         let plugins = self.app.state::<Plugins>();
         let id = plugins.next_pick.fetch_add(1, Ordering::Relaxed);
         let (answer, wait) = std::sync::mpsc::sync_channel(1);
-        plugins.picks.lock().unwrap().insert(id, answer);
+        plugins.picks.lock().unwrap().insert(id, (self.window.0.clone(), answer));
         self.emit(Action::Pick { id, plugin: plugin.into(), title: title.into(), items: items.to_vec() });
         let chosen = wait.recv_timeout(Duration::from_secs(300)).ok().flatten();
         plugins.picks.lock().unwrap().remove(&id);
@@ -564,7 +612,9 @@ fn with_plugin<T>(app: &AppHandle, window: &WindowId, plugin: &str, trusted: boo
             let project = project_key(Some(&root));
             let installed = active(store.list(), project.as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or("plugin inactif ou absent")?;
             let wasm = installed.manifest.wasm.as_ref().ok_or("ce plugin n'a pas de code")?;
-            let runtime = plugins.runtime.get_or_init(|| Runtime::new().map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
+            let cache = app.path().app_cache_dir().ok().map(|d| d.join("plugin-code"));
+            // Without its cache (folder not writable), the code is compiled at each start.
+            let runtime = plugins.runtime.get_or_init(|| cache.and_then(|c| Runtime::cached(&c).ok()).map_or_else(Runtime::new, Ok).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
             let host = Arc::new(AppHost { app: app.clone(), window: window.clone(), root, trusted, context: Mutex::new(context.clone()) });
             let data = store.root().join(plugin).join("data");
             let loaded = runtime.load(plugin, &installed.dir.join(wasm), installed.granted(), &data, host.clone()).map_err(|e| e.to_string())?;
@@ -580,6 +630,9 @@ fn with_plugin<T>(app: &AppHandle, window: &WindowId, plugin: &str, trusted: boo
         plugins.loaded.lock().unwrap().remove(&key);
         plugins.failed.lock().unwrap().insert(plugin.into(), e.to_string());
         let message = format!("Le plugin {plugin} s'est arrêté ({e}).");
+        if let Ok(store) = app_store(app) {
+            absinthe_plugins::host::append_log(&store.root().join(plugin).join("data"), &message);
+        }
         guard.1.emit(Action::Notice { plugin: plugin.into(), message: message.clone() });
         message
     })
@@ -642,7 +695,7 @@ pub async fn plugin_event(app: AppHandle, window: WindowId, event: String, file:
 
 #[tauri::command]
 pub async fn plugin_pick_answer(plugins: State<'_, Plugins>, id: u64, choice: Option<u32>) -> Result<(), String> {
-    if let Some(answer) = plugins.picks.lock().unwrap().remove(&id) {
+    if let Some((_, answer)) = plugins.picks.lock().unwrap().remove(&id) {
         let _ = answer.send(choice);
     }
     Ok(())
@@ -676,9 +729,18 @@ const KIT_JS: &str = include_str!("../resources/plugin-kit/kit.js");
 const KIT_CSS: &str = include_str!("../resources/plugin-kit/kit.css");
 
 /// No network from a panel, nothing but its own files: the network goes through the plugin's WebAssembly.
-const CSP: &str = "default-src 'none'; script-src http://absinthe-plugin.localhost absinthe-plugin:; \
-style-src http://absinthe-plugin.localhost absinthe-plugin: 'unsafe-inline'; img-src http://absinthe-plugin.localhost absinthe-plugin: data:; \
-font-src http://absinthe-plugin.localhost absinthe-plugin:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+/// The policy of one plugin's pages: its own files and nothing else, shown by the IDE only.
+fn csp(plugin: &str) -> String {
+    let own = if !plugin.is_empty() && plugin.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+        format!("http://absinthe-plugin.localhost/{plugin}/ absinthe-plugin://localhost/{plugin}/")
+    } else {
+        "'none'".into()
+    };
+    format!(
+        "default-src 'none'; script-src {own}; style-src {own} 'unsafe-inline'; img-src {own} data:; font-src {own}; \
+connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors http://tauri.localhost https://tauri.localhost tauri://localhost http://localhost:*"
+    )
+}
 
 fn mime(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or_default() {
@@ -719,7 +781,7 @@ pub fn serve_panel(app: &AppHandle, url_path: &str) -> tauri::http::Response<Vec
     tauri::http::Response::builder()
         .status(status)
         .header("Content-Type", kind)
-        .header("Content-Security-Policy", CSP)
+        .header("Content-Security-Policy", csp(url_path.trim_start_matches('/').split('/').next().unwrap_or_default()))
         .header("X-Content-Type-Options", "nosniff")
         // The sandboxed page has an opaque origin: module scripts and fonts need this to load.
         .header("Access-Control-Allow-Origin", "*")
@@ -730,6 +792,23 @@ pub fn serve_panel(app: &AppHandle, url_path: &str) -> tauri::http::Response<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panel_loads_its_own_files_only() {
+        let policy = csp("a.b");
+        assert!(policy.contains("script-src http://absinthe-plugin.localhost/a.b/ absinthe-plugin://localhost/a.b/;"), "{policy}");
+        assert!(policy.contains("frame-ancestors http://tauri.localhost"), "{policy}");
+        assert!(csp("a b;script-src *").contains("script-src 'none';"), "a name from the address never writes the policy");
+    }
+
+    #[test]
+    fn closing_a_window_ends_the_choices_it_was_asked() {
+        let plugins = Plugins::default();
+        let (answer, wait) = std::sync::mpsc::sync_channel(1);
+        plugins.picks.lock().unwrap().insert(1, ("w1".into(), answer));
+        plugins.window_gone("w1");
+        assert!(wait.recv_timeout(Duration::from_secs(1)).is_err_and(|e| e == std::sync::mpsc::RecvTimeoutError::Disconnected));
+    }
 
     #[test]
     fn a_plugin_is_told_project_relative_paths_only() {
@@ -744,7 +823,7 @@ mod tests {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let csp = conf["app"]["security"]["csp"].as_str().unwrap();
         assert!(csp.split(';').any(|d| d.trim() == "frame-src http://absinthe-plugin.localhost absinthe-plugin:"), "{csp}");
-        assert!(CSP.contains("connect-src 'none'") && CSP.contains("form-action 'none'"));
+        assert!(super::csp("a.b").contains("connect-src 'none'") && super::csp("a.b").contains("form-action 'none'"));
     }
 
     #[test]

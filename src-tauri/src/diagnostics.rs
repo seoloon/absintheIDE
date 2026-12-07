@@ -35,6 +35,7 @@ pub async fn diagnostics_prepare(app: AppHandle) -> Result<Vec<Entry>, String> {
     let servers = app.state::<Core>().lsp.servers().into_iter().map(|(s, state)| format!("{s} : {}", serde_json::to_string(&state).unwrap_or_default())).collect::<Vec<_>>().join("\n");
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     let version = app.package_info().version.to_string();
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let settings = store.load_settings();
         let webview = tauri::webview_version().unwrap_or_else(|_| "inconnue".into());
@@ -51,6 +52,8 @@ pub async fn diagnostics_prepare(app: AppHandle) -> Result<Vec<Entry>, String> {
             extra: vec![
                 ("settings.json".into(), serde_json::to_string_pretty(&settings).unwrap_or_default()),
                 ("servers.txt".into(), servers),
+                ("modules.txt".into(), crate::lsp::module_list(&handle)),
+                ("plugins.txt".into(), crate::plugins::summary(&handle)),
             ],
             logs: crate::logs::dir().unwrap_or_default(),
             home,
