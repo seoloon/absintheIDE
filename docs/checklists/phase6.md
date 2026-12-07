@@ -1,25 +1,23 @@
 # Phase 6 — à vérifier par l'auteur
 
-Rien de la phase 6 n'a été essayé dans l'application lancée.
+Essayé par l'assistant dans une instance de test (identifiants `.verify` et `.updatetest`, Windows) : panneaux de
+plugins et leur isolation, coloration / extraits / menu / raccourci d'un plugin, mode restreint, Réglages › Plugins,
+installateur (entrées du clic droit, choix mémorisé, désinstallation), ouverture d'un fichier en argument.
 
-## Dans l'application
-- [ ] Réglages › Plugins : installer les trois exemples de `examples/plugins/` (dossier), clair et sombre, 1440×900.
-- [ ] Thème « Night » appliqué puis retiré en désactivant le plugin.
-- [ ] Palette : « Word count: current document » ; « Lua: run the current file » (projet approuvé).
-- [ ] Après redémarrage : un `.lua` démarre `lua-language-server` s'il est dans le PATH.
-- [ ] Journaux, paquet de diagnostic, export / import des réglages, bandeau après plantage.
-- [ ] Export de la console SQL (permission `dialog:allow-save` ajoutée).
+## Dans l'application (à l'œil, clair et sombre, 1440×900)
+- [ ] Réglages › Plugins : les quatre exemples de `examples/plugins/`, onglet « Parcourir et mettre à jour ».
+- [ ] `F1` (guide), Réglages › Exporter et importer (cases à cocher), Sortie › Absinthe.
+- [ ] Installateur à la main : page « Options » (case clic droit), case « raccourci bureau » décochée à la fin.
+- [ ] Explorateur : « Ouvrir avec Absinthe » (sous Windows 11 : « Afficher plus d'options »).
+- [ ] Journaux, paquet de diagnostic, bandeau après plantage, export de la console SQL.
 
 ## Publication
 - [ ] Sauvegarder la clé de l'updater (gestionnaire de mots de passe + copie hors ligne).
-- [ ] La publication GitHub `updates` n'existe pas encore : aucune mise à jour n'est trouvable tant que
-      `publish-channel` n'a pas tourné (`docs/release.md`).
-- [ ] Essai complet de mise à jour : `docs/checklists/phase6-mise-a-jour.md`.
-- [ ] macOS : DMG, Gatekeeper, mise à jour, mesures.
+- [ ] La publication GitHub `updates` n'existe pas encore (`docs/release.md`).
+- [ ] macOS : DMG, « Ouvrir avec », panneaux de plugins, mise à jour, mesures — rien n'a été essayé.
 
-## Reporté
-- Panneaux de plugins ; raccourcis, menus et extraits de plugins ; index en ligne signé et mises à jour de plugins.
-- Installateur : « Ouvrir avec Absinthe » et ses options, MSI.
-- Notification quand un module mis à jour est écarté ; « Au prochain démarrage ».
-- Documentation livrée avec l'application (`F1`) ; `docs/book` jamais construit avec mdBook.
-- Audit de sécurité complet, `cargo deny`, mesures de performance.
+## Non fait
+- Les thèmes et langages intégrés ne sont pas reconditionnés en plugin `absinthe.builtin` (refonte sans effet visible).
+- Pas d'index de plugins officiel (il faut un dépôt et une clé de l'auteur).
+- MSI : produit par `scripts/release/build.mjs` pour une version sans suffixe, jamais essayé.
+- `docs/book` jamais construit avec mdBook (le guide est affiché par l'application).

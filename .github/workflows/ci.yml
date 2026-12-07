@@ -20,4 +20,11 @@ jobs:
       - run: pnpm -C ui build
       - run: cargo test --workspace
       - run: cargo clippy --workspace -- -D warnings
+      - run: pnpm audit --prod
       - run: pnpm tauri build --no-bundle
+  # Its action runs on Linux only; the targets checked are listed in deny.toml.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2

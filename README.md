@@ -40,13 +40,13 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 **Yours to shape.** Light and dark themes, an interface scale from ×0.5 to ×2, and keyboard shortcuts you can change. Works on AZERTY, QWERTY and QWERTZ keyboards.
 
-**Plugins (early).** Themes, languages and commands, with permissions you accept first. See [Writing plugins](docs/book/src/plugins-write.md).
+**Plugins.** Themes, languages, snippets, commands and panels of their own, sandboxed, with permissions you accept first. See [Writing plugins](docs/book/src/plugins-write.md).
 
 **Stays up to date.** Signed updates on a stable or beta channel, never installed without your say.
 
 ## What is coming
 
-More Docker, database and SSH tooling, and more for plugins (custom panels, an online catalogue).
+More Docker, database and SSH tooling, and an official plugin catalogue.
 
 ## Download
 
