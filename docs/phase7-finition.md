@@ -38,16 +38,16 @@ registres des phases (`.superpowers/sdd/*/progress.md`, lignes `minor (deferred)
 ## Task 1b: Marque et éditeur : Seoloon, pas CoreSys
 Demande de l'auteur (2026-12-03) : AbsintheIDE est développé et édité par **Seoloon**, pas par CoreSys (le jet de design
 l'a supposé à tort). Retirer toute trace de CoreSys et mentionner Seoloon.
-- [ ] Inventaire (`git grep -i coresys`, au 2026-12-03 : ~40 fichiers) : identifiant d'application
+- [x] Inventaire (`git grep -i coresys`, au 2026-12-03 : ~40 fichiers) : identifiant d'application
   `dev.coresys.absinthe` (`src-tauri/tauri.conf.json`, et l'instance de vérification `dev.coresys.absinthe.verify`),
   pages de marque et écrans du jet-01 (Welcome, Git, Brand-*), jetons `absinthe-theme.css`, cahier des charges, ADR,
   plans, spécifications, scripts de mesure, spike de la phase 0, textes de l'interface (À propos, Bienvenue,
   métadonnées de l'installateur : éditeur, copyright).
-- [ ] *(Déplacé en Phase 6 Task 1, choix de l'assistant : identifiant définitif avant le premier installateur.)* Nouvel identifiant **`com.seoloon.absinthe`** (décision de l'auteur, 2026-12-03) **avec migration** : au premier lancement, reprendre
+- [x] *(Déplacé en Phase 6 Task 1, choix de l'assistant : identifiant définitif avant le premier installateur.)* Nouvel identifiant **`com.seoloon.absinthe`** (décision de l'auteur, 2026-12-03) **avec migration** : au premier lancement, reprendre
   réglages, dispositions, projets récents et modules mis à jour de l'ancien dossier de données ; test de migration.
-- [ ] Mentions « Seoloon » : métadonnées de l'installateur (éditeur), « À propos », licence et en-têtes si besoin.
+- [x] Mentions « Seoloon » : métadonnées de l'installateur (éditeur), « À propos », licence et en-têtes si besoin.
 - [x] `@coresys/cscl-ui` est **gardé tel quel** (décision de l'auteur, 2026-12-03 : CSCL est open source).
-- [ ] Les documents historiques (registres, comptes rendus) peuvent garder le mot ; le produit livré et sa
+- [x] Les documents historiques (registres, comptes rendus) peuvent garder le mot ; le produit livré et sa
   documentation, non.
 
 ## Task 2: Complétion complète et fiable

@@ -8,7 +8,7 @@ Everything a developer needs to work on Absinthe. For what the app does, see the
 | --- | --- |
 | Shell | [Tauri 2](https://tauri.app) (Rust core + system webview: WebView2 on Windows, WKWebView on macOS) |
 | Core | Rust, edition 2024, toolchain pinned in `rust-toolchain.toml` |
-| UI | React 19, TypeScript, Tailwind v4, Vite, the CoreSys component library [cscl-ui](https://github.com/coresys-dev/cscl-ui) |
+| UI | React 19, TypeScript, Tailwind v4, Vite, the component library [cscl-ui](https://github.com/coresys-dev/cscl-ui) |
 | Editor | CodeMirror 6 (`@codemirror/lsp-client`, `@codemirror/merge`) |
 | Panels | dockview (every panel can be moved, split or detached to its own window) |
 | Terminal | xterm.js on the UI side, `portable-pty` in the core |

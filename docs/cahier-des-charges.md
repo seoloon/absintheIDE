@@ -16,7 +16,7 @@ Technologies envisagées :
 
 - **Backend / Core :** Rust.
 - **Interface graphique :** Slint ou Tauri, à déterminer après étude de faisabilité.
-- **Design system :** dernière version de CoreSys Component Library (cscl-ui).
+- **Design system :** dernière version de la bibliothèque de composants cscl-ui.
   https://github.com/coresys-dev/cscl-ui
 - **Éditeur de code :** étudier Monaco Editor, CodeMirror ou une solution existante adaptée.
 - **Language intelligence :** Language Server Protocol (LSP).
