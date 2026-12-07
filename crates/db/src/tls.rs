@@ -1,6 +1,7 @@
 //! TLS for the drivers: `rustls` with the `ring` provider (nothing to ship on Windows). `verify-full` checks the
 //! server's certificate and name against the public roots and the profile's authority; `require` and `prefer` encrypt
 //! without proving who answers (as `psql` does).
+use absinthe_i18n::tr;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -49,7 +50,7 @@ pub fn client_config(mode: SslMode, ca: Option<&Path>) -> Result<ClientConfig, D
     let mut roots = RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     if let Some(ca) = ca {
-        for cert in CertificateDer::pem_file_iter(ca).map_err(|e| DbError::new(format!("autorité {}: {e}", ca.display())))? {
+        for cert in CertificateDer::pem_file_iter(ca).map_err(|e| DbError::new(tr!("rs.db.tls.authority", a0 = ca.display(), e = e)))? {
             roots.add(cert.map_err(|e| DbError::new(e.to_string()))?).map_err(|e| DbError::new(e.to_string()))?;
         }
     }

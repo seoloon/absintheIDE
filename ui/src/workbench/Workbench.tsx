@@ -58,14 +58,14 @@ import { SessionsPanel } from "../agents/SessionsPanel";
 import { SessionSettingsPanel } from "../agents/SessionSettingsPanel";
 import { bindAgents, requestCompose } from "../agents/agentsStore";
 import type { Chip } from "../agents/contextChips";
+import { tr } from "../lib/i18n.ts";
 
 function Welcome(_: IDockviewPanelProps) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
       <Mark size={40} className="text-text-muted" />
       <p className="max-w-sm text-sm leading-relaxed text-text-muted">
-        Ouvrez un fichier depuis l’arborescence. Glissez un onglet vers une autre fenêtre ou sur le bureau pour le détacher ;
-        clic droit sur un onglet pour l’envoyer vers une autre fenêtre.
+        {tr("workbench.open_a_file_from_the")}
       </p>
     </div>
   );
@@ -125,7 +125,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     const off = onCore(windowLabel, async (e) => {
       if (e.type !== "confirmClose") return;
       const quitting = e.workspace === null;
-      if (!(await confirmLoss(dialogs, e.dirty, e.running, quitting ? "Quitter Absinthe quand même ?" : undefined))) return;
+      if (!(await confirmLoss(dialogs, e.dirty, e.running, quitting ? tr("workbench.quit_absinthe_anyway") : undefined))) return;
       await (e.workspace === null ? core.quitApp() : core.closeWorkspace(e.workspace, true));
     });
     return () => void off.then((f) => f());
@@ -323,7 +323,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       openFile: (path) => {
         core.openFile(windowLabel, path).then(
           (p) => api?.getPanel(p.id)?.api.setActive(),
-          (e) => void dialogs.confirm({ title: "Impossible d'ouvrir le fichier", body: String(e), confirmLabel: "Fermer", destructive: false }),
+          (e) => void dialogs.confirm({ title: tr("workbench.cannot_open_the_file"), body: String(e), confirmLabel: tr("workbench.close"), destructive: false }),
         );
       },
     }),

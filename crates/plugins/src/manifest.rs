@@ -1,5 +1,6 @@
 //! `absinthe-plugin.toml`.
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
@@ -180,52 +181,52 @@ pub fn parse(text: &str) -> Result<Manifest, String> {
 fn validate(m: &Manifest) -> Result<(), String> {
     let c = &m.contributes;
     if !is_id(&m.id) {
-        return Err(format!("identifiant invalide « {} » (éditeur.nom en [a-z0-9-])", m.id));
+        return Err(tr!("rs.plugins.manifest.invalid_identifier_publisher_name_in", a0 = m.id));
     }
     let files = m.wasm.iter().chain(c.languages.iter()).chain(c.themes.iter().map(|t| &t.tokens)).chain(c.snippets.iter().map(|s| &s.path)).chain(c.panels.iter().map(|p| &p.entry));
     if let Some(bad) = files.into_iter().find(|f| !is_inside(f)) {
-        return Err(format!("chemin hors du plugin : {bad}"));
+        return Err(tr!("rs.plugins.manifest.path_outside_the_plugin", bad = bad));
     }
     if let Some(bad) = m.permissions.process.iter().find(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))) {
-        return Err(format!("programme à nommer sans chemin : {bad}"));
+        return Err(tr!("rs.plugins.manifest.program_to_name_without_a", bad = bad));
     }
     if let Some(bad) = m.permissions.network.iter().find(|h| h.is_empty() || !h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')) {
-        return Err(format!("hôte invalide : {bad}"));
+        return Err(tr!("rs.plugins.manifest.invalid_host", bad = bad));
     }
     if let Some(bad) = m.permissions.fs.iter().find(|a| !["project:read", "project:write"].contains(&a.as_str())) {
-        return Err(format!("permission de fichiers inconnue : {bad}"));
+        return Err(tr!("rs.plugins.manifest.unknown_file_permission", bad = bad));
     }
     if let Some(bad) = m.permissions.documents.iter().find(|a| !["read", "write"].contains(&a.as_str())) {
-        return Err(format!("permission de documents inconnue : {bad}"));
+        return Err(tr!("rs.plugins.manifest.unknown_document_permission", bad = bad));
     }
     let own = format!("{}.", m.id);
     for cmd in &c.commands {
         if !cmd.id.strip_prefix(&own).is_some_and(is_name) {
-            return Err(format!("la commande {} doit s'appeler {own}<nom>", cmd.id));
+            return Err(tr!("rs.plugins.manifest.the_command_must_be_named", a0 = cmd.id, own = own));
         }
         match &cmd.terminal {
             Some(argv) => {
                 if argv.first().is_none_or(|p| !m.permissions.process.contains(p)) {
-                    return Err(format!("la commande {} lance un programme absent de permissions.process", cmd.id));
+                    return Err(tr!("rs.plugins.manifest.the_command_runs_a_program", a0 = cmd.id));
                 }
             }
-            None if !cmd.wasm => return Err(format!("la commande {} ne fait rien (terminal ou wasm)", cmd.id)),
-            None if m.wasm.is_none() => return Err(format!("la commande {} demande wasm, que le plugin n'a pas", cmd.id)),
+            None if !cmd.wasm => return Err(tr!("rs.plugins.manifest.the_command_does_nothing_terminal", a0 = cmd.id)),
+            None if m.wasm.is_none() => return Err(tr!("rs.plugins.manifest.the_command_needs_wasm_which", a0 = cmd.id)),
             None => {}
         }
     }
     let own = |id: &str| c.commands.iter().any(|x| x.id == id);
     if let Some(bad) = c.keybindings.iter().map(|k| &k.command).chain(c.menus.iter().map(|x| &x.command)).find(|id| !own(id)) {
-        return Err(format!("commande inconnue de ce plugin : {bad}"));
+        return Err(tr!("rs.plugins.manifest.command_unknown_to_this_plugin", bad = bad));
     }
     if let Some(bad) = c.menus.iter().find(|x| !["editor", "editor-tab", "explorer", "problems"].contains(&x.place.as_str())) {
-        return Err(format!("menu inconnu : {}", bad.place));
+        return Err(tr!("rs.plugins.manifest.unknown_menu", a0 = bad.place));
     }
     if let Some(bad) = c.panels.iter().find(|p| !is_name(&p.id)) {
-        return Err(format!("identifiant de panneau invalide : {}", bad.id));
+        return Err(tr!("rs.plugins.manifest.invalid_panel_identifier", a0 = bad.id));
     }
     if let Some(t) = c.themes.iter().find(|t| !is_name(&t.id) || !["dark", "light"].contains(&t.kind.as_str())) {
-        return Err(format!("thème invalide : {}", t.id));
+        return Err(tr!("rs.plugins.manifest.invalid_theme", a0 = t.id));
     }
     Ok(())
 }

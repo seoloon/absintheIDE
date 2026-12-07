@@ -5,6 +5,7 @@ import { isActive } from "./sessionsFilter";
 import { useAgents } from "./agentsStore";
 import { applyPreset } from "./layoutPreset";
 import { useFail } from "../lib/clipboard";
+import { tr, trn } from "../lib/i18n.ts";
 
 /** The status bar's agents item: sessions at work and permissions waiting, in every open project; a click opens the
  * « Agents » layout. Nothing while there is no open session. */
@@ -15,9 +16,9 @@ export function AgentsStatus() {
   const active = state.all.filter(isActive).length;
   const waiting = state.all.reduce((n, s) => n + s.pendingPermissions.length, 0);
   if (!active && !waiting) return null;
-  const text = [active ? `${active} active${active > 1 ? "s" : ""}` : "", waiting ? `${waiting} permission${waiting > 1 ? "s" : ""} en attente` : ""].filter(Boolean).join(" · ");
+  const text = [active ? trn("count.active", active) : "", waiting ? trn("count.permission_waiting", waiting) : ""].filter(Boolean).join(" · ");
   return (
-    <Tooltip label="Sessions d’agents : ouvrir la disposition Agents">
+    <Tooltip label={tr("agentsStatus.agent_sessions_open_the_agents")}>
       <button
         type="button"
         onClick={() => dock && void applyPreset(dock, windowLabel, "agents").catch(fail)}

@@ -2,6 +2,7 @@
 //! `SessionEvent`s. The IDE announces neither `fs` nor `terminal`: any such request from the agent is refused.
 //! Timeouts: `initialize` 30 s, `session/new` and `session/load` 60 s, none on `session/prompt` nor on a permission.
 
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -104,7 +105,7 @@ impl Shared {
                 let reply = match msg.get("error") {
                     Some(e) => Err(AgentError::Rpc {
                         code: e.get("code").and_then(Value::as_i64).unwrap_or(0),
-                        message: e.get("message").and_then(Value::as_str).unwrap_or("erreur de l'agent").to_string(),
+                        message: e.get("message").and_then(Value::as_str).unwrap_or(tr!("rs.agents.client.agent_error")).to_string(),
                         data: e.get("data").cloned(),
                     }),
                     None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
@@ -127,11 +128,11 @@ impl Shared {
                 // Refused, and shown raw: the user sees that a tool call asked and got no card.
                 Err(e) => {
                     self.event(SessionEvent::Raw(msg));
-                    self.reply_error(id, -32602, format!("paramètres invalides : {e}")).await;
+                    self.reply_error(id, -32602, tr!("rs.agents.client.invalid_parameters", e = e)).await;
                 }
             },
             // `fs/*`, `terminal/*`…: capabilities the IDE did not announce.
-            (Some(m), Some(id)) => self.reply_error(id, METHOD_NOT_FOUND, format!("méthode non prise en charge : {m}")).await,
+            (Some(m), Some(id)) => self.reply_error(id, METHOD_NOT_FOUND, tr!("rs.agents.client.unsupported_method", m = m)).await,
             (Some("session/update"), None) => match serde_json::from_value::<SessionNotification>(params) {
                 Ok(n) => self.event(update_event(n.update)),
                 Err(_) => self.event(SessionEvent::Raw(msg)),
@@ -229,12 +230,12 @@ impl AcpClient {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn().map_err(|e| AgentError::Spawn(format!("« {} » ne démarre pas : {e}", launch.program.display())))?;
+        let mut child = cmd.spawn().map_err(|e| AgentError::Spawn(tr!("rs.agents.client.does_not_start", a0 = launch.program.display(), e = e)))?;
         // Windows: the agent (and the Node, shells and tools it starts) also ends if the IDE crashes or is killed;
         // `kill_on_drop` alone does not work on Tauri's runtime (HANDOFF).
         let job = absinthe_core::process::hold(&child);
         let pid = child.id();
-        let missing = || AgentError::Spawn("tube absent".into());
+        let missing = || AgentError::Spawn(tr!("rs.pipe_missing").into());
         let (stdin, stdout, stderr) = (child.stdin.take().ok_or_else(missing)?, child.stdout.take().ok_or_else(missing)?, child.stderr.take().ok_or_else(missing)?);
         let shared = Arc::new(Shared {
             stdin: Mutex::new(Some(stdin)),
@@ -316,7 +317,7 @@ impl AcpClient {
 
     async fn call<T: DeserializeOwned>(&self, method: &str, params: Value, timeout: Option<Duration>) -> Result<T, AgentError> {
         let v = self.request(method, params, timeout).await?;
-        serde_json::from_value(v).map_err(|e| AgentError::Protocol(format!("réponse illisible à « {method} » : {e}")))
+        serde_json::from_value(v).map_err(|e| AgentError::Protocol(tr!("rs.agents.client.unreadable_answer_to", method = method, e = e)))
     }
 
     pub async fn initialize(&self) -> Result<AgentCaps, AgentError> {
@@ -327,7 +328,7 @@ impl AcpClient {
         });
         let r: InitializeResult = self.call("initialize", params, Some(INITIALIZE_TIMEOUT)).await?;
         if r.protocol_version != PROTOCOL_VERSION {
-            return Err(AgentError::Protocol(format!("version ACP {} non prise en charge (l'IDE parle la {PROTOCOL_VERSION}).", r.protocol_version)));
+            return Err(AgentError::Protocol(tr!("rs.agents.client.acp_version_not_supported_the", a0 = r.protocol_version, protocol_version = PROTOCOL_VERSION)));
         }
         let c = r.agent_capabilities;
         Ok(AgentCaps { load_session: c.load_session, prompt_caps: c.prompt_capabilities, mcp_caps: c.mcp_capabilities, auth_methods: r.auth_methods })
@@ -340,7 +341,7 @@ impl AcpClient {
 
     pub async fn new_session(&self, cwd: &Path, mcp: &[McpServer]) -> Result<NewSession, AgentError> {
         let r: SessionResult = self.call("session/new", json!({"cwd": cwd, "mcpServers": mcp}), Some(SESSION_TIMEOUT)).await?;
-        let id = r.session_id.ok_or_else(|| AgentError::Protocol("« session/new » sans `sessionId`.".into()))?;
+        let id = r.session_id.ok_or_else(|| AgentError::Protocol(tr!("rs.agents.client.session_new_without_sessionid").into()))?;
         *self.shared.session.lock().unwrap() = Some(id.clone());
         Ok(NewSession { id, modes: r.modes, models: r.models })
     }

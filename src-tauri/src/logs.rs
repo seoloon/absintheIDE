@@ -1,4 +1,5 @@
 //! The IDE's logs and crash reports (conception phase 6 §7). Nothing is ever sent anywhere.
+use absinthe_i18n::tr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -86,13 +87,13 @@ pub async fn log_frontend(message: String, stack: Option<String>) {
 
 #[tauri::command]
 pub async fn logs_read() -> Result<String, String> {
-    let dir = dir().ok_or("dossier des journaux introuvable")?;
+    let dir = dir().ok_or(tr!("rs.app.logs.logs_folder_not_found"))?;
     tauri::async_runtime::spawn_blocking(move || tail(&dir, 500)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn logs_open_folder() -> Result<(), String> {
-    let dir = dir().ok_or("dossier des journaux introuvable")?;
+    let dir = dir().ok_or(tr!("rs.app.logs.logs_folder_not_found"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
 }

@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n.ts";
 // A session's conversation as the panel shows it (conception phase 4 §10), made of the core's journal entries
 // (`absinthe_agents::session::Entry`, each with its `seq`): message chunks merged into blocks, tool calls updated in
 // place by their id, the current plan, mode and commands. Only the last MAX_BLOCKS blocks stay in memory; older ones
@@ -56,10 +57,10 @@ export const MAX_BLOCKS = 500;
 export const EMPTY: Conversation = { blocks: [], plan: [], mode: null, commands: [], lastSeq: -1, firstSeq: null, older: false };
 
 const STOPS: Record<string, string> = {
-  cancelled: "Tour arrêté.",
-  max_tokens: "Tour interrompu : limite de jetons atteinte.",
-  max_turn_requests: "Tour interrompu : nombre maximal de requêtes atteint.",
-  refusal: "L’agent a refusé de poursuivre.",
+  cancelled: tr("conversation.turn_stopped"),
+  max_tokens: tr("conversation.turn_interrupted_token_limit_reached"),
+  max_turn_requests: tr("conversation.turn_interrupted_maximum_number_of"),
+  refusal: tr("conversation.the_agent_refused_to_continue"),
 };
 
 const textOf = (blocks: ContentBlock[] | undefined) => (blocks ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
@@ -134,7 +135,7 @@ export function addEntries(c: Conversation, entries: readonly Entry[]): Conversa
             break;
           case "exited": {
             const { code } = d as { code: number | null };
-            blocks.push({ kind: "end", seq: e.seq, text: `Le processus de l’agent s’est arrêté${code != null ? ` (code ${code})` : ""}.` });
+            blocks.push({ kind: "end", seq: e.seq, text: tr("conversation.the_agent_s_process_stopped", { value: code != null ? ` (code ${code})` : "" }) });
             break;
           }
           // `permissionRequest`: the card comes from the session's pending permissions (every window of the

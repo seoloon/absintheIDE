@@ -51,6 +51,7 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": [
+          "English",
           "French"
         ],
         "headerImage": "../docs/design/jet-02/bmp/nsis-header.bmp",

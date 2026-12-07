@@ -2,6 +2,7 @@
 //! Unknown fields are ignored and missing ones take their default, so a file written by another
 //! version still loads.
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -45,6 +46,8 @@ pub struct Settings {
     /// Fields this version does not know (written by a newer one): kept as they are.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+    /// « Langue » : `system`, `fr`, `en` (`absinthe_i18n::set_language`).
+    pub language: String,
     pub theme: Theme,
     /// A theme of a plugin (`<plugin>/<theme>`), applied over `theme`.
     pub plugin_theme: Option<String>,
@@ -83,6 +86,7 @@ impl Default for Settings {
         Settings {
             version: SETTINGS_VERSION,
             extra: Default::default(),
+            language: "system".into(),
             theme: Theme::default(),
             plugin_theme: None,
             ui_scale: 1.0,
@@ -140,13 +144,11 @@ pub async fn load_keybindings(fs: &dyn Fs, file: &Path) -> (Keybindings, Option<
     let bytes = match fs.read(file).await {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return (Keybindings::new(), None),
-        Err(e) => return (Keybindings::new(), Some(format!("{} illisible : {e}
-Les raccourcis par défaut sont utilisés.", file.display()))),
+        Err(e) => return (Keybindings::new(), Some(tr!("rs.core.settings.unreadable_the_default_shortcuts_are", a0 = file.display(), e = e))),
     };
     match serde_json::from_slice(&bytes) {
         Ok(k) => (k, None),
-        Err(e) => (Keybindings::new(), Some(format!("{} invalide : {e}
-Les raccourcis par défaut sont utilisés.", file.display()))),
+        Err(e) => (Keybindings::new(), Some(tr!("rs.core.settings.invalid_the_default_shortcuts_are", a0 = file.display(), e = e))),
     }
 }
 
@@ -156,7 +158,7 @@ pub async fn save_keybindings(fs: &dyn Fs, file: &Path, k: &Keybindings) -> io::
     if let Ok(bytes) = fs.read(file).await
         && serde_json::from_slice::<Keybindings>(&bytes).is_err()
     {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{} est invalide : corrigez-le d'abord, il n'est pas remplacé.", file.display())));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, tr!("rs.core.settings.is_invalid_fix_it_first", a0 = file.display())));
     }
     if let Some(dir) = file.parent() {
         match fs.create_dir(dir).await {
@@ -176,7 +178,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { version: SETTINGS_VERSION, extra: Default::default(), theme: Theme::System, plugin_theme: Some("a.b/c".into()), ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()) };
+        let s = Settings { version: SETTINGS_VERSION, extra: Default::default(), language: "en".into(), theme: Theme::System, plugin_theme: Some("a.b/c".into()), ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()) };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }

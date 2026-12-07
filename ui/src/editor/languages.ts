@@ -11,6 +11,7 @@ import { yaml } from "@codemirror/lang-yaml";
 import { toml } from "@codemirror/legacy-modes/mode/toml";
 import { semanticTokens } from "../lsp/semanticTokens";
 import { contributions } from "../plugins/store";
+import { tr } from "../lib/i18n.ts";
 
 export const isSlint = (path: string) => /\.slint$/i.test(path);
 
@@ -89,5 +90,5 @@ const NAMES: Record<string, string> = {
 export function languageName(path: string): string {
   const ext = path.toLowerCase().split(".").pop() ?? "";
   const mode = contributions().highlights.find((h) => h.extensions.some((e) => e.toLowerCase() === ext))?.mode;
-  return NAMES[ext] ?? (mode ? mode[0].toUpperCase() + mode.slice(1) : "Texte brut");
+  return NAMES[ext] ?? (mode ? mode[0].toUpperCase() + mode.slice(1) : tr("languages.plain_text"));
 }

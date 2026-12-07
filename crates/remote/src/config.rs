@@ -1,6 +1,7 @@
 //! `~/.ssh/config` read the way OpenSSH reads it: `Host` blocks (wildcards, `!` negation), the first value obtained for
 //! a keyword wins, `Include` with globs, `%h %u %r %p %%` and `~` expanded, `ProxyJump` chains. A directive this reader
 //! does not know is reported (« Sortie › SSH »), never silently dropped.
+use absinthe_i18n::tr;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -193,7 +194,7 @@ const IGNORED: [&str; 8] = ["addkeystoagent", "forwardagent", "compression", "lo
 
 fn resolve_depth(alias: &str, files: &SshFiles, depth: u8) -> Result<(HostConfig, Vec<String>), String> {
     if depth > 8 {
-        return Err("ProxyJump : chaîne trop longue".into());
+        return Err(tr!("rs.remote.config.proxyjump_chain_too_long").into());
     }
     let list = directives(files, alias);
     // OpenSSH: the first value obtained for a keyword wins; list-like keywords accumulate.

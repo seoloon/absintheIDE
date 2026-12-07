@@ -1,6 +1,7 @@
 //! What the user asks for (`Query`), and the two matchers made from it: grep-regex's, which finds the lines fast, and
 //! `regex`'s, which places each match in its line and expands `$1` — one definition, so replacing finds exactly what
 //! searching showed.
+use absinthe_i18n::tr;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use regex::{Captures, Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -49,8 +50,8 @@ pub enum QueryError {
 impl std::fmt::Display for QueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            QueryError::Regex(e) => write!(f, "Expression régulière invalide : {e}"),
-            QueryError::Glob(e) => write!(f, "Motif de fichiers invalide : {e}"),
+            QueryError::Regex(e) => write!(f, "{}", tr!("rs.search.query.invalid_regular_expression", e = e)),
+            QueryError::Glob(e) => write!(f, "{}", tr!("rs.search.query.invalid_file_pattern", e = e)),
         }
     }
 }

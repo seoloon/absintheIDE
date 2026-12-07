@@ -22,6 +22,7 @@ import { ResultGrid } from "./ResultGrid";
 import { db, startDb, useDb, type QueryState } from "./dbStore";
 import type { Column, Row } from "./gridModel";
 import { complete, type Schema } from "./sqlCompletion";
+import { tr } from "../lib/i18n.ts";
 
 interface Stmt { sql: string; columns: Column[]; rows: Row[]; state: QueryState }
 interface Results { list: Stmt[]; active: number; running: boolean }
@@ -50,11 +51,11 @@ function reduce(s: Results, u: Update | { kind: "reset" } | { kind: "pick"; inde
 const dialectOf = (engine?: string) => (engine === "postgres" ? PostgreSQL : engine === "mysql" ? MySQL : engine === "mariadb" ? MariaSQL : SQLite);
 const summary = (s: Stmt) => {
   const st = s.state;
-  if (st.kind === "done") return st.affected != null && s.columns.length === 0 ? `${st.affected} lignes modifiées · ${st.durationMs} ms` : `${st.rows} lignes · ${st.durationMs} ms`;
-  if (st.kind === "paused") return `${st.rows} lignes chargées · en pause`;
-  if (st.kind === "cancelled") return `annulée · ${s.rows.length} lignes lues`;
-  if (st.kind === "failed") return "erreur";
-  return "en cours…";
+  if (st.kind === "done") return st.affected != null && s.columns.length === 0 ? tr("sqlConsole.rows_changed_ms", { affected: st.affected, durationMs: st.durationMs }) : tr("sqlConsole.rows_ms", { rows: st.rows, ms: st.durationMs });
+  if (st.kind === "paused") return tr("sqlConsole.rows_loaded_paused", { rows: st.rows });
+  if (st.kind === "cancelled") return tr("sqlConsole.cancelled_rows_read", { length: s.rows.length });
+  if (st.kind === "failed") return tr("sqlConsole.error");
+  return tr("sqlConsole.running");
 };
 
 /** Where the server says an error is (a byte offset in the statement), as « ligne L, colonne C ». */
@@ -62,7 +63,7 @@ function where(sqlText: string, byte: number | null): string {
   if (byte == null) return "";
   const head = new TextDecoder().decode(new TextEncoder().encode(sqlText).slice(0, byte));
   const lines = head.split("\n");
-  return ` (ligne ${lines.length}, colonne ${lines[lines.length - 1].length + 1})`;
+  return tr("sqlConsole.line_column", { line: lines.length, column: lines[lines.length - 1].length + 1 });
 }
 
 /** A SQL console (jet-01 Data, centre): the editor with completion from the schema, « Exécuter » (the statement under the
@@ -102,7 +103,7 @@ export function SqlConsole(props: IDockviewPanelProps<{ info: { kind: { type: "s
   const run = useCallback(async (mode: "statement" | "all" | "explain" | "analyze") => {
     const v = view.current;
     const conn = connRef.current;
-    if (!v || !conn) return setError("Choisissez d’abord une connexion.");
+    if (!v || !conn) return setError(tr("sqlConsole.choose_a_connection_first"));
     setError(null);
     try {
       const sel = v.state.selection.main;
@@ -116,7 +117,7 @@ export function SqlConsole(props: IDockviewPanelProps<{ info: { kind: { type: "s
       }
       let reply = await db.run(console_, conn, text, false);
       if (reply.kind === "confirm") {
-        const ok = await dialogs.confirm({ title: "Exécuter cette instruction ?", body: confirmBody(reply.statements), confirmLabel: "Exécuter", destructive: true });
+        const ok = await dialogs.confirm({ title: tr("sqlConsole.run_this_statement"), body: confirmBody(reply.statements), confirmLabel: tr("sqlConsole.run"), destructive: true });
         if (ok !== true) return;
         reply = await db.run(console_, conn, text, true);
       }
@@ -174,7 +175,7 @@ export function SqlConsole(props: IDockviewPanelProps<{ info: { kind: { type: "s
     if (!current || !connection) return;
     const ext = { csv: "csv", json: "json", markdown: "md" }[format];
     const path = await save({ defaultPath: `resultat.${ext}`, filters: [{ name: format.toUpperCase(), extensions: [ext] }] });
-    if (path) db.exportTo(connection, current.sql, format, path).then((n) => dialogs.confirm({ title: "Export terminé", body: `${n} lignes écrites dans ${path}`, confirmLabel: "Fermer", destructive: false }), fail);
+    if (path) db.exportTo(connection, current.sql, format, path).then((n) => dialogs.confirm({ title: tr("sqlConsole.export_finished"), body: tr("sqlConsole.rows_written_to", { n, path }), confirmLabel: tr("sqlConsole.close"), destructive: false }), fail);
   };
   const connItems = useMemo(() => list.profiles.filter((p) => p.engine !== "redis").map((p) => ({ type: "item" as const, key: p.id, label: p.name, onSelect: () => choose(p.id) })), [list.profiles]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -182,42 +183,42 @@ export function SqlConsole(props: IDockviewPanelProps<{ info: { kind: { type: "s
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <DropdownMenu items={connItems.length ? connItems : [{ type: "item", key: "none", label: "Aucune connexion SQL", disabled: true, onSelect: () => {} }]} trigger={(open) => (
+        <DropdownMenu items={connItems.length ? connItems : [{ type: "item", key: "none", label: tr("sqlConsole.no_sql_connection"), disabled: true, onSelect: () => {} }]} trigger={(open) => (
           <button type="button" onClick={open} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border px-3 text-[12px] text-text hover:bg-surface-hover">
             <span aria-hidden className={`size-2 rounded-full ${connection && list.connected.includes(connection) ? "bg-accent" : "bg-text-muted/60"}`} />
-            {profile ? profile.name : "Choisir une connexion"}<ChevronDown size={13} strokeWidth={1.75} />
+            {profile ? profile.name : tr("sqlConsole.choose_a_connection")}<ChevronDown size={13} strokeWidth={1.75} />
           </button>
         )} />
         <span className="flex-1" />
         {res.running && (
-          <Tooltip label="Arrêter la requête" shortcut={label("stopTask")}><Button variant="secondary" onClick={() => void stop()}><Square size={13} strokeWidth={1.75} />Arrêter</Button></Tooltip>
+          <Tooltip label={tr("sqlConsole.stop_query")} shortcut={label("stopTask")}><Button variant="secondary" onClick={() => void stop()}><Square size={13} strokeWidth={1.75} />{tr("sqlConsole.stop")}</Button></Tooltip>
         )}
         <DropdownMenu items={[
-          { type: "item", key: "all", label: "Exécuter tout le script", onSelect: () => void run("all") },
-          { type: "item", key: "explain", label: "Expliquer", onSelect: () => void run("explain") },
-          { type: "item", key: "analyze", label: "Expliquer et analyser (exécute l’instruction)", onSelect: () => void run("analyze") },
+          { type: "item", key: "all", label: tr("sqlConsole.run_the_whole_script"), onSelect: () => void run("all") },
+          { type: "item", key: "explain", label: tr("sqlConsole.explain"), onSelect: () => void run("explain") },
+          { type: "item", key: "analyze", label: tr("sqlConsole.explain_and_analyze_runs_the"), onSelect: () => void run("analyze") },
         ]} trigger={(open) => (
-          <Tooltip label="Plus d’actions d’exécution"><button type="button" aria-label="Plus d’actions d’exécution" onClick={open} className="inline-flex h-8 w-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text"><ChevronDown size={14} strokeWidth={1.75} /></button></Tooltip>
+          <Tooltip label={tr("sqlConsole.more_run_actions")}><button type="button" aria-label={tr("sqlConsole.more_run_actions")} onClick={open} className="inline-flex h-8 w-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text"><ChevronDown size={14} strokeWidth={1.75} /></button></Tooltip>
         )} />
-        <Tooltip label="Exécuter l’instruction"><Button onClick={() => void run("statement")} disabled={!connection}><Play size={13} strokeWidth={1.75} fill="currentColor" />Exécuter<Keys label={label("sqlRun")} /></Button></Tooltip>
+        <Tooltip label={tr("sqlConsole.run_statement")}><Button onClick={() => void run("statement")} disabled={!connection}><Play size={13} strokeWidth={1.75} fill="currentColor" />{tr("sqlConsole.run")}<Keys label={label("sqlRun")} /></Button></Tooltip>
       </div>
       <div ref={host} className="min-h-[120px] flex-[2] overflow-auto" />
       {error && <p className="selectable shrink-0 border-t border-border px-3 py-2 text-[12px] text-danger">{error}</p>}
-      <section aria-label="Résultats" className="flex min-h-[120px] flex-[3] flex-col border-t border-border">
+      <section aria-label={tr("sqlConsole.results")} className="flex min-h-[120px] flex-[3] flex-col border-t border-border">
         <div className="flex h-10 shrink-0 items-center gap-3 px-3 text-[12px] text-text-muted">
-          <span className="text-[13px] font-medium text-text">Résultats</span>
+          <span className="text-[13px] font-medium text-text">{tr("sqlConsole.results")}</span>
           {current && <span>{summary(current)}</span>}
           <span className="flex-1" />
           {st?.kind === "paused" && (<>
-            <button type="button" className="hover:text-text" onClick={() => void db.runControl(console_, "more", 5000).catch(fail)}>Charger plus</button>
-            <button type="button" className="hover:text-text" onClick={() => void db.runControl(console_, "all").catch(fail)}>Tout charger</button>
+            <button type="button" className="hover:text-text" onClick={() => void db.runControl(console_, "more", 5000).catch(fail)}>{tr("sqlConsole.load_more")}</button>
+            <button type="button" className="hover:text-text" onClick={() => void db.runControl(console_, "all").catch(fail)}>{tr("sqlConsole.load_all")}</button>
           </>)}
-          <button type="button" disabled={!connection} className="inline-flex items-center gap-1 hover:text-text" onClick={() => setHistory(true)}><HistoryIcon size={13} strokeWidth={1.75} />Historique</button>
+          <button type="button" disabled={!connection} className="inline-flex items-center gap-1 hover:text-text" onClick={() => setHistory(true)}><HistoryIcon size={13} strokeWidth={1.75} />{tr("sqlConsole.history")}</button>
           <DropdownMenu items={[
             { type: "item", key: "csv", label: "CSV", onSelect: () => void exportAs("csv") },
             { type: "item", key: "json", label: "JSON", onSelect: () => void exportAs("json") },
             { type: "item", key: "md", label: "Markdown", onSelect: () => void exportAs("markdown") },
-          ]} trigger={(open) => <button type="button" disabled={!current || current.columns.length === 0} onClick={open} className="inline-flex items-center gap-1 hover:text-text disabled:opacity-50"><Download size={13} strokeWidth={1.75} />Exporter</button>} />
+          ]} trigger={(open) => <button type="button" disabled={!current || current.columns.length === 0} onClick={open} className="inline-flex items-center gap-1 hover:text-text disabled:opacity-50"><Download size={13} strokeWidth={1.75} />{tr("sqlConsole.export")}</button>} />
         </div>
         {res.list.length > 1 && (
           <div role="tablist" className="flex shrink-0 gap-1 px-2.5 pb-1.5">
@@ -226,8 +227,8 @@ export function SqlConsole(props: IDockviewPanelProps<{ info: { kind: { type: "s
         )}
         {st?.kind === "failed" && <p className="selectable m-3 whitespace-pre-wrap break-words text-[12.5px] text-danger">{st.message}{where(current.sql, st.position)}</p>}
         {current && st?.kind !== "failed" && current.columns.length > 0 && <ResultGrid columns={current.columns} rows={current.rows} />}
-        {current && st?.kind === "done" && current.columns.length === 0 && <p className="m-3 text-[12.5px] text-text-muted">Instruction exécutée{st.affected != null ? ` : ${st.affected} lignes modifiées` : ""}.</p>}
-        {!current && <p className="m-3 text-[12.5px] text-text-muted">Exécutez une instruction pour voir son résultat ici.</p>}
+        {current && st?.kind === "done" && current.columns.length === 0 && <p className="m-3 text-[12.5px] text-text-muted">{tr("sqlConsole.statement_executed")}{st.affected != null ? tr("sqlConsole.rows_changed", { affected: st.affected }) : ""}.</p>}
+        {!current && <p className="m-3 text-[12.5px] text-text-muted">{tr("sqlConsole.run_a_statement_to_see")}</p>}
       </section>
       {showHistory && connection && <HistoryDialog connection={connection} name={profile?.name ?? ""} onClose={() => setHistory(false)} onInsert={(t) => { const v = view.current; if (v) v.dispatch({ changes: { from: v.state.doc.length, insert: `${v.state.doc.length ? "\n\n" : ""}${t};` } }); }} />}
     </div>

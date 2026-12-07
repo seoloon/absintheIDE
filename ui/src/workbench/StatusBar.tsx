@@ -17,6 +17,7 @@ import { UpdateStatus } from "./UpdateStatus";
 import { AgentsStatus } from "../agents/AgentsStatus";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { SshStatusItem } from "../ssh/SshStatusItem";
+import { tr, language } from "../lib/i18n.ts";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-text-muted";
 
@@ -25,7 +26,7 @@ const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2
 export interface WindowStatus { windowIndex: number; windowCount: number; monitorIndex: number | null; monitorCount: number }
 
 /** « 350 Mo », « 3,4 Go ». */
-const megabytes = (mb: number) => (mb < 1024 ? `${mb} Mo` : `${(mb / 1024).toFixed(1).replace(".", ",")} Go`);
+const megabytes = (mb: number) => (mb < 1024 ? tr("statusBar.mb", { mb }) : `${new Intl.NumberFormat(language, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(mb / 1024)} Go`);
 
 export function StatusBar({ win }: { win: WindowStatus | null }) {
   const ed = useSyncExternalStore(subscribeEditorStatus, editorStatus);
@@ -59,14 +60,14 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
       <EnvironmentPicker />
       {perf && (
         <>
-          <Tooltip label="Mode mesure (ABSINTHE_PERF=1) : latence frappe → affichage">
+          <Tooltip label={tr("statusBar.measure_mode_absinthe_perf_1")}>
             <span className={item}>
-              frappe p50 {ed?.latency ? ed.latency.p50.toFixed(1) : "—"} · p95 {ed?.latency ? ed.latency.p95.toFixed(1) : "—"} ms (n={ed?.latency?.n ?? 0})
+              {tr("statusBar.keystroke_p50")}{" "}{ed?.latency ? ed.latency.p50.toFixed(1) : "—"} · p95 {ed?.latency ? ed.latency.p95.toFixed(1) : "—"} ms (n={ed?.latency?.n ?? 0})
             </span>
           </Tooltip>
-          <Tooltip label="Plus long gel d’image depuis la remise à zéro. Cliquer pour remettre à zéro.">
+          <Tooltip label={tr("statusBar.longest_frame_freeze_since_the")}>
             <button type="button" className={`${item} hover:bg-surface-hover hover:text-text`} onClick={() => { resetFrameGap(); setGap(0); }}>
-              <Activity size={14} strokeWidth={1.75} /> gel max {Math.round(gap)} ms
+              <Activity size={14} strokeWidth={1.75} />{" "}{tr("statusBar.max_freeze")}{" "}{Math.round(gap)} ms
             </button>
           </Tooltip>
         </>
@@ -85,7 +86,7 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
       {win && (
         <span className={`${item} max-[1100px]:hidden`}>
           <Monitor size={14} strokeWidth={1.75} />
-          {win.monitorIndex ? `Écran ${win.monitorIndex}` : "Écran"} · fenêtre {win.windowIndex}/{win.windowCount}
+          {win.monitorIndex ? tr("statusBar.screen", { monitorIndex: win.monitorIndex }) : tr("statusBar.screen_2")}{" "}{tr("statusBar.window")}{" "}{win.windowIndex}/{win.windowCount}
         </span>
       )}
       {memory !== null && (
@@ -100,12 +101,12 @@ export function StatusBar({ win }: { win: WindowStatus | null }) {
                   </Fragment>
                 ))}
               </div>
-              <div className="mt-1 text-text-muted">Mémoire privée de l’application et des processus qu’elle a lancés</div>
+              <div className="mt-1 text-text-muted">{tr("statusBar.private_memory_of_the_application")}</div>
             </>
           }
         >
           <span className={item}>
-            <Cpu size={14} strokeWidth={1.75} /> {memory.total} Mo
+            <Cpu size={14} strokeWidth={1.75} /> {memory.total}{" "}{tr("statusBar.mb_2")}
           </span>
         </Tooltip>
       )}
@@ -122,14 +123,14 @@ function TrustBadge() {
     <DropdownMenu
       align="start"
       items={[
-        { type: "item", icon: ShieldCheck, key: "trust", label: "Faire confiance", onSelect: a.trust },
-        ...(a.trustParent ? [{ type: "item", icon: ShieldCheck, key: "parent", label: `Faire confiance au dossier parent (${a.parent})`, onSelect: a.trustParent } as const] : []),
-        { type: "item", icon: Shield, key: "stay", label: "Rester en mode restreint", onSelect: dismissTrust },
+        { type: "item", icon: ShieldCheck, key: "trust", label: tr("statusBar.trust"), onSelect: a.trust },
+        ...(a.trustParent ? [{ type: "item", icon: ShieldCheck, key: "parent", label: tr("statusBar.trust_the_parent_folder", { parent: a.parent }), onSelect: a.trustParent } as const] : []),
+        { type: "item", icon: Shield, key: "stay", label: tr("statusBar.stay_in_restricted_mode"), onSelect: dismissTrust },
       ]}
       trigger={(open) => (
-        <Tooltip label="Le code du projet n’est pas exécuté (serveurs de langage, scripts de build, tâches)">
+        <Tooltip label={tr("statusBar.the_project_s_code_is")}>
           <button type="button" className={`${item.replace("text-text-muted", "text-accent-2")} hover:bg-surface-hover`} onClick={open}>
-            <ShieldAlert size={14} strokeWidth={1.75} />Mode restreint
+            <ShieldAlert size={14} strokeWidth={1.75} />{tr("statusBar.restricted_mode")}
           </button>
         </Tooltip>
       )}
@@ -147,9 +148,9 @@ function GitStatusItems() {
   return (
     <>
       <BranchPicker align="start" trigger={(open) => (
-        <Tooltip label="Branche : basculer, créer, fusionner…">
+        <Tooltip label={tr("statusBar.branch_switch_create_merge")}>
           <button type="button" className={button} onClick={open}>
-            <GitBranch size={14} strokeWidth={1.75} />{status.branch ?? `HEAD détaché (${status.oid?.slice(0, 7) ?? "?"})`}
+            <GitBranch size={14} strokeWidth={1.75} />{status.branch ?? tr("statusBar.detached_head", { value: status.oid?.slice(0, 7) ?? "?" })}
           </button>
         </Tooltip>
       )} />
@@ -157,12 +158,12 @@ function GitStatusItems() {
         <DropdownMenu
           align="start"
           items={[
-            { type: "item", icon: ArrowDown, key: "pull", label: `Pull (${status.behind} à récupérer)`, disabled: running > 0, onSelect: () => void run({ kind: "pull", remote: null, strategy: null }) },
-            { type: "item", icon: ArrowUp, key: "push", label: `Push (${status.ahead} à envoyer)`, disabled: running > 0, onSelect: () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease }) },
+            { type: "item", icon: ArrowDown, key: "pull", label: tr("statusBar.pull_to_fetch", { behind: status.behind }), disabled: running > 0, onSelect: () => void run({ kind: "pull", remote: null, strategy: null }) },
+            { type: "item", icon: ArrowUp, key: "push", label: tr("statusBar.push_to_send", { ahead: status.ahead }), disabled: running > 0, onSelect: () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease }) },
           ]}
           trigger={(open) => (
-            <Tooltip label={`${status.ahead} commit(s) à envoyer, ${status.behind} à récupérer (${status.upstream})`}>
-              <button type="button" className={button} onClick={open} aria-label={`En avance de ${status.ahead}, en retard de ${status.behind}`}>
+            <Tooltip label={tr("statusBar.commit_s_to_push_to", { ahead: status.ahead, behind: status.behind, upstream: status.upstream })}>
+              <button type="button" className={button} onClick={open} aria-label={tr("statusBar.ahead_behind", { ahead: status.ahead, behind: status.behind })}>
                 <ArrowUp size={14} strokeWidth={1.75} />{status.ahead}<ArrowDown size={14} strokeWidth={1.75} />{status.behind}
               </button>
             </Tooltip>

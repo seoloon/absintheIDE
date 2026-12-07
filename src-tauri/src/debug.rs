@@ -1,6 +1,7 @@
 //! Debugging for the windows (conception §9): the project's breakpoints (kept by the core, saved with the project's
 //! state, moved with the text of every change the core accepts), `.absinthe/launch.toml`, and the sessions of
 //! `absinthe_dap::Dap`, which outlive the windows.
+use absinthe_i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -219,13 +220,13 @@ fn gate(store: &Store, root: &Path, config: &LaunchConfig, arguments: &Value) ->
 
 fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
     let a = core.app.lock().unwrap();
-    let ws = a.workspace_of(window).ok_or("fenêtre sans projet")?;
-    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?))
+    let ws = a.workspace_of(window).ok_or(tr!("rs.app.debug.window_without_a_project"))?;
+    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.debug.project_closed"))?))
 }
 
 fn in_project(root: &Path, path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
-    if is_within(root, &path) { Ok(path) } else { Err(format!("{} est hors du projet", path.display())) }
+    if is_within(root, &path) { Ok(path) } else { Err(tr!("rs.app.debug.is_outside_the_project", a0 = path.display())) }
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -268,7 +269,7 @@ pub async fn debug_start(core: State<'_, Core>, window: WindowId, name: String, 
     crate::project::require_trust(&core, &root).await?;
     let at = root.clone();
     let configs = blocking(move || launch::load(&at)).await??;
-    let config = configs.into_iter().find(|c| c.name == name).ok_or_else(|| format!("Aucune configuration « {name} » dans {}.", launch::FILE))?;
+    let config = configs.into_iter().find(|c| c.name == name).ok_or_else(|| tr!("rs.app.debug.no_configuration_in", name = name, a0 = launch::FILE))?;
     let mut arguments = launch::arguments(&config, &root);
     launch::default_runtime(&mut arguments, core.servers.node().as_deref());
     let (store, at, checked, args) = (core.store.clone(), root.clone(), config.clone(), arguments.clone());
@@ -360,11 +361,11 @@ pub struct CargoTarget {
 
 /// The `cargo` arguments that build `target` without running it.
 fn build_args(args: &[String]) -> Result<Vec<String>, String> {
-    let (sub, rest) = args.split_first().ok_or("commande Cargo vide")?;
+    let (sub, rest) = args.split_first().ok_or(tr!("rs.app.debug.empty_cargo_command"))?;
     let mut out: Vec<String> = match sub.as_str() {
         "run" => vec!["build".into()],
         "test" | "bench" => vec![sub.clone(), "--no-run".into()],
-        _ => return Err(format!("« cargo {sub} » ne produit pas de programme à déboguer.")),
+        _ => return Err(tr!("rs.app.debug.cargo_produces_no_program_to", sub = sub)),
     };
     out.extend(rest.iter().cloned());
     Ok(out)
@@ -375,8 +376,8 @@ async fn cargo_build(app: &AppHandle, core: &Core, ws: WorkspaceId, dir: PathBuf
     let (done, built) = tokio::sync::oneshot::channel();
     crate::cargo::run(app, core, ws, Some(dir), build_args(args)?, Some(done))?;
     match built.await {
-        Ok((true, mut exes)) => exes.pop().ok_or_else(|| "La compilation n'a produit aucun programme à déboguer.".to_string()),
-        _ => Err("La compilation pour le débogage a échoué ou a été arrêtée : voir le panneau « Cargo ».".into()),
+        Ok((true, mut exes)) => exes.pop().ok_or_else(|| tr!("rs.app.debug.the_build_produced_no_program").to_string()),
+        _ => Err(tr!("rs.app.debug.the_debug_build_failed_or").into()),
     }
 }
 
@@ -411,7 +412,7 @@ pub async fn debug_propose(app: AppHandle, core: State<'_, Core>, window: Window
             }
             config
         }
-        (None, None) => return Err("rien à déboguer".into()),
+        (None, None) => return Err(tr!("rs.app.debug.nothing_to_debug").into()),
     };
     let at = root.clone();
     let current = blocking(move || launch::read(&at)).await??;
@@ -429,7 +430,7 @@ pub async fn debug_add_configuration(core: State<'_, Core>, window: WindowId, co
     blocking(move || {
         launch::add(&root, &config)?;
         // What the user just confirmed is allowed: as read back from the file (what `debug_start` will find).
-        let written = launch::load(&root)?.into_iter().rfind(|c| c.name == config.name).ok_or("configuration introuvable après écriture")?;
+        let written = launch::load(&root)?.into_iter().rfind(|c| c.name == config.name).ok_or(tr!("rs.app.debug.configuration_not_found_after_writing"))?;
         approve(&store, &root, &fingerprint(&written)?)
     })
     .await?

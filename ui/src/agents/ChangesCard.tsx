@@ -9,9 +9,10 @@ import { useWorkbench } from "../workbench/context";
 import { acceptFiles, rejectFiles, showDiff } from "./actions";
 import type { FileSummary } from "./agentsStore";
 import { DiffLines, diffLines } from "./ToolBlock";
+import { tr, trn } from "../lib/i18n.ts";
 
 const button = "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12px] font-medium disabled:opacity-50";
-const TAG: Partial<Record<FileSummary["status"], string>> = { created: "Nouveau", deleted: "Supprimé", renamed: "Renommé", binary: "Binaire" };
+const TAG: Partial<Record<FileSummary["status"], string>> = { created: tr("changesCard.new"), deleted: tr("changesCard.deleted"), renamed: tr("changesCard.renamed"), binary: tr("changesCard.binary") };
 
 /** The first block of the first text file, as a mini diff (at most 6 lines). */
 function useFirstBlock(session: string, files: FileSummary[]) {
@@ -47,7 +48,7 @@ export function ChangesCard({ session, files }: { session: string; files: FileSu
     <div className="overflow-hidden rounded-[10px] border border-border bg-surface-raised">
       <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
         <FilePlus2 size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
-        <span className="font-medium">{files.length} fichier{files.length > 1 ? "s" : ""} modifié{files.length > 1 ? "s" : ""}</span>
+        <span className="font-medium">{trn("count.file_changed", files.length)}</span>
         <span className="flex-1" />
         {added > 0 && <span className="font-mono text-[11.5px] text-accent">+{added}</span>}
         {removed > 0 && <span className="font-mono text-[11.5px] text-danger">−{removed}</span>}
@@ -61,7 +62,7 @@ export function ChangesCard({ session, files }: { session: string; files: FileSu
             {TAG[f.status] && (
               <span className="inline-flex h-4 items-center rounded-full border border-[color-mix(in_srgb,var(--color-accent)_45%,transparent)] bg-accent-muted px-1.5 text-[9px] font-semibold uppercase tracking-[0.04em] text-accent">{TAG[f.status]}</span>
             )}
-            {f.conflicts > 0 && <span className="text-[11px] text-accent-2">{f.conflicts} conflit{f.conflicts > 1 ? "s" : ""}</span>}
+            {f.conflicts > 0 && <span className="text-[11px] text-accent-2">{trn("count.conflict", f.conflicts)}</span>}
             <span className="flex-1" />
             {f.added > 0 && <span className="font-mono text-[11px] text-accent">+{f.added}</span>}
             {f.removed > 0 && <span className="font-mono text-[11px] text-danger">−{f.removed}</span>}
@@ -70,11 +71,11 @@ export function ChangesCard({ session, files }: { session: string; files: FileSu
       })}
       {first.length > 0 && <div className="border-t border-border bg-surface py-1.5"><DiffLines lines={first} /></div>}
       <div className="flex flex-wrap gap-1.5 border-t border-border px-2.5 py-2">
-        <button type="button" disabled={busy} title={`Rejeter les propositions de ${files.length} fichier${files.length > 1 ? "s" : ""} : elles restent dans la copie de session et ne reviennent que si l’agent les modifie encore.`} onClick={() => run(() => rejectFiles(session, files))} className={`${button} text-text-muted hover:bg-surface-hover hover:text-text`}>Rejeter</button>
+        <button type="button" disabled={busy} title={trn("changesCard.reject_all_title", files.length)} onClick={() => run(() => rejectFiles(session, files))} className={`${button} text-text-muted hover:bg-surface-hover hover:text-text`}>{tr("changesCard.reject")}</button>
         <span className="flex-1" />
-        <button type="button" disabled={busy} onClick={() => diff(files[0].path)} className={`${button} border border-border bg-surface-raised text-text hover:bg-surface-hover`}>Voir le diff</button>
+        <button type="button" disabled={busy} onClick={() => diff(files[0].path)} className={`${button} border border-border bg-surface-raised text-text hover:bg-surface-hover`}>{tr("changesCard.view_diff")}</button>
         <button type="button" disabled={busy} onClick={() => run(() => acceptFiles(dialogs, windowLabel, session, files))} className={`${button} bg-accent text-bg`}>
-          <Check size={14} strokeWidth={1.75} />Accepter
+          <Check size={14} strokeWidth={1.75} />{tr("changesCard.accept")}
         </button>
       </div>
     </div>

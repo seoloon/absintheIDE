@@ -22,6 +22,7 @@ import { fuzzyFilter } from "../commands/fuzzy";
 import { agentSpecs, openSessions, useAgents } from "../agents/agentsStore";
 import { askItem, commandItem, documentSymbols, fileItem, lineItem, newSessionItem, projectItem, scriptItem, sessionItem, symbolItem, type Env, type Group, type Item } from "./items";
 import { limitOf, parseInput, rankCommands, rankProjects, rankScripts, TABS, type Tab } from "./sources";
+import { tr } from "../lib/i18n.ts";
 
 // The palette (conception phase 3 §5, jet-01 `Palette.png`): one field over the project's scripts and tasks, the
 // commands of the registry, the files (matched in the core), the symbols (`@`, the language servers) and the recent
@@ -154,28 +155,28 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
     const out: Group[] = [];
     const push = (title: string, items: Item[]) => items.length && out.push({ title, items });
     const limit = (s: Parameters<typeof limitOf>[0]) => limitOf(s, parsed.tab);
-    if (sources.includes("scripts")) push("Scripts et tâches", rankScripts(query, runItems(project.profile, project.runs)).slice(0, limit("scripts")).map((h) => scriptItem(h.item, env)));
-    if (sources.includes("commands")) push("Commandes", rankCommands(query, registered(ctx)).slice(0, limit("commands")).map((h) => commandItem(h.item, env)));
+    if (sources.includes("scripts")) push(tr("palette.scripts_and_tasks"), rankScripts(query, runItems(project.profile, project.runs)).slice(0, limit("scripts")).map((h) => scriptItem(h.item, env)));
+    if (sources.includes("commands")) push(tr("palette.commands"), rankCommands(query, registered(ctx)).slice(0, limit("commands")).map((h) => commandItem(h.item, env)));
     if (sources.includes("files")) {
-      if (query) push("Fichiers", (files?.hits ?? []).map((h) => fileItem(h, env, files?.query !== query)));
+      if (query) push(tr("palette.files"), (files?.hits ?? []).map((h) => fileItem(h, env, files?.query !== query)));
       else {
         // Before typing: the files this window has open (no question to the core).
         const open = (dock?.panels ?? []).map((p) => (p.params as { info?: { kind: { type: string; path?: string } } } | undefined)?.info?.kind)
           .flatMap((k) => (k?.type === "editor" && k.path ? [rel(k.path)] : []));
-        push("Fichiers ouverts", [...new Set(open)].slice(0, limit("files")).map((path) => fileItem({ path, score: 0, positions: [] }, env)));
+        push(tr("palette.open_files"), [...new Set(open)].slice(0, limit("files")).map((path) => fileItem({ path, score: 0, positions: [] }, env)));
       }
     }
-    if (sources.includes("symbols") && symbols) push(symbols.local ? "Symboles du fichier" : "Symboles", symbols.list.slice(0, limit("symbols")).map((s, i) => symbolItem(s, i, env)));
+    if (sources.includes("symbols") && symbols) push(symbols.local ? tr("palette.file_symbols") : tr("palette.symbols"), symbols.list.slice(0, limit("symbols")).map((s, i) => symbolItem(s, i, env)));
     if (sources.includes("projects") && recent && (query || parsed.tab === "projects")) {
-      push("Projets récents", rankProjects(query, recent.filter((r) => r.path !== workspace.root)).slice(0, limit("projects")).map((h) => projectItem(h.item, env)));
+      push(tr("palette.recent_projects"), rankProjects(query, recent.filter((r) => r.path !== workspace.root)).slice(0, limit("projects")).map((h) => projectItem(h.item, env)));
     }
     if (sources.includes("agents")) {
       const mine = openSessions(agents).filter((s) => s.project === workspace.root);
       push("Sessions", fuzzyFilter(query, mine, (s) => s.title).map((h) => sessionItem(h.item, env)));
-      push("Agents", fuzzyFilter(query, agentSpecs(), (a) => `Nouvelle session ${a.name}`).map((h) => newSessionItem(h.item, env)));
-      if (query) push("Demander", [askItem(query, env)]);
+      push("Agents", fuzzyFilter(query, agentSpecs(), (a) => tr("palette.new_session", { name: a.name })).map((h) => newSessionItem(h.item, env)));
+      if (query) push(tr("palette.ask"), [askItem(query, env)]);
     }
-    if (sources.includes("line")) push("Ligne", [lineItem(editor?.view, parsed.line, env)]);
+    if (sources.includes("line")) push(tr("palette.line"), [lineItem(editor?.view, parsed.line, env)]);
     return out;
     // `label`, the hooks' actions and `onClose` are new functions at each render but act the same.
   }, [text, tab, files, symbols, recent, project, ctx, editor, dock, workspace, agents]);
@@ -203,7 +204,7 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
     input.current?.focus();
   };
 
-  const empty = query ? "Aucun résultat" : wantSymbols ? "Tapez le nom d’un symbole" : wantProjects ? "Aucun projet récent" : "Tapez pour chercher";
+  const empty = query ? tr("palette.no_result") : wantSymbols ? tr("palette.type_a_symbol_name") : wantProjects ? tr("palette.no_recent_project") : tr("palette.type_to_search");
   let index = -1;
   return createPortal(
     <div
@@ -213,12 +214,12 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
       <div role="dialog" aria-modal="true" aria-labelledby="palette-input" className="w-full max-w-[680px] overflow-hidden rounded-lg border border-border bg-surface shadow-float">
         <div className="flex items-center gap-2.5 border-b border-border pl-4 pr-3.5">
           <Search size={ICON} strokeWidth={1.75} className="shrink-0 text-text-muted" />
-          <label htmlFor="palette-input" className="sr-only">Rechercher ou lancer une commande</label>
+          <label htmlFor="palette-input" className="sr-only">{tr("palette.search_or_run_a_command")}</label>
           <input
             id="palette-input"
             ref={input}
             value={text}
-            placeholder="Rechercher ou lancer une commande"
+            placeholder={tr("palette.search_or_run_a_command")}
             autoComplete="off"
             spellCheck={false}
             role="combobox"
@@ -237,7 +238,7 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
           <span className="inline-flex h-[22px] shrink-0 items-center rounded-[6px] border border-border bg-surface-raised px-2 text-[11px] text-text-muted">{workspace.name}</span>
           <Kbd keys={["Esc"]} />
         </div>
-        <div role="tablist" aria-label="Sources" className="flex gap-1 border-b border-border px-2.5 py-2">
+        <div role="tablist" aria-label={tr("palette.sources")} className="flex gap-1 border-b border-border px-2.5 py-2">
           {TABS.map((t) => {
             const button = (
               <button
@@ -257,7 +258,7 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
             return keys ? <Tooltip key={t.id} label={t.label} shortcut={label(keys)} side="bottom">{button}</Tooltip> : button;
           })}
         </div>
-        <div ref={list} id="palette-list" role="listbox" aria-label="Résultats" className="scroll-in-padding max-h-[calc(100vh-280px)] overflow-y-auto pb-1.5 pl-1.5 pt-1 text-[13.5px]">
+        <div ref={list} id="palette-list" role="listbox" aria-label={tr("palette.results")} className="scroll-in-padding max-h-[calc(100vh-280px)] overflow-y-auto pb-1.5 pl-1.5 pt-1 text-[13.5px]">
           {!flat.length && <p className="px-2.5 py-6 text-center text-[12px] text-text-muted">{empty}</p>}
           {groups.map((g) => (
             <div key={g.title} role="group" aria-label={g.title}>
@@ -289,12 +290,12 @@ export function Palette({ tab: initialTab, text: initialText, onClose }: { tab: 
           ))}
         </div>
         <div className="flex items-center gap-3.5 border-t border-border px-4 py-2.5 text-[11.5px] text-text-muted">
-          <span className="flex items-center gap-[5px]"><Kbd keys={["↑"]} /><Kbd keys={["↓"]} />naviguer</span>
-          <span className="flex items-center gap-[5px]"><Kbd keys={["↵"]} />exécuter</span>
+          <span className="flex items-center gap-[5px]"><Kbd keys={["↑"]} /><Kbd keys={["↓"]} />{tr("palette.navigate")}</span>
+          <span className="flex items-center gap-[5px]"><Kbd keys={["↵"]} />{tr("palette.run")}</span>
           <span className="flex items-center gap-[5px]"><Kbd keys={["Tab"]} />actions</span>
           <span className="flex-1" />
           <span>
-            <span className="font-mono text-text">&gt;</span> commandes · <span className="font-mono text-text">@</span> symboles · <span className="font-mono text-text">#</span> agents · <span className="font-mono text-text">:</span> ligne
+            <span className="font-mono text-text">&gt;</span>{" "}{tr("palette.commands_2")}{" "}<span className="font-mono text-text">@</span>{" "}{tr("palette.symbols_2")}{" "}<span className="font-mono text-text">#</span> agents · <span className="font-mono text-text">:</span>{" "}{tr("palette.line_2")}
           </span>
         </div>
       </div>

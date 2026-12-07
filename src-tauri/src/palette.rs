@@ -1,6 +1,7 @@
 //! The palette's files (conception phase 3 §5): each open project's index, walked on the palette's first query (the
 //! palette asks with an empty query when it opens, after its first frame: a project nobody searches costs nothing),
 //! then kept up to date by the watcher's changes.
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -55,8 +56,8 @@ impl FileIndexes {
 pub async fn palette_files(core: State<'_, Core>, window: WindowId, query: String, limit: usize) -> Result<Vec<Hit>, String> {
     let (slot, root) = {
         let a = core.app.lock().unwrap();
-        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
-        let root = a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
+        let ws = a.workspace_of(&window).ok_or(tr!("rs.app.palette.window_without_a_project"))?;
+        let root = a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.palette.project_closed"))?;
         // Taken with the project known open (`app` held): closing it removes the slot after, never before.
         (core.palette.slots.lock().unwrap().entry(ws).or_default().clone(), root)
     };
@@ -70,7 +71,7 @@ pub async fn palette_files(core: State<'_, Core>, window: WindowId, query: Strin
     if let Some((alias, posix)) = absinthe_core::host::split_virtual(&root) {
         let missing = slot.lock().unwrap().is_none();
         if missing {
-            let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+            let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| tr!("rs.app.palette.the_host_is_not_connected", alias = alias))?;
             let list = absinthe_remote::search::files(&conn, &posix).await?;
             *slot.lock().unwrap() = Some(FilesIndex::from_list(&root, list));
         }

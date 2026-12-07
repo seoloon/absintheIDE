@@ -5,6 +5,7 @@ import { Tooltip } from "../lib/Tooltip";
 import { useShortcutLabel } from "./shortcuts";
 import { useGit } from "../git/gitStore";
 import { badgeCount, pendingPermissions, useAgents } from "../agents/agentsStore";
+import { tr, trn } from "../lib/i18n.ts";
 
 /** Thin rule between groups of the bar (jet-01: 20 × 1 px, border colour). */
 const Separator = () => <span aria-hidden className="my-1 h-px w-5 shrink-0 bg-border" />;
@@ -21,20 +22,20 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
 }) {
   const label = useShortcutLabel();
   const changes = useGit().info?.status?.entries.length ?? 0;
-  const gitLabel = changes ? `Git, ${changes} changement${changes > 1 ? "s" : ""}` : "Git";
+  const gitLabel = changes ? `Git, ${trn("count.change", changes)}` : "Git";
   const agents = useAgents();
   const waiting = pendingPermissions(agents).length;
   const toReview = badgeCount(agents) - waiting;
-  const agentsLabel = ["Agents", waiting && `${waiting} demande${waiting > 1 ? "s" : ""} en attente`, toReview && `${toReview} fichier${toReview > 1 ? "s" : ""} à relire`].filter(Boolean).join(", ");
+  const agentsLabel = ["Agents", waiting && trn("count.request_waiting", waiting), toReview && trn("activityBar.to_review", toReview)].filter(Boolean).join(", ");
   return (
-    <nav aria-label="Activités" className="flex w-12 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface py-2 shadow-float">
-      <Tooltip label="Explorateur" side="right">
-        <IconButton aria-label="Explorateur" {...toolDrag("files")} aria-pressed={filesActive} onClick={onFiles} className={filesActive ? active : ""}>
+    <nav aria-label={tr("activityBar.activities")} className="flex w-12 shrink-0 flex-col items-center gap-1 rounded-lg border border-border bg-surface py-2 shadow-float">
+      <Tooltip label={tr("activityBar.explorer")} side="right">
+        <IconButton aria-label={tr("activityBar.explorer")} {...toolDrag("files")} aria-pressed={filesActive} onClick={onFiles} className={filesActive ? active : ""}>
           <Files size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
-      <Tooltip label="Rechercher dans le projet" shortcut={label("searchPanel")} side="right">
-        <IconButton aria-label="Rechercher dans le projet" {...toolDrag("search")} aria-pressed={searchActive} onClick={onSearch} className={searchActive ? active : ""}>
+      <Tooltip label={tr("activityBar.search_in_project")} shortcut={label("searchPanel")} side="right">
+        <IconButton aria-label={tr("activityBar.search_in_project")} {...toolDrag("search")} aria-pressed={searchActive} onClick={onSearch} className={searchActive ? active : ""}>
           <Search size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
@@ -49,13 +50,13 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
         </IconButton>
       </Tooltip>
       <Separator />
-      <Tooltip label="Dépendances" shortcut={label("depsPanel")} side="right">
-        <IconButton aria-label="Dépendances" {...toolDrag("dependencies")} aria-pressed={depsActive} onClick={onDeps} className={depsActive ? active : ""}>
+      <Tooltip label={tr("activityBar.dependencies")} shortcut={label("depsPanel")} side="right">
+        <IconButton aria-label={tr("activityBar.dependencies")} {...toolDrag("dependencies")} aria-pressed={depsActive} onClick={onDeps} className={depsActive ? active : ""}>
           <Package size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
-      <Tooltip label="Bases de données" shortcut={label("dbPanel")} side="right">
-        <IconButton aria-label="Bases de données" {...toolDrag("dbExplorer")} aria-pressed={dbActive} onClick={onDb} className={dbActive ? active : ""}>
+      <Tooltip label={tr("activityBar.databases")} shortcut={label("dbPanel")} side="right">
+        <IconButton aria-label={tr("activityBar.databases")} {...toolDrag("dbExplorer")} aria-pressed={dbActive} onClick={onDb} className={dbActive ? active : ""}>
           <Database size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
@@ -64,19 +65,19 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
           <Container size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
-      <Tooltip label="Routes Next.js" side="right">
-        <IconButton aria-label="Routes Next.js" {...toolDrag("routes")} aria-pressed={routesActive} onClick={onRoutes} className={routesActive ? active : ""}>
+      <Tooltip label={tr("activityBar.next_js_routes")} side="right">
+        <IconButton aria-label={tr("activityBar.next_js_routes")} {...toolDrag("routes")} aria-pressed={routesActive} onClick={onRoutes} className={routesActive ? active : ""}>
           <Route size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
       <Separator />
-      <Tooltip label="Exécuter et déboguer" side="right">
-        <IconButton aria-label="Exécuter et déboguer" {...toolDrag("debug")} aria-pressed={debugActive} onClick={onDebug} className={debugActive ? active : ""}>
+      <Tooltip label={tr("activityBar.run_and_debug")} side="right">
+        <IconButton aria-label={tr("activityBar.run_and_debug")} {...toolDrag("debug")} aria-pressed={debugActive} onClick={onDebug} className={debugActive ? active : ""}>
           <Play size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
-      <Tooltip label="Nouveau terminal" shortcut={label("newTerminal")} side="right">
-        <IconButton aria-label="Nouveau terminal" {...toolDrag("terminal")} onClick={onTerminal}>
+      <Tooltip label={tr("activityBar.new_terminal")} shortcut={label("newTerminal")} side="right">
+        <IconButton aria-label={tr("activityBar.new_terminal")} {...toolDrag("terminal")} onClick={onTerminal}>
           <SquareTerminal size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>
@@ -92,8 +93,8 @@ export function ActivityBar({ filesActive, searchActive, gitActive, depsActive, 
         </IconButton>
       </Tooltip>
       <div className="flex-1" />
-      <Tooltip label="Réglages" shortcut={label("settings")} side="right">
-        <IconButton aria-label="Réglages" onClick={onSettings}>
+      <Tooltip label={tr("activityBar.settings")} shortcut={label("settings")} side="right">
+        <IconButton aria-label={tr("activityBar.settings")} onClick={onSettings}>
           <Settings2 size={20} strokeWidth={1.75} />
         </IconButton>
       </Tooltip>

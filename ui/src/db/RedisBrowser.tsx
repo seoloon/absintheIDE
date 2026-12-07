@@ -5,6 +5,7 @@ import { Tooltip } from "../lib/Tooltip";
 import { useFail } from "../lib/clipboard";
 import { db } from "./dbStore";
 import type { RedisValue, Resp } from "./dbModel";
+import { tr } from "../lib/i18n.ts";
 
 interface Folder { name: string; path: string; folders: Map<string, Folder>; keys: string[] }
 
@@ -66,12 +67,12 @@ export function RedisBrowser({ id }: { id: string }) {
   );
   return (
     <div className="pb-1">
-      <div className="flex items-center justify-between px-3 text-[11px] text-text-muted"><span>{keys.length} clés{cursor !== null ? " (scan en cours…)" : ""}</span>
-        <Tooltip label="Relire les clés" side="top"><IconButton aria-label="Relire les clés" size="sm" variant="ghost" onClick={() => { setValue(null); void load(0, true); }}><RefreshCw size={13} strokeWidth={1.75} /></IconButton></Tooltip></div>
+      <div className="flex items-center justify-between px-3 text-[11px] text-text-muted"><span>{keys.length}{" "}{tr("redisBrowser.keys")}{cursor !== null ? tr("redisBrowser.scanning") : ""}</span>
+        <Tooltip label={tr("redisBrowser.reload_keys")} side="top"><IconButton aria-label={tr("redisBrowser.reload_keys")} size="sm" variant="ghost" onClick={() => { setValue(null); void load(0, true); }}><RefreshCw size={13} strokeWidth={1.75} /></IconButton></Tooltip></div>
       <FolderView f={tree} depth={0} open={open} toggle={(p) => setOpen((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; })} pick={pick} selected={value?.key ?? null} />
-      {cursor !== null && <button type="button" className="px-3 py-1 text-[12px] text-accent hover:underline" onClick={() => void load(cursor, false)}>Charger plus</button>}
+      {cursor !== null && <button type="button" className="px-3 py-1 text-[12px] text-accent hover:underline" onClick={() => void load(cursor, false)}>{tr("redisBrowser.load_more")}</button>}
       {view}
-      <button type="button" className="px-3 py-1 text-[12px] text-text-muted hover:text-text" onClick={() => void dialogs.confirm({ title: "Console Redis", body: "Ouvrez le menu de la connexion › « Console Redis ».", confirmLabel: "Fermer", destructive: false })} hidden>·</button>
+      <button type="button" className="px-3 py-1 text-[12px] text-text-muted hover:text-text" onClick={() => void dialogs.confirm({ title: tr("redisBrowser.redis_console"), body: tr("redisBrowser.open_the_connection_menu_redis"), confirmLabel: tr("redisBrowser.close"), destructive: false })} hidden>·</button>
     </div>
   );
 }

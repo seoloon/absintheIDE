@@ -1,5 +1,6 @@
 //! The core's sources: what a specification's `known` and `template` markers stand for, and the history.
 
+use absinthe_i18n::tr;
 use std::path::{Component, Path};
 
 use super::parse::Line;
@@ -73,13 +74,13 @@ pub(crate) fn known(known: &str, words: &[String], line: &Line, ctx: &Completion
         "cargo:tests" => targets("test", "test"),
         "cargo:benches" => targets("bench", "bench"),
         "git:branches" => names(git.map(|g| &g.branches), Kind::Branch, None),
-        "git:tags" => names(git.map(|g| &g.tags), Kind::Branch, Some("étiquette")),
+        "git:tags" => names(git.map(|g| &g.tags), Kind::Branch, Some(tr!("rs.project.sources.tag"))),
         "git:remotes" => names(git.map(|g| &g.remotes), Kind::Argument, Some("remote")),
         "git:changed" => git
             .into_iter()
             .flat_map(|g| &g.changed)
             .filter_map(|f| relative(ctx.cwd, f))
-            .map(|f| Candidate { keys: vec![f.clone()], label: f.clone(), insert: f, kind: Kind::Path, detail: Some("modifié".into()), quoted: true })
+            .map(|f| Candidate { keys: vec![f.clone()], label: f.clone(), insert: f, kind: Kind::Path, detail: Some(tr!("rs.project.sources.modified").into()), quoted: true })
             .collect(),
         _ => {
             let need = Need { known, words };

@@ -2,6 +2,7 @@
 //! repository (`queue`). The user's hooks, signing and credential manager apply: no `--no-verify`, no
 //! `--no-gpg-sign`, never a bare `--force`, no time limit (a hook or pinentry may wait for the user).
 
+use absinthe_i18n::tr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -149,7 +150,7 @@ impl Repo {
                 let branch = self.current_branch().await.unwrap_or_default();
                 let exclude = format!("--exclude={branch}");
                 if to.starts_with('-') {
-                    return Err(GitError::Failed { command: format!("git reset {to}"), stderr: format!("Révision invalide : {to}"), code: -1 });
+                    return Err(GitError::Failed { command: format!("git reset {to}"), stderr: tr!("rs.git.write.invalid_revision", to = to), code: -1 });
                 }
                 let mut args = vec!["rev-list", "--count", "HEAD", "--not", to.as_str()];
                 args.extend((!branch.is_empty()).then_some(exclude.as_str()));
@@ -160,7 +161,7 @@ impl Repo {
                 let url = self.remotes().await?.into_iter().find(|r| &r.name == name).map(|r| r.fetch_url).unwrap_or_default();
                 let refs = self.read(&["for-each-ref", "--format=%(refname)", &format!("refs/remotes/{name}/")]).await?;
                 let n = String::from_utf8_lossy(&refs).lines().filter(|l| !l.ends_with("/HEAD")).count();
-                return only(format!("Le remote « {name} » ({url}) et ses {n} branche(s) distante(s) locale(s) seront oubliés ; le dépôt distant n’est pas touché."));
+                return only(tr!("rs.git.write.the_remote_and_its_local", name = name, url = url, n = n));
             }
             // Staged changes stay.
             GitOp::Discard { paths } => {
@@ -196,29 +197,29 @@ impl Repo {
             }
             GitOp::StashDrop { index } => {
                 let Some(stash) = self.stashes().await?.into_iter().find(|s| s.index == *index) else {
-                    let stderr = format!("La remise stash@{{{index}}} n'existe plus.");
+                    let stderr = tr!("rs.git.write.the_stash_stash_no_longer", index = index);
                     return Err(GitError::Failed { command: format!("git stash drop stash@{{{index}}}"), stderr, code: -1 });
                 };
-                return only(format!("La remise « {} » sera supprimée.", stash.message));
+                return only(tr!("rs.git.write.the_stash_will_be_dropped", a0 = stash.message));
             }
             GitOp::Checkout { target, create: None } if self.detaches(target).await? => {
-                return only(format!("{target} n'est pas une branche : HEAD sera détaché, les commits faits ensuite ne seront sur aucune branche."));
+                return only(tr!("rs.git.write.is_not_a_branch_head", target = target));
             }
             _ => return Ok(None),
         };
         let description = match op {
             _ if files.is_empty() && commits == 0 => return Ok(None),
-            GitOp::DeleteBranch { name, .. } => format!("{commits} commit(s) de {name} ne seront sur aucune autre branche."),
-            GitOp::Push { .. } => format!("{commits} commit(s) distant(s) seront remplacés."),
+            GitOp::DeleteBranch { name, .. } => tr!("rs.git.write.commit_s_of_will_be", commits = commits, name = name),
+            GitOp::Push { .. } => tr!("rs.git.write.remote_commit_s_will_be", commits = commits),
             GitOp::Reset { .. } => {
-                let files = (!files.is_empty()).then(|| format!("Les modifications de {} fichier(s) seront perdues.", files.len()));
-                let commits = (commits > 0).then(|| format!("{commits} commit(s) ne seront plus sur aucune branche."));
+                let files = (!files.is_empty()).then(|| tr!("rs.git.write.the_changes_of_file_s", a0 = files.len()));
+                let commits = (commits > 0).then(|| tr!("rs.git.write.commit_s_will_no_longer", commits = commits));
                 [files, commits].into_iter().flatten().collect::<Vec<_>>().join(" ")
             }
             GitOp::TakeSide { side, .. } => {
-                format!("Le contenu actuel de {} fichier(s) sera remplacé par la version {}.", files.len(), if *side == Side::Ours { "nôtre" } else { "leur" })
+                if *side == Side::Ours { tr!("rs.git.write.replaced_ours", files = files.len()) } else { tr!("rs.git.write.replaced_theirs", files = files.len()) }
             }
-            _ => format!("Les modifications de {} fichier(s) seront perdues.", files.len()),
+            _ => tr!("rs.git.write.the_changes_of_file_s", a0 = files.len()),
         };
         Ok(Some(Loss { files, commits, description }))
     }

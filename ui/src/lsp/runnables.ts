@@ -1,6 +1,7 @@
 import { RangeSet, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { gutter, GutterMarker, ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { LSPPlugin } from "@codemirror/lsp-client";
+import { tr } from "../lib/i18n.ts";
 
 // « Exécuter / Tester » (jet-01 ▶): rust-analyzer's `experimental/runnables` of the file, asked 1 s after the last
 // keystroke, shown as ▶ in the gutter of `fn main`, `#[test]`, test modules and benches. A click opens their menu.
@@ -25,7 +26,7 @@ export function runnableCommand(r: Runnable): { args: string[]; cwd?: string } {
 /** The menu's word for a runnable: « Exécuter » (`cargo run`), « Tester », « Mesurer » (bench). */
 export function runnableVerb(r: Runnable): string {
   const sub = r.args.cargoArgs[0];
-  return sub === "run" ? "Exécuter" : sub === "bench" ? "Mesurer" : "Tester";
+  return sub === "run" ? tr("runnables.run") : sub === "bench" ? tr("runnables.bench") : tr("runnables.test");
 }
 
 class RunMarker extends GutterMarker {

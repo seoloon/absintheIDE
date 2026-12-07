@@ -1,5 +1,6 @@
 //! The project's profile (conception phase 3 §6: detected when the project opens and when a manifest changes), its
 //! tasks (a visible terminal of the core each, titled with the task's name) and `.absinthe/run.toml`.
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,7 +11,7 @@ use absinthe_core::events::CoreEvent;
 use absinthe_core::ids::{TermId, WindowId, WorkspaceId};
 use absinthe_core::registry::{PanelInfo, PanelKind};
 use absinthe_core::terminal::Terminals;
-use absinthe_core::trust::{Place, Trust, RESTRICTED};
+use absinthe_core::trust::{Place, Trust, restricted_reason};
 use absinthe_project::run_config::{self, RunConfig, RunConfigs};
 use absinthe_project::tasks::{prepare, Prepared, TaskCommand, TaskState, Tasks};
 use absinthe_project::ProjectProfile;
@@ -57,8 +58,8 @@ fn root_of(core: &Core, ws: WorkspaceId) -> Option<PathBuf> {
 
 pub(crate) fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
     let a = core.app.lock().unwrap();
-    let ws = a.workspace_of(window).ok_or("fenêtre sans projet")?;
-    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?))
+    let ws = a.workspace_of(window).ok_or(tr!("rs.app.project.window_without_a_project"))?;
+    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.project.project_closed"))?))
 }
 
 pub(crate) async fn detect(core: &Core, ws: WorkspaceId, root: &Path) -> ProjectProfile {
@@ -109,7 +110,7 @@ pub async fn project_profile(core: State<'_, Core>, window: WindowId) -> Result<
     let (runs, run_error) = match RunConfigs::load(core.fs.as_ref(), &root).await {
         Ok(r) => {
             let twice = r.duplicates().iter().map(|n| format!("« {n} »")).collect::<Vec<_>>().join(", ");
-            let error = (!twice.is_empty()).then(|| format!("{twice} apparaît plusieurs fois dans {} : seule la première est utilisée.", run_config::FILE));
+            let error = (!twice.is_empty()).then(|| tr!("rs.app.project.appears_several_times_in_only", twice = twice, a0 = run_config::FILE));
             (r.runs, error)
         }
         Err(e) => (Vec::new(), Some(e)),
@@ -206,7 +207,7 @@ pub async fn tool_install(app: AppHandle, core: State<'_, Core>, terms: State<'_
     let (ws, root) = project(&core, &window)?;
     // Typed in the project folder: `cargo install` there follows its `.cargo/config.toml` and `rust-toolchain.toml`.
     require_trust(&core, &root).await?;
-    let command = core.project.profile(ws).and_then(|p| p.recommended_tools.into_iter().find(|t| t.id == id)).and_then(|t| t.install).ok_or_else(|| format!("aucune installation connue pour « {id} »"))?;
+    let command = core.project.profile(ws).and_then(|p| p.recommended_tools.into_iter().find(|t| t.id == id)).and_then(|t| t.install).ok_or_else(|| tr!("rs.app.project.no_known_installation_for", id = id))?;
     let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await?;
@@ -240,7 +241,7 @@ pub(crate) async fn require_trust(core: &Core, dir: &Path) -> Result<PathBuf, St
 pub(crate) async fn gate(trust: &Mutex<Trust>, dir: &Path) -> Result<PathBuf, String> {
     match place_in(trust, dir).await {
         (true, on_disk) => Ok(on_disk),
-        _ => Err(RESTRICTED.into()),
+        _ => Err(restricted_reason().into()),
     }
 }
 
@@ -277,7 +278,7 @@ pub async fn project_trust_get(core: State<'_, Core>, window: WindowId) -> Resul
 #[tauri::command]
 pub async fn project_trust_grant(app: AppHandle, path: String) -> Result<(), String> {
     if !Path::new(&path).is_dir() {
-        return Err(format!("{path} n'est pas un dossier"));
+        return Err(tr!("rs.app.project.is_not_a_folder", path = path));
     }
     change_trust(&app, move |t| t.grant(Path::new(&path))).await
 }
@@ -366,11 +367,11 @@ mod tests {
         std::fs::create_dir_all(real.join("crate")).unwrap();
         std::fs::create_dir_all(&elsewhere).unwrap();
         let trust = Mutex::new(Trust::default());
-        assert_eq!(gate(&trust, &real).await, Err(RESTRICTED.to_string()), "not trusted yet");
+        assert_eq!(gate(&trust, &real).await, Err(restricted_reason().to_string()), "not trusted yet");
         trust.lock().unwrap().grant(&real);
         assert_eq!(gate(&trust, &real.join("crate")).await, Ok(absinthe_core::trust::canonical(&real.join("crate"))));
-        assert_eq!(gate(&trust, &elsewhere).await, Err(RESTRICTED.to_string()));
-        assert_eq!(gate(&trust, &real.join("missing")).await, Err(RESTRICTED.to_string()), "unresolvable: refused");
+        assert_eq!(gate(&trust, &elsewhere).await, Err(restricted_reason().to_string()));
+        assert_eq!(gate(&trust, &real.join("missing")).await, Err(restricted_reason().to_string()), "unresolvable: refused");
         // A trusted folder reached through a trusted link: the process runs in the folder itself, not the link.
         let alias = tmp.path().join("alias");
         #[cfg(windows)]
@@ -379,7 +380,7 @@ mod tests {
         let linked = std::os::unix::fs::symlink(&real, &alias).is_ok();
         assert!(linked || !cfg!(windows), "junctions need no privilege on Windows");
         if linked {
-            assert_eq!(gate(&trust, &alias).await, Err(RESTRICTED.to_string()), "the link's path is not trusted");
+            assert_eq!(gate(&trust, &alias).await, Err(restricted_reason().to_string()), "the link's path is not trusted");
             trust.lock().unwrap().grant(&alias);
             let on_disk = gate(&trust, &alias.join("crate")).await.unwrap();
             assert_eq!(on_disk, absinthe_core::trust::canonical(&real.join("crate")));

@@ -2,6 +2,7 @@
 //! versions in `node_modules` (looked up to the root, where workspaces hoist them); `<pm> outdated` (each manager's own
 //! format) and `npm` / `pnpm audit` on demand. Yarn 2+ has no `outdated`: said, not guessed.
 
+use absinthe_i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Output;
@@ -69,7 +70,7 @@ pub(crate) async fn list_all(s: &Scan<'_>) -> Vec<Section> {
         }
         section.berry = kind == PmKind::Yarn && berry(s, &pkg, dir);
         if section.berry {
-            section.note = Some("Yarn 2 et plus : « yarn outdated » n’existe plus, la vérification des mises à jour n’est pas prise en charge.".into());
+            section.note = Some(tr!("rs.project.node.yarn_2_and_later_yarn").into());
         }
         let (program, tool) = if kind == PmKind::Npm { ("npm", "node") } else { (kind.name(), kind.name()) };
         section.check_tool(program, tool);
@@ -109,12 +110,12 @@ pub fn parse_npm_outdated(json: &str) -> Result<HashMap<String, Found>, String> 
     if json.trim().is_empty() {
         return Ok(HashMap::new());
     }
-    let map: Map<String, Value> = serde_json::from_str(json).map_err(|e| format!("sortie illisible : {e}"))?;
+    let map: Map<String, Value> = serde_json::from_str(json).map_err(|e| tr!("rs.project.node.unreadable_output", e = e))?;
     // npm's own failure (`{ "error": { "code", "summary" } }`), not a package named `error`.
     if let Some(Value::Object(e)) = map.get("error")
         && (e.contains_key("summary") || e.contains_key("code"))
     {
-        return Err(e.get("summary").or(e.get("code")).and_then(Value::as_str).unwrap_or("erreur").to_string());
+        return Err(e.get("summary").or(e.get("code")).and_then(Value::as_str).unwrap_or(tr!("rs.project.node.error")).to_string());
     }
     Ok(map
         .into_iter()
@@ -131,7 +132,7 @@ pub fn parse_yarn_outdated(lines: &str) -> Result<HashMap<String, Found>, String
     let mut out = HashMap::new();
     for v in lines.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
         if v["type"] == "error" {
-            return Err(v["data"].as_str().unwrap_or("erreur").to_string());
+            return Err(v["data"].as_str().unwrap_or(tr!("rs.project.node.error")).to_string());
         }
         if v["type"] != "table" {
             continue;
@@ -139,7 +140,7 @@ pub fn parse_yarn_outdated(lines: &str) -> Result<HashMap<String, Found>, String
         let head: Vec<&str> = v["data"]["head"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let col = |name: &str| head.iter().position(|h| *h == name);
         let (Some(p), Some(c), Some(w), Some(l)) = (col("Package"), col("Current"), col("Wanted"), col("Latest")) else {
-            return Err("tableau de « yarn outdated » inattendu".into());
+            return Err(tr!("rs.project.node.unexpected_yarn_outdated_table").into());
         };
         for row in v["data"]["body"].as_array().into_iter().flatten() {
             let cell = |i: usize| row.get(i).and_then(Value::as_str);
@@ -174,8 +175,8 @@ pub fn parse_bun_outdated(text: &str) -> HashMap<String, Found> {
 /// `npm audit --json` (report v2): the advisories of each package, a direct dependency also getting those of the
 /// packages it pulls in (`via` names).
 pub fn parse_npm_audit(json: &str) -> Result<HashMap<String, Vec<Issue>>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|e| format!("npm audit illisible : {e}"))?;
-    let vulns = v.get("vulnerabilities").and_then(Value::as_object).ok_or("npm audit : pas de « vulnerabilities »")?;
+    let v: Value = serde_json::from_str(json).map_err(|e| tr!("rs.project.node.unreadable_npm_audit", e = e))?;
+    let vulns = v.get("vulnerabilities").and_then(Value::as_object).ok_or(tr!("rs.project.node.npm_audit_no_vulnerabilities"))?;
     fn collect(vulns: &Map<String, Value>, name: &str, seen: &mut HashSet<String>, out: &mut Vec<Issue>) {
         if !seen.insert(name.to_string()) {
             return;
@@ -205,7 +206,7 @@ pub fn parse_npm_audit(json: &str) -> Result<HashMap<String, Vec<Issue>>, String
 
 /// `pnpm audit --json`: advisories, each found along paths `.>direct>…>module`: the direct dependency gets it.
 pub fn parse_pnpm_audit(json: &str) -> Result<HashMap<String, Vec<Issue>>, String> {
-    let v: Value = serde_json::from_str(json).map_err(|e| format!("pnpm audit illisible : {e}"))?;
+    let v: Value = serde_json::from_str(json).map_err(|e| tr!("rs.project.node.unreadable_pnpm_audit", e = e))?;
     let mut out: HashMap<String, Vec<Issue>> = HashMap::new();
     for adv in v.get("advisories").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
         let s = |k: &str| adv[k].as_str().unwrap_or("").to_string();
@@ -236,7 +237,7 @@ pub fn outdated(pm: PmKind, out: &Output) -> Result<HashMap<String, Found>, Stri
         Ok(f) if f.is_empty() && !out.status.success() => Err(failure(&what, out)),
         Ok(f) => Ok(f),
         // Not its output: what it said instead (`[ERROR] …`).
-        Err(e) if e.starts_with("sortie illisible") && !(out.stdout.is_empty() && out.stderr.is_empty()) => Err(failure(&what, out)),
+        Err(e) if e.starts_with(tr!("rs.project.node.unreadable_output_2")) && !(out.stdout.is_empty() && out.stderr.is_empty()) => Err(failure(&what, out)),
         Err(e) => Err(format!("{what} : {e}")),
     }
 }
@@ -273,7 +274,7 @@ pub async fn check(pm: PmKind, dir: &Path) -> (HashMap<String, Found>, Option<St
                     found.entry(name).or_default().issues = issues;
                 }
             }
-            Err(e) => error = Some(format!("Audit impossible : {e}")),
+            Err(e) => error = Some(tr!("rs.project.node.audit_failed", e = e)),
         }
     }
     (found, error)

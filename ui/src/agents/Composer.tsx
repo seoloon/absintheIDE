@@ -16,9 +16,10 @@ import { withAgentErrors } from "./actions";
 import { agentName, takeCompose, useComposeRequest, type SessionInfo, type SessionMode } from "./agentsStore";
 import { chipLabel, commandAt, mentionAt, PATH_DRAG, promptBlocks, sameChip, type Chip } from "./contextChips";
 import type { AvailableCommand } from "./conversation";
+import { tr } from "../lib/i18n.ts";
 
 /** French names of the modes agents announce (Claude Code's ids); others keep the agent's name. */
-const MODE_LABEL: Record<string, string> = { default: "Demander avant d’écrire", acceptEdits: "Accepter les modifications", plan: "Plan seul" };
+const MODE_LABEL: Record<string, string> = { default: tr("composer.ask_before_writing"), acceptEdits: tr("composer.accept_edits"), plan: tr("composer.plan_only") };
 /** Modes that skip the permission requests, so the IDE's rules (preflight F31): never offered. */
 const HIDDEN_MODES = ["bypassPermissions"];
 export const modeLabel = (m: SessionMode) => MODE_LABEL[m.id] ?? m.name;
@@ -124,9 +125,9 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
     const problems = file ? [...diagnosticsStore].filter(([uri]) => uriToPath(uri) === file).flatMap(([, byServer]) => [...byServer.values()].flat()) : [];
     const q = m.query.toLowerCase();
     const fixed: Item[] = [
-      ...(selection && "sélection".startsWith(q) ? [{ key: "sel", label: "sélection", detail: chipLabel(selection), icon: TextSelect, pick: () => { add(selection); replaceWord(m.start, ""); } }] : []),
-      ...(file && problems.length && "problèmes du fichier".startsWith(q) ? [{
-        key: "pb", label: "problèmes du fichier", detail: `${problems.length} · ${baseName(file)}`, icon: CircleAlert,
+      ...(selection && tr("composer.selection").startsWith(q) ? [{ key: "sel", label: tr("composer.selection"), detail: chipLabel(selection), icon: TextSelect, pick: () => { add(selection); replaceWord(m.start, ""); } }] : []),
+      ...(file && problems.length && tr("composer.file_problems").startsWith(q) ? [{
+        key: "pb", label: tr("composer.file_problems"), detail: `${problems.length} · ${baseName(file)}`, icon: CircleAlert,
         pick: () => { add({ kind: "problems", path: file, text: diagnosticText(problems.map((diagnostic) => ({ path: file, diagnostic })), root) }); replaceWord(m.start, ""); },
       }] : []),
     ];
@@ -221,7 +222,7 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
                 <span key={JSON.stringify(c)} title={c.kind === "symbol" ? `${relativePath(c.path, root)}:${c.line}` : relativePath(c.path, root)} className="group inline-flex h-[22px] items-center gap-[5px] whitespace-nowrap rounded-[6px] border border-border bg-surface-raised px-2 text-[11px] text-text-muted">
                   {type && <span className="font-mono text-[9px]" style={{ color: type.color }}>{type.label}</span>}
                   {chipLabel(c)}
-                  <button type="button" aria-label={`Retirer ${chipLabel(c)}`} onClick={() => remove(c)} className="-mr-1 hidden rounded-sm hover:text-text group-hover:inline-flex group-focus-within:inline-flex focus:inline-flex">
+                  <button type="button" aria-label={tr("composer.remove", { value: chipLabel(c) })} onClick={() => remove(c)} className="-mr-1 hidden rounded-sm hover:text-text group-hover:inline-flex group-focus-within:inline-flex focus:inline-flex">
                     <X size={11} strokeWidth={2} />
                   </button>
                 </span>
@@ -229,13 +230,13 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
             })}
           </div>
         )}
-        <label htmlFor={`agent-input-${session.id}`} className="sr-only">Message pour {agent}</label>
+        <label htmlFor={`agent-input-${session.id}`} className="sr-only">{tr("composer.message_for")}{" "}{agent}</label>
         <textarea
           id={`agent-input-${session.id}`}
           ref={field}
           rows={1}
           value={text}
-          placeholder={`Demander à ${agent}…`}
+          placeholder={tr("composer.ask", { agent })}
           onFocus={refreshAuto}
           onChange={(e) => {
             setText(e.target.value);
@@ -269,7 +270,7 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
             <DropdownMenu
               items={modeItems}
               trigger={(open) => (
-                <Tooltip label="Mode de permission" shortcut="Maj+Tab">
+                <Tooltip label={tr("composer.permission_mode")} shortcut={`${tr("keys.shift")}+Tab`}>
                   <button ref={modeButton} type="button" onClick={open} className="inline-flex h-6 items-center gap-1.5 rounded-lg px-1.5 font-medium hover:bg-surface-hover hover:text-text">
                     <Shield size={14} strokeWidth={1.75} />{mode ? modeLabel(mode) : "Mode"}
                   </button>
@@ -279,14 +280,14 @@ export function Composer({ session, commands, editorContext }: { session: Sessio
           )}
           <span className="flex-1" />
           {inTurn ? (
-            <Tooltip label="Arrêter le tour" shortcut={label("stopTask")}>
-              <button type="button" aria-label="Arrêter" onClick={cancel} className={`${iconButton} border border-border bg-surface text-text hover:bg-surface-hover`}>
+            <Tooltip label={tr("composer.stop_the_turn")} shortcut={label("stopTask")}>
+              <button type="button" aria-label={tr("composer.stop")} onClick={cancel} className={`${iconButton} border border-border bg-surface text-text hover:bg-surface-hover`}>
                 <Square size={12} strokeWidth={2} fill="currentColor" />
               </button>
             </Tooltip>
           ) : (
-            <Tooltip label="Envoyer" shortcut="Entrée">
-              <button type="button" aria-label="Envoyer" disabled={sending || (!text.trim() && !chips.length)} onClick={() => void send()} className={`${iconButton} bg-accent text-bg disabled:opacity-50`}>
+            <Tooltip label={tr("composer.send")} shortcut={tr("keys.enter")}>
+              <button type="button" aria-label={tr("composer.send")} disabled={sending || (!text.trim() && !chips.length)} onClick={() => void send()} className={`${iconButton} bg-accent text-bg disabled:opacity-50`}>
                 <ArrowUp size={16} strokeWidth={2} />
               </button>
             </Tooltip>

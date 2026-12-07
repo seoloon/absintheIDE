@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { tr } from "../lib/i18n.ts";
 
 export interface Pending { text: string; reason: string; production: boolean; connection: string }
 
@@ -14,7 +15,7 @@ export function confirmBody(list: Pending[]): ReactNode {
         </div>
       ))}
       <span className="text-text-muted">
-        Connexion « {list[0]?.connection} »{list.some((s) => s.production) && <b className="ml-2 rounded-full border border-danger/50 px-2 py-0.5 text-[10px] uppercase text-danger">production</b>}
+        {tr("confirmStatement.connection_named", { name: list[0]?.connection })}{list.some((s) => s.production) && <b className="ml-2 rounded-full border border-danger/50 px-2 py-0.5 text-[10px] uppercase text-danger">production</b>}
       </span>
     </div>
   );

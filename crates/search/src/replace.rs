@@ -1,4 +1,5 @@
 //! « Remplacer » (conception §4): the chosen matches, checked again on the file's current text, become text edits.
+use absinthe_i18n::tr;
 use serde::Serialize;
 
 use crate::query::{split_lines, Pattern, Query, QueryError};
@@ -24,7 +25,7 @@ impl std::fmt::Display for ReplaceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ReplaceError::Query(e) => e.fmt(f),
-            ReplaceError::Changed => f.write_str("le fichier a changé depuis la recherche"),
+            ReplaceError::Changed => f.write_str(tr!("rs.search.replace.the_file_changed_since_the")),
         }
     }
 }

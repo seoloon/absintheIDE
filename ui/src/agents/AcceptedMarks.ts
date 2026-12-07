@@ -1,6 +1,7 @@
 import { RangeSet, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { EditorView, gutter, GutterMarker, ViewPlugin } from "@codemirror/view";
 import { invoke } from "@tauri-apps/api/core";
+import { tr } from "../lib/i18n.ts";
 
 // The regions an agent's proposal was accepted into, marked in the margin (conception phase 4 §4.4): a click offers
 // « Annuler l'acceptation » and « Ouvrir la session ». The core keeps the regions and moves them with the text; they are
@@ -15,7 +16,7 @@ class Mark extends GutterMarker {
   toDOM() {
     const el = document.createElement("span");
     el.className = "cm-agent-mark";
-    el.title = "Accepté depuis une proposition d’agent";
+    el.title = tr("acceptedMarks.accepted_from_an_agent_proposal");
     return el;
   }
 }

@@ -3,6 +3,7 @@
 //! attached, the reader pauses while too much output is unacknowledged (flow control, ADR 0005).
 //! The reader also follows where the shell is (`shell::ShellTracker`, conception phase 3 §7): its state, its folder,
 //! and the project's command history live here, in the core, whichever window shows the terminal.
+use absinthe_i18n::tr;
 pub mod flow;
 pub mod launch;
 pub mod scrollback;
@@ -165,7 +166,7 @@ fn reader_loop(mut reader: Box<dyn Read + Send>, shared: Arc<(Mutex<Shared>, Con
         observer(&buf[..n]);
     }
     let mut s = lock.lock().unwrap();
-    let msg = "\r\n[processus terminé]\r\n".as_bytes();
+    let msg = tr!("rs.core.terminal.process_finished").as_bytes();
     s.history.push(msg);
     if let Some(o) = &s.out {
         o.send(msg.to_vec());
@@ -202,7 +203,7 @@ impl Terminals {
     }
 
     fn get(&self, id: TermId) -> Result<Arc<Term>, String> {
-        self.map.lock().unwrap().get(&id).cloned().ok_or_else(|| format!("terminal {id} inconnu"))
+        self.map.lock().unwrap().get(&id).cloned().ok_or_else(|| tr!("rs.core.terminal.unknown_terminal", id = id))
     }
 
     /// A shell for project `ws`: `shell` (« Réglages › Terminal »; `None`: `default_shell`), with its integration
@@ -355,7 +356,7 @@ impl Terminals {
     /// started meanwhile).
     pub fn write_if_input(&self, id: TermId, data: &[u8]) -> Result<(), String> {
         if self.shell_state(id)? != ShellState::Input {
-            return Err("le shell n'attend plus de saisie".into());
+            return Err(tr!("rs.core.terminal.the_shell_is_no_longer").into());
         }
         self.write(id, data)
     }

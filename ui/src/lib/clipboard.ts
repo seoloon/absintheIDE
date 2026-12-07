@@ -1,12 +1,13 @@
 import { useDialogs } from "@coresys/cscl-ui";
 import type { EditorView } from "@codemirror/view";
+import { tr } from "./i18n.ts";
 
 /** Shows an error (a failed copy, paste or action): the dialog FileTree used for its operations. */
 export type Fail = (e: unknown) => unknown;
 
 export function useFail(): Fail {
   const dialogs = useDialogs();
-  return (e) => dialogs.confirm({ title: "Opération impossible", body: String(e), confirmLabel: "Fermer", destructive: false });
+  return (e) => dialogs.confirm({ title: tr("clipboard.operation_failed"), body: String(e), confirmLabel: tr("clipboard.close"), destructive: false });
 }
 
 /** Resolves to whether the text was copied (a failure goes to `fail`). */

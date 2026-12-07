@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, TextField } from "@coresys/cscl-ui";
 import { AppModal } from "../lib/AppModal";
 import { core, onCore } from "../lib/core";
+import { tr } from "../lib/i18n.ts";
 
 type Ask = { id: string; alias: string; prompt: { kind: "hostKey"; host: string; fingerprint: string; keyType: string } | { kind: "passphrase"; key: string } | { kind: "password"; user: string; host: string } };
 
@@ -19,18 +20,18 @@ export function SshPrompts({ windowLabel }: { windowLabel: string }) {
   return (
     <AppModal onClose={() => answer(false)} labelledBy="ssh-ask-title">
       <form className="flex w-[480px] max-w-full flex-col gap-3 p-6" onSubmit={(e) => { e.preventDefault(); if (p.kind !== "hostKey") answer(true, secret); }}>
-        <h1 id="ssh-ask-title" className="text-base font-semibold">{p.kind === "hostKey" ? `Faire confiance à « ${ask.alias} » ?` : `Connexion à « ${ask.alias} »`}</h1>
+        <h1 id="ssh-ask-title" className="text-base font-semibold">{p.kind === "hostKey" ? tr("sshPrompts.trust", { alias: ask.alias }) : tr("sshPrompts.connecting_to", { alias: ask.alias })}</h1>
         {p.kind === "hostKey" ? (
           <>
-            <p className="text-[13px]">L'authenticité de <b>{p.host}</b> n'est pas établie. Comparez cette empreinte {p.keyType} avec celle de votre serveur avant de continuer :</p>
+            <p className="text-[13px]">{tr("sshPrompts.the_authenticity_of")}{" "}<b>{p.host}</b>{" "}{tr("sshPrompts.is_not_established_compare_this")}{" "}{p.keyType}{" "}{tr("sshPrompts.with_your_server_s_before")}</p>
             <p className="selectable break-all rounded-md border border-border bg-surface-raised p-2 font-mono text-[11.5px]">{p.fingerprint}</p>
-            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => answer(false)}>Refuser</Button><Button type="button" onClick={() => answer(true)}>Faire confiance et continuer</Button></div>
+            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => answer(false)}>{tr("sshPrompts.refuse")}</Button><Button type="button" onClick={() => answer(true)}>{tr("sshPrompts.trust_and_continue")}</Button></div>
           </>
         ) : (
           <>
-            <TextField label={p.kind === "password" ? `Mot de passe de ${p.user}@${p.host}` : `Phrase secrète de ${p.key}`} type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} autoFocus />
-            <p className="text-[12px] text-text-muted">Il n'est pas enregistré : il sera redemandé à chaque connexion.</p>
-            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => answer(false)}>Annuler</Button><Button type="submit">Valider</Button></div>
+            <TextField label={p.kind === "password" ? tr("sshPrompts.password_of", { user: p.user, host: p.host }) : tr("sshPrompts.passphrase_of", { key: p.key })} type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} autoFocus />
+            <p className="text-[12px] text-text-muted">{tr("sshPrompts.it_is_not_saved_it")}</p>
+            <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={() => answer(false)}>{tr("sshPrompts.cancel")}</Button><Button type="submit">{tr("sshPrompts.ok")}</Button></div>
           </>
         )}
       </form>

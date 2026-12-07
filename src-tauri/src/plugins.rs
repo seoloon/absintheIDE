@@ -1,5 +1,6 @@
 //! The plugins in the application: the store in `<data>/plugins`, their sources, their commands, panels and events,
 //! and what their WebAssembly may reach.
+use absinthe_i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,7 +57,7 @@ pub fn summary(app: &AppHandle) -> String {
         .iter()
         .map(|i| {
             let id = &i.manifest.id;
-            format!("{id} {} : {:?}{}\n", i.manifest.version, status.get(id), failed.get(id).map(|f| format!(", arrêté ({f})")).unwrap_or_default())
+            format!("{id} {} : {:?}{}\n", i.manifest.version, status.get(id), failed.get(id).map(|f| tr!("rs.app.plugins.stopped", f = f)).unwrap_or_default())
         })
         .collect()
 }
@@ -66,7 +67,7 @@ pub async fn plugin_log(app: AppHandle, id: String) -> Result<String, String> {
     let store = app_store(&app)?;
     blocking(move || {
         // Only an installed id names a folder.
-        let id = store.list().into_iter().map(|i| i.manifest.id).find(|i| *i == id).ok_or("plugin non installé")?;
+        let id = store.list().into_iter().map(|i| i.manifest.id).find(|i| *i == id).ok_or(tr!("rs.app.plugins.plugin_not_installed"))?;
         Ok(std::fs::read_to_string(store.root().join(id).join("data").join("plugin.log")).unwrap_or_default())
     })
     .await
@@ -96,7 +97,7 @@ fn report_taken(merged: &mut Merged) {
     let builtin = absinthe_lsp::config::Registry::load(None).0;
     for file in &merged.languages {
         for what in builtin.taken(&file.item) {
-            merged.problems.push(Problem { plugin: file.plugin.clone(), message: format!("{what} : déjà fourni par Absinthe, ignoré") });
+            merged.problems.push(Problem { plugin: file.plugin.clone(), message: tr!("rs.app.plugins.already_provided_by_absinthe_ignored", what = what) });
         }
     }
 }
@@ -176,8 +177,8 @@ impl AppHost {
     fn document(&self, path: &Path) -> Result<String, String> {
         let core = self.app.state::<Core>();
         let a = core.app.lock().unwrap();
-        let w = a.workspace_of(&self.window).and_then(|ws| a.workspace(ws)).ok_or("fenêtre sans projet")?;
-        let doc = w.docs.id_for(path).and_then(|id| w.docs.get(id)).ok_or("document non ouvert")?;
+        let w = a.workspace_of(&self.window).and_then(|ws| a.workspace(ws)).ok_or(tr!("rs.app.plugins.window_without_a_project"))?;
+        let doc = w.docs.id_for(path).and_then(|id| w.docs.get(id)).ok_or(tr!("rs.plugins.document_not_open"))?;
         Ok(doc.rope().to_string())
     }
 }
@@ -185,13 +186,13 @@ impl AppHost {
 /// `argv` typed in a new, visible terminal: `argv[0]` is a bare program name, the rest is quoted.
 async fn terminal(app: AppHandle, window: WindowId, root: PathBuf, argv: Vec<String>) -> Result<(), String> {
     if absinthe_core::host::split_virtual(&root).is_some() {
-        return Err("les programmes des plugins ne sont pas lancés dans un projet distant".into());
+        return Err(tr!("rs.app.plugins.plugin_programs_are_not_run").into());
     }
     // PowerShell 5.1 does not escape `"` when it passes an argument to a program: it would split it.
     if cfg!(windows) && argv.iter().skip(1).any(|a| a.contains('"')) {
-        return Err("un argument contient un guillemet : non transmis au terminal".into());
+        return Err(tr!("rs.app.plugins.an_argument_contains_a_quote").into());
     }
-    let mut line = argv.first().ok_or("commande vide")?.clone();
+    let mut line = argv.first().ok_or(tr!("rs.app.plugins.empty_command"))?.clone();
     for arg in &argv[1..] {
         line.push(' ');
         line.push_str(&absinthe_core::process::shell_quote(arg)?);
@@ -303,7 +304,7 @@ async fn read(request: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>), String
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         out.extend_from_slice(&chunk);
         if out.len() > 50 << 20 {
-            return Err("réponse trop grosse".into());
+            return Err(tr!("rs.app.plugins.answer_too_large").into());
         }
     }
     Ok((status, out))
@@ -313,15 +314,15 @@ async fn read(request: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>), String
 async fn download(url: &str) -> Result<Vec<u8>, String> {
     let local = url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
     if !(url.starts_with("https://") || local) {
-        return Err(format!("adresse refusée (https attendu) : {url}"));
+        return Err(tr!("rs.app.plugins.address_refused_https_expected", url = url));
     }
     let policy = reqwest::redirect::Policy::custom(move |attempt| {
-        if attempt.previous().len() > 5 || (!local && attempt.url().scheme() != "https") { attempt.error("redirection refusée") } else { attempt.follow() }
+        if attempt.previous().len() > 5 || (!local && attempt.url().scheme() != "https") { attempt.error(tr!("rs.app.plugins.redirect_refused")) } else { attempt.follow() }
     });
     let client = reqwest::Client::builder().redirect(policy).timeout(Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
     match read(client.get(url)).await? {
         (200, body) => Ok(body),
-        (status, _) => Err(format!("{url} : réponse {status}")),
+        (status, _) => Err(tr!("rs.app.plugins.answer", url = url, status = status)),
     }
 }
 
@@ -360,7 +361,7 @@ pub async fn plugin_indexes(app: AppHandle) -> Result<Vec<IndexSource>, String> 
 #[tauri::command]
 pub async fn plugin_indexes_set(app: AppHandle, indexes: Vec<IndexSource>) -> Result<(), String> {
     let file = indexes_file(&app)?;
-    std::fs::create_dir_all(file.parent().ok_or("dossier de configuration")?).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(file.parent().ok_or(tr!("rs.app.plugins.configuration_folder"))?).map_err(|e| e.to_string())?;
     std::fs::write(file, serde_json::to_vec_pretty(&indexes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
@@ -514,7 +515,7 @@ pub async fn plugin_plan(app: AppHandle, source: Source) -> Result<Vec<Planned>,
             .await
         }
         Source::Index { index: url, id } => {
-            let from = index_sources(&app)?.into_iter().find(|s| s.url == url).ok_or("index inconnu")?;
+            let from = index_sources(&app)?.into_iter().find(|s| s.url == url).ok_or(tr!("rs.app.plugins.unknown_index"))?;
             let all = read_index(&from).await?;
             let installed = store.list();
             let mut out = Vec::new();
@@ -524,7 +525,7 @@ pub async fn plugin_plan(app: AppHandle, source: Source) -> Result<Vec<Planned>,
                 }
                 // The id comes from the index: only what a manifest accepts becomes a file name.
                 if !is_id(&id) {
-                    return Err(format!("identifiant invalide : {id}"));
+                    return Err(tr!("rs.app.plugins.invalid_identifier", id = id));
                 }
                 let data = download(&version.url).await?;
                 index::check(&data, &version.sha256)?;
@@ -533,7 +534,7 @@ pub async fn plugin_plan(app: AppHandle, source: Source) -> Result<Vec<Planned>,
                 std::fs::write(&package, data).map_err(|e| e.to_string())?;
                 let plan = store.plan(&package)?;
                 if plan.id != id {
-                    return Err("le paquet n'est pas celui annoncé par l'index".into());
+                    return Err(tr!("rs.app.plugins.the_package_is_not_the").into());
                 }
                 out.push(Planned { plan, source: package, origin: Some(url.clone()) });
             }
@@ -581,7 +582,7 @@ pub async fn plugin_change(app: AppHandle, window: WindowId, change: Change) -> 
             store.set_origin(&id, origin)
         }
         Change::Enable { id, enabled } => store.set_enabled(&id, enabled),
-        Change::EnableHere { id, enabled } => store.set_enabled_in(&id, project.as_deref().ok_or("aucun projet")?, enabled),
+        Change::EnableHere { id, enabled } => store.set_enabled_in(&id, project.as_deref().ok_or(tr!("rs.app.plugins.no_project"))?, enabled),
         Change::Revoke { id, permission } => store.revoke(&id, &permission),
         Change::Rollback { id } => store.rollback(&id),
         Change::Uninstall { id } => store.uninstall(&id, true),
@@ -600,9 +601,9 @@ pub async fn plugin_change(app: AppHandle, window: WindowId, change: Change) -> 
 fn with_plugin<T>(app: &AppHandle, window: &WindowId, plugin: &str, trusted: bool, context: Context, call: impl FnOnce(&mut Plugin) -> Result<T, PluginError>) -> Result<T, String> {
     let plugins = app.state::<Plugins>();
     if let Some(why) = plugins.failed.lock().unwrap().get(plugin) {
-        return Err(format!("Le plugin {plugin} est arrêté ({why}). « Réactiver » dans Réglages › Plugins."));
+        return Err(tr!("rs.app.plugins.the_plugin_is_stopped_re", plugin = plugin, why = why));
     }
-    let root = window_root(app, window).ok_or("fenêtre sans projet")?;
+    let root = window_root(app, window).ok_or(tr!("rs.app.plugins.window_without_a_project"))?;
     let key = (plugin.to_string(), window.0.clone());
     let cached = plugins.loaded.lock().unwrap().get(&key).cloned();
     let instance = match cached.filter(|i| i.lock().is_ok_and(|g| g.1.trusted == trusted && g.1.root == root)) {
@@ -610,8 +611,8 @@ fn with_plugin<T>(app: &AppHandle, window: &WindowId, plugin: &str, trusted: boo
         None => {
             let store = app_store(app)?;
             let project = project_key(Some(&root));
-            let installed = active(store.list(), project.as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or("plugin inactif ou absent")?;
-            let wasm = installed.manifest.wasm.as_ref().ok_or("ce plugin n'a pas de code")?;
+            let installed = active(store.list(), project.as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or(tr!("rs.app.plugins.plugin_inactive_or_absent"))?;
+            let wasm = installed.manifest.wasm.as_ref().ok_or(tr!("rs.app.plugins.this_plugin_has_no_code"))?;
             let cache = app.path().app_cache_dir().ok().map(|d| d.join("plugin-code"));
             // Without its cache (folder not writable), the code is compiled at each start.
             let runtime = plugins.runtime.get_or_init(|| cache.and_then(|c| Runtime::cached(&c).ok()).map_or_else(Runtime::new, Ok).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
@@ -623,13 +624,13 @@ fn with_plugin<T>(app: &AppHandle, window: &WindowId, plugin: &str, trusted: boo
             instance
         }
     };
-    let mut guard = instance.lock().map_err(|_| "plugin arrêté")?;
+    let mut guard = instance.lock().map_err(|_| tr!("rs.app.plugins.plugin_stopped"))?;
     *guard.1.context.lock().unwrap() = context;
     call(&mut guard.0).map_err(|e| {
         tracing::warn!("plugin {plugin} : {e}");
         plugins.loaded.lock().unwrap().remove(&key);
         plugins.failed.lock().unwrap().insert(plugin.into(), e.to_string());
-        let message = format!("Le plugin {plugin} s'est arrêté ({e}).");
+        let message = tr!("rs.app.plugins.the_plugin_stopped", plugin = plugin, e = e);
         if let Ok(store) = app_store(app) {
             absinthe_plugins::host::append_log(&store.root().join(plugin).join("data"), &message);
         }
@@ -657,7 +658,7 @@ pub async fn plugin_run_command(app: AppHandle, window: WindowId, plugin: String
 #[tauri::command]
 pub async fn plugin_panel_message(app: AppHandle, window: WindowId, plugin: String, panel: String, message: String) -> Result<Option<String>, String> {
     if message.len() > 1 << 20 {
-        return Err("message trop gros".into());
+        return Err(tr!("rs.app.plugins.message_too_large").into());
     }
     let trusted = trusted(&app, &window).await;
     blocking(move || {
@@ -674,7 +675,7 @@ pub async fn plugin_panel_message(app: AppHandle, window: WindowId, plugin: Stri
 #[tauri::command]
 pub async fn plugin_event(app: AppHandle, window: WindowId, event: String, file: String, language: Option<String>) -> Result<(), String> {
     if !["document-opened", "document-saved"].contains(&event.as_str()) {
-        return Err("événement inconnu".into());
+        return Err(tr!("rs.app.plugins.unknown_event").into());
     }
     let Some(root) = window_root(&app, &window) else { return Ok(()) };
     let Some(file) = relative(&root, Some(&file)) else { return Ok(()) };
@@ -705,15 +706,15 @@ pub async fn plugin_pick_answer(plugins: State<'_, Plugins>, id: u64, choice: Op
 #[tauri::command]
 pub async fn plugin_run_terminal(app: AppHandle, window: WindowId, plugin: String, command: String, file: Option<String>, selection: Option<String>) -> Result<(), String> {
     let store = app_store(&app)?;
-    let root = window_root(&app, &window).ok_or("fenêtre sans projet")?;
+    let root = window_root(&app, &window).ok_or(tr!("rs.app.plugins.window_without_a_project"))?;
     crate::project::require_trust(&app.state::<Core>(), &root).await?;
     let project = project_key(Some(&root));
     let argv = blocking(move || {
-        let installed = active(store.list(), project.as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or("plugin inactif ou absent")?;
-        let argv = installed.manifest.contributes.commands.iter().find(|c| c.id == command).and_then(|c| c.terminal.clone()).ok_or("commande inconnue")?;
-        let program = argv.first().ok_or("commande vide")?;
+        let installed = active(store.list(), project.as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or(tr!("rs.app.plugins.plugin_inactive_or_absent"))?;
+        let argv = installed.manifest.contributes.commands.iter().find(|c| c.id == command).and_then(|c| c.terminal.clone()).ok_or(tr!("rs.app.plugins.unknown_command"))?;
+        let program = argv.first().ok_or(tr!("rs.app.plugins.empty_command"))?;
         if !installed.granted().process.contains(program) {
-            return Err(format!("permission retirée : lancer {program}"));
+            return Err(tr!("rs.app.plugins.permission_removed_run", program = program));
         }
         Ok(argv)
     })

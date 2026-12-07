@@ -2,6 +2,7 @@
 //! line starts with `docker`), keeps its snapshot up to date from the engine's events, follows one container's log,
 //! and types what the user confirmed (Compose, `exec`, `pull`, the installation) in a visible terminal. Nothing here
 //! connects to Docker at startup.
+use absinthe_i18n::tr;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -105,7 +106,7 @@ pub async fn ensure_open(core: &Core) -> Result<DockerView, String> {
     let remote = current_host(core);
     let state = match &remote {
         Some(alias) => {
-            let conn = absinthe_remote::host::connection(alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+            let conn = absinthe_remote::host::connection(alias).ok_or_else(|| tr!("rs.app.docker.the_host_is_not_connected", alias = alias))?;
             // Each engine connection is its own SSH channel to the host's socket: no port opens on this machine, so no
             // other local process can reach the Docker API. shortcut: the standard socket (rootless Docker needs its path).
             let target = absinthe_remote::tunnel::Target::Unix("/var/run/docker.sock".into());
@@ -119,7 +120,7 @@ pub async fn ensure_open(core: &Core) -> Result<DockerView, String> {
             let endpoint = format!("dial://{alias}");
             match Engine::connect(&endpoint).map_err(|e| e.to_string())?.version().await {
                 Ok(version) => DockerState::Running { version, context: Some(format!("ssh://{alias}")), endpoint },
-                Err(e) => return Ok(DockerView { state: DockerState::Error { message: format!("Docker ne répond pas sur « {alias} » ({e})") }, snapshot: None }),
+                Err(e) => return Ok(DockerView { state: DockerState::Error { message: tr!("rs.app.docker.docker_does_not_answer_on", alias = alias, e = e) }, snapshot: None }),
             }
         }
         None => detect::detect(&env()).await,
@@ -169,7 +170,7 @@ pub async fn docker_use_host(core: State<'_, Core>, host: Option<String>) -> Res
 
 pub(crate) async fn engine(core: &Core) -> Result<Engine, String> {
     let live = core.docker.live.lock().await;
-    let l = live.as_ref().ok_or("Docker n'est pas ouvert")?;
+    let l = live.as_ref().ok_or(tr!("rs.app.docker.docker_is_not_open"))?;
     Engine::connect(&l.endpoint).map_err(|e| e.to_string())
 }
 
@@ -182,11 +183,11 @@ pub async fn docker_act(core: State<'_, Core>, id: String, action: String, confi
         "stop" => Action::Stop,
         "restart" => Action::Restart,
         "remove" => {
-            let snapshot = core.docker.live.lock().await.as_ref().and_then(|l| l.watcher.view().snapshot).ok_or("Docker n'est pas ouvert")?;
+            let snapshot = core.docker.live.lock().await.as_ref().and_then(|l| l.watcher.view().snapshot).ok_or(tr!("rs.app.docker.docker_is_not_open"))?;
             confirm_remove(&snapshot, &id, confirm.as_deref().unwrap_or("")).map_err(|e| e.to_string())?;
             Action::Remove { volumes }
         }
-        other => return Err(format!("action inconnue : {other}")),
+        other => return Err(tr!("rs.app.docker.unknown_action", other = other)),
     };
     engine(&core).await?.act(&id, action).await.map_err(|e| e.to_string())
 }
@@ -196,7 +197,7 @@ pub async fn docker_act(core: State<'_, Core>, id: String, action: String, confi
 pub async fn docker_logs(core: State<'_, Core>, id: Option<String>) -> Result<(), String> {
     let engine = Arc::new(engine(&core).await?);
     let mut live = core.docker.live.lock().await;
-    let l = live.as_mut().ok_or("Docker n'est pas ouvert")?;
+    let l = live.as_mut().ok_or(tr!("rs.app.docker.docker_is_not_open"))?;
     if let Some((_, _, emitter)) = l.logs.take() {
         emitter.abort();
     }
@@ -234,7 +235,7 @@ pub async fn docker_inspect(core: State<'_, Core>, id: String) -> Result<serde_j
 /// « Démarrer Docker Desktop »: starts the installed application (it keeps running on its own).
 #[tauri::command]
 pub async fn docker_start_engine() -> Result<(), String> {
-    let hint = detect::start_hint(&env(), |p| p.exists()).ok_or("aucune application Docker trouvée")?;
+    let hint = detect::start_hint(&env(), |p| p.exists()).ok_or(tr!("rs.app.docker.no_docker_application_found"))?;
     // `std::process`, not the core's: the application must outlive its handle.
     std::process::Command::new(hint.program).args(hint.args).spawn().map(drop).map_err(|e| e.to_string())
 }
@@ -259,7 +260,7 @@ pub enum TerminalRequest {
 /// Names the engine and Compose accept: nothing the shell could read as more than one word.
 fn plain(s: &str) -> Result<&str, String> {
     let ok = !s.is_empty() && s.len() <= 255 && s.chars().all(|c| c.is_ascii_alphanumeric() || "._:/@-".contains(c)) && !s.starts_with('-');
-    ok.then_some(s).ok_or_else(|| format!("nom refusé : {s:?}"))
+    ok.then_some(s).ok_or_else(|| tr!("rs.app.docker.name_refused", s = format!("{:?}", s)))
 }
 
 #[derive(Serialize)]
@@ -318,7 +319,7 @@ pub async fn docker_terminal(app: AppHandle, core: State<'_, Core>, terms: State
         TerminalRequest::Compose { action, services, approved } => {
             // The file belongs to the project: its images, mounts and ports run on this machine.
             crate::project::require_trust(&core, &root).await?;
-            let (file, text) = compose_file(&root).await.ok_or("aucun fichier Compose dans le projet")?;
+            let (file, text) = compose_file(&root).await.ok_or(tr!("rs.app.docker.no_compose_file_in_the"))?;
             let hash = absinthe_core::persist::fingerprint(text.as_bytes());
             let action = match action.as_str() {
                 "up" => ComposeAction::Up { services: services.iter().map(|s| plain(s).map(String::from)).collect::<Result<_, _>>()? },
@@ -327,14 +328,14 @@ pub async fn docker_terminal(app: AppHandle, core: State<'_, Core>, terms: State
                 "down" => ComposeAction::Down { volumes: false },
                 "downVolumes" => ComposeAction::Down { volumes: true },
                 "logs" => ComposeAction::Logs,
-                other => return Err(format!("action inconnue : {other}")),
+                other => return Err(tr!("rs.app.docker.unknown_action", other = other)),
             };
             if matches!(action, ComposeAction::Up { .. }) {
                 let (store, r, h) = (core.store.clone(), root.clone(), hash.clone());
                 let seen = tokio::task::spawn_blocking(move || store.is_approved(&r, APPROVED, &h)).await.unwrap_or(false);
                 if !seen {
                     if approved.as_deref() != Some(hash.as_str()) {
-                        return Err("ce fichier Compose n'a jamais été lancé ici : confirmation requise".into());
+                        return Err(tr!("rs.app.docker.this_compose_file_has_never").into());
                     }
                     let store = core.store.clone();
                     let (r, h) = (root.clone(), hash.clone());

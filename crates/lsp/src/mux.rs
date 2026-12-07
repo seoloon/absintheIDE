@@ -9,6 +9,7 @@
 //! - Server requests are answered by the core (`workspace/applyEdit` once the core applied the edit);
 //!   notifications go to every window.
 
+use absinthe_i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -259,7 +260,7 @@ impl Mux {
 
     /// A (re)launched process: fails what the previous one left unanswered, then the core's `initialize`.
     pub fn start(&mut self) -> Vec<Route> {
-        let mut routes = self.fail_pending("le serveur a redémarré");
+        let mut routes = self.fail_pending(tr!("rs.lsp.mux.the_server_restarted"));
         self.pulls.clear();
         self.init_result = None;
         let id = self.id();
@@ -279,9 +280,9 @@ impl Mux {
 
     /// The server will not come back: everything waiting gets an error.
     pub fn abort(&mut self) -> Vec<Route> {
-        let mut routes = self.fail_pending("le serveur est arrêté");
+        let mut routes = self.fail_pending(tr!("rs.lsp.mux.the_server_is_stopped"));
         self.pulls.clear();
-        routes.extend(self.waiting_init.drain(..).map(|(c, id)| Route::Client(c, error(&id, REQUEST_FAILED, "le serveur est arrêté"))));
+        routes.extend(self.waiting_init.drain(..).map(|(c, id)| Route::Client(c, error(&id, REQUEST_FAILED, tr!("rs.lsp.mux.the_server_is_stopped")))));
         self.init_id = None;
         self.init_result = None;
         routes
@@ -305,7 +306,7 @@ impl Mux {
             },
             // The server's life is the core's business.
             "shutdown" => vec![Route::Client(client.clone(), reply(&id, Value::Null))],
-            _ if !self.is_initialized() => vec![Route::Client(client.clone(), error(&id, SERVER_NOT_INITIALIZED, "le serveur démarre"))],
+            _ if !self.is_initialized() => vec![Route::Client(client.clone(), error(&id, SERVER_NOT_INITIALIZED, tr!("rs.lsp.mux.the_server_is_starting")))],
             _ => {
                 let doc = msg.pointer("/params/textDocument/uri").and_then(Value::as_str).map(normalize_uri).and_then(|uri| {
                     let v = self.docs.get(&uri)?.version;
@@ -349,7 +350,7 @@ impl Mux {
             // Older text, an error or `unchanged` (we never send a previous result id): nothing to publish. A failure
             // other than the text changing (ESLint's configuration, its library) goes to « Sortie ».
             if let Some(e) = msg.get("error").filter(|e| e.get("code").and_then(Value::as_i64) != Some(CONTENT_MODIFIED)) {
-                return vec![Route::Log(format!("diagnostics de {uri} indisponibles : {e}"))];
+                return vec![Route::Log(tr!("rs.lsp.mux.diagnostics_of_unavailable", uri = uri, e = e))];
             }
             let current = self.docs.get(&uri).is_some_and(|d| d.version == version);
             let Some(items) = msg.pointer("/result/items").filter(|_| current) else { return Vec::new() };
@@ -366,7 +367,7 @@ impl Mux {
         if self.init_id == Some(sid) {
             self.init_id = None;
             let Some(result) = msg.get("result").cloned() else {
-                let mut routes = vec![Route::Log(format!("initialize a échoué : {}", msg.get("error").unwrap_or(&Value::Null)))];
+                let mut routes = vec![Route::Log(tr!("rs.lsp.mux.initialize_failed", a0 = msg.get("error").unwrap_or(&Value::Null)))];
                 routes.extend(self.abort());
                 return routes;
             };
@@ -385,7 +386,7 @@ impl Mux {
         let Some(p) = self.pending.remove(&sid) else { return Vec::new() };
         let changed = p.doc.is_some_and(|(uri, v)| self.docs.get(&uri).map(|d| d.version) != Some(v));
         let out = if changed {
-            error(&p.id, CONTENT_MODIFIED, "le document a changé pendant la requête")
+            error(&p.id, CONTENT_MODIFIED, tr!("rs.lsp.mux.the_document_changed_during_the"))
         } else {
             let mut msg = msg;
             msg["id"] = p.id;
@@ -429,7 +430,7 @@ impl Mux {
             // ESLint's own requests (no library, no configuration, probe failed, open the docs): nothing to show,
             // and an error would go unhandled in the server.
             m if m.starts_with("eslint/") => reply(id, Value::Null),
-            _ => error(id, METHOD_NOT_FOUND, "méthode non prise en charge"),
+            _ => error(id, METHOD_NOT_FOUND, tr!("rs.lsp.mux.unsupported_method")),
         }
     }
 

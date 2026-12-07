@@ -1,5 +1,6 @@
 //! Quitting the whole app (macOS Cmd+Q) with the same safeguards as closing a project: nothing modified
 //! or running is lost without the user's consent, and every project's layout is saved.
+use absinthe_i18n::tr;
 use absinthe_core::events::CoreEvent;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Manager, Runtime};
@@ -15,7 +16,7 @@ pub const QUIT_ID: &str = "absinthe-quit";
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let name = app.package_info().name.clone();
-    let quit = MenuItemBuilder::with_id(QUIT_ID, format!("Quitter {name}")).accelerator("CmdOrCtrl+Q").build(app)?;
+    let quit = MenuItemBuilder::with_id(QUIT_ID, tr!("rs.menu.quit", name = name)).accelerator("CmdOrCtrl+Q").build(app)?;
     let app_menu = SubmenuBuilder::new(app, &name)
         .about(None)
         .separator()
@@ -27,9 +28,9 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&quit)
         .build()?;
-    let edit = SubmenuBuilder::new(app, "Édition").undo().redo().separator().cut().copy().paste().select_all().build()?;
-    let view = SubmenuBuilder::new(app, "Présentation").fullscreen().build()?;
-    let window = SubmenuBuilder::new(app, "Fenêtre").id(WINDOW_SUBMENU_ID).minimize().maximize().build()?;
+    let edit = SubmenuBuilder::new(app, tr!("rs.app.quit.edit")).undo().redo().separator().cut().copy().paste().select_all().build()?;
+    let view = SubmenuBuilder::new(app, tr!("rs.app.quit.view")).fullscreen().build()?;
+    let window = SubmenuBuilder::new(app, tr!("rs.app.quit.window")).id(WINDOW_SUBMENU_ID).minimize().maximize().build()?;
     MenuBuilder::new(app).items(&[&app_menu, &edit, &view, &window]).build()
 }
 

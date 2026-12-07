@@ -10,6 +10,7 @@ import type { PanelInfo } from "../dock/types";
 import { useWorkbench } from "../workbench/context";
 import { slug } from "./slug";
 import { COLORS, highlight } from "./highlight";
+import { tr } from "../lib/i18n.ts";
 
 
 type Follow = (href: string) => void;
@@ -88,7 +89,7 @@ function blocks(tokens: Token[], follow: Follow): ReactNode {
         const l = tok as Tokens.List;
         const items = l.items.map((it, j) => (
           <li key={j} className={it.task ? "flex list-none items-start gap-2" : ""}>
-            {it.task && <input type="checkbox" checked={!!it.checked} readOnly disabled aria-label={it.checked ? "Fait" : "À faire"} className="mt-[5px] accent-[var(--color-accent)]" />}
+            {it.task && <input type="checkbox" checked={!!it.checked} readOnly disabled aria-label={it.checked ? tr("markdownPreview.done") : tr("markdownPreview.to_do")} className="mt-[5px] accent-[var(--color-accent)]" />}
             <div className="flex min-w-0 flex-col gap-1.5">{blocks(it.tokens.filter((t) => t.type !== "checkbox"), follow)}</div>
           </li>
         ));

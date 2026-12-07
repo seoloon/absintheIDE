@@ -1,5 +1,6 @@
 //! SSH hosts: connecting (the host-key and password questions go to the window, the answer comes back through
 //! `ssh_answer`) and registering the connection as the host of `ssh://alias/...` projects.
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -110,7 +111,7 @@ static FORWARDS: std::sync::LazyLock<Mutex<HashMap<(String, u16), absinthe_remot
 /// The host's busiest processes, listening ports and the ports forwarded here.
 #[tauri::command]
 pub async fn ssh_inspect(alias: String) -> Result<Inspect, String> {
-    let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+    let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| tr!("rs.app.ssh.the_host_is_not_connected", alias = alias))?;
     let (processes, ports) = tokio::join!(absinthe_remote::inspect::processes(&conn), absinthe_remote::inspect::ports(&conn));
     let forwards = FORWARDS.lock().unwrap().iter().filter(|((a, _), _)| *a == alias).map(|((_, p), t)| (*p, t.port)).collect();
     Ok(Inspect { processes, ports, forwards })
@@ -123,7 +124,7 @@ pub async fn ssh_forward(alias: String, port: u16, stop: bool) -> Result<u16, St
         FORWARDS.lock().unwrap().remove(&(alias, port));
         return Ok(0);
     }
-    let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+    let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| tr!("rs.app.ssh.the_host_is_not_connected", alias = alias))?;
     let t = absinthe_remote::tunnel::Tunnel::open(conn, absinthe_remote::tunnel::Target::Tcp("127.0.0.1".into(), port)).await.map_err(|e| e.to_string())?;
     let local = t.port;
     FORWARDS.lock().unwrap().insert((alias, port), t);

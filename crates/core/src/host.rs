@@ -1,6 +1,7 @@
 //! Where a project lives (conception phase 5 §4): this machine or an SSH host. A project carries its `ProjectHost`
 //! (files, processes); what touches the project's files or starts one of its processes goes through it, so the same
 //! code serves a local folder and a remote one.
+use absinthe_i18n::tr;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -30,7 +31,7 @@ impl ProjectUri {
         let Some(rest) = s.strip_prefix("ssh://") else { return Ok(Self { host: HostId::Local, path: s.to_string() }) };
         let (host, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
         if host.is_empty() || host.contains(['@', ':', ' ']) {
-            return Err(format!("hôte SSH illisible dans « {s} »"));
+            return Err(tr!("rs.core.host.unreadable_ssh_host_in", s = s));
         }
         let path = normalize(&format!("/{path}"))?;
         Ok(Self { host: HostId::Ssh(host.to_string()), path })
@@ -54,10 +55,10 @@ impl std::fmt::Display for ProjectUri {
 /// collapsed; the result is absolute. Remote paths never go through the system's `Path::join`.
 pub fn normalize(path: &str) -> Result<String, String> {
     if path.contains('\\') {
-        return Err(format!("chemin distant refusé : « {path} » contient un antislash"));
+        return Err(tr!("rs.core.host.remote_path_refused_contains_a", path = path));
     }
     if !path.starts_with('/') {
-        return Err(format!("chemin distant refusé : « {path} » n'est pas absolu"));
+        return Err(tr!("rs.core.host.remote_path_refused_is_not", path = path));
     }
     let mut out: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -75,14 +76,14 @@ pub fn normalize(path: &str) -> Result<String, String> {
 /// `base` + `rel` (relative, POSIX): never leaves `base`.
 pub fn join_posix(base: &str, rel: &str) -> Result<String, String> {
     if rel.starts_with('/') {
-        return Err(format!("chemin relatif attendu, reçu « {rel} »"));
+        return Err(tr!("rs.core.host.relative_path_expected_got", rel = rel));
     }
     let joined = normalize(&format!("{}/{rel}", base.trim_end_matches('/')))?;
     let base = normalize(base)?;
     if joined == base || joined.starts_with(&format!("{}/", base.trim_end_matches('/'))) {
         Ok(joined)
     } else {
-        Err(format!("« {rel} » sort du projet"))
+        Err(tr!("rs.core.host.leaves_the_project", rel = rel))
     }
 }
 
@@ -114,7 +115,7 @@ impl Exec for LocalExec {
         cmd.args(args).envs(env.iter().map(|(k, v)| (k, v))).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn()?;
         let job = crate::process::hold(&child);
-        let missing = || io::Error::other("tube absent");
+        let missing = || io::Error::other(tr!("rs.pipe_missing"));
         Ok(Process {
             stdin: Box::new(child.stdin.take().ok_or_else(missing)?),
             stdout: Box::new(child.stdout.take().ok_or_else(missing)?),
@@ -215,7 +216,7 @@ impl Hosts {
         match split_virtual(path) {
             None => Ok((self.local.clone(), path.to_path_buf())),
             Some((h, posix)) => {
-                let host = self.remote(&h).ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, format!("l'hôte « {h} » n'est pas connecté")))?;
+                let host = self.remote(&h).ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, tr!("rs.core.host.the_host_is_not_connected", h = h)))?;
                 Ok((host, std::path::PathBuf::from(posix)))
             }
         }
@@ -243,7 +244,7 @@ impl Fs for RoutingFs {
     async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
         let ((h, f), (h2, t)) = (self.0.of(from)?, self.0.of(to)?);
         if !Arc::ptr_eq(&h, &h2) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "un renommage ne traverse pas deux machines"));
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.core.host.a_rename_cannot_cross_two")));
         }
         h.fs.rename(&f, &t).await
     }

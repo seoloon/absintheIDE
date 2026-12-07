@@ -7,6 +7,7 @@ import { filesToReview, agentsState, conversationOf, ensureHistory, type Session
 import { startSession } from "./actions";
 import { waitReady } from "./fixActions";
 import { contextText } from "./contextText";
+import { tr, trn } from "../lib/i18n.ts";
 
 const message = (e: unknown) => (e as { message?: string })?.message ?? e;
 
@@ -17,7 +18,7 @@ export const canStop = (s: SessionInfo) => s.pid !== null && isOpen(s);
 export const canResume = (s: SessionInfo) => s.pid === null && isOpen(s) && s.resumable;
 
 export function renameSession(dialogs: DialogsValue, fail: Fail, s: SessionInfo) {
-  return dialogs.prompt({ title: "Renommer la session", label: "Titre", initialValue: s.title, confirmLabel: "Renommer" })
+  return dialogs.prompt({ title: tr("sessionActions.rename_session"), label: tr("sessionActions.title"), initialValue: s.title, confirmLabel: tr("sessionActions.rename") })
     .then((t) => { if (t) return core.sessionRename(s.id, t); }).catch((e) => fail(message(e)));
 }
 
@@ -28,17 +29,17 @@ export const resumeSession = (fail: Fail, s: SessionInfo) => core.sessionResume(
 export async function closeSession(dialogs: DialogsValue, fail: Fail, s: SessionInfo) {
   const n = filesToReview(agentsState(), s.id);
   const ok = await dialogs.confirm({
-    title: `Clore la session « ${s.title} » ?`,
-    body: `${n ? `${n} fichier${n > 1 ? "s" : ""} à relire ser${n > 1 ? "ont" : "a"} perdu${n > 1 ? "s" : ""}. ` : ""}La copie de session est supprimée ; la branche de l’agent est gardée s’il y a fait des commits. L’historique reste consultable.`,
-    confirmLabel: "Clore la session",
+    title: tr("sessionActions.close_session", { title: s.title }),
+    body: `${n ? trn("sessionActions.lost", n) : ""}${tr("sessionActions.copy_removed")}`,
+    confirmLabel: tr("sessionActions.close_session_2"),
   });
   if (ok !== true) return;
   // A worktree's branch is deleted with it unless the agent committed: the user may want it anyway.
-  const keep = s.copy.kind.type === "worktree" && (await dialogs.confirm({ title: "Garder la branche ?", body: `La branche ${s.copy.kind.branch ?? "de l’agent"} est supprimée avec la copie si l’agent n’y a rien commité. La garder quand même ?`, confirmLabel: "Garder la branche", destructive: false })) === true;
+  const keep = s.copy.kind.type === "worktree" && (await dialogs.confirm({ title: tr("sessionActions.keep_the_branch"), body: tr("sessionActions.the_branch_is_deleted_with", { value: s.copy.kind.branch ?? tr("sessionActions.of_the_agent") }), confirmLabel: tr("sessionActions.keep_branch"), destructive: false })) === true;
   try {
     const kept = await core.sessionClose(s.id, keep);
     if (kept && s.copy.kind.type === "worktree") {
-      await dialogs.confirm({ title: "Branche gardée", body: `L’agent a fait des commits dans ${s.copy.kind.branch ?? "sa branche"} : elle est gardée.`, confirmLabel: "Fermer", destructive: false });
+      await dialogs.confirm({ title: tr("sessionActions.branch_kept"), body: tr("sessionActions.the_agent_made_commits_in", { value: s.copy.kind.branch ?? tr("sessionActions.its_branch") }), confirmLabel: tr("sessionActions.close"), destructive: false });
     }
   } catch (e) {
     fail(message(e));
@@ -51,7 +52,7 @@ export async function continueInNewSession(dialogs: DialogsValue, fail: Fail, s:
     ensureHistory(s.id);
     for (let i = 0; i < 30 && !conversationOf(s.id).blocks.length; i++) await new Promise((r) => setTimeout(r, 100));
     const files = (agentsState().changes[s.id] ?? []).map((f) => f.path);
-    const id = await startSession(dialogs, s.workspace, s.agent, `${s.title} (suite)`);
+    const id = await startSession(dialogs, s.workspace, s.agent, tr("sessionActions.continued", { title: s.title }));
     if (!id) return;
     showPanel();
     await waitReady(id);
@@ -63,6 +64,6 @@ export async function continueInNewSession(dialogs: DialogsValue, fail: Fail, s:
 
 /** « Supprimer l'historique » of a closed session. */
 export async function forgetSession(dialogs: DialogsValue, fail: Fail, s: SessionInfo) {
-  const ok = await dialogs.confirm({ title: `Supprimer l’historique de « ${s.title} » ?`, body: "La conversation de cette session est supprimée définitivement.", confirmLabel: "Supprimer" });
+  const ok = await dialogs.confirm({ title: tr("sessionActions.delete_the_history_of", { title: s.title }), body: tr("sessionActions.this_session_s_conversation_is"), confirmLabel: tr("sessionActions.delete") });
   if (ok === true) await core.sessionForget(s.id).catch((e) => fail(message(e)));
 }

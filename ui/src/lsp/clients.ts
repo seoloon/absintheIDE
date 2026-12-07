@@ -7,6 +7,7 @@ import { coreTransport } from "./transport";
 import { CoreWorkspace, uriToPath, viewFor } from "./workspace";
 import { sanitizeHTML } from "./sanitize";
 import { refreshInlayHints } from "./inlayHints";
+import { tr } from "../lib/i18n.ts";
 
 /** How an editor shows what its language server could not do (an app banner, not CodeMirror's bare dialog). */
 export interface LspReport { variant: "error" | "warning" | "info"; title: string; detail?: string }
@@ -14,11 +15,11 @@ export const lspReport = Facet.define<(r: LspReport) => void, ((r: LspReport) =>
 
 // The library's own commands (definition, formatting, signature) report in English.
 const TITLES: Record<string, string> = {
-  "Formatting request failed": "Formatage impossible",
-  "Find definition failed": "Définition introuvable",
-  "Signature request failed": "Signature indisponible",
-  "Finding references failed": "Recherche des références impossible",
-  "Rename request failed": "Renommage impossible",
+  "Formatting request failed": tr("clients.formatting_failed"),
+  "Find definition failed": tr("clients.definition_not_found"),
+  "Signature request failed": tr("clients.signature_unavailable"),
+  "Finding references failed": tr("clients.cannot_search_references"),
+  "Rename request failed": tr("clients.cannot_rename"),
 };
 
 // shortcut: replaces the library's `reportError` (a CodeMirror dialog without our design) for every editor;
@@ -36,7 +37,7 @@ function showMessage(client: LSPClient, params: { type: number; message: string 
   const report = view?.state.facet(lspReport);
   if (report && params.type <= 3) {
     const variant = params.type === 1 ? "error" : params.type === 2 ? "warning" : "info";
-    report({ variant, title: variant === "error" ? "Erreur du serveur de langage" : "Message du serveur de langage", detail: params.message });
+    report({ variant, title: variant === "error" ? tr("clients.language_server_error") : tr("clients.language_server_message"), detail: params.message });
   }
   return true;
 }

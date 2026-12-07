@@ -1,5 +1,6 @@
 import { Search } from "lucide-react";
 import type { HomeFound } from "../../lib/core";
+import { tr } from "../../lib/i18n.ts";
 
 const col = "flex min-w-0 flex-col gap-1.5";
 const head = "text-[11.5px] text-text-muted";
@@ -17,16 +18,16 @@ export function DetectionCard({ name, found }: { name: string; found: HomeFound 
     <div className="flex flex-col gap-3.5 rounded-[10px] border border-border bg-surface-raised p-[18px]">
       <div className="flex items-center gap-2.5">
         <Search size={16} strokeWidth={1.75} className="text-accent" />
-        <span className="flex-1 truncate font-semibold">Ce que j’ai détecté dans {name}</span>
-        <span className="text-xs text-text-muted">analysé en {found.ms} ms</span>
+        <span className="flex-1 truncate font-semibold">{tr("detectionCard.what_i_detected_in")}{" "}{name}</span>
+        <span className="text-xs text-text-muted">{tr("detectionCard.analyzed_in")}{" "}{found.ms} ms</span>
       </div>
       <div className="grid grid-cols-3 gap-3.5 text-[12.5px]">
-        <div className={col}><span className={head}>Pile</span>{rows.length ? rows.map((r) => <span key={r}>{r}</span>) : <span className="text-text-muted">—</span>}</div>
+        <div className={col}><span className={head}>{tr("detectionCard.stack")}</span>{rows.length ? rows.map((r) => <span key={r}>{r}</span>) : <span className="text-text-muted">—</span>}</div>
         <div className={col}><span className={head}>Scripts{pm ? ` (${pm})` : ""}</span>{names.length ? <span className="font-mono text-[12px]">{names.join(" · ")}</span> : <span className="text-text-muted">—</span>}</div>
         <div className={col}>
           <span className={head}>Services</span>
           {p.services.length ? p.services.slice(0, 3).map((s) => <span key={s.name}>{s.name}{s.image ? ` (${s.image.split(":")[0]})` : ""}</span>) : <span className="text-text-muted">—</span>}
-          {found.dockerRunning === false && <span className="text-accent-2">Docker n’est pas démarré</span>}
+          {found.dockerRunning === false && <span className="text-accent-2">{tr("detectionCard.docker_is_not_running")}</span>}
         </div>
       </div>
       {p.warnings.length > 0 && <p className="text-[12px] text-accent-2">{p.warnings[0]}</p>}

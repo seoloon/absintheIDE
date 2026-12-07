@@ -1,6 +1,7 @@
 //! Throwaway or persistent database containers for the IDE (conception phase 5 §3.8): what to run (`plan`, pure), the
 //! running of it, and which containers a crash left behind. Everything it creates carries `dev.absinthe.managed=1`;
 //! cleaning touches nothing else. Published on 127.0.0.1 only.
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 
 use bollard::models::{ContainerCreateBody, HostConfig, PortBinding};
@@ -74,11 +75,11 @@ pub fn pick_port(usual: u16, in_use: &dyn Fn(u16) -> bool) -> Option<u16> {
 pub fn plan(spec: &ProvisionSpec, port_in_use: &dyn Fn(u16) -> bool, password: &str) -> Result<ProvisionPlan, String> {
     let name = slug(&spec.name);
     if name.is_empty() {
-        return Err("nom de base vide".into());
+        return Err(tr!("rs.docker.provision.empty_database_name").into());
     }
     let version = if spec.version.is_empty() { "latest".to_string() } else { spec.version.clone() };
     let cport = usual(spec.engine);
-    let host_port = pick_port(cport, port_in_use).ok_or("aucun port libre entre 54320 et 54419")?;
+    let host_port = pick_port(cport, port_in_use).ok_or(tr!("rs.docker.provision.no_free_port_between_54320"))?;
     let (image, env, cmd, user, database, path) = match spec.engine {
         DbEngine::Postgres => {
             let major = version.split(['.', '-']).next().and_then(|m| m.parse::<u32>().ok());

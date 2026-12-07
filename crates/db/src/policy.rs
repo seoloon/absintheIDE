@@ -1,6 +1,7 @@
 //! What a connection lets through before a statement is sent (conception §3.4): reads always; destructive statements
 //! only once the user confirmed them; any write on a « production » connection too; nothing but reads on a read-only
 //! one (the server enforces it again, this refuses early and says why).
+use absinthe_i18n::tr;
 use serde::Serialize;
 
 use crate::profile::Profile;
@@ -18,9 +19,9 @@ pub enum Gate {
 pub fn gate(p: &Profile, kind: &StmtKind) -> Gate {
     match kind {
         StmtKind::Read | StmtKind::Transaction => Gate::Run,
-        _ if p.read_only => Gate::Refuse { message: format!("« {} » est en lecture seule : seules les lectures sont permises.", p.name) },
+        _ if p.read_only => Gate::Refuse { message: tr!("rs.db.policy.is_read_only_only_reads", a0 = p.name) },
         StmtKind::Destructive { reason } => Gate::Confirm { reason: reason.clone(), production: p.production },
-        _ if p.production => Gate::Confirm { reason: "écriture sur une connexion de production".into(), production: true },
+        _ if p.production => Gate::Confirm { reason: tr!("rs.db.policy.write_on_a_production_connection").into(), production: true },
         _ => Gate::Run,
     }
 }

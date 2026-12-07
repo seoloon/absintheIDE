@@ -2,6 +2,7 @@
 //! of the terminal (its shell's state, kind and folder), the project (profile, Git's names, history) and the folder of
 //! the word being typed (listed through `Fs`). Nothing is run to find them.
 
+use absinthe_i18n::tr;
 use std::sync::Arc;
 
 use absinthe_core::fs::Fs;
@@ -72,8 +73,8 @@ pub async fn term_complete(app: tauri::AppHandle, core: State<'_, Core>, terms: 
     let (shell, cwd) = terms.shell_place(term)?;
     let (ws, root) = {
         let a = core.app.lock().unwrap();
-        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
-        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?)
+        let ws = a.workspace_of(&window).ok_or(tr!("rs.app.term_complete.window_without_a_project"))?;
+        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.term_complete.project_closed"))?)
     };
     let (profile, git, history) = (core.project.profile(ws), crate::git::names(&core, ws), terms.history(ws));
     let ctx = CompletionCtx { root: &root, cwd: &cwd, profile: profile.as_ref(), git: git.as_ref(), history: &history, entries: &[], sources: sources() };
@@ -94,7 +95,7 @@ pub async fn term_accept(app: AppHandle, id: TermId, data: String) -> Result<(),
 /// shell, it is refused.
 fn typeable(data: &str) -> Result<(), String> {
     match data.bytes().find(|&b| b < 0x20) {
-        Some(b) => Err(format!("suggestion refusée : caractère de contrôle 0x{b:02X}")),
+        Some(b) => Err(tr!("rs.app.term_complete.suggestion_refused_control_character_0x", b = format!("{:02X}", b))),
         None => Ok(()),
     }
 }

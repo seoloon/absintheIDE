@@ -16,6 +16,7 @@ import { blockedLabel, restricted } from "../project/projectStore";
 import { isSlint } from "../editor/languages";
 import { useFail } from "../lib/clipboard";
 import { commandEntry } from "../commands/builtin";
+import { tr } from "../lib/i18n.ts";
 
 const infoOf = (p: { params?: unknown }) => (p.params as { info?: PanelInfo } | undefined)?.info;
 
@@ -92,16 +93,16 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
           ] : []),
           // slint-lsp's preview window, and « Valider » = the project's `cargo check` (« Cargo » panel).
           ...(slint ? [
-            { type: "item", icon: Eye, key: "slint", label: "Aperçu Slint", shortcut: label("preview"), disabled: !slintReady, onSelect: slintPreview } as MenuEntry,
-            { type: "item", icon: Wrench, key: "check", label: blockedLabel("Valider (cargo check)", restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail, "check"); } } as MenuEntry,
+            { type: "item", icon: Eye, key: "slint", label: tr("groupActions.slint_preview"), shortcut: label("preview"), disabled: !slintReady, onSelect: slintPreview } as MenuEntry,
+            { type: "item", icon: Wrench, key: "check", label: blockedLabel(tr("groupActions.validate_cargo_check"), restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(self, fail, "check"); } } as MenuEntry,
             { type: "separator", key: "s-slint" } as MenuEntry,
           ] : []),
         ]
       : []),
-    { type: "item", icon: Rows2, key: "below", label: "Diviser vers le bas", disabled: !canSplit, onSelect: () => void split("below") },
+    { type: "item", icon: Rows2, key: "below", label: tr("groupActions.split_down"), disabled: !canSplit, onSelect: () => void split("below") },
     { type: "separator", key: "s2" },
-    { type: "item", icon: CopyX, key: "others", label: "Fermer les autres onglets", disabled: props.group.panels.length < 2, onSelect: () => close(props.group.panels.filter((p) => p.id !== active.id).map((p) => p.id)) },
-    { type: "item", icon: XSquare, key: "all", label: "Fermer tous les onglets", onSelect: () => close(props.group.panels.map((p) => p.id)) },
+    { type: "item", icon: CopyX, key: "others", label: tr("groupActions.close_other_tabs"), disabled: props.group.panels.length < 2, onSelect: () => close(props.group.panels.filter((p) => p.id !== active.id).map((p) => p.id)) },
+    { type: "item", icon: XSquare, key: "all", label: tr("groupActions.close_all_tabs"), onSelect: () => close(props.group.panels.map((p) => p.id)) },
   ];
   const tip = (label: string, button: React.ReactElement<Record<string, unknown>>, shortcut?: string) => (
     <Tooltip label={label} shortcut={shortcut} side="bottom">{button}</Tooltip>
@@ -111,10 +112,10 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
     <div className="flex h-full items-center gap-0.5 pr-1.5">
       {terminals ? (
         <>
-          {tip("Nouveau terminal", <IconButton aria-label="Nouveau terminal" size="sm" variant="ghost" onClick={() => void newTerminal()}><Plus size={16} strokeWidth={1.75} /></IconButton>, label("newTerminal"))}
-          {tip("Détacher dans une nouvelle fenêtre", <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>)}
-          {tip(maximized ? "Réduire le panneau" : "Agrandir le panneau", (
-            <IconButton aria-label={maximized ? "Réduire le panneau" : "Agrandir le panneau"} size="sm" variant="ghost" onClick={() => (maximized ? props.api.exitMaximized() : props.api.maximize())}>
+          {tip(tr("groupActions.new_terminal"), <IconButton aria-label={tr("groupActions.new_terminal")} size="sm" variant="ghost" onClick={() => void newTerminal()}><Plus size={16} strokeWidth={1.75} /></IconButton>, label("newTerminal"))}
+          {tip(tr("groupActions.detach_to_a_new_window"), <IconButton aria-label={tr("groupActions.detach_to_a_new_window")} size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>)}
+          {tip(maximized ? tr("groupActions.restore_panel") : tr("groupActions.maximize_panel"), (
+            <IconButton aria-label={maximized ? tr("groupActions.restore_panel") : tr("groupActions.maximize_panel")} size="sm" variant="ghost" onClick={() => (maximized ? props.api.exitMaximized() : props.api.maximize())}>
               {maximized ? <ChevronDown size={16} strokeWidth={1.75} /> : <ChevronUp size={16} strokeWidth={1.75} />}
             </IconButton>
           ))}
@@ -122,16 +123,16 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
       ) : (
         <>
           {info?.kind.type === "editor" && isMarkdown(info.kind.path) && (
-            tip("Ouvrir l’aperçu", <IconButton aria-label="Ouvrir l’aperçu" size="sm" variant="ghost" onClick={() => void openPreview(props.containerApi, self, active)}><Eye size={16} strokeWidth={1.75} /></IconButton>, label("preview"))
+            tip(tr("groupActions.open_preview"), <IconButton aria-label={tr("groupActions.open_preview")} size="sm" variant="ghost" onClick={() => void openPreview(props.containerApi, self, active)}><Eye size={16} strokeWidth={1.75} /></IconButton>, label("preview"))
           )}
-          {slint && tip("Aperçu Slint", <IconButton aria-label="Aperçu Slint" size="sm" variant="ghost" disabled={!slintReady} onClick={slintPreview}><Eye size={16} strokeWidth={1.75} /></IconButton>, label("preview"))}
-          {tip("Diviser à droite", <IconButton aria-label="Diviser à droite" size="sm" variant="ghost" disabled={!canSplit} onClick={() => void split("right")}><Columns2 size={16} strokeWidth={1.75} /></IconButton>)}
-          {tip("Détacher dans une nouvelle fenêtre", <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>)}
+          {slint && tip(tr("groupActions.slint_preview"), <IconButton aria-label={tr("groupActions.slint_preview")} size="sm" variant="ghost" disabled={!slintReady} onClick={slintPreview}><Eye size={16} strokeWidth={1.75} /></IconButton>, label("preview"))}
+          {tip(tr("groupActions.split_right"), <IconButton aria-label={tr("groupActions.split_right")} size="sm" variant="ghost" disabled={!canSplit} onClick={() => void split("right")}><Columns2 size={16} strokeWidth={1.75} /></IconButton>)}
+          {tip(tr("groupActions.detach_to_a_new_window"), <IconButton aria-label={tr("groupActions.detach_to_a_new_window")} size="sm" variant="ghost" onClick={() => void detach()}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>)}
           <DropdownMenu
             items={more}
             align="end"
             trigger={(open) => (
-              tip("Plus d’actions", <IconButton aria-label="Plus d’actions" size="sm" variant="ghost" onClick={open}><Ellipsis size={16} strokeWidth={1.75} /></IconButton>)
+              tip(tr("groupActions.more_actions"), <IconButton aria-label={tr("groupActions.more_actions")} size="sm" variant="ghost" onClick={open}><Ellipsis size={16} strokeWidth={1.75} /></IconButton>)
             )}
           />
         </>

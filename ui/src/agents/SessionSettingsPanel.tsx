@@ -10,10 +10,11 @@ import { Segmented } from "../lib/Segmented";
 import { useWorkbench } from "../workbench/context";
 import { conversationOf, openSessions, useAgents, useSelectedSession } from "./agentsStore";
 import { RulesEditor } from "./RulesEditor";
+import { tr } from "../lib/i18n.ts";
 
 /** French labels of the modes agents announce; others keep the agent's name. `bypassPermissions` is never offered: it
  * skips the permission requests, so the IDE's rules would not be asked (preflight F31). */
-const MODE_LABEL: Record<string, string> = { default: "Demander", acceptEdits: "Éditions", plan: "Plan seul", auto: "Auto" };
+const MODE_LABEL: Record<string, string> = { default: tr("sessionSettingsPanel.ask"), acceptEdits: tr("sessionSettingsPanel.edits"), plan: tr("sessionSettingsPanel.plan_only"), auto: "Auto" };
 const HIDDEN_MODES = ["bypassPermissions"];
 
 /** « RÉGLAGES DE LA SESSION » (jet-01 Agents, right column), for the session the conversation shows: the permission
@@ -45,13 +46,13 @@ export function SessionSettingsPanel(props: IDockviewPanelProps) {
   const h = "pb-2 text-[13px] text-text-muted";
   return (
     <div className="flex h-full flex-col bg-surface">
-      <PanelHeading panel={props} className="flex h-12 shrink-0 items-center pl-4 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Réglages de la session</PanelHeading>
+      <PanelHeading panel={props} className="flex h-12 shrink-0 items-center pl-4 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">{tr("sessionSettingsPanel.session_settings")}</PanelHeading>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-auto px-4 pb-4">
         {s && modes.length > 0 && (
           <section>
-            <h3 className={h}>Mode de permission</h3>
+            <h3 className={h}>{tr("sessionSettingsPanel.permission_mode")}</h3>
             <Segmented<string>
-              ariaLabel="Mode de permission"
+              ariaLabel={tr("sessionSettingsPanel.permission_mode")}
               value={mode ?? modes[0].id}
               onChange={(m) => void core.sessionSetMode(s.id, m).catch(fail)}
               options={modes.map((m) => ({ value: m.id, label: MODE_LABEL[m.id] ?? m.name }))}
@@ -60,27 +61,27 @@ export function SessionSettingsPanel(props: IDockviewPanelProps) {
         )}
         {s && (
           <section>
-            <h3 className={h}>Accès au projet</h3>
+            <h3 className={h}>{tr("sessionSettingsPanel.project_access")}</h3>
             <ul className="flex flex-col gap-1.5">
-              {fact(true, "Lecture : tout le dépôt (dans la copie)")}
-              {fact(true, s.copy.kind.type === "worktree" ? "Écriture : la copie de la session" : "Écriture : la copie de session")}
-              {fact(false, "Fichiers .env et ignorés par Git : hors de la copie")}
+              {fact(true, tr("sessionSettingsPanel.read_the_whole_repository_in"))}
+              {fact(true, s.copy.kind.type === "worktree" ? tr("sessionSettingsPanel.write_the_session_s_copy") : tr("sessionSettingsPanel.write_the_session_copy"))}
+              {fact(false, tr("sessionSettingsPanel.env_files_and_files_ignored"))}
             </ul>
           </section>
         )}
         <section>
-          <h3 className={h}>Règles</h3>
+          <h3 className={h}>{tr("sessionSettingsPanel.rules")}</h3>
           <RulesEditor workspace={workspace.id} />
         </section>
         <section>
-          <h3 className={h}>Serveurs MCP</h3>
+          <h3 className={h}>{tr("sessionSettingsPanel.mcp_servers")}</h3>
           <ul className="flex flex-col gap-1.5">
             {servers.map((n) => <li key={n} className="flex items-center gap-2 text-[13px]"><Plug size={15} strokeWidth={1.75} className="shrink-0 text-text-muted" />{n}</li>)}
           </ul>
-          {servers.length === 0 && <p className="text-[12.5px] text-text-muted">Aucun serveur.</p>}
-          <button type="button" onClick={() => { showPanel("settings"); askSettingsTab("mcp"); }} className="mt-2 text-[12.5px] text-accent hover:underline">Gérer les serveurs…</button>
+          {servers.length === 0 && <p className="text-[12.5px] text-text-muted">{tr("sessionSettingsPanel.no_server")}</p>}
+          <button type="button" onClick={() => { showPanel("settings"); askSettingsTab("mcp"); }} className="mt-2 text-[12.5px] text-accent hover:underline">{tr("sessionSettingsPanel.manage_servers")}</button>
         </section>
-        {!s && <p className="text-[12.5px] text-text-muted">Aucune session ouverte dans ce projet : le mode et l’accès apparaissent avec elle.</p>}
+        {!s && <p className="text-[12.5px] text-text-muted">{tr("sessionSettingsPanel.no_open_session_in_this")}</p>}
       </div>
     </div>
   );

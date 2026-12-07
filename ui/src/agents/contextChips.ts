@@ -2,6 +2,7 @@
 // a file's problems, a symbol), the `@` mentions and the agent's `/` commands typed in the field. Pure: tested.
 import { baseName, pathToUri, relativePath } from "../lib/paths.ts";
 import type { ContentBlock } from "./conversation.ts";
+import { tr } from "../lib/i18n.ts";
 
 /** Drag type of a project file (the explorer's rows, dropped on the composer): its absolute path. */
 export const PATH_DRAG = "application/x-absinthe-path";
@@ -20,8 +21,8 @@ const lines = (from: number, to: number) => (from === to ? `${from}` : `${from}�
 export function chipLabel(c: Chip): string {
   switch (c.kind) {
     case "file": return baseName(c.path);
-    case "selection": return `Sélection L${lines(c.from, c.to)}`;
-    case "problems": return `Problèmes · ${baseName(c.path)}`;
+    case "selection": return tr("contextChips.selection_l", { value: lines(c.from, c.to) });
+    case "problems": return tr("contextChips.problems", { value: baseName(c.path) });
     case "symbol": return c.name;
   }
 }
@@ -54,13 +55,13 @@ export function promptBlocks(text: string, chips: readonly Chip[], root: string)
         blocks.push({ type: "resource_link", uri: pathToUri(c.path), name: rel(c.path, root) });
         break;
       case "selection":
-        blocks.push({ type: "text", text: `Sélection de ${rel(c.path, root)}, lignes ${lines(c.from, c.to)} :\n\`\`\`\n${c.text}\n\`\`\`` });
+        blocks.push({ type: "text", text: tr("contextChips.selection_of_lines", { value: rel(c.path, root), value2: lines(c.from, c.to), text: c.text }) });
         break;
       case "problems":
-        blocks.push({ type: "text", text: `Problèmes de ${rel(c.path, root)} :\n\`\`\`\n${c.text}\n\`\`\`` });
+        blocks.push({ type: "text", text: tr("contextChips.problems_of", { value: rel(c.path, root), text: c.text }) });
         break;
       case "symbol":
-        blocks.push({ type: "text", text: `Symbole ${c.name} (${rel(c.path, root)}, ligne ${c.line})` });
+        blocks.push({ type: "text", text: tr("contextChips.symbol_line", { name: c.name, value: rel(c.path, root), line: c.line }) });
         break;
     }
   }

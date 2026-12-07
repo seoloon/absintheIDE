@@ -1,6 +1,7 @@
 //! A remote machine's files over SFTP, as the core's `Fs`. Paths are POSIX strings (a `\` is refused: on the remote side it
 //! is a file-name character, never a separator); saving writes a neighbouring temporary file then renames it over the
 //! target (`posix-rename@openssh.com` when the server has it), so a dropped connection never leaves a half-written file.
+use absinthe_i18n::tr;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -38,9 +39,9 @@ fn io_err(e: SftpError) -> io::Error {
 
 /// The remote form of a path: the string as it is, never a Windows rewrite.
 fn remote(p: &Path) -> io::Result<String> {
-    let s = p.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "chemin distant illisible"))?;
+    let s = p.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.fs.unreadable_remote_path")))?;
     if s.contains('\\') {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("chemin distant refusé : « {s} » contient un antislash")));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.fs.remote_path_refused_contains_a", s = s)));
     }
     Ok(s.to_string())
 }
@@ -134,14 +135,14 @@ impl Fs for RemoteFs {
         let (s, from, to) = (self.session().await?, remote(from)?, remote(to)?);
         // shortcut: check then rename is not atomic; acceptable for a user's rename (same as the local one).
         if s.symlink_metadata(to.clone()).await.is_ok() {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{to} existe déjà")));
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, tr!("rs.remote.fs.already_exists", to = to)));
         }
         s.rename(from, to).await.map_err(io_err)
     }
 
     async fn remove_to_trash(&self, _p: &Path) -> io::Result<()> {
         // No trash on a remote machine this client can rely on: the caller asks before a permanent deletion.
-        Err(io::Error::new(io::ErrorKind::Unsupported, "pas de corbeille sur la machine distante"))
+        Err(io::Error::new(io::ErrorKind::Unsupported, tr!("rs.remote.fs.no_trash_on_the_remote")))
     }
 
     async fn create_dir(&self, p: &Path) -> io::Result<()> {

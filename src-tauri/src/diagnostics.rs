@@ -1,4 +1,5 @@
 //! « Créer un paquet de diagnostic »: prepared here, shown file by file, saved where the user chooses. Never sent.
+use absinthe_i18n::tr;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -38,14 +39,8 @@ pub async fn diagnostics_prepare(app: AppHandle) -> Result<Vec<Entry>, String> {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let settings = store.load_settings();
-        let webview = tauri::webview_version().unwrap_or_else(|_| "inconnue".into());
-        let system = format!(
-            "Absinthe {version}\nCanal : {:?}\nSystème : {} {}\nWebView : {webview}\nProcesseurs : {}\n",
-            settings.update_channel,
-            std::env::consts::OS,
-            std::env::consts::ARCH,
-            std::thread::available_parallelism().map_or(0, |n| n.get()),
-        );
+        let webview = tauri::webview_version().unwrap_or_else(|_| tr!("rs.app.diagnostics.unknown").into());
+        let system = tr!("rs.app.diagnostics.absinthe_channel_system_webview_processors", version = version, a0 = format!("{:?}", settings.update_channel), a1 = std::env::consts::OS, a2 = std::env::consts::ARCH, webview = webview, a3 = std::thread::available_parallelism().map_or(0, |n| n.get()));
         let user = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default();
         let files = build_bundle(&DiagnosticInputs {
             system,

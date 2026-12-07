@@ -2,6 +2,7 @@
 //! on Windows), so a change of a project file during a turn that neither the core nor a user terminal made is said in
 //! the session.
 
+use absinthe_i18n::tr;
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -106,7 +107,7 @@ pub(crate) async fn project_changed(app: &AppHandle, ws: WorkspaceId, paths: &[P
     if !running.is_empty() {
         return;
     }
-    let text = format!("Modifié hors de la copie de session pendant le tour : {}", changed.join(", "));
+    let text = tr!("rs.app.outside.changed_outside_the_session_copy", a0 = changed.join(", "));
     for s in sessions {
         let _ = agents.manager.note(&s.id, text.clone());
     }

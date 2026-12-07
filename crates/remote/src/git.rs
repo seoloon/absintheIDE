@@ -1,5 +1,6 @@
 //! `git` on the remote machine, for the project's repository: the same commands as the local runner, run over SSH in
 //! the project's folder. The paths git prints (`rev-parse`) come back as the core's virtual paths.
+use absinthe_i18n::tr;
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
@@ -30,7 +31,7 @@ impl GitRunner for RemoteGit {
         let cwd = split_virtual(cwd).map(|(_, p)| p);
         let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
         Box::pin(async move {
-            let cwd = cwd.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "le dossier n'est pas sur l'hôte distant"))?;
+            let cwd = cwd.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.git.the_folder_is_not_on")))?;
             let line = command_line(&cwd, &args, read_only);
             let out = tokio::select! {
                 r = conn.exec_with_stdin(&line, stdin) => r.map_err(|e| io::Error::other(e.to_string()))?,

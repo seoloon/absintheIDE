@@ -1,6 +1,7 @@
 //! Export and import of the user's settings files (conception phase 6 §6). No secret leaves, nothing is changed
 //! by a file that cannot be read whole, and the last import can be undone.
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -128,9 +129,9 @@ pub enum ImportError {
 impl std::fmt::Display for ImportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Corrupt => f.write_str("fichier illisible ou abîmé : rien n'a été changé"),
-            Self::NotASettingsFile => f.write_str("ce n'est pas un export de réglages Absinthe : rien n'a été changé"),
-            Self::TooNew => f.write_str("exporté par une version plus récente : mettez l'IDE à jour. Rien n'a été changé"),
+            Self::Corrupt => f.write_str(tr!("rs.core.settings_io.unreadable_or_damaged_file_nothing")),
+            Self::NotASettingsFile => f.write_str(tr!("rs.core.settings_io.this_is_not_an_absinthe")),
+            Self::TooNew => f.write_str(tr!("rs.core.settings_io.exported_by_a_newer_version")),
             Self::Io(e) => f.write_str(e),
         }
     }
@@ -218,7 +219,7 @@ pub fn apply(sources: &Sources, file: &[u8], parts: &[&str]) -> Result<(), Impor
 
 /// Puts back what the last import replaced (a file it created is removed).
 pub fn undo(sources: &Sources) -> Result<(), ImportError> {
-    let backup = std::fs::read(sources.backup()).map_err(|_| ImportError::Io("aucun import à annuler".into()))?;
+    let backup = std::fs::read(sources.backup()).map_err(|_| ImportError::Io(tr!("rs.core.settings_io.no_import_to_undo").into()))?;
     let before: BTreeMap<String, Option<String>> = serde_json::from_slice(&backup).map_err(|_| ImportError::Corrupt)?;
     for (name, text) in before.iter().filter(|(n, _)| part(n).is_some()) {
         match text {

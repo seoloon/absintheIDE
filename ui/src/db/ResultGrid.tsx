@@ -3,6 +3,7 @@ import { cellText, columnWidths, copyText as copyCells, normalize, sortOrder, wh
 import { useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { Copy, EyeOff, Maximize2, ArrowDownAZ, ArrowUpAZ } from "lucide-react";
 import { copyText as clip, useFail } from "../lib/clipboard";
+import { tr } from "../lib/i18n.ts";
 
 const ROW = 28;
 const NUM = /^-?\d+(\.\d+)?$/;
@@ -10,7 +11,7 @@ const NUM = /^-?\d+(\.\d+)?$/;
 function CellView({ cell }: { cell: Cell }) {
   if (cell.kind === "null") return <span className="text-text-muted/60">NULL</span>;
   const t = cell.kind === "text" ? cell.text : cell.head;
-  return <>{t.split("\n")[0]}{cell.kind === "truncated" && <span title={`${cell.len} octets : tronquée`} className="ml-1 text-accent-2">…</span>}</>;
+  return <>{t.split("\n")[0]}{cell.kind === "truncated" && <span title={tr("resultGrid.bytes_truncated", { len: cell.len })} className="ml-1 text-accent-2">…</span>}</>;
 }
 
 /** The results table: rows windowed (only those in view exist), columns measured on a sample, NULL greyed, numbers on
@@ -44,24 +45,24 @@ export function ResultGrid({ columns, rows, table }: { columns: Column[]; rows: 
     const row = wholeRows(r, r, columns.length);
     const full = at(r)[c];
     const entries: MenuEntry[] = [
-      { type: "item", icon: Copy, key: "value", label: "Copier la valeur", onSelect: () => copy(s, "tsv") },
-      { type: "item", icon: Copy, key: "json", label: "Copier la ligne en JSON", onSelect: () => copy(row, "json") },
-      { type: "item", icon: Copy, key: "insert", label: "Copier la ligne en INSERT", onSelect: () => copy(row, "insert") },
-      { type: "item", icon: Copy, key: "csv", label: "Copier la sélection en CSV", onSelect: () => copy(s, "csv") },
+      { type: "item", icon: Copy, key: "value", label: tr("resultGrid.copy_value"), onSelect: () => copy(s, "tsv") },
+      { type: "item", icon: Copy, key: "json", label: tr("resultGrid.copy_row_as_json"), onSelect: () => copy(row, "json") },
+      { type: "item", icon: Copy, key: "insert", label: tr("resultGrid.copy_row_as_insert"), onSelect: () => copy(row, "insert") },
+      { type: "item", icon: Copy, key: "csv", label: tr("resultGrid.copy_selection_as_csv"), onSelect: () => copy(s, "csv") },
       { type: "separator", key: "s" },
-      { type: "item", icon: Maximize2, key: "view", label: "Ouvrir la visionneuse", onSelect: () => void dialogs.confirm({ title: columns[c].name, body: <Viewer cell={full} />, confirmLabel: "Fermer", destructive: false }) },
+      { type: "item", icon: Maximize2, key: "view", label: tr("resultGrid.open_viewer"), onSelect: () => void dialogs.confirm({ title: columns[c].name, body: <Viewer cell={full} />, confirmLabel: tr("resultGrid.close"), destructive: false }) },
     ];
     menu.open(e, entries);
   };
   const headMenu = (e: React.MouseEvent, c: number) => {
     e.preventDefault();
     menu.open(e, [
-      { type: "item", icon: ArrowDownAZ, key: "asc", label: "Trier par ordre croissant", onSelect: () => setSort({ col: c, dir: "asc" }) },
-      { type: "item", icon: ArrowUpAZ, key: "desc", label: "Trier par ordre décroissant", onSelect: () => setSort({ col: c, dir: "desc" }) },
-      ...(sort?.col === c ? [{ type: "item" as const, icon: ArrowDownAZ, key: "unsort", label: "Annuler le tri", onSelect: () => setSort(null) }] : []),
-      { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => void clip(columns[c].name, fail) },
-      { type: "item", icon: EyeOff, key: "hide", label: "Masquer la colonne", onSelect: () => setHidden((h) => new Set(h).add(c)) },
-      ...(hidden.size ? [{ type: "item" as const, icon: EyeOff, key: "show", label: "Afficher toutes les colonnes", onSelect: () => setHidden(new Set()) }] : []),
+      { type: "item", icon: ArrowDownAZ, key: "asc", label: tr("resultGrid.sort_ascending"), onSelect: () => setSort({ col: c, dir: "asc" }) },
+      { type: "item", icon: ArrowUpAZ, key: "desc", label: tr("resultGrid.sort_descending"), onSelect: () => setSort({ col: c, dir: "desc" }) },
+      ...(sort?.col === c ? [{ type: "item" as const, icon: ArrowDownAZ, key: "unsort", label: tr("resultGrid.clear_sort"), onSelect: () => setSort(null) }] : []),
+      { type: "item", icon: Copy, key: "name", label: tr("resultGrid.copy_name"), onSelect: () => void clip(columns[c].name, fail) },
+      { type: "item", icon: EyeOff, key: "hide", label: tr("resultGrid.hide_column"), onSelect: () => setHidden((h) => new Set(h).add(c)) },
+      ...(hidden.size ? [{ type: "item" as const, icon: EyeOff, key: "show", label: tr("resultGrid.show_all_columns"), onSelect: () => setHidden(new Set()) }] : []),
     ]);
   };
 
@@ -104,5 +105,5 @@ function Viewer({ cell }: { cell: Cell }) {
   const raw = cellText(cell);
   let shown = raw ?? "NULL";
   if (raw && /^\s*[[{]/.test(raw)) { try { shown = JSON.stringify(JSON.parse(raw), null, 2); } catch { /* not JSON: as it is */ } }
-  return <pre className="selectable max-h-[55vh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px] text-text">{shown}{cell.kind === "truncated" ? `\n… (${cell.len} octets, tronquée)` : ""}</pre>;
+  return <pre className="selectable max-h-[55vh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px] text-text">{shown}{cell.kind === "truncated" ? tr("resultGrid.bytes_truncated_2", { len: cell.len }) : ""}</pre>;
 }

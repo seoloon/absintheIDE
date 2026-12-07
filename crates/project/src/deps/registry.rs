@@ -1,6 +1,7 @@
 //! crates.io's sparse index (`https://index.crates.io/<prefix>/<name>`): one JSON line per release. Yanked releases
 //! and prereleases are left out; a crate's releases are kept for the session (a reload after `cargo add` reuses them).
 
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -90,7 +91,7 @@ impl Crates {
         let versions = match resp.status().as_u16() {
             200 => parse_index(&resp.text().await.map_err(|e| format!("crates.io : {e}"))?),
             404 | 410 | 451 => Vec::new(),
-            s => return Err(format!("crates.io a répondu {s} pour « {name} ».")),
+            s => return Err(tr!("rs.project.registry.crates_io_answered_for", s = s, name = name)),
         };
         self.remember(name, versions.clone());
         Ok(versions)

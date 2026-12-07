@@ -1,5 +1,6 @@
 //! ACP framing: one JSON-RPC message per line (UTF-8, `\n`), empty lines ignored.
 
+use absinthe_i18n::tr;
 use std::io;
 
 use serde_json::Value;
@@ -22,7 +23,7 @@ async fn read_line_max<R: AsyncBufRead + Unpin>(r: &mut R, max: usize) -> io::Re
             return Ok(None);
         }
         if buf.last() != Some(&b'\n') && buf.len() > max {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("ligne de plus de {max} octets")));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, tr!("rs.agents.framing.line_over_bytes", max = max)));
         }
         let line = String::from_utf8_lossy(&buf);
         let line = line.trim_end_matches(['\r', '\n']);

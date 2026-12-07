@@ -9,6 +9,7 @@ import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
 import { useGit } from "./gitStore";
 import { Copy, Download, ExternalLink, Link, Pencil, Trash2 } from "lucide-react";
+import { tr } from "../lib/i18n.ts";
 
 const action = "whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-50";
 
@@ -27,18 +28,18 @@ export function RemotesDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => void core.gitRemotes(windowLabel).then(setRemotes, (e) => setError(String(e))), [done, windowLabel]);
 
   const add = async () => {
-    const name = await dialogs.prompt({ title: "Ajouter un remote", label: "Nom", initialValue: remotes?.length ? "" : "origin", confirmLabel: "Suivant" });
-    const url = name && (await dialogs.prompt({ title: `URL de ${name}`, label: "URL", confirmLabel: "Ajouter" }));
+    const name = await dialogs.prompt({ title: tr("remotesDialog.add_a_remote"), label: tr("remotesDialog.name"), initialValue: remotes?.length ? "" : "origin", confirmLabel: tr("remotesDialog.next") });
+    const url = name && (await dialogs.prompt({ title: tr("remotesDialog.url_of", { name }), label: "URL", confirmLabel: tr("remotesDialog.add") }));
     if (name && url) void run({ kind: "addRemote", name, url });
   };
   const rename = async (r: GitRemote) => {
-    const to = await dialogs.prompt({ title: `Renommer le remote « ${r.name} »`, label: "Nouveau nom", initialValue: r.name, confirmLabel: "Renommer" });
+    const to = await dialogs.prompt({ title: tr("remotesDialog.rename_remote", { name: r.name }), label: tr("remotesDialog.new_name"), initialValue: r.name, confirmLabel: tr("remotesDialog.rename") });
     if (to && to !== r.name) void run({ kind: "renameRemote", from: r.name, to });
   };
   const setUrl = async (r: GitRemote) => {
     // The URL shown has no credentials (`•••@`): never written back as a user name, nor the old one carried over.
     const shown = r.fetchUrl.replace("://•••@", "://");
-    const url = await dialogs.prompt({ title: `URL de « ${r.name} »`, label: "URL", initialValue: shown, confirmLabel: "Changer l’URL" });
+    const url = await dialogs.prompt({ title: tr("remotesDialog.url_of_2", { name: r.name }), label: "URL", initialValue: shown, confirmLabel: tr("remotesDialog.change_url") });
     if (url && url !== shown) void run({ kind: "setRemoteUrl", name: r.name, url });
   };
   const fetch = (r: GitRemote) => void run({ kind: "fetch", remote: r.name, prune: false });
@@ -48,12 +49,12 @@ export function RemotesDialog({ onClose }: { onClose: () => void }) {
     e.stopPropagation();
     menu.open(e, [
       { type: "item", icon: Download, key: "fetch", label: "Fetch", disabled: running > 0, onSelect: () => fetch(r) },
-      { type: "item", icon: Pencil, key: "rename", label: "Renommer…", onSelect: () => void rename(r) },
-      { type: "item", icon: Link, key: "url", label: "Changer l’URL…", onSelect: () => void setUrl(r) },
-      { type: "item", icon: Copy, key: "copy", label: "Copier l’URL", onSelect: () => void copyText(r.fetchUrl, fail) },
-      { type: "item", icon: ExternalLink, key: "web", label: `Ouvrir sur ${r.web ? forgeName(r.web) : "GitHub"}`, disabled: !r.web, onSelect: () => r.web && void openUrl(r.web).catch(fail) },
+      { type: "item", icon: Pencil, key: "rename", label: tr("remotesDialog.rename_2"), onSelect: () => void rename(r) },
+      { type: "item", icon: Link, key: "url", label: tr("remotesDialog.change_url_2"), onSelect: () => void setUrl(r) },
+      { type: "item", icon: Copy, key: "copy", label: tr("remotesDialog.copy_url"), onSelect: () => void copyText(r.fetchUrl, fail) },
+      { type: "item", icon: ExternalLink, key: "web", label: tr("remotesDialog.open_on", { value: r.web ? forgeName(r.web) : "GitHub" }), disabled: !r.web, onSelect: () => r.web && void openUrl(r.web).catch(fail) },
       { type: "separator", key: "s" },
-      { type: "item", icon: Trash2, key: "remove", label: "Supprimer…", danger: true, onSelect: () => remove(r) },
+      { type: "item", icon: Trash2, key: "remove", label: tr("remotesDialog.delete"), danger: true, onSelect: () => remove(r) },
     ]);
   };
 
@@ -63,25 +64,25 @@ export function RemotesDialog({ onClose }: { onClose: () => void }) {
         <h1 id="remotes-title" className="text-base font-semibold">Remotes</h1>
         <div className="min-h-0 flex-1 overflow-auto">
           {error && <p className="selectable text-[12px] text-danger">{error}</p>}
-          {remotes?.length === 0 && <p className="text-[12.5px] text-text-muted">Aucun remote.</p>}
+          {remotes?.length === 0 && <p className="text-[12.5px] text-text-muted">{tr("remotesDialog.no_remote")}</p>}
           {remotes?.map((r) => (
             <div key={r.name} onContextMenu={(e) => rowMenu(e, r)} className="flex flex-col gap-1 border-b border-border py-2.5 last:border-b-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="text-[13px] font-medium">{r.name}</span>
                 <span className="flex-1" />
                 <button type="button" className={action} disabled={running > 0} onClick={() => fetch(r)}>Fetch</button>
-                <button type="button" className={action} onClick={() => void rename(r)}>Renommer…</button>
-                <button type="button" className={action} onClick={() => void setUrl(r)}>Changer l’URL…</button>
-                <button type="button" className={`${action} hover:text-danger`} onClick={() => remove(r)}>Supprimer…</button>
+                <button type="button" className={action} onClick={() => void rename(r)}>{tr("remotesDialog.rename_2")}</button>
+                <button type="button" className={action} onClick={() => void setUrl(r)}>{tr("remotesDialog.change_url_2")}</button>
+                <button type="button" className={`${action} hover:text-danger`} onClick={() => remove(r)}>{tr("remotesDialog.delete")}</button>
               </div>
               <span className="selectable break-all font-mono text-[11.5px] text-text-muted">{r.fetchUrl}</span>
-              {r.pushUrl && r.pushUrl !== r.fetchUrl && <span className="selectable break-all font-mono text-[11.5px] text-text-muted">push : {r.pushUrl}</span>}
+              {r.pushUrl && r.pushUrl !== r.fetchUrl && <span className="selectable break-all font-mono text-[11.5px] text-text-muted">{tr("remotesDialog.push")}{" "}{r.pushUrl}</span>}
             </div>
           ))}
         </div>
         <div className="flex justify-between gap-2">
-          <Button variant="secondary" onClick={() => void add()}>Ajouter un remote…</Button>
-          <Button variant="secondary" onClick={onClose}>Fermer</Button>
+          <Button variant="secondary" onClick={() => void add()}>{tr("remotesDialog.add_a_remote_2")}</Button>
+          <Button variant="secondary" onClick={onClose}>{tr("remotesDialog.close")}</Button>
         </div>
       </div>
       {menu.element}

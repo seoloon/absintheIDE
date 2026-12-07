@@ -12,6 +12,7 @@ import { editorShortcuts } from "../workbench/editorKeys";
 import { contextCommands } from "../commands/quickActions";
 import type { Command as QuickCommand, Ctx } from "../commands/registry";
 import { copyButton, originOf, type LspDiagnostic } from "./diagnostics";
+import { tr } from "../lib/i18n.ts";
 
 // Code actions (jet-01 Main: the corrections under the diagnostic, a light bulb, `Alt ↵` on the first).
 // The library has none: the list is ours and edits are applied by the core (`lsp_apply_edit`). Alt+Entrée's list
@@ -59,7 +60,7 @@ async function fetchActions(view: EditorView, from: number, to: number, diagnost
     return (actions ?? []).filter((a) => isCommand(a) || !a.disabled).sort((a, b) => rank(a) - rank(b));
   } catch (e) {
     // ContentModified (-32801): the text changed meanwhile. A hover stays quiet.
-    if (invoked && (e as { code?: number })?.code !== -32801) plugin.reportError("Corrections indisponibles", e);
+    if (invoked && (e as { code?: number })?.code !== -32801) plugin.reportError(tr("codeActions.fixes_unavailable"), e);
     return [];
   }
 }
@@ -83,7 +84,7 @@ async function run(view: EditorView, action: Action) {
     if (a.edit) await applyEdit(view, a.edit);
     if (a.command) await execute(client, a.command);
   } catch (e) {
-    plugin.reportError("Correction non appliquée", e);
+    plugin.reportError(tr("codeActions.fix_not_applied"), e);
   }
 }
 
@@ -111,10 +112,10 @@ function ActionList({ actions, commands = [], selected, apply, runCommand }: {
 }) {
   // The keys of the first correction (as the hover card applies it): Alt+Entrée unless the user changed them.
   const b = bindingOf("quickFix");
-  const keys = b ? comboKeys(b, isMac).map((k) => (k === "Entrée" ? "↵" : k)) : [];
+  const keys = b ? comboKeys(b, isMac).map((k) => (k === tr("keys.enter") ? "↵" : k)) : [];
   return (
-    <div className="cm-lsp-actions" role="listbox" aria-label="Corrections et actions">
-      {!actions.length && !commands.length && <div className="cm-lsp-action">Aucune action disponible</div>}
+    <div className="cm-lsp-actions" role="listbox" aria-label={tr("codeActions.fixes_and_actions")}>
+      {!actions.length && !commands.length && <div className="cm-lsp-action">{tr("codeActions.no_action_available")}</div>}
       {actions.map((a, i) => (
         // mousedown: the editor keeps the focus (and the hover tooltip stays until applied).
         <div key={i} role="option" aria-selected={i === selected} className="cm-lsp-action" onMouseDown={(e) => { e.preventDefault(); apply(a); }}>
@@ -267,7 +268,7 @@ class BulbMarker extends GutterMarker {
   toDOM(view: EditorView) {
     const el = document.createElement("span");
     // Read when pointed at: the keys in use, even changed since the marker was drawn.
-    const title = () => { el.title = `Afficher les corrections (${shortcutLabel("quickFix", isMac)})`; };
+    const title = () => { el.title = tr("codeActions.show_fixes", { value: shortcutLabel("quickFix", isMac) }); };
     title();
     el.addEventListener("mouseenter", title);
     el.addEventListener("mousedown", (e) => { e.preventDefault(); quickFix(view); });

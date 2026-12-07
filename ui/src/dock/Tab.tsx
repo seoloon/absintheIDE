@@ -16,6 +16,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { useCompareWith } from "../git/compare";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { countProblems } from "../lsp/problems";
+import { tr } from "../lib/i18n.ts";
 
 const pill = "h-4 py-0 font-semibold tracking-[0.04em]";
 
@@ -71,14 +72,14 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       { type: "separator", key: "s-path" },
       compare.menu(path),
       compare.history(path),
-      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
-      { type: "item", icon: ListTree, key: "reveal", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(path) },
+      { type: "item", icon: Copy, key: "path", label: tr("tab.copy_path"), onSelect: () => void copyText(path, fail) },
+      { type: "item", icon: ListTree, key: "reveal", label: tr("tab.reveal_in_the_ide_explorer"), onSelect: () => revealFile(path) },
     ];
     const items: MenuEntry[] = [
-      { type: "label", key: "l", label: "Envoyer vers la fenêtre…" },
+      { type: "label", key: "l", label: tr("tab.send_to_window") },
       ...others.map((w): MenuEntry => ({ type: "item", icon: AppWindow, key: w, label: w, onSelect: () => void core.movePanel(id, self, w, null) })),
       {
-        type: "item", icon: SquareArrowOutUpRight, key: "new", label: "Nouvelle fenêtre",
+        type: "item", icon: SquareArrowOutUpRight, key: "new", label: tr("tab.new_window"),
         onSelect: async () => {
           const w = await core.newWindow(self, false);
           await core.movePanel(id, self, w, null);
@@ -86,10 +87,10 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       },
       ...(info?.kind.type === "editor" ? editorItems(withRootSeparator(info.kind.path, workspace.root)) : []),
       { type: "separator", key: "s" },
-      { type: "item", icon: X, key: "close", label: "Fermer", shortcut: shortcut("closeTab"), onSelect: () => void closeTab() },
-      { type: "item", icon: CopyX, key: "others", label: "Fermer les autres", disabled: tabs.length < 2, onSelect: () => void closeTabs("others") },
-      { type: "item", icon: ArrowRightToLine, key: "right", label: "Fermer les onglets à droite", disabled: tabs[tabs.length - 1]?.id === id, onSelect: () => void closeTabs("right") },
-      { type: "item", icon: XSquare, key: "all", label: "Tout fermer", onSelect: () => void closeTabs("all") },
+      { type: "item", icon: X, key: "close", label: tr("tab.close"), shortcut: shortcut("closeTab"), onSelect: () => void closeTab() },
+      { type: "item", icon: CopyX, key: "others", label: tr("tab.close_others"), disabled: tabs.length < 2, onSelect: () => void closeTabs("others") },
+      { type: "item", icon: ArrowRightToLine, key: "right", label: tr("tab.close_tabs_to_the_right"), disabled: tabs[tabs.length - 1]?.id === id, onSelect: () => void closeTabs("right") },
+      { type: "item", icon: XSquare, key: "all", label: tr("tab.close_all"), onSelect: () => void closeTabs("all") },
     ];
     if (info?.kind.type === "editor") items.push(...pluginMenu("editor-tab", languageId(info.kind.path), { window: windowLabel, file: withRootSeparator(info.kind.path, workspace.root) }));
     menu.open(pos, items);
@@ -121,7 +122,7 @@ export function Tab(props: IDockviewPanelHeaderProps<{ info: PanelInfo }>) {
       {info?.kind.type === "problems" && <ProblemCounts />}
       <button
         type="button"
-        aria-label={dirty ? `Fermer ${title} (non enregistré)` : `Fermer ${title}`}
+        aria-label={dirty ? tr("tab.close_not_saved", { title }) : tr("tab.close_2", { title })}
         className="relative flex size-4 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-hover hover:text-text"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); void closeTab(); }}

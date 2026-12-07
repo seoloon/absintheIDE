@@ -1,6 +1,7 @@
 //! A static, signed list of plugins and their versions (`index.json` + `index.json.minisig`). Nothing in it is trusted
 //! before its signature is checked, and no package before its SHA-256 matches.
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -55,7 +56,7 @@ pub struct Update {
 
 /// `key`: the base64 line of a minisign public key.
 pub fn verify(json: &[u8], signature: &str, key: &str) -> Result<Index, String> {
-    let refused = |e: &dyn std::fmt::Display| format!("index refusé : {e}");
+    let refused = |e: &dyn std::fmt::Display| tr!("rs.plugins.index.index_refused", e = e);
     let key = minisign_verify::PublicKey::from_base64(key.trim()).map_err(|e| refused(&e))?;
     let signature = minisign_verify::Signature::decode(signature).map_err(|e| refused(&e))?;
     key.verify(json, &signature, false).map_err(|e| refused(&e))?;
@@ -67,7 +68,7 @@ fn hex(data: &[u8]) -> String {
 }
 
 pub fn check(package: &[u8], sha256: &str) -> Result<(), String> {
-    if hex(package).eq_ignore_ascii_case(sha256) { Ok(()) } else { Err("paquet refusé : son empreinte n'est pas celle de l'index".into()) }
+    if hex(package).eq_ignore_ascii_case(sha256) { Ok(()) } else { Err(tr!("rs.plugins.index.package_refused_its_hash_is").into()) }
 }
 
 /// Adds (or replaces) `package`'s version, to be served at `url`.
@@ -123,11 +124,11 @@ impl Index {
                 out.push(moved);
                 continue;
             }
-            let version = self.find(&id).and_then(|p| p.best(&req)).ok_or_else(|| format!("{id} {req} : introuvable dans l'index"))?;
+            let version = self.find(&id).and_then(|p| p.best(&req)).ok_or_else(|| tr!("rs.plugins.index.not_found_in_the_index", id = id, req = req))?;
             todo.extend(version.dependencies.iter().map(|(i, r)| (i.clone(), r.clone())));
             out.push((id, version.clone()));
             if out.len() > 100 {
-                return Err("trop de dépendances".into());
+                return Err(tr!("rs.plugins.index.too_many_dependencies").into());
             }
         }
         out.reverse();

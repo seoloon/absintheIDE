@@ -8,6 +8,7 @@ import type { PanelInfo } from "../dock/types";
 import type { DiffSide } from "./diffSides";
 import { setHistoryPath, useGit } from "./gitStore";
 import { Clipboard, FileText, GitBranch, GitCommitHorizontal, GitCompareArrows, History } from "lucide-react";
+import { tr } from "../lib/i18n.ts";
 
 /** `abs` from the repository root (`/`-separated), or `null` outside it (Windows paths compared without case). */
 export function repoPath(abs: string, root: string | null | undefined): string | null {
@@ -48,7 +49,7 @@ export function usePicker() {
     new Promise<string | null>((resolve) => setReq({ title, placeholder, items, free, resolve })), []);
   const element = req && (
     <CommandPalette
-      labels={{ placeholder: req.placeholder, search: req.title, results: req.title, noResults: "Aucun résultat", escape: "Échap" }}
+      labels={{ placeholder: req.placeholder, search: req.title, results: req.title, noResults: tr("compare.no_result"), escape: tr("compare.esc") }}
       // The palette closes before running the chosen item: « dismissed » is decided after it.
       onClose={() => { setReq(null); void Promise.resolve().then(() => req.resolve(null)); }}
       groups={(q) => {
@@ -56,7 +57,7 @@ export function usePicker() {
         const item = (i: PickItem) => ({ key: i.key, label: i.label, hint: i.hint, run: () => req.resolve(i.key) });
         const typed = query && req.free?.(q.trim());
         return [
-          ...(typed ? [{ title: "Révision saisie", items: [item(typed)] }] : []),
+          ...(typed ? [{ title: tr("compare.typed_revision"), items: [item(typed)] }] : []),
           { title: req.title, items: req.items.filter((i) => i.label.toLowerCase().includes(query)).slice(0, 300).map(item) },
         ];
       }}
@@ -74,8 +75,8 @@ export function useCompareFiles() {
   const compare = async (title: string, load: () => Promise<string[]>, sides: (path: string) => [DiffSide, DiffSide]) => {
     const files = await load().catch((e) => { void fail(e); return null; });
     if (!files) return;
-    if (!files.length) return void dialogs.confirm({ title, body: "Aucun fichier ne diffère.", confirmLabel: "Fermer", destructive: false });
-    const path = files.length === 1 ? files[0] : await pick(title, "Fichier à comparer", files.map((f) => ({ key: f, label: f })));
+    if (!files.length) return void dialogs.confirm({ title, body: tr("compare.no_file_differs"), confirmLabel: tr("compare.close"), destructive: false });
+    const path = files.length === 1 ? files[0] : await pick(title, tr("compare.file_to_compare"), files.map((f) => ({ key: f, label: f })));
     if (path) openDiff(...sides(path));
   };
   return { compare, element };
@@ -100,13 +101,13 @@ export function useCompareWith() {
     if (other) openDiff({ kind: "file", path: other }, { kind: "worktree", path: abs });
   };
   const withClipboard = (abs: string) => navigator.clipboard.readText().then(
-    (text) => openDiff({ kind: "text", label: "Presse-papiers", text }, { kind: "worktree", path: abs }),
+    (text) => openDiff({ kind: "text", label: tr("compare.clipboard"), text }, { kind: "worktree", path: abs }),
     fail,
   );
   const withBranchOrCommit = async (abs: string) => {
     const branches = await core.gitBranches(windowLabel).catch(() => []);
-    const items = branches.map((b) => ({ key: b.name, label: b.name, hint: b.head ? "actuelle" : b.remote ? "distante" : undefined }));
-    const rev = await pick("Branches", "Branche, ou hash d’un commit", items, (q) => (/^[0-9a-f]{4,40}$/i.test(q) ? { key: q, label: `Commit ${q}` } : null));
+    const items = branches.map((b) => ({ key: b.name, label: b.name, hint: b.head ? tr("compare.current") : b.remote ? tr("compare.remote") : undefined }));
+    const rev = await pick(tr("compare.branches"), tr("compare.branch_or_a_commit_hash"), items, (q) => (/^[0-9a-f]{4,40}$/i.test(q) ? { key: q, label: `Commit ${q}` } : null));
     if (rev) withRev(abs, rev);
   };
 
@@ -114,13 +115,13 @@ export function useCompareWith() {
   const menu = (abs: string): MenuEntry => {
     const inRepo = repoPath(abs, root) !== null && !!info?.status;
     return {
-      type: "submenu", icon: GitCompareArrows, key: "compare", label: "Comparer avec…",
+      type: "submenu", icon: GitCompareArrows, key: "compare", label: tr("compare.compare_with"),
       items: [
         { type: "item", icon: GitCommitHorizontal, key: "head", label: "HEAD", disabled: !inRepo, onSelect: () => withRev(abs, "HEAD") },
-        { type: "item", icon: GitBranch, key: "rev", label: "Une branche ou un commit…", disabled: !inRepo, onSelect: () => void withBranchOrCommit(abs) },
+        { type: "item", icon: GitBranch, key: "rev", label: tr("compare.a_branch_or_a_commit"), disabled: !inRepo, onSelect: () => void withBranchOrCommit(abs) },
         { type: "separator", key: "s" },
-        { type: "item", icon: FileText, key: "file", label: "Un fichier…", onSelect: () => void withFile(abs) },
-        { type: "item", icon: Clipboard, key: "clip", label: "Le presse-papiers", onSelect: () => void withClipboard(abs) },
+        { type: "item", icon: FileText, key: "file", label: tr("compare.a_file"), onSelect: () => void withFile(abs) },
+        { type: "item", icon: Clipboard, key: "clip", label: tr("compare.the_clipboard"), onSelect: () => void withClipboard(abs) },
       ],
     };
   };
@@ -128,7 +129,7 @@ export function useCompareWith() {
   const history = (abs: string): MenuEntry => {
     const path = repoPath(abs, root);
     return {
-      type: "item", icon: History, key: "history", label: "Historique du fichier", disabled: !path || !info?.status,
+      type: "item", icon: History, key: "history", label: tr("compare.file_history"), disabled: !path || !info?.status,
       onSelect: () => { if (path) { setHistoryPath(path); showPanel("history"); } },
     };
   };

@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import type { DialogsValue } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
+import { tr } from "../lib/i18n.ts";
 
 /** Asks for a folder, then where to open it when this window already has a project. */
 export async function chooseAndOpenProject(windowLabel: string, hasProject: boolean, dialogs: DialogsValue, path?: string) {
@@ -9,10 +10,10 @@ export async function chooseAndOpenProject(windowLabel: string, hasProject: bool
   let target: "thisWindow" | "newWindow" = "thisWindow";
   if (hasProject) {
     const answer = await dialogs.confirm({
-      title: "Où ouvrir ce projet ?",
-      body: "« Dans cette fenêtre » ferme le projet actuel (et ses autres fenêtres).",
-      confirmLabel: "Nouvelle fenêtre",
-      altLabel: "Dans cette fenêtre",
+      title: tr("openProject.where_to_open_this_project"),
+      body: tr("openProject.in_this_window_closes_the"),
+      confirmLabel: tr("openProject.new_window"),
+      altLabel: tr("openProject.in_this_window"),
       destructive: false,
     });
     if (answer === false) return;
@@ -29,7 +30,7 @@ export async function chooseAndOpenProject(windowLabel: string, hasProject: bool
   try {
     await core.openProject(folder, windowLabel, target);
   } catch (e) {
-    await dialogs.confirm({ title: "Impossible d'ouvrir le projet", body: String(e), confirmLabel: "Fermer", destructive: false });
+    await dialogs.confirm({ title: tr("openProject.cannot_open_the_project"), body: String(e), confirmLabel: tr("openProject.close"), destructive: false });
   }
 }
 
@@ -39,11 +40,11 @@ export async function closeProjectAsking(windowLabel: string, dialogs: DialogsVa
   if ((check.dirty.length || check.running.length) && (await confirmLoss(dialogs, check.dirty, check.running))) await core.closeProject(windowLabel, true);
 }
 
-export async function confirmLoss(dialogs: DialogsValue, dirty: string[], running: string[], title = "Fermer le projet quand même ?"): Promise<boolean> {
+export async function confirmLoss(dialogs: DialogsValue, dirty: string[], running: string[], title = tr("openProject.close_the_project_anyway")): Promise<boolean> {
   const lines = [
-    ...dirty.map((d) => `Non enregistré : ${d}`),
-    ...running.map((r) => `Processus en cours : ${r}`),
+    ...dirty.map((d) => tr("openProject.not_saved", { d })),
+    ...running.map((r) => tr("openProject.running_processes", { r })),
   ];
-  const ok = await dialogs.confirm({ title, body: lines.join("\n"), confirmLabel: "Fermer sans enregistrer" });
+  const ok = await dialogs.confirm({ title, body: lines.join("\n"), confirmLabel: tr("openProject.close_without_saving") });
   return ok === true;
 }

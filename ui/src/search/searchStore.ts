@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { tr, trn } from "../lib/i18n.ts";
 
 /** `absinthe_search::LineMatch`: 0-based line, its text (cut at 2 000 characters), matches in UTF-16 units. */
 export interface LineMatch { line: number; text: string; ranges: [number, number][] }
@@ -59,9 +60,8 @@ export function rowsOf(files: readonly FileMatches[], folded: ReadonlySet<string
 
 /** « 7 résultats dans 3 fichiers ». */
 export function summaryText(r: Results): string {
-  if (!r.matchCount) return "Aucun résultat";
-  const s = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
-  return `${s(r.matchCount, "résultat")} dans ${s(r.fileCount, "fichier")}`;
+  if (!r.matchCount) return tr("searchStore.no_result");
+  return tr("searchStore.in", { results: trn("count.result", r.matchCount), files: trn("count.file", r.fileCount) });
 }
 
 /** Where a result line starts to be shown: its indentation dropped, and a long text before the first match cut (the

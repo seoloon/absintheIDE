@@ -10,6 +10,7 @@ import { codeActions, quickFix } from "./codeActions";
 import { inlayHints } from "./inlayHints";
 import { editorShortcuts } from "../workbench/editorKeys";
 import { lspReport, type LspReport } from "./clients";
+import { tr } from "../lib/i18n.ts";
 
 export type LspCommandId = "completion" | "signature" | "definition" | "references" | "format" | "rename" | "quickFix";
 
@@ -49,7 +50,7 @@ export async function showSlintPreview(view: EditorView): Promise<void> {
   try {
     await plugin.client.request("workspace/executeCommand", { command: "slint/showPreview", arguments: [plugin.uri, ""] });
   } catch (e) {
-    plugin.reportError("Aperçu Slint impossible", e);
+    plugin.reportError(tr("extensions.cannot_preview_slint"), e);
   }
 }
 

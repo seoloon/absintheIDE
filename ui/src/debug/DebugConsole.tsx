@@ -7,6 +7,7 @@ import { CallStackPanel } from "./CallStackPanel";
 import { VariablesPanel } from "./VariablesPanel";
 import { clearConsole, current, evaluate, useDebug } from "./session";
 import { Copy, Eraser } from "lucide-react";
+import { tr } from "../lib/i18n.ts";
 
 const COLOR: Record<string, string> = { stderr: "text-danger", console: "text-text-muted", input: "text-text-muted", result: "text-[var(--absinthe-syntax-string)]", important: "text-accent-2" };
 
@@ -32,9 +33,9 @@ export function DebugConsole(props: IDockviewPanelProps) {
     const sel = window.getSelection();
     const selected = sel && body.current?.contains(sel.anchorNode) ? sel.toString() : "";
     menu.open(e, [
-      { type: "item", icon: Copy, key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", icon: Copy, key: "all", label: "Copier toute la console", disabled: !text, onSelect: () => void copyText(text, fail) },
-      { type: "item", icon: Eraser, key: "clear", label: "Effacer la console", disabled: !text, onSelect: clearConsole },
+      { type: "item", icon: Copy, key: "sel", label: tr("debugConsole.copy_selection"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: Copy, key: "all", label: tr("debugConsole.copy_the_whole_console"), disabled: !text, onSelect: () => void copyText(text, fail) },
+      { type: "item", icon: Eraser, key: "clear", label: tr("debugConsole.clear_console"), disabled: !text, onSelect: clearConsole },
     ]);
   };
 
@@ -48,7 +49,7 @@ export function DebugConsole(props: IDockviewPanelProps) {
       >
         {v.console.length
           ? v.console.map((o, i) => <span key={i} className={COLOR[o.category ?? ""] ?? ""}>{o.output}</span>)
-          : <span className="text-text-muted">Rien pour l’instant : la sortie du programme débogué s’affiche ici.</span>}
+          : <span className="text-text-muted">{tr("debugConsole.nothing_yet_the_debugged_program")}</span>}
       </pre>
       <form
         className="flex h-9 shrink-0 items-center gap-2 border-t border-border px-4"
@@ -61,11 +62,11 @@ export function DebugConsole(props: IDockviewPanelProps) {
       >
         <span className="font-mono text-[12px] text-text-muted">›</span>
         <input
-          aria-label="Évaluer une expression"
+          aria-label={tr("debugConsole.evaluate_an_expression")}
           value={line}
           disabled={!session}
           onChange={(e) => setLine(e.target.value)}
-          placeholder={session ? (v.frame ? `Évaluer dans ${v.frame.name}` : "Évaluer une expression") : "Aucune session de débogage"}
+          placeholder={session ? (v.frame ? tr("debugConsole.evaluate_in", { name: v.frame.name }) : tr("debugConsole.evaluate_an_expression")) : tr("debugConsole.no_debug_session")}
           className="selectable min-w-0 flex-1 bg-transparent font-mono text-[12px] text-text outline-none placeholder:text-text-muted disabled:opacity-60"
         />
       </form>
@@ -83,8 +84,8 @@ export function DebugPanel(props: IDockviewPanelProps) {
   return (
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className={heading}>
-        <span className="flex-1 truncate">Pile d’appels</span>
-        {session && <span className="normal-case tracking-normal">{v.active != null ? "Arrêté" : "En cours"}</span>}
+        <span className="flex-1 truncate">{tr("debugConsole.call_stack")}</span>
+        {session && <span className="normal-case tracking-normal">{v.active != null ? tr("debugConsole.stopped") : tr("debugConsole.running")}</span>}
       </PanelHeading>
       <div className="flex max-h-[40%] min-h-[96px] flex-col">
         <CallStackPanel />

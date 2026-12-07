@@ -2,6 +2,7 @@
 //! ignores `documentChanges` and files that are not open, so the core applies them to its documents.
 //! Everything is validated before anything is written: an edit applies whole or not at all.
 
+use absinthe_i18n::tr;
 use std::fmt;
 
 use absinthe_core::changeset::Rope;
@@ -23,10 +24,10 @@ pub enum EditError {
 impl fmt::Display for EditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            EditError::Malformed(what) => write!(f, "modification illisible ({what})"),
-            EditError::Overlap => write!(f, "des modifications se chevauchent"),
-            EditError::Stale(uri) => write!(f, "{uri} a changé depuis la demande : rien n'a été modifié"),
-            EditError::Unsupported(kind) => write!(f, "opération sur les fichiers non prise en charge ({kind})"),
+            EditError::Malformed(what) => write!(f, "{}", tr!("rs.lsp.edit.unreadable_change", what = what)),
+            EditError::Overlap => f.write_str(tr!("rs.lsp.edit.changes_overlap")),
+            EditError::Stale(uri) => write!(f, "{}", tr!("rs.lsp.edit.changed_since_the_request_nothing", uri = uri)),
+            EditError::Unsupported(kind) => write!(f, "{}", tr!("rs.lsp.edit.unsupported_file_operation", kind = kind)),
         }
     }
 }

@@ -2,6 +2,7 @@
 //! the IDE did not write on this machine (a cloned repository's) runs only after its command was shown and allowed:
 //! remembered by fingerprint, per project (`persist::RUN_APPROVED`, the same store as `launch.toml`'s).
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -62,7 +63,7 @@ impl RunConfigs {
     /// The file's text ("" when absent).
     pub async fn read(fs: &dyn Fs, root: &Path) -> Result<String, String> {
         match fs.read(&root.join(FILE)).await {
-            Ok(b) => String::from_utf8(b).map_err(|_| format!("{FILE} n'est pas en UTF-8")),
+            Ok(b) => String::from_utf8(b).map_err(|_| tr!("rs.project.run_config.is_not_utf_8", file = FILE)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
             Err(e) => Err(format!("{FILE} : {e}")),
         }
@@ -76,7 +77,7 @@ impl RunConfigs {
     /// The text `save` writes: the file as it is (comments kept), then `config`. A name already there is refused.
     pub fn appended(current: &str, config: &RunConfig) -> Result<String, String> {
         if Self::parse(current)?.runs.iter().any(|r| r.name == config.name) {
-            return Err(format!("Une configuration « {} » existe déjà dans {FILE}.", config.name));
+            return Err(tr!("rs.project.run_config.a_configuration_already_exists_in", a0 = config.name, file = FILE));
         }
         let mut text = current.to_string();
         if !text.is_empty() {

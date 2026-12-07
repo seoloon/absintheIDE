@@ -3,6 +3,7 @@ import { ViewPlugin } from "@codemirror/view";
 import { setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { diagnosticText, type LocatedDiagnostic } from "./diagnosticText.ts";
 import type { Fail } from "../lib/clipboard.ts";
+import { tr } from "../lib/i18n.ts";
 
 interface Position { line: number; character: number }
 /** An LSP `Diagnostic` (positions in UTF-16 code units, like CodeMirror's). */
@@ -49,8 +50,8 @@ export function copyButton(item: LocatedDiagnostic, root: string, fail: Fail): H
   const b = document.createElement("button");
   b.type = "button";
   b.className = "cm-diagnostic-copy";
-  b.title = "Copier";
-  b.setAttribute("aria-label", "Copier le problème");
+  b.title = tr("diagnostics.copy");
+  b.setAttribute("aria-label", tr("diagnostics.copy_problem"));
   b.addEventListener("mousedown", (e) => e.preventDefault()); // the editor keeps the focus and the card stays
   b.addEventListener("click", () => void navigator.clipboard.writeText(diagnosticText(item, root)).then(() => {
     b.classList.add("cm-diagnostic-copied");

@@ -1,4 +1,5 @@
 //! The engine's HTTP API through `bollard`: state, actions, events, logs, statistics, `exec`, inspection.
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 
 use bollard::Docker;
@@ -31,7 +32,7 @@ impl Engine {
     /// `npipe://`, `unix://` or `tcp://`; `ssh://` is the IDE's SSH connection's job.
     pub fn connect(endpoint: &str) -> Result<Engine, DockerError> {
         if let Some(name) = endpoint.strip_prefix("dial://") {
-            let dial = crate::dial::find(name).ok_or_else(|| DockerError::Unreachable { message: format!("« {name} » n'est pas connecté") })?;
+            let dial = crate::dial::find(name).ok_or_else(|| DockerError::Unreachable { message: tr!("rs.docker.engine.is_not_connected", name = name) })?;
             let mut builder = hyper_util::client::legacy::Client::builder(hyper_util::rt::TokioExecutor::new());
             builder.pool_max_idle_per_host(0);
             let client = std::sync::Arc::new(builder.build(crate::dial::Connector(dial)));

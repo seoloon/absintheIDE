@@ -4,22 +4,23 @@ import { core } from "../lib/core";
 import { useFail } from "../lib/clipboard";
 import { useWorkbench } from "../workbench/context";
 import { startOp, type GitOp } from "./gitStore";
+import { tr, trn } from "../lib/i18n.ts";
 
 type Dialogs = ReturnType<typeof useDialogs>;
 
 /** The confirmation's title and button, by operation (conception §2.5: the loss is named). */
 function wording(op: GitOp): [string, string] {
   switch (op.kind) {
-    case "discard": return [op.paths.length === 1 ? `Rejeter les modifications de « ${op.paths[0]} » ?` : "Rejeter les modifications ?", "Rejeter"];
-    case "deleteBranch": return [`Supprimer la branche « ${op.name} » ?`, "Supprimer"];
-    case "stashDrop": return [`Supprimer stash@{${op.index}} ?`, "Supprimer"];
-    case "worktreeRemove": return ["Supprimer ce worktree ?", "Supprimer"];
-    case "checkout": return [`Basculer sur ${/^[0-9a-f]{40}$/.test(op.target) ? op.target.slice(0, 7) : op.target} ?`, "Basculer"];
-    case "reset": return [`Réinitialiser la branche sur ${op.to.slice(0, 7)} (${op.mode}) ?`, "Réinitialiser"];
-    case "removeRemote": return [`Supprimer le remote « ${op.name} » ?`, "Supprimer"];
-    case "push": return ["Pousser avec --force-with-lease ?", "Pousser"];
-    case "takeSide": return [`Prendre la version ${op.side === "ours" ? "nôtre" : "leur"} ?`, "Remplacer"];
-    default: return ["Continuer ?", "Continuer"];
+    case "discard": return [op.paths.length === 1 ? tr("confirmLoss.discard_changes_to", { value: op.paths[0] }) : tr("confirmLoss.discard_changes"), tr("confirmLoss.discard")];
+    case "deleteBranch": return [tr("confirmLoss.delete_branch", { name: op.name }), tr("confirmLoss.delete")];
+    case "stashDrop": return [tr("confirmLoss.drop_stash", { index: op.index }), tr("confirmLoss.drop")];
+    case "worktreeRemove": return [tr("confirmLoss.remove_this_worktree"), tr("confirmLoss.remove")];
+    case "checkout": return [tr("confirmLoss.switch_to", { value: /^[0-9a-f]{40}$/.test(op.target) ? op.target.slice(0, 7) : op.target }), tr("confirmLoss.switch")];
+    case "reset": return [tr("confirmLoss.reset_the_branch_to", { value: op.to.slice(0, 7), mode: op.mode }), tr("confirmLoss.reset")];
+    case "removeRemote": return [tr("confirmLoss.remove_remote", { name: op.name }), tr("confirmLoss.remove")];
+    case "push": return [tr("confirmLoss.push_with_force_with_lease"), tr("confirmLoss.push")];
+    case "takeSide": return [tr(op.side === "ours" ? "confirmLoss.take_ours" : "confirmLoss.take_theirs"), tr("confirmLoss.replace")];
+    default: return [tr("confirmLoss.continue"), tr("confirmLoss.continue_2")];
   }
 }
 
@@ -36,7 +37,7 @@ export async function confirmGitLoss(dialogs: Dialogs, windowLabel: string, op: 
       {shown.length > 0 && (
         <ul className="selectable max-h-48 overflow-auto font-mono text-[12px] text-text-muted">
           {shown.map((f) => <li key={f}>{f}</li>)}
-          {loss.files.length > shown.length && <li>… et {loss.files.length - shown.length} autre(s)</li>}
+          {loss.files.length > shown.length && <li>{tr("confirmLoss.and")}{" "}{loss.files.length - shown.length}{" "}{tr("confirmLoss.more")}</li>}
         </ul>
       )}
     </div>
@@ -49,9 +50,9 @@ export async function confirmGitLoss(dialogs: Dialogs, windowLabel: string, op: 
 export async function confirmMarkers(dialogs: Dialogs, count: number | null): Promise<boolean> {
   if (count === 0) return true;
   const ok = await dialogs.confirm({
-    title: count === null ? "Impossible de vérifier les marqueurs de conflit" : `Il reste ${count} conflit${count > 1 ? "s" : ""} dans ce fichier`,
-    body: "Ses marqueurs <<<<<<< ======= >>>>>>> seraient enregistrés dans le commit.",
-    confirmLabel: "Marquer quand même",
+    title: count === null ? tr("confirmLoss.cannot_check_the_conflict_markers") : trn("confirmLoss.markers_left", count),
+    body: tr("confirmLoss.its_markers_would_be_saved"),
+    confirmLabel: tr("confirmLoss.mark_anyway"),
   });
   return ok === true;
 }

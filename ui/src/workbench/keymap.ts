@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n.ts";
 /** Default shortcuts (`Mod` = Cmd on macOS, Ctrl elsewhere), the single source of the default combinations; the
  * user's `keybindings.json` changes them (`keybindings.ts`). Matching, tooltips, menus and « Réglages › Raccourcis »
  * all read the bindings in use (`effectiveBindings`). */
@@ -24,89 +25,89 @@ export type Scope = "window" | "editor" | "terminal" | "sql";
 export interface Binding { id: ShortcutId; label: string; key: string; code?: string; display?: string; mod?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean; scope?: Scope }
 
 export const BINDINGS: Binding[] = [
-  { id: "save", label: "Enregistrer", key: "s", mod: true },
-  { id: "find", label: "Rechercher / remplacer dans le fichier", key: "f", mod: true },
-  { id: "closeTab", label: "Fermer l’onglet", key: "w", mod: true },
-  { id: "nextTab", label: "Onglet suivant", key: "tab", display: "Tab", ctrl: true },
-  { id: "prevTab", label: "Onglet précédent", key: "tab", display: "Tab", ctrl: true, shift: true },
+  { id: "save", label: tr("keymap.save"), key: "s", mod: true },
+  { id: "find", label: tr("keymap.find_replace_in_file"), key: "f", mod: true },
+  { id: "closeTab", label: tr("keymap.close_tab"), key: "w", mod: true },
+  { id: "nextTab", label: tr("keymap.next_tab"), key: "tab", display: "Tab", ctrl: true },
+  { id: "prevTab", label: tr("keymap.previous_tab"), key: "tab", display: "Tab", ctrl: true, shift: true },
   // The key left of 1 (« ` » on QWERTY, « ² » on AZERTY, where « ` » needs AltGr), as in VS Code.
-  { id: "newTerminal", label: "Nouveau terminal", key: "`", code: "Backquote", ctrl: true },
-  { id: "newWindow", label: "Nouvelle fenêtre", key: "n", mod: true, shift: true },
-  { id: "openProject", label: "Ouvrir un dossier…", key: "o", mod: true },
-  { id: "preview", label: "Aperçu Markdown / Slint", key: "v", mod: true, shift: true },
-  { id: "settings", label: "Réglages", key: ",", mod: true },
-  { id: "help", label: "Aide", key: "f1", display: "F1" },
+  { id: "newTerminal", label: tr("keymap.new_terminal"), key: "`", code: "Backquote", ctrl: true },
+  { id: "newWindow", label: tr("keymap.new_window"), key: "n", mod: true, shift: true },
+  { id: "openProject", label: tr("keymap.open_a_folder"), key: "o", mod: true },
+  { id: "preview", label: tr("keymap.markdown_slint_preview"), key: "v", mod: true, shift: true },
+  { id: "settings", label: tr("keymap.settings"), key: ",", mod: true },
+  { id: "help", label: tr("keymap.help"), key: "f1", display: "F1" },
   // A letter (no AltGr on any layout).
-  { id: "pluginsPanel", label: "Réglages › Plugins", key: "x", mod: true, shift: true },
+  { id: "pluginsPanel", label: tr("keymap.settings_plugins"), key: "x", mod: true, shift: true },
   // A letter: matched on the character (« M » is on the « ; » key of AZERTY).
-  { id: "problems", label: "Problèmes", key: "m", mod: true, shift: true },
+  { id: "problems", label: tr("keymap.problems"), key: "m", mod: true, shift: true },
   // `key` is `KeyboardEvent.key` lowercased, as matched.
-  { id: "cargoBuild", label: "Compiler avec Cargo", key: "f9", display: "F9", mod: true },
+  { id: "cargoBuild", label: tr("keymap.build_with_cargo"), key: "f9", display: "F9", mod: true },
   // A letter (no AltGr on any layout); CodeMirror's Shift-Mod-g (previous match) yields to the window.
-  { id: "gitPanel", label: "Panneau Git", key: "g", mod: true, shift: true },
+  { id: "gitPanel", label: tr("keymap.git_panel"), key: "g", mod: true, shift: true },
   // A letter as well (no AltGr on any layout).
-  { id: "gitHistory", label: "Historique Git", key: "h", mod: true, shift: true },
+  { id: "gitHistory", label: tr("keymap.git_history"), key: "h", mod: true, shift: true },
   // A letter (no AltGr on any layout); CodeMirror binds nothing on it.
-  { id: "searchPanel", label: "Rechercher dans le projet", key: "f", mod: true, shift: true },
+  { id: "searchPanel", label: tr("keymap.search_in_project"), key: "f", mod: true, shift: true },
   // A letter (no AltGr on any layout), bound by none of CodeMirror's keymaps; D is « Bases de données » (phase 5).
-  { id: "depsPanel", label: "Panneau des dépendances", key: "j", mod: true, shift: true },
-  { id: "dbPanel", label: "Panneau des bases de données", key: "d", mod: true, shift: true },
+  { id: "depsPanel", label: tr("keymap.dependencies_panel"), key: "j", mod: true, shift: true },
+  { id: "dbPanel", label: tr("keymap.databases_panel"), key: "d", mod: true, shift: true },
   // A letter (no AltGr on any layout); not U as the plan said: on macOS Cmd+Maj+U is CodeMirror's « rétablir la sélection ».
   // D is « Bases de données », H « SSH et distant » (phase 5).
-  { id: "dockerPanel", label: "Panneau Docker", key: "o", mod: true, shift: true },
+  { id: "dockerPanel", label: tr("keymap.docker_panel"), key: "o", mod: true, shift: true },
   // The palette (letters: no AltGr on any layout). Ctrl+G is taken before CodeMirror's « occurrence suivante » (F3).
-  { id: "palette", label: "Rechercher ou lancer une commande", key: "k", mod: true },
-  { id: "quickOpen", label: "Aller au fichier", key: "p", mod: true },
-  { id: "commands", label: "Afficher toutes les commandes", key: "p", mod: true, shift: true },
-  { id: "goToLine", label: "Aller à la ligne", key: "g", mod: true },
+  { id: "palette", label: tr("keymap.search_or_run_a_command"), key: "k", mod: true },
+  { id: "quickOpen", label: tr("keymap.go_to_file"), key: "p", mod: true },
+  { id: "commands", label: tr("keymap.show_all_commands"), key: "p", mod: true, shift: true },
+  { id: "goToLine", label: tr("keymap.go_to_line"), key: "g", mod: true },
   // In the fields of « Rechercher »: Alt and a letter (never AltGr, which is Ctrl+Alt).
-  { id: "searchCase", label: "Respecter la casse (recherche)", key: "c", alt: true, scope: "editor" },
-  { id: "searchWord", label: "Mot entier (recherche)", key: "w", alt: true, scope: "editor" },
-  { id: "searchRegex", label: "Expression régulière (recherche)", key: "r", alt: true, scope: "editor" },
+  { id: "searchCase", label: tr("keymap.match_case_search"), key: "c", alt: true, scope: "editor" },
+  { id: "searchWord", label: tr("keymap.whole_word_search"), key: "w", alt: true, scope: "editor" },
+  { id: "searchRegex", label: tr("keymap.regular_expression_search"), key: "r", alt: true, scope: "editor" },
   // In the commit message field (« Git »).
-  { id: "commit", label: "Valider le commit", key: "enter", display: "Entrée", mod: true, scope: "editor" },
+  { id: "commit", label: tr("keymap.commit"), key: "enter", display: tr("keymap.enter"), mod: true, scope: "editor" },
   // In a diff (JetBrains' keys; F-keys are the same on every layout).
-  { id: "nextChange", label: "Bloc suivant (diff)", key: "f7", display: "F7", scope: "editor" },
-  { id: "prevChange", label: "Bloc précédent (diff)", key: "f7", display: "F7", shift: true, scope: "editor" },
+  { id: "nextChange", label: tr("keymap.next_hunk_diff"), key: "f7", display: "F7", scope: "editor" },
+  { id: "prevChange", label: tr("keymap.previous_hunk_diff"), key: "f7", display: "F7", shift: true, scope: "editor" },
   // Language servers. Ctrl (not Cmd) for the Space ones: Cmd+Space is Spotlight on macOS. Shift+Alt is not AltGr.
-  { id: "completion", label: "Suggestions de complétion", key: " ", display: "Espace", ctrl: true, scope: "editor" },
-  { id: "signature", label: "Signature de la fonction", key: " ", display: "Espace", ctrl: true, shift: true, scope: "editor" },
-  { id: "definition", label: "Aller à la définition", key: "F12", scope: "editor" },
-  { id: "references", label: "Rechercher les références", key: "F12", shift: true, scope: "editor" },
-  { id: "format", label: "Formater le document", key: "f", shift: true, alt: true, scope: "editor" },
-  { id: "rename", label: "Renommer le symbole", key: "F2", scope: "editor" },
-  { id: "quickFix", label: "Afficher les corrections", key: "Enter", display: "Entrée", alt: true, scope: "editor" },
+  { id: "completion", label: tr("keymap.completion_suggestions"), key: " ", display: tr("keymap.space"), ctrl: true, scope: "editor" },
+  { id: "signature", label: tr("keymap.function_signature"), key: " ", display: tr("keymap.space"), ctrl: true, shift: true, scope: "editor" },
+  { id: "definition", label: tr("keymap.go_to_definition"), key: "F12", scope: "editor" },
+  { id: "references", label: tr("keymap.find_references"), key: "F12", shift: true, scope: "editor" },
+  { id: "format", label: tr("keymap.format_document"), key: "f", shift: true, alt: true, scope: "editor" },
+  { id: "rename", label: tr("keymap.rename_symbol"), key: "F2", scope: "editor" },
+  { id: "quickFix", label: tr("keymap.show_fixes"), key: "Enter", display: tr("keymap.enter"), alt: true, scope: "editor" },
   // The terminal's suggestions: the editor's keys, in the terminal (its own scope: no conflict with « completion »).
-  { id: "terminalSuggest", label: "Afficher les suggestions (terminal)", key: " ", display: "Espace", ctrl: true, scope: "terminal" },
+  { id: "terminalSuggest", label: tr("keymap.show_suggestions_terminal"), key: " ", display: tr("keymap.space"), ctrl: true, scope: "terminal" },
   // In a SQL console (its own scope: Ctrl+Entrée is also the commit message's). Ctrl+F2, « Arrêter », stops its query.
-  { id: "sqlRun", label: "Exécuter l’instruction (SQL)", key: "Enter", display: "Entrée", mod: true, scope: "sql" },
-  { id: "sqlRunAll", label: "Exécuter tout le script (SQL)", key: "Enter", display: "Entrée", mod: true, shift: true, scope: "sql" },
+  { id: "sqlRun", label: tr("keymap.run_statement_sql"), key: "Enter", display: tr("keymap.enter"), mod: true, scope: "sql" },
+  { id: "sqlRunAll", label: tr("keymap.run_the_whole_script_sql"), key: "Enter", display: tr("keymap.enter"), mod: true, shift: true, scope: "sql" },
   // Debugging, as in VS Code (F-keys: the same on every layout). The window takes them before the webview, whose F5
   // would reload it. F5 starts the chosen configuration, or continues a stopped program.
-  { id: "debugStart", label: "Déboguer / Continuer", key: "f5", display: "F5" },
-  { id: "debugRun", label: "Lancer sans débogage", key: "f5", display: "F5", ctrl: true },
-  { id: "debugStop", label: "Arrêter le débogage", key: "f5", display: "F5", shift: true },
-  { id: "debugPause", label: "Mettre en pause", key: "f6", display: "F6" },
-  { id: "stepOver", label: "Pas à pas principal", key: "f10", display: "F10" },
-  { id: "stepInto", label: "Pas à pas détaillé (entrer)", key: "f11", display: "F11" },
-  { id: "stepOut", label: "Pas à pas sortant (sortir)", key: "f11", display: "F11", shift: true },
-  { id: "toggleBreakpoint", label: "Point d’arrêt (ajouter / retirer)", key: "F9", scope: "editor" },
+  { id: "debugStart", label: tr("keymap.debug_continue"), key: "f5", display: "F5" },
+  { id: "debugRun", label: tr("keymap.run_without_debugging"), key: "f5", display: "F5", ctrl: true },
+  { id: "debugStop", label: tr("keymap.stop_debugging"), key: "f5", display: "F5", shift: true },
+  { id: "debugPause", label: tr("keymap.pause"), key: "f6", display: "F6" },
+  { id: "stepOver", label: tr("keymap.step_over"), key: "f10", display: "F10" },
+  { id: "stepInto", label: tr("keymap.step_into"), key: "f11", display: "F11" },
+  { id: "stepOut", label: tr("keymap.step_out"), key: "f11", display: "F11", shift: true },
+  { id: "toggleBreakpoint", label: tr("keymap.breakpoint_add_remove"), key: "F9", scope: "editor" },
   // Tasks, as in JetBrains. Maj+F10 is also the keyboard's context menu: lists, trees and fields keep it (`keepsShiftF10`).
-  { id: "runTask", label: "Exécuter la tâche choisie", key: "f10", display: "F10", shift: true },
+  { id: "runTask", label: tr("keymap.run_the_chosen_task"), key: "f10", display: "F10", shift: true },
   // Also the agent's turn when an agent panel has the focus (one key, no second « Arrêter » binding: preflight F22).
-  { id: "stopTask", label: "Arrêter la tâche, le débogage ou le tour de l’agent", key: "f2", display: "F2", ctrl: true },
+  { id: "stopTask", label: tr("keymap.stop_the_task_debugging_or"), key: "f2", display: "F2", ctrl: true },
   // Agents (letters: no AltGr on any layout). Ctrl+Maj+K takes CodeMirror's « Supprimer la ligne » (validated by the
   // author, preflight F21; the one default conflict, `keybindings.test.ts`).
-  { id: "agentsDashboard", label: "Panneau Agents", key: "a", mod: true, shift: true },
-  { id: "askAgent", label: "Demander à l’agent", key: "k", mod: true, shift: true },
+  { id: "agentsDashboard", label: tr("keymap.agents_panel"), key: "a", mod: true, shift: true },
+  { id: "askAgent", label: tr("keymap.ask_the_agent"), key: "k", mod: true, shift: true },
   // Editing, run by the code editor from these bindings (`editorShortcuts`); while unchanged, Couper / Copier / Coller
   // stay the webview's own keys.
-  { id: "cut", label: "Couper", key: "x", mod: true, scope: "editor" },
-  { id: "copy", label: "Copier", key: "c", mod: true, scope: "editor" },
-  { id: "paste", label: "Coller", key: "v", mod: true, scope: "editor" },
-  { id: "selectAll", label: "Tout sélectionner", key: "a", mod: true, scope: "editor" },
+  { id: "cut", label: tr("keymap.cut"), key: "x", mod: true, scope: "editor" },
+  { id: "copy", label: tr("keymap.copy"), key: "c", mod: true, scope: "editor" },
+  { id: "paste", label: tr("keymap.paste"), key: "v", mod: true, scope: "editor" },
+  { id: "selectAll", label: tr("keymap.select_all"), key: "a", mod: true, scope: "editor" },
   // The physical « / » key of QWERTY (« ! » on AZERTY, where « / » needs Maj), as in VS Code: no Shift, no AltGr.
-  { id: "toggleComment", label: "Commenter la ligne", key: "/", code: "Slash", mod: true, scope: "editor" },
+  { id: "toggleComment", label: tr("keymap.comment_line"), key: "/", code: "Slash", mod: true, scope: "editor" },
 ];
 
 // The bindings in use: the defaults until `installKeybindings` applies the user's file.
@@ -159,7 +160,7 @@ type Keys = Pick<Binding, "key" | "code" | "display" | "mod" | "ctrl" | "shift" 
 export function comboKeys(b: Keys, isMac: boolean, layout?: ReadonlyMap<string, string>): string[] {
   const key = (b.code && layout?.get(b.code)) || b.display || b.key.toUpperCase();
   const ctrl = Boolean(b.ctrl || (b.mod && !isMac));
-  const mods = isMac ? [ctrl && "⌃", b.alt && "⌥", b.shift && "⇧", b.mod && "⌘"] : [ctrl && "Ctrl", b.shift && "Maj", b.alt && "Alt"];
+  const mods = isMac ? [ctrl && "⌃", b.alt && "⌥", b.shift && "⇧", b.mod && "⌘"] : [ctrl && "Ctrl", b.shift && tr("keys.shift"), b.alt && "Alt"];
   return [...mods.filter((m): m is string => Boolean(m)), key];
 }
 

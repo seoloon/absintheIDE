@@ -1,6 +1,7 @@
 //! Runs a plugin's WebAssembly. It reaches the world only through the functions of `wit/absinthe-plugin.wit`, each
 //! checked here against what the user granted; WASI is given no folder, no network and no environment.
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -49,7 +50,7 @@ pub trait Host: Send + Sync {
         Err("documents indisponibles".into())
     }
     fn open_terminal(&self, _program: &str, _args: &[String]) -> Result<(), String> {
-        Err("terminal indisponible".into())
+        Err(tr!("rs.plugins.host.terminal_unavailable").into())
     }
     fn pick(&self, _plugin: &str, _title: &str, _items: &[String]) -> Option<u32> {
         None
@@ -60,7 +61,7 @@ pub trait Host: Send + Sync {
     }
     /// `url`'s host was checked; redirects must not be followed.
     fn fetch(&self, _method: &str, _url: &str, _headers: &[(String, String)], _body: Option<Vec<u8>>) -> Result<(u16, Vec<u8>), String> {
-        Err("réseau indisponible".into())
+        Err(tr!("rs.plugins.host.network_unavailable").into())
     }
     fn secret(&self, _service: &str, _name: &str) -> Result<Option<String>, String> {
         Err("trousseau indisponible".into())
@@ -167,7 +168,7 @@ impl wasmtime::ResourceLimiter for Limiter {
 impl State {
     fn deny<T>(&mut self, what: &str) -> Result<T, Error> {
         self.denied += 1;
-        self.record(&format!("accès refusé : {what}"));
+        self.record(&tr!("rs.plugins.host.access_denied", what = what));
         Err(Error::Denied(what.to_string()))
     }
 
@@ -199,12 +200,12 @@ impl State {
         let access = if write { "project:write" } else { "project:read" };
         let granted = self.granted.fs.iter().any(|a| a == access);
         self.need(granted, &format!("fs:{access}"))?;
-        let root = self.host.project_root().ok_or_else(|| failed("aucun projet"))?.canonicalize().map_err(failed)?;
+        let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?.canonicalize().map_err(failed)?;
         if path == "." {
             return Ok(root);
         }
         if !is_inside(path) {
-            return self.deny(&format!("chemin hors du projet : {path}"));
+            return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
         }
         // The deepest part that exists is resolved: a link on the way cannot lead out.
         let full = root.join(path);
@@ -212,10 +213,10 @@ impl State {
         match existing.canonicalize() {
             // Writing where Git, the IDE or an editor look for commands would be a way to run programs.
             Ok(real) if write && (configures_programs(Path::new(path)) || real.strip_prefix(&root).is_ok_and(configures_programs)) => {
-                self.deny(&format!("écriture protégée : {path}"))
+                self.deny(&tr!("rs.plugins.host.protected_write", path = path))
             }
             Ok(real) if real.starts_with(&root) => Ok(full),
-            _ => self.deny(&format!("chemin hors du projet : {path}")),
+            _ => self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path)),
         }
     }
 
@@ -259,9 +260,9 @@ impl wit::absinthe::plugin::host::Host for State {
 
     fn document_text(&mut self, path: String) -> Result<String, Error> {
         self.documents("read")?;
-        let root = self.host.project_root().ok_or_else(|| failed("aucun projet"))?;
+        let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
         if !is_inside(&path) {
-            return self.deny(&format!("chemin hors du projet : {path}"));
+            return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
         }
         self.host.document_text(&root.join(path)).map_err(failed)
     }
@@ -279,7 +280,7 @@ impl wit::absinthe::plugin::host::Host for State {
     fn apply_edits(&mut self, path: String, edits: Vec<TextEdit>) -> Result<(), Error> {
         self.documents("write")?;
         if !is_inside(&path) {
-            return self.deny(&format!("chemin hors du projet : {path}"));
+            return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
         }
         self.host.apply_edits(&path, edits).map_err(failed)
     }
@@ -299,14 +300,14 @@ impl wit::absinthe::plugin::host::Host for State {
         let granted = self.granted.process.contains(&program);
         self.need(granted, &format!("process:{program}"))?;
         let trusted = self.host.trusted();
-        self.need(trusted, "projet non approuvé")?;
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
         self.host.open_terminal(&program, &args).map_err(failed)
     }
 
     fn read_file(&mut self, path: String) -> Result<Vec<u8>, Error> {
         let path = self.project_path(&path, false)?;
         if path.metadata().map_err(failed)?.len() > FILE {
-            return Err(failed("fichier trop gros"));
+            return Err(failed(tr!("rs.plugins.host.file_too_large")));
         }
         std::fs::read(path).map_err(failed)
     }
@@ -318,7 +319,7 @@ impl wit::absinthe::plugin::host::Host for State {
 
     fn write_file(&mut self, path: String, data: Vec<u8>) -> Result<(), Error> {
         let path = self.project_path(&path, true)?;
-        std::fs::create_dir_all(path.parent().ok_or_else(|| failed("chemin sans dossier"))?).map_err(failed)?;
+        std::fs::create_dir_all(path.parent().ok_or_else(|| failed(tr!("rs.plugins.host.path_without_a_folder")))?).map_err(failed)?;
         std::fs::write(path, data).map_err(failed)
     }
 
@@ -326,9 +327,9 @@ impl wit::absinthe::plugin::host::Host for State {
         let granted = self.granted.process.contains(&program);
         self.need(granted, &format!("process:{program}"))?;
         let trusted = self.host.trusted();
-        self.need(trusted, "projet non approuvé")?;
-        let root = self.host.project_root().ok_or_else(|| failed("aucun projet"))?;
-        let exe = find_program(&program).ok_or_else(|| failed(format!("{program} introuvable dans le PATH")))?;
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
+        let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
+        let exe = find_program(&program).ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
         let mut command = std::process::Command::new(exe);
         command.args(args).current_dir(root).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         #[cfg(windows)]
@@ -372,7 +373,7 @@ impl wit::absinthe::plugin::host::Host for State {
             if let Some(job) = &job {
                 job.terminate();
             }
-            let status = status.ok_or_else(|| failed("délai dépassé"))?;
+            let status = status.ok_or_else(|| failed(tr!("rs.plugins.host.timed_out")))?;
             // Elsewhere a program left behind may hold the pipe: its output is not waited for beyond this.
             let read = |r: std::sync::mpsc::Receiver<String>| r.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
             Ok(Output { code: status.code(), stdout: read(stdout), stderr: read(stderr) })
@@ -411,10 +412,10 @@ pub enum PluginError {
 impl std::fmt::Display for PluginError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Timeout => f.write_str("délai dépassé"),
+            Self::Timeout => f.write_str(tr!("rs.plugins.host.timed_out")),
             Self::Trap(e) => write!(f, "plantage : {e}"),
-            Self::Stopped => f.write_str("arrêté après une erreur"),
-            Self::Load(e) => write!(f, "chargement impossible : {e}"),
+            Self::Stopped => f.write_str(tr!("rs.plugins.host.stopped_after_an_error")),
+            Self::Load(e) => write!(f, "{}", tr!("rs.plugins.host.cannot_load", e = e)),
         }
     }
 }

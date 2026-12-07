@@ -12,6 +12,7 @@ export function place(api: DockviewApi, panel: PanelInfo, drop: DropTarget | nul
   const existing = api.getPanel(panel.id);
   if (existing) {
     existing.api.updateParameters({ info: panel });
+    existing.api.setTitle(panel.title); // a language change renames panels
     return;
   }
   const group = drop?.groupId ? api.getGroup(drop.groupId) : undefined;

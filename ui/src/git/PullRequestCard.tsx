@@ -9,6 +9,7 @@ import { useWorkbench } from "../workbench/context";
 import { CreatePrDialog } from "./CreatePrDialog";
 import { useGit } from "./gitStore";
 import { checksText, prBadge, repoLabel } from "./history";
+import { tr } from "../lib/i18n.ts";
 
 const action = "rounded-md px-1.5 py-0.5 text-[12px] font-medium text-text hover:bg-surface-hover";
 const badge = "inline-flex h-[18px] shrink-0 items-center rounded-full border border-[color-mix(in_srgb,var(--color-accent)_45%,transparent)] bg-accent-muted px-1.5 text-[10px] font-semibold uppercase tracking-[0.04em] text-accent";
@@ -41,11 +42,11 @@ export function PullRequestCard({ headSubject }: { headSubject: string }) {
       title,
       body: (
         <div className="flex flex-col gap-2">
-          <p>Cette commande est tapée dans un nouveau terminal, où vous la suivez :</p>
+          <p>{tr("pullRequestCard.this_command_is_typed_in")}</p>
           <code className="selectable rounded-md bg-surface-raised px-2 py-1 font-mono text-[12px]">{command}</code>
         </div>
       ),
-      confirmLabel: "Ouvrir le terminal",
+      confirmLabel: tr("pullRequestCard.open_terminal"),
       destructive: false,
     });
     if (ok === true) void core.gitGhTerminal(windowLabel, command).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail);
@@ -60,30 +61,30 @@ export function PullRequestCard({ headSubject }: { headSubject: string }) {
 
   let line: React.ReactNode;
   let actions: { key: string; label: string; run: () => void }[] = [];
-  const create = { key: "create", label: "Créer une pull request", run: () => setCreating(true) };
-  const openBrowser = { key: "browse", label: "Ouvrir dans le navigateur", run: browse };
-  if (!branch) line = "HEAD détaché : pas de pull request.";
-  else if (!pr) line = loading ? "Recherche de la pull request…" : "";
+  const create = { key: "create", label: tr("pullRequestCard.create_a_pull_request"), run: () => setCreating(true) };
+  const openBrowser = { key: "browse", label: tr("pullRequestCard.open_in_browser"), run: browse };
+  if (!branch) line = tr("pullRequestCard.detached_head_no_pull_request");
+  else if (!pr) line = loading ? tr("pullRequestCard.looking_for_the_pull_request") : "";
   else if (!pr.lookup) {
-    line = `${repo ? `${repo} · ` : ""}GitHub CLI (gh) n’est pas installé`;
-    actions = [...(web ? [openBrowser] : []), { key: "install", label: "Installer GitHub CLI", run: () => void inTerminal("Installer GitHub CLI ?", pr.install) }];
+    line = tr("pullRequestCard.github_cli_gh_is_not", { value: repo ? `${repo} · ` : "" });
+    actions = [...(web ? [openBrowser] : []), { key: "install", label: tr("pullRequestCard.install_github_cli"), run: () => void inTerminal(tr("pullRequestCard.install_github_cli_2"), pr.install) }];
   } else if (pr.lookup.kind === "loggedOut") {
-    line = `${repo ? `${repo} · ` : ""}gh n’est pas connecté à GitHub`;
-    actions = [{ key: "login", label: "Se connecter", run: () => void inTerminal("Se connecter à GitHub avec gh ?", pr.login) }, ...(web ? [openBrowser] : [])];
+    line = tr("pullRequestCard.gh_is_not_signed_in", { value: repo ? `${repo} · ` : "" });
+    actions = [{ key: "login", label: tr("pullRequestCard.sign_in"), run: () => void inTerminal(tr("pullRequestCard.sign_in_to_github_with"), pr.login) }, ...(web ? [openBrowser] : [])];
   } else if (pr.lookup.kind === "noPullRequest") {
-    line = `${repo ? `${repo} · ` : ""}aucune pull request pour ${branch}`;
+    line = tr("pullRequestCard.no_pull_request_for", { value: repo ? `${repo} · ` : "", branch });
     actions = [create];
   } else if (pr.lookup.kind === "failed") {
     line = <span className="text-danger" title={pr.lookup.message}>{pr.lookup.message.split("\n")[0]}</span>;
-    actions = [{ key: "retry", label: "Réessayer", run: load }, ...(web ? [openBrowser] : [])];
+    actions = [{ key: "retry", label: tr("pullRequestCard.retry"), run: load }, ...(web ? [openBrowser] : [])];
   } else if (found) line = `${repo ?? found.url.replace(/^https?:\/\//, "").replace(/\/pull\/\d+$/, "")} · ${checksText(found.checks)}`;
 
   const contextMenu = (e: React.MouseEvent) => {
     const items: MenuEntry[] = [
-      { type: "item", icon: ExternalLink, key: "open", label: found ? `Ouvrir #${found.number}` : "Ouvrir dans le navigateur", disabled: !found && !web, onSelect: found ? open : browse },
-      { type: "item", icon: GitPullRequestCreate, key: "create", label: "Créer une pull request…", disabled: !branch || !!found || !pr?.lookup, onSelect: () => setCreating(true) },
+      { type: "item", icon: ExternalLink, key: "open", label: found ? tr("pullRequestCard.open", { number: found.number }) : tr("pullRequestCard.open_in_browser"), disabled: !found && !web, onSelect: found ? open : browse },
+      { type: "item", icon: GitPullRequestCreate, key: "create", label: tr("pullRequestCard.create_a_pull_request_2"), disabled: !branch || !!found || !pr?.lookup, onSelect: () => setCreating(true) },
       { type: "separator", key: "s" },
-      { type: "item", icon: RefreshCw, key: "refresh", label: "Actualiser", disabled: !branch, onSelect: load },
+      { type: "item", icon: RefreshCw, key: "refresh", label: tr("pullRequestCard.refresh"), disabled: !branch, onSelect: load },
     ];
     menu.open(e, items);
   };
@@ -94,7 +95,7 @@ export function PullRequestCard({ headSubject }: { headSubject: string }) {
         <GitBranch size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
         <span className="flex-1">Pull request</span>
         {found && (
-          <Tooltip label={`Ouvrir #${found.number} dans le navigateur`}>
+          <Tooltip label={tr("pullRequestCard.open_in_the_browser", { number: found.number })}>
             <button type="button" onClick={open} className={badge}>{prBadge(found)}</button>
           </Tooltip>
         )}

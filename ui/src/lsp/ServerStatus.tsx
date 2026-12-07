@@ -8,6 +8,7 @@ import { useWorkbench } from "../workbench/context";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { countProblems, isUnder } from "./problems";
 import { diagnosticsStore, useDiagnosticsVersion } from "./clients";
+import { tr } from "../lib/i18n.ts";
 
 /** The « Sortie » entry of an invalid user `languages.toml`. */
 export const CONFIG = "languages.toml";
@@ -73,12 +74,12 @@ export const failure = (s: LspState): string | null => (s.kind === "failed" ? s.
 
 export function stateLabel(s: LspState): string {
   switch (s.kind) {
-    case "starting": return "Démarrage…";
-    case "running": return s.busy ? "Analyse en cours…" : "Prêt";
-    case "restarting": return `Relancé (${s.attempt}/3)`;
-    case "failed": return "En échec";
-    case "stopped": return "Arrêté";
-    case "restricted": return "Mode restreint : non démarré";
+    case "starting": return tr("serverStatus.starting");
+    case "running": return s.busy ? tr("serverStatus.analyzing") : tr("serverStatus.ready");
+    case "restarting": return tr("serverStatus.restarted_3", { attempt: s.attempt });
+    case "failed": return tr("serverStatus.failed");
+    case "stopped": return tr("serverStatus.stopped");
+    case "restricted": return tr("serverStatus.restricted_mode_not_started");
   }
 }
 
@@ -100,32 +101,32 @@ export function ServerStatus() {
   const output = (entry: string) => { selectOutput(entry); showPanel("output"); };
   const menu = useContextMenu();
   const fail = useFail();
-  const problems = { type: "item", icon: CircleAlert, key: "problems", label: "Afficher les problèmes", shortcut: shortcut("problems"), onSelect: () => showPanel("problems") } as const;
+  const problems = { type: "item", icon: CircleAlert, key: "problems", label: tr("serverStatus.show_problems"), shortcut: shortcut("problems"), onSelect: () => showPanel("problems") } as const;
 
   return (
     <>
-      <Tooltip label="Problèmes" shortcut={shortcut("problems")}>
-        <button type="button" className={item} aria-label={`Problèmes : ${counts.error} erreurs, ${counts.warning} avertissements`} onClick={() => showPanel("problems")} onContextMenu={(e) => menu.open(e, [problems])}>
+      <Tooltip label={tr("serverStatus.problems")} shortcut={shortcut("problems")}>
+        <button type="button" className={item} aria-label={tr("serverStatus.problems_errors_warnings", { error: counts.error, warning: counts.warning })} onClick={() => showPanel("problems")} onContextMenu={(e) => menu.open(e, [problems])}>
           <CircleX size={14} strokeWidth={1.75} className="text-danger" />{counts.error}
           <TriangleAlert size={14} strokeWidth={1.75} className="text-accent-2" />{counts.warning}
         </button>
       </Tooltip>
       {servers.configError && (
-        <Tooltip label="languages.toml ignoré : voir la sortie">
-          <button type="button" className={item} onClick={() => output(CONFIG)} onContextMenu={(e) => menu.open(e, [{ type: "item", icon: ScrollText, key: "out", label: "Afficher la sortie", onSelect: () => output(CONFIG) }])}>
+        <Tooltip label={tr("serverStatus.languages_toml_ignored_see_the")}>
+          <button type="button" className={item} onClick={() => output(CONFIG)} onContextMenu={(e) => menu.open(e, [{ type: "item", icon: ScrollText, key: "out", label: tr("serverStatus.show_output"), onSelect: () => output(CONFIG) }])}>
             <X size={14} strokeWidth={1.75} className="text-danger" />languages.toml
           </button>
         </Tooltip>
       )}
       {projectServers(servers, workspace.root).map(([key, state]) => (
-        <Tooltip key={key} label={`${serverId(key)} : ${failure(state) ?? stateLabel(state)} · afficher la sortie`}>
+        <Tooltip key={key} label={tr("serverStatus.show_output_2", { value: serverId(key), value2: failure(state) ?? stateLabel(state) })}>
           <button
             type="button"
             className={item}
             onClick={() => output(key)}
             onContextMenu={(e) => menu.open(e, [
-              { type: "item", icon: RotateCw, key: "restart", label: "Redémarrer", onSelect: () => void core.lspRestart(key).catch(fail) },
-              { type: "item", icon: ScrollText, key: "out", label: "Afficher la sortie", onSelect: () => output(key) },
+              { type: "item", icon: RotateCw, key: "restart", label: tr("serverStatus.restart"), onSelect: () => void core.lspRestart(key).catch(fail) },
+              { type: "item", icon: ScrollText, key: "out", label: tr("serverStatus.show_output"), onSelect: () => output(key) },
             ])}
           >
             {state.kind === "failed" ? (

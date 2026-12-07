@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+absinthe-i18n = { path = "../crates/i18n" }
 async-trait = "0.1.92"
 absinthe-core = { version = "0.1.0-beta.1", path = "../crates/core" }
 absinthe-dap = { version = "0.1.0-beta.1", path = "../crates/dap" }

@@ -1,4 +1,5 @@
 import type { SessionInfo } from "./agentsStore";
+import { tr } from "../lib/i18n.ts";
 
 /** What a new session is told of an earlier one: its last messages (each cut), and the files it left to review. */
 export function contextText(s: SessionInfo, blocks: readonly { kind: string; text?: string }[], files: readonly string[]): string {
@@ -9,12 +10,12 @@ export function contextText(s: SessionInfo, blocks: readonly { kind: string; tex
     const text = (b.text ?? "").trim().slice(0, 1500);
     if (text.length > budget) break;
     budget -= text.length;
-    lines.unshift(`${b.kind === "user" ? "Moi" : "Toi"} : ${text}`);
+    lines.unshift(`${b.kind === "user" ? tr("contextText.me") : tr("contextText.you")} : ${text}`);
   }
   return [
-    `Je reprends le travail d’une session précédente (« ${s.title} »). Voici la fin de sa conversation, pour contexte ; ne refais pas ce qui est fait.`,
+    tr("contextText.i_am_resuming_the_work", { title: s.title }),
     "", ...lines,
-    ...(files.length ? ["", `Fichiers laissés à relire par cette session : ${files.join(", ")}.`] : []),
-    "", "Dis-moi en une phrase où nous en sommes, puis attends ma consigne.",
+    ...(files.length ? ["", tr("contextText.files_this_session_left_to", { value: files.join(", ") })] : []),
+    "", tr("contextText.tell_me_in_one_sentence"),
   ].join("\n");
 }

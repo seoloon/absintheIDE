@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n.ts";
 /** One side of a diff panel (mirrors the core's `DiffSide`). `rev`: `HEAD`, `INDEX`, `:1` / `:2` / `:3` (a conflict's
  * base, ours, theirs) or a commit, `path` from the repository root (`/`); `worktree`: the core document (`doc`, given
  * by the core), editable; `file`: any file, read-only; `text`: the clipboard, never saved. */
@@ -8,7 +9,7 @@ export type DiffSide =
   | { kind: "text"; label: string; text: string }
   | { kind: "agent"; session: string; path: string; part: "user" | "agent" };
 
-const STAGES: Record<string, string> = { HEAD: "HEAD", INDEX: "index", ":1": "base", ":2": "nôtre", ":3": "leur" };
+const STAGES: Record<string, string> = { HEAD: "HEAD", INDEX: "index", ":1": "base", ":2": tr("diffSides.ours"), ":3": tr("diffSides.theirs") };
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
@@ -16,10 +17,10 @@ const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export function sideLabel(s: DiffSide): string {
   switch (s.kind) {
     case "rev": return STAGES[s.rev] ?? s.rev.replace(/^([0-9a-f]{7})[0-9a-f]{33}/, "$1");
-    case "worktree": return "copie de travail";
+    case "worktree": return tr("diffSides.working_tree");
     case "file": return baseName(s.path);
     case "text": return s.label;
-    case "agent": return s.part === "agent" ? "proposition de l’agent" : "copie de travail";
+    case "agent": return s.part === "agent" ? tr("diffSides.agent_proposal") : tr("diffSides.working_tree");
   }
 }
 

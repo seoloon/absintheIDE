@@ -25,6 +25,7 @@ import { PermissionCard } from "./PermissionCard";
 import { PlanColumn } from "./PlanColumn";
 import { SessionHeader } from "./SessionHeader";
 import { closeSession, continueInNewSession } from "./sessionActions";
+import { tr } from "../lib/i18n.ts";
 
 /** A session's dot (jet-01 Main): waiting for the user, working, or stopped short. */
 function dotColor(s: SessionInfo): string {
@@ -38,13 +39,13 @@ function dotColor(s: SessionInfo): string {
   }
 }
 const STATE_LABEL: Record<SessionInfo["state"]["state"], string> = {
-  starting: "démarrage", ready: "prête", running: "au travail", permission: "attend une autorisation", finished: "close", interrupted: "interrompue", error: "en erreur",
+  starting: tr("conversationPanel.starting"), ready: tr("conversationPanel.ready"), running: tr("conversationPanel.working"), permission: tr("conversationPanel.waiting_for_permission"), finished: tr("status.closed"), interrupted: tr("status.interrupted"), error: tr("status.error"),
 };
 
 /** « 12 min » since the session started. */
 function age(created: number, now: number): string {
   const min = Math.max(0, Math.floor((now - created) / 60_000));
-  return min < 60 ? `${min} min` : min < 24 * 60 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} j`;
+  return min < 60 ? `${min} min` : min < 24 * 60 ? `${Math.floor(min / 60)} h` : tr("age.days", { n: Math.floor(min / 1440) });
 }
 
 /** The panel's width from which it shows the header and the plan column. */
@@ -147,20 +148,20 @@ export function ConversationPanel(props: IDockviewPanelProps) {
 
   const newItems: MenuEntry[] = specs.length
     ? specs.map((s) => ({ type: "item", icon: Sparkles, key: s.id, label: s.name, onSelect: () => void startSession(dialogs, workspace.id, s.id) }))
-    : [{ type: "label", key: "none", label: "Aucun agent dans la table" }];
+    : [{ type: "label", key: "none", label: tr("conversationPanel.no_agent_in_the_table") }];
   const detach = () => void detachPanel(windowLabel, panelId).catch(fail);
 
   const tabMenu = (e: React.MouseEvent, s: SessionInfo) => menu.open(e, [
     {
-      type: "item", icon: Pencil, key: "rename", label: "Renommer…",
-      onSelect: () => void dialogs.prompt({ title: "Renommer la session", label: "Titre", initialValue: s.title, confirmLabel: "Renommer" })
+      type: "item", icon: Pencil, key: "rename", label: tr("conversationPanel.rename"),
+      onSelect: () => void dialogs.prompt({ title: tr("conversationPanel.rename_session"), label: tr("conversationPanel.title"), initialValue: s.title, confirmLabel: tr("conversationPanel.rename_2") })
         .then((t) => { if (t) return core.sessionRename(s.id, t); }).catch(fail),
     },
-    { type: "item", icon: SquareArrowOutUpRight, key: "detach", label: "Détacher dans une nouvelle fenêtre", onSelect: () => { selectSession(s.id); localStorage.setItem(`absinthe.agents.session.${panelId}`, s.id); detach(); } },
-    { type: "item", icon: Square, key: "stop", label: "Arrêter", disabled: s.pid === null, onSelect: () => void core.sessionStop(s.id).catch(fail) },
+    { type: "item", icon: SquareArrowOutUpRight, key: "detach", label: tr("conversationPanel.detach_to_a_new_window"), onSelect: () => { selectSession(s.id); localStorage.setItem(`absinthe.agents.session.${panelId}`, s.id); detach(); } },
+    { type: "item", icon: Square, key: "stop", label: tr("conversationPanel.stop"), disabled: s.pid === null, onSelect: () => void core.sessionStop(s.id).catch(fail) },
     { type: "separator", key: "s" },
-    { type: "item", icon: GitFork, key: "continue", label: "Nouvelle session avec ce contexte", onSelect: () => void continueInNewSession(dialogs, fail, s, () => {}) },
-    { type: "item", icon: X, key: "close", label: "Clore la session…", danger: true, onSelect: () => void closeSession(dialogs, fail, s) },
+    { type: "item", icon: GitFork, key: "continue", label: tr("conversationPanel.new_session_with_this_context"), onSelect: () => void continueInNewSession(dialogs, fail, s, () => {}) },
+    { type: "item", icon: X, key: "close", label: tr("conversationPanel.close_session"), danger: true, onSelect: () => void closeSession(dialogs, fail, s) },
   ]);
 
   const conversation = current ? conversationOf(current.id) : null;
@@ -173,7 +174,7 @@ export function ConversationPanel(props: IDockviewPanelProps) {
         <PanelHeading panel={props} className="shrink-0"><SessionHeader s={current} onDetach={detach} /></PanelHeading>
       ) : (
       <PanelHeading panel={props} className={heading}>
-        <div role="tablist" aria-label="Sessions d’agents" className="flex min-w-0 flex-1 no-scrollbar overflow-x-auto">
+        <div role="tablist" aria-label={tr("conversationPanel.agent_sessions")} className="flex min-w-0 flex-1 no-scrollbar overflow-x-auto">
           {sessions.map((s) => {
             const on = s.id === current?.id;
             return (
@@ -197,13 +198,13 @@ export function ConversationPanel(props: IDockviewPanelProps) {
           items={newItems}
           align="end"
           trigger={(open) => (
-            <Tooltip label="Nouvelle session">
-              <IconButton aria-label="Nouvelle session" size="sm" variant="ghost" onClick={open}><Plus size={16} strokeWidth={1.75} /></IconButton>
+            <Tooltip label={tr("conversationPanel.new_session")}>
+              <IconButton aria-label={tr("conversationPanel.new_session")} size="sm" variant="ghost" onClick={open}><Plus size={16} strokeWidth={1.75} /></IconButton>
             </Tooltip>
           )}
         />
-        <Tooltip label="Détacher dans une nouvelle fenêtre">
-          <IconButton aria-label="Détacher dans une nouvelle fenêtre" size="sm" variant="ghost" onClick={detach}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("conversationPanel.detach_to_a_new_window")}>
+          <IconButton aria-label={tr("conversationPanel.detach_to_a_new_window")} size="sm" variant="ghost" onClick={detach}><SquareArrowOutUpRight size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
       </PanelHeading>
       )}
@@ -212,7 +213,7 @@ export function ConversationPanel(props: IDockviewPanelProps) {
           <div className="flex min-w-0 flex-1 flex-col">
           {!wide && <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-2 text-[11.5px] text-text-muted">
             <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
-            <span className="min-w-0 truncate font-mono" title={current.copy.root}>{branch ? `worktree · ${branch}` : "copie de session"}</span>
+            <span className="min-w-0 truncate font-mono" title={current.copy.root}>{branch ? `worktree · ${branch}` : tr("conversationPanel.session_copy")}</span>
             <span className="flex-1" />
             <span className="shrink-0">{age(current.created, now)}</span>
           </div>}
@@ -225,7 +226,7 @@ export function ConversationPanel(props: IDockviewPanelProps) {
                 {files.length > 0 && <ChangesCard session={current.id} files={files} />}
                 {current.pendingPermissions.map((p) => <PermissionCard key={JSON.stringify(p.request)} session={current} permission={p} />)}
                 {(current.state.state === "interrupted" || current.state.state === "error") && (
-                  <p className="text-[11.5px] text-danger">{current.state.state === "interrupted" ? `Session interrompue : ${current.state.reason}` : current.state.message}</p>
+                  <p className="text-[11.5px] text-danger">{current.state.state === "interrupted" ? tr("conversationPanel.session_interrupted", { reason: current.state.reason }) : current.state.message}</p>
                 )}
               </>
             )}
@@ -238,11 +239,11 @@ export function ConversationPanel(props: IDockviewPanelProps) {
         </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <p className="text-[12.5px] text-text-muted">Aucune session d’agent dans ce projet.</p>
+          <p className="text-[12.5px] text-text-muted">{tr("conversationPanel.no_agent_session_in_this")}</p>
           <div className="flex flex-col gap-1.5">
             {specs.map((s) => (
               <button key={s.id} type="button" onClick={() => void startSession(dialogs, workspace.id, s.id)} className="inline-flex h-8 items-center gap-2 rounded-lg border border-border bg-surface-raised px-3 text-[12px] text-text hover:bg-surface-hover">
-                <AgentBadge agent={s.id} />Nouvelle session {s.name}
+                <AgentBadge agent={s.id} />{tr("conversationPanel.new_session")}{" "}{s.name}
               </button>
             ))}
           </div>

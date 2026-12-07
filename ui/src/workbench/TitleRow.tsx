@@ -15,6 +15,7 @@ import { BranchPicker } from "../git/BranchPicker";
 import { useGit } from "../git/gitStore";
 import { applyPreset, presetOf, type Preset } from "../agents/layoutPreset";
 import { useFail } from "../lib/clipboard";
+import { tr } from "../lib/i18n.ts";
 
 /** Every title-row island (jet-01 Main): 40 px high, radius 12, the panels' border and shadow, 6 px inside. Islands
  * never drag the window (`data-tauri-drag-region="false"`); every free pixel of the row around them does. A lone
@@ -36,7 +37,7 @@ export function TitleRowFrame({ children }: { children: React.ReactNode }) {
 export function WindowControlsIsland() {
   return (
     <div data-tauri-drag-region="false" className={`${shell} shrink-0 items-stretch overflow-hidden`}>
-      <WindowControls labels={{ minimize: "Réduire", maximize: "Agrandir", restore: "Restaurer", close: "Fermer" }} />
+      <WindowControls labels={{ minimize: tr("titleRow.minimize"), maximize: tr("titleRow.maximize"), restore: tr("titleRow.restore"), close: tr("titleRow.close") }} />
     </div>
   );
 }
@@ -70,7 +71,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
   const projectItems: MenuEntry[] = [
     commandEntry("shortcut.openProject", label),
     ...(recent.filter((r) => r.path !== workspace.root).length
-      ? [{ type: "separator", key: "s" } as MenuEntry, { type: "label", key: "rl", label: "Projets récents" } as MenuEntry]
+      ? [{ type: "separator", key: "s" } as MenuEntry, { type: "label", key: "rl", label: tr("titleRow.recent_projects") } as MenuEntry]
       : []),
     ...recent
       .filter((r) => r.path !== workspace.root)
@@ -78,7 +79,7 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
       .map((r): MenuEntry => ({ type: "item", icon: FolderClock, key: r.path, label: r.name, onSelect: () => void chooseAndOpenProject(windowLabel, true, dialogs, r.path) })),
     ...(others.length
       ? [{
-          type: "submenu", key: "forget", label: "Retirer des projets récents", icon: X,
+          type: "submenu", key: "forget", label: tr("titleRow.remove_from_recent_projects"), icon: X,
           items: others.map((r): MenuEntry => ({ type: "item", icon: X, key: `forget:${r.path}`, label: r.name, onSelect: () => {
             setRecent((v) => v.filter((p) => p.path !== r.path));
             void core.forgetRecentProject(r.path);
@@ -90,15 +91,15 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
     commandEntry("project.close", label),
   ];
   const paletteKeys = label("palette");
-  const paletteLabel = "Fichiers, commandes, scripts, symboles, projets";
-  const branch = git ? git.branch ?? `HEAD détaché (${git.oid?.slice(0, 7) ?? "?"})` : "";
+  const paletteLabel = tr("titleRow.palette_hint");
+  const branch = git ? git.branch ?? tr("titleRow.detached_head", { value: git.oid?.slice(0, 7) ?? "?" }) : "";
 
   return (
     <TitleRowFrame>
       <div data-tauri-drag-region="false" className={`${shell} items-center gap-0.5 pl-2.5 pr-1.5`}>
         {/* The sign opens the home window (project picker, as at launch); the name opens the project menu. */}
-        <Tooltip label="Ouvrir l’accueil" side="bottom">
-          <button type="button" onClick={() => void core.openHomeWindow()} aria-label="Ouvrir l’accueil" className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-hover">
+        <Tooltip label={tr("titleRow.open_home")} side="bottom">
+          <button type="button" onClick={() => void core.openHomeWindow()} aria-label={tr("titleRow.open_home")} className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-hover">
             <Mark size={24} className="text-text" />
           </button>
         </Tooltip>
@@ -118,8 +119,8 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
         />
         {git && (
           <BranchPicker trigger={(open) => (
-            <Tooltip label={`Branche ${branch} : basculer, créer, fusionner…`} side="bottom">
-              <button type="button" aria-label={`Branche ${branch}`} onClick={open} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text">
+            <Tooltip label={tr("titleRow.branch_switch_create_merge", { branch })} side="bottom">
+              <button type="button" aria-label={tr("titleRow.branch", { branch })} onClick={open} className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text">
                 <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
                 <span className="max-w-[200px] truncate max-[1024px]:max-w-[110px] max-[860px]:hidden">{branch}</span>
                 <ChevronDown size={14} strokeWidth={1.75} className="shrink-0" />
@@ -138,14 +139,14 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
             className="flex h-10 w-full min-w-0 max-w-[460px] items-center gap-2.5 rounded-[12px] border border-border bg-surface pl-3.5 pr-2 text-[13px] text-text-muted shadow-float hover:text-text max-[1024px]:hidden"
           >
             <Search size={16} strokeWidth={1.75} className="shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-left">Rechercher ou lancer une commande</span>
+            <span className="min-w-0 flex-1 truncate text-left">{tr("titleRow.search_or_run_a_command")}</span>
             <Keys label={paletteKeys} />
           </button>
         </Tooltip>
         <Tooltip label={paletteLabel} shortcut={paletteKeys} side="bottom">
           <button
             type="button"
-            aria-label="Rechercher ou lancer une commande"
+            aria-label={tr("titleRow.search_or_run_a_command")}
             onClick={() => openPalette("all")}
             className="hidden size-10 shrink-0 items-center justify-center rounded-[12px] border border-border bg-surface text-text-muted shadow-float hover:text-text max-[1024px]:flex"
           >
@@ -158,24 +159,24 @@ export function TitleRow({ windowCount }: { windowCount: number }) {
           items={layoutItems}
           align="end"
           trigger={(open) => (
-            <Tooltip label="Disposition : Code (les éditeurs) ou Agents (sessions, conversation, réglages)" side="bottom">
-              <button type="button" aria-label={`Disposition : ${preset === "agents" ? "Agents" : "Code"}`} onClick={open} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text">
+            <Tooltip label={tr("titleRow.layout_code_the_editors_or")} side="bottom">
+              <button type="button" aria-label={tr("titleRow.layout", { value: preset === "agents" ? "Agents" : "Code" })} onClick={open} className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text">
                 <LayoutPanelLeft size={14} strokeWidth={1.75} />
-                <span className="whitespace-nowrap max-[1180px]:hidden">Disposition : {preset === "agents" ? "Agents" : "Code"}</span>
+                <span className="whitespace-nowrap max-[1180px]:hidden">{tr("titleRow.layout_2")}{" "}{preset === "agents" ? "Agents" : "Code"}</span>
                 <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 max-[1180px]:hidden" />
               </button>
             </Tooltip>
           )}
         />
-        <Tooltip label={windowCount > 1 ? `Nouvelle fenêtre (${windowCount} ouvertes)` : "Nouvelle fenêtre"} shortcut={label("newWindow")} side="bottom">
+        <Tooltip label={windowCount > 1 ? tr("titleRow.new_window_open", { windowCount }) : tr("titleRow.new_window")} shortcut={label("newWindow")} side="bottom">
           <button
             type="button"
-            aria-label="Nouvelle fenêtre"
+            aria-label={tr("titleRow.new_window")}
             onClick={() => void core.newWindow(windowLabel)}
             className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted hover:bg-surface-hover hover:text-text"
           >
             {windowCount > 1 ? <Copy size={14} strokeWidth={1.75} /> : <AppWindow size={14} strokeWidth={1.75} />}
-            <span className="whitespace-nowrap max-[1180px]:hidden">{windowCount > 1 ? `${windowCount} fenêtres` : "1 fenêtre"}</span>
+            <span className="whitespace-nowrap max-[1180px]:hidden">{windowCount > 1 ? tr("titleRow.windows", { windowCount }) : tr("titleRow.1_window")}</span>
           </button>
         </Tooltip>
       </div>

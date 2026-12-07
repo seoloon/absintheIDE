@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { MarkdownText } from "@coresys/cscl-ui/markdown";
 import { Button } from "@coresys/cscl-ui";
+import { tr } from "../lib/i18n.ts";
 
 /** The user guide, built into the app (the same pages as `docs/book`), readable offline. */
 const PAGES = import.meta.glob<string>("../../../docs/book/src/*.md", { query: "?raw", import: "default", eager: true });
@@ -31,7 +32,7 @@ export function HelpDialog() {
   const close = () => setFile(null);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onMouseDown={close}>
-      <div role="dialog" aria-label="Aide" className="flex h-[80vh] w-[min(960px,92vw)] overflow-hidden rounded-[14px] border border-border bg-surface-raised shadow-[var(--shadow-float)]"
+      <div role="dialog" aria-label={tr("helpDialog.help")} className="flex h-[80vh] w-[min(960px,92vw)] overflow-hidden rounded-[14px] border border-border bg-surface-raised shadow-[var(--shadow-float)]"
         onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && close()}>
         <nav className="flex w-56 shrink-0 flex-col gap-0.5 overflow-auto border-r border-border p-2">
           {SUMMARY.map((p) => (
@@ -41,7 +42,7 @@ export function HelpDialog() {
             </button>
           ))}
           <span className="flex-1" />
-          <Button size="sm" variant="ghost" onClick={close}>Fermer</Button>
+          <Button size="sm" variant="ghost" onClick={close}>{tr("helpDialog.close")}</Button>
         </nav>
         <article key={file} className="selectable flex min-w-0 flex-1 flex-col gap-3 overflow-auto p-6 text-[13px] leading-relaxed">
           {blocks(page(file)).map((b, i) => typeof b === "string" ? <MarkdownText key={i} text={b} /> : (

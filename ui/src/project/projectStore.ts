@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { core, onCore, type ProjectProfile, type RunConfig, type TaskState, type TrustInfo } from "../lib/core";
 import { refreshDebug } from "../debug/session";
 import type { RunChoice } from "./runConfigs";
+import { tr } from "../lib/i18n.ts";
 
 // The window's view of its project's profile and tasks (conception phase 3 §6): the core detects and runs, this
 // store mirrors (`project_profile` when the window opens and at each `projectProfile`, then the `taskState` events).
@@ -22,12 +23,12 @@ export interface ProjectView {
 let view: ProjectView = { profile: null, runs: [], runError: null, tasks: [], chosen: null, trust: null, trustDismissed: false };
 
 /** Why a run control is disabled in restricted mode, and what a refused run says (`absinthe_core::trust::RESTRICTED`). */
-export const RESTRICTED = "Faire confiance au projet pour exécuter";
+export const RESTRICTED = tr("projectStore.trust_the_project_to_run");
 /** Restricted mode: the project is known not to be trusted (not while the core is asked). */
 export const restricted = (v: ProjectView = view) => v.trust?.trusted === false;
 export const useRestricted = () => restricted(useProject());
 /** A menu entry's label when restricted mode disables it (menus have no tooltip to say why). */
-export const blockedLabel = (label: string, blocked: boolean) => (blocked ? `${label} (mode restreint)` : label);
+export const blockedLabel = (label: string, blocked: boolean) => (blocked ? tr("projectStore.restricted_label", { label }) : label);
 export const dismissTrust = () => set({ trustDismissed: true });
 const listeners = new Set<() => void>();
 let storageKey = "";

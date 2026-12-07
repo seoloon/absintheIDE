@@ -1,5 +1,6 @@
 import { StateField, type EditorState, type Extension, type Transaction } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { tr } from "../lib/i18n.ts";
 
 /** Conflict markers in a file (conception §2.6): `<<<<<<<`, `|||||||` (diff3 / zdiff3 base), `=======`, `>>>>>>>`.
  * Positions are offsets in the text; a section runs from the line after its marker to the start of the next marker
@@ -81,7 +82,7 @@ class Keep extends WidgetType {
   toDOM(view: EditorView) {
     const bar = document.createElement("div");
     bar.className = "cm-conflict-actions";
-    for (const [keep, label] of [["ours", "Garder la nôtre"], ["theirs", "Garder la leur"], ["both", "Garder les deux"]] as const) {
+    for (const [keep, label] of [["ours", tr("conflicts.keep_ours")], ["theirs", tr("conflicts.keep_theirs")], ["both", tr("conflicts.keep_both")]] as const) {
       const b = bar.appendChild(document.createElement("button"));
       b.type = "button";
       b.textContent = label;

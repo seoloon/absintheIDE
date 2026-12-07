@@ -1,6 +1,7 @@
 //! MySQL and MariaDB by `mysql_async` in the text protocol: values come as the server formats them, rows are read from
 //! the socket only when asked for (a paused result makes the server wait), and a query stops by `KILL QUERY` from a
 //! second connection.
+use absinthe_i18n::tr;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -231,7 +232,7 @@ async fn children(conn: &mut Conn, path: &[String]) -> Result<Vec<Node>, DbError
 }
 
 async fn table(conn: &mut Conn, path: &[String]) -> Result<TableInfo, DbError> {
-    let [db, _, name] = path else { return Err(DbError::new("chemin de table attendu : base / Tables / nom")) };
+    let [db, _, name] = path else { return Err(DbError::new(tr!("rs.db.mysql.table_path_expected_database_tables"))) };
     let (d, n) = (lit(db), lit(name));
     let columns = strings(conn, &format!("select column_name, column_type, is_nullable, column_default, column_key from information_schema.columns where table_schema = {d} and table_name = {n} order by ordinal_position"))
         .await?

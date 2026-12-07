@@ -15,10 +15,11 @@ import { lspCommands } from "./extensions";
 import { useShortcutLabel } from "../workbench/shortcuts";
 import { countProblems, groupProblems, type Problem, type ProblemFile, type ProblemFilter, type Severity } from "./problems";
 import { viewFor } from "./workspace";
+import { tr } from "../lib/i18n.ts";
 
 const ICONS: Record<Severity, { Icon: typeof CircleX; color: string; label: string }> = {
-  error: { Icon: CircleX, color: "text-danger", label: "Erreurs" },
-  warning: { Icon: TriangleAlert, color: "text-accent-2", label: "Avertissements" },
+  error: { Icon: CircleX, color: "text-danger", label: tr("problemsPanel.errors") },
+  warning: { Icon: TriangleAlert, color: "text-accent-2", label: tr("problemsPanel.warnings") },
   info: { Icon: Info, color: "text-text-muted", label: "Infos" },
 };
 
@@ -53,26 +54,26 @@ export function ProblemsPanel() {
   const ask = (d: LocatedDiagnostic[]) => fixWithAgent(dialogs, windowLabel, workspace, d, () => showPanel("agentConversation")).catch(fail);
   const located = (f: ProblemFile): LocatedDiagnostic[] => f.problems.map((p) => ({ path: f.path, diagnostic: p.diagnostic }));
   const fileItems = (f: ProblemFile): MenuEntry[] => [
-    { type: "item", icon: Copy, key: "file", label: "Copier les problèmes du fichier", onSelect: () => copy(diagnosticText(located(f), root)) },
-    { type: "item", icon: Sparkles, key: "agent", label: "Corriger les problèmes du fichier avec l’agent", onSelect: () => void ask(located(f)) },
-    { type: "item", icon: Copy, key: "all", label: "Copier tous les problèmes affichés", onSelect: () => copy(diagnosticText(files.flatMap(located), root)) },
+    { type: "item", icon: Copy, key: "file", label: tr("problemsPanel.copy_the_file_s_problems"), onSelect: () => copy(diagnosticText(located(f), root)) },
+    { type: "item", icon: Sparkles, key: "agent", label: tr("problemsPanel.fix_the_file_s_problems"), onSelect: () => void ask(located(f)) },
+    { type: "item", icon: Copy, key: "all", label: tr("problemsPanel.copy_all_shown_problems"), onSelect: () => copy(diagnosticText(files.flatMap(located), root)) },
   ];
   const onFileMenu = (e: React.MouseEvent, f: ProblemFile) => menu.open(e, [
-    { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) },
+    { type: "item", icon: FileText, key: "open", label: tr("problemsPanel.open"), onSelect: () => openFile(f.path) },
     { type: "separator", key: "s" },
     ...fileItems(f),
   ]);
   const onProblemMenu = (e: React.MouseEvent, f: ProblemFile, p: Problem) => {
     const item = { path: f.path, diagnostic: p.diagnostic };
     menu.open(e, [
-      { type: "item", icon: ArrowDownToLine, key: "go", label: "Aller à", onSelect: () => void go(f.uri, f.path, p) },
-      { type: "item", icon: Wand, key: "fix", label: "Afficher les corrections", shortcut: shortcut("quickFix"), onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
-      { type: "item", icon: Sparkles, key: "agent1", label: "Corriger avec l’agent", onSelect: () => void ask([item]) },
+      { type: "item", icon: ArrowDownToLine, key: "go", label: tr("problemsPanel.go_to"), onSelect: () => void go(f.uri, f.path, p) },
+      { type: "item", icon: Wand, key: "fix", label: tr("problemsPanel.show_fixes"), shortcut: shortcut("quickFix"), onSelect: () => void go(f.uri, f.path, p).then((v) => v && lspCommands.quickFix(v)) },
+      { type: "item", icon: Sparkles, key: "agent1", label: tr("problemsPanel.fix_with_the_agent"), onSelect: () => void ask([item]) },
       { type: "separator", key: "s1" },
-      { type: "item", icon: Copy, key: "msg", label: "Copier le message", onSelect: () => copy(p.diagnostic.message) },
-      { type: "item", icon: Copy, key: "loc", label: "Copier avec l’emplacement", onSelect: () => copy(diagnosticText(item, root)) },
+      { type: "item", icon: Copy, key: "msg", label: tr("problemsPanel.copy_message"), onSelect: () => copy(p.diagnostic.message) },
+      { type: "item", icon: Copy, key: "loc", label: tr("problemsPanel.copy_with_location"), onSelect: () => copy(diagnosticText(item, root)) },
       {
-        type: "item", icon: Copy, key: "code", label: "Copier avec la ligne de code",
+        type: "item", icon: Copy, key: "code", label: tr("problemsPanel.copy_with_the_code_line"),
         onSelect: () => void core.lspLines(windowLabel, f.path, [p.diagnostic.range.start.line]).then(([line]) => copy(diagnosticText({ ...item, line }, root)), fail),
       },
       { type: "separator", key: "s2" },
@@ -105,16 +106,16 @@ export function ProblemsPanel() {
           <input
             value={filter.text}
             onChange={(e) => setFilter((f) => ({ ...f, text: e.target.value }))}
-            placeholder="Filtrer"
-            aria-label="Filtrer les problèmes"
+            placeholder={tr("problemsPanel.filter")}
+            aria-label={tr("problemsPanel.filter_problems")}
             className="min-w-0 flex-1 bg-transparent text-[12px] text-text outline-none placeholder:text-text-muted"
           />
         </label>
       </div>
-      <div role="list" aria-label="Problèmes" className="min-h-0 flex-1 overflow-auto px-2 pb-2">
+      <div role="list" aria-label={tr("problemsPanel.problems")} className="min-h-0 flex-1 overflow-auto px-2 pb-2">
         {!files.length && (
           <p className="px-2 py-1 text-[12.5px] text-text-muted">
-            {counts.error + counts.warning + counts.info ? "Aucun problème ne correspond au filtre." : "Aucun problème dans le projet."}
+            {counts.error + counts.warning + counts.info ? tr("problemsPanel.no_problem_matches_the_filter") : tr("problemsPanel.no_problem_in_the_project")}
           </p>
         )}
         {files.map((f) => {

@@ -1,6 +1,7 @@
 //! Node: `package.json` (scripts in their order, dependencies: Next.js, React, Vite, Tailwind), the package manager
 //! (`packageManager`, else the lockfile, looked up to the root), and lockfiles of several managers side by side.
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -143,12 +144,9 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile, all: &[(String,
         if locks.len() > 1 {
             let mut names: Vec<&str> = locks.iter().map(|(_, f)| *f).collect();
             names.sort();
-            let place = if dir.is_empty() { "à la racine".to_string() } else { format!("dans « {dir} »") };
+            let place = if dir.is_empty() { tr!("rs.project.node.at_the_root").to_string() } else { tr!("rs.project.node.in", dir = dir) };
             let chosen = kinds[0].0.name();
-            p.warnings.push(format!(
-                "Plusieurs lockfiles {place} : {}. Les scripts utilisent {chosen} ; supprimez ceux en trop, ou indiquez le gestionnaire dans « packageManager » de package.json.",
-                names.join(", ")
-            ));
+            p.warnings.push(tr!("rs.project.node.several_lockfiles_scripts_use_delete", place = place, a0 = names.join(", "), chosen = chosen));
         }
         for (kind, lockfile) in kinds {
             p.package_managers.push(PackageManager { kind, dir: dir.clone(), lockfile: lockfile.map(str::to_string) });

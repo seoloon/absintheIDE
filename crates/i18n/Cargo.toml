@@ -1,0 +1,10 @@
+[package]
+name = "absinthe-i18n"
+description = "The IDE's messages, shared with the UI (locales/*.json)."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1.0.154"
+sys-locale = "0.3"

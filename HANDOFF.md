@@ -7,6 +7,9 @@ par phase, règle de révision dans `README.md`), `docs/adr/` (décisions, dont 
 
 ## Maintenant
 
+- **Interface en anglais et en français** (fusionnée dans `main`, non poussée) : catalogues `locales/*.json`, règle dans
+  `CLAUDE.md` (tout nouveau texte en EN+FR). Changer de langue recharge les fenêtres. Anglais à relire par l’auteur.
+
 - **Phases 0 à 6 fusionnées dans `main`** (phase 6 : `0f252a1`). Les mentions « sur la branche …, rien de poussé » plus
   bas sont l'historique, pas l'état actuel.
 - **`main` n'est pas poussé** : 28 commits d’avance sur `origin/main` (2026-12-07). L'auteur a réglé

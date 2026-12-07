@@ -3,6 +3,7 @@
 //! project's Cargo panels; `run`, `test`, `bench` and `fmt` are typed in a terminal, like the user would.
 //! A run never outlives its project or the app: `stop_project` / `stop_all`, and on Windows a job object that ends
 //! the whole tree when the app goes, even if it crashes.
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -32,7 +33,9 @@ const PIPED: [&str; 3] = ["build", "check", "clippy"];
 const IN_TERMINAL: [&str; 4] = ["run", "test", "bench", "fmt"];
 /// How long a stopped run gets to end before the app goes on (closing a project, quitting).
 const STOP_GRACE: Duration = Duration::from_secs(10);
-const ALREADY_RUNNING: &str = "Une commande Cargo est déjà en cours dans ce projet.";
+fn already_running() -> &'static str {
+    tr!("rs.app.cargo.a_cargo_command_is_already")
+}
 
 struct Job {
     run: CargoRun,
@@ -98,10 +101,10 @@ fn command_line(args: &[String]) -> Result<String, String> {
 /// too: the project's `.cargo/config.toml` can alias it, its `rust-toolchain.toml` can name the cargo that runs.
 fn terminal_line(args: &[String], trusted: bool) -> Result<String, String> {
     if !args.first().is_some_and(|a| IN_TERMINAL.contains(&a.as_str())) {
-        return Err(format!("commande Cargo refusée : {}", args.join(" ")));
+        return Err(tr!("rs.app.cargo.cargo_command_refused", a0 = args.join(" ")));
     }
     if !trusted {
-        return Err(absinthe_core::trust::RESTRICTED.into());
+        return Err(absinthe_core::trust::restricted_reason().into());
     }
     command_line(args)
 }
@@ -118,15 +121,15 @@ fn emit_output(core: &Core, ws: WorkspaceId, id: u64, text: &str) {
 
 fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
     let a = core.app.lock().unwrap();
-    let ws = a.workspace_of(window).ok_or("fenêtre sans projet")?;
-    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?))
+    let ws = a.workspace_of(window).ok_or(tr!("rs.app.cargo.window_without_a_project"))?;
+    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.cargo.project_closed"))?))
 }
 
 /// `cargo <command>` for `window`'s project (« Build » `Ctrl+F9`, « Clippy »): one run at a time per project.
 #[tauri::command]
 pub async fn cargo_run(app: AppHandle, core: State<'_, Core>, window: WindowId, command: String) -> Result<(), String> {
     if !PIPED.contains(&command.as_str()) {
-        return Err(format!("commande Cargo inconnue : {command}"));
+        return Err(tr!("rs.app.cargo.unknown_cargo_command", command = command));
     }
     let (ws, root) = project(&core, &window)?;
     crate::project::require_trust(&core, &root).await?;
@@ -149,7 +152,7 @@ pub fn run(app: &AppHandle, core: &Core, ws: WorkspaceId, dir: Option<PathBuf>, 
     let run = {
         let mut jobs = core.cargo.0.lock().unwrap();
         if jobs.get(&ws).is_some_and(|j| j.running) {
-            return Err(ALREADY_RUNNING.into());
+            return Err(already_running().into());
         }
         let id = jobs.get(&ws).map_or(1, |j| j.run.id + 1);
         let run = CargoRun { id, command: format!("cargo {command}"), success: None, errors: 0, warnings: 0 };
@@ -164,7 +167,7 @@ pub fn run(app: &AppHandle, core: &Core, ws: WorkspaceId, dir: Option<PathBuf>, 
         finish(core, ws, id, false);
         Ok(())
     };
-    let Some(dir) = dir else { return fail("Aucun Cargo.toml dans le projet.".into()) };
+    let Some(dir) = dir else { return fail(tr!("rs.app.cargo.no_cargo_toml_in_the").into()) };
     let source = format!("{CARGO}{}", dir.display());
     core.lsp.clear_diagnostics(&source);
     emit_output(core, ws, id, &format!("\x1b[1m> cargo {command}\x1b[0m  \x1b[2m{}\x1b[0m\n", dir.display()));
@@ -186,8 +189,8 @@ pub fn run(app: &AppHandle, core: &Core, ws: WorkspaceId, dir: Option<PathBuf>, 
     cargo.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let child = match cargo.spawn() {
         Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return fail("cargo est introuvable : la chaîne Rust n'est pas installée.".into()),
-        Err(e) => return fail(format!("cargo n'a pas pu démarrer : {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return fail(tr!("rs.app.cargo.cargo_was_not_found_the").into()),
+        Err(e) => return fail(tr!("rs.app.cargo.cargo_could_not_start", e = e)),
     };
     let tree = Tree::of(child);
     let task = tauri::async_runtime::spawn(watch(app.clone(), ws, id, dir, source.clone(), tree, stop_rx, done));
@@ -291,7 +294,7 @@ async fn watch(app: AppHandle, ws: WorkspaceId, id: u64, dir: PathBuf, source: S
     }
     let status = tree.child.wait().await;
     if stopped {
-        emit_output(&core, ws, id, "\x1b[2mArrêté.\x1b[0m\n");
+        emit_output(&core, ws, id, tr!("rs.app.cargo.stopped"));
     }
     let success = !stopped && finished.unwrap_or_else(|| status.is_ok_and(|s| s.success()));
     finish(&core, ws, id, success);
@@ -394,7 +397,7 @@ pub async fn cargo_terminal(app: AppHandle, core: State<'_, Core>, terms: State<
     terminal_line(&args, crate::project::trusted(&core, &root).await)?;
     let cwd = match cwd {
         Some(c) => PathBuf::from(c),
-        None => find_cargo_dir(root).await?.ok_or("Aucun Cargo.toml dans le projet.")?,
+        None => find_cargo_dir(root).await?.ok_or(tr!("rs.app.cargo.no_cargo_toml_in_the"))?,
     };
     // The folder too (a link of the project may lead elsewhere), as it is on disk.
     let (trusted, cwd) = crate::project::place(&core, &cwd).await;
@@ -420,7 +423,7 @@ mod tests {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // `cargo fmt` too: the project's `.cargo/config.toml` can alias `fmt`, its `rust-toolchain.toml` name the cargo.
         for sub in IN_TERMINAL {
-            assert_eq!(terminal_line(&args(&[sub]), false), Err(absinthe_core::trust::RESTRICTED.to_string()), "{sub}");
+            assert_eq!(terminal_line(&args(&[sub]), false), Err(absinthe_core::trust::restricted_reason().to_string()), "{sub}");
             assert_eq!(terminal_line(&args(&[sub]), true), Ok(format!("cargo {sub}")));
         }
         assert!(terminal_line(&args(&["install", "x"]), true).is_err(), "an unknown subcommand");

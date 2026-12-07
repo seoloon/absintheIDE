@@ -3,6 +3,7 @@ import { Tooltip } from "../lib/Tooltip";
 import { askSettingsTab } from "../settings/SettingsPanel";
 import { useUpdate } from "../update/updateStore";
 import { useWorkbench } from "./context";
+import { tr } from "../lib/i18n.ts";
 
 const item = "flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[11.5px] text-accent-2 hover:bg-surface-hover";
 
@@ -14,11 +15,11 @@ export function UpdateStatus() {
   if (!u) return null;
   const open = () => { runShortcut("settings"); askSettingsTab("updates"); };
   const [icon, text, tip] =
-    u.kind === "available" ? [<CircleArrowUp key="i" size={14} strokeWidth={1.75} />, `Mise à jour ${u.version}`, "Une nouvelle version est disponible"]
-    : u.kind === "downloading" ? [<LoaderCircle key="i" size={14} strokeWidth={1.75} className="animate-spin" />, u.total ? `Téléchargement ${Math.round((u.done / u.total) * 100)} %` : "Téléchargement…", "Téléchargement de la mise à jour"]
-    : u.kind === "ready" ? [<CircleArrowUp key="i" size={14} strokeWidth={1.75} />, `Redémarrer pour ${u.version}`, "Mise à jour prête : redémarrer pour l’installer"]
-    : u.kind === "installing" ? [<LoaderCircle key="i" size={14} strokeWidth={1.75} className="animate-spin" />, "Installation…", "L’IDE redémarre pour installer la mise à jour"]
-    : u.kind === "incomplete" ? [<TriangleAlert key="i" size={14} strokeWidth={1.75} />, `Mise à jour ${u.version} non terminée`, "La dernière installation n’a pas abouti"]
+    u.kind === "available" ? [<CircleArrowUp key="i" size={14} strokeWidth={1.75} />, tr("updateStatus.update", { version: u.version }), tr("updateStatus.a_new_version_is_available")]
+    : u.kind === "downloading" ? [<LoaderCircle key="i" size={14} strokeWidth={1.75} className="animate-spin" />, u.total ? tr("updateStatus.downloading", { value: Math.round((u.done / u.total) * 100) }) : tr("updateStatus.downloading_2"), tr("updateStatus.downloading_the_update")]
+    : u.kind === "ready" ? [<CircleArrowUp key="i" size={14} strokeWidth={1.75} />, tr("updateStatus.restart_for", { version: u.version }), tr("updateStatus.update_ready_restart_to_install")]
+    : u.kind === "installing" ? [<LoaderCircle key="i" size={14} strokeWidth={1.75} className="animate-spin" />, tr("updateStatus.installing"), tr("updateStatus.the_ide_restarts_to_install")]
+    : u.kind === "incomplete" ? [<TriangleAlert key="i" size={14} strokeWidth={1.75} />, tr("updateStatus.update_not_completed", { version: u.version }), tr("updateStatus.the_last_installation_did_not")]
     : [null, "", ""];
   if (!icon) return null;
   return (

@@ -8,6 +8,7 @@ import { chooseConfig } from "../debug/session";
 import { chooseRun, projectView, restricted, RESTRICTED, taskOf } from "./projectStore";
 import type { RunChoice, RunItem } from "./runConfigs";
 import { Folder, Hammer } from "lucide-react";
+import { tr } from "../lib/i18n.ts";
 
 // The task half of the title bar's run island (jet-01: « tauri dev ▾ », ▶, insect, ■), folded into `DebugToolbar`:
 // one selector for detected scripts, `.absinthe/run.toml` and `.absinthe/launch.toml`, one ▶ and one ■ for both.
@@ -17,8 +18,8 @@ const pre = "selectable max-h-60 overflow-auto whitespace-pre-wrap break-all rou
 /** What a task runs, as shown before it runs (▶'s tooltip, the confirmation of a `run.toml` configuration). */
 export function commandLines(c: { command: string; cwd: string; env?: Record<string, string> }): string {
   return [
-    `commande  ${c.command}`,
-    `dossier   ${c.cwd || "(racine du projet)"}`,
+    tr("run.command_line", { command: c.command }),
+    tr("run.folder_line2", { cwd: c.cwd || tr("runWidget.project_root") }),
     ...Object.entries(c.env ?? {}).map(([k, v]) => `env       ${k}=${v}`),
   ].join("\n");
 }
@@ -45,7 +46,7 @@ export function useRunActions() {
     // Restricted mode: the reason, not a run (the core refuses it too).
     if (restricted()) return void fail(RESTRICTED);
     if (taskOf(item.id)?.running) {
-      const ok = await dialogs.confirm({ title: `« ${item.display} » est déjà en cours`, body: "L’arrêter et la relancer ?", confirmLabel: "Relancer", destructive: false });
+      const ok = await dialogs.confirm({ title: tr("runWidget.is_already_running", { display: item.display }), body: tr("runWidget.stop_it_and_run_it"), confirmLabel: tr("runWidget.rerun"), destructive: false });
       if (ok !== true) return;
     }
     let r = await core.taskRun(windowLabel, item.id);
@@ -55,7 +56,7 @@ export function useRunActions() {
       r = await core.taskRun(windowLabel, item.id);
       if (r.kind !== "started") {
         // The file changed between the question and the answer: what was allowed is not what it runs now.
-        await dialogs.confirm({ title: `« ${item.display} » a changé`, body: "La configuration a été modifiée pendant la confirmation : relancez-la pour voir ce qu’elle exécute maintenant.", confirmLabel: "Fermer", destructive: false });
+        await dialogs.confirm({ title: tr("runWidget.has_changed", { display: item.display }), body: tr("runWidget.the_configuration_was_changed_during"), confirmLabel: tr("runWidget.close"), destructive: false });
         return;
       }
     }
@@ -65,15 +66,15 @@ export function useRunActions() {
 
   const approve = async (c: TaskCommand) =>
     (await dialogs.confirm({
-      title: `Autoriser « ${c.name} » à s’exécuter ?`,
+      title: tr("runWidget.allow_to_run", { name: c.name }),
       body: (
         <div className="flex flex-col gap-2">
-          <span>Cette configuration de .absinthe/run.toml lance, dans un terminal :</span>
+          <span>{tr("runWidget.this_configuration_of_absinthe_run")}</span>
           <pre className={pre}>{commandLines(c)}</pre>
-          <span className="text-text-muted">Elle sera redemandée si elle change.</span>
+          <span className="text-text-muted">{tr("runWidget.it_will_be_asked_again")}</span>
         </div>
       ),
-      confirmLabel: "Autoriser et exécuter",
+      confirmLabel: tr("runWidget.allow_and_run"),
       destructive: false,
     })) === true;
 
@@ -82,16 +83,16 @@ export function useRunActions() {
   /** « Enregistrer comme configuration… »: a detected script kept in `.absinthe/run.toml` under a name. */
   const saveAs = async (item: RunItem) => {
     const name = await dialogs.prompt({
-      title: "Enregistrer comme configuration",
+      title: tr("runWidget.save_as_configuration"),
       body: (
         <div className="flex flex-col gap-2">
-          <span>Ajoutée à .absinthe/run.toml :</span>
+          <span>{tr("runWidget.added_to_absinthe_run_toml")}</span>
           <pre className={pre}>{commandLines(item)}</pre>
         </div>
       ),
-      label: "Nom",
+      label: tr("runWidget.name"),
       initialValue: item.display,
-      confirmLabel: "Enregistrer",
+      confirmLabel: tr("runWidget.save"),
     });
     if (!name) return;
     await core.runConfigSave(windowLabel, { name, command: item.command, cwd: item.cwd || null });
@@ -142,12 +143,12 @@ export function choiceEntries(items: RunItem[], launches: string[], chosen: RunC
   const scripts = items.filter((i) => i.source !== "run" && i.source !== "cargo");
   const folders = [...new Set(scripts.map((i) => i.cwd).filter(Boolean))];
   const cargo = items.filter((i) => i.source === "cargo");
-  section("scripts", "Scripts détectés", [
+  section("scripts", tr("runWidget.detected_scripts"), [
     ...scripts.filter((i) => !i.cwd).map((i) => entry(i)),
     ...folders.map((f): MenuEntry => ({ type: "submenu", icon: Folder, key: `f:${f}`, label: f, items: scripts.filter((i) => i.cwd === f).map((i) => entry(i, i.label)) })),
     ...(cargo.length ? [{ type: "submenu", icon: Hammer, key: "cargo", label: "Cargo", items: cargo.map((i) => entry(i)) } as MenuEntry] : []),
   ]);
-  section("launch", "Débogage (.absinthe/launch.toml)", launches.map((name): MenuEntry => {
+  section("launch", tr("runWidget.debugging_absinthe_launch_toml"), launches.map((name): MenuEntry => {
     const c: RunChoice = { kind: "launch", name };
     return { type: "checkbox-item", key: `d:${name}`, label: name, checked: isChosen(c), onSelect: () => select(c, items) };
   }));
@@ -158,7 +159,7 @@ export function choiceEntries(items: RunItem[], launches: string[], chosen: RunC
 export function runTooltip(item: RunItem): ReactNode {
   return (
     <span className="flex flex-col gap-0.5">
-      <span>Exécuter « {item.display} »</span>
+      <span>{tr("runWidget.run_named", { name: item.display })}</span>
       <span className="font-mono text-[11px] text-text-muted">{item.command}{item.cwd ? ` (${item.cwd})` : ""}</span>
     </span>
   );

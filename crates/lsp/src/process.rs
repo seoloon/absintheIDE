@@ -1,5 +1,6 @@
 //! Starting a server process. A trait so tests use in-memory servers and Phase 5 can start them over SSH.
 
+use absinthe_i18n::tr;
 use std::io;
 use std::path::Path;
 use std::process::Stdio;
@@ -49,7 +50,7 @@ impl Launcher for LocalLauncher {
         // Windows: the server (and what it starts: slint-lsp's preview, Node's children) also ends if the IDE crashes
         // or is killed; `kill_on_drop` only covers a normal exit.
         let job = absinthe_core::process::hold(&child);
-        let missing = || io::Error::other("tube absent");
+        let missing = || io::Error::other(tr!("rs.pipe_missing"));
         Ok(Process {
             stdin: Box::new(child.stdin.take().ok_or_else(missing)?),
             stdout: Box::new(child.stdout.take().ok_or_else(missing)?),

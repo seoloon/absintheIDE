@@ -1,5 +1,6 @@
 //! Statements as the IDE sees them: where each one starts and ends (strings, comments, `$$…$$` and backticks respected),
 //! what it does (`classify`: read, write, definition, destructive), and the text with its secrets masked.
+use absinthe_i18n::tr;
 use std::ops::Range;
 
 use serde::Serialize;
@@ -194,12 +195,12 @@ fn classify_tokens(dialect: Dialect, text: &str, toks: &[Token]) -> StmtKind {
             if toks.iter().any(|t| t.kind == Tok::Punct(b'=')) { StmtKind::Write } else { StmtKind::Read }
         }
         "INSERT" | "REPLACE" | "MERGE" | "COPY" | "LOAD" | "IMPORT" | "CALL" | "DO" | "EXEC" | "EXECUTE" | "LOCK" | "REFRESH" | "COMMENT" => StmtKind::Write,
-        "UPDATE" if !top("WHERE") => destructive("UPDATE sans WHERE : toutes les lignes seront modifiées"),
-        "DELETE" if !top("WHERE") => destructive("DELETE sans WHERE : toutes les lignes seront supprimées"),
+        "UPDATE" if !top("WHERE") => destructive(tr!("rs.db.sql.update_without_where_all_rows")),
+        "DELETE" if !top("WHERE") => destructive(tr!("rs.db.sql.delete_without_where_all_rows")),
         "UPDATE" | "DELETE" => StmtKind::Write,
-        "DROP" => destructive("DROP : l’objet et ses données seront supprimés"),
-        "TRUNCATE" => destructive("TRUNCATE : toutes les lignes seront supprimées"),
-        "ALTER" if top("DROP") => destructive("ALTER … DROP : une colonne ou une contrainte sera supprimée"),
+        "DROP" => destructive(tr!("rs.db.sql.drop_the_object_and_its")),
+        "TRUNCATE" => destructive(tr!("rs.db.sql.truncate_all_rows_will_be")),
+        "ALTER" if top("DROP") => destructive(tr!("rs.db.sql.alter_drop_a_column_or")),
         "CREATE" | "ALTER" | "RENAME" | "GRANT" | "REVOKE" | "VACUUM" | "ANALYZE" | "REINDEX" | "CLUSTER" | "OPTIMIZE" => StmtKind::Ddl,
         "BEGIN" | "START" | "COMMIT" | "END" | "ROLLBACK" | "SAVEPOINT" | "RELEASE" => StmtKind::Transaction,
         "SET" | "RESET" => StmtKind::Other,

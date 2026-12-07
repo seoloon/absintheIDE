@@ -1,3 +1,4 @@
+use absinthe_i18n::tr;
 mod agents;
 mod cargo;
 mod chrome;
@@ -71,7 +72,7 @@ pub(crate) async fn close_check(app: &AppHandle, wss: &[WorkspaceId]) -> (Vec<St
     let cargo: Vec<String> = cargo
         .drain(..)
         .flat_map(|(ws, prefix)| {
-            let debug = sessions.iter().filter(|s| s.workspace == ws && s.parent.is_none()).map(|s| format!("Débogage : {}", s.name));
+            let debug = sessions.iter().filter(|s| s.workspace == ws && s.parent.is_none()).map(|s| tr!("rs.app.app.debugging", a0 = s.name));
             cargo::running(&core, ws).into_iter().chain(debug).map(|c| format!("{prefix}{c}")).collect::<Vec<_>>()
         })
         .collect();
@@ -158,7 +159,9 @@ pub fn run() {
     let app = builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            logs::init(app.handle(), &absinthe_core::persist::Store::new(data_dir.clone()).load_settings().log_level);
+            let settings = absinthe_core::persist::Store::new(data_dir.clone()).load_settings();
+            logs::init(app.handle(), &settings.log_level);
+            absinthe_i18n::set_language(&settings.language);
             // Before anything reads the data: the previous identifier's folders are copied once (never moved).
             let config_home = app.path().app_config_dir()?;
             let shipped = app.config().identifier == absinthe_core::migrate::IDENTIFIER;
@@ -170,6 +173,8 @@ pub fn run() {
                 }
             }
             let config_dir = lsp::config_dir(config_home);
+            #[cfg(target_os = "macos")]
+            app.set_menu(quit::app_menu(app.handle())?)?;
             app.manage(Core::new(app.handle().clone(), data_dir.clone(), &config_dir));
             agents::setup(app.handle(), data_dir.clone(), config_dir.clone());
             update::setup(app.handle());
@@ -181,7 +186,7 @@ pub fn run() {
             app.manage(Terminals::new(app.state::<Core>().sink.clone(), data_dir.join("shell")));
             app.manage(settings::watch_keybindings(app.handle(), config_dir.join(absinthe_core::settings::KEYBINDINGS)));
             // Built here rather than by tauri.conf.json (`create: false`): « Coller » in the menus reads the clipboard.
-            let home = app.config().app.windows.iter().find(|w| w.label == "home").cloned().ok_or("fenêtre home absente de la configuration")?;
+            let home = app.config().app.windows.iter().find(|w| w.label == "home").cloned().ok_or(tr!("rs.app.app.home_window_missing_from_the"))?;
             tauri::WebviewWindowBuilder::from_config(app.handle(), &home)?.enable_clipboard_access().build()?;
             let core = app.state::<Core>();
             core.app.lock().unwrap().register_window(WindowId("home".into()), None);

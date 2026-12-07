@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { core, onCore, type Breakpoint, type StartOutcome, type DapStopped, type DebugOutput, type LaunchConfig, type SessionInfo } from "../lib/core";
+import { tr } from "../lib/i18n.ts";
 
 // The window's view of the project's debugging (conception §9): sessions belong to the core and outlive the window;
 // this store only mirrors them (`debug_state` when the window opens, then the `debug*` events) and asks the core.
@@ -77,7 +78,7 @@ export function verification(v: DebugView, path: string, line: number): { state:
   // The core tags each answer with the line it was asked for (the adapter may move it, or omit `line`).
   const mine = lists.flat().filter((b) => (b.requested ?? b.line) === line);
   const taken = mine.find((b) => b.verified);
-  if (taken) return { state: "verified", message: taken.line && taken.line !== line ? `déplacé ligne ${taken.line}` : undefined };
+  if (taken) return { state: "verified", message: taken.line && taken.line !== line ? tr("session.moved_to_line", { line: taken.line }) : undefined };
   return { state: "unverified", message: mine.find((b) => b.message)?.message };
 }
 

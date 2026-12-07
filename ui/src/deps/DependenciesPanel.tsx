@@ -17,6 +17,7 @@ import {
   dependencyKeyAt, deps, level, loadDeps, updatesOf, useDeps, visibleSections,
   type DepAction, type DepSection, type Dependency, type DepsFilter, type Issue, type Manager,
 } from "./depsStore";
+import { tr } from "../lib/i18n.ts";
 
 const pre = "selectable whitespace-pre-wrap break-all rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px] text-text";
 const KIND: Record<Dependency["kind"], string> = { normal: "", dev: "dev", build: "build", optional: "opt.", peer: "peer" };
@@ -46,18 +47,18 @@ export async function runDepAction(r: DepsRunner, manager: Manager, dir: string,
     r.fail(e);
     return;
   }
-  const title = action.kind === "add" ? `Ajouter ${action.name} ?` : action.kind === "update" ? `Mettre à jour ${action.name} vers ${action.to} ?` : `Supprimer ${action.name} ?`;
+  const title = action.kind === "add" ? tr("dependenciesPanel.add", { name: action.name }) : action.kind === "update" ? tr("dependenciesPanel.update_to", { name: action.name, to: action.to }) : tr("dependenciesPanel.remove", { name: action.name });
   const ok = await r.dialogs.confirm({
     title,
     body: (
       <div className="flex flex-col gap-2">
-        <span>Cette commande sera tapée dans un nouveau terminal, dossier « {cmd.cwd || "racine du projet"} » :</span>
+        <span>{tr("dependenciesPanel.typed_in_folder", { folder: cmd.cwd || tr("dependenciesPanel.project_root") })}</span>
         <pre className={pre}>{cmd.line}</pre>
-        <span className="text-text-muted">Fichiers modifiés par {manager} : {cmd.touches.join(", ")}.</span>
+        <span className="text-text-muted">{tr("dependenciesPanel.files_changed_by")}{" "}{manager} : {cmd.touches.join(", ")}.</span>
         {cmd.note && <span className="text-accent-2">{cmd.note}</span>}
       </div>
     ),
-    confirmLabel: action.kind === "remove" ? "Supprimer" : "Exécuter",
+    confirmLabel: action.kind === "remove" ? tr("dependenciesPanel.remove_2") : tr("dependenciesPanel.run"),
     destructive: action.kind === "remove",
   });
   if (ok !== true) return;
@@ -114,10 +115,10 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   const check = () => void deps.check(windowLabel).catch(fail);
   const cancel = () => void deps.cancel(windowLabel).catch(fail);
   const copy = (text: string) => void copyText(text, fail);
-  const where = (s: { manager: Manager; dir: string }) => `${s.manager} · ${s.dir || "racine"}`;
+  const where = (s: { manager: Manager; dir: string }) => `${s.manager} · ${s.dir || tr("dependencies.root")}`;
 
   const add = async (s: DepSection, dev: boolean) => {
-    const text = await dialogs.prompt({ title: `${dev ? "Ajouter une dépendance de développement" : "Ajouter une dépendance"} (${where(s)})`, label: "Paquet (nom, ou nom@version)", confirmLabel: "Continuer" });
+    const text = await dialogs.prompt({ title: `${dev ? tr("dependenciesPanel.add_a_development_dependency") : tr("dependenciesPanel.add_a_dependency")} (${where(s)})`, label: tr("dependenciesPanel.package_name_or_name_version"), confirmLabel: tr("dependenciesPanel.continue") });
     if (!text?.trim()) return;
     const { name, version } = parseSpec(text);
     await runDepAction(runner, s.manager, s.dir, { kind: "add", name, version, dev });
@@ -125,8 +126,8 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   const addEntries = (sections: DepSection[]): MenuEntry[] =>
     sections.filter((s) => s.manager !== "pip" && !s.missing).flatMap((s, i) => [
       ...(i ? [{ type: "separator", key: `s${i}` } as MenuEntry] : []),
-      { type: "item", icon: Plus, key: `a${i}`, label: `Ajouter à ${where(s)}…`, onSelect: () => void add(s, false) },
-      { type: "item", icon: Plus, key: `d${i}`, label: `Ajouter à ${where(s)} (développement)…`, onSelect: () => void add(s, true) },
+      { type: "item", icon: Plus, key: `a${i}`, label: tr("dependenciesPanel.add_to", { value: where(s) }), onSelect: () => void add(s, false) },
+      { type: "item", icon: Plus, key: `d${i}`, label: tr("dependenciesPanel.add_to_development", { value: where(s) }), onSelect: () => void add(s, true) },
     ]);
   const openAdd = (e: React.MouseEvent) => menu.open(e, addEntries(view.sections));
 
@@ -147,9 +148,9 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
 
   const panelItems = (): MenuEntry[] => [
     view.checking
-      ? { type: "item", icon: CircleX, key: "cancel", label: "Annuler la vérification", onSelect: cancel }
-      : { type: "item", icon: CloudDownload, key: "check", label: blockedLabel("Vérifier les mises à jour", blocked), disabled: blocked, onSelect: check },
-    { type: "item", icon: RefreshCw, key: "refresh", label: blockedLabel("Actualiser", blocked), disabled: blocked, onSelect: load },
+      ? { type: "item", icon: CircleX, key: "cancel", label: tr("dependenciesPanel.cancel_check"), onSelect: cancel }
+      : { type: "item", icon: CloudDownload, key: "check", label: blockedLabel(tr("dependenciesPanel.check_for_updates"), blocked), disabled: blocked, onSelect: check },
+    { type: "item", icon: RefreshCw, key: "refresh", label: blockedLabel(tr("dependenciesPanel.refresh"), blocked), disabled: blocked, onSelect: load },
     { type: "separator", key: "s" },
     ...addEntries(view.sections),
   ];
@@ -158,14 +159,14 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
     const update = (to: string) => void runDepAction(runner, s.manager, s.dir, { kind: "update", name: d.name, to, table: d.kind });
     const page = d.registry ? PAGE[d.manager] : null;
     menu.open(e, [
-      { type: "item", icon: CircleArrowUp, key: "compat", label: compatible ? `Mettre à jour vers ${compatible} (compatible)` : "Mettre à jour (compatible)", disabled: !compatible, onSelect: () => compatible && update(compatible) },
-      { type: "item", icon: CircleArrowUp, key: "latest", label: latest ? `Mettre à jour vers ${latest} (dernière)` : "Mettre à jour (dernière)", disabled: !latest, onSelect: () => latest && update(latest) },
-      { type: "item", icon: Trash2, key: "remove", label: "Supprimer…", onSelect: () => void runDepAction(runner, s.manager, s.dir, { kind: "remove", name: d.name, table: d.kind }) },
+      { type: "item", icon: CircleArrowUp, key: "compat", label: compatible ? tr("dependenciesPanel.update_to_compatible", { compatible }) : tr("dependenciesPanel.update_compatible"), disabled: !compatible, onSelect: () => compatible && update(compatible) },
+      { type: "item", icon: CircleArrowUp, key: "latest", label: latest ? tr("dependenciesPanel.update_to_latest", { latest }) : tr("dependenciesPanel.update_latest"), disabled: !latest, onSelect: () => latest && update(latest) },
+      { type: "item", icon: Trash2, key: "remove", label: tr("dependenciesPanel.remove_3"), onSelect: () => void runDepAction(runner, s.manager, s.dir, { kind: "remove", name: d.name, table: d.kind }) },
       { type: "separator", key: "s1" },
-      { type: "item", icon: ExternalLink, key: "page", label: `Ouvrir la page (${PAGE_NAME[d.manager]})`, disabled: !page, onSelect: () => page && void openUrl(page(d.name)).catch(fail) },
-      ...d.issues.filter((i) => i.url).slice(0, 5).map((i): MenuEntry => ({ type: "item", icon: ExternalLink, key: `i:${i.id}`, label: `Ouvrir l’avis ${i.id}`, onSelect: () => void openUrl(i.url!).catch(fail) })),
-      { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => copy(d.name) },
-      { type: "item", icon: FileCode, key: "manifest", label: "Afficher dans le manifeste", onSelect: () => void showInManifest(d, s) },
+      { type: "item", icon: ExternalLink, key: "page", label: tr("dependenciesPanel.open_page", { value: PAGE_NAME[d.manager] }), disabled: !page, onSelect: () => page && void openUrl(page(d.name)).catch(fail) },
+      ...d.issues.filter((i) => i.url).slice(0, 5).map((i): MenuEntry => ({ type: "item", icon: ExternalLink, key: `i:${i.id}`, label: tr("dependenciesPanel.open_advisory", { id: i.id }), onSelect: () => void openUrl(i.url!).catch(fail) })),
+      { type: "item", icon: Copy, key: "name", label: tr("dependenciesPanel.copy_name"), onSelect: () => copy(d.name) },
+      { type: "item", icon: FileCode, key: "manifest", label: tr("dependenciesPanel.show_in_manifest"), onSelect: () => void showInManifest(d, s) },
       { type: "separator", key: "s2" },
       ...panelItems().slice(0, 2),
     ]);
@@ -174,15 +175,15 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   const install = async (s: DepSection) => {
     const t = s.missing!;
     const ok = await dialogs.confirm({
-      title: `Installer ${t.label} ?`,
+      title: tr("dependenciesPanel.install", { label: t.label }),
       body: (
         <div className="flex flex-col gap-2">
-          <span>Cette commande sera tapée dans un nouveau terminal du projet :</span>
+          <span>{tr("dependenciesPanel.this_command_will_be_typed_2")}</span>
           <pre className={pre}>{t.install}</pre>
-          <span className="text-text-muted">Elle installe l’outil sur votre système (hors du projet).</span>
+          <span className="text-text-muted">{tr("dependenciesPanel.it_installs_the_tool_on")}</span>
         </div>
       ),
-      confirmLabel: "Installer",
+      confirmLabel: tr("dependenciesPanel.install_2"),
       destructive: false,
     });
     if (ok !== true) return;
@@ -197,43 +198,43 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
   return (
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
-        <span className="flex-1 truncate">Dépendances</span>
+        <span className="flex-1 truncate">{tr("dependenciesPanel.dependencies")}</span>
         {view.checking ? (
-          <Tooltip label="Annuler la vérification" side="bottom">
-            <IconButton aria-label="Annuler la vérification" size="sm" variant="ghost" onClick={cancel} className="group">
+          <Tooltip label={tr("dependenciesPanel.cancel_check")} side="bottom">
+            <IconButton aria-label={tr("dependenciesPanel.cancel_check")} size="sm" variant="ghost" onClick={cancel} className="group">
               <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin group-hover:hidden" />
               <X size={14} strokeWidth={1.75} className="hidden group-hover:block" />
             </IconButton>
           </Tooltip>
         ) : (
-          tool("Vérifier les mises à jour (réseau)", "Vérifier les mises à jour", <CloudDownload size={14} strokeWidth={1.75} />, check)
+          tool(tr("dependenciesPanel.check_for_updates_network"), tr("dependenciesPanel.check_for_updates"), <CloudDownload size={14} strokeWidth={1.75} />, check)
         )}
-        {tool("Ajouter…", "Ajouter une dépendance", <Plus size={14} strokeWidth={1.75} />, openAdd)}
-        {tool("Actualiser", "Actualiser", <RefreshCw size={14} strokeWidth={1.75} />, load)}
+        {tool(tr("dependenciesPanel.add_2"), tr("dependenciesPanel.add_a_dependency"), <Plus size={14} strokeWidth={1.75} />, openAdd)}
+        {tool(tr("dependenciesPanel.refresh"), tr("dependenciesPanel.refresh"), <RefreshCw size={14} strokeWidth={1.75} />, load)}
       </PanelHeading>
       <div className="flex flex-col gap-1.5 px-3 pb-2">
         <Segmented<DepsFilter>
-          ariaLabel="Filtrer les dépendances"
+          ariaLabel={tr("dependenciesPanel.filter_dependencies")}
           value={filter}
           onChange={setFilter}
-          options={[{ value: "all", label: "Tout" }, { value: "updates", label: `À mettre à jour${updates ? ` (${updates})` : ""}` }, { value: "issues", label: `Problèmes${problems ? ` (${problems})` : ""}` }]}
+          options={[{ value: "all", label: tr("dependenciesPanel.all") }, { value: "updates", label: tr("dependenciesPanel.to_update", { value: updates ? ` (${updates})` : "" }) }, { value: "issues", label: tr("dependenciesPanel.problems", { value: problems ? ` (${problems})` : "" }) }]}
         />
         <div className="flex h-[30px] items-center rounded-md border border-border bg-surface-raised px-2.5 focus-within:border-accent">
-          <input aria-label="Rechercher une dépendance" placeholder="Rechercher une dépendance" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted" />
+          <input aria-label={tr("dependenciesPanel.search_a_dependency")} placeholder={tr("dependenciesPanel.search_a_dependency")} spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted" />
         </div>
         {!view.checked && !view.checking && view.sections.length > 0 && (
-          <p className="text-[11.5px] text-text-muted">Dernières versions et problèmes : « Vérifier les mises à jour » (réseau).</p>
+          <p className="text-[11.5px] text-text-muted">{tr("dependenciesPanel.latest_versions_and_problems_check")}</p>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-2 pb-2" onContextMenu={(e) => { if (e.target === e.currentTarget) menu.open(e, panelItems()); }}>
         {failure && <p role="alert" className="px-2 py-1 text-xs text-danger">{failure}</p>}
-        {loading && !view.sections.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">Lecture des dépendances…</p>}
-        {!loading && !failure && !view.sections.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">Aucun gestionnaire de paquets détecté (Cargo, npm, pnpm, yarn, bun, uv).</p>}
+        {loading && !view.sections.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">{tr("dependenciesPanel.reading_dependencies")}</p>}
+        {!loading && !failure && !view.sections.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">{tr("dependenciesPanel.no_package_manager_detected_cargo")}</p>}
         {sections.map((s) => (
           <div key={`${s.manager}:${s.dir}`} role="group" aria-label={where(s)} className="mb-2">
             <div className="flex h-[var(--absinthe-row)] items-center gap-2 px-2 text-[12.5px] font-semibold" onContextMenu={(e) => menu.open(e, [
-              { type: "item", icon: FileCode, key: "manifest", label: `Ouvrir ${s.manifest}`, onSelect: () => openFile(abs(s.manifest)) },
-              ...(s.lockfile ? [{ type: "item", icon: FileLock, key: "lock", label: `Ouvrir ${s.lockfile}`, onSelect: () => openFile(abs(s.lockfile!)) } as MenuEntry] : []),
+              { type: "item", icon: FileCode, key: "manifest", label: tr("dependenciesPanel.open", { manifest: s.manifest }), onSelect: () => openFile(abs(s.manifest)) },
+              ...(s.lockfile ? [{ type: "item", icon: FileLock, key: "lock", label: tr("dependenciesPanel.open_2", { lockfile: s.lockfile }), onSelect: () => openFile(abs(s.lockfile!)) } as MenuEntry] : []),
               { type: "separator", key: "s" },
               ...addEntries([s]),
               { type: "separator", key: "s2" },
@@ -244,9 +245,9 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
             </div>
             {s.missing && (
               <div role="status" className="mx-1 mb-1 flex flex-col gap-1.5 rounded-lg border border-accent-2/45 bg-accent-2-muted px-2.5 py-2 text-[12px]">
-                <span className="text-accent-2">{s.missing.label} est introuvable dans le PATH : la liste et les commandes en ont besoin.</span>
+                <span className="text-accent-2">{s.missing.label}{" "}{tr("dependenciesPanel.is_not_on_the_path")}</span>
                 {s.missing.install && (
-                  <button type="button" onClick={() => void install(s)} className="self-start rounded-md border border-border bg-surface px-2 py-0.5 text-[12px] hover:bg-surface-hover">Installer…</button>
+                  <button type="button" onClick={() => void install(s)} className="self-start rounded-md border border-border bg-surface px-2 py-0.5 text-[12px] hover:bg-surface-hover">{tr("dependenciesPanel.install_3")}</button>
                 )}
               </div>
             )}
@@ -254,7 +255,7 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
             {s.note && <p role="status" className="mx-1 mb-1 px-1.5 text-[11.5px] text-text-muted">{s.note}</p>}
             {s.deps.length > 0 && (
               <div className={`${grid} px-2 text-[11px] text-text-muted [&>span]:truncate`} aria-hidden>
-                <span>Nom</span><span>Type</span><span>Demandé</span><span>Installé</span><span>Dernière</span><span title="Problèmes">!</span>
+                <span>{tr("dependenciesPanel.name")}</span><span>Type</span><span>{tr("dependenciesPanel.requested")}</span><span>{tr("dependenciesPanel.installed")}</span><span>{tr("dependenciesPanel.latest")}</span><span title={tr("dependenciesPanel.problems_2")}>!</span>
               </div>
             )}
             <div role="list">
@@ -269,15 +270,15 @@ export function DependenciesPanel(props: IDockviewPanelProps) {
                     role="listitem"
                     onClick={() => void showInManifest(d, s)}
                     onContextMenu={(e) => rowMenu(e, d, s)}
-                    title={`${d.rename ? `${d.rename} → ` : ""}${d.name}${d.inherited ? " (hérité du workspace)" : ""}${d.target ? ` · ${d.target}` : ""}`}
+                    title={`${d.rename ? `${d.rename} → ` : ""}${d.name}${d.inherited ? tr("dependenciesPanel.inherited_from_the_workspace") : ""}${d.target ? ` · ${d.target}` : ""}`}
                     className={`${grid} h-[var(--absinthe-row)] w-full rounded-[6px] px-2 text-left text-[12.5px] [contain-intrinsic-size:auto_24px] [content-visibility:auto] hover:bg-surface-hover`}
                   >
                     <span className="truncate">{d.rename ?? d.name}</span>
                     <span className="truncate text-[11px] text-text-muted">{KIND[d.kind]}</span>
                     <span className="truncate font-mono text-[11.5px] text-text-muted">{d.requirement || "—"}</span>
                     <span className="truncate font-mono text-[11.5px]">{d.resolved ?? "—"}</span>
-                    <span className="flex min-w-0 items-center gap-1 font-mono text-[11.5px]" title={compatible && latest ? `compatible : ${compatible} · dernière : ${latest}` : undefined}>
-                      {lvl && <span aria-label={`mise à jour ${lvl === "major" ? "majeure" : lvl === "minor" ? "mineure" : "corrective"}`} className={`size-1.5 shrink-0 rounded-full ${DOT[lvl]}`} />}
+                    <span className="flex min-w-0 items-center gap-1 font-mono text-[11.5px]" title={compatible && latest ? tr("dependenciesPanel.compatible_latest", { compatible, latest }) : undefined}>
+                      {lvl && <span aria-label={tr(lvl === "major" ? "dependencies.update_major" : lvl === "minor" ? "dependencies.update_minor" : "dependencies.update_patch")} className={`size-1.5 shrink-0 rounded-full ${DOT[lvl]}`} />}
                       <span className="truncate">{d.latest ?? (view.checked ? "—" : "")}</span>
                     </span>
                     <span className={`text-center text-[11px] font-semibold ${severityClass(d.issues)}`} title={d.issues.map((i) => `${i.severity} · ${i.id} : ${i.title}`).join("\n") || undefined}>

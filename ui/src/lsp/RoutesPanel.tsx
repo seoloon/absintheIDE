@@ -9,6 +9,7 @@ import { fileType } from "../lib/fileType";
 import { baseName, relativePath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
 import { PanelHeading } from "../dock/PanelHeading";
+import { tr } from "../lib/i18n.ts";
 
 /** « Routes » (left panel): the pages of the project's Next.js apps (`app/**\/page.tsx`, `pages/**`), by URL;
  * a click opens the page's file. Follows the project's files as they change. */
@@ -36,17 +37,17 @@ export function RoutesPanel(props: IDockviewPanelProps) {
   const copy = (text: string) => void copyText(text, fail);
   const all = (apps ?? []).flatMap((a) => a.routes);
   const panelItems: MenuEntry[] = [
-    { type: "item", icon: RefreshCw, key: "refresh", label: "Actualiser", onSelect: () => void load() },
-    { type: "item", icon: Copy, key: "urls", label: "Copier toutes les URL", disabled: !all.length, onSelect: () => copy(all.map((r) => r.url).join("\n")) },
+    { type: "item", icon: RefreshCw, key: "refresh", label: tr("routesPanel.refresh"), onSelect: () => void load() },
+    { type: "item", icon: Copy, key: "urls", label: tr("routesPanel.copy_all_urls"), disabled: !all.length, onSelect: () => copy(all.map((r) => r.url).join("\n")) },
   ];
   const onRouteMenu = (e: React.MouseEvent, r: NextRoute) => menu.open(e, [
-    { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(r.file) },
+    { type: "item", icon: FileText, key: "open", label: tr("routesPanel.open"), onSelect: () => openFile(r.file) },
     { type: "separator", key: "s1" },
-    { type: "item", icon: Copy, key: "url", label: "Copier l’URL", onSelect: () => copy(r.url) },
-    { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => copy(r.file) },
-    { type: "item", icon: Copy, key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(relativePath(r.file, root)) },
+    { type: "item", icon: Copy, key: "url", label: tr("routesPanel.copy_url"), onSelect: () => copy(r.url) },
+    { type: "item", icon: Copy, key: "path", label: tr("routesPanel.copy_path"), onSelect: () => copy(r.file) },
+    { type: "item", icon: Copy, key: "rel", label: tr("routesPanel.copy_relative_path"), onSelect: () => copy(relativePath(r.file, root)) },
     { type: "separator", key: "s2" },
-    { type: "item", icon: ListTree, key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(r.file) },
+    { type: "item", icon: ListTree, key: "tree", label: tr("routesPanel.reveal_in_the_ide_explorer"), onSelect: () => revealFile(r.file) },
     { type: "item", icon: FolderOpen, key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, r.file).catch(fail) },
     { type: "separator", key: "s3" },
     ...panelItems,
@@ -56,19 +57,19 @@ export function RoutesPanel(props: IDockviewPanelProps) {
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Routes</span>
-        <Tooltip label="Actualiser" side="bottom">
-          <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={() => void load()}><RefreshCw size={16} strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("routesPanel.refresh")} side="bottom">
+          <IconButton aria-label={tr("routesPanel.refresh")} size="sm" variant="ghost" onClick={() => void load()}><RefreshCw size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
       </PanelHeading>
       <div
         role="list"
-        aria-label="Routes Next.js"
+        aria-label={tr("routesPanel.next_js_routes")}
         className="min-h-0 flex-1 overflow-auto px-2 pb-2"
         onContextMenu={(e) => { if (e.target === e.currentTarget) menu.open(e, panelItems); }}
       >
         {error && <p className="px-2 py-1 text-xs text-danger">{error}</p>}
         {apps && !apps.length && (
-          <p className="px-2 py-1 text-[12.5px] text-text-muted">Aucune application Next.js dans ce projet (pas de fichier next.config.*).</p>
+          <p className="px-2 py-1 text-[12.5px] text-text-muted">{tr("routesPanel.no_next_js_application_in")}</p>
         )}
         {apps?.map((app) => (
           <div key={app.dir} role="group" aria-label={relativePath(app.dir, root) || workspace.name}>
@@ -78,7 +79,7 @@ export function RoutesPanel(props: IDockviewPanelProps) {
                 {relativePath(app.dir, root) || workspace.name}
               </div>
             )}
-            {!app.routes.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">Aucune page (app/**/page.tsx, pages/**).</p>}
+            {!app.routes.length && <p className="px-2 py-1 text-[12.5px] text-text-muted">{tr("routesPanel.no_page_app_page_tsx")}</p>}
             {app.routes.map((r) => {
               const type = fileType(baseName(r.file));
               return (

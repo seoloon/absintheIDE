@@ -14,6 +14,7 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { ReplacePreview } from "./ReplacePreview";
 import { patchSearch, rowsOf, runSearch, setSearch, snippetStart, stopSearch, summaryText, useSearch, type FileMatches, type LineMatch, type SearchState } from "./searchStore";
 import { PanelHeading } from "../dock/PanelHeading";
+import { tr } from "../lib/i18n.ts";
 
 const field = "flex h-[30px] min-w-0 items-center gap-0.5 rounded-md border border-border bg-surface-raised pl-2.5 pr-1 focus-within:border-accent";
 const input = "min-w-0 flex-1 bg-transparent text-[12.5px] text-text outline-none placeholder:text-text-muted";
@@ -24,9 +25,9 @@ const PAD = 8;
 
 type Option = "caseSensitive" | "wholeWord" | "regex";
 const OPTIONS: { key: Option; label: string; text: string; shortcut: ShortcutId }[] = [
-  { key: "caseSensitive", label: "Respecter la casse", text: "Aa", shortcut: "searchCase" },
-  { key: "wholeWord", label: "Mot entier", text: "ab|", shortcut: "searchWord" },
-  { key: "regex", label: "Expression régulière", text: ".*", shortcut: "searchRegex" },
+  { key: "caseSensitive", label: tr("searchPanel.match_case"), text: "Aa", shortcut: "searchCase" },
+  { key: "wholeWord", label: tr("searchPanel.whole_word"), text: "ab|", shortcut: "searchWord" },
+  { key: "regex", label: tr("searchPanel.regular_expression"), text: ".*", shortcut: "searchRegex" },
 ];
 const OPTION_OF: Partial<Record<ShortcutId, Option>> = { searchCase: "caseSensitive", searchWord: "wholeWord", searchRegex: "regex" };
 
@@ -85,25 +86,25 @@ export function SearchPanel(props: IDockviewPanelProps) {
   const fileItems = (f: FileMatches): MenuEntry[] => {
     const dir = parentPath(rel(f.path));
     return [
-      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => void copyText(f.path, fail) },
+      { type: "item", icon: Copy, key: "path", label: tr("searchPanel.copy_path"), onSelect: () => void copyText(f.path, fail) },
       { type: "separator", key: "s1" },
-      { type: "item", icon: FileMinus, key: "exFile", label: "Exclure ce fichier", onSelect: () => exclude(rel(f.path)) },
-      { type: "item", icon: FolderMinus, key: "exDir", label: "Exclure ce dossier", disabled: dir === rel(f.path), onSelect: () => exclude(`${dir}/`) },
+      { type: "item", icon: FileMinus, key: "exFile", label: tr("searchPanel.exclude_this_file"), onSelect: () => exclude(rel(f.path)) },
+      { type: "item", icon: FolderMinus, key: "exDir", label: tr("searchPanel.exclude_this_folder"), disabled: dir === rel(f.path), onSelect: () => exclude(`${dir}/`) },
       { type: "separator", key: "s2" },
-      { type: "item", icon: Replace, key: "replace", label: "Remplacer dans ce fichier…", onSelect: () => setPreview([f]) },
+      { type: "item", icon: Replace, key: "replace", label: tr("searchPanel.replace_in_this_file"), onSelect: () => setPreview([f]) },
     ];
   };
   const onFileMenu = (e: React.MouseEvent, f: FileMatches) => {
     e.preventDefault();
     e.stopPropagation();
-    menu.open(e, [{ type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(f.path) }, ...fileItems(f)]);
+    menu.open(e, [{ type: "item", icon: FileText, key: "open", label: tr("searchPanel.open"), onSelect: () => openFile(f.path) }, ...fileItems(f)]);
   };
   const onLineMenu = (e: React.MouseEvent, f: FileMatches, m: LineMatch) => {
     e.preventDefault();
     e.stopPropagation();
     menu.open(e, [
-      { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => void go(f.path, m) },
-      { type: "item", icon: Copy, key: "line", label: "Copier la ligne", onSelect: () => void copyText(m.text, fail) },
+      { type: "item", icon: FileText, key: "open", label: tr("searchPanel.open"), onSelect: () => void go(f.path, m) },
+      { type: "item", icon: Copy, key: "line", label: tr("searchPanel.copy_line"), onSelect: () => void copyText(m.text, fail) },
       ...fileItems(f),
     ]);
   };
@@ -159,7 +160,7 @@ export function SearchPanel(props: IDockviewPanelProps) {
     const style = { top: PAD + n * rowHeight };
     if (m) {
       rendered.push(
-        <div key={`${f.path}:${m.line}`} data-row={n} style={style} role="listitem" tabIndex={0} title={`Ligne ${m.line + 1}`}
+        <div key={`${f.path}:${m.line}`} data-row={n} style={style} role="listitem" tabIndex={0} title={tr("searchPanel.line", { value: m.line + 1 })}
           onClick={() => void go(f.path, m)}
           onKeyDown={(e) => { if (e.key === "Enter") void go(f.path, m); }}
           onContextMenu={(e) => onLineMenu(e, f, m)}
@@ -190,38 +191,38 @@ export function SearchPanel(props: IDockviewPanelProps) {
       </div>,
     );
   }
-  const status = s.error ? null : running ? "Recherche…" : s.pattern ? summaryText(r) : null;
+  const status = s.error ? null : running ? tr("searchPanel.searching") : s.pattern ? summaryText(r) : null;
 
   return (
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
-        <span className="flex-1 truncate">Rechercher</span>
+        <span className="flex-1 truncate">{tr("searchPanel.search")}</span>
         {running && (
-          <Tooltip label="Arrêter la recherche" side="bottom">
+          <Tooltip label={tr("searchPanel.stop_search")} side="bottom">
             <button type="button" onClick={stopSearch} className="flex h-6 items-center gap-1 rounded-md px-1.5 normal-case tracking-normal text-text-muted hover:bg-surface-hover hover:text-text">
-              <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />Arrêter
+              <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />{tr("searchPanel.stop")}
             </button>
           </Tooltip>
         )}
-        <Tooltip label={allFolded ? "Tout développer" : "Tout réduire"} side="bottom">
-          <IconButton aria-label={allFolded ? "Tout développer" : "Tout réduire"} size="sm" variant="ghost" disabled={!r.files.length} onClick={() => setFolded(allFolded ? new Set() : new Set(r.files.map((f) => f.path)))}>
+        <Tooltip label={allFolded ? tr("searchPanel.expand_all") : tr("searchPanel.collapse_all")} side="bottom">
+          <IconButton aria-label={allFolded ? tr("searchPanel.expand_all") : tr("searchPanel.collapse_all")} size="sm" variant="ghost" disabled={!r.files.length} onClick={() => setFolded(allFolded ? new Set() : new Set(r.files.map((f) => f.path)))}>
             <ChevronsDownUp size={14} strokeWidth={1.75} />
           </IconButton>
         </Tooltip>
-        <Tooltip label="Actualiser" side="bottom">
-          <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={() => void runSearch()}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("searchPanel.refresh")} side="bottom">
+          <IconButton aria-label={tr("searchPanel.refresh")} size="sm" variant="ghost" onClick={() => void runSearch()}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>
       </PanelHeading>
       <div className="flex flex-col gap-1.5 px-3 pb-2" onKeyDown={onKeyDown}>
         <div className="flex gap-1">
-          <Tooltip label={s.showReplace ? "Masquer le remplacement" : "Remplacer"} side="bottom">
-            <button type="button" aria-expanded={s.showReplace} aria-label="Remplacer" onClick={() => patchSearch({ showReplace: !s.showReplace })} className="flex h-[30px] w-5 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text">
+          <Tooltip label={s.showReplace ? tr("searchPanel.hide_replace") : tr("searchPanel.replace")} side="bottom">
+            <button type="button" aria-expanded={s.showReplace} aria-label={tr("searchPanel.replace")} onClick={() => patchSearch({ showReplace: !s.showReplace })} className="flex h-[30px] w-5 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text">
               <ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${s.showReplace ? "" : "-rotate-90"}`} />
             </button>
           </Tooltip>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <div className={field}>
-              <input ref={patternRef} aria-label="Rechercher" placeholder="Rechercher" spellCheck={false} value={s.pattern} onChange={(e) => setSearch({ pattern: e.target.value })} className={input} />
+              <input ref={patternRef} aria-label={tr("searchPanel.search")} placeholder={tr("searchPanel.search")} spellCheck={false} value={s.pattern} onChange={(e) => setSearch({ pattern: e.target.value })} className={input} />
               {OPTIONS.map((o) => (
                 <Tooltip key={o.key} label={o.label} shortcut={label(o.shortcut)} side="bottom">
                   <button type="button" aria-label={o.label} aria-pressed={s[o.key]} onClick={() => toggle(o.key)}
@@ -233,9 +234,9 @@ export function SearchPanel(props: IDockviewPanelProps) {
             </div>
             {s.showReplace && (
               <div className={field}>
-                <input aria-label="Remplacer par" placeholder={s.regex ? "Remplacer ($1 : premier groupe)" : "Remplacer"} spellCheck={false} value={s.replace} onChange={(e) => patchSearch({ replace: e.target.value })} className={input} />
-                <Tooltip label="Remplacer tout… (aperçu d’abord)" side="bottom">
-                  <button type="button" aria-label="Remplacer tout" disabled={running || !r.files.length} onClick={() => setPreview(r.files)} className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-40">
+                <input aria-label={tr("searchPanel.replace_with")} placeholder={s.regex ? tr("searchPanel.replace_1_first_group") : tr("searchPanel.replace")} spellCheck={false} value={s.replace} onChange={(e) => patchSearch({ replace: e.target.value })} className={input} />
+                <Tooltip label={tr("searchPanel.replace_all_preview_first")} side="bottom">
+                  <button type="button" aria-label={tr("searchPanel.replace_all")} disabled={running || !r.files.length} onClick={() => setPreview(r.files)} className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-40">
                     <ReplaceAll size={14} strokeWidth={1.75} />
                   </button>
                 </Tooltip>
@@ -244,23 +245,23 @@ export function SearchPanel(props: IDockviewPanelProps) {
           </div>
         </div>
         <div className={`${field} ml-6`}>
-          <input aria-label="Fichiers à inclure" placeholder="Inclure (ex. *.ts, src/**)" spellCheck={false} value={s.include} onChange={(e) => setSearch({ include: e.target.value })} className={input} />
+          <input aria-label={tr("searchPanel.files_to_include")} placeholder={tr("searchPanel.include_e_g_ts_src")} spellCheck={false} value={s.include} onChange={(e) => setSearch({ include: e.target.value })} className={input} />
         </div>
         <div className={`${field} ml-6`}>
-          <input aria-label="Fichiers à exclure" placeholder="Exclure (ex. *.test.ts, docs/)" spellCheck={false} value={s.exclude} onChange={(e) => setSearch({ exclude: e.target.value })} className={input} />
+          <input aria-label={tr("searchPanel.files_to_exclude")} placeholder={tr("searchPanel.exclude_e_g_test_ts")} spellCheck={false} value={s.exclude} onChange={(e) => setSearch({ exclude: e.target.value })} className={input} />
         </div>
         <div className="ml-6 flex h-6 items-center gap-2 text-[12px] text-text-muted">
-          <Switch label="Chercher aussi dans les fichiers ignorés" checked={s.includeIgnored} onChange={(v) => setSearch({ includeIgnored: v })} />
-          <span aria-hidden="true" className="cursor-default" onClick={() => setSearch({ includeIgnored: !s.includeIgnored })}>Fichiers ignorés (.gitignore)</span>
+          <Switch label={tr("searchPanel.also_search_ignored_files")} checked={s.includeIgnored} onChange={(v) => setSearch({ includeIgnored: v })} />
+          <span aria-hidden="true" className="cursor-default" onClick={() => setSearch({ includeIgnored: !s.includeIgnored })}>{tr("searchPanel.ignored_files_gitignore")}</span>
         </div>
       </div>
       {s.error && <p className="selectable whitespace-pre-wrap break-words px-3.5 pb-2 font-mono text-[11.5px] text-danger">{s.error}</p>}
       {status && (
         <p className="px-3.5 pb-1 text-[11.5px] text-text-muted">
-          {status}{r.truncated && <span className="text-accent-2"> · résultats tronqués (plus de 10 000)</span>}
+          {status}{r.truncated && <span className="text-accent-2">{" "}{tr("searchPanel.results_truncated_over_10_000")}</span>}
         </p>
       )}
-      <div ref={list} role="list" aria-label="Résultats de la recherche" onKeyDown={onListKey}
+      <div ref={list} role="list" aria-label={tr("searchPanel.search_results")} onKeyDown={onListKey}
         onScroll={(e) => setView({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
         className="relative min-h-0 flex-1 overflow-auto border-t border-border">
         <div style={{ height: rows.length * rowHeight + 2 * PAD }}>{rendered}</div>

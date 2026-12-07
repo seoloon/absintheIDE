@@ -82,7 +82,7 @@ cargo build --release --target wasm32-wasip2   # then copy the .wasm to plugin.w
 
 Limits: no direct access to files, network or environment (only the `host` functions); 256 MB of memory;
 1 second to activate and 5 seconds per call of your own computing (time spent waiting for the IDE or the user is not
-counted). A plugin that exceeds them is stopped until *Réactiver* or the next start. Writing under `.git`,
+counted). A plugin that exceeds them is stopped until *Re-enable* or the next start. Writing under `.git`,
 `.absinthe`, `.vscode` and `.husky` is refused.
 
 ### Events
@@ -112,9 +112,9 @@ other plugins' files (use relative addresses for your own). Include the kit to g
 ## Trying and sharing
 
 What your code logs, what it was refused and why it stopped are in its journal: *Settings › Plugins › Journal*
-(*Réglages › Plugins*).
+(*Settings › Plugins*).
 
-Load your folder with *Charger un dossier (développement)*. To share it, from the Absinthe repository:
+Load your folder with *Load a folder (development)*. To share it, from the Absinthe repository:
 
 ```sh
 cargo run -p absinthe-plugins --bin absinthe-plugin -- pack path/to/plugin

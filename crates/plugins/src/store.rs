@@ -1,6 +1,7 @@
 //! Installed plugins: `<data>/plugins/<id>/<version>/`, `<id>/data/` (the plugin's own storage) and `state.json`.
 //! A package is untrusted input: extracted defensively, and nothing is installed without its permissions accepted.
 
+use absinthe_i18n::tr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -78,10 +79,10 @@ fn load(dir: &Path) -> Result<Manifest, String> {
 
 /// Extracts a `.absplugin` into `dest` (which must not exist yet).
 pub fn extract(package: &Path, dest: &Path, limits: Limits) -> Result<(), String> {
-    let err = |e: &dyn std::fmt::Display| format!("paquet refusé : {e}");
+    let err = |e: &dyn std::fmt::Display| tr!("rs.plugins.store.package_refused", e = e);
     let mut zip = zip::ZipArchive::new(std::fs::File::open(package).map_err(|e| err(&e))?).map_err(|e| err(&e))?;
     if zip.len() > limits.files {
-        return Err(err(&"trop de fichiers"));
+        return Err(err(&tr!("rs.plugins.store.too_many_files")));
     }
     let mut left = limits.bytes;
     for i in 0..zip.len() {
@@ -90,7 +91,7 @@ pub fn extract(package: &Path, dest: &Path, limits: Limits) -> Result<(), String
         let folder = entry.is_dir();
         let name = name.trim_end_matches('/');
         if !is_inside(name) || entry.is_symlink() {
-            return Err(err(&format!("entrée interdite « {name} »")));
+            return Err(err(&tr!("rs.plugins.store.forbidden_entry", name = name)));
         }
         let path = dest.join(name);
         std::fs::create_dir_all(if folder { &path } else { path.parent().expect("inside dest") }).map_err(|e| err(&e))?;
@@ -100,7 +101,7 @@ pub fn extract(package: &Path, dest: &Path, limits: Limits) -> Result<(), String
         // Counted while reading: the sizes a zip declares can lie.
         let mut out = std::fs::File::create(&path).map_err(|e| err(&e))?;
         let copied = io::copy(&mut (&mut entry).take(left + 1), &mut out).map_err(|e| err(&e))?;
-        left = left.checked_sub(copied).ok_or_else(|| err(&"trop volumineux une fois décompressé"))?;
+        left = left.checked_sub(copied).ok_or_else(|| err(&tr!("rs.plugins.store.too_large_once_unpacked")))?;
     }
     Ok(())
 }
@@ -167,7 +168,7 @@ impl Store {
     fn change(&self, id: &str, f: impl FnOnce(&mut State) -> Result<(), String>) -> Result<(), String> {
         let _writing = writing();
         let mut states = self.states();
-        f(states.get_mut(id).ok_or_else(|| format!("plugin non installé : {id}"))?)?;
+        f(states.get_mut(id).ok_or_else(|| tr!("rs.plugins.store.plugin_not_installed", id = id))?)?;
         self.save(&states)
     }
 
@@ -218,7 +219,7 @@ impl Store {
     /// The highest `v<version>` tag of a Git repository, packed like a downloaded package (nothing is built).
     pub fn download_git(&self, url: &str) -> Result<PathBuf, String> {
         if !(url.starts_with("https://") || url.starts_with("ssh://") || url.starts_with("git@") || Path::new(url).is_dir()) {
-            return Err("adresse Git refusée : https, ssh ou un dossier".into());
+            return Err(tr!("rs.plugins.store.git_address_refused_https_ssh").into());
         }
         let git = |args: &[&str]| -> Result<String, String> {
             let mut command = std::process::Command::new("git");
@@ -239,7 +240,7 @@ impl Store {
                 Some((semver::Version::parse(tag.strip_prefix('v')?).ok()?, tag.to_string()))
             })
             .max()
-            .ok_or("aucune étiquette « v<version> » dans ce dépôt")?;
+            .ok_or(tr!("rs.plugins.store.no_v_version_tag_in"))?;
         let checkout = self.scratch("git");
         std::fs::create_dir_all(&self.root).map_err(|e| e.to_string())?;
         let target = checkout.display().to_string();
@@ -297,7 +298,7 @@ impl Store {
         let _writing = writing();
         let plan = self.plan(source)?;
         if let Some(missing) = plan.new_permissions.iter().find(|p| !accepted.contains(p)) {
-            return Err(format!("permission non acceptée : {missing}"));
+            return Err(tr!("rs.plugins.store.permission_not_accepted", missing = missing));
         }
         let mut states = self.states();
         let mut state = states.get(&plan.id).cloned().unwrap_or_default();
@@ -310,7 +311,7 @@ impl Store {
             // The manifest that was accepted is the one installed.
             let m = load(&staging)?;
             if m.version.to_string() != plan.version || m.id != plan.id || m.permissions.list().iter().any(|p| !state.granted.contains(p)) {
-                return Err("le paquet a changé pendant l'installation".into());
+                return Err(tr!("rs.plugins.store.the_package_changed_during_installation").into());
             }
             let dest = self.root.join(&plan.id).join(&plan.version);
             std::fs::create_dir_all(dest.parent().expect("under root")).map_err(|e| e.to_string())?;
@@ -347,7 +348,7 @@ impl Store {
 
     pub fn rollback(&self, id: &str) -> Result<(), String> {
         self.change(id, |s| {
-            let previous = s.previous.take().ok_or("pas de version précédente")?;
+            let previous = s.previous.take().ok_or(tr!("rs.plugins.store.no_previous_version"))?;
             s.version = previous;
             s.revoked = None;
             Ok(())
@@ -358,7 +359,7 @@ impl Store {
     pub fn uninstall(&self, id: &str, data: bool) -> Result<(), String> {
         let _writing = writing();
         let mut states = self.states();
-        states.remove(id).ok_or_else(|| format!("plugin non installé : {id}"))?;
+        states.remove(id).ok_or_else(|| tr!("rs.plugins.store.plugin_not_installed", id = id))?;
         self.save(&states)?;
         let dir = self.root.join(id);
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {

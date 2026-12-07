@@ -19,6 +19,7 @@ import { SettingsTabs, type SettingsTab } from "../settings/SettingsPanel";
 import { isMac } from "./keymap";
 import { bindShortcuts } from "./shortcuts";
 import { open as pickFolder } from "@tauri-apps/plugin-dialog";
+import { tr, language, trn } from "../lib/i18n.ts";
 
 const initials = (name: string) => {
   const words = name.split(/[\s._-]+/).filter(Boolean);
@@ -30,10 +31,10 @@ function when(openedAt: number): string {
   const now = new Date();
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(now) - day(opened)) / 86400000);
-  if (days <= 0) return opened.getHours() < 12 ? "ce matin" : "aujourd’hui";
-  if (days === 1) return "hier";
-  if (days < 7) return opened.toLocaleDateString("fr-FR", { weekday: "short" });
-  return opened.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (days <= 0) return opened.getHours() < 12 ? tr("home.this_morning") : tr("home.today");
+  if (days === 1) return tr("history.yesterday");
+  if (days < 7) return opened.toLocaleDateString(language, { weekday: "short" });
+  return opened.toLocaleDateString(language, { day: "numeric", month: "short" });
 }
 
 /** Window without a project — design jet-01 « Accueil », values from screens/Welcome.html.
@@ -82,11 +83,11 @@ export function Home({ windowLabel }: { windowLabel: string }) {
   const open = async (path: string) => {
     // A remote project: its host is connected first (its questions come as cards).
     const alias = sshAlias(path);
-    if (alias) { try { await core.sshConnect(windowLabel, alias); } catch (e) { await dialogs.confirm({ title: `Connexion à « ${alias} » impossible`, body: String(e), confirmLabel: "Fermer", destructive: false }); return; } }
+    if (alias) { try { await core.sshConnect(windowLabel, alias); } catch (e) { await dialogs.confirm({ title: tr("home.cannot_connect_to", { alias }), body: String(e), confirmLabel: tr("home.close"), destructive: false }); return; } }
     try {
       await core.openProject(path, windowLabel, target);
     } catch (e) {
-      await dialogs.confirm({ title: "Impossible d'ouvrir le projet", body: String(e), confirmLabel: "Fermer", destructive: false });
+      await dialogs.confirm({ title: tr("home.cannot_open_the_project"), body: String(e), confirmLabel: tr("home.close"), destructive: false });
     }
   };
   // « Ouvrir un dossier » follows the « Cette fenêtre / Nouvelle fenêtre » choice, like the recent projects.
@@ -123,9 +124,9 @@ export function Home({ windowLabel }: { windowLabel: string }) {
               <div className="flex items-end gap-2.5">
                 {/* Static SVG bundled with the app (brand wordmark), never user content. */}
                 <span aria-label="absinthe" role="img" className="block h-[38px] w-[118px] text-text" dangerouslySetInnerHTML={{ __html: wordmark }} />
-                <span className="mb-[5px] text-xs text-text-muted">{version && `version ${version}`}</span>
+                <span className="mb-[5px] text-xs text-text-muted">{version && tr("home.version", { version })}</span>
               </div>
-              <span className="text-sm text-text-muted max-[900px]:hidden">Code, distillé.</span>
+              <span className="text-sm text-text-muted max-[900px]:hidden">{tr("home.code_distilled")}</span>
             </div>
             <div className="flex flex-col gap-1">
               <button
@@ -134,7 +135,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                 className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover"
               >
                 <FolderOpen size={16} strokeWidth={1.75} className="text-accent" />
-                <span className="flex-1 text-left">Ouvrir un dossier</span>
+                <span className="flex-1 text-left">{tr("home.open_a_folder")}</span>
                 <span className="flex gap-[3px]">
                   <Kbd keys={[isMac ? "⌘" : "Ctrl"]} />
                   <Kbd keys={["O"]} />
@@ -142,15 +143,15 @@ export function Home({ windowLabel }: { windowLabel: string }) {
               </button>
               <button type="button" onClick={() => setCloning(true)} className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover">
                 <GitBranch size={16} strokeWidth={1.75} className="text-text-muted" />
-                <span className="flex-1 text-left">Cloner un dépôt</span>
+                <span className="flex-1 text-left">{tr("home.clone_a_repository")}</span>
               </button>
               <button type="button" onClick={() => setSsh(true)} className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover">
                 <Server size={16} strokeWidth={1.75} className="text-text-muted" />
-                <span className="flex-1 text-left">Se connecter en SSH</span>
+                <span className="flex-1 text-left">{tr("home.connect_over_ssh")}</span>
               </button>
               <button type="button" onClick={() => setSettingsOpen(true)} className="flex h-10 items-center gap-3 rounded-[6px] pl-2.5 pr-2 text-[13.5px] hover:bg-surface-hover">
                 <Settings size={16} strokeWidth={1.75} className="text-text-muted" />
-                <span className="flex-1 text-left">Réglages</span>
+                <span className="flex-1 text-left">{tr("home.settings")}</span>
                 <span className="flex gap-[3px]">
                   <Kbd keys={[isMac ? "⌘" : "Ctrl"]} />
                   <Kbd keys={[","]} />
@@ -167,21 +168,21 @@ export function Home({ windowLabel }: { windowLabel: string }) {
           {/* Right column */}
           <section className="flex min-w-0 flex-1 flex-col gap-4 p-7">
             <div className="flex items-center gap-2.5">
-              <h2 className="flex-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Projets récents</h2>
+              <h2 className="flex-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">{tr("home.recent_projects")}</h2>
               <label className="flex h-[30px] w-[220px] min-w-0 shrink items-center gap-2 rounded-md border border-border bg-surface-raised px-2.5 text-xs text-text-muted focus-within:border-accent">
                 <Search size={14} strokeWidth={1.75} className="shrink-0" />
                 <input
-                  aria-label="Filtrer les projets"
-                  placeholder="Filtrer"
+                  aria-label={tr("home.filter_projects")}
+                  placeholder={tr("home.filter")}
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
                   className="selectable min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text-muted"
                 />
               </label>
             </div>
-            <div role="listbox" aria-label="Projets récents" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto">
+            <div role="listbox" aria-label={tr("home.recent_projects")} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto">
               {shown.length === 0 && (
-                <p className="p-3 text-[13px] text-text-muted">{recent.length ? "Aucun projet ne correspond." : "Aucun projet récent. Ouvrez un dossier pour commencer."}</p>
+                <p className="p-3 text-[13px] text-text-muted">{recent.length ? tr("home.no_matching_project") : tr("home.no_recent_project_open_a")}</p>
               )}
               {shown.map((r) => {
                 const on = selected === r.path;
@@ -194,22 +195,22 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                     onClick={() => setSelected(r.path)}
                     onDoubleClick={() => void open(r.path)}
                     onKeyDown={(e) => { if (e.key === "Delete") { e.preventDefault(); forget(r.path); } }}
-                    onContextMenu={(e) => { e.preventDefault(); setSelected(r.path); menu.open(e, [{ type: "item", key: "forget", label: "Retirer des projets récents", icon: X, shortcut: "Suppr", onSelect: () => forget(r.path) }]); }}
+                    onContextMenu={(e) => { e.preventDefault(); setSelected(r.path); menu.open(e, [{ type: "item", key: "forget", label: tr("home.remove_from_recent_projects"), icon: X, shortcut: tr("keys.delete"), onSelect: () => forget(r.path) }]); }}
                     className={`flex w-full items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13px] ${
                       on ? "bg-accent-muted outline outline-1 -outline-offset-1 outline-[color-mix(in_srgb,var(--color-accent)_35%,transparent)]" : "hover:bg-surface-hover"
                     }`}
                   >
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-raised text-xs font-semibold">{initials(r.name)}</span>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-                      <span className="flex items-center gap-1.5 truncate font-medium">{r.name}{sshAlias(r.path) && <span className="rounded border border-border px-1 text-[10px] font-normal uppercase text-text-muted">Distant</span>}</span>
+                      <span className="flex items-center gap-1.5 truncate font-medium">{r.name}{sshAlias(r.path) && <span className="rounded border border-border px-1 text-[10px] font-normal uppercase text-text-muted">{tr("home.remote")}</span>}</span>
                       <span className="truncate font-mono text-[11px] text-text-muted">{r.path}</span>
                     </span>
                     {overview[r.path]?.stack.length ? <span className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-border bg-surface-raised px-2 text-[11px] text-text-muted">{overview[r.path].stack.join(" · ")}</span> : null}
-                    <span className="min-w-[72px] shrink-0 whitespace-nowrap text-right text-xs text-text-muted group-hover:invisible">{overview[r.path]?.windows ? `${overview[r.path].windows} fenêtre${overview[r.path].windows > 1 ? "s" : ""}` : when(r.openedAt)}</span>
+                    <span className="min-w-[72px] shrink-0 whitespace-nowrap text-right text-xs text-text-muted group-hover:invisible">{overview[r.path]?.windows ? trn("count.window", overview[r.path].windows) : when(r.openedAt)}</span>
                   </button>
                   {/* Over the date on hover; the folder itself is never touched. */}
-                  <Tooltip label="Retirer des projets récents" shortcut="Suppr">
-                    <button type="button" aria-label={`Retirer ${r.name} des projets récents`} onClick={() => forget(r.path)} className="absolute right-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-muted opacity-0 hover:bg-surface-hover hover:text-text focus-visible:opacity-100 group-hover:opacity-100">
+                  <Tooltip label={tr("home.remove_from_recent_projects")} shortcut="Suppr">
+                    <button type="button" aria-label={tr("home.remove_from_recent_projects_2", { name: r.name })} onClick={() => forget(r.path)} className="absolute right-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-muted opacity-0 hover:bg-surface-hover hover:text-text focus-visible:opacity-100 group-hover:opacity-100">
                       <X size={14} strokeWidth={1.75} />
                     </button>
                   </Tooltip>
@@ -221,12 +222,12 @@ export function Home({ windowLabel }: { windowLabel: string }) {
             <div className="flex items-center gap-3">
               <span className="flex-1" />
               <Segmented<"thisWindow" | "newWindow">
-                ariaLabel="Où ouvrir le projet"
+                ariaLabel={tr("home.where_to_open_the_project")}
                 value={target}
                 onChange={setTarget}
-                options={[{ value: "thisWindow", label: "Cette fenêtre" }, { value: "newWindow", label: "Nouvelle fenêtre" }]}
+                options={[{ value: "thisWindow", label: tr("home.this_window") }, { value: "newWindow", label: tr("home.new_window") }]}
               />
-              <Button variant="primary" size="sm" disabled={!selected} onClick={() => selected && void open(selected)}>Ouvrir le projet</Button>
+              <Button variant="primary" size="sm" disabled={!selected} onClick={() => selected && void open(selected)}>{tr("home.open_project")}</Button>
             </div>
           </section>
         </div>
@@ -237,7 +238,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
       {settingsOpen && (
         <AppModal onClose={() => setSettingsOpen(false)} labelledBy="home-settings-title" className="max-w-[760px] p-0">
           <div className="max-h-[90vh] w-[min(760px,calc(100vw-32px))] overflow-auto p-6">
-            <h1 id="home-settings-title" className="pb-4 text-base font-semibold">Réglages</h1>
+            <h1 id="home-settings-title" className="pb-4 text-base font-semibold">{tr("home.settings")}</h1>
             <SettingsTabs tab={settingsTab} onTab={setSettingsTab} windowLabel={windowLabel} workspaceId={null} />
           </div>
         </AppModal>

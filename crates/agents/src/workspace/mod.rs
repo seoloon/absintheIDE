@@ -3,6 +3,7 @@
 //! and no signed object: the base of each file is HEAD, or its copy kept in `<data>/agents/sessions/<id>/base/` when
 //! the user's state (or a sync) set it.
 
+use absinthe_i18n::tr;
 mod copy;
 mod git;
 mod snapshot;
@@ -42,12 +43,8 @@ impl std::fmt::Display for CopyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CopyError::Git(e) => write!(f, "Git : {e:?}"),
-            CopyError::Io(e) => write!(f, "copie de session : {e}"),
-            CopyError::TooLarge { files, bytes } => write!(
-                f,
-                "le projet dépasse la limite d'une copie hors Git (20 000 fichiers, 500 Mo) : au moins {files} fichiers, {} Mo. Dans un dépôt Git, la session travaille sur une copie légère : « Initialiser un dépôt Git » (panneau Git), un fichier .gitignore pour les dépendances et les dossiers de build, un premier commit, puis relancez la session.",
-                bytes / (1024 * 1024)
-            ),
+            CopyError::Io(e) => write!(f, "{}", tr!("rs.agents.workspace.session_copy", e = e)),
+            CopyError::TooLarge { files, bytes } => write!(f, "{}", tr!("rs.agents.workspace.the_project_exceeds_the_limit", files = files, a0 = bytes / (1024 * 1024))),
         }
     }
 }
@@ -92,7 +89,7 @@ impl SessionCopy {
     /// when taken). `repo`: the project's repository; without one, or before its first commit, a folder copy.
     pub async fn create(project: &Path, repo: Option<&Repo>, id: &str, name: &str, snapshot: Snapshot, data_dir: &Path) -> Result<SessionCopy, CopyError> {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("identifiant de session invalide : {id}")).into());
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.agents.workspace.invalid_session_identifier", id = id)).into());
         }
         let parent = data_dir.join("agents").join("worktrees").join(project_hash(project));
         let base_dir = data_dir.join("agents").join("sessions").join(id).join("base");
@@ -130,11 +127,11 @@ impl SessionCopy {
         let base_dir = data_dir.join("agents").join("sessions").join(id).join("base");
         let git = match (&kind, repo) {
             (CopyKind::Worktree { .. }, Some(repo)) => Some(Repo::discover(repo.runner(), &root).await?.ok_or(CopyError::Git(GitError::NotARepo))?),
-            (CopyKind::Worktree { .. }, None) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "le dépôt du projet est requis pour une copie Git").into()),
+            (CopyKind::Worktree { .. }, None) => return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.agents.workspace.the_projects_repository_is_required")).into()),
             (CopyKind::Folder, _) => None,
         };
         if !root.is_dir() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, format!("copie de session absente : {}", root.display())).into());
+            return Err(io::Error::new(io::ErrorKind::NotFound, tr!("rs.agents.workspace.missing_session_copy", a0 = root.display())).into());
         }
         let deleted = std::fs::read(deleted_file(&base_dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         Ok(SessionCopy { root, kind, base_dir, git, project: project.to_path_buf(), project_git: repo.cloned(), deleted })
@@ -272,7 +269,7 @@ impl SessionCopy {
         let branch_kept = match (&self.kind, repo) {
             (CopyKind::Worktree { branch, head_oid }, Some(repo)) => git::remove(repo, &self.root, branch.as_deref(), head_oid, keep_branch).await?,
             (CopyKind::Worktree { .. }, None) => {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "le dépôt du projet est requis pour clore une copie Git").into());
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.agents.workspace.the_projects_repository_is_required_2")).into());
             }
             (CopyKind::Folder, _) => {
                 remove_all(&self.root)?;
@@ -329,7 +326,7 @@ pub fn session_env(project_hash: &str, data_dir: &Path) -> Vec<(String, String)>
 fn rel(path: &str) -> io::Result<&Path> {
     let p = Path::new(path);
     if path.is_empty() || (cfg!(windows) && path.contains('\\')) || !p.components().all(|c| matches!(c, Component::Normal(_))) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("chemin hors de la copie de session : {path}")));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.agents.workspace.path_outside_the_session_copy", path = path)));
     }
     Ok(p)
 }

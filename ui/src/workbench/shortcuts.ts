@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { BINDINGS, bindingsVersion, isMac, matchShortcut, setEffectiveBindings, shortcutLabel, subscribeBindings, type ShortcutId } from "./keymap";
 import { effectiveBindings, type Conflict } from "./keybindings";
+import { tr } from "../lib/i18n.ts";
 
 type LayoutMap = ReadonlyMap<string, string>;
 let layout: LayoutMap | undefined;
@@ -51,7 +52,7 @@ const watchers = new Set<() => void>();
 
 function apply(user: Record<string, unknown>, fileError: string | null) {
   const r = effectiveBindings(BINDINGS, user, isMac, layout);
-  const errors = r.errors.length ? `${state.path}, entrées ignorées :\n${r.errors.map((e) => `- ${e}`).join("\n")}` : null;
+  const errors = r.errors.length ? tr("shortcuts.ignored_entries", { path: state.path, value: r.errors.map((e) => `- ${e}`).join("\n") }) : null;
   state = { ...state, user, conflicts: r.conflicts, unreadable: Boolean(fileError), error: [fileError, errors].filter(Boolean).join("\n\n") || null };
   setEffectiveBindings(r.bindings);
   for (const w of watchers) w();
@@ -76,7 +77,7 @@ async function reload() {
  * user's entries would be lost): the core refuses too. A failed write: the file is read again (what is in use stays
  * what is on disk). */
 export async function saveKeybindings(user: Record<string, unknown>): Promise<void> {
-  if (state.unreadable) throw new Error(`${state.path} est invalide : corrigez-le d’abord (« Ouvrir keybindings.json »).`);
+  if (state.unreadable) throw new Error(tr("shortcuts.is_invalid_fix_it_first", { path: state.path }));
   apply(user, null);
   try {
     await invoke("set_keybindings", { bindings: user });
