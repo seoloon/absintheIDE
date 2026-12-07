@@ -16,6 +16,7 @@ import { useCompareWith } from "../git/compare";
 import { DetectedProject } from "../project/DetectedProject";
 import { PanelHeading } from "../dock/PanelHeading";
 import { PATH_DRAG } from "../agents/contextChips";
+import { tr } from "../lib/i18n.ts";
 
 interface DirState { entries: DirEntry[]; error?: string }
 type MenuAnchor = { clientX: number; clientY: number; preventDefault: () => void; stopPropagation?: () => void };
@@ -129,7 +130,7 @@ export function FileTree(props: IDockviewPanelProps) {
   };
 
   const createIn = (dir: string, kind: "file" | "dir") => async () => {
-    const name = await dialogs.prompt({ title: kind === "file" ? "Nouveau fichier" : "Nouveau dossier", label: "Nom", confirmLabel: "Créer" });
+    const name = await dialogs.prompt({ title: kind === "file" ? tr("fileTree.new_file") : tr("fileTree.new_folder"), label: tr("fileTree.name"), confirmLabel: tr("fileTree.create") });
     if (!name) return;
     const target = joinPath(dir, name);
     await run(() => (kind === "file" ? core.createFile(workspace.id, target) : core.createDir(workspace.id, target)), dir);
@@ -138,7 +139,7 @@ export function FileTree(props: IDockviewPanelProps) {
   };
 
   const trash = async (path: string, isDir: boolean) => {
-    const ok = await dialogs.confirm({ title: `Mettre « ${baseName(path)} » à la corbeille ?`, body: isDir ? "Le dossier et tout son contenu." : undefined, confirmLabel: "Mettre à la corbeille" });
+    const ok = await dialogs.confirm({ title: tr("fileTree.move_to_the_trash", { value: baseName(path) }), body: isDir ? tr("fileTree.the_folder_and_everything_in") : undefined, confirmLabel: tr("fileTree.move_to_trash") });
     if (ok === true) await run(() => core.deletePath(workspace.id, path), parentPath(path));
   };
 
@@ -148,27 +149,27 @@ export function FileTree(props: IDockviewPanelProps) {
     setSelected(path);
     const dir = isDir ? path : parentPath(path);
     const items: MenuEntry[] = [
-      { type: "item", icon: FilePlus, key: "nf", label: "Nouveau fichier…", onSelect: createIn(dir, "file") },
-      { type: "item", icon: FolderPlus, key: "nd", label: "Nouveau dossier…", onSelect: createIn(dir, "dir") },
+      { type: "item", icon: FilePlus, key: "nf", label: tr("fileTree.new_file_2"), onSelect: createIn(dir, "file") },
+      { type: "item", icon: FolderPlus, key: "nd", label: tr("fileTree.new_folder_2"), onSelect: createIn(dir, "dir") },
     ];
     items.push(
       { type: "separator", key: "s0" },
-      { type: "item", icon: Copy, key: "cp", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
+      { type: "item", icon: Copy, key: "cp", label: tr("fileTree.copy_path"), onSelect: () => void copyText(path, fail) },
     );
     if (!isDir) items.splice(2, 0, { type: "separator", key: "s-cmp" }, compare.menu(path), compare.history(path));
-    if (path !== root) items.push({ type: "item", icon: Copy, key: "cr", label: "Copier le chemin relatif", onSelect: () => void copyText(relativePath(path, root), fail) });
+    if (path !== root) items.push({ type: "item", icon: Copy, key: "cr", label: tr("fileTree.copy_relative_path"), onSelect: () => void copyText(relativePath(path, root), fail) });
     items.push(
       { type: "item", icon: FolderOpen, key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, path).catch(fail) },
       {
-        type: "item", icon: SquareTerminal, key: "term", label: "Ouvrir un terminal ici",
+        type: "item", icon: SquareTerminal, key: "term", label: tr("fileTree.open_a_terminal_here"),
         onSelect: () => void core.openTerminal(windowLabel, dir).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail),
       },
     );
     if (path !== root) {
       items.push(
         { type: "separator", key: "s" },
-        { type: "item", icon: Pencil, key: "rn", label: "Renommer", onSelect: () => setRenaming(path) },
-        { type: "item", icon: Trash2, key: "rm", label: "Mettre à la corbeille", danger: true, onSelect: () => void trash(path, isDir) },
+        { type: "item", icon: Pencil, key: "rn", label: tr("fileTree.rename"), onSelect: () => setRenaming(path) },
+        { type: "item", icon: Trash2, key: "rm", label: tr("fileTree.move_to_trash"), danger: true, onSelect: () => void trash(path, isDir) },
       );
     }
     items.push(...pluginMenu("explorer", isDir ? undefined : languageId(path), { window: windowLabel, file: path }));
@@ -244,7 +245,7 @@ export function FileTree(props: IDockviewPanelProps) {
         {n > 0 && <span className={`ml-auto shrink-0 pl-1.5 text-[11px] text-danger ${isDir ? "" : "font-mono"}`}>{n}</span>}
       </div>
     );
-    return ignoredRow ? <Tooltip key={path} label="Ignoré par Git" side="bottom">{el}</Tooltip> : el;
+    return ignoredRow ? <Tooltip key={path} label={tr("fileTree.ignored_by_git")} side="bottom">{el}</Tooltip> : el;
   };
 
   const rows: (() => React.ReactNode)[] = [];
@@ -313,21 +314,21 @@ export function FileTree(props: IDockviewPanelProps) {
   return (
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
-        <span className="flex-1 truncate">Explorateur</span>
-        <Tooltip label="Nouveau fichier" side="bottom">
-          <IconButton aria-label="Nouveau fichier" size="sm" variant="ghost" onClick={() => void createIn(target(), "file")()}><FilePlus size={16} strokeWidth={1.75} /></IconButton>
+        <span className="flex-1 truncate">{tr("fileTree.explorer")}</span>
+        <Tooltip label={tr("fileTree.new_file")} side="bottom">
+          <IconButton aria-label={tr("fileTree.new_file")} size="sm" variant="ghost" onClick={() => void createIn(target(), "file")()}><FilePlus size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
-        <Tooltip label="Nouveau dossier" side="bottom">
-          <IconButton aria-label="Nouveau dossier" size="sm" variant="ghost" onClick={() => void createIn(target(), "dir")()}><FolderPlus size={16} strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("fileTree.new_folder")} side="bottom">
+          <IconButton aria-label={tr("fileTree.new_folder")} size="sm" variant="ghost" onClick={() => void createIn(target(), "dir")()}><FolderPlus size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
-        <Tooltip label="Tout replier" side="bottom">
-          <IconButton aria-label="Tout replier" size="sm" variant="ghost" onClick={() => setExpanded(new Set([root]))}><ChevronsDownUp size={16} strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("fileTree.collapse_all")} side="bottom">
+          <IconButton aria-label={tr("fileTree.collapse_all")} size="sm" variant="ghost" onClick={() => setExpanded(new Set([root]))}><ChevronsDownUp size={16} strokeWidth={1.75} /></IconButton>
         </Tooltip>
       </PanelHeading>
       <div
         ref={tree}
         role="tree"
-        aria-label={`Fichiers de ${workspace.name}`}
+        aria-label={tr("fileTree.files_of", { name: workspace.name })}
         className="min-h-0 flex-1 overflow-auto px-2 pb-2"
         onKeyDown={onKeyDown}
         onContextMenu={(e) => e.target === e.currentTarget && onRowMenu(e, root, true)}

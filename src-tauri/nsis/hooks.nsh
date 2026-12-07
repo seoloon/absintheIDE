@@ -11,7 +11,12 @@
 !define ABS_EXTENSIONS ".md .markdown .json .jsonc .toml .yaml .yml .xml .rs .ts .tsx .js .jsx .mjs .cjs .html .htm .css .scss .vue .svelte .py .go .java .c .h .cpp .hpp .cs .sql .slint .lua .sh .ps1 .txt .log .env .ini .conf"
 
 !macro ABS_VERB KEY ARG
-  WriteRegStr HKCU "${KEY}\shell\${PRODUCTNAME}" "" "Ouvrir avec ${PRODUCTNAME}"
+  ; The installer's language (1036: French).
+  ${If} $LANGUAGE = 1036
+    WriteRegStr HKCU "${KEY}\shell\${PRODUCTNAME}" "" "Ouvrir avec ${PRODUCTNAME}"
+  ${Else}
+    WriteRegStr HKCU "${KEY}\shell\${PRODUCTNAME}" "" "Open with ${PRODUCTNAME}"
+  ${EndIf}
   WriteRegStr HKCU "${KEY}\shell\${PRODUCTNAME}" "Icon" "$INSTDIR\${MAINBINARYNAME}.exe,0"
   WriteRegStr HKCU "${KEY}\shell\${PRODUCTNAME}\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "${ARG}"'
 !macroend
@@ -75,10 +80,17 @@ FunctionEnd
     ${OrIf} $UpdateMode = 1
       Abort
     ${EndIf}
-    !insertmacro MUI_HEADER_TEXT "Options" "Intégration à l’Explorateur Windows"
+    ${If} $LANGUAGE = 1036
+      StrCpy $R6 "Intégration à l’Explorateur Windows"
+      StrCpy $R7 "Ajouter « Ouvrir avec ${PRODUCTNAME} » au menu clic droit"
+    ${Else}
+      StrCpy $R6 "Windows Explorer integration"
+      StrCpy $R7 "Add “Open with ${PRODUCTNAME}” to the right-click menu"
+    ${EndIf}
+    !insertmacro MUI_HEADER_TEXT "Options" "$R6"
     nsDialogs::Create 1018
     Pop $R5
-    ${NSD_CreateCheckbox} 0 0 100% 12u "Ajouter « Ouvrir avec ${PRODUCTNAME} » au menu clic droit"
+    ${NSD_CreateCheckbox} 0 0 100% 12u "$R7"
     Pop $AbsCheckbox
     !insertmacro ABS_CHOICE
     ${If} $R4 == "1"

@@ -1,6 +1,7 @@
 //! How an agent is detected and launched (conception §2.4). One generic implementation, `AcpAdapter`, reads its
 //! table entry: a native adapter (an agent's own protocol) would sit behind the same trait, none is written.
 
+use absinthe_i18n::tr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -41,7 +42,7 @@ fn npm_entry(dir: &Path, package: &str) -> Option<PathBuf> {
 
 impl AcpAdapter {
     fn find(&self, name: &str) -> Result<PathBuf, AgentError> {
-        find_program(name, self.path_env.as_deref(), self.ide_prefix.as_deref()).ok_or_else(|| AgentError::Missing(format!("« {name} » est introuvable.")))
+        find_program(name, self.path_env.as_deref(), self.ide_prefix.as_deref()).ok_or_else(|| AgentError::Missing(tr!("rs.agents.adapter.was_not_found", name = name)))
     }
 }
 
@@ -62,11 +63,11 @@ impl AgentAdapter for AcpAdapter {
         let (program, args) = match &self.spec.launch {
             Launch::Native { command, args } => (self.find(command)?, args.clone()),
             Launch::Adapter { module, package, args, agent_env } => {
-                let missing = || AgentError::Missing(format!("Le module « {module} » n'est pas installé (Réglages › Modules)."));
+                let missing = || AgentError::Missing(tr!("rs.agents.adapter.the_module_is_not_installed", module = module));
                 let entry = self.modules_dir.as_ref().and_then(|d| npm_entry(&d.join(module), package)).ok_or_else(missing)?;
-                let node = self.node.clone().filter(|n| n.is_file()).ok_or_else(|| AgentError::Missing("Le Node livré avec l'IDE est introuvable.".into()))?;
+                let node = self.node.clone().filter(|n| n.is_file()).ok_or_else(|| AgentError::Missing(tr!("rs.agents.adapter.the_node_shipped_with_the").into()))?;
                 if let Some(var) = agent_env {
-                    let program = self.spec.program().ok_or_else(|| AgentError::Missing(format!("programme de « {} » inconnu.", self.spec.name)))?;
+                    let program = self.spec.program().ok_or_else(|| AgentError::Missing(tr!("rs.agents.adapter.unknown_program_of", a0 = self.spec.name)))?;
                     vars.push((var.clone(), self.find(program)?.to_string_lossy().into_owned()));
                 }
                 (node, std::iter::once(entry.to_string_lossy().into_owned()).chain(args.iter().cloned()).collect())

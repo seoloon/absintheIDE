@@ -3,6 +3,7 @@
 //! (`apply`), each session's memory, and the commands. Sessions outlive the windows; closing a project or the IDE
 //! stops their processes. Every launch runs the project's code: it needs the project's trust (preflight F2).
 
+use absinthe_i18n::tr;
 pub mod apply;
 pub mod outside;
 
@@ -80,7 +81,7 @@ impl GitRunner for LazyGit {
         let (program, user, modules, cwd, args) = (self.program.clone(), self.user.clone(), self.modules.clone(), cwd.to_path_buf(), args.to_vec());
         Box::pin(async move {
             let found = program
-                .get_or_try_init(|| async { absinthe_git::locate::find_git(user.as_deref(), &modules).await.map(|l| l.program).map_err(|_| io::Error::new(io::ErrorKind::NotFound, "git est introuvable")) })
+                .get_or_try_init(|| async { absinthe_git::locate::find_git(user.as_deref(), &modules).await.map(|l| l.program).map_err(|_| io::Error::new(io::ErrorKind::NotFound, tr!("rs.app.agents.git_was_not_found"))) })
                 .await?;
             LocalGit { program: found.clone() }.run(&cwd, &args, stdin, read_only, cancel).await
         })
@@ -163,7 +164,7 @@ impl Agents {
     }
 
     fn adapter(&self, core: &Core, agent: &str) -> Result<Arc<dyn AgentAdapter>, String> {
-        let spec = self.specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| format!("agent inconnu : {agent}"))?;
+        let spec = self.specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| tr!("rs.app.agents.unknown_agent", agent = agent))?;
         Ok(Arc::new(self.adapter_of(core, spec)))
     }
 
@@ -184,7 +185,7 @@ impl Agents {
     }
 
     fn info(&self, id: &SessionId) -> Result<SessionInfo, String> {
-        self.manager.list().into_iter().find(|i| i.id == *id).ok_or_else(|| format!("session inconnue : {id}"))
+        self.manager.list().into_iter().find(|i| i.id == *id).ok_or_else(|| tr!("rs.app.agents.unknown_session", id = id))
     }
 
     /// A session as the windows get it: its memory filled in.
@@ -413,7 +414,7 @@ pub(crate) async fn running(app: &AppHandle, roots: Vec<PathBuf>) -> Vec<String>
         return Vec::new();
     }
     let roots: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || roots.iter().map(|r| canonical(r)).collect()).await.unwrap_or_default();
-    busy.into_iter().filter(|i| roots.contains(&i.project)).map(|i| format!("Agent : {}", i.title)).collect()
+    busy.into_iter().filter(|i| roots.contains(&i.project)).map(|i| tr!("rs.agents.busy", title = i.title)).collect()
 }
 
 /// A project closed: its sessions' processes stop (their copies and histories stay).
@@ -421,7 +422,7 @@ pub(crate) fn project_closed(app: &AppHandle, root: PathBuf) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let root = tauri::async_runtime::spawn_blocking(move || canonical(&root)).await.unwrap_or_default();
-        app.state::<Agents>().manager.stop_project(&root, "projet fermé.").await;
+        app.state::<Agents>().manager.stop_project(&root, tr!("rs.app.agents.project_closed")).await;
     });
 }
 
@@ -432,7 +433,7 @@ pub(crate) async fn trust_changed(app: &AppHandle, before: &absinthe_core::trust
     projects.dedup();
     for p in projects {
         if before.is_trusted(&p) && !after.is_trusted(&p) {
-            agents.manager.stop_project(&p, "le projet n'est plus approuvé (mode restreint).").await;
+            agents.manager.stop_project(&p, tr!("rs.app.agents.the_project_is_no_longer")).await;
         }
     }
 }
@@ -505,7 +506,14 @@ fn current_os() -> absinthe_agents::spec::Os {
 fn lines_of(methods: &[absinthe_agents::spec::InstallMethod], prefix: &Path) -> Vec<ActionLine> {
     let os = current_os();
     methods.iter().filter(|m| m.os == os).map(|m| ActionLine {
-        label: m.label.clone(),
+        // The shipped table's labels are French; the user's own are shown as written.
+        label: match m.label.as_str() {
+            "Mettre à jour" => tr!("rs.agents.update_label"),
+            "Installeur officiel" => tr!("rs.agents.official_installer"),
+            "Pour AbsintheIDE" => tr!("rs.agents.for_absinthe"),
+            other => other,
+        }
+        .into(),
         scope: if m.scope == absinthe_agents::spec::Scope::Ide { "ide" } else { "system" }.into(),
         command: m.typed(prefix),
     }).collect()
@@ -516,19 +524,19 @@ static LATEST: std::sync::Mutex<Vec<(String, std::time::Instant, String)>> = std
 
 #[tauri::command]
 pub async fn agent_latest(app: AppHandle, agent: String) -> Result<Option<String>, String> {
-    let spec = app.state::<Agents>().specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| format!("agent inconnu : {agent}"))?;
+    let spec = app.state::<Agents>().specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| tr!("rs.app.agents.unknown_agent", agent = agent))?;
     let Some(package) = spec.npm_package else { return Ok(None) };
     let day = std::time::Duration::from_secs(24 * 3600);
     if let Some((_, _, v)) = LATEST.lock().unwrap().iter().find(|(p, at, _)| *p == package && at.elapsed() < day) {
         return Ok(Some(v.clone()));
     }
     let client = reqwest::Client::builder().user_agent("AbsintheIDE (agent version check)").timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
-    let resp = client.get(format!("https://registry.npmjs.org/{package}/latest")).send().await.map_err(|e| format!("le registre npm est injoignable : {e}"))?;
+    let resp = client.get(format!("https://registry.npmjs.org/{package}/latest")).send().await.map_err(|e| tr!("rs.app.agents.the_npm_registry_is_unreachable", e = e))?;
     if !resp.status().is_success() {
-        return Err(format!("le registre npm a répondu {} pour « {package} »", resp.status().as_u16()));
+        return Err(tr!("rs.app.agents.the_npm_registry_answered_for", a0 = resp.status().as_u16(), package = package));
     }
     let body: Value = resp.json().await.map_err(|e| e.to_string())?;
-    let version = body.get("version").and_then(Value::as_str).ok_or("réponse du registre npm illisible")?.to_string();
+    let version = body.get("version").and_then(Value::as_str).ok_or(tr!("rs.app.agents.unreadable_answer_from_the_npm"))?.to_string();
     let mut cache = LATEST.lock().unwrap();
     cache.retain(|(p, ..)| *p != package);
     cache.push((package, std::time::Instant::now(), version.clone()));
@@ -538,7 +546,7 @@ pub async fn agent_latest(app: AppHandle, agent: String) -> Result<Option<String
 #[tauri::command]
 pub async fn agent_actions(app: AppHandle, agent: String) -> Result<AgentActions, String> {
     let agents = app.state::<Agents>();
-    let spec = agents.specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| format!("agent inconnu : {agent}"))?;
+    let spec = agents.specs()?.into_iter().find(|s| s.id == agent).ok_or_else(|| tr!("rs.app.agents.unknown_agent", agent = agent))?;
     let prefix = agents.data_dir.join("agents").join("npm");
     let update = if spec.update.is_empty() { &spec.install } else { &spec.update };
     Ok(AgentActions {
@@ -563,7 +571,7 @@ pub async fn agent_terminal(
             "login" => actions.login,
             _ => None,
         }
-        .ok_or("action inconnue pour cet agent sur ce système")?
+        .ok_or(tr!("rs.app.agents.unknown_action_for_this_agent"))?
     };
     let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
@@ -605,7 +613,7 @@ fn mcp_path(agents: &Agents, core: &Core, workspace: Option<WorkspaceId>) -> Res
     match workspace {
         None => Ok(agents.config_dir.join("mcp.toml")),
         Some(ws) => {
-            let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
+            let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.agents.project_closed_2"))?;
             Ok(root.join(".absinthe").join("mcp.toml"))
         }
     }
@@ -638,7 +646,7 @@ pub async fn mcp_set(app: AppHandle, workspace: Option<WorkspaceId>, servers: Ve
     let text = absinthe_agents::mcp::render(&servers);
     absinthe_agents::mcp::parse(&text)?;
     if let Some(name) = secrets.keys().find(|n| !n.starts_with("mcp:")) {
-        return Err(format!("nom de secret refusé : {name}"));
+        return Err(tr!("rs.app.agents.secret_name_refused", name = name));
     }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -666,24 +674,24 @@ pub async fn mcp_import(app: AppHandle, workspace: Option<WorkspaceId>, from: St
     let core = app.state::<Core>();
     match from.as_str() {
         "claude" => {
-            let root = workspace.and_then(|w| core.app.lock().unwrap().workspace(w).map(|w| w.root.clone())).ok_or("projet fermé")?;
+            let root = workspace.and_then(|w| core.app.lock().unwrap().workspace(w).map(|w| w.root.clone())).ok_or(tr!("rs.app.agents.project_closed_2"))?;
             // A repository file starts programs: its servers are only read once the project's agent files are confirmed.
             if !matches!(repo_config::check(&core.store, &root), repo_config::ConfigTrust::Trusted) {
-                return Err("les fichiers de configuration des agents de ce projet ne sont pas confirmés : démarrez une session pour les relire et les approuver, puis réessayez".into());
+                return Err(tr!("rs.app.agents.this_projects_agent_configuration_files").into());
             }
             match std::fs::read_to_string(root.join(".mcp.json")) {
                 Ok(text) => absinthe_agents::mcp::import_claude(&text),
-                Err(_) => Err("pas de .mcp.json dans ce projet".into()),
+                Err(_) => Err(tr!("rs.app.agents.no_mcp_json_in_this").into()),
             }
         }
         "codex" => {
-            let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).ok_or("dossier personnel introuvable")?;
+            let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).ok_or(tr!("rs.app.agents.home_folder_not_found"))?;
             match std::fs::read_to_string(home.join(".codex").join("config.toml")) {
                 Ok(text) => absinthe_agents::mcp::import_codex(&text),
-                Err(_) => Err("pas de ~/.codex/config.toml".into()),
+                Err(_) => Err(tr!("rs.app.agents.no_codex_config_toml").into()),
             }
         }
-        _ => Err("source inconnue".into()),
+        _ => Err(tr!("rs.app.agents.unknown_source").into()),
     }
 }
 
@@ -704,11 +712,11 @@ pub async fn sessions_list(app: AppHandle) -> Result<Vec<Value>, String> {
 #[tauri::command]
 pub async fn session_new(app: AppHandle, workspace: WorkspaceId, agent: String, title: Option<String>, mode: Option<String>) -> Result<String> {
     let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
-    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or(tr!("rs.app.agents.project_closed_2"))?;
     if absinthe_core::host::split_virtual(&root).is_some() {
         // shortcut: an agent works in a session copy on this machine, reading and writing through local paths and its own
         // Node module; running it on the host (worktree there, paths translated in the protocol) is not written.
-        return Err("Les sessions d'agent ne sont pas encore disponibles sur un projet distant : l'agent travaille dans une copie locale du projet. Utilisez un agent dans un terminal distant (le terminal du projet tourne sur l'hôte).".into());
+        return Err(tr!("rs.app.agents.agent_sessions_are_not_available").into());
     }
     let root = crate::project::require_trust(&core, &root).await?;
     let adapter = agents.adapter(&core, &agent)?;
@@ -815,7 +823,7 @@ pub async fn session_context(app: AppHandle, id: SessionId) -> Result<String> {
 #[tauri::command]
 pub async fn project_agent_trust(app: AppHandle, workspace: WorkspaceId) -> Result<ConfigTrust, String> {
     let core = app.state::<Core>();
-    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or(tr!("rs.app.agents.project_closed_2"))?;
     let store = core.store.clone();
     tauri::async_runtime::spawn_blocking(move || repo_config::check(&store, &canonical(&root))).await.map_err(|e| e.to_string())
 }
@@ -831,7 +839,7 @@ pub struct ShownFile {
 #[tauri::command]
 pub async fn project_agent_trust_approve(app: AppHandle, workspace: WorkspaceId, files: Vec<ShownFile>) -> Result<(), String> {
     let core = app.state::<Core>();
-    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    let root = core.app.lock().unwrap().workspace(workspace).map(|w| w.root.clone()).ok_or(tr!("rs.app.agents.project_closed_2"))?;
     let store = core.store.clone();
     let files: Vec<AgentConfigFile> = files.into_iter().map(|f| AgentConfigFile { path: f.path, keys: Vec::new(), hooks: Vec::new(), servers: Vec::new(), hash: f.hash }).collect();
     tauri::async_runtime::spawn_blocking(move || repo_config::approve(&store, &canonical(&root), &files)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
@@ -860,7 +868,7 @@ pub async fn agent_rules_get(app: AppHandle, workspace: Option<WorkspaceId>) -> 
 pub async fn agent_rules_set(app: AppHandle, workspace: Option<WorkspaceId>, list: Vec<Rule>) -> Result<(), String> {
     let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
     let root = match workspace {
-        Some(ws) => Some(core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?),
+        Some(ws) => Some(core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.agents.project_closed_2"))?),
         None => None,
     };
     let (store, config) = (core.store.clone(), agents.config_dir.clone());
@@ -948,10 +956,10 @@ pub struct ApplyOutcome {
 pub async fn proposals_apply(app: AppHandle, session: SessionId, window: WindowId, selection: Vec<Selection>) -> Result<ApplyOutcome, String> {
     let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
     let info = agents.info(&session)?;
-    let ws = workspace_of(&core, &info.project).await.ok_or("ouvrez le projet de la session pour accepter ses propositions.")?;
+    let ws = workspace_of(&core, &info.project).await.ok_or(tr!("rs.app.agents.open_the_sessions_project_to"))?;
     let (root, local) = {
         let a = core.app.lock().unwrap();
-        let w = a.workspace(ws).ok_or("projet fermé")?;
+        let w = a.workspace(ws).ok_or(tr!("rs.app.agents.project_closed_2"))?;
         let mine = a.workspace_of(&window) == Some(ws);
         let local: Vec<String> = if mine {
             w.registry.panels_in(&window).iter().filter_map(|p| match &p.kind {
@@ -1004,7 +1012,7 @@ async fn accept_text(core: &Core, agents: &Agents, session: &SessionId, ws: Work
     let doc = open_doc(core, ws, &file).await.map_err(|e| format!("{} : {e}", s.path))?;
     let planned = {
         let a = core.app.lock().unwrap();
-        let d = a.workspace(ws).and_then(|w| w.docs.get(doc)).ok_or("document fermé")?;
+        let d = a.workspace(ws).and_then(|w| w.docs.get(doc)).ok_or(tr!("rs.app.agents.document_closed"))?;
         apply::accept_edit(d, &s.path, &sides, rejected, &s.ids, s.take).map(|(plan, edit)| (agents.accepted.lock().unwrap().add(&session.0, d, &plan), edit))
     };
     let result = match planned {
@@ -1044,16 +1052,16 @@ pub async fn proposals_reject(app: AppHandle, session: SessionId, ids: Vec<HunkI
 #[tauri::command]
 pub async fn proposals_undo(app: AppHandle, session: SessionId, window: WindowId, id: u64) -> Result<crate::documents::EditOutcome, String> {
     let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
-    let (path, applied) = agents.accepted.lock().unwrap().get(&session.0, id).ok_or("acceptation inconnue")?;
-    let ws = core.app.lock().unwrap().workspaces().find(|w| path.starts_with(&w.root)).map(|w| w.id).ok_or("ouvrez le projet de la session.")?;
+    let (path, applied) = agents.accepted.lock().unwrap().get(&session.0, id).ok_or(tr!("rs.app.agents.unknown_acceptance"))?;
+    let ws = core.app.lock().unwrap().workspaces().find(|w| path.starts_with(&w.root)).map(|w| w.id).ok_or(tr!("rs.app.agents.open_the_sessions_project"))?;
     let was_open = core.app.lock().unwrap().workspace(ws).and_then(|w| w.docs.id_for(&path)).is_some();
     let doc = open_doc(&core, ws, &path).await?;
     let (edit, local) = {
         let a = core.app.lock().unwrap();
-        let w = a.workspace(ws).ok_or("projet fermé")?;
-        let d = w.docs.get(doc).ok_or("document fermé")?;
+        let w = a.workspace(ws).ok_or(tr!("rs.app.agents.project_closed_2"))?;
+        let d = w.docs.get(doc).ok_or(tr!("rs.app.agents.document_closed"))?;
         let local = a.workspace_of(&window) == Some(ws) && w.registry.panels_in(&window).iter().any(|p| matches!(p.kind, PanelKind::Editor { doc: e, .. } if e == doc));
-        let undo = plan_undo(&applied, &d.rope().to_string()).ok_or("le texte accepté a changé depuis : il n'est pas remis.".to_string());
+        let undo = plan_undo(&applied, &d.rope().to_string()).ok_or(tr!("rs.app.agents.the_accepted_text_changed_since").to_string());
         (undo.map(|plan| apply::workspace_edit(d, &plan)), local.then(|| absinthe_lsp::uri::path_to_uri(&d.path)))
     };
     let result = match edit {

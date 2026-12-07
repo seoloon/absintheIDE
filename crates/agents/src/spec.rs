@@ -1,6 +1,7 @@
 //! The agents table (conception §2.3): how to launch each agent in ACP, detect it, sign in, install and update it.
 //! Data, not code: shipped in `agents.toml`, overridden by the user's `<config>/agents.toml`.
 
+use absinthe_i18n::tr;
 use std::ops::Range;
 use std::path::Path;
 
@@ -127,7 +128,7 @@ pub struct SpecError {
 impl std::fmt::Display for SpecError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.line {
-            Some(line) => write!(f, "agents.toml ({}), ligne {line} : {}", self.table, self.message),
+            Some(line) => write!(f, "{}", tr!("rs.agents.spec_line", table = self.table, line = line, message = self.message)),
             None => write!(f, "agents.toml ({}) : {}", self.table, self.message),
         }
     }
@@ -155,14 +156,14 @@ fn line_of(text: &str, span: Option<Range<usize>>) -> Option<usize> {
 /// The shipped table, then the user's: an entry with a known `id` replaces the keys it gives, another adds an agent.
 pub fn load_specs(builtin: &str, user: Option<&str>) -> Result<Vec<AgentSpec>, SpecError> {
     let mut entries: Vec<Entry> = Vec::new();
-    for (text, from) in [(Some(builtin), "livrée"), (user, "utilisateur")] {
+    for (text, from) in [(Some(builtin), tr!("rs.agents.spec.shipped")), (user, tr!("rs.agents.user_table"))] {
         let Some(text) = text else { continue };
         let file: File = toml::from_str(text).map_err(|e| SpecError { table: from, line: line_of(text, e.span()), message: e.message().to_string() })?;
         for spanned in file.agent {
             let line = line_of(text, Some(spanned.span())).unwrap_or(1);
             let table = spanned.into_inner();
             let Some(id) = table.get("id").and_then(toml::Value::as_str).map(str::to_string) else {
-                return Err(SpecError { table: from, line: Some(line), message: "agent sans `id`".into() });
+                return Err(SpecError { table: from, line: Some(line), message: tr!("rs.agents.spec.agent_without_id").into() });
             };
             match entries.iter_mut().find(|e| e.table.get("id").and_then(toml::Value::as_str) == Some(&id)) {
                 Some(e) => {
@@ -179,7 +180,7 @@ pub fn load_specs(builtin: &str, user: Option<&str>) -> Result<Vec<AgentSpec>, S
             let err = |message: String| SpecError { table: e.from, line: Some(e.line), message };
             let mut spec: AgentSpec = toml::Value::Table(e.table).try_into().map_err(|x: toml::de::Error| err(x.message().to_string()))?;
             if let Some(re) = &spec.version_regex {
-                regex::Regex::new(re).map_err(|x| err(format!("`version_regex` invalide : {x}")))?;
+                regex::Regex::new(re).map_err(|x| err(tr!("rs.agents.spec.invalid_version_regex", x = x)))?;
             }
             if spec.badge.is_empty() {
                 spec.badge = spec.name.chars().filter(|c| c.is_alphanumeric()).take(2).collect::<String>().to_uppercase();

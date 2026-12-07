@@ -1,6 +1,7 @@
 //! Git of each open project (conception §2): the repository found at opening, its status kept fresh by a
 //! `Refresher` (file changes, git dir changes, end of each write) and sent to the project's windows, the writes run
 //! by the core (they outlive the window that started them), and « Sortie › Git ».
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -141,20 +142,22 @@ pub struct GitInfo {
 /// The message of an error, for « Sortie › Git » and the commands' errors; never a password of a URL.
 fn describe(e: &GitError) -> String {
     redact(&match e {
-        GitError::NotARepo => "Ce dossier n'est pas dans un dépôt Git.".into(),
-        GitError::Missing => "Git est introuvable.".into(),
-        GitError::Locked { output } => format!("Une autre opération Git est en cours (index.lock).\n{output}"),
+        GitError::NotARepo => tr!("rs.app.git.this_folder_is_not_in").into(),
+        GitError::Missing => tr!("rs.app.git.git_was_not_found").into(),
+        GitError::Locked { output } => tr!("rs.app.git.another_git_operation_is_running", output = output),
         GitError::AuthRequired { output, .. } | GitError::Conflict { output } => output.clone(),
         GitError::Rejected { reason } => reason.clone(),
-        GitError::Diverged => "Les branches ont divergé : fusionner ou rebaser.".into(),
-        GitError::NoUpstream => "La branche n'a pas de branche distante.".into(),
+        GitError::Diverged => tr!("rs.app.git.the_branches_have_diverged_merge").into(),
+        GitError::NoUpstream => tr!("rs.app.git.the_branch_has_no_remote").into(),
         GitError::Failed { stderr, .. } => stderr.clone(),
-        GitError::Cancelled => "Annulé.".into(),
+        GitError::Cancelled => tr!("rs.app.git.cancelled").into(),
     })
 }
 
 /// What Git says in a project not trusted.
-const RESTRICTED_GIT: &str = "Git est désactivé en mode restreint.";
+fn restricted_git() -> &'static str {
+    tr!("rs.app.git.git_is_disabled_in_restricted")
+}
 
 /// Git and the project's repository (`runner`: how to run the git found), or why there is none. Restricted mode
 /// (`trusted` false) runs no git at all: a repository's `.git/config` can name programs (filters, gpg, ssh, hooks,
@@ -213,7 +216,7 @@ pub async fn open(app: AppHandle, ws: WorkspaceId) {
         let mut old = projects.remove(&ws);
         let mut log = old.as_mut().map(|p| std::mem::take(&mut p.log)).unwrap_or_default();
         if let Some(e) = &refused {
-            crate::cargo::push_capped(&mut log, &format!("Dépôt Git refusé : {e}\n"));
+            crate::cargo::push_capped(&mut log, &tr!("rs.app.git.git_repository_refused", e = e));
         }
         let entry = ProjectGit { repo: repo.clone(), refresher, missing, status: Value::Null, log, unsent: String::new(), _watcher: watcher, generation, error: refused, names: GitNames::default(), names_reading: false, names_stale: false, restricted: !trusted };
         if let Some(r) = &entry.refresher {
@@ -240,25 +243,25 @@ pub async fn git_init(app: AppHandle, window: WindowId) -> Result<(), String> {
     let core = app.state::<Core>();
     let (ws, root) = {
         let a = core.app.lock().unwrap();
-        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
-        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?)
+        let ws = a.workspace_of(&window).ok_or(tr!("rs.app.git.window_without_a_project"))?;
+        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.git.project_closed"))?)
     };
     if core.git.projects.lock().unwrap().get(&ws).is_some_and(|p| p.repo.is_some()) {
-        return Err("Ce projet est déjà dans un dépôt Git.".into());
+        return Err(tr!("rs.app.git.this_project_is_already_in").into());
     }
     let place = Place::of(&root);
     if !core.trust.lock().unwrap().covers(&place) {
-        return Err(RESTRICTED_GIT.into());
+        return Err(restricted_git().into());
     }
     let store = core.store.clone();
     let settings = tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.unwrap_or_default();
     let user = settings.git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
     let modules = core.servers.updated.clone().unwrap_or_default();
-    let found = locate::find_git(user.as_deref(), &modules).await.map_err(|_| "Git n'est pas installé.".to_string())?;
+    let found = locate::find_git(user.as_deref(), &modules).await.map_err(|_| tr!("rs.app.git.git_is_not_installed").to_string())?;
     let out = tokio::process::Command::new(&found.program).args(["init", "-q"]).current_dir(&root).output().await.map_err(|e| e.to_string())?;
     if !out.status.success() {
         let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if why.is_empty() { format!("git init a échoué (code {}).", out.status.code().unwrap_or(-1)) } else { why });
+        return Err(if why.is_empty() { tr!("rs.app.git.git_init_failed_code", a0 = out.status.code().unwrap_or(-1)) } else { why });
     }
     open(app.clone(), ws).await;
     Ok(())
@@ -447,23 +450,23 @@ fn logged(command: &str, text: &str) -> String {
 
 /// The window's project and its repository.
 fn repo_of(core: &Core, window: &WindowId) -> Result<(WorkspaceId, Repo), String> {
-    let ws = core.app.lock().unwrap().workspace_of(window).ok_or("fenêtre sans projet")?;
+    let ws = core.app.lock().unwrap().workspace_of(window).ok_or(tr!("rs.app.git.window_without_a_project"))?;
     let projects = core.git.projects.lock().unwrap();
-    let p = projects.get(&ws).ok_or("Git n'est pas encore prêt pour ce projet.")?;
+    let p = projects.get(&ws).ok_or(tr!("rs.app.git.git_is_not_ready_yet"))?;
     if p.restricted {
-        return Err(RESTRICTED_GIT.into());
+        return Err(restricted_git().into());
     }
     if p.missing.is_some() {
-        return Err("Git n'est pas installé.".into());
+        return Err(tr!("rs.app.git.git_is_not_installed").into());
     }
-    Ok((ws, p.repo.clone().ok_or("Ce projet n'est pas dans un dépôt Git.")?))
+    Ok((ws, p.repo.clone().ok_or(tr!("rs.app.git.this_project_is_not_in"))?))
 }
 
 /// The window's Git (a window's initial state; then `gitStatus` events). Also reads the status again
 /// (« Actualiser »).
 #[tauri::command]
 pub async fn git_status(core: State<'_, Core>, window: WindowId) -> Result<GitInfo, String> {
-    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or(tr!("rs.app.git.window_without_a_project"))?;
     let running = core.git.ops.lock().unwrap().get(&ws).map(|p| p.ops.keys().copied().collect()).unwrap_or_default();
     let projects = core.git.projects.lock().unwrap();
     let Some(p) = projects.get(&ws) else {
@@ -487,7 +490,7 @@ pub async fn git_status(core: State<'_, Core>, window: WindowId) -> Result<GitIn
 /// « Sortie › Git » so far; then `gitLog` events.
 #[tauri::command]
 pub async fn git_output(core: State<'_, Core>, window: WindowId) -> Result<String, String> {
-    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or(tr!("rs.app.git.window_without_a_project"))?;
     Ok(core.git.projects.lock().unwrap().get(&ws).map(|p| p.log.clone()).unwrap_or_default())
 }
 
@@ -501,7 +504,7 @@ pub async fn git_op(app: AppHandle, core: State<'_, Core>, window: WindowId, op:
 /// « Annuler » a write of the window's project (git is killed; it fails with `Cancelled`).
 #[tauri::command]
 pub async fn git_cancel(core: State<'_, Core>, window: WindowId, id: u64) -> Result<bool, String> {
-    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or(tr!("rs.app.git.window_without_a_project"))?;
     Ok(core.git.cancel(ws, id))
 }
 
@@ -627,7 +630,7 @@ async fn readable(root: &Path, path: &str, picked: bool) -> Result<PathBuf, Stri
     let real = tokio::fs::canonicalize(&path).await.map_err(|e| format!("{} : {e}", path.display()))?;
     let root = tokio::fs::canonicalize(root).await.map_err(|e| format!("{} : {e}", root.display()))?;
     if !absinthe_core::project::is_within(&root, &real) {
-        return Err(format!("{} est hors du projet : choisissez-le avec « Comparer avec › Un fichier… »", path.display()));
+        return Err(tr!("rs.app.git.is_outside_the_project_choose", a0 = path.display()));
     }
     Ok(path)
 }
@@ -637,7 +640,7 @@ async fn readable(root: &Path, path: &str, picked: bool) -> Result<PathBuf, Stri
 pub async fn pick_compare_file(app: AppHandle, picked: State<'_, Picked>, window: WindowId) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut dialog = app.dialog().file().set_title("Comparer avec le fichier…");
+    let mut dialog = app.dialog().file().set_title(tr!("rs.app.git.compare_with_the_file"));
     if let Some(w) = app.get_webview_window(&window.0) {
         dialog = dialog.set_parent(&w);
     }
@@ -656,13 +659,13 @@ pub async fn file_text_at(core: State<'_, Core>, picked: State<'_, Picked>, wind
     const MAX: u64 = 64 << 20;
     let root = {
         let a = core.app.lock().unwrap();
-        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
-        a.workspace(ws).ok_or("projet fermé")?.root.clone()
+        let ws = a.workspace_of(&window).ok_or(tr!("rs.app.git.window_without_a_project"))?;
+        a.workspace(ws).ok_or(tr!("rs.app.git.project_closed"))?.root.clone()
     };
     let path = readable(&root, &path, picked.allows(&window, Path::new(&path))).await?;
     let meta = tokio::fs::metadata(&path).await.map_err(|e| format!("{} : {e}", path.display()))?;
     if meta.len() > MAX {
-        return Err(format!("{} : fichier trop volumineux pour être comparé ({} Mio)", path.display(), meta.len() >> 20));
+        return Err(tr!("rs.app.git.file_too_large_to_be", a0 = path.display(), a1 = meta.len() >> 20));
     }
     core.fs.read(&path).await.map(|b| file_text(Some(b))).map_err(|e| format!("{} : {e}", path.display()))
 }
@@ -677,7 +680,7 @@ pub async fn git_changed_from(core: State<'_, Core>, window: WindowId, rev: Stri
 #[tauri::command]
 pub async fn git_show(core: State<'_, Core>, window: WindowId, oid: String) -> Result<CommitDetail, String> {
     if oid.starts_with('-') {
-        return Err(format!("Révision invalide : {oid}"));
+        return Err(tr!("rs.app.git.invalid_revision", oid = oid));
     }
     repo_of(&core, &window)?.1.show(&oid).await.map_err(|e| describe(&e))
 }
@@ -742,9 +745,9 @@ pub async fn git_pr(core: State<'_, Core>, window: WindowId) -> Result<PrInfo, S
 pub async fn git_pr_create(core: State<'_, Core>, window: WindowId, title: String, body: String, base: String, draft: bool) -> Result<String, String> {
     let (_, repo) = repo_of(&core, &window)?;
     if title.trim().is_empty() || base.trim().is_empty() {
-        return Err("Le titre et la branche de base sont nécessaires.".into());
+        return Err(tr!("rs.app.git.the_title_and_the_base").into());
     }
-    let gh = forge::find_gh().ok_or("GitHub CLI (gh) est introuvable.")?;
+    let gh = forge::find_gh().ok_or(tr!("rs.app.git.github_cli_gh_was_not"))?;
     forge::pr_create(&gh, &repo.root, title.trim(), &body, base.trim(), draft).await
 }
 
@@ -753,7 +756,7 @@ pub async fn git_pr_create(core: State<'_, Core>, window: WindowId, title: Strin
 #[tauri::command]
 pub async fn git_gh_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, command: String) -> Result<PanelInfo, String> {
     if command != GH_INSTALL && command != GH_LOGIN {
-        return Err("La commande a changé : relisez-la avant de l'exécuter.".into());
+        return Err(tr!("rs.app.git.the_command_changed_read_it").into());
     }
     let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {
@@ -764,7 +767,7 @@ pub async fn git_gh_terminal(app: AppHandle, core: State<'_, Core>, terms: State
 
 /// A path of the repository sent by a window (relative to its root): never outside it, never the root itself.
 fn in_repo(repo: &Repo, path: &str) -> Result<PathBuf, String> {
-    absinthe_core::project::confine(&repo.root, &repo.root.join(path)).filter(|p| *p != repo.root).ok_or_else(|| format!("{path} est hors du dépôt"))
+    absinthe_core::project::confine(&repo.root, &repo.root.join(path)).filter(|p| *p != repo.root).ok_or_else(|| tr!("rs.app.git.is_outside_the_repository", path = path))
 }
 
 /// Untracked files to the system trash (recoverable), after the window's confirmation. Every path is checked first
@@ -775,7 +778,7 @@ pub async fn git_discard_untracked(core: State<'_, Core>, window: WindowId, path
     let files = paths.iter().map(|p| in_repo(&repo, p)).collect::<Result<Vec<_>, _>>()?;
     let untracked = repo.untracked(&paths).await.map_err(|e| describe(&e))?;
     if let Some(p) = paths.iter().find(|p| !untracked.contains(p)) {
-        return Err(format!("{p} n'est pas un fichier non suivi : rien n'a été mis à la corbeille."));
+        return Err(tr!("rs.app.git.is_not_an_untracked_file", p = p));
     }
     let mut errors = Vec::new();
     for (path, file) in paths.iter().zip(&files) {
@@ -787,7 +790,7 @@ pub async fn git_discard_untracked(core: State<'_, Core>, window: WindowId, path
     if errors.is_empty() {
         return Ok(());
     }
-    Err(format!("{} fichier(s) sur {} mis à la corbeille ; échecs :\n{}", paths.len() - errors.len(), paths.len(), errors.join("\n")))
+    Err(tr!("rs.app.git.file_s_of_moved_to", a0 = paths.len() - errors.len(), a1 = paths.len(), a2 = errors.join("\n")))
 }
 
 /// `existing` (a `.gitignore`, any bytes) with `line` appended, in the file's line ending, and nothing else changed.
@@ -838,7 +841,7 @@ pub async fn git_install_module(app: AppHandle, core: State<'_, Core>) -> Result
 #[tauri::command]
 pub async fn git_install_system(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, command: String) -> Result<PanelInfo, String> {
     if command != SYSTEM_INSTALL {
-        return Err("La commande d'installation a changé : relisez-la avant de l'exécuter.".into());
+        return Err(tr!("rs.app.git.the_install_command_changed_read").into());
     }
     let info = crate::terminals::open_in(app.clone(), core, terms, window, None, false).await?;
     if let PanelKind::Terminal { term_id } = info.kind {

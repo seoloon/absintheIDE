@@ -1,4 +1,5 @@
 //! Which panel lives in which window. The core owns this; windows only display it.
+use absinthe_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{DocId, PanelId, TermId, WindowId};
@@ -184,6 +185,15 @@ impl Registry {
         self.panels.values().find(|(i, w)| w == window && i.kind == *kind).map(|(i, _)| i)
     }
 
+    /// New titles after a language change (`title` answers `None` to keep one).
+    pub fn retitle(&mut self, title: impl Fn(&PanelInfo) -> Option<String>) {
+        for (info, _) in self.panels.values_mut() {
+            if let Some(new) = title(info) {
+                info.title = new;
+            }
+        }
+    }
+
     pub fn remove(&mut self, id: &PanelId) -> Option<PanelInfo> {
         self.panels.remove(id).map(|(info, _)| info)
     }
@@ -208,7 +218,7 @@ impl Registry {
     }
 
     pub fn move_to(&mut self, id: &PanelId, to: &WindowId) -> Result<Moved, String> {
-        let (info, from) = self.panels.get(id).cloned().ok_or_else(|| format!("panneau {id} inconnu"))?;
+        let (info, from) = self.panels.get(id).cloned().ok_or_else(|| tr!("rs.core.registry.unknown_panel", id = id))?;
         let kept = if from == *to { None } else { self.single_in(to, &info.kind).map(|p| p.id.clone()) };
         if kept.is_some() {
             self.panels.remove(id);

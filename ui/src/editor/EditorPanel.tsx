@@ -53,6 +53,7 @@ import { confirmMarkers, useRunOp } from "../git/confirmLoss";
 import { GUTTER_MAX, gitBlockAt, gitGutter, setGitBase } from "../git/gutter";
 import { conflictField, conflictMarks } from "../git/conflicts";
 import { discardHunk, stageHunk, toText } from "../git/hunks";
+import { tr, trn } from "../lib/i18n.ts";
 
 /** CodeMirror's keys, minus its Mod-/ comment: ours is bound in BINDINGS (AZERTY-safe). */
 const editorKeymap = defaultKeymap.filter((k) => k.key !== "Mod-/");
@@ -66,7 +67,7 @@ function PathCrumbs({ root, path }: { root: string; path: string }) {
   const rel = path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]/, "") : path;
   const parts = rel.split(/[\\/]/);
   return (
-    <nav aria-label="Emplacement du fichier" className="flex h-8 min-w-0 shrink-0 items-center gap-1 overflow-hidden px-4 text-xs text-text-muted">
+    <nav aria-label={tr("editorPanel.file_location")} className="flex h-8 min-w-0 shrink-0 items-center gap-1 overflow-hidden px-4 text-xs text-text-muted">
       {parts.map((p, i) => (
         <span key={i} className={`flex items-center gap-1 ${i === parts.length - 1 ? "text-text" : ""}`}>
           {i > 0 && <ChevronRight size={12} strokeWidth={1.75} className="shrink-0" />}
@@ -111,7 +112,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       },
     }));
     const debugs = list.map((r, i): MenuEntry => ({
-      type: "item", icon: Bug, key: `d${i}`, label: blockedLabel(label("Déboguer", i), blocked), disabled: blocked,
+      type: "item", icon: Bug, key: `d${i}`, label: blockedLabel(label(tr("editorPanel.debug"), i), blocked), disabled: blocked,
       onSelect: () => debug.debugCargo({ name: r.label, args: [...r.args.cargoArgs, ...(r.args.cargoExtraArgs ?? [])], executableArgs: r.args.executableArgs ?? [], cwd: r.args.cwd ?? r.args.workspaceRoot ?? null }),
     })).filter((_, i) => verbs[i] !== "Mesurer");
     menu.open(e, [...runs, ...(debugs.length ? [{ type: "separator", key: "s-debug" } as MenuEntry, ...debugs] : [])]);
@@ -122,27 +123,27 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const fileBreakpoints = () => [...debugView().breakpoints].find(([p]) => samePath(p, path))?.[1] ?? [];
   const editCondition = async (line: number, bp: Breakpoint | undefined) => {
     const condition = await dialogs.prompt({
-      title: bp ? "Condition du point d’arrêt" : "Point d’arrêt conditionnel",
-      body: `Ligne ${line} : le programme s’arrête quand cette expression est vraie.`,
-      label: "Expression", initialValue: bp?.condition ?? "", confirmLabel: "Appliquer",
+      title: bp ? tr("editorPanel.breakpoint_condition") : tr("editorPanel.conditional_breakpoint"),
+      body: tr("editorPanel.line_the_program_stops_when", { line }),
+      label: "Expression", initialValue: bp?.condition ?? "", confirmLabel: tr("editorPanel.apply"),
     });
     if (condition) setBreakpoints([...fileBreakpoints().filter((b) => b.line !== line), { line, condition }]);
   };
   const breakpointMenu = (e: MouseEvent, line: number, bp: Breakpoint | undefined) => menu.open(e, bp ? [
-    { type: "item", icon: CircleDot, key: "remove", label: "Supprimer le point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
-    { type: "item", icon: PenLine, key: "cond", label: "Modifier la condition…", onSelect: () => void editCondition(line, bp) },
-    ...(bp.condition ? [{ type: "item", icon: CircleMinus, key: "uncond", label: "Retirer la condition", onSelect: () => setBreakpoints(fileBreakpoints().map((b) => (b.line === line ? { line } : b))) } as MenuEntry] : []),
+    { type: "item", icon: CircleDot, key: "remove", label: tr("editorPanel.remove_breakpoint"), shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+    { type: "item", icon: PenLine, key: "cond", label: tr("editorPanel.edit_condition"), onSelect: () => void editCondition(line, bp) },
+    ...(bp.condition ? [{ type: "item", icon: CircleMinus, key: "uncond", label: tr("editorPanel.remove_condition"), onSelect: () => setBreakpoints(fileBreakpoints().map((b) => (b.line === line ? { line } : b))) } as MenuEntry] : []),
   ] : [
-    { type: "item", icon: CircleDot, key: "add", label: "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
-    { type: "item", icon: CircleDotDashed, key: "addcond", label: "Ajouter un point d’arrêt conditionnel…", onSelect: () => void editCondition(line, undefined) },
+    { type: "item", icon: CircleDot, key: "add", label: tr("editorPanel.add_breakpoint"), shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+    { type: "item", icon: CircleDotDashed, key: "addcond", label: tr("editorPanel.add_conditional_breakpoint"), onSelect: () => void editCondition(line, undefined) },
   ]);
   // The margin mark of an accepted region (agents): undo that acceptance, or open the session.
   const acceptedMenu = (e: MouseEvent, r: AcceptedRegion) => menu.open(e, [
-    { type: "item", icon: Undo2, key: "undo", label: "Annuler l’acceptation", onSelect: () => void core.proposalsUndo(r.session, windowLabel, r.id).then(async (o) => {
+    { type: "item", icon: Undo2, key: "undo", label: tr("editorPanel.undo_accept"), onSelect: () => void core.proposalsUndo(r.session, windowLabel, r.id).then(async (o) => {
       for (const l of o.local) await applyLocally(l).catch(() => false);
       window.dispatchEvent(new Event(ACCEPTED_EVENT));
     }, (err) => void failRef.current(String((err as { message?: string })?.message ?? err))) },
-    { type: "item", icon: Sparkles, key: "session", label: "Ouvrir la session", onSelect: () => { selectSession(r.session); showPanel("agentConversation"); } },
+    { type: "item", icon: Sparkles, key: "session", label: tr("editorPanel.open_session"), onSelect: () => { selectSession(r.session); showPanel("agentConversation"); } },
   ]);
   const acceptedMenuRef = useRef(acceptedMenu);
   acceptedMenuRef.current = acceptedMenu;
@@ -191,7 +192,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       const unit = v.state.facet(indentUnit);
       setEditorStatus({
         line: line.number, col: head - line.from + 1,
-        indent: unit === "\t" ? "Tabulations" : `Espaces : ${unit.length}`,
+        indent: unit === "\t" ? tr("editorPanel.tabs") : tr("editorPanel.spaces", { length: unit.length }),
         lineEnding, language: languageName(path),
         latency: samples.length ? summarize(samples) : undefined,
       }, me);
@@ -263,7 +264,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           slintPreview: () => {
             if (!isSlint(path)) return;
             if (snap.servers.length) void showSlintPreview(v);
-            else failRef.current("Aperçu Slint indisponible : aucun serveur slint-lsp pour ce fichier.");
+            else failRef.current(tr("editorPanel.slint_preview_unavailable_no_slint"));
           },
           servers: snap.servers,
           view: v,
@@ -338,7 +339,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     if (!now || now.text !== index) {
       baseKey.current = "";
       setViewReady((n) => n + 1);
-      return void fail("L’index de ce fichier a changé : les repères viennent d’être relus, recommencez.");
+      return void fail(tr("editorPanel.this_file_s_index_changed"));
     }
     void runOp({ kind: "stageContent", path: rel, content: Array.from(new TextEncoder().encode(content)) });
   };
@@ -389,8 +390,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     if (card) {
       const copy = (text: string) => () => void copyText(text, fail);
       return menu.open(e, [
-        { type: "item", icon: Copy, key: "msg", label: "Copier le message", onSelect: copy(card.item.diagnostic.message) },
-        { type: "item", icon: Copy, key: "loc", label: "Copier avec l’emplacement", onSelect: copy(diagnosticText(card.item, card.root)) },
+        { type: "item", icon: Copy, key: "msg", label: tr("editorPanel.copy_message"), onSelect: copy(card.item.diagnostic.message) },
+        { type: "item", icon: Copy, key: "loc", label: tr("editorPanel.copy_with_location"), onSelect: copy(diagnosticText(card.item, card.root)) },
       ]);
     }
     const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
@@ -406,36 +407,36 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     // From the repository root (the project may be a folder of it).
     const inRepo = repoPath(filePath, git?.root);
     menu.open(e, [
-      { type: "item", icon: Scissors, key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !selected, onSelect: () => clip.cut(v) },
-      { type: "item", icon: Copy, key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => clip.copy(v) },
-      { type: "item", icon: ClipboardPaste, key: "paste", label: "Coller", shortcut: shortcut("paste"), onSelect: () => clip.paste(v) },
-      { type: "item", icon: TextSelect, key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
-      { type: "item", icon: MessageSquareCode, key: "comment", label: "Commenter la ligne", shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
-      { type: "item", icon: CircleDot, key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? "Supprimer le point d’arrêt" : "Ajouter un point d’arrêt", shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
+      { type: "item", icon: Scissors, key: "cut", label: tr("editorPanel.cut"), shortcut: shortcut("cut"), disabled: !selected, onSelect: () => clip.cut(v) },
+      { type: "item", icon: Copy, key: "copy", label: tr("editorPanel.copy"), shortcut: shortcut("copy"), disabled: !selected, onSelect: () => clip.copy(v) },
+      { type: "item", icon: ClipboardPaste, key: "paste", label: tr("editorPanel.paste"), shortcut: shortcut("paste"), onSelect: () => clip.paste(v) },
+      { type: "item", icon: TextSelect, key: "all", label: tr("editorPanel.select_all"), shortcut: shortcut("selectAll"), onSelect: () => { v.focus(); selectAll(v); } },
+      { type: "item", icon: MessageSquareCode, key: "comment", label: tr("editorPanel.comment_line"), shortcut: shortcut("toggleComment"), onSelect: () => { v.focus(); toggleComment(v); } },
+      { type: "item", icon: CircleDot, key: "bp", label: fileBreakpoints().some((b) => b.line === line) ? tr("editorPanel.remove_breakpoint") : tr("editorPanel.add_breakpoint"), shortcut: shortcut("toggleBreakpoint"), onSelect: () => toggleBreakpoint(line) },
       { type: "separator", key: "s-lsp" },
       // Alt+Entrée: the quick actions also without a language server.
       item("quickFix"),
       ...(servers.length ? [item("rename"), item("definition"), item("references"), item("format")] : []),
       ...(isSlint(path) ? [
         { type: "separator", key: "s-slint" } as const,
-        { type: "item", icon: Eye, key: "slint", label: "Aperçu Slint", shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
-        { type: "item", icon: Wrench, key: "check", label: blockedLabel("Valider (cargo check)", restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
+        { type: "item", icon: Eye, key: "slint", label: tr("editorPanel.slint_preview"), shortcut: shortcut("preview"), disabled: !servers.length, onSelect: () => void showSlintPreview(v) } as const,
+        { type: "item", icon: Wrench, key: "check", label: blockedLabel(tr("editorPanel.validate_cargo_check"), restricted()), disabled: restricted(), onSelect: () => { showPanel("cargo"); buildWithCargo(windowLabel, fail, "check"); } } as const,
       ] : []),
       { type: "separator", key: "s-git" },
       {
-        type: "item", icon: GitCompareArrows, key: "cmpHead", label: "Comparer avec HEAD", disabled: !inRepo || !git?.status,
+        type: "item", icon: GitCompareArrows, key: "cmpHead", label: tr("editorPanel.compare_with_head"), disabled: !inRepo || !git?.status,
         onSelect: () => inRepo && openDiff({ kind: "rev", rev: "HEAD", path: inRepo }, { kind: "worktree", path: filePath }),
       },
       {
-        type: "item", icon: History, key: "history", label: "Historique du fichier", disabled: !inRepo || !git?.status,
+        type: "item", icon: History, key: "history", label: tr("editorPanel.file_history"), disabled: !inRepo || !git?.status,
         onSelect: () => { if (inRepo) { setHistoryPath(inRepo); showPanel("history"); } },
       },
       { type: "separator", key: "s-path" },
-      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => copy(filePath) },
-      { type: "item", icon: Copy, key: "rel", label: "Copier le chemin relatif", onSelect: () => copy(rel) },
-      { type: "item", icon: Copy, key: "line", label: "Copier chemin:ligne", onSelect: () => copy(`${rel}:${line}`) },
+      { type: "item", icon: Copy, key: "path", label: tr("editorPanel.copy_path"), onSelect: () => copy(filePath) },
+      { type: "item", icon: Copy, key: "rel", label: tr("editorPanel.copy_relative_path"), onSelect: () => copy(rel) },
+      { type: "item", icon: Copy, key: "line", label: tr("editorPanel.copy_path_line"), onSelect: () => copy(`${rel}:${line}`) },
       { type: "separator", key: "s-reveal" },
-      { type: "item", icon: ListTree, key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(filePath) },
+      { type: "item", icon: ListTree, key: "tree", label: tr("editorPanel.reveal_in_the_ide_explorer"), onSelect: () => revealFile(filePath) },
       { type: "item", icon: FolderOpen, key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, filePath).catch(fail) },
       ...pluginMenu("editor", languageId(path), { window: windowLabel, file: filePath, selection: selected ? v.state.sliceDoc(v.state.selection.main.from, v.state.selection.main.to) : null }),
     ]);
@@ -449,11 +450,11 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         <InlineBanner
           variant="warning"
           className="m-2"
-          message="Le fichier a été modifié sur le disque alors qu’il a des modifications non enregistrées."
+          message={tr("editorPanel.the_file_changed_on_disk")}
           action={
             <span className="flex gap-2">
-              <Button size="sm" variant="secondary" onClick={() => void resolve(true)}>Garder ma version</Button>
-              <Button size="sm" variant="secondary" onClick={() => void resolve(false)}>Recharger depuis le disque</Button>
+              <Button size="sm" variant="secondary" onClick={() => void resolve(true)}>{tr("editorPanel.keep_my_version")}</Button>
+              <Button size="sm" variant="secondary" onClick={() => void resolve(false)}>{tr("editorPanel.reload_from_disk")}</Button>
             </span>
           }
         />
@@ -462,13 +463,13 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         <InlineBanner
           variant="warning"
           className="m-2"
-          message={conflicts ? `${conflicts} conflit${conflicts > 1 ? "s" : ""} dans ce fichier` : "Conflit Git : plus aucun marqueur dans ce fichier"}
+          message={conflicts ? trn("editorPanel.conflicts_here", conflicts) : tr("editorPanel.git_conflict_no_marker_left")}
           action={
             <span className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" onClick={() => openDiff({ kind: "rev", rev: ":2", path: rel }, { kind: "rev", rev: ":3", path: rel })}>Comparer les versions</Button>
-              <Button size="sm" variant="secondary" onClick={() => void runOp({ kind: "takeSide", paths: [rel], side: "ours" })}>Prendre la nôtre</Button>
-              <Button size="sm" variant="secondary" onClick={() => void runOp({ kind: "takeSide", paths: [rel], side: "theirs" })}>Prendre la leur</Button>
-              <Button size="sm" variant="secondary" onClick={() => void markResolved()}>Marquer comme résolu</Button>
+              <Button size="sm" variant="secondary" onClick={() => openDiff({ kind: "rev", rev: ":2", path: rel }, { kind: "rev", rev: ":3", path: rel })}>{tr("editorPanel.compare_versions")}</Button>
+              <Button size="sm" variant="secondary" onClick={() => void runOp({ kind: "takeSide", paths: [rel], side: "ours" })}>{tr("editorPanel.take_ours")}</Button>
+              <Button size="sm" variant="secondary" onClick={() => void runOp({ kind: "takeSide", paths: [rel], side: "theirs" })}>{tr("editorPanel.take_theirs")}</Button>
+              <Button size="sm" variant="secondary" onClick={() => void markResolved()}>{tr("editorPanel.mark_as_resolved")}</Button>
             </span>
           }
         />
@@ -479,7 +480,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           variant={lspError.variant}
           className="m-2"
           message={<span>{lspError.title}{lspError.detail && <span className="text-text-muted"> · {lspError.detail}</span>}</span>}
-          action={<Button size="sm" variant="secondary" onClick={() => { setLspError(null); viewRef.current?.focus(); }}>Fermer</Button>}
+          action={<Button size="sm" variant="secondary" onClick={() => { setLspError(null); viewRef.current?.focus(); }}>{tr("editorPanel.close")}</Button>}
         />
       )}
       {servers.map((s) => <InstallPrompt key={s} server={s} />)}
@@ -489,13 +490,13 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       {block && blockAt && (
         <div
           role="dialog"
-          aria-label="Bloc modifié"
+          aria-label={tr("editorPanel.changed_hunk")}
           className="git-block fixed z-50 flex w-[min(560px,80vw)] flex-col overflow-hidden rounded-[10px] border border-border bg-surface-raised text-[12px] shadow-[var(--shadow-float)]"
           // Below the clicked mark, or above it near the bottom of the window.
           style={{ left: Math.max(8, Math.min(block.x + 8, window.innerWidth - 570)), ...(block.y + 260 < window.innerHeight ? { top: block.y + 8 } : { bottom: window.innerHeight - block.y + 8 }) }}
         >
           {blockAt.chunk.fromA === blockAt.chunk.toA ? (
-            <p className="px-3 py-2 text-text-muted">Lignes ajoutées : absentes de l’index.</p>
+            <p className="px-3 py-2 text-text-muted">{tr("editorPanel.added_lines_absent_from_the")}</p>
           ) : (
             <pre className="selectable max-h-48 overflow-auto px-3 py-2 font-mono text-[12px]" style={{ background: "color-mix(in srgb, var(--color-danger) 10%, transparent)" }}>
               {blockAt.original.sliceString(blockAt.chunk.fromA, Math.max(blockAt.chunk.fromA, blockAt.chunk.toA - 1))}
@@ -504,9 +505,9 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
           <div className="flex items-center gap-1 border-t border-border px-2 py-1.5">
             <span className="px-1 text-text-muted">Index</span>
             <span className="flex-1" />
-            <Button size="sm" variant="ghost" onClick={() => discardBlock()}>Rejeter le bloc</Button>
-            <Button size="sm" variant="secondary" disabled={indexRaw.current === null} onClick={() => void stageBlock()}>Indexer le bloc</Button>
-            <Button size="sm" variant="secondary" onClick={diffWithIndex}>Ouvrir le diff</Button>
+            <Button size="sm" variant="ghost" onClick={() => discardBlock()}>{tr("editorPanel.discard_hunk")}</Button>
+            <Button size="sm" variant="secondary" disabled={indexRaw.current === null} onClick={() => void stageBlock()}>{tr("editorPanel.stage_hunk")}</Button>
+            <Button size="sm" variant="secondary" onClick={diffWithIndex}>{tr("editorPanel.open_diff")}</Button>
           </div>
         </div>
       )}

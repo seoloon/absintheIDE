@@ -1,3 +1,4 @@
+import { tr } from "../lib/i18n.ts";
 // Pure part of the databases explorer (conception phase 5 §3): types of what the core sends, the badges of a
 // connection, and the flat list of rows the lazy tree shows. No Tauri here, so it is tested with node.
 export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "redis";
@@ -43,9 +44,9 @@ export function badges(p: Profile): string[] {
   const out = [ENGINES[p.engine].badge];
   if (p.container) out.push("DOCKER");
   if (p.temporary) out.push("TEST");
-  if (p.ssh && p.readOnly) out.push("SSH · LECTURE");
+  if (p.ssh && p.readOnly) out.push(tr("db.badge_ssh_read_only"));
   else if (p.ssh) out.push("SSH");
-  else if (p.readOnly) out.push("LECTURE");
+  else if (p.readOnly) out.push(tr("db.badge_read_only"));
   if (p.production) out.push("PRODUCTION");
   return out;
 }

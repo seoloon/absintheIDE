@@ -1,6 +1,7 @@
 //! Is an agent installed, which version, is it signed in (conception §2.3). Each command is the agent's own
 //! (`claude --version`, `claude auth status`), run without a console window and stopped after 10 s.
 
+use absinthe_i18n::tr;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
@@ -46,21 +47,21 @@ pub fn parse_version(spec: &AgentSpec, stdout: &str) -> Option<String> {
 
 /// `command` (program then arguments), its output, or why it could not give one.
 async fn run(command: &[String], path_env: Option<&OsStr>, ide_prefix: Option<&Path>) -> Result<Output, String> {
-    let (name, args) = command.split_first().ok_or("commande vide")?;
-    let program = find_program(name, path_env, ide_prefix).ok_or_else(|| format!("« {name} » est introuvable."))?;
+    let (name, args) = command.split_first().ok_or(tr!("rs.agents.detect.empty_command"))?;
+    let program = find_program(name, path_env, ide_prefix).ok_or_else(|| tr!("rs.agents.detect.was_not_found", name = name))?;
     let mut cmd = absinthe_core::process::command(&program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(path) = path_env {
         cmd.env("PATH", path);
     }
     let shown = command.join(" ");
-    let child = cmd.spawn().map_err(|e| format!("« {shown} » ne démarre pas : {e}"))?;
+    let child = cmd.spawn().map_err(|e| tr!("rs.agents.detect.does_not_start", shown = shown, e = e))?;
     // Dropped with the future on a timeout: the job ends what the command started (a `.cmd` shim's Node).
     let _job = absinthe_core::process::hold(&child);
     match tokio::time::timeout(TIMEOUT, child.wait_with_output()).await {
         Ok(Ok(out)) => Ok(out),
         Ok(Err(e)) => Err(format!("« {shown} » : {e}")),
-        Err(_) => Err(format!("« {shown} » n'a pas répondu en {} s.", TIMEOUT.as_secs())),
+        Err(_) => Err(tr!("rs.agents.detect.did_not_answer_within_s", shown = shown, a0 = TIMEOUT.as_secs())),
     }
 }
 
@@ -81,7 +82,7 @@ fn last_line(bytes: &[u8]) -> String {
 /// `spec`'s agent on this machine. `path_env`: the `PATH` its commands see (`None`: the IDE's).
 pub async fn detect(spec: &AgentSpec, path_env: Option<&OsStr>, ide_prefix: Option<&Path>) -> Detection {
     let Some(program) = spec.program() else {
-        return Detection::Broken { message: "programme de l'agent inconnu (ni `command`, ni `version_command`).".into() };
+        return Detection::Broken { message: tr!("rs.agents.detect.unknown_agent_program_neither_command").into() };
     };
     let Some(path) = find_program(program, path_env, ide_prefix) else { return Detection::Missing };
     let version = match &spec.version_command {
@@ -89,11 +90,11 @@ pub async fn detect(spec: &AgentSpec, path_env: Option<&OsStr>, ide_prefix: Opti
         Some(command) => match run(command, path_env, ide_prefix).await {
             Err(message) => return Detection::Broken { message },
             Ok(out) if !out.status.success() => {
-                return Detection::Broken { message: format!("« {} » a échoué ({}) : {}", command.join(" "), out.status, last_line(&out.stderr)) };
+                return Detection::Broken { message: tr!("rs.agents.detect.failed", a0 = command.join(" "), a1 = out.status, a2 = last_line(&out.stderr)) };
             }
             Ok(out) => match parse_version(spec, &String::from_utf8_lossy(&out.stdout)) {
                 Some(v) => Some(v),
-                None => return Detection::Broken { message: format!("version illisible : « {} »", last_line(&out.stdout)) },
+                None => return Detection::Broken { message: tr!("rs.agents.detect.unreadable_version", a0 = last_line(&out.stdout)) },
             },
         },
     };

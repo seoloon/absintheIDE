@@ -7,6 +7,7 @@ import { useCompareFiles } from "./compare";
 import { Section } from "./ChangesList";
 import type { GitStatus } from "./gitStore";
 import { ArchiveRestore, GitCompareArrows, PackageOpen, Trash2 } from "lucide-react";
+import { tr } from "../lib/i18n.ts";
 
 /** « Stash » (jet-01: `stash@{0}` then its message): appliquer, extraire, supprimer (confirmed). Read again with each
  * status. */
@@ -25,11 +26,11 @@ export function StashList({ status }: { status: GitStatus }) {
   useEffect(() => void core.gitStashes(windowLabel).then(setStashes, () => setStashes([])), [status.stashCount, windowLabel]);
   if (!stashes.length) return null;
   const items = (s: GitStash): MenuEntry[] => [
-    { type: "item", icon: ArchiveRestore, key: "apply", label: "Appliquer", onSelect: () => void run({ kind: "stashApply", index: s.index, pop: false }) },
-    { type: "item", icon: PackageOpen, key: "pop", label: "Extraire (appliquer et supprimer)", onSelect: () => void run({ kind: "stashApply", index: s.index, pop: true }) },
-    { type: "item", icon: GitCompareArrows, key: "cmp", label: "Comparer", onSelect: () => void compareStash(s) },
+    { type: "item", icon: ArchiveRestore, key: "apply", label: tr("stashList.apply"), onSelect: () => void run({ kind: "stashApply", index: s.index, pop: false }) },
+    { type: "item", icon: PackageOpen, key: "pop", label: tr("stashList.pop_apply_and_drop"), onSelect: () => void run({ kind: "stashApply", index: s.index, pop: true }) },
+    { type: "item", icon: GitCompareArrows, key: "cmp", label: tr("stashList.compare"), onSelect: () => void compareStash(s) },
     { type: "separator", key: "s" },
-    { type: "item", icon: Trash2, key: "drop", label: "Supprimer", danger: true, onSelect: () => void run({ kind: "stashDrop", index: s.index }) },
+    { type: "item", icon: Trash2, key: "drop", label: tr("stashList.drop"), danger: true, onSelect: () => void run({ kind: "stashDrop", index: s.index }) },
   ];
   return (
     <Section title="Stash" count={stashes.length}>
@@ -38,7 +39,7 @@ export function StashList({ status }: { status: GitStatus }) {
           key={s.oid}
           role="listitem"
           tabIndex={0}
-          title="Clic droit : appliquer, extraire, comparer, supprimer"
+          title={tr("stashList.right_click_apply_pop_compare")}
           onDoubleClick={() => void run({ kind: "stashApply", index: s.index, pop: false })}
           onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); menu.open(e, items(s)); }}
           className="flex h-[var(--absinthe-row)] cursor-default items-center gap-1.5 whitespace-nowrap rounded-[6px] pl-7 pr-2.5 text-[12.5px] text-text-muted hover:bg-surface-hover"

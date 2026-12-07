@@ -2,6 +2,7 @@
 //! its life — lazy start, relaunch at most 3 times in 3 minutes, stop after 10 minutes without an open
 //! document, stderr kept for « Sortie ». `Lsp` methods only post to that task: they never block.
 
+use absinthe_i18n::tr;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
@@ -348,7 +349,7 @@ impl Lsp {
         if !self.post(key, Cmd::Client { client: client.clone(), msg }, false)
             && let Some(id) = id
         {
-            let message = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": "le serveur est arrêté" } });
+            let message = json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32803, "message": tr!("rs.lsp.supervisor.the_server_is_stopped") } });
             self.answer(client, key, message);
         }
     }
@@ -373,7 +374,7 @@ impl Lsp {
             let mut c = self.0.channels.lock().unwrap();
             let Some(keys) = c.names.get(channel).cloned() else {
                 drop(c);
-                let key: ServerKey = channel.parse().map_err(|_| format!("serveur inconnu : {channel}"))?;
+                let key: ServerKey = channel.parse().map_err(|_| tr!("rs.lsp.supervisor.unknown_server", channel = channel))?;
                 self.client_message(&key, client, msg);
                 return Ok(());
             };
@@ -462,13 +463,13 @@ impl Lsp {
         let id = format!("absinthe-core:{}", self.0.core_ids.fetch_add(1, Ordering::Relaxed) + 1);
         let (reply, rx) = oneshot::channel();
         if !self.post(key, Cmd::Request { id: id.clone(), method: method.to_string(), params, reply }, false) {
-            return Err("le serveur n'est pas en cours".into());
+            return Err(tr!("rs.lsp.supervisor.the_server_is_not_running").into());
         }
         let mut waiting = CancelOnDrop { lsp: self.clone(), key: key.clone(), id: Some(id) };
         let answer = match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err("le serveur s'est arrêté".into()),
-            Err(_) => return Err(format!("pas de réponse en {} s", timeout.as_secs_f32())),
+            Ok(Err(_)) => Err(tr!("rs.lsp.supervisor.the_server_stopped").into()),
+            Err(_) => return Err(tr!("rs.lsp.supervisor.no_answer_within_s", a0 = timeout.as_secs_f32())),
         };
         waiting.id = None;
         answer
@@ -785,9 +786,9 @@ impl Actor {
             Ok(p) => p,
             Err(e) => {
                 let message = if e.kind() == io::ErrorKind::NotFound {
-                    format!("« {program} » est introuvable : le serveur {} n'est pas installé.", self.cfg.id)
+                    tr!("rs.lsp.supervisor.was_not_found_the_server", program = program, a0 = self.cfg.id)
                 } else {
-                    format!("« {program} » n'a pas pu démarrer : {e}")
+                    tr!("rs.lsp.supervisor.could_not_start", program = program, e = e)
                 };
                 self.log.push(&format!("{message}\n"));
                 self.give_up(message, self.cfg.install.clone()).await;
@@ -847,12 +848,12 @@ impl Actor {
             let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
         }
         if let Some(e) = &error {
-            self.log.push(&format!("flux du serveur illisible : {e}\n"));
+            self.log.push(&tr!("rs.lsp.supervisor.unreadable_server_stream", e = e));
         }
         if !self.ran {
             let log = self.log.text();
             let tail: String = log.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect();
-            let headline = format!("« {} » s'est arrêté avant d'être prêt.", self.cfg.command);
+            let headline = tr!("rs.lsp.supervisor.stopped_before_being_ready", a0 = self.cfg.command);
             self.log.push(&format!("{headline}\n"));
             let message = format!("{headline}\n{}", tail.trim());
             self.give_up(message, self.cfg.install.clone()).await;
@@ -864,7 +865,7 @@ impl Actor {
         }
         self.crashes.push_back(now);
         if self.crashes.len() > MAX_RESTARTS {
-            let message = format!("{} s'est arrêté {} fois en {} min : il n'est plus relancé.", self.cfg.id, self.crashes.len(), RESTART_WINDOW.as_secs() / 60);
+            let message = tr!("rs.lsp.supervisor.stopped_times_in_min_it", a0 = self.cfg.id, a1 = self.crashes.len(), a2 = RESTART_WINDOW.as_secs() / 60);
             self.log.push(&format!("{message}\n"));
             self.give_up(message, None).await;
             return;
@@ -985,7 +986,7 @@ impl Actor {
                         self.route(routes).await;
                     }
                     None => {
-                        let _ = reply.send(Err("le serveur démarre".into()));
+                        let _ = reply.send(Err(tr!("rs.lsp.supervisor.the_server_is_starting").into()));
                     }
                 },
                 Cmd::CancelCore(id) => {
@@ -1038,7 +1039,7 @@ impl Actor {
                         self.ran = true;
                         self.set_state(LspState::Running { busy: self.busy() });
                     } else if !was && !self.mux.is_initializing() && self.stdin.is_some() {
-                        let message = format!("{} a refusé l'initialisation (voir Sortie).", self.cfg.id);
+                        let message = tr!("rs.lsp.supervisor.refused_initialization_see_output", a0 = self.cfg.id);
                         self.give_up(message, None).await;
                     }
                 }

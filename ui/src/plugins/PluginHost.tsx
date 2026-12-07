@@ -12,6 +12,7 @@ import { relativePath } from "../lib/paths";
 import { pluginBindings, toChanges, type Edit } from "./contributions";
 import { contributions, subscribeContributions, watchContributions } from "./store";
 import { OUTPUT, runPluginCommand } from "./run";
+import { tr } from "../lib/i18n.ts";
 
 type Action =
   | { kind: "notice"; plugin: string; message: string }
@@ -47,7 +48,7 @@ export function PluginHost() {
       registerCommand({ id: `plugin.${item.id}`, title: item.title, category: plugin, icon: Package, run: () => runPluginCommand(plugin, item, context()) }));
     for (const { plugin, item } of merged.panels) {
       removals.push(registerCommand({
-        id: `plugin-panel.${plugin}.${item.id}`, title: `Ouvrir le panneau ${item.title}`, category: plugin, icon: Package,
+        id: `plugin-panel.${plugin}.${item.id}`, title: tr("pluginHost.open_panel", { title: item.title }), category: plugin, icon: Package,
         run: async () => {
           const open = dock?.panels.find((p) => {
             const k = (p.params as { info?: { kind: { type: string; plugin?: string; panel?: string } } } | undefined)?.info?.kind;
@@ -99,16 +100,16 @@ export function PluginHost() {
         });
         const view = editorCommands(panel?.id)?.view;
         if (view) view.dispatch({ changes: toChanges(view.state.doc, payload.edits), userEvent: "plugin" });
-        else setNotices((all) => [...all.slice(-3), { id: ++id, plugin: "Plugin", message: `Ouvrez ${payload.path} pour le modifier.` }]);
+        else setNotices((all) => [...all.slice(-3), { id: ++id, plugin: "Plugin", message: tr("pluginHost.open_to_edit_it", { path: payload.path }) }]);
       }
     });
     const note = (plugin: string, message: string) => setNotices((all) => [...all.slice(-3), { id: ++id, plugin, message }]);
-    const offUpdates = getCurrentWebviewWindow().listen<number>("plugin-updates", (e) => note("Plugins", `${e.payload} mise(s) à jour disponible(s) : Réglages › Plugins.`));
+    const offUpdates = getCurrentWebviewWindow().listen<number>("plugin-updates", (e) => note("Plugins", tr("pluginHost.update_s_available_settings_plugins", { payload: e.payload })));
     // The first launch of a new version may have put a module aside.
     const modules = setTimeout(() => void invoke<string[]>("take_module_notices").then((all) => all.forEach((m) => note("Modules", m)), () => {}), 4000);
     const output = (e: Event) => {
       const { title, text } = (e as CustomEvent<{ title: string; text: string }>).detail;
-      void dialogs.confirm({ title, body: <pre className="selectable max-h-96 overflow-auto whitespace-pre-wrap text-xs">{text}</pre>, confirmLabel: "Fermer", destructive: false });
+      void dialogs.confirm({ title, body: <pre className="selectable max-h-96 overflow-auto whitespace-pre-wrap text-xs">{text}</pre>, confirmLabel: tr("pluginHost.close"), destructive: false });
     };
     window.addEventListener(OUTPUT, output);
     return () => {
@@ -137,7 +138,7 @@ export function PluginHost() {
                 <button key={i} type="button" autoFocus={i === 0} className="block w-full rounded-md px-2 py-1 text-left text-[13px] hover:bg-surface-hover focus:bg-surface-hover" onClick={() => choose(i)}>{item}</button>
               ))}
             </div>
-            <Button size="sm" variant="ghost" onClick={() => choose(null)}>Annuler</Button>
+            <Button size="sm" variant="ghost" onClick={() => choose(null)}>{tr("pluginHost.cancel")}</Button>
           </div>
         </div>
       )}

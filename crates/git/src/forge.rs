@@ -1,6 +1,7 @@
 //! GitHub (conception §2.7): the remote's web page, and the current branch's pull request through `gh` when the user
 //! installed it (never shipped: it keeps its own login, `gh auth`). Other forges: a link only.
 
+use absinthe_i18n::tr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -97,7 +98,7 @@ struct Check {
 
 /// `gh pr view --json number,isDraft,state,url,statusCheckRollup`.
 pub fn parse_pr_view(json: &str) -> Result<PullRequest, String> {
-    let view: View = serde_json::from_str(json).map_err(|e| format!("Réponse de gh illisible : {e}"))?;
+    let view: View = serde_json::from_str(json).map_err(|e| tr!("rs.git.forge.unreadable_answer_from_gh", e = e))?;
     let mut checks = Checks::default();
     for c in view.status_check_rollup.unwrap_or_default() {
         let verdict = match (c.status.as_deref(), c.conclusion.as_deref(), c.state.as_deref()) {
@@ -171,7 +172,7 @@ async fn run_gh(gh: &Path, root: &Path, args: &[&str], stdin: Option<Vec<u8>>, l
     };
     match tokio::time::timeout(limit, run).await {
         Ok(out) => out.map_err(|e| format!("gh : {e}")),
-        Err(_) => Err(format!("gh n’a pas répondu en {} s.", limit.as_secs())),
+        Err(_) => Err(tr!("rs.git.forge.gh_did_not_answer_within", a0 = limit.as_secs())),
     }
 }
 
@@ -179,7 +180,7 @@ async fn run_gh(gh: &Path, root: &Path, args: &[&str], stdin: Option<Vec<u8>>, l
 fn spawn_error(gh: &Path, e: &std::io::Error) -> String {
     let batch = gh.extension().is_some_and(|x| x.eq_ignore_ascii_case("cmd") || x.eq_ignore_ascii_case("bat"));
     if batch && e.kind() == std::io::ErrorKind::InvalidInput {
-        return format!("Titre ou branche refusés par {} : un script batch ne peut pas recevoir certains caractères (guillemets, %, retours à la ligne). Simplifiez le titre ou installez gh.exe.", gh.display());
+        return tr!("rs.git.forge.title_or_branch_refused_by", a0 = gh.display());
     }
     format!("gh : {e}")
 }

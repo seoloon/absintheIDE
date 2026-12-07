@@ -3,6 +3,7 @@
 import { diagnosticText, type LocatedDiagnostic } from "../lsp/diagnosticText.ts";
 import type { ContentBlock } from "./conversation.ts";
 import type { SessionInfo } from "./agentsStore.ts";
+import { tr, trn } from "../lib/i18n.ts";
 
 export const MAX_PROBLEMS = 200;
 export const MAX_LINES = 2000;
@@ -42,7 +43,7 @@ export function buildFixPrompt(diagnostics: readonly LocatedDiagnostic[], root: 
       blocks.push(`${shown}\n\`\`\`\n${parts.join("\n  …\n")}\n\`\`\``);
     }
   }
-  const head = `Corrige ces problèmes, en changeant le moins de code possible :\n\n${diagnosticText(sent, root)}${more > 0 ? `\n… et ${more} autre${more > 1 ? "s" : ""}` : ""}`;
+  const head = tr("fixWithAgent.fix_these_problems_changing_as", { value: diagnosticText(sent, root), value2: more > 0 ? `\n${trn("fixWithAgent.more", more)}` : "" });
   return [{ type: "text", text: [head, ...blocks].join("\n\n") }];
 }
 

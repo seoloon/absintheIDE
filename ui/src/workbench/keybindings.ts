@@ -1,4 +1,5 @@
 import { QWERTY, sameKeys, type Binding, type KeyLike, type Scope, type ShortcutId } from "./keymap.ts";
+import { tr, language } from "../lib/i18n.ts";
 
 // The user's shortcuts (conception phase 3 §5): `<config>/keybindings.json`, `{ "palette": "Ctrl+Maj+K" }`, over
 // `BINDINGS`; an empty combination disables the shortcut. Combinations are written with French or English names
@@ -9,18 +10,19 @@ export type Combo = Pick<Binding, "key" | "code" | "display" | "mod" | "ctrl" | 
 /** `id` has the same keys as `with` (another command's name) where both can be pressed. */
 export interface Conflict { id: ShortcutId; with: string }
 
-/** Named keys: `KeyboardEvent.key` lowercased, the French name (written and shown), other accepted names. */
+/** Named keys: `KeyboardEvent.key` lowercased, the English and French names (written and shown), other accepted names. */
 const NAMED: string[][] = [
-  [" ", "Espace", "space"], ["enter", "Entrée", "return"], ["tab", "Tab"], ["escape", "Échap", "esc", "echap"],
-  ["backspace", "Retour arrière", "retour"], ["delete", "Suppr", "del"], ["insert", "Inser", "ins"],
-  ["home", "Début", "debut"], ["end", "Fin"], ["pageup", "Page préc.", "pgup"], ["pagedown", "Page suiv.", "pgdn"],
-  ["arrowup", "Haut", "up"], ["arrowdown", "Bas", "down"], ["arrowleft", "Gauche", "left"], ["arrowright", "Droite", "right"],
+  [" ", "Space", "Espace"], ["enter", "Enter", "Entrée", "return"], ["tab", "Tab", "Tab"], ["escape", "Esc", "Échap", "echap"],
+  ["backspace", "Backspace", "Retour arrière", "retour"], ["delete", "Del", "Suppr"], ["insert", "Ins", "Inser", "insert"],
+  ["home", "Home", "Début", "debut"], ["end", "End", "Fin"], ["pageup", "Page Up", "Page préc.", "pgup"], ["pagedown", "Page Down", "Page suiv.", "pgdn"],
+  ["arrowup", "Up", "Haut"], ["arrowdown", "Down", "Bas"], ["arrowleft", "Left", "Gauche"], ["arrowright", "Right", "Droite"],
 ];
+const nameOf = (n: string[]) => n[language === "fr" ? 2 : 1];
 const named = (name: string) => NAMED.find((n) => n.some((x) => x.toLowerCase() === name.toLowerCase()));
 
 const charOf = (code: string) => QWERTY[code] ?? /^Digit(\d)$/.exec(code)?.[1] ?? /^Key([A-Z])$/.exec(code)?.[1].toLowerCase();
 
-const ALTGR = "Ctrl+Alt est AltGr sous Windows (il tape @ # { [ | sur un clavier AZERTY) : choisissez une autre combinaison, par exemple Ctrl+Maj ou Maj+Alt";
+const ALTGR = tr("keybindings.ctrl_alt_is_altgr_on");
 
 /** `"Ctrl+Maj+K"` → its keys, or why it cannot be one (French). Off macOS, Ctrl is the « mod » key (Cmd on macOS). */
 export function parseCombo(text: string, isMac: boolean): Combo | string {
@@ -33,7 +35,7 @@ export function parseCombo(text: string, isMac: boolean): Combo | string {
     else if (["cmd", "command", "mod", "meta", "⌘"].includes(m)) c.mod = true;
     else if (["maj", "shift"].includes(m)) c.shift = true;
     else if (["alt", "option", "opt"].includes(m)) c.alt = true;
-    else return `« ${text} » : touche de modification inconnue « ${p} »`;
+    else return tr("keybindings.unknown_modifier_key", { text, p });
   }
   const n = named(main);
   if (/^\[[A-Za-z0-9]+\]$/.test(main)) {
@@ -46,23 +48,23 @@ export function parseCombo(text: string, isMac: boolean): Combo | string {
     c.display = main.toUpperCase();
   } else if (n) {
     c.key = n[0];
-    c.display = n[1];
+    c.display = nameOf(n);
   } else if ([...main].length === 1) {
     c.key = main.toLowerCase();
   } else {
-    return main ? `« ${text} » : touche inconnue « ${main} »` : `« ${text} » : il manque la touche`;
+    return main ? tr("keybindings.unknown_key", { text, main }) : tr("keybindings.the_key_is_missing", { text });
   }
-  if (!isMac && (c.mod || c.ctrl) && c.alt) return `« ${text} » refusé : ${ALTGR}`;
+  if (!isMac && (c.mod || c.ctrl) && c.alt) return tr("keybindings.refused", { text, ALTGR });
   // Alone (or with Maj), a key that types, moves the cursor or closes a dialog would be taken from every field.
   if (!c.mod && !c.ctrl && !c.alt && !/^f\d+$/.test(c.key))
-    return `« ${text} » : seule (ou avec Maj), cette touche ne servirait plus à écrire ni à se déplacer, ajoutez Ctrl ou Alt`;
+    return tr("keybindings.alone_or_with_shift_this", { text });
   return c;
 }
 
 /** The keys as written in `keybindings.json` (French names; a physical key as `[Code]`). */
 export function formatCombo(c: Combo, isMac: boolean): string {
-  const key = c.code ? `[${c.code}]` : /^f\d+$/i.test(c.key) ? c.key.toUpperCase() : (named(c.key)?.[1] ?? c.key.toUpperCase());
-  const mods = isMac ? [c.ctrl && "Ctrl", c.shift && "Maj", c.alt && "Alt", c.mod && "Cmd"] : [(c.mod || c.ctrl) && "Ctrl", c.shift && "Maj", c.alt && "Alt"];
+  const key = c.code ? `[${c.code}]` : /^f\d+$/i.test(c.key) ? c.key.toUpperCase() : (named(c.key) ? nameOf(named(c.key)!) : c.key.toUpperCase());
+  const mods = isMac ? [c.ctrl && "Ctrl", c.shift && tr("keys.shift"), c.alt && "Alt", c.mod && "Cmd"] : [(c.mod || c.ctrl) && "Ctrl", c.shift && tr("keys.shift"), c.alt && "Alt"];
   return [...mods, key].filter(Boolean).join("+");
 }
 
@@ -72,8 +74,8 @@ export function formatCombo(c: Combo, isMac: boolean): string {
 export function recordCombo(e: KeyLike, isMac: boolean): string {
   const k = e.key.toLowerCase();
   const n = named(e.key);
-  const key = /^[a-z]$/.test(k) || /^f\d{1,2}$/.test(k) ? k.toUpperCase() : n ? n[1] : e.code ? `[${e.code}]` : e.key;
-  const mods = isMac ? [e.ctrlKey && "Ctrl", e.shiftKey && "Maj", e.altKey && "Alt", e.metaKey && "Cmd"] : [e.ctrlKey && "Ctrl", e.shiftKey && "Maj", e.altKey && "Alt"];
+  const key = /^[a-z]$/.test(k) || /^f\d{1,2}$/.test(k) ? k.toUpperCase() : n ? nameOf(n) : e.code ? `[${e.code}]` : e.key;
+  const mods = isMac ? [e.ctrlKey && "Ctrl", e.shiftKey && tr("keys.shift"), e.altKey && "Alt", e.metaKey && "Cmd"] : [e.ctrlKey && "Ctrl", e.shiftKey && tr("keys.shift"), e.altKey && "Alt"];
   return [...mods, key].filter(Boolean).join("+");
 }
 
@@ -81,16 +83,16 @@ export function recordCombo(e: KeyLike, isMac: boolean): string {
  * editor shortcut on them takes them from the editor. `[name, keys, keys on macOS]`.
  * shortcut: the notable ones only (macOS's Emacs keys are left out); add a key here when CodeMirror's keymaps grow. */
 const EDITOR_KEYS: [string, string, string?][] = [
-  ["Supprimer la ligne", "Mod+Maj+K"], ["Sélectionner l’occurrence suivante", "Mod+D"], ["Sélectionner toutes les occurrences", "Mod+Maj+L"],
-  ["Annuler", "Mod+Z"], ["Rétablir", "Mod+Y", "Mod+Maj+Z"], ["Annuler la sélection", "Mod+U"], ["Rétablir la sélection", "Alt+U", "Mod+Maj+U"],
-  ["Sélectionner la ligne", "Alt+L", "Ctrl+L"], ["Sélectionner le bloc parent", "Mod+I"],
-  ["Désindenter", "Mod+[BracketLeft]"], ["Indenter", "Mod+[BracketRight]"], ["Aller au crochet correspondant", "Mod+Maj+[Backslash]"],
-  ["Déplacer la ligne vers le haut", "Alt+Haut"], ["Déplacer la ligne vers le bas", "Alt+Bas"],
-  ["Copier la ligne vers le haut", "Maj+Alt+Haut"], ["Copier la ligne vers le bas", "Maj+Alt+Bas"],
-  ["Mot précédent", "Mod+Gauche", "Alt+Gauche"], ["Mot suivant", "Mod+Droite", "Alt+Droite"],
-  ["Supprimer le mot précédent", "Mod+Retour arrière", "Alt+Retour arrière"], ["Supprimer le mot suivant", "Mod+Suppr", "Alt+Suppr"],
-  ["Début du document", "Mod+Début", "Mod+Haut"], ["Fin du document", "Mod+Fin", "Mod+Bas"], ["Mode tabulation", "Ctrl+M", "Maj+Alt+M"],
-  ["Occurrence suivante", "F3"], ["Occurrence précédente", "Maj+F3"], ["Insérer une ligne vide", "Mod+Entrée"],
+  [tr("keybindings.delete_line"), "Mod+Maj+K"], [tr("keybindings.select_next_occurrence"), "Mod+D"], [tr("keybindings.select_all_occurrences"), "Mod+Maj+L"],
+  [tr("keybindings.undo"), "Mod+Z"], [tr("keybindings.redo"), "Mod+Y", "Mod+Maj+Z"], [tr("keybindings.undo_selection"), "Mod+U"], [tr("keybindings.redo_selection"), "Alt+U", "Mod+Maj+U"],
+  [tr("keybindings.select_line"), "Alt+L", "Ctrl+L"], [tr("keybindings.select_parent_block"), "Mod+I"],
+  [tr("keybindings.outdent"), "Mod+[BracketLeft]"], [tr("keybindings.indent"), "Mod+[BracketRight]"], [tr("keybindings.go_to_matching_bracket"), "Mod+Maj+[Backslash]"],
+  [tr("keybindings.move_line_up"), "Alt+Haut"], [tr("keybindings.move_line_down"), "Alt+Bas"],
+  [tr("keybindings.copy_line_up"), "Maj+Alt+Haut"], [tr("keybindings.copy_line_down"), "Maj+Alt+Bas"],
+  [tr("keybindings.previous_word"), "Mod+Gauche", "Alt+Gauche"], [tr("keybindings.next_word"), "Mod+Droite", "Alt+Droite"],
+  [tr("keybindings.delete_previous_word"), "Mod+Retour arrière", "Alt+Retour arrière"], [tr("keybindings.delete_next_word"), "Mod+Suppr", "Alt+Suppr"],
+  [tr("keybindings.document_start"), "Mod+Début", "Mod+Haut"], [tr("keybindings.document_end"), "Mod+Fin", "Mod+Bas"], [tr("keybindings.tab_focus_mode"), "Ctrl+M", "Maj+Alt+M"],
+  [tr("keybindings.next_occurrence"), "F3"], [tr("keybindings.previous_occurrence"), "Maj+F3"], [tr("keybindings.insert_blank_line"), "Mod+Entrée"],
 ];
 /** CodeMirror's command on those keys, if it has one. */
 export function editorKeyName(keys: Combo, isMac: boolean): string | undefined {
@@ -117,15 +119,15 @@ export function effectiveBindings(defaults: Binding[], user: Record<string, unkn
   const over = new Map<string, Combo | null>();
   for (const [id, text] of Object.entries(user)) {
     if (id.startsWith("plugin.")) continue; // a plugin's shortcut: read by `pluginBindings`
-    if (!defaults.some((d) => d.id === id)) errors.push(`« ${id} » : aucune commande de ce nom`);
-    else if (typeof text !== "string") errors.push(`« ${id} » : la combinaison s’écrit entre guillemets, par exemple "Ctrl+Maj+K"`);
+    if (!defaults.some((d) => d.id === id)) errors.push(tr("keybindings.no_command_with_this_name", { id }));
+    else if (typeof text !== "string") errors.push(tr("keybindings.write_the_combination_in_quotes", { id }));
     else if (!text.trim()) over.set(id, null);
     else {
       const c = parseCombo(text, isMac);
       const qwerty = typeof c !== "string" && Object.keys(QWERTY).find((k) => QWERTY[k] === c.key);
       if (typeof c === "string") errors.push(`« ${id} » : ${c}`);
       else if (typed && !c.code && !/^[a-z0-9]$/.test(c.key) && [...c.key].length === 1 && !typed.has(c.key))
-        errors.push(`« ${id} » : « ${c.key} » demande Maj ou AltGr sur ce clavier, écrivez la touche physique${qwerty ? `, par exemple [${qwerty}]` : " entre crochets ([Digit1], [Slash]…)"}`);
+        errors.push(tr("keybindings.needs_shift_or_altgr_on", { id, key: c.key, value: qwerty ? tr("keybindings.for_example", { qwerty }) : tr("keybindings.in_brackets_digit1_slash") }));
       else over.set(id, c);
     }
   }
@@ -142,7 +144,7 @@ export function effectiveBindings(defaults: Binding[], user: Record<string, unkn
     if (a.scope === "terminal" || FIELDS.includes(a.id)) return;
     for (const [name, keys, mac] of EDITOR_KEYS) {
       const c = parseCombo((isMac && mac) || keys, isMac) as Combo;
-      if (sameKeys(a, c, isMac)) conflicts.push({ id: a.id, with: `${name} (éditeur)` });
+      if (sameKeys(a, c, isMac)) conflicts.push({ id: a.id, with: tr("keybindings.editor", { name }) });
     }
   });
   return { bindings, conflicts, errors };

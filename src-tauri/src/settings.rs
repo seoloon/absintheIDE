@@ -69,6 +69,7 @@ pub async fn settings_import(app: AppHandle, path: Option<std::path::PathBuf>, p
     let core = handle.state::<Core>();
     let store = core.store.clone();
     let settings = tauri::async_runtime::spawn_blocking(move || store.load_settings()).await.map_err(|e| e.to_string())?;
+    crate::windows::switch_language(&core, &settings.language);
     core.sink.to_all(CoreEvent::SettingsChanged { settings });
     Ok(())
 }
@@ -85,6 +86,11 @@ pub async fn set_settings(app: AppHandle, core: State<'_, Core>, settings: Setti
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
     crate::logs::set_level(&settings.log_level);
+    if before.language != settings.language {
+        crate::windows::switch_language(&core, &settings.language);
+        #[cfg(target_os = "macos")]
+        app.set_menu(crate::quit::app_menu(&app).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    }
     // Theme or interface size changes are none of the servers' business.
     if before.clippy_check != settings.clippy_check {
         apply_to_servers(&core.lsp, &settings);

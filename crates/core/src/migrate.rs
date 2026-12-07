@@ -1,6 +1,7 @@
 //! Moving to the identifier `com.seoloon.absinthe` (conception phase 6 §2): the data of the previous identifier is
 //! **copied**, once, into the new folder. The old folder is never modified, moved or deleted here.
 
+use absinthe_i18n::tr;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -103,7 +104,7 @@ pub fn legacy(new: &Path) -> Option<Legacy> {
 
 /// « Supprimer l'ancien dossier de données »: only the folder `legacy` names, and only once the copy ran.
 pub fn delete_legacy(new: &Path) -> io::Result<()> {
-    let old = legacy(new).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "aucun ancien dossier de données à supprimer"))?.path;
+    let old = legacy(new).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, tr!("rs.core.migrate.no_old_data_folder_to")))?.path;
     std::fs::remove_dir_all(old)
 }
 

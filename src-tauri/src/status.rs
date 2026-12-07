@@ -1,4 +1,5 @@
 //! Data for the status bar: which screen and window this is, and the app's memory.
+use absinthe_i18n::tr;
 use absinthe_core::ids::WindowId;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -69,8 +70,8 @@ fn group_of(name: &str, cmd: &[std::ffi::OsString]) -> String {
         file.strip_suffix(".exe").or_else(|| file.strip_suffix(".js")).or_else(|| file.strip_suffix(".cjs")).or_else(|| file.strip_suffix(".mjs")).unwrap_or(file).to_string()
     };
     match stem(name).to_lowercase().as_str() {
-        "msedgewebview2" => "Interface".into(),
-        "powershell" | "pwsh" | "cmd" | "bash" | "sh" | "zsh" | "fish" | "nu" | "wsl" | "conhost" | "openconsole" => "Terminaux".into(),
+        "msedgewebview2" => tr!("rs.status.interface").into(),
+        "powershell" | "pwsh" | "cmd" | "bash" | "sh" | "zsh" | "fish" | "nu" | "wsl" | "conhost" | "openconsole" => tr!("rs.status.terminals").into(),
         "node" => match cmd.get(1).map(|s| stem(&s.to_string_lossy())) {
             Some(s) if s == "dapDebugServer" => "js-debug".into(),
             Some(s) => s,

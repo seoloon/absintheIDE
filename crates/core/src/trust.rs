@@ -3,6 +3,7 @@
 //! package managers). The list lives in `<données>/trusted-projects.json`, never in a repository; an entry covers the
 //! folders under it. Phases 4 and 5 ask `Trust::is_trusted` too.
 
+use absinthe_i18n::tr;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::persist::{set_aside, write_atomic_sync, Store};
 
 /// Why a run control is disabled, and what a refused run answers.
-pub const RESTRICTED: &str = "Faire confiance au projet pour exécuter";
+pub fn restricted_reason() -> &'static str {
+    tr!("rs.core.trust.trust_the_project_to_run")
+}
 
 /// A folder as compared: its path as written (`..` resolved, no disk access), and the folder it is on disk (links
 /// and junctions resolved; `None` when it cannot be resolved). `/` separators, case-folded on Windows.

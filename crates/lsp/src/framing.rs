@@ -1,6 +1,7 @@
 //! JSON-RPC framing shared by LSP and DAP: `Content-Length: n\r\n` headers, an empty line, then `n`
 //! bytes of JSON.
 
+use absinthe_i18n::tr;
 use std::io;
 
 use serde_json::Value;
@@ -30,14 +31,14 @@ pub async fn read_message<R: AsyncBufRead + Unpin>(r: &mut R) -> io::Result<Opti
         if header.is_empty() {
             break;
         }
-        let (name, value) = header.split_once(':').ok_or_else(|| invalid(format!("en-tête invalide : {header:?}")))?;
+        let (name, value) = header.split_once(':').ok_or_else(|| invalid(tr!("rs.lsp.framing.invalid_header", header = format!("{:?}", header))))?;
         if name.trim().eq_ignore_ascii_case("content-length") {
-            length = Some(value.trim().parse::<usize>().map_err(|_| invalid(format!("longueur invalide : {header:?}")))?);
+            length = Some(value.trim().parse::<usize>().map_err(|_| invalid(tr!("rs.lsp.framing.invalid_length", header = format!("{:?}", header))))?);
         }
     }
-    let length = length.ok_or_else(|| invalid("en-tête Content-Length absent"))?;
+    let length = length.ok_or_else(|| invalid(tr!("rs.lsp.framing.missing_content_length_header")))?;
     if length > MAX_MESSAGE {
-        return Err(invalid(format!("message trop grand ({length} octets)")));
+        return Err(invalid(tr!("rs.lsp.framing.message_too_large_bytes", length = length)));
     }
     let mut body = vec![0; length];
     r.read_exact(&mut body).await?;

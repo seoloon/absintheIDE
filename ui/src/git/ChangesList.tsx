@@ -11,6 +11,7 @@ import { findConflicts } from "./conflicts";
 import { useOpenDiff } from "./compare";
 import type { DiffSide } from "./diffSides";
 import { changeColor, changeLetter, groups, splitPath, type GitEntry, type GitStatus } from "./gitStore";
+import { tr } from "../lib/i18n.ts";
 
 type List = "conflicts" | "staged" | "unstaged" | "untracked";
 
@@ -56,14 +57,14 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
     // A staged rename: HEAD's side under its old name.
     if (list === "staged") return openDiff({ kind: "rev", rev: "HEAD", path: entry.origPath ?? entry.path }, rev("INDEX"));
     if (list === "conflicts") return openDiff(rev(":2"), rev(":3"));
-    openDiff(rev("INDEX"), entry.worktree === "deleted" ? { kind: "text", label: "supprimé", text: "" } : { kind: "worktree", path: abs(entry.path) });
+    openDiff(rev("INDEX"), entry.worktree === "deleted" ? { kind: "text", label: tr("changesList.deleted"), text: "" } : { kind: "worktree", path: abs(entry.path) });
   };
   // Double-click and Entrée: the diff; a conflict opens its file, where it is resolved.
   const activate = (entry: GitEntry, list: List) => (list === "conflicts" ? openFile(abs(entry.path)) : diff(entry, list));
 
   const discardUntracked = async (list: string[]) => {
-    const title = list.length === 1 ? `Mettre « ${list[0]} » à la corbeille ?` : `Mettre ${list.length} fichiers non suivis à la corbeille ?`;
-    const ok = await dialogs.confirm({ title, body: "Ce fichier n’est pas suivi par Git : il ne peut être récupéré que depuis la corbeille.", confirmLabel: "Mettre à la corbeille" });
+    const title = list.length === 1 ? tr("changesList.move_to_the_trash", { value: list[0] }) : tr("changesList.move_untracked_files_to_the", { length: list.length });
+    const ok = await dialogs.confirm({ title, body: tr("changesList.this_file_is_not_tracked"), confirmLabel: tr("changesList.move_to_trash") });
     if (ok === true) await core.gitDiscardUntracked(windowLabel, list).catch(fail);
   };
 
@@ -79,20 +80,20 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
     e.stopPropagation();
     setSelected(`${list}:${entry.path}`);
     const items: MenuEntry[] = [];
-    if (list === "staged") items.push({ type: "item", icon: Minus, key: "unstage", label: "Désindexer", onSelect: () => void run({ kind: "unstage", paths: [entry.path] }) });
-    else if (list === "conflicts") items.push({ type: "item", icon: Check, key: "stage", label: "Marquer comme résolu", onSelect: () => void markResolved(entry) });
-    else items.push({ type: "item", icon: Plus, key: "stage", label: "Indexer", onSelect: () => void run({ kind: "stage", paths: [entry.path] }) });
-    if (list === "unstaged") items.push({ type: "item", icon: Undo2, key: "discard", label: "Rejeter les modifications", danger: true, onSelect: () => void run({ kind: "discard", paths: [entry.path] }) });
-    if (list === "untracked") items.push({ type: "item", icon: Trash2, key: "trash", label: "Mettre à la corbeille", danger: true, onSelect: () => void discardUntracked([entry.path]) });
+    if (list === "staged") items.push({ type: "item", icon: Minus, key: "unstage", label: tr("changesList.unstage"), onSelect: () => void run({ kind: "unstage", paths: [entry.path] }) });
+    else if (list === "conflicts") items.push({ type: "item", icon: Check, key: "stage", label: tr("changesList.mark_as_resolved"), onSelect: () => void markResolved(entry) });
+    else items.push({ type: "item", icon: Plus, key: "stage", label: tr("changesList.stage"), onSelect: () => void run({ kind: "stage", paths: [entry.path] }) });
+    if (list === "unstaged") items.push({ type: "item", icon: Undo2, key: "discard", label: tr("changesList.discard_changes"), danger: true, onSelect: () => void run({ kind: "discard", paths: [entry.path] }) });
+    if (list === "untracked") items.push({ type: "item", icon: Trash2, key: "trash", label: tr("changesList.move_to_trash"), danger: true, onSelect: () => void discardUntracked([entry.path]) });
     items.push(
       { type: "separator", key: "s" },
-      { type: "item", icon: list === "conflicts" ? GitCompareArrows : FileDiff, key: "diff", label: list === "conflicts" ? "Comparer les versions" : "Ouvrir le diff", onSelect: () => diff(entry, list) },
-      { type: "item", icon: FileText, key: "open", label: "Ouvrir", disabled: entry.worktree === "deleted", onSelect: () => openFile(abs(entry.path)) },
-      { type: "item", icon: Copy, key: "copy", label: "Copier le chemin", onSelect: () => void copyText(abs(entry.path), fail) },
-      { type: "item", icon: ListTree, key: "reveal", label: "Afficher dans l’explorateur", disabled: entry.worktree === "deleted", onSelect: () => revealFile(abs(entry.path)) },
+      { type: "item", icon: list === "conflicts" ? GitCompareArrows : FileDiff, key: "diff", label: list === "conflicts" ? tr("changesList.compare_versions") : tr("changesList.open_diff"), onSelect: () => diff(entry, list) },
+      { type: "item", icon: FileText, key: "open", label: tr("changesList.open"), disabled: entry.worktree === "deleted", onSelect: () => openFile(abs(entry.path)) },
+      { type: "item", icon: Copy, key: "copy", label: tr("changesList.copy_path"), onSelect: () => void copyText(abs(entry.path), fail) },
+      { type: "item", icon: ListTree, key: "reveal", label: tr("changesList.reveal_in_file_manager"), disabled: entry.worktree === "deleted", onSelect: () => revealFile(abs(entry.path)) },
       { type: "item", icon: FolderOpen, key: "os", label: revealLabel, disabled: entry.worktree === "deleted", onSelect: () => void core.revealPath(workspace.id, abs(entry.path)).catch(fail) },
     );
-    if (list === "untracked") items.push({ type: "item", icon: EyeOff, key: "ignore", label: "Ajouter au .gitignore", onSelect: () => void core.gitIgnore(windowLabel, entry.path).catch(fail) });
+    if (list === "untracked") items.push({ type: "item", icon: EyeOff, key: "ignore", label: tr("changesList.add_to_gitignore"), onSelect: () => void core.gitIgnore(windowLabel, entry.path).catch(fail) });
     menu.open(e, items);
   };
 
@@ -123,22 +124,22 @@ export function ChangesList({ status, root }: { status: GitStatus; root: string 
   };
 
   return (
-    <div role="list" aria-label="Changements">
+    <div role="list" aria-label={tr("changesList.changes")}>
       {g.conflicts.length > 0 && (
-        <Section title="Conflits" count={g.conflicts.length}>{g.conflicts.map((e) => row(e, "conflicts"))}</Section>
+        <Section title={tr("changesList.conflicts")} count={g.conflicts.length}>{g.conflicts.map((e) => row(e, "conflicts"))}</Section>
       )}
-      <Section title="Indexés" count={g.staged.length} action={g.staged.length > 0 && <button type="button" className={link} onClick={() => void run({ kind: "unstageAll" })}>Tout retirer</button>}>
+      <Section title={tr("changesList.staged")} count={g.staged.length} action={g.staged.length > 0 && <button type="button" className={link} onClick={() => void run({ kind: "unstageAll" })}>{tr("changesList.unstage_all")}</button>}>
         {g.staged.map((e) => row(e, "staged"))}
       </Section>
-      <Section title="Modifiés" count={g.unstaged.length} action={g.unstaged.length > 0 && <button type="button" className={link} onClick={() => void run({ kind: "stage", paths: paths(g.unstaged) })}>Tout indexer</button>}>
+      <Section title={tr("changesList.modified")} count={g.unstaged.length} action={g.unstaged.length > 0 && <button type="button" className={link} onClick={() => void run({ kind: "stage", paths: paths(g.unstaged) })}>{tr("changesList.stage_all")}</button>}>
         {g.unstaged.map((e) => row(e, "unstaged"))}
       </Section>
       {g.untracked.length > 0 && (
-        <Section title="Non suivis" count={g.untracked.length} action={<button type="button" className={link} onClick={() => void run({ kind: "stage", paths: paths(g.untracked) })}>Tout indexer</button>}>
+        <Section title={tr("changesList.untracked")} count={g.untracked.length} action={<button type="button" className={link} onClick={() => void run({ kind: "stage", paths: paths(g.untracked) })}>{tr("changesList.stage_all")}</button>}>
           {g.untracked.map((e) => row(e, "untracked"))}
         </Section>
       )}
-      {status.truncated && <p className="px-2 py-1 text-[11px] text-accent-2">Plus de 10 000 changements : la liste est tronquée.</p>}
+      {status.truncated && <p className="px-2 py-1 text-[11px] text-accent-2">{tr("changesList.more_than_10_000_changes")}</p>}
       {menu.element}
     </div>
   );

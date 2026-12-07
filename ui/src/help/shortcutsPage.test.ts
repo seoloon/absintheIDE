@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { shortcutsPage } from "./shortcutsPage.ts";
+
+// The guide is in English: so are the names it takes from the interface.
+process.env.ABSINTHE_LANG = "en";
+const { shortcutsPage } = await import("./shortcutsPage.ts");
 
 // `UPDATE_DOCS=1 pnpm test` rewrites the page after a shortcut changed.
 test("the shortcuts page of the guide matches the bindings", () => {

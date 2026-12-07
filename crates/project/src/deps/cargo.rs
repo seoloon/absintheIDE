@@ -2,6 +2,7 @@
 //! `workspace = true` resolved, renames, targets) and `Cargo.lock` (versions); crates.io's index for the latest ones,
 //! `cargo audit --json` when it is installed. `cargo metadata` never writes the lockfile with these flags.
 
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -76,7 +77,7 @@ fn inherited(manifest: Option<&Table>, kind: Option<&str>, target: Option<&str>,
 /// The sections of a Cargo workspace (one per package with dependencies) from `cargo metadata`'s output `meta`, its
 /// `Cargo.lock` and the packages' manifests (text, by folder relative to the root). `dir`: the workspace's folder.
 pub fn parse(meta: &str, lock: Option<&str>, dir: &str, manifests: &HashMap<String, String>) -> Result<Vec<Section>, String> {
-    let meta: Metadata = serde_json::from_str(meta).map_err(|e| format!("cargo metadata illisible : {e}"))?;
+    let meta: Metadata = serde_json::from_str(meta).map_err(|e| tr!("rs.project.cargo.unreadable_cargo_metadata", e = e))?;
     let mut locked: HashMap<String, Vec<Version>> = HashMap::new();
     if let Some(lock) = lock.and_then(|l| toml::from_str::<Lock>(l).ok()) {
         for p in lock.package {
@@ -197,7 +198,7 @@ struct AuditPackage {
 
 /// `cargo audit --json`'s advisories by crate and version: vulnerabilities, then warnings (unmaintained, unsound…).
 pub fn parse_audit(json: &str) -> Result<Vec<(String, String, Issue)>, String> {
-    let a: Audit = serde_json::from_str(json).map_err(|e| format!("cargo audit illisible : {e}"))?;
+    let a: Audit = serde_json::from_str(json).map_err(|e| tr!("rs.project.cargo.unreadable_cargo_audit", e = e))?;
     let tagged = a.vulnerabilities.list.into_iter().map(|i| ("vulnerability".to_string(), i));
     let warnings = a.warnings.into_iter().flat_map(|(kind, items)| items.into_iter().map(move |i| (kind.clone(), i)));
     Ok(tagged
@@ -268,10 +269,7 @@ pub(super) fn command(action: &Action, s: &Section) -> Result<CommandLine, Strin
                 };
                 (format!("cargo update -p {package} --precise {}", word(to)?), lock)
             } else if d.inherited {
-                return Err(format!(
-                    "« {name} » {to} sort de l’intervalle {} hérité du workspace : changez-le dans [workspace.dependencies] du Cargo.toml du workspace.",
-                    d.requirement
-                ));
+                return Err(tr!("rs.project.cargo.leaves_the_range_inherited_from", name = name, to = to, a0 = d.requirement));
             } else {
                 let rename = match &d.rename {
                     Some(r) => format!(" --rename {}", word(r)?),

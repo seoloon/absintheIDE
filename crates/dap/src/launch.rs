@@ -3,6 +3,7 @@
 //! js-debug (Node, Next.js) in the installer, codelldb (Rust) installed in one click from « Réglages › Modules ».
 //! Blocking I/O: call from a blocking task.
 
+use absinthe_i18n::tr;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +49,7 @@ pub fn parse(text: &str) -> Result<LaunchFile, String> {
 
 /// A configuration a window sent may hold what TOML cannot write (a JSON `null`).
 pub fn to_toml(file: &LaunchFile) -> Result<String, String> {
-    toml::to_string(file).map_err(|e| format!("{FILE} : configuration impossible à écrire en TOML : {e}"))
+    toml::to_string(file).map_err(|e| tr!("rs.dap.launch.configuration_cannot_be_written_as", file = FILE, e = e))
 }
 
 /// The project's configurations (none without the file).
@@ -194,12 +195,12 @@ pub fn module_dir(adapter: &AdapterModule, dirs: &Dirs) -> Option<(PathBuf, Sour
 
 /// What runs configurations of type `kind`. Never from `PATH`: only the adapters of the IDE's folders.
 pub fn adapter(kind: &str, dirs: &Dirs) -> Result<Adapter, String> {
-    let m = ADAPTERS.iter().find(|a| a.kinds.contains(&kind)).ok_or_else(|| format!("Type de débogage inconnu : « {kind} » (lldb, node ou chrome)."))?;
-    let (dir, _) = module_dir(m, dirs).ok_or_else(|| format!("L'adaptateur de débogage {0} n'est pas installé : Réglages › Modules › {0} › Installer.", m.module))?;
+    let m = ADAPTERS.iter().find(|a| a.kinds.contains(&kind)).ok_or_else(|| tr!("rs.dap.launch.unknown_debug_type_lldb_node", kind = kind))?;
+    let (dir, _) = module_dir(m, dirs).ok_or_else(|| tr!("rs.dap.launch.the_debug_adapter_is_not", a0 = m.module))?;
     let entry = m.entry(&dir).display().to_string();
     let id = dap_type(kind).to_string();
     if m.node {
-        let node = dirs.node().ok_or_else(|| format!("Le Node livré avec l'IDE est introuvable : {} ne peut pas démarrer.", m.module))?;
+        let node = dirs.node().ok_or_else(|| tr!("rs.dap.launch.the_node_shipped_with_the", a0 = m.module))?;
         return Ok(Adapter { id, program: node.display().to_string(), args: vec![entry, "{port}".into(), "127.0.0.1".into()], tcp: true });
     }
     Ok(Adapter { id, program: entry, args: vec!["--port".into(), "{port}".into()], tcp: true })

@@ -1,5 +1,6 @@
 //! PostgreSQL by `tokio-postgres` in the simple query protocol: the server formats every value as text, so any type
 //! (enums, arrays, `numeric`, `jsonb`, `interval`…) shows as in `psql`. Results stream; a query stops by a cancel request.
+use absinthe_i18n::tr;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -225,7 +226,7 @@ async fn children(client: &Client, path: &[String]) -> Result<Vec<Node>, DbError
 }
 
 async fn table(client: &Client, path: &[String]) -> Result<TableInfo, DbError> {
-    let [schema, _, name] = path else { return Err(DbError::new("chemin de table attendu : schéma / Tables / nom")) };
+    let [schema, _, name] = path else { return Err(DbError::new(tr!("rs.db.postgres.table_path_expected_schema_tables"))) };
     let rel = "(select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and c.relname = $2)";
     let columns = strings(
         client,

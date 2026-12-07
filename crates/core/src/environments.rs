@@ -1,6 +1,7 @@
 //! A project's environments (« dev », « test »…, conception phase 5 §3.9): named sets of variables, some secret
 //! (kept in the keychain, only a reference here), and the connection and services that go with them. They live in the
 //! IDE's data folder, never in the repository.
+use absinthe_i18n::tr;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -65,7 +66,7 @@ pub fn load(store: &Store, root: &Path) -> Vec<Environment> {
 pub fn save(store: &Store, root: &Path, envs: &[Environment]) -> Result<(), String> {
     for e in envs {
         if e.name.trim().is_empty() || e.name.chars().any(|c| c.is_whitespace() || c == '/' || c == '\\') {
-            return Err(format!("nom d'environnement refusé : {:?}", e.name));
+            return Err(tr!("rs.core.environments.environment_name_refused", a0 = format!("{:?}", e.name)));
         }
     }
     let kept: Vec<&Environment> = envs.iter().filter(|e| e.name != DEV).collect();

@@ -6,22 +6,23 @@ import { selectOutput } from "../lsp/ServerStatus";
 import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
 import { dismissFailure, GIT_OUTPUT, opOf, useGit, waitOp, type GitError, type GitOp, type GitStatus } from "./gitStore";
+import { tr, trn } from "../lib/i18n.ts";
 
-const STATE: Record<string, string> = { merging: "Fusion en cours", cherryPicking: "Cherry-pick en cours", reverting: "Annulation de commit en cours", bisecting: "Bisect en cours" };
+const STATE: Record<string, string> = { merging: tr("gitBanner.merge_in_progress"), cherryPicking: "Cherry-pick en cours", reverting: tr("gitBanner.revert_in_progress"), bisecting: tr("gitBanner.bisect_in_progress") };
 
 /** What the failure says, in a line (git's own words stay in « Sortie › Git »). */
 function message(e: GitError): string {
   switch (e.kind) {
-    case "authRequired": return "Git demande des identifiants qu’aucun gestionnaire n’a fournis.";
-    case "diverged": return "La branche locale et la distante ont divergé : fusionner ou rebaser ?";
-    case "noUpstream": return "La branche n’a pas encore de branche distante.";
-    case "rejected": return "Push refusé : la branche distante a des commits que vous n’avez pas.";
-    case "locked": return "Une autre opération Git est en cours dans ce dépôt (index.lock).";
-    case "conflict": return "Conflits : résolvez-les, puis Continuer.";
-    case "notARepo": return "Ce dossier n’est pas dans un dépôt Git.";
-    case "missing": return "Git est introuvable.";
-    case "failed": return (e.stderr.trim().split("\n").find((l) => l.trim()) ?? `${e.command} a échoué (code ${e.code})`).trim();
-    case "cancelled": return "Annulé.";
+    case "authRequired": return tr("gitBanner.git_asks_for_credentials_that");
+    case "diverged": return tr("gitBanner.the_local_and_remote_branches");
+    case "noUpstream": return tr("gitBanner.the_branch_has_no_remote");
+    case "rejected": return tr("gitBanner.push_rejected_the_remote_branch");
+    case "locked": return tr("gitBanner.another_git_operation_is_running");
+    case "conflict": return tr("gitBanner.conflicts_resolve_them_then_continue");
+    case "notARepo": return tr("gitBanner.this_folder_is_not_in");
+    case "missing": return tr("gitBanner.git_was_not_found");
+    case "failed": return (e.stderr.trim().split("\n").find((l) => l.trim()) ?? tr("gitBanner.failed_code", { command: e.command, code: e.code })).trim();
+    case "cancelled": return tr("gitBanner.cancelled");
   }
 }
 
@@ -62,15 +63,15 @@ export function GitBanner({ status }: { status: GitStatus }) {
   const sm = (label: string, onClick: () => void) => <Button size="sm" variant="secondary" onClick={onClick}>{label}</Button>;
 
   const st = status.state;
-  const stateLine = st.kind === "clean" ? null : `${st.kind === "rebasing" ? `Rebase en cours${st.total ? ` (${st.step}/${st.total})` : ""}` : STATE[st.kind]}${conflicts ? ` : ${conflicts} conflit${conflicts > 1 ? "s" : ""}` : ""}`;
+  const stateLine = st.kind === "clean" ? null : `${st.kind === "rebasing" ? tr("gitBanner.rebase_in_progress", { value: st.total ? ` (${st.step}/${st.total})` : "" }) : STATE[st.kind]}${conflicts ? tr("gitBanner.state_conflicts", { conflicts: trn("count.conflict", conflicts) }) : ""}`;
 
   let action: React.ReactNode = null;
   if (failure) {
     const e = failure.error;
-    if (e.kind === "authRequired" && op) action = sm("Réessayer dans un terminal", () => void core.gitRetryInTerminal(windowLabel, op).then(dismissFailure, fail));
-    else if (e.kind === "diverged") action = <>{sm("Fusionner", () => void run({ kind: "pull", remote: null, strategy: "merge" }))}{sm("Rebaser", () => void run({ kind: "pull", remote: null, strategy: "rebase" }))}</>;
-    else if (e.kind === "noUpstream") action = sm("Publier la branche", () => void run({ kind: "push", remote: op?.kind === "push" ? op.remote : null, setUpstream: true, forceWithLease: false }));
-    else if (e.kind === "rejected" && op?.kind === "push") action = sm("Pull puis push", () => void pullThenPush(null));
+    if (e.kind === "authRequired" && op) action = sm(tr("gitBanner.retry_in_a_terminal"), () => void core.gitRetryInTerminal(windowLabel, op).then(dismissFailure, fail));
+    else if (e.kind === "diverged") action = <>{sm(tr("gitBanner.merge"), () => void run({ kind: "pull", remote: null, strategy: "merge" }))}{sm(tr("gitBanner.rebase"), () => void run({ kind: "pull", remote: null, strategy: "rebase" }))}</>;
+    else if (e.kind === "noUpstream") action = sm(tr("gitBanner.publish_branch"), () => void run({ kind: "push", remote: op?.kind === "push" ? op.remote : null, setUpstream: true, forceWithLease: false }));
+    else if (e.kind === "rejected" && op?.kind === "push") action = sm(tr("gitBanner.pull_then_push"), () => void pullThenPush(null));
   }
 
   // Conflicts are the state banner's.
@@ -79,13 +80,13 @@ export function GitBanner({ status }: { status: GitStatus }) {
     <>
       {stateLine && (st.kind === "bisecting" ? (
         // No write of the panel ends a bisect (`git bisect reset`, in a terminal).
-        <Banner tone="warning" message={<>{stateLine}. Terminez-le dans un terminal : <code className="font-mono">git bisect reset</code></>} />
+        <Banner tone="warning" message={<>{stateLine}{tr("gitBanner.finish_it_in_a_terminal")}{" "}<code className="font-mono">git bisect reset</code></>} />
       ) : (
         <Banner tone="warning" message={stateLine}>
-          {sm("Continuer", () => void run({ kind: "continue" }))}
-          {sm("Abandonner", () => void run({ kind: "abort" }))}
+          {sm(tr("gitBanner.continue"), () => void run({ kind: "continue" }))}
+          {sm(tr("gitBanner.abort"), () => void run({ kind: "abort" }))}
           {/* `--skip`: rebase, cherry-pick and revert (not merge). */}
-          {st.kind !== "merging" && sm("Passer", () => void run({ kind: "skip" }))}
+          {st.kind !== "merging" && sm(tr("gitBanner.skip"), () => void run({ kind: "skip" }))}
         </Banner>
       ))}
       {shown && (
@@ -99,8 +100,8 @@ export function GitBanner({ status }: { status: GitStatus }) {
           }
         >
           {action}
-          {sm("Sortie Git", output)}
-          {sm("Fermer", dismissFailure)}
+          {sm(tr("gitBanner.git_output"), output)}
+          {sm(tr("gitBanner.close"), dismissFailure)}
         </Banner>
       )}
     </>

@@ -1,5 +1,6 @@
 //! A saved connection: everything but the secret. The password lives in the keychain under `secret` (a reference such
 //! as `db/<id>`); this file never holds it, and `save` refuses anything that would carry one.
+use absinthe_i18n::tr;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -104,13 +105,13 @@ pub fn parse_url(url: &str) -> Result<(Profile, Option<String>), String> {
         p.path = Some(path.into());
         return Ok((p, None));
     }
-    let (scheme, rest) = url.split_once("://").ok_or("adresse sans schéma (postgres://, mysql://, redis://, sqlite:)")?;
+    let (scheme, rest) = url.split_once("://").ok_or(tr!("rs.db.profile.address_without_a_scheme_postgres"))?;
     let engine = match scheme {
         "postgres" | "postgresql" => Engine::Postgres,
         "mysql" => Engine::Mysql,
         "mariadb" => Engine::Mariadb,
         "redis" | "rediss" => Engine::Redis,
-        other => return Err(format!("schéma inconnu : {other}")),
+        other => return Err(tr!("rs.db.profile.unknown_scheme", other = other)),
     };
     let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
     let (auth, location) = rest.rsplit_once('@').map_or(("", rest), |(a, l)| (a, l));
@@ -120,7 +121,7 @@ pub fn parse_url(url: &str) -> Result<(Profile, Option<String>), String> {
     };
     let (hostport, database) = location.split_once('/').unwrap_or((location, ""));
     let (host, port) = match hostport.rsplit_once(':').filter(|(h, _)| !h.ends_with(']')) {
-        Some((h, p)) => (h, Some(p.parse::<u16>().map_err(|_| format!("port invalide : {p}"))?)),
+        Some((h, p)) => (h, Some(p.parse::<u16>().map_err(|_| tr!("rs.db.profile.invalid_port", p = p))?)),
         None => (hostport, None),
     };
     let mut p = Profile::new("", host, engine);
@@ -168,11 +169,11 @@ pub fn save(path: &Path, profiles: &[Profile]) -> Result<(), String> {
     for p in profiles {
         let reference = p.secret.as_deref().is_none_or(|s| s.strip_prefix("db/").is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))));
         if !reference {
-            return Err(format!("« {} » : le secret doit être une référence du trousseau (db/<id>), jamais une valeur", p.name));
+            return Err(tr!("rs.db.profile.the_secret_must_be_a", a0 = p.name));
         }
         for text in [&p.host, &p.database, &p.user].into_iter().flatten() {
             if text.contains("://") || text.contains('@') && text.contains(':') {
-                return Err(format!("« {} » : un champ ressemble à une adresse avec identifiants", p.name));
+                return Err(tr!("rs.db.profile.a_field_looks_like_an", a0 = p.name));
             }
         }
     }

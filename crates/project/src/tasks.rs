@@ -3,6 +3,7 @@
 //! configuration not allowed yet in this project is not started: its command comes back to be shown and allowed.
 //! The local address the task prints (a dev server's) is found in its output (`url`) and reported with its state.
 
+use absinthe_i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -52,25 +53,25 @@ fn folder(root: &Path, rel: Option<&str>) -> Result<PathBuf, String> {
     if rel.is_empty() {
         return Ok(root.to_path_buf());
     }
-    confine(root, &root.join(rel)).ok_or_else(|| format!("dossier « {rel} » hors du projet"))
+    confine(root, &root.join(rel)).ok_or_else(|| tr!("rs.project.tasks.folder_outside_the_project", rel = rel))
 }
 
 /// The task `id` of the project: what it runs, and whether it must be allowed first (blocking: reads the app's data).
 /// Refused in a project not trusted (restricted mode): a task runs the project's code.
 pub fn prepare(store: &Store, trust: &Trust, root: &Path, profile: &ProjectProfile, runs: &[RunConfig], id: &str) -> Result<Prepared, String> {
     if !trust.is_trusted(root) {
-        return Err(absinthe_core::trust::RESTRICTED.into());
+        return Err(absinthe_core::trust::restricted_reason().into());
     }
     // The folder a task runs in, trusted too (a link of the project may lead elsewhere), and as it is on disk.
     let folder = |rel: Option<&str>| {
         let dir = folder(root, rel)?;
         if !trust.is_trusted(&dir) {
-            return Err(absinthe_core::trust::RESTRICTED.to_string());
+            return Err(absinthe_core::trust::restricted_reason().to_string());
         }
         Ok(absinthe_core::trust::canonical(&dir))
     };
     if let Some(name) = id.strip_prefix("run:") {
-        let config = runs.iter().find(|r| r.name == name).ok_or_else(|| format!("Aucune configuration « {name} » dans {}.", crate::run_config::FILE))?;
+        let config = runs.iter().find(|r| r.name == name).ok_or_else(|| tr!("rs.project.tasks.no_configuration_in", name = name, a0 = crate::run_config::FILE))?;
         let command = TaskCommand { id: id.into(), name: config.name.clone(), command: config.command.clone(), cwd: folder(config.cwd.as_deref())?, env: config.env.clone() };
         if is_trusted(store, root, config) {
             return Ok(Prepared::Run(command));
@@ -79,7 +80,7 @@ pub fn prepare(store: &Store, trust: &Trust, root: &Path, profile: &ProjectProfi
     }
     // Detected from the project's manifests: their commands are the IDE's (`pnpm run dev`), only the names come from
     // the files, so they run without asking.
-    let script = profile.scripts.iter().find(|s| s.id == id).ok_or_else(|| format!("tâche « {id} » introuvable"))?;
+    let script = profile.scripts.iter().find(|s| s.id == id).ok_or_else(|| tr!("rs.project.tasks.task_not_found", id = id))?;
     Ok(Prepared::Run(TaskCommand { id: id.into(), name: script.label.clone(), command: script.command.clone(), cwd: folder(Some(&script.cwd))?, env: BTreeMap::new() }))
 }
 
@@ -278,7 +279,7 @@ mod tests {
         // Neither a detected script (a build runs build.rs) nor a configuration allowed by its fingerprint.
         let mut trust = Trust::default();
         for id in ["cargo:build", "run:dev"] {
-            assert_eq!(prepare(&store, &trust, &root, &profile, &runs, id), Err(absinthe_core::trust::RESTRICTED.to_string()), "{id}");
+            assert_eq!(prepare(&store, &trust, &root, &profile, &runs, id), Err(absinthe_core::trust::restricted_reason().to_string()), "{id}");
         }
         trust.grant(&root);
         for id in ["cargo:build", "run:dev"] {

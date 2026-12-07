@@ -1,6 +1,7 @@
 //! Updates of the IDE itself (conception phase 6 §4): `tauri-plugin-updater` checks `stable.json` / `beta.json` (signed
 //! artifacts, public key in `tauri.conf.json`), the download is never automatic, and installing goes through the same
 //! safeguards as quitting. Every change of state is broadcast as the `update` event.
+use absinthe_i18n::tr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -88,7 +89,7 @@ const AT_START: &str = "install-at-startup";
 
 #[tauri::command]
 pub fn update_at_next_start(app: AppHandle) -> Result<(), String> {
-    let dir = updates_dir(&app).ok_or("dossier des données introuvable")?;
+    let dir = updates_dir(&app).ok_or(tr!("rs.app.update.data_folder_not_found"))?;
     std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(AT_START), "")).map_err(|e| e.to_string())
 }
 
@@ -139,8 +140,8 @@ async fn kept(app: &AppHandle, update: &Update) -> Option<Arc<Vec<u8>>> {
 
 fn explain(e: &Error) -> String {
     match e {
-        Error::ReleaseNotFound => "aucune version publiée sur ce canal, ou serveur indisponible".into(),
-        Error::TargetNotFound(_) | Error::TargetsNotFound(_) => "la dernière version n'est pas encore publiée pour ce système".into(),
+        Error::ReleaseNotFound => tr!("rs.app.update.no_version_published_on_this").into(),
+        Error::TargetNotFound(_) | Error::TargetsNotFound(_) => tr!("rs.app.update.the_latest_version_is_not").into(),
         e => e.to_string(),
     }
 }
@@ -225,7 +226,7 @@ async fn check_now(app: &AppHandle, manual: bool) -> Result<(), String> {
     });
     let Some(previous) = previous else { return Ok(()) };
     let result = async {
-        let url = endpoint(&base_url(), settings(app).await.update_channel).parse().map_err(|e| format!("adresse invalide : {e}"))?;
+        let url = endpoint(&base_url(), settings(app).await.update_channel).parse::<tauri::Url>().map_err(|e| tr!("rs.app.update.invalid_address", e = e))?;
         let updater = app.updater_builder().endpoints(vec![url]).map_err(|e| explain(&e))?.timeout(Duration::from_secs(20)).build().map_err(|e| explain(&e))?;
         updater.check().await.map_err(|e| explain(&e))
     }
@@ -284,7 +285,7 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
             claimed = Some(Some(found));
         }
     });
-    let Some(found) = claimed.ok_or("aucune mise à jour à télécharger")? else { return Ok(()) };
+    let Some(found) = claimed.ok_or(tr!("rs.app.update.no_update_to_download"))? else { return Ok(()) };
     let version = found.version.clone();
     let seen = Arc::new(Mutex::new(Instant::now()));
     let (mut done, mut last) = (0u64, Instant::now());
@@ -307,7 +308,7 @@ pub async fn update_download(app: AppHandle) -> Result<(), String> {
     };
     let result = tokio::select! {
         r = download => r.map_err(|e| explain(&e)),
-        () = stalled => Err("le téléchargement ne répond plus".into()),
+        () = stalled => Err(tr!("rs.app.update.the_download_no_longer_answers").into()),
     };
     match result {
         Ok(bytes) => {
@@ -341,11 +342,11 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
         let updates = app.state::<Updates>();
         let i = updates.inner.lock().unwrap();
         if !matches!(i.snap.phase, Phase::Ready { .. }) {
-            return Err("aucune mise à jour prête à installer".into());
+            return Err(tr!("rs.app.update.no_update_ready_to_install").into());
         }
         (i.found.clone(), i.bytes.clone())
     };
-    let (Some(update), Some(bytes)) = (update, bytes) else { return Err("aucune mise à jour téléchargée".into()) };
+    let (Some(update), Some(bytes)) = (update, bytes) else { return Err(tr!("rs.app.update.no_downloaded_update").into()) };
     if !force {
         let wss: Vec<_> = app.state::<Core>().app.lock().unwrap().workspaces().map(|w| w.id).collect();
         let (dirty, running) = crate::close_check(&app, &wss).await;
@@ -369,7 +370,7 @@ pub async fn update_install(app: AppHandle, force: bool) -> Result<Vec<String>, 
     if let Some(file) = pending_file(&app) {
         let text = serde_json::json!({ "version": update.version }).to_string();
         let _ = std::fs::create_dir_all(file.parent().unwrap());
-        std::fs::write(&file, text).map_err(|e| format!("écriture de {} impossible : {e}", file.display()))?;
+        std::fs::write(&file, text).map_err(|e| tr!("rs.app.update.cannot_write", a0 = file.display(), e = e))?;
     }
     // Every child process stops first: a running `node.exe` or `rust-analyzer.exe` would lock files the installer replaces.
     crate::quit::wind_down(&app).await;

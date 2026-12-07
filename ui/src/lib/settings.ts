@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { followLanguage, tr } from "./i18n.ts";
 
 /** User settings: stored by the core (settings.json), shared by every window. */
 export type Theme = "dark" | "light" | "system";
@@ -11,6 +12,8 @@ export const UI_SCALES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 /** `gitPath`: the `git` to run (`null`: the PATH's, then the IDE's MinGit); `gitFetchMinutes`: 0 = never. */
 /** `terminalShell`: the program of new terminals (`null`: the default one); `terminalSuggestions`: the terminals' menu. */
 export interface Settings {
+  /** `system`, or a language of `LANGUAGES`. */
+  language: string;
   theme: Theme; pluginTheme: string | null; uiScale: number; inlayHints: boolean; clippyCheck: boolean; formatOnSave: string[];
   gitPath: string | null; gitFetchMinutes: number; gitForceWithLease: boolean;
   shellIntegration: boolean; terminalShell: string | null; terminalSuggestions: boolean;
@@ -21,15 +24,15 @@ export interface Settings {
 }
 
 let current: Settings = {
-  theme: "dark", pluginTheme: null, uiScale: 1, inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
+  language: "system", theme: "dark", pluginTheme: null, uiScale: 1, inlayHints: true, clippyCheck: false, formatOnSave: [], gitPath: null, gitFetchMinutes: 0, gitForceWithLease: false,
   shellIntegration: true, terminalShell: null, terminalSuggestions: true, updateChannel: "stable", updateAutoCheck: true, defaultAgent: null, logLevel: "info",
 };
 
 /** « Formater à l'enregistrement », by language: the files of each. */
 export const FORMAT_LANGUAGES = [
   { id: "rust", label: "Rust", extensions: ["rs"] },
-  { id: "typescript", label: "TypeScript et JavaScript", extensions: ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] },
-  { id: "css", label: "CSS et SCSS", extensions: ["css", "scss"] },
+  { id: "typescript", label: tr("settings.typescript_and_javascript"), extensions: ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"] },
+  { id: "css", label: tr("settings.css_and_scss"), extensions: ["css", "scss"] },
   { id: "html", label: "HTML", extensions: ["html", "htm"] },
   { id: "json", label: "JSON", extensions: ["json", "jsonc"] },
   { id: "toml", label: "TOML", extensions: ["toml"] },
@@ -95,11 +98,13 @@ export async function installSettings() {
   await listen<{ type: string; settings?: Settings }>("core", (e) => {
     if (e.payload.type === "settingsChanged" && e.payload.settings) {
       current = e.payload.settings;
+      followLanguage(current.language);
       apply();
     }
   });
   try {
     current = await invoke<Settings>("get_settings");
+    followLanguage(current.language);
   } catch (e) {
     console.error("settings not loaded, defaults used", e);
   }

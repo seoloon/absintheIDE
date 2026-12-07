@@ -5,6 +5,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { core } from "../lib/core";
 import { offsetOf } from "./diagnostics";
 import { normalizeUri, openView, uriToPath } from "./workspace";
+import { tr } from "../lib/i18n.ts";
 
 // The library's `findReferences` keeps only files open in the window (its position mapping throws for the
 // others): this one lists every reference, with the line read from the core for closed files.
@@ -68,7 +69,7 @@ function makePanel(files: FileRefs[]): (view: EditorView) => Panel {
     dom.className = "cm-lsp-reference-panel";
     dom.tabIndex = 0;
     dom.setAttribute("role", "listbox");
-    dom.setAttribute("aria-label", "Références");
+    dom.setAttribute("aria-label", tr("references.references"));
     const options: { el: HTMLElement; uri: string; range: Range }[] = [];
     let selected = 0;
     const select = (i: number) => {
@@ -77,7 +78,7 @@ function makePanel(files: FileRefs[]): (view: EditorView) => Panel {
       options[i]?.el.setAttribute("aria-selected", "true");
       options[i]?.el.scrollIntoView({ block: "nearest" });
     };
-    if (!files.length) dom.textContent = "Aucune référence trouvée.";
+    if (!files.length) dom.textContent = tr("references.no_reference_found");
     for (const f of files) {
       const header = dom.appendChild(document.createElement("div"));
       header.className = "cm-lsp-reference-file";
@@ -122,7 +123,7 @@ export const findReferences: Command = (view) => {
     .then(
       (files) => view.dispatch({ effects: setPanel.of(makePanel(files)) }),
       // ContentModified (-32801): the text changed or the server is still loading; asking again is enough.
-      (e) => { if (e?.code !== -32801) plugin.reportError("Recherche des références impossible", e); },
+      (e) => { if (e?.code !== -32801) plugin.reportError(tr("references.cannot_search_references"), e); },
     );
   return true;
 };

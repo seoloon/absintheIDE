@@ -12,6 +12,7 @@ dependencies = [
  "absinthe-db",
  "absinthe-docker",
  "absinthe-git",
+ "absinthe-i18n",
  "absinthe-lsp",
  "absinthe-plugins",
  "absinthe-project",
@@ -51,6 +52,7 @@ version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
  "absinthe-git",
+ "absinthe-i18n",
  "absinthe-project",
  "absinthe-search",
  "globset",
@@ -71,6 +73,7 @@ dependencies = [
 name = "absinthe-core"
 version = "0.1.0-beta.1"
 dependencies = [
+ "absinthe-i18n",
  "async-trait",
  "portable-pty",
  "regex",
@@ -92,6 +95,7 @@ name = "absinthe-dap"
 version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
+ "absinthe-i18n",
  "absinthe-lsp",
  "serde",
  "serde_json",
@@ -104,6 +108,7 @@ dependencies = [
 name = "absinthe-db"
 version = "0.1.0-beta.1"
 dependencies = [
+ "absinthe-i18n",
  "async-trait",
  "futures-util",
  "mysql_async",
@@ -125,6 +130,7 @@ name = "absinthe-docker"
 version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
+ "absinthe-i18n",
  "absinthe-project",
  "bollard",
  "futures-util",
@@ -142,6 +148,7 @@ name = "absinthe-git"
 version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
+ "absinthe-i18n",
  "serde",
  "serde_json",
  "tempfile",
@@ -150,10 +157,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "absinthe-i18n"
+version = "0.1.0-beta.1"
+dependencies = [
+ "serde_json",
+ "sys-locale",
+]
+
+[[package]]
 name = "absinthe-lsp"
 version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
+ "absinthe-i18n",
  "serde",
  "serde_json",
  "tempfile",
@@ -167,6 +183,7 @@ name = "absinthe-plugins"
 version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
+ "absinthe-i18n",
  "minisign",
  "minisign-verify 0.2.5",
  "regex",
@@ -186,6 +203,7 @@ name = "absinthe-project"
 version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
+ "absinthe-i18n",
  "nucleo-matcher",
  "portable-pty",
  "reqwest",
@@ -203,6 +221,7 @@ version = "0.1.0-beta.1"
 dependencies = [
  "absinthe-core",
  "absinthe-git",
+ "absinthe-i18n",
  "absinthe-lsp",
  "absinthe-search",
  "async-trait",
@@ -224,6 +243,7 @@ dependencies = [
 name = "absinthe-search"
 version = "0.1.0-beta.1"
 dependencies = [
+ "absinthe-i18n",
  "grep-matcher",
  "grep-regex",
  "grep-searcher",
@@ -6467,6 +6487,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

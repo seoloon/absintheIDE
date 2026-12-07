@@ -7,6 +7,7 @@ import { loadOlder, requestCompose, useAgents } from "./agentsStore";
 import { commitAnswered, setCommitProposal, useCommitAsked } from "./commitMessage";
 import { blockKey, type Block, type Conversation } from "./conversation";
 import { ToolBlock } from "./ToolBlock";
+import { tr, trn } from "../lib/i18n.ts";
 
 type Message = Extract<Block, { kind: "user" | "agent" | "thought" }>;
 
@@ -18,8 +19,8 @@ function decisionText(b: Extract<Block, { kind: "decision" }>): ReactNode {
   const allowed = b.verdict === "always";
   const rule = b.rule && <code className="font-mono text-[11px]">{b.rule}</code>;
   const how = b.byUser
-    ? allowed ? (rule ? <>autorisé pour ce projet (règle {rule})</> : "autorisé une fois") : "refusé"
-    : allowed ? <>autorisé par la règle {rule}</> : rule ? <>refusé par la règle {rule}</> : "refusé : hors de la copie de session";
+    ? allowed ? (rule ? <>{tr("messageList.allowed_for_this_project_rule")}{" "}{rule})</> : tr("messageList.allowed_once")) : tr("messageList.denied")
+    : allowed ? <>{tr("messageList.allowed_by_rule")}{" "}{rule}</> : rule ? <>{tr("messageList.denied_by_rule")}{" "}{rule}</> : tr("messageList.denied_outside_the_session_copy");
   return <>{how}{b.title && <> · <span className="text-text">{b.title}</span></>}</>;
 }
 
@@ -41,7 +42,7 @@ const Row = memo(function Row({ b, openLocation, onMenu }: {
         return (
           <details onContextMenu={(e) => onMenu(e, b)} className="group text-text-muted">
             <summary className="flex cursor-default list-none items-center gap-1 text-[11.5px] hover:text-text">
-              <ChevronRight size={12} strokeWidth={1.75} className="transition-transform group-open:rotate-90" />Réflexion
+              <ChevronRight size={12} strokeWidth={1.75} className="transition-transform group-open:rotate-90" />{tr("messageList.thinking")}
             </summary>
             <div className="mt-1 flex flex-col gap-2 border-l-2 border-border pl-3 text-[12px]"><MarkdownText text={b.text} /></div>
           </details>
@@ -56,7 +57,7 @@ const Row = memo(function Row({ b, openLocation, onMenu }: {
       case "end":
         return <div className="flex items-start gap-1.5 text-[11.5px] text-text-muted"><Info size={13} strokeWidth={1.75} className="mt-0.5 shrink-0" /><span>{b.text}</span></div>;
       case "older":
-        return <div className="text-center text-[11px] text-text-muted">{b.count} message{b.count > 1 ? "s" : ""} plus ancien{b.count > 1 ? "s" : ""} (journal réduit)</div>;
+        return <div className="text-center text-[11px] text-text-muted">{trn("count.older_message", b.count)}{" "}{tr("messageList.log_trimmed")}</div>;
     }
   });
 
@@ -111,9 +112,9 @@ export function MessageList({ session, conversation, after, openLocation }: {
   const messageMenu = (e: React.MouseEvent, b: Message) => {
     const shown = (e.currentTarget as HTMLElement).innerText;
     const items: MenuEntry[] = [
-      { type: "item", icon: Copy, key: "copy", label: "Copier", onSelect: () => void copyText(window.getSelection()?.toString() || shown, fail) },
-      { type: "item", icon: Copy, key: "md", label: "Copier en Markdown", onSelect: () => void copyText(b.text, fail) },
-      { type: "item", icon: TextQuote, key: "quote", label: "Citer dans la réponse", onSelect: () => requestCompose([], `${(window.getSelection()?.toString() || b.text).split("\n").map((l) => `> ${l}`).join("\n")}\n\n`) },
+      { type: "item", icon: Copy, key: "copy", label: tr("messageList.copy"), onSelect: () => void copyText(window.getSelection()?.toString() || shown, fail) },
+      { type: "item", icon: Copy, key: "md", label: tr("messageList.copy_as_markdown"), onSelect: () => void copyText(b.text, fail) },
+      { type: "item", icon: TextQuote, key: "quote", label: tr("messageList.quote_in_reply"), onSelect: () => requestCompose([], `${(window.getSelection()?.toString() || b.text).split("\n").map((l) => `> ${l}`).join("\n")}\n\n`) },
     ];
     menu.open(e, items);
   };
@@ -128,7 +129,7 @@ export function MessageList({ session, conversation, after, openLocation }: {
     <div ref={ref} onScroll={onScroll} role="log" aria-label="Conversation" className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex flex-col gap-3 p-3 text-[12.5px] leading-[1.55] [&>*]:[content-visibility:auto] [&>*]:[contain-intrinsic-size:auto_40px]">
         {conversation.blocks.map((b) => <Row key={blockKey(b)} b={b} openLocation={open} onMenu={onMenu} />)}
-        {commitAskedAt !== null && lastAgent && lastAgent.seq > commitAskedAt && !running && <button type="button" onClick={() => { setCommitProposal(lastAgent.text); commitAnswered(session); }} className="inline-flex h-7 items-center self-start whitespace-nowrap rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text hover:bg-surface-hover">Utiliser comme message du commit</button>}
+        {commitAskedAt !== null && lastAgent && lastAgent.seq > commitAskedAt && !running && <button type="button" onClick={() => { setCommitProposal(lastAgent.text); commitAnswered(session); }} className="inline-flex h-7 items-center self-start whitespace-nowrap rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text hover:bg-surface-hover">{tr("messageList.use_as_commit_message")}</button>}
         {after}
       </div>
       {menu.element}

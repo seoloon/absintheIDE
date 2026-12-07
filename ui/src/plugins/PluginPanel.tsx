@@ -10,6 +10,7 @@ import { contributions, subscribeContributions } from "./store";
 import { TO_PANEL } from "./PluginHost";
 import { panelShortcut } from "./contributions";
 import { isMac } from "../workbench/keymap";
+import { tr } from "../lib/i18n.ts";
 
 const TOKENS = ["--color-bg", "--color-surface", "--color-surface-raised", "--color-surface-hover", "--color-border", "--color-text", "--color-text-muted", "--color-accent", "--color-accent-muted", "--color-danger"];
 /** Where the webview serves a plugin's files (`absinthe-plugin://` is `http://absinthe-plugin.localhost` on Windows). */
@@ -69,7 +70,7 @@ export function PluginPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     };
   }, [plugin, panel, windowLabel, menu, runShortcut]);
 
-  if (!entry) return <p className="p-4 text-xs text-text-muted">Le panneau de « {plugin} » n’est pas disponible (plugin désactivé ou désinstallé).</p>;
+  if (!entry) return <p className="p-4 text-xs text-text-muted">{tr("pluginPanel.the_panel_of")}{" "}{plugin}{" "}{tr("pluginPanel.is_not_available_plugin_disabled")}</p>;
   return (
     <>
       <iframe ref={frame} title={props.params.info.title} sandbox="allow-scripts" src={`${base}/${plugin}/${entry}`} className="h-full w-full border-0 bg-surface" />

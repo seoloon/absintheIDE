@@ -9,6 +9,7 @@
 //! - Anything else: the first capable server. Hover and go-to pass to the next capable one when it has nothing,
 //!   and ask `embedded` servers first (slint-lsp in a Rust file: it only knows `slint! { }`, and only answers that).
 
+use absinthe_i18n::tr;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -51,7 +52,7 @@ const CONTENT_MODIFIED: i64 = -32801;
 const REQUEST_CANCELLED: i64 = -32800;
 
 fn content_modified(id: &Value) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": CONTENT_MODIFIED, "message": "le document a changé pendant la requête" } })
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": CONTENT_MODIFIED, "message": tr!("rs.lsp.channel.the_document_changed_during_the") } })
 }
 
 pub struct Channel {
@@ -389,7 +390,7 @@ impl Channel {
         if ok.is_empty() {
             return match f.answers.first() {
                 Some((_, m)) => json!({ "jsonrpc": "2.0", "id": f.client_id, "error": m.get("error").cloned().unwrap_or_default() }),
-                None if f.method == "initialize" => json!({ "jsonrpc": "2.0", "id": f.client_id, "error": { "code": -32803, "message": "aucun serveur n'a répondu" } }),
+                None if f.method == "initialize" => json!({ "jsonrpc": "2.0", "id": f.client_id, "error": { "code": -32803, "message": tr!("rs.lsp.channel.no_server_answered") } }),
                 None => reply(Value::Null),
             };
         }

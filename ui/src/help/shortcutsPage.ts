@@ -7,5 +7,5 @@ export function shortcutsPage(): string {
   const rows = (editor: boolean) => BINDINGS.filter((b) => !!b.scope === editor)
     .map((b) => `| ${b.label} | ${code(comboLabel(b, false))} | ${code(comboLabel(b, true))} |`).join("\n");
   const table = (title: string, editor: boolean) => `## ${title}\n\n| Action | Windows | macOS |\n|---|---|---|\n${rows(editor)}\n`;
-  return `# Keyboard shortcuts\n\nThe names are the interface's (French). Change them in *Réglages › Raccourcis* or \`keybindings.json\`.\n\n${table("Everywhere", false)}\n${table("In the editor, terminal or SQL console", true)}`;
+  return `# Keyboard shortcuts\n\nThe names are those of the interface in English. Change them in *Settings › Shortcuts* or \`keybindings.json\`.\n\n${table("Everywhere", false)}\n${table("In the editor, terminal or SQL console", true)}`;
 }

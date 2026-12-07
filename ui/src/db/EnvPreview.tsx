@@ -5,6 +5,7 @@ import { useFail } from "../lib/clipboard";
 import { useWorkbench } from "../workbench/context";
 import { db } from "./dbStore";
 import type { EnvDiff, Profile } from "./dbModel";
+import { tr } from "../lib/i18n.ts";
 
 /** What writing the new connection's address to the project's `.env` would change, shown before anything is written. A
  * file Git does not ignore is flagged (it would carry the credentials into a commit) with `.env.local` proposed. */
@@ -23,25 +24,25 @@ export function EnvPreview({ connection, defaultVariable, onClose }: { connectio
   return (
     <AppModal onClose={onClose} labelledBy="env-preview-title">
       <div className="flex w-[560px] max-w-full flex-col gap-3 p-6">
-        <h1 id="env-preview-title" className="text-base font-semibold">« {connection.name} » est prête</h1>
-        <p className="text-[12.5px] text-text-muted">La connexion est ajoutée. Voulez-vous écrire son adresse dans le fichier d’environnement du projet ? Le mot de passe est dans l’adresse : c’est un fichier à ne pas partager.</p>
+        <h1 id="env-preview-title" className="text-base font-semibold">{tr("envPreview.connection_ready", { name: connection.name })}</h1>
+        <p className="text-[12.5px] text-text-muted">{tr("envPreview.the_connection_is_added_write")}</p>
         <div className="flex gap-3">
-          <TextField label="Fichier" mono className="w-40" value={file} onChange={(e) => setFile(e.target.value)} />
+          <TextField label={tr("envPreview.file")} mono className="w-40" value={file} onChange={(e) => setFile(e.target.value)} />
           <TextField label="Variable" mono className="flex-1" value={variable} onChange={(e) => setVariable(e.target.value)} />
         </div>
         {diff?.ignored === false && (
           <p className="selectable rounded-md border border-accent-2/50 px-3 py-2 text-[12px] text-accent-2">
-            Ce fichier n’est pas ignoré par Git : il pourrait être commité avec ses identifiants.
-            {file === ".env" && <> <button type="button" className="underline" onClick={() => setFile(".env.local")}>Utiliser .env.local</button></>}
+            {tr("envPreview.this_file_is_not_ignored")}
+            {file === ".env" && <> <button type="button" className="underline" onClick={() => setFile(".env.local")}>{tr("envPreview.use_env_local")}</button></>}
           </p>
         )}
         <pre className="selectable max-h-48 overflow-auto rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px]">
           {lines.map((l, i) => <div key={i} className={old.has(l) ? "text-text-muted" : "text-accent"}>{old.has(l) ? "  " : "+ "}{l.replace(/(:\/\/[^:/@\s]*:)[^@\s]*@/, "$1••••@")}</div>)}
         </pre>
-        {diff?.replaced && <p className="text-[12px] text-text-muted">La variable existe déjà : sa valeur sera remplacée.</p>}
+        {diff?.replaced && <p className="text-[12px] text-text-muted">{tr("envPreview.the_variable_already_exists_its")}</p>}
         <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Ne pas écrire</Button>
-          <Button disabled={!diff} onClick={() => void apply()}>Écrire dans {file}</Button>
+          <Button variant="secondary" onClick={onClose}>{tr("envPreview.do_not_write")}</Button>
+          <Button disabled={!diff} onClick={() => void apply()}>{tr("envPreview.write_to")}{" "}{file}</Button>
         </div>
       </div>
     </AppModal>

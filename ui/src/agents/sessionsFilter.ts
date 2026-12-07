@@ -3,6 +3,7 @@
 // Pure: tested.
 import type { SessionInfo } from "./agentsStore.ts";
 import { commandOf } from "./conversation.ts";
+import { tr, language } from "../lib/i18n.ts";
 
 export type SessionsFilter = "all" | "waiting" | "active";
 
@@ -35,17 +36,17 @@ export function groupsOf(all: SessionInfo[], filter: SessionsFilter, here: strin
     else groups.push({ project: s.project, name: projectName(s.project), sessions: [s] });
   }
   const rank = (g: SessionGroup) => (sameRoot(g.project, here) ? 0 : 1);
-  return groups.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "fr"));
+  return groups.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, language));
 }
 
 export type BadgeTone = "warn" | "accent" | "danger" | "muted";
 const BADGES: Partial<Record<SessionInfo["state"]["state"], { label: string; tone: BadgeTone }>> = {
   permission: { label: "Permission", tone: "warn" },
-  starting: { label: "En cours", tone: "accent" },
-  running: { label: "En cours", tone: "accent" },
-  finished: { label: "Terminée", tone: "muted" },
-  error: { label: "Erreur", tone: "danger" },
-  interrupted: { label: "Interrompue", tone: "danger" },
+  starting: { label: tr("sessionsFilter.running"), tone: "accent" },
+  running: { label: tr("sessionsFilter.running"), tone: "accent" },
+  finished: { label: tr("sessionsFilter.finished"), tone: "muted" },
+  error: { label: tr("sessionsFilter.error"), tone: "danger" },
+  interrupted: { label: tr("sessionsFilter.interrupted"), tone: "danger" },
 };
 /** The row's badge (jet-01: PERMISSION, EN COURS, TERMINÉE, ERREUR); a ready session has none. */
 export const stateBadge = (s: SessionInfo) => BADGES[s.state.state] ?? null;
@@ -58,15 +59,15 @@ export function subtitleOf(s: SessionInfo, files: number, here: string, agentNam
   const p = s.pendingPermissions[0]?.toolCall;
   const st = s.state;
   const what = p ? `${commandOf(p.rawInput) ?? p.title ?? "permission"} en attente`
-    : files > 0 ? plural(files, "fichier à relire", "fichiers à relire")
+    : files > 0 ? plural(files, tr("sessionsFilter.file_to_review"), tr("sessionsFilter.files_to_review"))
     : st.state === "error" ? st.message
     : st.state === "interrupted" ? st.reason
-    : !sameRoot(s.project, here) ? "autre fenêtre"
-    : (st.state === "running" || st.state === "starting") && s.planProgress ? `${s.planProgress[0]}/${s.planProgress[1]} étapes`
-    : st.state === "running" ? st.tool ?? "au travail"
-    : st.state === "starting" ? "démarrage"
-    : st.state === "finished" ? "close"
-    : st.state === "permission" ? "permission en attente"
-    : "prête";
+    : !sameRoot(s.project, here) ? tr("sessionsFilter.other_window")
+    : (st.state === "running" || st.state === "starting") && s.planProgress ? tr("sessionsFilter.steps", { value: s.planProgress[0], value2: s.planProgress[1] })
+    : st.state === "running" ? st.tool ?? tr("sessionsFilter.working")
+    : st.state === "starting" ? tr("sessionsFilter.starting")
+    : st.state === "finished" ? tr("status.closed")
+    : st.state === "permission" ? tr("status.permission_waiting")
+    : tr("sessionsFilter.ready");
   return `${agentName(s.agent)} · ${what}`;
 }

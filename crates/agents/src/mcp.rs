@@ -3,6 +3,7 @@
 //! plain text or a reference to the credential store (`{ secret = "…" }`): the files never hold a secret, and a
 //! reference is replaced by its value only when a session starts, for that session's process.
 
+use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -53,10 +54,10 @@ pub fn parse(text: &str) -> Result<Vec<McpServer>, String> {
     let mut names = std::collections::HashSet::new();
     for s in &file.server {
         if s.name.trim().is_empty() {
-            return Err("mcp.toml : un serveur sans nom".into());
+            return Err(tr!("rs.agents.mcp.mcp_toml_a_server_without").into());
         }
         if !names.insert(s.name.clone()) {
-            return Err(format!("mcp.toml : le serveur « {} » est donné deux fois", s.name));
+            return Err(tr!("rs.agents.mcp.mcp_toml_the_server_is", a0 = s.name));
         }
     }
     Ok(file.server)

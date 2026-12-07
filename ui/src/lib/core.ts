@@ -10,6 +10,7 @@ import type { DepsView } from "../deps/depsStore";
 import type { AgentEvent, AgentSpec, FileSummary } from "../agents/agentsStore";
 import type { ContentBlock } from "../agents/conversation";
 import type { LocalEdit } from "../lsp/applyEdit";
+import { tr } from "./i18n.ts";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
@@ -203,7 +204,7 @@ export type AgentsError =
   | { kind: "tooManyActive"; max: number; ready: string[] };
 export type PermissionAnswer = "allowOnce" | "alwaysForProject" | "reject";
 
-export const revealLabel = isMac ? "Afficher dans le Finder" : "Afficher dans l’Explorateur Windows";
+export const revealLabel = isMac ? tr("core.reveal_in_finder") : tr("core.show_in_file_explorer");
 
 export const onCore = (window: string, handler: (e: CoreEvent) => void): Promise<UnlistenFn> =>
   listen<CoreEvent>("core", (e) => handler(e.payload), { target: window });

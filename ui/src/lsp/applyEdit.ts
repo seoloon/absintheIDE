@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { flushAll } from "../editor/collab";
 import { openUris, openView, uriToPath } from "./workspace";
+import { tr } from "../lib/i18n.ts";
 
 /** Changes the core validated for a document this window shows: applied here, so that Ctrl+Z undoes them. */
 export interface LocalEdit { workspace: number; doc: number; uri: string; version: number; changes: unknown[] }
@@ -50,8 +51,8 @@ export async function applyEdit(view: EditorView, edit: unknown): Promise<void> 
   // A failure (document closed meanwhile: `pull_updates` refuses) is that file's only: the others are still applied.
   for (const l of outcome.local) if (!(await applyLocally(l).catch(() => false))) missed.push(uriToPath(l.uri));
   const problems = [
-    ...outcome.unsaved.map((u) => `non enregistré, laissé ouvert : ${u}`),
-    ...missed.map((p) => `changé entre-temps, non modifié : ${p}`),
+    ...outcome.unsaved.map((u) => tr("applyEdit.not_saved_left_open", { u })),
+    ...missed.map((p) => tr("applyEdit.changed_meanwhile_not_modified", { p })),
   ];
-  if (problems.length) LSPPlugin.get(view)?.reportError("Modification appliquée en partie", { message: problems.join(" ; ") });
+  if (problems.length) LSPPlugin.get(view)?.reportError(tr("applyEdit.change_partly_applied"), { message: problems.join(" ; ") });
 }

@@ -1,6 +1,7 @@
 //! `languages.toml`: languages (LSP id ↔ file extensions) and the servers that handle them. Defaults are
 //! embedded; the user's file replaces entries by `id`, disables them, or adds new ones, without recompiling.
 
+use absinthe_i18n::tr;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -133,7 +134,7 @@ impl Registry {
                 merge(&mut reg.servers, u.server, |s| &s.id);
                 None
             }
-            Some(Err(e)) => Some(format!("languages.toml ignoré : {e}")),
+            Some(Err(e)) => Some(tr!("rs.lsp.config.languages_toml_ignored", e = e)),
             None => None,
         };
         reg.languages.retain(|l| l.enabled);
@@ -145,7 +146,7 @@ impl Registry {
     pub fn taken(&self, file: &str) -> Vec<String> {
         let Ok(file) = toml::from_str::<File>(file) else { return Vec::new() };
         let languages = file.language.iter().filter(|l| self.languages.iter().any(|x| x.id == l.id)).map(|l| format!("langage {}", l.id));
-        languages.chain(file.server.iter().filter(|s| self.server(&s.id).is_some()).map(|s| format!("serveur {}", s.id))).collect()
+        languages.chain(file.server.iter().filter(|s| self.server(&s.id).is_some()).map(|s| tr!("rs.lsp.config.server", a0 = s.id))).collect()
     }
 
     /// Adds what plugins declare, only under new ids: a plugin never replaces a default nor the user's entry.

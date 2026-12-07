@@ -4,6 +4,7 @@ import { Button, TextField } from "@coresys/cscl-ui";
 import { open as pickFolder } from "@tauri-apps/plugin-dialog";
 import { AppModal } from "../../lib/AppModal";
 import { core, onCore } from "../../lib/core";
+import { tr } from "../../lib/i18n.ts";
 
 /** « Cloner un dépôt »: the address and the parent folder; the user's `git` does the clone (its credentials), with its
  * progress shown and a cancel that removes the half-cloned folder. `onDone` gets the new folder. */
@@ -24,17 +25,17 @@ export function CloneDialog({ windowLabel, onClose, onDone }: { windowLabel: str
   return (
     <AppModal onClose={cancel} labelledBy="clone-title">
       <form className="flex w-[520px] max-w-full flex-col gap-3 p-6" onSubmit={(e) => { e.preventDefault(); if (!busy && url.trim() && parent) start(); }}>
-        <h1 id="clone-title" className="text-base font-semibold">Cloner un dépôt</h1>
-        <TextField label="Adresse du dépôt" mono value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/…" autoFocus disabled={busy} />
+        <h1 id="clone-title" className="text-base font-semibold">{tr("cloneDialog.clone_a_repository")}</h1>
+        <TextField label={tr("cloneDialog.repository_address")} mono value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/…" autoFocus disabled={busy} />
         <div className="flex items-end gap-2">
-          <TextField label="Dans le dossier" mono className="flex-1" value={parent} onChange={(e) => setParent(e.target.value)} disabled={busy} />
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => void choose()}><FolderOpen size={14} strokeWidth={1.75} />Parcourir</Button>
+          <TextField label={tr("cloneDialog.into_the_folder")} mono className="flex-1" value={parent} onChange={(e) => setParent(e.target.value)} disabled={busy} />
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => void choose()}><FolderOpen size={14} strokeWidth={1.75} />{tr("cloneDialog.browse")}</Button>
         </div>
-        {busy && <p className="selectable truncate font-mono text-[11.5px] text-text-muted">{line || "Connexion…"}</p>}
+        {busy && <p className="selectable truncate font-mono text-[11.5px] text-text-muted">{line || tr("cloneDialog.connecting")}</p>}
         {error && <p className="selectable whitespace-pre-wrap break-words text-[12px] text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" onClick={cancel}>{busy ? "Annuler le clonage" : "Annuler"}</Button>
-          <Button type="submit" disabled={busy || !url.trim() || !parent}>{busy && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}Cloner</Button>
+          <Button type="button" variant="secondary" onClick={cancel}>{busy ? tr("cloneDialog.cancel_clone") : tr("cloneDialog.cancel")}</Button>
+          <Button type="submit" disabled={busy || !url.trim() || !parent}>{busy && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}{tr("cloneDialog.clone")}</Button>
         </div>
       </form>
     </AppModal>

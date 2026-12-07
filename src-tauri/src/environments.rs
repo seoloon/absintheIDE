@@ -1,5 +1,6 @@
 //! The project's environments (« dev », « test »…): which one is active and the variables new terminals get from it.
 //! The sets themselves are `absinthe_core::environments` (outside the repository, secrets in the keychain).
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -24,8 +25,8 @@ pub struct EnvList {
 
 fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
     let a = core.app.lock().unwrap();
-    let ws = a.workspace_of(window).ok_or("cette fenêtre n'a pas de projet")?;
-    Ok((ws, a.workspace(ws).ok_or("projet inconnu")?.root.clone()))
+    let ws = a.workspace_of(window).ok_or(tr!("rs.app.environments.this_window_has_no_project"))?;
+    Ok((ws, a.workspace(ws).ok_or(tr!("rs.app.environments.unknown_project"))?.root.clone()))
 }
 
 #[tauri::command]
@@ -52,7 +53,7 @@ pub async fn env_switch(core: State<'_, Core>, terms: State<'_, Terminals>, secr
     let (store, s) = (core.store.clone(), secrets.inner().clone());
     let (n, vars) = (name.clone(), tauri::async_runtime::spawn_blocking(move || {
         let all = env::load(&store, &root);
-        let chosen = all.iter().find(|e| e.name == name).ok_or_else(|| format!("environnement inconnu : {name}"))?;
+        let chosen = all.iter().find(|e| e.name == name).ok_or_else(|| tr!("rs.app.environments.unknown_environment", name = name))?;
         // `dev` is the `.env` the project's own tooling reads: nothing is added to the shell for it.
         Ok::<_, String>(if chosen.name == env::DEV { Vec::new() } else { env::resolve(chosen, &|r| s.get(r).ok().flatten()) })
     })

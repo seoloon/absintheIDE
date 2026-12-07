@@ -2,6 +2,7 @@
 //! anything: Cargo, Tauri, Slint, Node (with Next.js, React, Vite, Tailwind), Python (uv, pip), Docker Compose,
 //! `.env.example`. Tools are « present » when found in the `PATH` (looked up, never started).
 
+use absinthe_i18n::tr;
 mod cargo;
 pub mod compose;
 pub(crate) mod node;
@@ -204,7 +205,7 @@ pub(crate) fn word(p: &mut ProjectProfile, what: &str, name: &str) -> Option<Str
     match shell_quote(name) {
         Ok(w) => Some(w),
         Err(_) => {
-            p.warnings.push(format!("{what} « {} » ignoré : son nom contient un caractère de contrôle.", name.escape_debug()));
+            p.warnings.push(tr!("rs.project.detect.ignored_its_name_contains_a", what = what, a0 = name.escape_debug()));
             None
         }
     }
@@ -269,7 +270,7 @@ pub async fn detect(fs: &dyn Fs, root: &Path) -> ProjectProfile {
     python::detect(&scan, &mut p).await;
     compose::detect(&scan, &mut p).await;
     if scan.has("", ".env.example") && !scan.has("", ".env") {
-        p.warnings.push("« .env.example » sans « .env » : copiez-le en « .env » et remplissez les valeurs.".into());
+        p.warnings.push(tr!("rs.project.detect.env_example_without_env_copy").into());
     }
     // What the selector offers first: the app (Tauri), the package scripts, then Python and Cargo's per-target tasks.
     let rank = |s: &Script| match s.source {

@@ -1,6 +1,7 @@
 //! « Bases de données » (conception phase 5 §3): the core keeps the saved connections (a file in `<données>/db/`,
 //! never a password: that is in the keychain under `db/<id>`), opens a connection when a window asks, and closes it
 //! after 10 minutes without use. Nothing here connects at startup.
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -91,7 +92,7 @@ async fn password(secrets: &Arc<Secrets>, p: &Profile) -> Result<Option<String>,
 pub async fn connect(p: &Profile, password: Option<&str>) -> Result<Opened, String> {
     if let Some(alias) = &p.ssh {
         // Through the SSH host: the database is reached from there, the driver talks to a loopback port.
-        let conn = absinthe_remote::host::connection(alias).ok_or_else(|| format!("l'hôte SSH « {alias} » n'est pas connecté (Se connecter en SSH)"))?;
+        let conn = absinthe_remote::host::connection(alias).ok_or_else(|| tr!("rs.app.db.the_ssh_host_is_not", alias = alias))?;
         let (host, port) = (p.host.clone().unwrap_or_else(|| "127.0.0.1".into()), p.port.unwrap_or_else(|| default_port(p.engine)));
         let tunnel = absinthe_remote::tunnel::Tunnel::open(conn, absinthe_remote::tunnel::Target::Tcp(host, port)).await.map_err(|e| e.to_string())?;
         let mut local = p.clone();
@@ -102,7 +103,7 @@ pub async fn connect(p: &Profile, password: Option<&str>) -> Result<Opened, Stri
         // « vérifier le serveur » cannot hold through a tunnel; refused rather than silently weakened. Add a TLS server
         // name to the profile when a database needs both.
         if local.ssl == absinthe_db::profile::SslMode::VerifyFull {
-            return Err("« Chiffrer et vérifier le serveur » n'est pas possible à travers un tunnel SSH (le certificat est vérifié contre 127.0.0.1). Le tunnel chiffre déjà le trajet : choisissez « Chiffrer si possible » ou « Sans chiffrement ».".into());
+            return Err(tr!("rs.app.db.encrypt_and_verify_the_server").into());
         }
         let opened = Box::pin(connect(&local, password)).await?;
         TUNNELS.lock().unwrap().insert(p.id.clone(), tunnel);
@@ -111,7 +112,7 @@ pub async fn connect(p: &Profile, password: Option<&str>) -> Result<Opened, Stri
     let sql = |s: Arc<dyn DbSession>| Opened::Sql(s);
     match p.engine {
         Engine::Sqlite => {
-            let path = p.path.clone().ok_or("aucun fichier SQLite")?;
+            let path = p.path.clone().ok_or(tr!("rs.app.db.no_sqlite_file"))?;
             let ro = p.read_only;
             let s = blocking(move || sqlite::open(&path, ro).map_err(|e| e.message)).await?;
             Ok(sql(Arc::new(s)))
@@ -128,7 +129,7 @@ pub async fn session(core: &Core, secrets: &Arc<Secrets>, id: &str) -> Result<Op
         l.last = Instant::now();
         return Ok(l.opened.clone());
     }
-    let p = list_profiles(core).await?.into_iter().find(|p| p.id == id).ok_or("connexion inconnue")?;
+    let p = list_profiles(core).await?.into_iter().find(|p| p.id == id).ok_or(tr!("rs.app.db.unknown_connection"))?;
     let pw = password(secrets, &p).await?;
     let opened = connect(&p, pw.as_deref()).await?;
     core.db.open.lock().await.insert(id.to_string(), Live { opened: opened.clone(), last: Instant::now() });
@@ -197,13 +198,13 @@ fn new_id(name: &str) -> String {
 #[tauri::command]
 pub async fn db_save(core: State<'_, Core>, secrets: State<'_, Arc<Secrets>>, mut profile: Profile, password: Option<String>) -> Result<Profile, String> {
     if profile.name.trim().is_empty() {
-        return Err("la connexion n'a pas de nom".into());
+        return Err(tr!("rs.app.db.the_connection_has_no_name").into());
     }
     if profile.id.is_empty() {
         profile.id = new_id(&profile.name);
     }
     if !profile.id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
-        return Err("identifiant de connexion refusé".into());
+        return Err(tr!("rs.app.db.connection_identifier_refused").into());
     }
     let profile = store_profile(&file(&core), &core.db.file, secrets.inner(), profile, password).await?;
     // A changed connection is opened again on the next use.
@@ -290,7 +291,7 @@ pub async fn db_test(secrets: State<'_, Arc<Secrets>>, profile: Profile, passwor
             r.lock().await.command(&["PING".to_string()]).await.map_err(|e| e.message)?;
         }
     }
-    Ok(format!("Connexion réussie ({} ms)", started.elapsed().as_millis()))
+    Ok(tr!("rs.app.db.connection_succeeded_ms", a0 = started.elapsed().as_millis()))
 }
 
 async fn password_of(secrets: &Arc<Secrets>, p: &Profile) -> Result<Option<String>, String> {
@@ -305,7 +306,7 @@ async fn password_of(secrets: &Arc<Secrets>, p: &Profile) -> Result<Option<Strin
 async fn sql_session(core: &Core, secrets: &Arc<Secrets>, id: &str) -> Result<Arc<dyn DbSession>, String> {
     match session(core, secrets, id).await? {
         Opened::Sql(s) => Ok(s),
-        Opened::Redis(_) => Err("une connexion Redis n'a pas de tables : utilisez le navigateur de clés".into()),
+        Opened::Redis(_) => Err(tr!("rs.app.db.a_redis_connection_has_no").into()),
     }
 }
 
@@ -351,8 +352,8 @@ pub struct Classified {
 /// Each statement of `text` with what the connection does with it before sending: run, confirm (with why) or refuse.
 #[tauri::command]
 pub async fn db_classify(core: State<'_, Core>, id: String, text: String) -> Result<Vec<Classified>, String> {
-    let p = list_profiles(&core).await?.into_iter().find(|p| p.id == id).ok_or("connexion inconnue")?;
-    let d = dialect(p.engine).ok_or("une connexion Redis n'exécute pas de SQL")?;
+    let p = list_profiles(&core).await?.into_iter().find(|p| p.id == id).ok_or(tr!("rs.app.db.unknown_connection"))?;
+    let d = dialect(p.engine).ok_or(tr!("rs.app.db.a_redis_connection_does_not"))?;
     Ok(sql::split(d, &text).into_iter().map(|s| Classified { gate: gate(&p, &s.kind), start: s.range.start, end: s.range.end, kind: s.kind }).collect())
 }
 

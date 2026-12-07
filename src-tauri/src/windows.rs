@@ -1,4 +1,5 @@
 //! Native windows: creation and placement, panels, cross-window moves, lifecycle, layout saving.
+use absinthe_i18n::tr;
 use std::path::Path;
 use std::time::Duration;
 
@@ -115,32 +116,43 @@ pub fn create_window(app: &AppHandle, opts: NewWindow) -> Result<WindowId, Strin
     Ok(label)
 }
 
+pub fn switch_language(core: &Core, setting: &str) {
+    let mut a = core.app.lock().unwrap();
+    // Only the titles `panel_title` gave: a task's terminal keeps its name.
+    let default: std::collections::HashSet<_> =
+        a.workspaces().flat_map(|w| w.registry.panels()).filter(|(i, _)| i.title == panel_title(&i.kind)).map(|(i, _)| i.id.clone()).collect();
+    absinthe_i18n::set_language(setting);
+    for registry in a.registries_mut() {
+        registry.retitle(|i| default.contains(&i.id).then(|| panel_title(&i.kind)));
+    }
+}
+
 pub fn panel_title(kind: &PanelKind) -> String {
     match kind {
         PanelKind::Editor { path, .. } => Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()),
         PanelKind::Terminal { .. } => absinthe_core::terminal::default_shell_name(),
-        PanelKind::Files => "Explorateur".into(),
-        PanelKind::Welcome => "Bienvenue".into(),
-        PanelKind::Settings => "Réglages".into(),
-        PanelKind::Problems => "Problèmes".into(),
-        PanelKind::Output => "Sortie".into(),
+        PanelKind::Files => tr!("rs.panel.explorer").into(),
+        PanelKind::Welcome => tr!("rs.panel.welcome").into(),
+        PanelKind::Settings => tr!("rs.app.windows.settings").into(),
+        PanelKind::Problems => tr!("rs.app.windows.problems").into(),
+        PanelKind::Output => tr!("rs.panel.output").into(),
         PanelKind::Plugin { title, .. } => title.clone(),
         PanelKind::Cargo => "Cargo".into(),
         PanelKind::Routes => "Routes".into(),
-        PanelKind::Debug => "Débogage".into(),
-        PanelKind::DebugConsole => "Console de débogage".into(),
+        PanelKind::Debug => tr!("rs.app.windows.debug").into(),
+        PanelKind::DebugConsole => tr!("rs.app.windows.debug_console").into(),
         PanelKind::Git => "Git".into(),
-        PanelKind::History => "Historique".into(),
-        PanelKind::Search => "Rechercher".into(),
-        PanelKind::Dependencies => "Dépendances".into(),
+        PanelKind::History => tr!("rs.panel.history").into(),
+        PanelKind::Search => tr!("rs.panel.search").into(),
+        PanelKind::Dependencies => tr!("rs.app.windows.dependencies").into(),
         PanelKind::Docker => "Docker".into(),
-        PanelKind::DbExplorer => "Bases de données".into(),
-        PanelKind::SqlConsole { .. } => "Console SQL".into(),
+        PanelKind::DbExplorer => tr!("rs.app.windows.databases").into(),
+        PanelKind::SqlConsole { .. } => tr!("rs.panel.sql_console").into(),
         PanelKind::AgentConversation => "Agents".into(),
         PanelKind::AgentSessions => "Sessions".into(),
-        PanelKind::AgentSettings => "Réglages de la session".into(),
+        PanelKind::AgentSettings => tr!("rs.app.windows.session_settings").into(),
         PanelKind::MarkdownPreview { path, .. } => {
-            format!("Aperçu · {}", Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()))
+            tr!("rs.app.windows.preview", a0 = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned()))
         }
         PanelKind::Diff { right, .. } => {
             let path = match right {
@@ -169,7 +181,7 @@ pub fn add_titled_panel(core: &Core, ws: WorkspaceId, window: &WindowId, id: Opt
         let mut a = core.app.lock().unwrap();
         let id = id.unwrap_or_else(|| a.new_panel_id());
         let info = PanelInfo { id, title, kind };
-        let shown = a.workspace_mut(ws).ok_or("projet fermé")?.registry.add(info.clone(), window);
+        let shown = a.workspace_mut(ws).ok_or(tr!("rs.app.windows.project_closed"))?.registry.add(info.clone(), window);
         if shown != info {
             return Ok(shown); // the window already has this one-per-window panel
         }
@@ -180,7 +192,7 @@ pub fn add_titled_panel(core: &Core, ws: WorkspaceId, window: &WindowId, id: Opt
 }
 
 fn ws_of(core: &Core, window: &WindowId) -> Result<WorkspaceId, String> {
-    core.app.lock().unwrap().workspace_of(window).ok_or_else(|| format!("la fenêtre {window} n'a pas de projet"))
+    core.app.lock().unwrap().workspace_of(window).ok_or_else(|| tr!("rs.app.windows.window_has_no_project", window = window))
 }
 
 // ---- Layout saving -----------------------------------------------------------------------------
@@ -328,10 +340,10 @@ pub fn do_move(app: &AppHandle, ws: WorkspaceId, id: &PanelId, to: &WindowId, dr
     let (moved, info, siblings) = {
         let mut a = core.app.lock().unwrap();
         if a.workspace_of(to) != Some(ws) {
-            return Err("ce panneau appartient à un autre projet".into());
+            return Err(tr!("rs.app.windows.this_panel_belongs_to_another").into());
         }
         let siblings = a.windows_of(ws).len();
-        let w = a.workspace_mut(ws).ok_or("projet fermé")?;
+        let w = a.workspace_mut(ws).ok_or(tr!("rs.app.windows.project_closed"))?;
         let moved = w.registry.move_to(id, to)?;
         // `to` already had a panel of this one-per-window kind: the moved one was closed, that one is shown instead.
         let shown = moved.kept.clone().unwrap_or_else(|| id.clone());

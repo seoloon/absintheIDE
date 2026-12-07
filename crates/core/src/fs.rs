@@ -1,6 +1,7 @@
 //! File system access for the core. Everything goes through `Fs` so remote projects (Phase 5)
 //! can plug in another implementation.
 
+use absinthe_i18n::tr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,7 +36,7 @@ pub struct LocalFs;
 /// A temporary file next to `p`, unique even for two saves of the same file at the same instant.
 pub(crate) fn temp_path(p: &Path) -> io::Result<PathBuf> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let dir = p.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "chemin sans dossier parent"))?;
+    let dir = p.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.core.fs.path_without_a_parent_folder")))?;
     let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -43,7 +44,7 @@ pub(crate) fn temp_path(p: &Path) -> io::Result<PathBuf> {
 }
 
 fn exists_error(p: &Path) -> io::Error {
-    io::Error::new(io::ErrorKind::AlreadyExists, format!("{} existe déjà", p.display()))
+    io::Error::new(io::ErrorKind::AlreadyExists, tr!("rs.core.fs.already_exists", a0 = p.display()))
 }
 
 #[async_trait]

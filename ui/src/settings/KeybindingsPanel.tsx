@@ -6,8 +6,9 @@ import { BINDINGS, isMac, sameKeys, type Binding, type Scope, type ShortcutId } 
 import { formatCombo, parseCombo, recordCombo } from "../workbench/keybindings";
 import { saveKeybindings, useKeybindings, useShortcutLabel } from "../workbench/shortcuts";
 import { Ban, RotateCcw } from "lucide-react";
+import { tr } from "../lib/i18n.ts";
 
-const SCOPES: [Scope, string][] = [["window", "Fenêtre"], ["editor", "Éditeur et champs"], ["terminal", "Terminal"]];
+const SCOPES: [Scope, string][] = [["window", tr("keybindingsPanel.window")], ["editor", tr("keybindingsPanel.editor_and_fields")], ["terminal", "Terminal"]];
 
 /** « Réglages › Raccourcis » (conception phase 3 §5): every shortcut by where it acts, a recorder per row, the
  * conflicts in red with the other command's name, « Rétablir » per row and for all. Written to `keybindings.json`
@@ -39,7 +40,7 @@ export function KeybindingsPanel() {
     write(b.id, sameKeys(c, b, isMac) ? null : formatCombo(c, isMac));
   };
   const resetAll = async () => {
-    const ok = await dialogs.confirm({ title: "Rétablir tous les raccourcis ?", body: "Les combinaisons par défaut remplacent toutes celles que vous avez choisies.", confirmLabel: "Tout rétablir" });
+    const ok = await dialogs.confirm({ title: tr("keybindingsPanel.reset_all_shortcuts"), body: tr("keybindingsPanel.the_default_combinations_replace_all"), confirmLabel: tr("keybindingsPanel.reset_all") });
     if (ok === true) { setRefused(null); void saveKeybindings({}).catch(fail); }
   };
 
@@ -51,15 +52,15 @@ export function KeybindingsPanel() {
         <InlineBanner
           variant="warning"
           className="mb-4"
-          message={<span className="whitespace-pre-wrap">{unreadable ? `${error}\n\nCorrigez le fichier (« Ouvrir keybindings.json ») pour modifier les raccourcis ici.` : error}</span>}
+          message={<span className="whitespace-pre-wrap">{unreadable ? tr("keybindingsPanel.fix_the_file_open_keybindings", { error }) : error}</span>}
         />
       )}
       <div className="flex flex-wrap items-center gap-2 pb-2">
         <div className="min-w-48 flex-1">
-          <TextField aria-label="Rechercher un raccourci" placeholder="Rechercher une commande ou des touches" className="w-full" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <TextField aria-label={tr("keybindingsPanel.search_a_shortcut")} placeholder={tr("keybindingsPanel.search_a_command_or_keys")} className="w-full" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <Button size="sm" variant="ghost" disabled={unreadable || !Object.keys(user).length} onClick={() => void resetAll()}>Tout rétablir</Button>
-        <Button size="sm" variant="secondary" onClick={() => void invoke("open_keybindings").catch(fail)}>Ouvrir keybindings.json</Button>
+        <Button size="sm" variant="ghost" disabled={unreadable || !Object.keys(user).length} onClick={() => void resetAll()}>{tr("keybindingsPanel.reset_all")}</Button>
+        <Button size="sm" variant="secondary" onClick={() => void invoke("open_keybindings").catch(fail)}>{tr("keybindingsPanel.open_keybindings_json")}</Button>
       </div>
       {SCOPES.map(([scope, title]) => {
         const rows = shown.filter((b) => (b.scope ?? "window") === scope);
@@ -76,16 +77,16 @@ export function KeybindingsPanel() {
                     key={b.id}
                     className="flex items-center gap-3 py-2"
                     onContextMenu={(e) => menu.open(e, [
-                      { type: "item", icon: RotateCcw, key: "reset", label: "Rétablir", disabled: unreadable || !overridden(b.id), onSelect: () => write(b.id, null) },
-                      { type: "item", icon: Ban, key: "off", label: "Désactiver", disabled: unreadable || !keys, onSelect: () => write(b.id, "") },
+                      { type: "item", icon: RotateCcw, key: "reset", label: tr("keybindingsPanel.reset"), disabled: unreadable || !overridden(b.id), onSelect: () => write(b.id, null) },
+                      { type: "item", icon: Ban, key: "off", label: tr("keybindingsPanel.disable"), disabled: unreadable || !keys, onSelect: () => write(b.id, "") },
                     ])}
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="text-[13px]">{b.label}</span>
-                      {others.length > 0 && <span className="text-xs text-danger">En conflit avec {others.map((o) => `« ${o} »`).join(", ")}</span>}
+                      {others.length > 0 && <span className="text-xs text-danger">{tr("keybindingsPanel.conflicts_with")}{" "}{others.map((o) => `${tr("quote.open")}${o}${tr("quote.close")}`).join(", ")}</span>}
                       {refused?.id === b.id && <span className="text-xs text-danger">{refused.message}</span>}
                     </div>
-                    {overridden(b.id) && !unreadable && <Button size="sm" variant="ghost" onClick={() => write(b.id, null)}>Rétablir</Button>}
+                    {overridden(b.id) && !unreadable && <Button size="sm" variant="ghost" onClick={() => write(b.id, null)}>{tr("keybindingsPanel.reset")}</Button>}
                     <span
                       data-keys-recorder=""
                       onKeyDownCapture={(e) => {
@@ -99,7 +100,7 @@ export function KeybindingsPanel() {
                         }
                       }}
                     >
-                      <ShortcutRecorder disabled={unreadable} className="min-w-28 normal-case tracking-normal" value={keys || "Désactivé"} recordingLabel="Appuyez sur les touches…" onChange={() => record(b)} />
+                      <ShortcutRecorder disabled={unreadable} className="min-w-28 normal-case tracking-normal" value={keys || tr("keybindingsPanel.disabled")} recordingLabel={tr("keybindingsPanel.press_the_keys")} onChange={() => record(b)} />
                     </span>
                   </div>
                 );

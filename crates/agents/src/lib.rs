@@ -4,6 +4,7 @@
 //! configuration to confirm (`repo_config`). Events go out through channels (`SessionSink`, `manager::ManagerSink`),
 //! never the core's `EventSink`: `src-tauri` batches them for the windows (preflight F1). No Tauri dependency.
 
+use absinthe_i18n::tr;
 pub mod acp;
 pub mod adapter;
 pub mod detect;
@@ -96,12 +97,12 @@ impl std::fmt::Display for AgentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AgentError::Missing(m) | AgentError::Spawn(m) | AgentError::Protocol(m) => f.write_str(m),
-            AgentError::Timeout { method, secs } => write!(f, "l'agent n'a pas répondu à « {method} » en {secs} s."),
-            e @ AgentError::Rpc { message, .. } if e.is_auth_required() => write!(f, "l'agent demande une connexion : {message}"),
+            AgentError::Timeout { method, secs } => write!(f, "{}", tr!("rs.agents.agents.the_agent_did_not_answer", method = method, secs = secs)),
+            e @ AgentError::Rpc { message, .. } if e.is_auth_required() => write!(f, "{}", tr!("rs.agents.agents.the_agent_asks_you_to", message = message)),
             AgentError::Rpc { message, code, .. } => write!(f, "{message} (code {code})"),
-            AgentError::NoSession => f.write_str("aucune session ouverte avec l'agent."),
-            AgentError::Exited => f.write_str("le processus de l'agent s'est arrêté."),
-            AgentError::NotWaiting => f.write_str("cette demande n'attend plus de réponse."),
+            AgentError::NoSession => f.write_str(tr!("rs.agents.agents.no_session_open_with_the")),
+            AgentError::Exited => f.write_str(tr!("rs.agents.agents.the_agent_process_stopped")),
+            AgentError::NotWaiting => f.write_str(tr!("rs.agents.agents.this_request_no_longer_awaits")),
         }
     }
 }

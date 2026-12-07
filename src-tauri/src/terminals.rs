@@ -1,4 +1,5 @@
 //! Terminal commands: the core owns the PTYs; a window's channel receives raw output bytes.
+use absinthe_i18n::tr;
 use std::path::Path;
 
 use absinthe_core::ids::{TermId, WindowId, WorkspaceId};
@@ -27,7 +28,7 @@ impl TermOutput for ChannelOutput {
 /// Also the tab's title: the shell's name.
 pub fn spawn_shell(core: &Core, terms: &Terminals, ws: WorkspaceId, dir: &Path, chosen: bool) -> Result<(TermId, String), String> {
     if let Some((alias, posix)) = absinthe_core::host::split_virtual(dir) {
-        let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+        let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| tr!("rs.app.terminals.the_host_is_not_connected", alias = alias))?;
         let env = terms.env_of(ws);
         let handle = tauri::async_runtime::handle().inner().clone();
         // Called from async commands on the multi-thread runtime: blocking here waits for the channel to open.
@@ -50,8 +51,8 @@ pub async fn open_terminal(app: AppHandle, core: State<'_, Core>, terms: State<'
 pub async fn open_in(app: AppHandle, core: State<'_, Core>, terms: State<'_, Terminals>, window: WindowId, cwd: Option<String>, chosen: bool) -> Result<PanelInfo, String> {
     let (ws, root) = {
         let a = core.app.lock().unwrap();
-        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
-        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?)
+        let ws = a.workspace_of(&window).ok_or(tr!("rs.app.terminals.window_without_a_project"))?;
+        (ws, a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.terminals.project_closed"))?)
     };
     let dir = match cwd {
         Some(c) => crate::projects::confined(&core, ws, &c)?,
@@ -75,7 +76,7 @@ pub async fn type_when_ready(app: AppHandle, id: TermId, line: String) -> Result
     while start.elapsed() < Duration::from_secs(15) {
         tokio::time::sleep(Duration::from_millis(100)).await;
         let terms = app.state::<Terminals>();
-        let n = terms.bytes(id).map_err(|_| "le terminal a été fermé avant que la commande soit tapée".to_string())?;
+        let n = terms.bytes(id).map_err(|_| tr!("rs.app.terminals.the_terminal_was_closed_before").to_string())?;
         if terms.shell_state(id) == Ok(ShellState::Input) {
             break;
         }

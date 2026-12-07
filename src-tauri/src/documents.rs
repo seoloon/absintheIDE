@@ -1,4 +1,5 @@
 //! Editor documents: opening files, collab push/pull, saving, conflicts with the disk.
+use absinthe_i18n::tr;
 use std::path::{Path, PathBuf};
 
 use absinthe_core::app::Workspace;
@@ -35,9 +36,9 @@ fn status(core: &Core, ws: WorkspaceId, doc: DocId) {
 
 /// Opens (or reuses) the document for `path` in project `ws`; refuses binary / non-UTF-8 files.
 pub async fn open_doc(core: &Core, ws: WorkspaceId, path: &Path) -> Result<DocId, String> {
-    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.documents.project_closed"))?;
     if !is_within(&root, path) {
-        return Err(format!("{} est hors du projet", path.display()));
+        return Err(tr!("rs.app.documents.is_outside_the_project", a0 = path.display()));
     }
     let existing = core.app.lock().unwrap().workspace(ws).and_then(|w| w.docs.id_for(path));
     if let Some(id) = existing {
@@ -46,8 +47,8 @@ pub async fn open_doc(core: &Core, ws: WorkspaceId, path: &Path) -> Result<DocId
     let bytes = core.fs.read(path).await.map_err(|e| format!("{} : {e}", path.display()))?;
     let id = {
         let mut a = core.app.lock().unwrap();
-        let w = a.workspace_mut(ws).ok_or("projet fermé")?;
-        w.docs.open(path.to_path_buf(), &bytes).map_err(|_| format!("{} n'est pas un fichier texte UTF-8", path.display()))?
+        let w = a.workspace_mut(ws).ok_or(tr!("rs.app.documents.project_closed"))?;
+        w.docs.open(path.to_path_buf(), &bytes).map_err(|_| tr!("rs.app.documents.is_not_a_utf_8", a0 = path.display()))?
     };
     crate::lsp::attach(core, ws, id).await;
     Ok(id)
@@ -56,7 +57,7 @@ pub async fn open_doc(core: &Core, ws: WorkspaceId, path: &Path) -> Result<DocId
 /// Opens `path` in an editor panel of `window`, or returns the editor already showing it there.
 #[tauri::command]
 pub async fn open_file(app: AppHandle, core: State<'_, Core>, window: WindowId, path: String) -> Result<PanelInfo, String> {
-    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or(tr!("rs.app.documents.window_without_a_project"))?;
     let path = PathBuf::from(path);
     let doc = open_doc(&core, ws, &path).await?;
     let existing = core.app.lock().unwrap().workspace(ws).and_then(|w| {
@@ -83,7 +84,7 @@ pub async fn diff_kind(core: &Core, ws: WorkspaceId, root: &Path, left: DiffSide
                 match open_doc(core, ws, Path::new(&path)).await {
                     Ok(doc) => DiffSide::Worktree { path, doc: Some(doc) },
                     // Deleted from the working copy (a branch compared lists it): an empty side, not an error.
-                    Err(_) if !tokio::fs::try_exists(&path).await.unwrap_or(true) => DiffSide::Text { label: "absent de la copie de travail".into(), text: String::new() },
+                    Err(_) if !tokio::fs::try_exists(&path).await.unwrap_or(true) => DiffSide::Text { label: tr!("rs.app.documents.absent_from_the_working_tree").into(), text: String::new() },
                     Err(_) => DiffSide::File { path },
                 }
             }
@@ -99,8 +100,8 @@ pub async fn diff_kind(core: &Core, ws: WorkspaceId, root: &Path, left: DiffSide
 pub async fn open_diff(app: AppHandle, core: State<'_, Core>, window: WindowId, left: DiffSide, right: DiffSide) -> Result<PanelInfo, String> {
     let (ws, root) = {
         let a = core.app.lock().unwrap();
-        let ws = a.workspace_of(&window).ok_or("fenêtre sans projet")?;
-        (ws, a.workspace(ws).ok_or("projet fermé")?.root.clone())
+        let ws = a.workspace_of(&window).ok_or(tr!("rs.app.documents.window_without_a_project"))?;
+        (ws, a.workspace(ws).ok_or(tr!("rs.app.documents.project_closed"))?.root.clone())
     };
     let kind = diff_kind(&core, ws, &root, left, right).await;
     let info = add_panel_to(&core, ws, &window, None, kind.clone());
@@ -116,7 +117,7 @@ pub async fn open_diff(app: AppHandle, core: State<'_, Core>, window: WindowId, 
 
 #[tauri::command]
 pub async fn open_document(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId) -> Result<crate::lsp::OpenedDoc, String> {
-    let (snap, path) = core.app.lock().unwrap().workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| (d.snapshot(), d.path.clone())).ok_or("document fermé")?;
+    let (snap, path) = core.app.lock().unwrap().workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| (d.snapshot(), d.path.clone())).ok_or(tr!("rs.app.documents.document_closed"))?;
     Ok(crate::lsp::opened(&core, workspace, snap, &path))
 }
 
@@ -126,7 +127,7 @@ pub async fn push_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: Do
     let (mut moved, mut stale) = (None, None);
     let result = {
         let mut a = core.app.lock().unwrap();
-        let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
+        let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or(tr!("rs.app.documents.document_closed"))?;
         let was_dirty = d.is_dirty();
         let before = crate::debug::before(&core, workspace, d);
         let result = d.push(version, updates).map(|v| (v, was_dirty != d.is_dirty()));
@@ -154,7 +155,7 @@ pub async fn push_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: Do
 #[tauri::command]
 pub async fn pull_updates(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId, version: u64) -> Result<Option<Vec<Update>>, String> {
     let a = core.app.lock().unwrap();
-    a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.pull(version)).ok_or_else(|| "document fermé".into())
+    a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.pull(version)).ok_or_else(|| tr!("rs.app.documents.document_closed").into())
 }
 
 #[tauri::command]
@@ -165,14 +166,14 @@ pub async fn save_document(core: State<'_, Core>, workspace: WorkspaceId, doc: D
 pub async fn save_doc(core: &Core, workspace: WorkspaceId, doc: DocId) -> Result<(), String> {
     let path = {
         let a = core.app.lock().unwrap();
-        a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or("document fermé")?
+        a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or(tr!("rs.app.documents.document_closed"))?
     };
     // Read back just before writing: an external change the watcher has not reported yet is not overwritten.
     let disk = core.fs.read(&path).await.ok();
     let (mut moved, mut stale) = (None, None);
     let prepared = {
         let mut a = core.app.lock().unwrap();
-        let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
+        let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or(tr!("rs.app.documents.document_closed"))?;
         let since = d.version();
         let before = crate::debug::before(core, workspace, d);
         let prepared = d.prepare_save(disk.as_deref()).map_err(|change| (change, d.version()));
@@ -194,7 +195,7 @@ pub async fn save_doc(core: &Core, workspace: WorkspaceId, doc: DocId) -> Result
         }
         Err(_) => {
             status(core, workspace, doc);
-            return Err("Le fichier a été modifié sur le disque : choisissez une version avant d'enregistrer.".into());
+            return Err(tr!("rs.app.documents.the_file_was_changed_on").into());
         }
     };
     core.fs.write_atomic(&path, &snap.bytes).await.map_err(|e| format!("{} : {e}", path.display()))?;
@@ -210,16 +211,16 @@ pub async fn save_doc(core: &Core, workspace: WorkspaceId, doc: DocId) -> Result
 pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc: DocId, keep_mine: bool) -> Result<(), String> {
     let path = {
         let a = core.app.lock().unwrap();
-        a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or("document fermé")?
+        a.workspace(workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or(tr!("rs.app.documents.document_closed"))?
     };
     let disk = core.fs.read(&path).await.map_err(|e| format!("{} : {e}", path.display()))?;
     let (moved, stale);
     let version = {
         let mut a = core.app.lock().unwrap();
-        let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("document fermé")?;
+        let d = a.workspace_mut(workspace).and_then(|w| w.docs.get_mut(doc)).ok_or(tr!("rs.app.documents.document_closed"))?;
         let since = d.version();
         let before = crate::debug::before(&core, workspace, d);
-        d.resolve_conflict(keep_mine, &disk).map_err(|_| format!("{} n'est plus un fichier texte UTF-8 : rechargement impossible", path.display()))?;
+        d.resolve_conflict(keep_mine, &disk).map_err(|_| tr!("rs.app.documents.is_no_longer_a_utf", a0 = path.display()))?;
         stale = crate::lsp::changed(&core, workspace, d, since);
         moved = crate::debug::changed(&core, workspace, d, before, since);
         d.version()
@@ -374,14 +375,14 @@ pub fn apply_edit_in(w: &mut Workspace, edit: &Value, local: &[String]) -> Resul
     let mut texts: Vec<(DocId, Rope, Vec<Value>)> = Vec::new();
     let mut edits = 0;
     for (uri, list) in plan {
-        let id = doc_of(w, &uri).ok_or_else(|| format!("{uri} n'est pas ouvert"))?;
+        let id = doc_of(w, &uri).ok_or_else(|| tr!("rs.app.documents.is_not_open", uri = uri))?;
         let i = texts.iter().position(|(d, ..)| *d == id).unwrap_or_else(|| {
             texts.push((id, w.docs.get(id).map(|d| d.rope().clone()).unwrap_or_default(), Vec::new()));
             texts.len() - 1
         });
         let name = || uri_to_path(&uri).map(|p| p.display().to_string()).unwrap_or_else(|| uri.clone());
         let changes = text_edits_to_changeset(&texts[i].1, &list).map_err(|e| format!("{} : {e}", name()))?;
-        apply(&mut texts[i].1, &changes).map_err(|_| format!("{} : modification illisible", name()))?;
+        apply(&mut texts[i].1, &changes).map_err(|_| tr!("rs.app.documents.unreadable_change", a0 = name()))?;
         texts[i].2.push(changes);
         edits += list.len();
     }
@@ -397,7 +398,7 @@ pub fn apply_edit_in(w: &mut Workspace, edit: &Value, local: &[String]) -> Resul
         let since = d.version();
         let updates = sets.into_iter().map(|changes| Update { client_id: "lsp".into(), changes }).collect();
         // Cannot fail: the same changes applied to the same text above.
-        d.push(since, updates).map_err(|_| "modification refusée".to_string())?;
+        d.push(since, updates).map_err(|_| tr!("rs.app.documents.change_refused").to_string())?;
         applied.pushed.push((id, since));
     }
     Ok(applied)
@@ -409,18 +410,18 @@ pub fn apply_edit_in(w: &mut Workspace, edit: &Value, local: &[String]) -> Resul
 /// opened for the time of the edit, then saved (the user confirmed the preview) and closed. A file that
 /// cannot be written stays open, modified, in an editor of `window` (or of the project).
 pub async fn apply_workspace_edit(core: &Core, ws: WorkspaceId, window: Option<&WindowId>, edit: &Value, local: &[String]) -> Result<EditOutcome, String> {
-    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
+    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.documents.project_closed"))?;
     // A first reading: which files, all in the project (a server writes nowhere else).
     let plan = {
         let a = core.app.lock().unwrap();
-        let w = a.workspace(ws).ok_or("projet fermé")?;
+        let w = a.workspace(ws).ok_or(tr!("rs.app.documents.project_closed"))?;
         plan_workspace_edit(edit, |uri| doc_of(w, uri).and_then(|id| w.docs.get(id)).map(|d| d.version())).map_err(|e| e.to_string())?
     };
     let mut paths: Vec<PathBuf> = Vec::new();
     for (uri, _) in plan {
-        let path = uri_to_path(&uri).ok_or_else(|| format!("{uri} n'est pas un fichier"))?;
+        let path = uri_to_path(&uri).ok_or_else(|| tr!("rs.app.documents.is_not_a_file", uri = uri))?;
         if !is_within(&root, &path) {
-            return Err(format!("{} est hors du projet", path.display()));
+            return Err(tr!("rs.app.documents.is_outside_the_project", a0 = path.display()));
         }
         if !paths.contains(&path) {
             paths.push(path);
@@ -453,7 +454,7 @@ async fn apply_to_documents(core: &Core, ws: WorkspaceId, window: Option<&Window
     let (mut moved, mut stale) = (Vec::new(), Vec::new());
     let (applied, to_save) = {
         let mut a = core.app.lock().unwrap();
-        let w = a.workspace_mut(ws).ok_or("projet fermé")?;
+        let w = a.workspace_mut(ws).ok_or(tr!("rs.app.documents.project_closed"))?;
         // The texts before the edit, of the documents with breakpoints (they follow it).
         let befores: Vec<(DocId, Rope)> = w.docs.iter().filter_map(|d| Some((d.id, crate::debug::before(core, ws, d)?))).collect();
         let applied = apply_edit_in(w, edit, local)?;

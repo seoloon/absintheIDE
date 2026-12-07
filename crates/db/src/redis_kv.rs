@@ -1,5 +1,6 @@
 //! Redis: keys browsed with `SCAN` (never `KEYS`, which blocks the server), values read by type (the first 1 000
 //! elements), commands typed by the user classified before they run.
+use absinthe_i18n::tr;
 use redis::aio::MultiplexedConnection;
 use serde::Serialize;
 
@@ -129,13 +130,13 @@ pub fn split_args(line: &str) -> Result<Vec<String>, String> {
                 Some('n') => cur.push('\n'),
                 Some('t') => cur.push('\t'),
                 Some(o) => cur.push(o),
-                None => return Err("barre oblique en fin de ligne".into()),
+                None => return Err(tr!("rs.db.redis_kv.backslash_at_end_of_line").into()),
             },
             (_, c) => (cur.push(c), in_word = true).1,
         }
     }
     if quote.is_some() {
-        return Err("guillemet non fermé".into());
+        return Err(tr!("rs.db.redis_kv.unclosed_quote").into());
     }
     if in_word {
         out.push(cur);
@@ -155,13 +156,13 @@ pub fn classify(argv: &[String]) -> Class {
     let sub = argv.get(1).map(|c| c.to_ascii_uppercase()).unwrap_or_default();
     let destructive = |r: &str| Class::Destructive { reason: r.to_string() };
     match name.as_str() {
-        "FLUSHALL" => destructive("FLUSHALL : toutes les bases du serveur seront vidées"),
-        "FLUSHDB" => destructive("FLUSHDB : la base sera vidée"),
-        "DEL" | "UNLINK" if argv.len() > 11 => destructive(&format!("{name} de {} clés", argv.len() - 1)),
-        "CONFIG" if sub == "SET" || sub == "REWRITE" || sub == "RESETSTAT" => destructive("CONFIG : la configuration du serveur sera modifiée"),
-        "SHUTDOWN" => destructive("SHUTDOWN : le serveur sera arrêté"),
-        "SCRIPT" if sub == "FLUSH" => destructive("SCRIPT FLUSH : les scripts en cache seront perdus"),
-        "DEBUG" | "REPLICAOF" | "SLAVEOF" | "ACL" | "MIGRATE" => destructive(&format!("{name} : commande d'administration")),
+        "FLUSHALL" => destructive(tr!("rs.db.redis_kv.flushall_all_the_servers_databases")),
+        "FLUSHDB" => destructive(tr!("rs.db.redis_kv.flushdb_the_database_will_be")),
+        "DEL" | "UNLINK" if argv.len() > 11 => destructive(&tr!("rs.db.redis_kv.of_keys", name = name, a0 = argv.len() - 1)),
+        "CONFIG" if sub == "SET" || sub == "REWRITE" || sub == "RESETSTAT" => destructive(tr!("rs.db.redis_kv.config_the_server_configuration_will")),
+        "SHUTDOWN" => destructive(tr!("rs.db.redis_kv.shutdown_the_server_will_be")),
+        "SCRIPT" if sub == "FLUSH" => destructive(tr!("rs.db.redis_kv.script_flush_cached_scripts_will")),
+        "DEBUG" | "REPLICAOF" | "SLAVEOF" | "ACL" | "MIGRATE" => destructive(&tr!("rs.db.redis_kv.administration_command", name = name)),
         "CONFIG" | "CLIENT" if sub == "GET" || sub == "LIST" || sub == "INFO" => Class::Read,
         "XREAD" if !argv.iter().any(|a| a.eq_ignore_ascii_case("BLOCK")) => Class::Read,
         n if READS.contains(&n) => Class::Read,
@@ -211,7 +212,7 @@ impl RedisSession {
             "stream" => {
                 let n: u64 = redis::cmd("XLEN").arg(key).query_async(c).await.map_err(fail)?;
                 let v: redis::Value = redis::cmd("XRANGE").arg(key).arg("-").arg("+").arg("COUNT").arg(FIRST).query_async(c).await.map_err(fail)?;
-                let Resp::Array { items } = resp(v) else { return Err(DbError::new("réponse XRANGE inattendue")) };
+                let Resp::Array { items } = resp(v) else { return Err(DbError::new(tr!("rs.db.redis_kv.unexpected_xrange_answer"))) };
                 (RedisData::Stream { entries: items }, n)
             }
             _ => (RedisData::None, 0),
@@ -230,12 +231,12 @@ impl RedisSession {
     /// Runs one command. `KEYS` is refused; a connection set read-only refuses everything that is not a read. The caller
     /// asks the user first for anything `classify` calls destructive.
     pub async fn command(&mut self, argv: &[String]) -> Result<Resp, DbError> {
-        let Some(name) = argv.first() else { return Err(DbError::new("commande vide")) };
+        let Some(name) = argv.first() else { return Err(DbError::new(tr!("rs.db.redis_kv.empty_command"))) };
         if name.eq_ignore_ascii_case("KEYS") {
-            return Err(DbError::new("KEYS bloque le serveur sur une grande base : utilisez SCAN (l'explorateur de clés)"));
+            return Err(DbError::new(tr!("rs.db.redis_kv.keys_blocks_the_server_on")));
         }
         if self.read_only && classify(argv) != Class::Read {
-            return Err(DbError::new("connexion en lecture seule : seules les lectures sont permises"));
+            return Err(DbError::new(tr!("rs.db.redis_kv.read_only_connection_only_reads")));
         }
         let mut cmd = redis::cmd(name);
         for a in &argv[1..] {

@@ -1,4 +1,5 @@
 //! Opening and closing projects, recent projects, and file operations inside a project.
+use absinthe_i18n::tr;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -53,7 +54,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
     } else {
         let root = dunce::canonicalize(&path).map_err(|e| format!("{path} : {e}"))?;
         if !root.is_dir() {
-            return Err(format!("{} n'est pas un dossier", root.display()));
+            return Err(tr!("rs.app.projects.is_not_a_folder", a0 = root.display()));
         }
         root
     };
@@ -64,7 +65,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
             let _ = w.unminimize();
             let _ = w.set_focus();
         }
-        return first.ok_or_else(|| "projet sans fenêtre".to_string());
+        return first.ok_or_else(|| tr!("rs.app.projects.project_without_a_window").to_string());
     }
 
     let reuse = match (target, &window) {
@@ -188,7 +189,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
         // The window switches from home (or another project) to this project: rebuild its UI.
         let _ = w.eval("location.reload()");
     }
-    first.ok_or_else(|| "aucune fenêtre".to_string())
+    first.ok_or_else(|| tr!("rs.app.projects.no_window").to_string())
 }
 
 /// Saves the layout, releases the project's resources and closes its windows (except `keep`).
@@ -240,7 +241,7 @@ pub fn close_workspace_now(app: &AppHandle, ws: WorkspaceId, keep: Option<Window
 /// window goes back to the home screen. `force: false` first reports what would be lost.
 #[tauri::command]
 pub async fn close_project(app: AppHandle, window: WindowId, force: bool) -> Result<CloseCheck, String> {
-    let ws = app.state::<Core>().app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let ws = app.state::<Core>().app.lock().unwrap().workspace_of(&window).ok_or(tr!("rs.app.projects.window_without_a_project"))?;
     let (dirty, running) = crate::close_check(&app, &[ws]).await;
     if !force && !(dirty.is_empty() && running.is_empty()) {
         return Ok(CloseCheck { dirty, running });
@@ -273,8 +274,8 @@ pub async fn close_workspace(app: AppHandle, workspace: WorkspaceId, force: bool
 
 /// Resolves a path sent by the UI (`.` and `..` included) and refuses anything outside the project root.
 pub(crate) fn confined(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> {
-    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?;
-    confine(&root, Path::new(path)).ok_or_else(|| format!("{path} est hors du projet"))
+    let root = core.app.lock().unwrap().workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.projects.project_closed"))?;
+    confine(&root, Path::new(path)).ok_or_else(|| tr!("rs.app.projects.is_outside_the_project", path = path))
 }
 
 /// For rename and delete: never the project root, nor a file or folder with open documents (they would
@@ -282,13 +283,13 @@ pub(crate) fn confined(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathB
 fn movable(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> {
     let p = confined(core, ws, path)?;
     let a = core.app.lock().unwrap();
-    let w = a.workspace(ws).ok_or("projet fermé")?;
+    let w = a.workspace(ws).ok_or(tr!("rs.app.projects.project_closed"))?;
     if p == w.root {
-        return Err("impossible de renommer ou supprimer la racine du projet".into());
+        return Err(tr!("rs.app.projects.cannot_rename_or_delete_the").into());
     }
     if w.docs.iter().any(|d| d.path.starts_with(&p)) {
         let name = p.file_name().map_or(path.into(), |n| n.to_string_lossy().into_owned());
-        return Err(format!("Fermez d'abord les fichiers ouverts de « {name} »."));
+        return Err(tr!("rs.app.projects.first_close_the_open_files", name = name));
     }
     Ok(p)
 }
@@ -298,7 +299,7 @@ fn movable(core: &Core, ws: WorkspaceId, path: &str) -> Result<PathBuf, String> 
 pub async fn next_routes(core: State<'_, Core>, window: WindowId) -> Result<Vec<absinthe_project::next_routes::App>, String> {
     let root = {
         let a = core.app.lock().unwrap();
-        a.workspace_of(&window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or("fenêtre sans projet")?
+        a.workspace_of(&window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or(tr!("rs.app.projects.window_without_a_project"))?
     };
     tauri::async_runtime::spawn_blocking(move || absinthe_project::next_routes::scan(&root)).await.map_err(|e| e.to_string())
 }
@@ -388,7 +389,7 @@ pub struct Found {
 pub async fn home_detect(core: State<'_, Core>, path: String) -> Result<Found, String> {
     let root = PathBuf::from(path);
     if !root.is_dir() {
-        return Err("le dossier n'existe plus".into());
+        return Err(tr!("rs.app.projects.the_folder_no_longer_exists").into());
     }
     let t = std::time::Instant::now();
     let profile = absinthe_project::detect(core.fs.as_ref(), &root).await;
@@ -464,7 +465,7 @@ fn folder_of(file: &std::path::Path) -> Result<PathBuf, String> {
     file.parent()
         .filter(|p| p.parent().is_some())
         .map(PathBuf::from)
-        .ok_or_else(|| format!("{} est à la racine d’un disque : le disque entier ne devient pas un projet. Placez le fichier dans un dossier.", file.display()))
+        .ok_or_else(|| tr!("rs.app.projects.is_at_the_root_of", a0 = file.display()))
 }
 
 #[tauri::command]

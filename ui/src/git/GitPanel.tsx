@@ -22,6 +22,7 @@ import { useRunOp } from "./confirmLoss";
 import { cancelRunning, GIT_OUTPUT, groups, refreshGit, setHistoryPath, useGit, type GitInfo } from "./gitStore";
 import { PanelHeading } from "../dock/PanelHeading";
 import { useTrustActions } from "../workbench/TrustBanner";
+import { tr, trn } from "../lib/i18n.ts";
 
 const small = "flex h-7 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2.5 text-[12px] font-medium text-text whitespace-nowrap hover:bg-surface-hover disabled:opacity-50";
 
@@ -35,9 +36,9 @@ function GitMissingView({ info }: { info: GitInfo }) {
   const old = info.missing?.kind === "tooOld" ? info.missing : null;
   const forIde = async () => {
     const ok = await dialogs.confirm({
-      title: "Installer Git pour AbsintheIDE ?",
-      body: "MinGit (Git pour Windows minimal, environ 50 Mo) est téléchargé depuis sa publication officielle, vérifié par son empreinte SHA-256, puis installé dans le dossier des données de l’IDE. Rien n’est installé dans le système ; il apparaît dans Réglages › Modules.",
-      confirmLabel: "Télécharger et installer",
+      title: tr("gitPanel.install_git_for_absintheide"),
+      body: tr("gitPanel.mingit_a_minimal_git_for"),
+      confirmLabel: tr("gitPanel.download_and_install"),
       destructive: false,
     });
     if (ok !== true) return;
@@ -47,29 +48,29 @@ function GitMissingView({ info }: { info: GitInfo }) {
   };
   const forSystem = async () => {
     const ok = await dialogs.confirm({
-      title: "Installer Git sur le système ?",
+      title: tr("gitPanel.install_git_on_the_system"),
       body: (
         <div className="flex flex-col gap-2">
-          <p>Cette commande est tapée dans un nouveau terminal, où vous suivez l’installation :</p>
+          <p>{tr("gitPanel.this_command_is_typed_in")}</p>
           <code className="selectable rounded-md bg-surface-raised px-2 py-1 font-mono text-[12px]">{info.systemInstall}</code>
         </div>
       ),
-      confirmLabel: "Ouvrir le terminal",
+      confirmLabel: tr("gitPanel.open_terminal"),
       destructive: false,
     });
     if (ok === true) void core.gitInstallSystem(windowLabel, info.systemInstall).then((p) => dock?.getPanel(p.id)?.api.setActive(), fail);
   };
   return (
     <div className="flex flex-col gap-3 px-3.5 py-3 text-[12.5px]">
-      <p className="font-medium">{old ? `Git ${old.version.join(".")} est trop ancien` : "Git n’est pas installé"}</p>
-      <p className="text-text-muted">{old ? "AbsintheIDE a besoin de Git 2.40 ou plus récent." : "AbsintheIDE utilise la commande git : vos réglages, identifiants et hooks s’appliquent."}</p>
+      <p className="font-medium">{old ? tr("gitPanel.git_is_too_old", { value: old.version.join(".") }) : tr("gitPanel.git_is_not_installed")}</p>
+      <p className="text-text-muted">{old ? tr("gitPanel.absintheide_needs_git_2_40") : tr("gitPanel.absintheide_uses_the_git_command")}</p>
       {!isMac && (
         <Button size="sm" disabled={installing} onClick={() => void forIde()}>
-          {installing && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}Installer Git pour AbsintheIDE
+          {installing && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}{tr("gitPanel.install_git_for_absintheide_2")}
         </Button>
       )}
-      <Button size="sm" variant="secondary" onClick={() => void forSystem()}>Installer Git sur le système</Button>
-      <p className="text-[11.5px] text-text-muted">Un autre git ? Réglages › Git › Chemin de git.</p>
+      <Button size="sm" variant="secondary" onClick={() => void forSystem()}>{tr("gitPanel.install_git_on_the_system_2")}</Button>
+      <p className="text-[11.5px] text-text-muted">{tr("gitPanel.another_git_settings_git_git")}</p>
     </div>
   );
 }
@@ -100,7 +101,7 @@ export function GitPanel(props: IDockviewPanelProps) {
   const push = () => void run({ kind: "push", remote: null, setUpstream: false, forceWithLease: settings().gitForceWithLease });
   const stash = (includeUntracked: boolean) => void run({ kind: "stashPush", message: null, includeUntracked, paths: [] });
   const newBranch = async () => {
-    const name = await dialogs.prompt({ title: "Nouvelle branche", label: "Nom", confirmLabel: "Créer et basculer" });
+    const name = await dialogs.prompt({ title: tr("gitPanel.new_branch"), label: tr("gitPanel.name"), confirmLabel: tr("gitPanel.create_and_switch") });
     if (name) void run({ kind: "checkout", target: "HEAD", create: name });
   };
   const more: MenuEntry[] = [
@@ -108,30 +109,30 @@ export function GitPanel(props: IDockviewPanelProps) {
     { type: "item", icon: ArrowDown, key: "pull", label: "Pull", onSelect: pull },
     { type: "item", icon: ArrowUp, key: "push", label: "Push", onSelect: push },
     { type: "item", icon: Archive, key: "stash", label: "Stash", onSelect: () => stash(false) },
-    { type: "item", icon: FolderArchive, key: "stashU", label: "Stash avec les fichiers non suivis", onSelect: () => stash(true) },
+    { type: "item", icon: FolderArchive, key: "stashU", label: tr("gitPanel.stash_with_untracked_files"), onSelect: () => stash(true) },
     { type: "separator", key: "s" },
     amendEntry(amend, setAmend),
-    { type: "item", icon: GitBranch, key: "branch", label: "Branche…", onSelect: () => void newBranch() },
+    { type: "item", icon: GitBranch, key: "branch", label: tr("gitPanel.branch"), onSelect: () => void newBranch() },
     { type: "item", icon: Cloud, key: "remotes", label: "Remotes…", onSelect: () => setRemotesOpen(true) },
     { type: "separator", key: "s2" },
-    { type: "item", icon: History, key: "history", label: "Historique", shortcut: shortcut("gitHistory"), onSelect: history },
-    { type: "item", icon: Braces, key: "out", label: "Ouvrir la sortie Git", onSelect: () => { selectOutput(GIT_OUTPUT); showPanel("output"); } },
+    { type: "item", icon: History, key: "history", label: tr("gitPanel.history"), shortcut: shortcut("gitHistory"), onSelect: history },
+    { type: "item", icon: Braces, key: "out", label: tr("gitPanel.open_git_output"), onSelect: () => { selectOutput(GIT_OUTPUT); showPanel("output"); } },
   ];
 
   let body: React.ReactNode;
-  if (!info?.ready) body = <p className="px-3.5 py-2 text-xs text-text-muted">Chargement…</p>;
+  if (!info?.ready) body = <p className="px-3.5 py-2 text-xs text-text-muted">{tr("gitPanel.loading")}</p>;
   else if (info.restricted) body = (
     <div className="flex flex-col items-start gap-2 px-3.5 py-2 text-xs text-text-muted">
-      <p>Git est désactivé en mode restreint : la configuration d’un dépôt peut lancer des programmes. Git tapé dans un terminal reste le vôtre.</p>
-      <Button size="sm" variant="primary" onClick={trust}>Faire confiance</Button>
+      <p>{tr("gitPanel.git_is_disabled_in_restricted")}</p>
+      <Button size="sm" variant="primary" onClick={trust}>{tr("gitPanel.trust")}</Button>
     </div>
   );
   else if (info.missing) body = <GitMissingView info={info} />;
-  else if (info.error) body = <p className="selectable whitespace-pre-wrap break-words px-3.5 py-2 text-xs text-danger">Git refuse ce dépôt : {info.error}</p>;
+  else if (info.error) body = <p className="selectable whitespace-pre-wrap break-words px-3.5 py-2 text-xs text-danger">{tr("gitPanel.git_refuses_this_repository")}{" "}{info.error}</p>;
   else if (!status || !g || !info.root) body = (
     <div className="flex flex-col items-start gap-2 px-3.5 py-2 text-xs text-text-muted">
-      <p>Ce projet n’est pas dans un dépôt Git. Les sessions d’agent y travaillent sur une copie complète du dossier ; un dépôt Git la rend légère et permet de suivre leurs changements.</p>
-      <Button size="sm" variant="primary" onClick={() => void core.gitInit(windowLabel).catch(fail)}>Initialiser un dépôt Git</Button>
+      <p>{tr("gitPanel.this_project_is_not_in")}</p>
+      <Button size="sm" variant="primary" onClick={() => void core.gitInit(windowLabel).catch(fail)}>{tr("gitPanel.initialize_a_git_repository")}</Button>
     </div>
   );
   else {
@@ -141,19 +142,19 @@ export function GitPanel(props: IDockviewPanelProps) {
           <BranchPicker align="start" trigger={(open) => (
             <button type="button" onClick={open} className={`${small} h-[34px] justify-start gap-2 px-2.5`}>
               <GitBranch size={14} strokeWidth={1.75} className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate text-left text-[12.5px]">{status.branch ?? `HEAD détaché (${status.oid?.slice(0, 7) ?? "?"})`}</span>
+              <span className="min-w-0 flex-1 truncate text-left text-[12.5px]">{status.branch ?? tr("gitPanel.detached_head", { value: status.oid?.slice(0, 7) ?? "?" })}</span>
               {remote && <span className="font-mono text-[11px] text-text-muted">{remote}</span>}
               <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
             </button>
           )} />
           <div className="grid grid-cols-3 gap-1.5">
-            <Tooltip label={status.behind ? `Pull (${status.behind} commit${status.behind > 1 ? "s" : ""} à récupérer)` : "Pull"}>
+            <Tooltip label={status.behind ? trn("gitPanel.pull_behind", status.behind) : "Pull"}>
               <button type="button" disabled={busy} onClick={pull} className={small}><ArrowDown size={14} strokeWidth={1.75} className="shrink-0" />Pull{status.behind > 0 && <Count n={status.behind} />}</button>
             </Tooltip>
-            <Tooltip label={status.upstream ? "Push" : "Push (pas encore de branche distante : le panneau proposera de la publier)"}>
+            <Tooltip label={status.upstream ? "Push" : tr("gitPanel.push_no_remote_branch_yet")}>
               <button type="button" disabled={busy} onClick={push} className={small}><ArrowUp size={14} strokeWidth={1.75} className="shrink-0" />Push{status.ahead > 0 && <Count n={status.ahead} />}</button>
             </Tooltip>
-            <Tooltip label="Remiser les modifications (stash)">
+            <Tooltip label={tr("gitPanel.stash_changes")}>
               <button type="button" disabled={busy} onClick={() => stash(false)} className={small}>Stash</button>
             </Tooltip>
           </div>
@@ -174,28 +175,28 @@ export function GitPanel(props: IDockviewPanelProps) {
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
         <span className="flex-1 truncate">Git</span>
         {running > 0 && (
-          <Tooltip label="Arrêter l’opération Git en cours" side="bottom">
+          <Tooltip label={tr("gitPanel.stop_the_running_git_operation")} side="bottom">
             <button type="button" onClick={() => void cancelRunning().catch(fail)} className="flex h-6 items-center gap-1 rounded-md px-1.5 normal-case tracking-normal text-text-muted hover:bg-surface-hover hover:text-text">
-              <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />Annuler
+              <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />{tr("gitPanel.cancel")}
             </button>
           </Tooltip>
         )}
         {status && (
-          <Tooltip label="Historique" shortcut={shortcut("gitHistory")} side="bottom">
-            <IconButton aria-label="Historique" size="sm" variant="ghost" {...toolDrag("history")} onClick={history}><History size={14} strokeWidth={1.75} /></IconButton>
+          <Tooltip label={tr("gitPanel.history")} shortcut={shortcut("gitHistory")} side="bottom">
+            <IconButton aria-label={tr("gitPanel.history")} size="sm" variant="ghost" {...toolDrag("history")} onClick={history}><History size={14} strokeWidth={1.75} /></IconButton>
           </Tooltip>
         )}
-        <Tooltip label="Actualiser" side="bottom">
-          <IconButton aria-label="Actualiser" size="sm" variant="ghost" onClick={refreshGit}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("gitPanel.refresh")} side="bottom">
+          <IconButton aria-label={tr("gitPanel.refresh")} size="sm" variant="ghost" onClick={refreshGit}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>
         {status && (
           <DropdownMenu
             items={more}
             align="end"
-            label="Plus d’actions Git"
+            label={tr("gitPanel.more_git_actions")}
             trigger={(open) => (
-              <Tooltip label="Plus d’actions" side="bottom">
-                <IconButton aria-label="Plus d’actions Git" size="sm" variant="ghost" onClick={(e) => { void core.gitRemotes(windowLabel).then(setRemotes, fail); open(e); }}>
+              <Tooltip label={tr("gitPanel.more_actions")} side="bottom">
+                <IconButton aria-label={tr("gitPanel.more_git_actions")} size="sm" variant="ghost" onClick={(e) => { void core.gitRemotes(windowLabel).then(setRemotes, fail); open(e); }}>
                   <Ellipsis size={14} strokeWidth={1.75} />
                 </IconButton>
               </Tooltip>

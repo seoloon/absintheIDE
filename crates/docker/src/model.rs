@@ -1,4 +1,5 @@
 //! What the panels show: plain, serializable copies of the engine's answers.
+use absinthe_i18n::tr;
 use serde::Serialize;
 
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
@@ -121,8 +122,8 @@ impl From<bollard::errors::Error> for DockerError {
 pub fn confirm_remove(snapshot: &DockerSnapshot, id: &str, typed: &str) -> Result<(), DockerError> {
     match snapshot.containers.iter().find(|c| c.id == id || c.name == id) {
         Some(c) if c.name == typed => Ok(()),
-        Some(_) => Err(DockerError::Engine { message: "confirmation absente : le nom du conteneur est requis".into() }),
-        None => Err(DockerError::Engine { message: "conteneur inconnu".into() }),
+        Some(_) => Err(DockerError::Engine { message: tr!("rs.docker.model.missing_confirmation_the_container_name").into() }),
+        None => Err(DockerError::Engine { message: tr!("rs.docker.model.unknown_container").into() }),
     }
 }
 

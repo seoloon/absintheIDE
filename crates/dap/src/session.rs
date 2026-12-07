@@ -4,6 +4,7 @@
 //! (`Dap::request`): one that closes or reloads loses its pending answers, never the session. `Dap` methods post to
 //! the session's task; they never block.
 
+use absinthe_i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -39,7 +40,9 @@ const STDERR_CAP: usize = 2048;
 pub const REQUESTS: [&str; 12] = ["threads", "stackTrace", "scopes", "variables", "evaluate", "source", "continue", "next", "stepIn", "stepOut", "pause", "disconnect"];
 /// Requests after which the debuggee runs again: the core says so (`DebugContinued`), as adapters need not.
 const RESUMING: [&str; 4] = ["continue", "next", "stepIn", "stepOut"];
-const ENDED: &str = "la session de débogage est terminée";
+fn ended() -> &'static str {
+    tr!("rs.dap.session.the_debug_session_is_over")
+}
 
 /// How to start a debug adapter (`launch::adapter`).
 #[derive(Clone, Debug, PartialEq)]
@@ -165,17 +168,17 @@ impl Dap {
     /// Dropping the future (the window closed) leaves the session as it is.
     pub async fn request(&self, session: u64, command: &str, arguments: Value) -> Result<Value, String> {
         if !REQUESTS.contains(&command) {
-            return Err(format!("requête de débogage refusée : {command}"));
+            return Err(tr!("rs.dap.session.debug_request_refused", command = command));
         }
         // The session's end, not a message to pass on: the adapter would leave and the session look crashed.
         if command == "disconnect" {
-            return if self.post(session, Cmd::Stop(None)) { Ok(Value::Null) } else { Err(ENDED.into()) };
+            return if self.post(session, Cmd::Stop(None)) { Ok(Value::Null) } else { Err(ended().into()) };
         }
         let (reply, answer) = oneshot::channel();
         if !self.post(session, Cmd::Request { command: command.to_string(), arguments, reply }) {
-            return Err(ENDED.into());
+            return Err(ended().into());
         }
-        answer.await.unwrap_or_else(|_| Err(ENDED.into()))
+        answer.await.unwrap_or_else(|_| Err(ended().into()))
     }
 
     /// The project's breakpoints of `path` changed (`Breakpoints::set`, `toggle`, `shift`): every session of the
@@ -304,8 +307,8 @@ async fn connect_tcp(port: u16, exited: Option<&tokio::task::JoinHandle<()>>) ->
     loop {
         match TcpStream::connect(("127.0.0.1", port)).await {
             Ok(s) => return Ok(s),
-            Err(_) if exited.is_some_and(|h| h.is_finished()) => return Err("L'adaptateur de débogage s'est arrêté avant d'écouter sur son port.".into()),
-            Err(e) if Instant::now() >= deadline => return Err(format!("L'adaptateur de débogage n'écoute pas sur le port {port} : {e}")),
+            Err(_) if exited.is_some_and(|h| h.is_finished()) => return Err(tr!("rs.dap.session.the_debug_adapter_stopped_before").into()),
+            Err(e) if Instant::now() >= deadline => return Err(tr!("rs.dap.session.the_debug_adapter_is_not", port = port, e = e)),
             Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
         }
     }
@@ -319,8 +322,8 @@ impl Actor {
     fn launch(&self, args: &[String]) -> Result<Process, String> {
         let program = &self.start.adapter.program;
         self.dap.0.launcher.launch(program, args, &self.start.cwd).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => format!("« {program} » est introuvable : l'adaptateur de débogage n'est pas installé."),
-            _ => format!("« {program} » n'a pas pu démarrer : {e}"),
+            io::ErrorKind::NotFound => tr!("rs.dap.session.was_not_found_the_debug", program = program),
+            _ => tr!("rs.dap.session.could_not_start", program = program, e = e),
         })
     }
 
@@ -333,7 +336,7 @@ impl Actor {
             let (server, exited) = match self.server.clone() {
                 Some(s) => (s, None),
                 None => {
-                    let port = free_port().map_err(|e| format!("aucun port libre : {e}"))?;
+                    let port = free_port().map_err(|e| tr!("rs.dap.session.no_free_port", e = e))?;
                     let args: Vec<String> = self.start.adapter.args.iter().map(|a| a.replace("{port}", &port.to_string())).collect();
                     let p = self.launch(&args)?;
                     // codelldb's program writes where codelldb does (js-debug's process only says it listens).
@@ -500,10 +503,10 @@ impl Actor {
         match msg["type"].as_str() {
             Some("response") => {
                 let Some(pending) = msg["request_seq"].as_i64().and_then(|s| self.pending.remove(&s)) else { return Ok(()) };
-                let error = || msg.pointer("/body/error/format").or(msg.get("message")).and_then(Value::as_str).unwrap_or("échec sans message").to_string();
+                let error = || msg.pointer("/body/error/format").or(msg.get("message")).and_then(Value::as_str).unwrap_or(tr!("rs.dap.session.failed_without_a_message")).to_string();
                 let ok = msg["success"] == true;
                 match pending {
-                    Pending::Initialize if !ok => return Err(Some(format!("L'adaptateur de débogage a refusé l'initialisation : {}", error()))),
+                    Pending::Initialize if !ok => return Err(Some(tr!("rs.dap.session.the_debug_adapter_refused_initialization", a0 = error()))),
                     Pending::Initialize => {
                         self.capabilities = Some(msg["body"].clone());
                         let command = if self.start.request == Request::Attach { "attach" } else { "launch" };
@@ -523,7 +526,7 @@ impl Actor {
                         }
                         self.verified(&path, list);
                     }
-                    Pending::Start if !ok => return Err(Some(format!("L'adaptateur de débogage a refusé de démarrer le programme : {}", error()))),
+                    Pending::Start if !ok => return Err(Some(tr!("rs.dap.session.the_debug_adapter_refused_to", a0 = error()))),
                     Pending::Window { command, thread, reply } => {
                         if ok && RESUMING.contains(&command.as_str()) {
                             let all = msg.pointer("/body/allThreadsContinued").cloned().unwrap_or(Value::Bool(true));
@@ -558,7 +561,7 @@ impl Actor {
                     }
                     "continued" => self.continued(body),
                     "output" if body["category"] != "telemetry" => self.output(body),
-                    "exited" => self.output(json!({ "category": "console", "output": format!("Le programme s'est terminé (code {}).\n", body["exitCode"]) })),
+                    "exited" => self.output(json!({ "category": "console", "output": tr!("rs.dap.session.the_program_ended_code", a0 = body["exitCode"]) })),
                     "terminated" => return Err(None),
                     _ => {}
                 }
@@ -574,7 +577,7 @@ impl Actor {
                 self.seq += 1;
                 let mut response = json!({ "seq": self.seq, "type": "response", "request_seq": msg["seq"], "success": success, "command": command });
                 if !success {
-                    response["message"] = format!("« {command} » n'est pas pris en charge par AbsintheIDE.").into();
+                    response["message"] = tr!("rs.dap.session.is_not_supported_by_absintheide", command = command).into();
                 }
                 self.write(&response).await;
             }
@@ -595,7 +598,7 @@ impl Actor {
                 match cmd {
                     Cmd::FromAdapter(m) if m["type"] == "response" && m["request_seq"] == seq => return,
                     Cmd::Exited(_) => return,
-                    Cmd::Request { reply, .. } => drop(reply.send(Err(ENDED.into()))),
+                    Cmd::Request { reply, .. } => drop(reply.send(Err(ended().into()))),
                     // The program's last words, printed as it ends.
                     Cmd::Program(category, output) => self.output(json!({ "category": category, "output": output })),
                     Cmd::FromAdapter(m) if m["event"] == "output" && m["body"]["category"] != "telemetry" => self.output(m["body"].clone()),
@@ -613,7 +616,7 @@ impl Actor {
         self.server = None;
         for (_, p) in self.pending.drain() {
             if let Pending::Window { reply, .. } = p {
-                let _ = reply.send(Err(ENDED.into()));
+                let _ = reply.send(Err(ended().into()));
             }
         }
         self.dap.0.sessions.lock().unwrap().remove(&self.id);
@@ -685,7 +688,7 @@ impl Actor {
                 }
             }
             Cmd::Exited(error) => {
-                let mut message = "L'adaptateur de débogage s'est arrêté.".to_string();
+                let mut message = tr!("rs.dap.session.the_debug_adapter_stopped").to_string();
                 if let Some(e) = error {
                     message.push_str(&format!(" ({e})"));
                 }
@@ -929,7 +932,7 @@ mod tests {
         let last = events(&sink, |e| if let CoreEvent::DebugOutput { items, .. } = e { Some(Value::Array(items.clone())) } else { None });
         assert_eq!(last.last(), Some(&json!([{ "category": "stdout", "output": "bonjour\nadieu" }])), "printed while it stopped: kept");
         assert!(dap.sessions().is_empty());
-        assert_eq!(dap.request(id, "threads", json!({})).await.unwrap_err(), ENDED);
+        assert_eq!(dap.request(id, "threads", json!({})).await.unwrap_err(), ended());
         assert_eq!(fake.launches.load(Ordering::SeqCst), 1);
     }
 

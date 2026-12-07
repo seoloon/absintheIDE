@@ -7,6 +7,7 @@
 //! lines of the user's text, so `src-tauri` can turn them into a version-pinned `WorkspaceEdit` with positions
 //! `{ line, character: 0 }` (preflight F12).
 
+use absinthe_i18n::tr;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -142,9 +143,9 @@ pub enum ProposalError {
 impl std::fmt::Display for ProposalError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            ProposalError::Conflict(_) => "ce bloc a aussi été modifié de votre côté : comparez avant de choisir.",
-            ProposalError::Unknown(_) => "la proposition a changé depuis : relisez-la.",
-            ProposalError::WholeFile => "ce fichier se reçoit en entier, pas par blocs.",
+            ProposalError::Conflict(_) => tr!("rs.agents.proposals.you_also_changed_this_hunk"),
+            ProposalError::Unknown(_) => tr!("rs.agents.proposals.the_proposal_changed_since_read"),
+            ProposalError::WholeFile => tr!("rs.agents.proposals.this_file_is_taken_as"),
         })
     }
 }

@@ -30,13 +30,14 @@ import { useGit } from "./gitStore";
 import { acceptHunk, acceptIds, hunkAt, rejectHunk } from "../agents/reviewActions";
 import { idsOf } from "../agents/agentsStore";
 import { useDialogs } from "@coresys/cscl-ui";
+import { tr, trn } from "../lib/i18n.ts";
 
 /** A side's content: `raw` as git or the disk gives it (its line endings); `doc`/`version`: the core document. */
 interface Content extends FileText { raw: string; doc?: number; version?: number; proposal?: ProposalFile }
 
 const LARGE_BYTES = 5 * 1024 * 1024;
 const LARGE_LINES = 50_000;
-const kio = (c: Content) => (c.exists ? `${Math.max(1, Math.round(c.size / 1024))} Kio` : "absent");
+const kio = (c: Content) => (c.exists ? tr("diffPanel.kib", { value: Math.max(1, Math.round(c.size / 1024)) }) : "absent");
 const bytes = (text: string) => Array.from(new TextEncoder().encode(text));
 /** Revisions that move (the others are fixed): read again with each status. */
 const moving = (s: DiffSide) => s.kind === "rev" && ["HEAD", "INDEX", ":1", ":2", ":3"].includes(s.rev);
@@ -119,7 +120,7 @@ function narrowed(from: string, to: string): { from: number; to: number; insert:
   return { from: start, to: from.length - end, insert: next.slice(start, next.length - end) };
 }
 
-const PHRASES = EditorState.phrases.of({ "$ unchanged lines": "$ lignes inchangées", "$ more lines": "$ lignes de plus" });
+const PHRASES = EditorState.phrases.of({ "$ unchanged lines": tr("diffPanel.unchanged_lines"), "$ more lines": tr("diffPanel.more_lines") });
 
 /** The blocks, and the one under the cursor of the side last used (`-1`: none). */
 function atCursor(a: EditorView | null, b: EditorView, last: "a" | "b"): { chunks: readonly Chunk[]; current: number } {
@@ -378,7 +379,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       const now = await core.gitFileAt(windowLabel, "INDEX", filePath).catch(() => null);
       if (!now || (now.text ?? "") !== index) {
         setEpoch((n) => n + 1);
-        return void fail("L’index de ce fichier a changé depuis l’affichage du diff : il vient d’être relu, recommencez.");
+        return void fail(tr("diffPanel.this_file_s_index_changed"));
       }
       const content = action === "stage" ? stageHunk(index, b.state.doc.toString(), chunk) : unstageHunk(raws.current.left, index, chunk);
       await run({ kind: "stageContent", path: filePath, content: bytes(content) });
@@ -409,27 +410,27 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
     const chunk = currentChunk();
     const side = v === a ? left : right;
     const abs = side?.kind === "worktree" ? side.path : side?.kind === "rev" && root ? repoAbsolute(side.path, root) : null;
-    const blockLabel: Record<BlockAction, string> = { discard: "Rejeter le bloc", stage: "Indexer le bloc", unstage: "Désindexer le bloc" };
+    const blockLabel: Record<BlockAction, string> = { discard: tr("diffPanel.discard_hunk"), stage: tr("diffPanel.stage_hunk"), unstage: tr("diffPanel.unstage_hunk") };
     menu.open(e, [
-      { type: "item", icon: Scissors, key: "cut", label: "Couper", shortcut: shortcut("cut"), disabled: !canEdit || !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
-      { type: "item", icon: Copy, key: "copy", label: "Copier", shortcut: shortcut("copy"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", icon: ClipboardPaste, key: "paste", label: "Coller", shortcut: shortcut("paste"), disabled: !canEdit, onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
-      { type: "item", icon: TextSelect, key: "all", label: "Tout sélectionner", shortcut: shortcut("selectAll"), disabled: !v, onSelect: () => { if (v) { v.focus(); selectAll(v); } } },
-      { type: "item", icon: Search, key: "find", label: "Rechercher", shortcut: shortcut("find"), disabled: !v, onSelect: () => { if (v) { v.focus(); openSearchPanel(v); } } },
+      { type: "item", icon: Scissors, key: "cut", label: tr("diffPanel.cut"), shortcut: shortcut("cut"), disabled: !canEdit || !selected, onSelect: () => void copyText(selected, fail).then((ok) => ok && replace("", "delete.cut")) },
+      { type: "item", icon: Copy, key: "copy", label: tr("diffPanel.copy"), shortcut: shortcut("copy"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: ClipboardPaste, key: "paste", label: tr("diffPanel.paste"), shortcut: shortcut("paste"), disabled: !canEdit, onSelect: () => void pasteText((t) => replace(t, "input.paste"), fail) },
+      { type: "item", icon: TextSelect, key: "all", label: tr("diffPanel.select_all"), shortcut: shortcut("selectAll"), disabled: !v, onSelect: () => { if (v) { v.focus(); selectAll(v); } } },
+      { type: "item", icon: Search, key: "find", label: tr("diffPanel.find"), shortcut: shortcut("find"), disabled: !v, onSelect: () => { if (v) { v.focus(); openSearchPanel(v); } } },
       { type: "separator", key: "s-blocks" },
-      { type: "item", icon: ChevronUp, key: "prev", label: "Bloc précédent", shortcut: shortcut("prevChange"), disabled: !summary.chunks.length, onSelect: () => move(-1) },
-      { type: "item", icon: ChevronDown, key: "next", label: "Bloc suivant", shortcut: shortcut("nextChange"), disabled: !summary.chunks.length, onSelect: () => move(1) },
+      { type: "item", icon: ChevronUp, key: "prev", label: tr("diffPanel.previous_hunk"), shortcut: shortcut("prevChange"), disabled: !summary.chunks.length, onSelect: () => move(-1) },
+      { type: "item", icon: ChevronDown, key: "next", label: tr("diffPanel.next_hunk"), shortcut: shortcut("nextChange"), disabled: !summary.chunks.length, onSelect: () => move(1) },
       ...(review ? [
-        { type: "item", icon: Plus, key: "r-accept", label: "Accepter le bloc", shortcut: "Alt+Maj+A", disabled: !chunk, onSelect: () => void reviewAct("accept") } as MenuEntry,
-        { type: "item", icon: Undo2, key: "r-reject", label: "Rejeter le bloc", shortcut: "Alt+Maj+R", danger: true, disabled: !chunk, onSelect: () => void reviewAct("reject") } as MenuEntry,
+        { type: "item", icon: Plus, key: "r-accept", label: tr("diffPanel.accept_hunk"), shortcut: `Alt+${tr("keys.shift")}+A`, disabled: !chunk, onSelect: () => void reviewAct("accept") } as MenuEntry,
+        { type: "item", icon: Undo2, key: "r-reject", label: tr("diffPanel.reject_hunk"), shortcut: `Alt+${tr("keys.shift")}+R`, danger: true, disabled: !chunk, onSelect: () => void reviewAct("reject") } as MenuEntry,
       ] : []),
       ...actions.block.map((x): MenuEntry => ({ type: "item", icon: { discard: Undo2, stage: Plus, unstage: Minus }[x], key: x, label: blockLabel[x], danger: x === "discard", disabled: !chunk, onSelect: () => void blockAction(x) })),
-      ...(actions.file ? [{ type: "item", icon: actions.file === "stage" ? Plus : Minus, key: "file", label: actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index", onSelect: () => void fileAction() } as MenuEntry] : []),
+      ...(actions.file ? [{ type: "item", icon: actions.file === "stage" ? Plus : Minus, key: "file", label: actions.file === "stage" ? tr("diffPanel.stage_file") : tr("diffPanel.unstage"), onSelect: () => void fileAction() } as MenuEntry] : []),
       { type: "separator", key: "s-file" },
-      { type: "item", icon: FileTextIcon, key: "open", label: "Ouvrir le fichier", disabled: !abs, onSelect: () => abs && openFile(abs) },
+      { type: "item", icon: FileTextIcon, key: "open", label: tr("diffPanel.open_file"), disabled: !abs, onSelect: () => abs && openFile(abs) },
       { type: "separator", key: "s-mode" },
-      { type: "checkbox-item", key: "split", label: "Côte à côte", checked: mode === "split", onSelect: () => setMode("split") },
-      { type: "checkbox-item", key: "unified", label: "Unifié", checked: mode === "unified", onSelect: () => setMode("unified") },
+      { type: "checkbox-item", key: "split", label: tr("diffPanel.side_by_side"), checked: mode === "split", onSelect: () => setMode("split") },
+      { type: "checkbox-item", key: "unified", label: tr("diffPanel.unified"), checked: mode === "unified", onSelect: () => setMode("unified") },
     ]);
   };
 
@@ -450,7 +451,7 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
   const name = diffFileName(left, right);
   const type = fileType(name);
   const chunk = summary.chunks[summary.current];
-  const blockLabel: Record<BlockAction, string> = { discard: "Rejeter le bloc", stage: "Indexer le bloc", unstage: "Désindexer le bloc" };
+  const blockLabel: Record<BlockAction, string> = { discard: tr("diffPanel.discard_hunk"), stage: tr("diffPanel.stage_hunk"), unstage: tr("diffPanel.unstage_hunk") };
   const primary = actions.block.find((x) => x !== "discard");
 
   return (
@@ -465,52 +466,52 @@ export function DiffPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         {!binary && <span className="shrink-0 font-mono text-[12px] text-danger @max-[420px]:hidden">−{summary.removed}</span>}
         <span className="flex-1" />
         <div className="shrink-0 @max-[500px]:hidden">
-          <Segmented ariaLabel="Mode d’affichage" value={mode} onChange={setMode} options={[{ value: "split", label: "Côte à côte" }, { value: "unified", label: "Unifié" }]} />
+          <Segmented ariaLabel={tr("diffPanel.view_mode")} value={mode} onChange={setMode} options={[{ value: "split", label: tr("diffPanel.side_by_side") }, { value: "unified", label: tr("diffPanel.unified") }]} />
         </div>
-        <Tooltip label="Bloc précédent" shortcut={shortcut("prevChange")}>
-          <IconButton aria-label="Bloc précédent" className="size-7 rounded-md" disabled={!summary.chunks.length} onClick={() => move(-1)}><ChevronUp strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("diffPanel.previous_hunk")} shortcut={shortcut("prevChange")}>
+          <IconButton aria-label={tr("diffPanel.previous_hunk")} className="size-7 rounded-md" disabled={!summary.chunks.length} onClick={() => move(-1)}><ChevronUp strokeWidth={1.75} /></IconButton>
         </Tooltip>
-        <Tooltip label="Bloc suivant" shortcut={shortcut("nextChange")}>
-          <IconButton aria-label="Bloc suivant" className="size-7 rounded-md" disabled={!summary.chunks.length} onClick={() => move(1)}><ChevronDown strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("diffPanel.next_hunk")} shortcut={shortcut("nextChange")}>
+          <IconButton aria-label={tr("diffPanel.next_hunk")} className="size-7 rounded-md" disabled={!summary.chunks.length} onClick={() => move(1)}><ChevronDown strokeWidth={1.75} /></IconButton>
         </Tooltip>
         {review && (
           <>
-            <button type="button" onClick={() => void reviewAct("reject", true)} className="flex h-7 shrink-0 items-center rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap text-text-muted hover:bg-surface-hover hover:text-text">Tout rejeter</button>
-            <button type="button" onClick={() => void reviewAct("accept", true)} className="flex h-7 shrink-0 items-center rounded-md bg-accent px-2.5 text-[12px] font-medium whitespace-nowrap text-bg">Tout accepter</button>
+            <button type="button" onClick={() => void reviewAct("reject", true)} className="flex h-7 shrink-0 items-center rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap text-text-muted hover:bg-surface-hover hover:text-text">{tr("diffPanel.reject_all")}</button>
+            <button type="button" onClick={() => void reviewAct("accept", true)} className="flex h-7 shrink-0 items-center rounded-md bg-accent px-2.5 text-[12px] font-medium whitespace-nowrap text-bg">{tr("diffPanel.accept_all")}</button>
           </>
         )}
         {actions.file && (
           <button type="button" onClick={() => void fileAction()} className="flex h-7 shrink-0 items-center rounded-md border border-border bg-surface-raised px-2.5 text-[12px] font-medium whitespace-nowrap hover:bg-surface-hover">
-            {actions.file === "stage" ? "Indexer le fichier" : "Retirer de l’index"}
+            {actions.file === "stage" ? tr("diffPanel.stage_file") : tr("diffPanel.unstage")}
           </button>
         )}
       </div>
-      {large && <InlineBanner variant="warning" className="m-2" message="Fichier volumineux (plus de 5 Mio ou 50 000 lignes) : la comparaison est approximative." />}
+      {large && <InlineBanner variant="warning" className="m-2" message={tr("diffPanel.large_file_over_5_mib")} />}
       {error && <p className="px-4 py-2 text-[12px] text-danger">{error}</p>}
       {binary && contents ? (
-        <p className="flex flex-1 items-center justify-center text-[12.5px] text-text-muted">Fichier binaire : {kio(contents.left)} → {kio(contents.right)}</p>
+        <p className="flex flex-1 items-center justify-center text-[12.5px] text-text-muted">{tr("diffPanel.binary_file")}{" "}{kio(contents.left)} → {kio(contents.right)}</p>
       ) : (
         <div ref={host} className="selectable min-h-0 flex-1 overflow-hidden" onContextMenu={onContextMenu} />
       )}
       {review && !binary && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-[12px] text-text-muted">
-          <span>{summary.chunks.length === 0 ? "Plus rien à relire" : chunk ? `Bloc ${summary.current + 1} sur ${summary.chunks.length}${reviewBlock()?.conflict ? " · conflit" : ""}` : `${summary.chunks.length} bloc${summary.chunks.length > 1 ? "s" : ""}`}</span>
+          <span>{summary.chunks.length === 0 ? tr("diffPanel.nothing_left_to_review") : chunk ? tr("diffPanel.hunk_of", { value: summary.current + 1, length: summary.chunks.length, value2: reviewBlock()?.conflict ? tr("diffPanel.conflict_mark") : "" }) : trn("count.block", summary.chunks.length)}</span>
           <span className="flex-1" />
-          <Tooltip label="Rejeter le bloc" shortcut="Alt+Maj+R">
+          <Tooltip label={tr("diffPanel.discard_hunk")} shortcut={`Alt+${tr("keys.shift")}+R`}>
             <button type="button" disabled={!chunk} onClick={() => void reviewAct("reject")} className="flex h-7 items-center rounded-md px-2.5 font-medium text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-50">
-              {reviewBlock()?.conflict ? "Garder la mienne" : "Rejeter le bloc"}
+              {reviewBlock()?.conflict ? tr("diffPanel.keep_mine") : tr("diffPanel.reject_hunk")}
             </button>
           </Tooltip>
-          <Tooltip label="Accepter le bloc" shortcut="Alt+Maj+A">
+          <Tooltip label={tr("diffPanel.accept_hunk")} shortcut={`Alt+${tr("keys.shift")}+A`}>
             <button type="button" disabled={!chunk} onClick={() => void reviewAct("accept")} className="flex h-7 items-center rounded-md border border-border bg-surface-raised px-2.5 font-medium text-text hover:bg-surface-hover disabled:opacity-50">
-              {reviewBlock()?.conflict ? "Prendre celle de l’agent" : "Accepter le bloc"}
+              {reviewBlock()?.conflict ? tr("diffPanel.take_the_agent_s") : tr("diffPanel.accept_hunk")}
             </button>
           </Tooltip>
         </div>
       )}
       {actions.block.length > 0 && !binary && (
         <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-[12px] text-text-muted">
-          <span>{summary.chunks.length === 0 ? "Aucune différence" : chunk ? `Bloc ${summary.current + 1} sur ${summary.chunks.length}` : `${summary.chunks.length} bloc${summary.chunks.length > 1 ? "s" : ""} : placez le curseur dans l’un d’eux`}</span>
+          <span>{summary.chunks.length === 0 ? tr("diffPanel.no_difference") : chunk ? tr("diffPanel.hunk_of_2", { value: summary.current + 1, length: summary.chunks.length }) : trn("diffPanel.blocks_pick", summary.chunks.length)}</span>
           <span className="flex-1" />
           {actions.block.includes("discard") && (
             <button type="button" disabled={!chunk} onClick={() => void blockAction("discard")} className="flex h-7 items-center rounded-md px-2.5 font-medium text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-50">

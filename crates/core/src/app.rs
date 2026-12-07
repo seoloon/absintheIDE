@@ -142,6 +142,10 @@ impl App {
         self.workspaces.get_mut(&id)
     }
 
+    pub fn registries_mut(&mut self) -> impl Iterator<Item = &mut Registry> {
+        self.workspaces.values_mut().map(|w| &mut w.registry)
+    }
+
     pub fn workspaces(&self) -> impl Iterator<Item = &Workspace> {
         self.workspaces.values()
     }

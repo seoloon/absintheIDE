@@ -1,6 +1,7 @@
 //! Cargo: workspaces and their members (`members` globs, `exclude`), lone packages, targets (`bin`, `example`, `test`,
 //! `bench`: declared or found where Cargo looks), the Rust version (`rust-toolchain(.toml)`, else `rust-version`).
 
+use absinthe_i18n::tr;
 use toml::{Table, Value};
 
 use super::{join, word, CargoInfo, PackageManager, PmKind, ProjectProfile, Scan, Script, ScriptSource, Target};
@@ -178,12 +179,12 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
     let mut info = CargoInfo::default();
     for pk in &packages {
         // Names from the manifests and from file names: quoted, they stay one word of the line.
-        let Some(package) = word(p, "Paquet Cargo", &pk.name) else { continue };
+        let Some(package) = word(p, tr!("rs.detect.cargo_package"), &pk.name) else { continue };
         info.members.push(pk.name.clone());
         let script = |id: String, command: String| Script { id, label: command.clone(), command, cwd: pk.run_dir.clone(), source: ScriptSource::Cargo };
         p.scripts.push(script(format!("cargo:test:{}", pk.name), format!("cargo test -p {package}")));
         for t in targets(s, pk).await {
-            let Some(target) = word(p, "Cible Cargo", &t.name) else { continue };
+            let Some(target) = word(p, tr!("rs.detect.cargo_target"), &t.name) else { continue };
             let (sub, flag) = match t.kind.as_str() {
                 "bin" => ("run", "--bin"),
                 "example" => ("run", "--example"),

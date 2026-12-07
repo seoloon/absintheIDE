@@ -1,4 +1,5 @@
 import { fuzzyFilter, type FuzzyMatch } from "../commands/fuzzy.ts";
+import { tr } from "../lib/i18n.ts";
 
 // What the palette lists for what is typed (pure: tested). Prefixes: `>` commands, `@` symbols, `:` line.
 
@@ -6,8 +7,8 @@ export type Tab = "all" | "files" | "commands" | "scripts" | "symbols" | "projec
 export type Source = "scripts" | "commands" | "files" | "symbols" | "projects" | "agents" | "line";
 
 export const TABS: { id: Tab; label: string }[] = [
-  { id: "all", label: "Tout" }, { id: "files", label: "Fichiers" }, { id: "commands", label: "Commandes" },
-  { id: "scripts", label: "Scripts" }, { id: "symbols", label: "Symboles" }, { id: "projects", label: "Projets" }, { id: "agents", label: "Agents" },
+  { id: "all", label: tr("sources.all") }, { id: "files", label: tr("sources.files") }, { id: "commands", label: tr("sources.commands") },
+  { id: "scripts", label: "Scripts" }, { id: "symbols", label: tr("sources.symbols") }, { id: "projects", label: tr("sources.projects") }, { id: "agents", label: "Agents" },
 ];
 
 export interface Parsed {

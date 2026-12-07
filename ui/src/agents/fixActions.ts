@@ -9,6 +9,7 @@ import type { LocatedDiagnostic } from "../lsp/diagnosticText";
 import { agentsState, shownSession, selectSession } from "./agentsStore";
 import { startSession } from "./actions";
 import { buildFixPrompt, targetSession } from "./fixWithAgent";
+import { tr } from "../lib/i18n.ts";
 
 type Detected = [string, { state: string }];
 
@@ -21,7 +22,7 @@ export async function fixWithAgent(
     const t = await core.fileTextAt(windowLabel, path).catch(() => null);
     contents.set(path, (t?.text ?? "").split(/\r?\n/));
   }
-  await sendToAgent(dialogs, workspace, buildFixPrompt(diagnostics, workspace.root, (p) => contents.get(p) ?? []), showPanel, "Corrections");
+  await sendToAgent(dialogs, workspace, buildFixPrompt(diagnostics, workspace.root, (p) => contents.get(p) ?? []), showPanel, tr("fixActions.fixes"));
 }
 
 /** `prompt` to the project's ready session, else to a new one (`title`) with the first installed agent; the conversation
@@ -34,7 +35,7 @@ export async function sendToAgent(dialogs: DialogsValue, workspace: { id: number
     const wanted = settings().defaultAgent;
     const agent = (detected.find((d) => d[0] === wanted && ready(d)) ?? detected.find(ready))?.[0];
     if (!agent) {
-      await dialogs.confirm({ title: "Aucun agent installé", body: "Installez un agent (panneau Agents, « Agents détectés ») pour lui demander de corriger.", confirmLabel: "Fermer", destructive: false });
+      await dialogs.confirm({ title: tr("fixActions.no_agent_installed"), body: tr("fixActions.install_an_agent_agents_panel"), confirmLabel: tr("fixActions.close"), destructive: false });
       return null;
     }
     session = await startSession(dialogs, workspace.id, agent, title);
@@ -52,8 +53,8 @@ export async function waitReady(session: string): Promise<void> {
   for (let i = 0; i < 300; i++) {
     const s = agentsState().all.find((x) => x.id === session);
     if (!s || s.state.state === "ready") break;
-    if (s.state.state === "error" || s.state.state === "finished") throw new Error("La session n’a pas démarré.");
+    if (s.state.state === "error" || s.state.state === "finished") throw new Error(tr("fixActions.the_session_did_not_start"));
     await new Promise((r) => setTimeout(r, 100));
   }
-  if (agentsState().all.find((x) => x.id === session)?.state.state !== "ready") throw new Error("La session n’est pas prête : réessayez dans un instant.");
+  if (agentsState().all.find((x) => x.id === session)?.state.state !== "ready") throw new Error(tr("fixActions.the_session_is_not_ready"));
 }

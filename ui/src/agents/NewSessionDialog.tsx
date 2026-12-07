@@ -5,6 +5,7 @@ import { Button, TextField, useDialogs } from "@coresys/cscl-ui";
 import { AgentBadge } from "./AgentBadge";
 import { startSession } from "./actions";
 import { agentName, useAgentSpecs } from "./agentsStore";
+import { tr } from "../lib/i18n.ts";
 
 type Detected = [id: string, detection: { state: string }, latest: string | null];
 
@@ -34,9 +35,9 @@ export function NewSessionDialog({ workspace, onClose, onStarted }: { workspace:
   return (
     <AppModal onClose={onClose} labelledBy="new-session-title">
       <form className="flex w-[420px] max-w-full flex-col gap-4 p-6" onSubmit={(e) => { e.preventDefault(); void start(); }}>
-        <h1 id="new-session-title" className="text-base font-semibold">Nouvelle session</h1>
+        <h1 id="new-session-title" className="text-base font-semibold">{tr("newSessionDialog.new_session")}</h1>
         <div role="radiogroup" aria-label="Agent" className="flex flex-col gap-1.5">
-          {detected === null && <span className="text-xs text-text-muted">Recherche des agents…</span>}
+          {detected === null && <span className="text-xs text-text-muted">{tr("newSessionDialog.looking_for_agents")}</span>}
           {detected !== null && ordered.map((s) => (
             <button
               key={s.id} type="button" role="radio" aria-checked={chosen === s.id} disabled={!usable(s.id)} onClick={() => setAgent(s.id)}
@@ -44,14 +45,14 @@ export function NewSessionDialog({ workspace, onClose, onStarted }: { workspace:
             >
               <AgentBadge agent={s.id} />
               <span className="flex-1 text-[13px]">{agentName(s.id)}</span>
-              <span className="text-xs text-text-muted">{usable(s.id) ? (state(s.id) === "needsAuth" ? "non connecté" : "installé") : "absent"}</span>
+              <span className="text-xs text-text-muted">{usable(s.id) ? (state(s.id) === "needsAuth" ? tr("newSessionDialog.not_signed_in") : tr("newSessionDialog.installed")) : "absent"}</span>
             </button>
           ))}
         </div>
-        <TextField aria-label="Titre (facultatif)" placeholder="Titre (facultatif)" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <TextField aria-label={tr("newSessionDialog.title_optional")} placeholder={tr("newSessionDialog.title_optional")} value={title} onChange={(e) => setTitle(e.target.value)} />
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>Annuler</Button>
-          <Button type="submit" disabled={!chosen || busy}>Démarrer</Button>
+          <Button type="button" variant="secondary" onClick={onClose}>{tr("newSessionDialog.cancel")}</Button>
+          <Button type="submit" disabled={!chosen || busy}>{tr("newSessionDialog.start")}</Button>
         </div>
       </form>
     </AppModal>

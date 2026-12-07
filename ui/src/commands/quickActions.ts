@@ -2,6 +2,7 @@ import { conflictField, resolveConflict } from "../git/conflicts.ts";
 import { baseName, parentPath, relativePath } from "../lib/paths.ts";
 import { dependencyIn, dependencyKeyAt, depsView, updatesOf, type Dependency } from "../deps/depsStore.ts";
 import { commands, getCommand, registerCommand, type Command, type Ctx } from "./registry.ts";
+import { tr } from "../lib/i18n.ts";
 
 // Quick actions (conception phase 3 §5): `Alt+Entrée` lists, after the language server's corrections, the registry's
 // commands marked `quick` whose `when` holds where the cursor is. Each needs the editor it was asked from
@@ -19,10 +20,10 @@ export function setQuickWindow(w: QuickWindow): () => void {
 }
 
 const head = (ctx: Ctx) => ctx.editor?.view?.state.selection.main.head ?? 0;
-const quick = (c: Omit<Command, "category" | "quick">) => registerCommand({ ...c, category: "Actions rapides", quick: true });
+const quick = (c: Omit<Command, "category" | "quick">) => registerCommand({ ...c, category: tr("quickActions.quick_actions"), quick: true });
 
 // A modified Git block under the cursor (the margin's marks): the actions of its mini-diff.
-for (const [op, title] of [["discard", "Rejeter le bloc"], ["stage", "Indexer le bloc"], ["diff", "Afficher le diff"]] as const) {
+for (const [op, title] of [["discard", tr("quickActions.discard_hunk")], ["stage", tr("quickActions.stage_hunk")], ["diff", tr("quickActions.show_diff")]] as const) {
   quick({ id: `quick.hunk.${op}`, title, when: (ctx) => Boolean(ctx.gitHunk && ctx.editor?.hunk), run: (ctx) => ctx.editor?.hunk?.(op) });
 }
 
@@ -59,7 +60,7 @@ function scriptTask(ctx: Ctx): string | null {
   const id = `npm:${dir}:${name}`;
   return name !== null && ctx.profile?.scripts.some((s) => s.id === id) ? id : null;
 }
-quick({ id: "quick.runScript", title: "Exécuter le script", when: (ctx) => scriptTask(ctx) !== null, run: (ctx) => { const id = scriptTask(ctx); if (id) win?.runTask(id); } });
+quick({ id: "quick.runScript", title: tr("quickActions.run_script"), when: (ctx) => scriptTask(ctx) !== null, run: (ctx) => { const id = scriptTask(ctx); if (id) win?.runTask(id); } });
 
 // A dependency of a Cargo.toml or package.json under the cursor with a newer version (once « Vérifier les mises à jour »
 // ran): its command, shown and confirmed as in « Dépendances ». The compatible version first.
@@ -74,7 +75,7 @@ function dependencyUpdate(ctx: Ctx): { dep: Dependency; to: string } | null {
   return dep && to ? { dep, to } : null;
 }
 quick({
-  id: "quick.updateDependency", title: "Mettre à jour la dépendance", titleIn: (ctx) => `Mettre à jour vers ${dependencyUpdate(ctx)?.to ?? "…"}`,
+  id: "quick.updateDependency", title: tr("quickActions.update_dependency"), titleIn: (ctx) => tr("quickActions.update_to", { value: dependencyUpdate(ctx)?.to ?? "…" }),
   when: (ctx) => dependencyUpdate(ctx) !== null,
   run: (ctx) => { const u = dependencyUpdate(ctx); if (u) win?.updateDependency(u.dep, u.to); },
 });
@@ -85,7 +86,7 @@ const conflictAt = (ctx: Ctx) => {
   const at = head(ctx);
   return state?.field(conflictField, false)?.conflicts.find((c) => c.from <= at && at < c.to);
 };
-for (const [keep, title] of [["ours", "Garder la nôtre"], ["theirs", "Garder la leur"], ["both", "Garder les deux"]] as const) {
+for (const [keep, title] of [["ours", tr("quickActions.keep_ours")], ["theirs", tr("quickActions.keep_theirs")], ["both", tr("quickActions.keep_both")]] as const) {
   quick({
     id: `quick.conflict.${keep}`, title, when: (ctx) => Boolean(conflictAt(ctx)),
     run: (ctx) => {
@@ -99,7 +100,7 @@ for (const [keep, title] of [["ours", "Garder la nôtre"], ["theirs", "Garder la
 // A selection: « Rechercher dans le projet » takes it as its pattern (one line, as Ctrl+Maj+F); compare it.
 const selected = (ctx: Ctx) => (ctx.editor ? ctx.selection?.text : undefined);
 quick({
-  id: "quick.searchSelection", title: "Rechercher dans le projet", when: (ctx) => Boolean(selected(ctx) && !selected(ctx)!.includes("\n")),
+  id: "quick.searchSelection", title: tr("quickActions.search_in_project"), when: (ctx) => Boolean(selected(ctx) && !selected(ctx)!.includes("\n")),
   run: (ctx) => getCommand("shortcut.searchPanel")?.run(ctx),
 });
-quick({ id: "quick.compareClipboard", title: "Comparer avec le presse-papiers", when: (ctx) => Boolean(selected(ctx)), run: (ctx) => win?.compareWithClipboard(selected(ctx)!) });
+quick({ id: "quick.compareClipboard", title: tr("quickActions.compare_with_clipboard"), when: (ctx) => Boolean(selected(ctx)), run: (ctx) => win?.compareWithClipboard(selected(ctx)!) });

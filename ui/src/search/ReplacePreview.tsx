@@ -10,6 +10,7 @@ import { applyLocally, type EditOutcome } from "../lsp/applyEdit";
 import { openUris } from "../lsp/workspace";
 import { useWorkbench } from "../workbench/context";
 import { currentQuery, runSearch, snippetStart, useSearch, type FileMatches } from "./searchStore";
+import { tr, trn } from "../lib/i18n.ts";
 
 /** `absinthe_search::TextEdit`: UTF-16 columns of one line. */
 interface TextEdit { line: number; start: number; end: number; newText: string }
@@ -31,10 +32,10 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
     e.preventDefault();
     e.stopPropagation();
     const items: MenuEntry[] = [
-      { type: "item", icon: FileText, key: "open", label: "Ouvrir", onSelect: () => openFile(path) },
-      { type: "item", icon: Copy, key: "path", label: "Copier le chemin", onSelect: () => void copyText(path, fail) },
+      { type: "item", icon: FileText, key: "open", label: tr("replacePreview.open"), onSelect: () => openFile(path) },
+      { type: "item", icon: Copy, key: "path", label: tr("replacePreview.copy_path"), onSelect: () => void copyText(path, fail) },
     ];
-    if (line !== undefined) items.push({ type: "item", icon: Copy, key: "line", label: "Copier la ligne", onSelect: () => void copyText(line, fail) });
+    if (line !== undefined) items.push({ type: "item", icon: Copy, key: "line", label: tr("replacePreview.copy_line"), onSelect: () => void copyText(line, fail) });
     menu.open(e, items);
   };
   const s = useSearch();
@@ -70,15 +71,15 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
       onClose();
       void runSearch();
       const problems = [
-        ...r.skipped.map((p) => `changé depuis la recherche, non modifié : ${rel(p)}`),
-        ...r.unsaved.map((u) => `non enregistré, laissé ouvert : ${u}`),
-        ...missed.map((p) => `changé entre-temps, non modifié : ${rel(p)}`),
+        ...r.skipped.map((p) => tr("replacePreview.changed_since_the_search_not", { value: rel(p) })),
+        ...r.unsaved.map((u) => tr("replacePreview.not_saved_left_open", { u })),
+        ...missed.map((p) => tr("replacePreview.changed_meanwhile_not_modified", { value: rel(p) })),
       ];
       if (problems.length) {
         void dialogs.confirm({
-          title: "Remplacement appliqué en partie",
+          title: tr("replacePreview.replacement_partly_applied"),
           body: <ul className="selectable list-disc pl-4 text-[12.5px]">{problems.map((p) => <li key={p}>{p}</li>)}</ul>,
-          confirmLabel: "Fermer",
+          confirmLabel: tr("replacePreview.close"),
           destructive: false,
         });
       }
@@ -91,14 +92,13 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
   return (
     <AppModal onClose={() => !busy && onClose()} labelledBy="replace-preview-title" className="max-w-[760px]">
       <div className="flex max-h-[80vh] w-full flex-col gap-3 p-2">
-        <h1 id="replace-preview-title" className="text-base font-semibold">Remplacer dans {files.length > 1 ? `${files.length} fichiers` : rel(files[0]?.path ?? "")}</h1>
+        <h1 id="replace-preview-title" className="text-base font-semibold">{tr("replacePreview.replace_in")}{" "}{files.length > 1 ? tr("replacePreview.files", { count: files.length }) : rel(files[0]?.path ?? "")}</h1>
         <p className="text-[12.5px] text-text-muted">
-          « <span className="font-mono text-text">{query.pattern}</span> » par {replacement ? <>« <span className="font-mono text-text">{replacement}</span> »</> : "rien (suppression)"}.
-          Les fichiers fermés sont enregistrés ; les documents ouverts sont modifiés comme une frappe (Ctrl+Z dans cette fenêtre).
+          {tr("quote.open")}<span className="font-mono text-text">{query.pattern}</span>{tr("quote.close")}{" "}{tr("replacePreview.by")}{" "}{replacement ? <>{tr("quote.open")}<span className="font-mono text-text">{replacement}</span>{tr("quote.close")}</> : tr("replacePreview.nothing")}{tr("replacePreview.closed_files_are_saved_open")}
         </p>
         <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-surface p-1.5">
-          {!plan && !error && <p className="flex items-center gap-2 px-2 py-1 text-[12px] text-text-muted"><LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />Préparation de l’aperçu…</p>}
-          {plan?.skipped.map((p) => <p key={p} className="px-2 py-1 text-[12px] text-accent-2">Changé depuis la recherche, laissé de côté : {rel(p)}</p>)}
+          {!plan && !error && <p className="flex items-center gap-2 px-2 py-1 text-[12px] text-text-muted"><LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />{tr("replacePreview.preparing_the_preview")}</p>}
+          {plan?.skipped.map((p) => <p key={p} className="px-2 py-1 text-[12px] text-accent-2">{tr("replacePreview.changed_since_the_search_left")}{" "}{rel(p)}</p>)}
           {plan?.files.map((f) => {
             const keys = f.edits.map((e) => key(f.path, e));
             const on = keys.filter((k) => !off.has(k)).length;
@@ -132,10 +132,10 @@ export function ReplacePreview({ files, onClose }: { files: FileMatches[]; onClo
         </div>
         {error && <p className="selectable whitespace-pre-wrap break-words text-[12px] text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Annuler</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>{tr("replacePreview.cancel")}</Button>
           <Button type="button" disabled={busy || count === 0} onClick={() => void apply()}>
             {busy && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}
-            Remplacer {count} occurrence{count > 1 ? "s" : ""}{chosen.length > 1 ? ` dans ${chosen.length} fichiers` : ""}
+            {tr("replacePreview.replace")}{" "}{trn("count.occurrence", count)}{chosen.length > 1 ? tr("replacePreview.in_files", { length: chosen.length }) : ""}
           </Button>
         </div>
       </div>

@@ -1,10 +1,11 @@
 import type { LspDiagnostic } from "./diagnostics.ts";
 import { isUnder, severityOf, type Severity } from "./problems.ts";
+import { tr } from "../lib/i18n.ts";
 
 /** A diagnostic of a file; `line`: the text of its first line, to copy « avec le code ». */
 export interface LocatedDiagnostic { path: string; diagnostic: LspDiagnostic; line?: string }
 
-const SEVERITY: Record<Severity, string> = { error: "erreur", warning: "avertissement", info: "info" };
+const SEVERITY: Record<Severity, string> = { error: tr("severity.error"), warning: tr("severity.warning"), info: "info" };
 
 /** The one copy format of diagnostics (menus, error card; Phase 4 sends it to the agent):
  * `src/main.rs:12:5: erreur[E0308] (rustc) message`, one line each, sorted by file then position. */

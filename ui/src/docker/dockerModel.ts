@@ -1,3 +1,4 @@
+import { language } from "../lib/i18n.ts";
 // What the Docker panel shows, and the pure functions that shape it (kept apart from the store: no Tauri here).
 export interface DockerPort { private: number; public: number | null; ip: string | null }
 export interface DockerContainer {
@@ -61,6 +62,6 @@ export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, 
 /** `HH:MM:SS` of an engine timestamp (`2026-12-06T14:31:02.123456789Z`), in the local zone. */
 export function logTime(ts: string): string {
   const d = new Date(ts.replace(/(\.\d{3})\d*/, "$1"));
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("fr-FR", { hour12: false });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(language, { hour12: false });
 }
 

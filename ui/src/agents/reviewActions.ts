@@ -8,6 +8,7 @@ import { flushAll } from "../editor/collab";
 import { ACCEPTED_EVENT } from "./AcceptedMarks";
 
 import { hunkAt as _h, type Hunk } from "./reviewHunks.ts";
+import { tr } from "../lib/i18n.ts";
 export { _h as hunkAt };
 export type { Hunk };
 
@@ -17,9 +18,9 @@ export async function acceptHunk(dialogs: DialogsValue, windowLabel: string, ses
   let take = false;
   if (h.conflict) {
     const ok = await dialogs.confirm({
-      title: "Prendre la version de l’agent ?",
-      body: `Vous avez modifié cette région depuis la proposition. La version de l’agent remplacera :\n\n${h.userText.slice(0, 400) || "(rien)"}`,
-      confirmLabel: "Prendre celle de l’agent",
+      title: tr("reviewActions.take_the_agent_s_version"),
+      body: tr("reviewActions.you_changed_this_region_since", { value: h.userText.slice(0, 400) || tr("reviewActions.nothing") }),
+      confirmLabel: tr("reviewActions.take_the_agent_s"),
       destructive: true,
     });
     if (ok !== true) return false;
@@ -36,8 +37,8 @@ export async function acceptIds(dialogs: DialogsValue, windowLabel: string, sess
   if (out.accepted.length) window.dispatchEvent(new Event(ACCEPTED_EVENT));
   const missed: string[] = [];
   for (const l of out.local) if (!(await applyLocally(l).catch(() => false))) missed.push(l.uri);
-  const problems = [...out.errors, ...out.unsaved.map((u) => `non enregistré, laissé ouvert : ${u}`), ...missed.map((u) => `changé entre-temps, non modifié : ${u}`)];
-  if (problems.length) await dialogs.confirm({ title: "Bloc accepté en partie", body: problems.join("\n"), confirmLabel: "Fermer", destructive: false });
+  const problems = [...out.errors, ...out.unsaved.map((u) => tr("reviewActions.not_saved_left_open", { u })), ...missed.map((u) => tr("reviewActions.changed_meanwhile_not_modified", { u }))];
+  if (problems.length) await dialogs.confirm({ title: tr("reviewActions.hunk_partly_accepted"), body: problems.join("\n"), confirmLabel: tr("reviewActions.close"), destructive: false });
   return out.accepted.length > 0;
 }
 

@@ -12,18 +12,18 @@ import { useShortcutLabel } from "../workbench/shortcuts";
 import { xtermTheme } from "../terminal/xtermTheme";
 import { appendNew } from "./OutputPanel";
 import { blockedLabel, RESTRICTED, useRestricted } from "../project/projectStore";
+import { tr, trn } from "../lib/i18n.ts";
 
 /** Like the core's copy of the output (256 KiB). */
 const CAP = 256 * 1024;
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const HIDE_CURSOR = "\x1b[?25l";
 
-const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
 /** `Ctrl+F9`, « Compiler avec Cargo » and « Valider » (`check`): a command already running shows in the panel; any
  * other failure goes to `fail`. */
 export const buildWithCargo = (windowLabel: string, fail: Fail, command: "build" | "check" = "build") =>
-  void core.cargoRun(windowLabel, command).catch((e) => { if (!String(e).includes("déjà en cours")) fail(e); });
+  void core.cargoRun(windowLabel, command).catch((e) => { if (!String(e).includes(tr("cargoPanel.already_running"))) fail(e); });
 
 /** « Cargo » (bottom panel, jet-01): the project's build, check or clippy as cargo prints it (read-only terminal, colours
  * kept), its tool bar, and its result. Diagnostics go to « Problèmes »; tests and formatting run in a terminal. */
@@ -118,16 +118,16 @@ export function CargoPanel(props: IDockviewPanelProps) {
     // Without colours, and without cargo's progress bar (lines it rewrote after a carriage return).
     const all = output.current.replace(ANSI, "").split("\n").map((l) => l.slice(l.lastIndexOf("\r") + 1)).join("\n");
     menu.open(e, [
-      { type: "item", icon: Copy, key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", icon: Copy, key: "all", label: "Copier toute la sortie", disabled: !all.trim(), onSelect: () => void copyText(all, fail) },
-      { type: "item", icon: Eraser, key: "clear", label: "Effacer l’affichage", disabled: !all, onSelect: () => { term.clear(); term.write("\x1b[2J\x1b[H"); output.current = ""; } },
+      { type: "item", icon: Copy, key: "sel", label: tr("cargoPanel.copy_selection"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: Copy, key: "all", label: tr("cargoPanel.copy_all_output"), disabled: !all.trim(), onSelect: () => void copyText(all, fail) },
+      { type: "item", icon: Eraser, key: "clear", label: tr("cargoPanel.clear_view"), disabled: !all, onSelect: () => { term.clear(); term.write("\x1b[2J\x1b[H"); output.current = ""; } },
       { type: "separator", key: "s" },
       {
         type: "item", icon: RotateCw, key: "again", disabled: !last || running || blocked,
-        label: blockedLabel(last ? `Relancer « ${run!.command} »` : "Relancer la dernière commande", blocked), shortcut: last === "build" ? shortcut("cargoBuild") : undefined,
+        label: blockedLabel(last ? tr("cargoPanel.rerun", { command: run!.command }) : tr("cargoPanel.rerun_the_last_command"), blocked), shortcut: last === "build" ? shortcut("cargoBuild") : undefined,
         onSelect: () => last && void core.cargoRun(windowLabel, last).catch(fail),
       },
-      { type: "item", icon: OctagonX, key: "stop", label: "Arrêter", disabled: !running, onSelect: stop },
+      { type: "item", icon: OctagonX, key: "stop", label: tr("cargoPanel.stop"), disabled: !running, onSelect: stop },
     ]);
   };
 
@@ -148,15 +148,15 @@ export function CargoPanel(props: IDockviewPanelProps) {
     </Tooltip>
   );
 
-  const counts = run && [run.errors && plural(run.errors, "erreur", "erreurs"), run.warnings && plural(run.warnings, "avertissement", "avertissements")].filter(Boolean).join(" · ");
+  const counts = run && [run.errors && trn("count.errors_word", run.errors), run.warnings && trn("count.warning", run.warnings)].filter(Boolean).join(" · ");
   return (
     <div className="flex h-full flex-col bg-surface">
       <div className="@container flex h-9 shrink-0 items-center gap-1 pl-2 pr-2.5">
-        {tool("Compiler", "Compiler (cargo build)", Hammer, () => cargo("build"), { shortcut: shortcut("cargoBuild"), disabled: running, blocked })}
-        {tool("Clippy", "Analyser avec Clippy (cargo clippy)", Paperclip, () => cargo("clippy"), { disabled: running, blocked })}
-        {tool("Tester", "Lancer les tests dans un terminal (cargo test)", FlaskConical, () => inTerminal(["test"]), { blocked })}
-        {tool("Formater", "Formater le code (cargo fmt)", TextAlignStart, () => inTerminal(["fmt"]), { blocked })}
-        {tool("Arrêter", "Arrêter la commande en cours", Square, stop, { disabled: !running })}
+        {tool(tr("cargoPanel.build"), tr("cargoPanel.build_cargo_build"), Hammer, () => cargo("build"), { shortcut: shortcut("cargoBuild"), disabled: running, blocked })}
+        {tool("Clippy", tr("cargoPanel.analyze_with_clippy_cargo_clippy"), Paperclip, () => cargo("clippy"), { disabled: running, blocked })}
+        {tool(tr("cargoPanel.test"), tr("cargoPanel.run_tests_in_a_terminal"), FlaskConical, () => inTerminal(["test"]), { blocked })}
+        {tool(tr("cargoPanel.format"), tr("cargoPanel.format_code_cargo_fmt"), TextAlignStart, () => inTerminal(["fmt"]), { blocked })}
+        {tool(tr("cargoPanel.stop"), tr("cargoPanel.stop_the_running_command"), Square, stop, { disabled: !running })}
         <span className="flex-1" />
         {run && (
           <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[11.5px] text-text-muted">
@@ -166,7 +166,7 @@ export function CargoPanel(props: IDockviewPanelProps) {
                 ? <CircleCheck size={14} strokeWidth={1.75} className="shrink-0 text-accent" />
                 : <CircleX size={14} strokeWidth={1.75} className="shrink-0 text-danger" />}
             <span className="font-mono text-[11px] text-text">{run.command}</span>
-            <span className="truncate">{running ? "en cours…" : run.success ? "terminé" : "échec"}{counts ? ` · ${counts}` : ""}</span>
+            <span className="truncate">{running ? tr("cargoPanel.running") : run.success ? tr("cargoPanel.done") : tr("cargoPanel.failed")}{counts ? ` · ${counts}` : ""}</span>
           </span>
         )}
       </div>

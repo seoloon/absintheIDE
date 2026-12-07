@@ -10,6 +10,7 @@ import { useWorkbench } from "../workbench/context";
 import { GIT_OUTPUT } from "../git/gitStore";
 import { useKeybindings } from "../workbench/shortcuts";
 import { CONFIG, failure, projectServers, selectOutput, serverId, serverRoot, stateLabel, useOutputEntry, useServers } from "./ServerStatus";
+import { tr } from "../lib/i18n.ts";
 
 /** The « Sortie » entry of a `keybindings.json` the IDE could not use (entirely or in part). */
 const KEYBINDINGS = "keybindings.json";
@@ -95,13 +96,13 @@ export function OutputPanel(props: IDockviewPanelProps) {
     const sel = window.getSelection();
     const selected = sel && body.current?.contains(sel.anchorNode) ? sel.toString() : "";
     menu.open(e, [
-      { type: "item", icon: Copy, key: "sel", label: "Copier la sélection", disabled: !selected, onSelect: () => void copyText(selected, fail) },
-      { type: "item", icon: Copy, key: "all", label: "Copier tout le journal", disabled: !text, onSelect: () => void copyText(text, fail) },
-      ...(entry === GIT_OUTPUT || entry === AGENTS_OUTPUT ? [{ type: "item", icon: Eraser, key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const] : []),
+      { type: "item", icon: Copy, key: "sel", label: tr("outputPanel.copy_selection"), disabled: !selected, onSelect: () => void copyText(selected, fail) },
+      { type: "item", icon: Copy, key: "all", label: tr("outputPanel.copy_the_whole_log"), disabled: !text, onSelect: () => void copyText(text, fail) },
+      ...(entry === GIT_OUTPUT || entry === AGENTS_OUTPUT ? [{ type: "item", icon: Eraser, key: "clear", label: tr("outputPanel.clear_view"), disabled: !text, onSelect: clearLog } as const] : []),
       ...(state ? [
-        { type: "item", icon: Eraser, key: "clear", label: "Effacer l’affichage", disabled: !text, onSelect: clearLog } as const,
+        { type: "item", icon: Eraser, key: "clear", label: tr("outputPanel.clear_view"), disabled: !text, onSelect: clearLog } as const,
         { type: "separator", key: "s" } as const,
-        { type: "item", icon: RotateCw, key: "restart", label: "Redémarrer le serveur", onSelect: () => void core.lspRestart(entry!).catch(fail) } as const,
+        { type: "item", icon: RotateCw, key: "restart", label: tr("outputPanel.restart_server"), onSelect: () => void core.lspRestart(entry!).catch(fail) } as const,
       ] : []),
     ]);
   };
@@ -114,7 +115,7 @@ export function OutputPanel(props: IDockviewPanelProps) {
             className="shrink-0"
             items={items}
             trigger={(open) => (
-              <button type="button" aria-label="Choisir la sortie" onClick={open} className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
+              <button type="button" aria-label={tr("outputPanel.choose_output")} onClick={open} className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[12.5px] text-text hover:bg-surface-hover">
                 {name(entry)}<ChevronDown size={14} strokeWidth={1.75} className="text-text-muted" />
               </button>
             )}
@@ -123,7 +124,7 @@ export function OutputPanel(props: IDockviewPanelProps) {
         {state && <span className={`shrink-0 text-[11.5px] ${state.kind === "failed" ? "text-danger" : "text-text-muted"}`}>{stateLabel(state)}</span>}
         {state && failure(state) && <span title={failure(state)!} className="min-w-0 truncate text-[11.5px] text-text-muted">{failure(state)}</span>}
         <span className="flex-1" />
-        {state && <Button size="sm" variant="secondary" onClick={() => void core.lspRestart(entry!)}>Redémarrer</Button>}
+        {state && <Button size="sm" variant="secondary" onClick={() => void core.lspRestart(entry!)}>{tr("outputPanel.restart")}</Button>}
       </div>
       <pre
         ref={body}
@@ -131,7 +132,7 @@ export function OutputPanel(props: IDockviewPanelProps) {
         onScroll={(e) => { const el = e.currentTarget; if (el.clientHeight) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4; }}
         className="selectable min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-4 pb-2.5 font-mono text-[12px] leading-[19px] text-text"
       >
-        {entry ? text || <span className="text-text-muted">Aucune sortie pour l’instant.</span> : <span className="text-text-muted">Aucun serveur de langage n’a démarré dans ce projet.</span>}
+        {entry ? text || <span className="text-text-muted">{tr("outputPanel.no_output_yet")}</span> : <span className="text-text-muted">{tr("outputPanel.no_language_server_has_started")}</span>}
       </pre>
       {menu.element}
     </div>

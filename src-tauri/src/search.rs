@@ -1,6 +1,7 @@
 //! « Rechercher » (conception phase 3 §4): a window's search runs in the core, its results reach that window in
 //! batches every 50 ms; a new search of the window cancels the one before. « Remplacer » goes through the edit path of
 //! renames (`apply_workspace_edit`): whole or not at all, undoable in the window that replaces.
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -64,8 +65,8 @@ impl Searches {
 
 fn project(core: &Core, window: &WindowId) -> Result<(WorkspaceId, PathBuf), String> {
     let a = core.app.lock().unwrap();
-    let ws = a.workspace_of(window).ok_or("fenêtre sans projet")?;
-    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or("projet fermé")?))
+    let ws = a.workspace_of(window).ok_or(tr!("rs.app.search.window_without_a_project"))?;
+    Ok((ws, a.workspace(ws).map(|w| w.root.clone()).ok_or(tr!("rs.app.search.project_closed"))?))
 }
 
 /// Starts a search in `window`'s project; its results come as `searchResults` events with the returned id. An empty
@@ -95,7 +96,7 @@ pub async fn search_start(app: AppHandle, core: State<'_, Core>, window: WindowI
         }
     };
     if let Some((alias, posix)) = absinthe_core::host::split_virtual(&root) {
-        let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté"))?;
+        let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| tr!("rs.app.search.the_host_is_not_connected", alias = alias))?;
         tauri::async_runtime::spawn(async move {
             let run = async { if query.pattern.is_empty() { Ok(Default::default()) } else { absinthe_remote::search::search(&conn, &alias, &posix, &query).await } };
             let result = tokio::select! { r = run => Some(r), () = cancel.cancelled() => None };
@@ -127,7 +128,7 @@ pub async fn search_start(app: AppHandle, core: State<'_, Core>, window: WindowI
         let mut tick = tokio::time::interval(Duration::from_millis(50));
         let result = loop {
             tokio::select! {
-                s = &mut search => break s.unwrap_or_else(|e| Err(format!("la recherche s'est arrêtée sur une erreur interne : {e}"))),
+                s = &mut search => break s.unwrap_or_else(|e| Err(tr!("rs.app.search.the_search_stopped_on_an", e = e))),
                 _ = tick.tick() => send(false, false, None),
             }
         };
@@ -190,7 +191,7 @@ async fn plan(core: &Core, window: &WindowId, query: &Query, files: Vec<FileChoi
     for f in files {
         let path = PathBuf::from(&f.path);
         if !is_within(&root, &path) {
-            return Err(format!("{} est hors du projet", path.display()));
+            return Err(tr!("rs.app.search.is_outside_the_project", a0 = path.display()));
         }
         let open = {
             let a = core.app.lock().unwrap();

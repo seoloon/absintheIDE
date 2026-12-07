@@ -1,5 +1,6 @@
 //! Language servers (ADR 0007): the core's `absinthe_lsp::Lsp`, the commands windows use to reach it,
 //! and the hooks that tell servers about the core's documents (open, change, save, close).
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,7 +40,7 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
     let (user, unreadable) = match std::fs::read_to_string(&file) {
         Ok(text) => (Some(text), None),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
-        Err(e) => (None, Some(format!("languages.toml illisible : {e}"))),
+        Err(e) => (None, Some(tr!("rs.app.lsp.unreadable_languages_toml", e = e))),
     };
     let (mut registry, invalid) = Registry::load(user.as_deref());
     for module in absinthe_lsp::resolve::retire_outdated(&registry, servers) {
@@ -53,7 +54,7 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
         let languages: Vec<String> = crate::plugins::merged(&data).languages.into_iter().map(|l| l.item).collect();
         registry.add_plugins(&languages);
     }
-    let error = unreadable.or(invalid).map(|e| format!("{}\n{e}\nLes réglages par défaut sont utilisés.", file.display()));
+    let error = unreadable.or(invalid).map(|e| tr!("rs.app.lsp.the_default_settings_are_used", a0 = file.display(), e = e));
     // Asked at each server launch; the list is copied, not locked while links are resolved.
     // Called off the async threads (`Place::of` reads the disk); the list is only compared.
     let trusted = Arc::new(move |root: &Path| {
@@ -70,7 +71,7 @@ struct HostLauncher {
 
 fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLauncher, String>> {
     let (alias, _) = absinthe_core::host::split_virtual(cwd)?;
-    Some(absinthe_remote::host::connection(&alias).map(|conn| absinthe_remote::lsp::RemoteLauncher { conn }).ok_or_else(|| format!("l'hôte « {alias} » n'est pas connecté")))
+    Some(absinthe_remote::host::connection(&alias).map(|conn| absinthe_remote::lsp::RemoteLauncher { conn }).ok_or_else(|| tr!("rs.app.lsp.the_host_is_not_connected", alias = alias)))
 }
 
 impl absinthe_lsp::process::Launcher for HostLauncher {
@@ -198,7 +199,7 @@ pub fn opened(core: &Core, ws: WorkspaceId, snapshot: DocSnapshot, path: &Path) 
 /// A message from `window`'s LSP client of channel `server`. Sent one at a time by the window (order matters).
 #[tauri::command]
 pub async fn lsp_send(app: AppHandle, core: State<'_, Core>, window: WindowId, server: String, message: String) -> Result<(), String> {
-    let msg: Value = serde_json::from_str(&message).map_err(|e| format!("message LSP illisible : {e}"))?;
+    let msg: Value = serde_json::from_str(&message).map_err(|e| tr!("rs.app.lsp.unreadable_lsp_message", e = e))?;
     if msg["method"] == "textDocument/formatting"
         && let Some(job) = prettier_job(&core, &window, &msg).await
     {
@@ -256,7 +257,7 @@ impl PrettierJob {
             a.workspace(self.ws).and_then(|w| w.docs.get(w.docs.id_for(&self.path)?)).map(|d| d.version())
         };
         if now != Some(self.version) {
-            return reply(Err((-32801, "le document a changé pendant le formatage".into())));
+            return reply(Err((-32801, tr!("rs.app.lsp.the_document_changed_during_formatting").into())));
         }
         reply(Ok(Value::Array(absinthe_lsp::prettier::edits(&self.text, &formatted))))
     }
@@ -269,8 +270,8 @@ impl PrettierJob {
         cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = cmd.spawn().map_err(|e| format!("Prettier n'a pas pu démarrer ({}) : {e}", self.node.display()))?;
-        let mut stdin = child.stdin.take().ok_or("Prettier : entrée indisponible")?;
+        let mut child = cmd.spawn().map_err(|e| tr!("rs.app.lsp.prettier_could_not_start", a0 = self.node.display(), e = e))?;
+        let mut stdin = child.stdin.take().ok_or(tr!("rs.app.lsp.prettier_input_unavailable"))?;
         let text = self.text.clone();
         // Written while the output is read: a big file would fill both pipes otherwise.
         let writing = tokio::spawn(async move { stdin.write_all(text.as_bytes()).await });
@@ -278,14 +279,14 @@ impl PrettierJob {
         // waiting for « Formater à l'enregistrement » goes on with the text as it is).
         let out = tokio::time::timeout(std::time::Duration::from_secs(8), child.wait_with_output())
             .await
-            .map_err(|_| "Prettier n'a pas répondu en 8 s".to_string())?
-            .map_err(|e| format!("Prettier : {e}"))?;
+            .map_err(|_| tr!("rs.app.lsp.prettier_did_not_answer_within").to_string())?
+            .map_err(|e| tr!("rs.prettier.error", e = e))?;
         let _ = writing.await;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("Prettier : {}", err.trim().lines().take(8).collect::<Vec<_>>().join("\n")));
+            return Err(tr!("rs.prettier.error", e = err.trim().lines().take(8).collect::<Vec<_>>().join("\n")));
         }
-        String::from_utf8(out.stdout).map_err(|_| "Prettier : sortie illisible (pas en UTF-8)".into())
+        String::from_utf8(out.stdout).map_err(|_| tr!("rs.app.lsp.prettier_unreadable_output_not_utf").into())
     }
 }
 
@@ -308,11 +309,11 @@ pub async fn lsp_diagnostics(core: State<'_, Core>) -> Result<Vec<Diagnostics>, 
 pub async fn lsp_lines(core: State<'_, Core>, window: WindowId, path: PathBuf, lines: Vec<usize>) -> Result<Vec<String>, String> {
     let (root, open) = {
         let a = core.app.lock().unwrap();
-        let w = a.workspace_of(&window).and_then(|ws| a.workspace(ws)).ok_or("fenêtre sans projet")?;
+        let w = a.workspace_of(&window).and_then(|ws| a.workspace(ws)).ok_or(tr!("rs.app.lsp.window_without_a_project"))?;
         (w.root.clone(), w.docs.id_for(&path).and_then(|id| w.docs.get(id)).map(|d| d.rope().to_string()))
     };
     if !absinthe_core::project::is_within(&root, &path) {
-        return Err(format!("{} est hors du projet", path.display()));
+        return Err(tr!("rs.app.lsp.is_outside_the_project", a0 = path.display()));
     }
     let text = match open {
         Some(text) => text,
@@ -331,7 +332,7 @@ const SYMBOLS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 pub async fn lsp_workspace_symbols(core: State<'_, Core>, window: WindowId, query: String) -> Result<Vec<absinthe_lsp::symbols::Symbol>, String> {
     let root = {
         let a = core.app.lock().unwrap();
-        a.workspace_of(&window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or("fenêtre sans projet")?
+        a.workspace_of(&window).and_then(|ws| a.workspace(ws)).map(|w| w.root.clone()).ok_or(tr!("rs.app.lsp.window_without_a_project"))?
     };
     Ok(core.lsp.workspace_symbols(&root, &query, SYMBOLS_TIMEOUT).await)
 }
@@ -358,7 +359,7 @@ pub async fn lsp_servers(core: State<'_, Core>) -> Result<Servers, String> {
 }
 
 fn key(server: &str) -> Result<ServerKey, String> {
-    server.parse().map_err(|_| format!("serveur inconnu : {server}"))
+    server.parse().map_err(|_| tr!("rs.app.lsp.unknown_server", server = server))
 }
 
 /// The server's log so far (« Sortie »); then `lspLog` events.
@@ -380,8 +381,8 @@ pub async fn lsp_restart(core: State<'_, Core>, server: String) -> Result<(), St
 fn install_command(state: Option<LspState>, shown: &str) -> Result<String, String> {
     match state {
         Some(LspState::Failed { install: Some(cmd), .. }) if cmd == shown => Ok(cmd),
-        Some(LspState::Failed { install: Some(_), .. }) => Err("La commande d'installation a changé : relisez-la avant de l'exécuter.".into()),
-        _ => Err("Rien à installer pour ce serveur.".into()),
+        Some(LspState::Failed { install: Some(_), .. }) => Err(tr!("rs.app.lsp.the_install_command_changed_read").into()),
+        _ => Err(tr!("rs.app.lsp.nothing_to_install_for_this").into()),
     }
 }
 
@@ -398,7 +399,7 @@ pub async fn lsp_install(app: AppHandle, core: State<'_, Core>, terms: State<'_,
     if let PanelKind::Terminal { term_id } = info.kind {
         crate::terminals::type_when_ready(app, term_id, command).await.map_err(|e| {
             tracing::warn!("installation de {} : commande non tapée : {e}", key.server);
-            format!("La commande d'installation n'a pas pu être tapée dans le terminal : {e}")
+            tr!("rs.app.lsp.the_install_command_could_not", e = e)
         })?;
     }
     Ok(info)
@@ -445,7 +446,7 @@ fn agent_module(dirs: &Dirs, id: &str, package: &str) -> Module {
 fn module_servers(module: &str) -> Result<Vec<absinthe_lsp::config::ServerConfig>, String> {
     let servers: Vec<_> = Registry::load(None).0.servers().iter().filter(|s| s.module.as_deref() == Some(module)).cloned().collect();
     let known = ADAPTERS.iter().any(|a| a.module == module) || (cfg!(windows) && module == crate::git::MODULE) || agent_modules().iter().any(|(id, _)| id == module);
-    if servers.is_empty() && !known { Err(format!("module inconnu : {module}")) } else { Ok(servers) }
+    if servers.is_empty() && !known { Err(tr!("rs.app.lsp.unknown_module", module = module)) } else { Ok(servers) }
 }
 
 /// Makes `new` (`None`: nothing, back to the shipped version) the module `id` in `updated`. The current folder
@@ -528,7 +529,7 @@ pub async fn lsp_open_module_dir(core: State<'_, Core>, id: String) -> Result<()
             Some(cfg) => resolve::installed(cfg, &dirs).map(|(dir, _, _)| dir),
             None => ADAPTERS.iter().find(|a| a.module == id).and_then(|a| absinthe_dap::launch::module_dir(a, &dirs)).map(|(dir, _)| dir),
         };
-        let dir = found.ok_or_else(|| format!("{id} n'est pas installé dans un dossier de l'IDE"))?;
+        let dir = found.ok_or_else(|| tr!("rs.app.lsp.is_not_installed_in_an", id = id))?;
         // The shipped npm servers share one prefix: the package's own folder.
         let dir = cfg.and_then(|c| c.package).or(agent.map(|(_, p)| p)).map_or(dir.clone(), |p| dir.join("node_modules").join(p));
         tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
@@ -571,7 +572,7 @@ pub(crate) async fn change_module(core: &Core, id: String, mode: &str) -> Result
     let servers = module_servers(&id)?;
     let _one = MODULE_CHANGE.lock().await;
     let (Some(updated), Some(bundled), Some(node)) = (core.servers.updated.clone(), core.servers.bundled.clone(), core.servers.node()) else {
-        return Err("Les serveurs livrés avec l’IDE sont introuvables : la mise à jour est impossible.".into());
+        return Err(tr!("rs.app.lsp.the_servers_shipped_with_the").into());
     };
     let staging = updated.join(format!(".nouveau-{id}"));
     tokio::fs::create_dir_all(&updated).await.map_err(|e| format!("{} : {e}", updated.display()))?;
@@ -580,7 +581,7 @@ pub(crate) async fn change_module(core: &Core, id: String, mode: &str) -> Result
     script.arg(bundled.join("fetch-servers.mjs")).arg(mode).arg(&staging).arg(&id).args(package).kill_on_drop(true);
     #[cfg(windows)]
     script.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let out = script.output().await.map_err(|e| format!("Node livré : {e}"))?;
+    let out = script.output().await.map_err(|e| tr!("rs.app.lsp.shipped_node", e = e))?;
     if !out.status.success() {
         let _ = std::fs::remove_dir_all(&staging);
         let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
@@ -601,7 +602,7 @@ pub(crate) async fn change_module(core: &Core, id: String, mode: &str) -> Result
 pub async fn lsp_reset_module(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
     let servers = module_servers(&id)?;
     let _one = MODULE_CHANGE.lock().await;
-    let updated = core.servers.updated.clone().ok_or("dossier des données introuvable")?;
+    let updated = core.servers.updated.clone().ok_or(tr!("rs.app.lsp.data_folder_not_found"))?;
     let module = id.clone();
     tauri::async_runtime::spawn_blocking(move || replace_module(&updated, &module, None))
         .await
@@ -647,12 +648,12 @@ pub fn check_modules_after_update(app: &AppHandle) {
             let bundled = shipped.iter().find(|s| s.id == m.id && s.source == resolve::Source::Bundled).and_then(|s| s.version.clone());
             let note = match bundled {
                 Some(new) if older(mine, &new) => match replace_module(&updated, &m.id, None) {
-                    Ok(()) => format!("{} {mine} remplacé par la version {new} livrée avec l’IDE.", m.id),
-                    Err(e) => { failed = true; format!("{} {mine} est plus ancien que la version livrée {new} et n’a pas pu être mis de côté : {e}", m.id) }
+                    Ok(()) => tr!("rs.app.lsp.replaced_by_version_shipped_with", a0 = m.id, mine = mine, new = new),
+                    Err(e) => { failed = true; tr!("rs.app.lsp.is_older_than_the_shipped", a0 = m.id, mine = mine, new = new, e = e) }
                 },
                 Some(_) => continue,
                 None => match pinned_version(&manifest, &m.id) {
-                    Some(new) if older(mine, &new) => format!("{} {new} est disponible (installé : {mine}) : Réglages › Modules.", m.id),
+                    Some(new) if older(mine, &new) => tr!("rs.app.lsp.is_available_installed_settings_modules", a0 = m.id, new = new, mine = mine),
                     _ => continue,
                 },
             };
@@ -675,7 +676,7 @@ pub fn take_module_notices() -> Vec<String> {
 /// documents the window has an editor for; their changes come back for the window to apply (undoable).
 #[tauri::command]
 pub async fn lsp_apply_edit(core: State<'_, Core>, window: WindowId, edit: Value, local: Vec<String>) -> Result<crate::documents::EditOutcome, String> {
-    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or("fenêtre sans projet")?;
+    let ws = core.app.lock().unwrap().workspace_of(&window).ok_or(tr!("rs.app.lsp.window_without_a_project"))?;
     crate::documents::apply_workspace_edit(&core, ws, Some(&window), &edit, &local).await
 }
 

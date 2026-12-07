@@ -1,5 +1,6 @@
 //! Writing one variable into a project's `.env` file without touching the rest: the new text and what it replaced, so
 //! the caller can show the difference before anything is written.
+use absinthe_i18n::tr;
 #[derive(Debug, PartialEq)]
 pub struct Edit {
     pub after: String,
@@ -11,10 +12,10 @@ pub struct Edit {
 /// everything else stays byte for byte; a new line goes last. The value is quoted when it needs it.
 pub fn set(text: Option<&str>, key: &str, value: &str) -> Result<Edit, String> {
     if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || key.starts_with(|c: char| c.is_ascii_digit()) {
-        return Err(format!("nom de variable refusé : {key:?}"));
+        return Err(tr!("rs.db.envfile.variable_name_refused", key = format!("{:?}", key)));
     }
     if value.contains(['\n', '\r']) {
-        return Err("la valeur tient sur une seule ligne".into());
+        return Err(tr!("rs.db.envfile.the_value_fits_on_a").into());
     }
     let quoted = if value.contains([' ', '#', '"', '\'', '$']) { format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\"")) } else { value.to_string() };
     let line = format!("{key}={quoted}");

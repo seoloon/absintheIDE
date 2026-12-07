@@ -3,6 +3,7 @@
 //! between the plan and the edit makes it stale; a whole file is written or trashed through `Fs`. The accepted regions
 //! are kept per document and follow later edits (the editor's margin, the Git legend).
 
+use absinthe_i18n::tr;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -37,7 +38,7 @@ pub fn workspace_edit(d: &Document, plan: &ApplyPlan) -> Value {
 /// applied to (carry-over of Task 3): the edit is pinned to this version.
 pub fn accept_edit(d: &Document, path: &str, sides: &Sides, rejected: &std::collections::HashSet<HunkId>, hunks: &[HunkId], take: bool) -> Result<(ApplyPlan, Value), String> {
     let user = d.rope().to_string();
-    let proposal = file_proposal(path, sides.0.as_deref(), sides.1.as_deref(), Some(user.as_bytes()), rejected).ok_or_else(|| format!("{path} : plus rien à accepter, relisez la proposition."))?;
+    let proposal = file_proposal(path, sides.0.as_deref(), sides.1.as_deref(), Some(user.as_bytes()), rejected).ok_or_else(|| tr!("rs.app.apply.nothing_left_to_accept_read", path = path))?;
     let plan = if take { plan_take_agent(&proposal, hunks) } else { plan_accept(&proposal, hunks) }.map_err(|e| format!("{path} : {e}"))?;
     let edit = workspace_edit(d, &plan);
     Ok((plan, edit))
@@ -53,13 +54,13 @@ pub enum FileOp {
 /// The operations that accept the whole-file proposal `p` (`take`: also when the user changed the file too).
 /// `agent(path)`: the agent's bytes of that file.
 pub fn file_ops(root: &Path, p: &FileProposal, agent: impl Fn(&str) -> Option<Vec<u8>>, take: bool) -> Result<Vec<FileOp>, String> {
-    let write = |path: &str| agent(path).map(|bytes| FileOp::Write { path: root.join(path), bytes }).ok_or_else(|| format!("{path} : absent de la copie de session"));
+    let write = |path: &str| agent(path).map(|bytes| FileOp::Write { path: root.join(path), bytes }).ok_or_else(|| tr!("rs.app.apply.absent_from_the_session_copy", path = path));
     Ok(match p {
-        FileProposal::Text { .. } => return Err("ce fichier s'accepte par blocs.".into()),
+        FileProposal::Text { .. } => return Err(tr!("rs.app.apply.this_file_is_accepted_by").into()),
         FileProposal::Created { path, .. } => vec![write(path)?],
         FileProposal::Deleted { path, .. } => vec![FileOp::Trash(root.join(path))],
         FileProposal::Renamed { from, to, .. } => vec![write(to)?, FileOp::Trash(root.join(from))],
-        FileProposal::Binary { path, conflict: true, .. } if !take => return Err(format!("{path} a aussi été modifié de votre côté : comparez avant de choisir.")),
+        FileProposal::Binary { path, conflict: true, .. } if !take => return Err(tr!("rs.app.apply.was_also_changed_by_you", path = path)),
         FileProposal::Binary { path, after: None, .. } => vec![FileOp::Trash(root.join(path))],
         FileProposal::Binary { path, .. } => vec![write(path)?],
     })

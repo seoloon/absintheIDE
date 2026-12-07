@@ -1,5 +1,6 @@
 //! Branches, remotes, stashes, worktrees, and a file's content at a revision.
 
+use absinthe_i18n::tr;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -95,7 +96,7 @@ impl Repo {
     /// travail » of a branch).
     pub async fn changed_from(&self, rev: &str) -> Result<Vec<String>, GitError> {
         if rev.starts_with('-') {
-            return Err(GitError::Failed { command: format!("git diff {rev}"), stderr: format!("Révision invalide : {rev}"), code: -1 });
+            return Err(GitError::Failed { command: format!("git diff {rev}"), stderr: tr!("rs.git.refs.invalid_revision", rev = rev), code: -1 });
         }
         let out = self.read(&["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", rev, "--"]).await?;
         Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| String::from_utf8_lossy(p).into_owned()).collect())
@@ -179,14 +180,14 @@ impl Repo {
             cut -= 1;
         }
         let end = text[..cut].rfind('\n').unwrap_or(cut);
-        Ok(format!("{}\n… (patch tronqué)\n", &text[..end]))
+        Ok(tr!("rs.git.refs.truncated_patch", a0 = &text[..end]))
     }
 
     /// Many files of one commit at once: one `ls-tree` says which exist (an absent one costs no process), the others are
     /// read eight at a time. Same answers as `file_at(Rev::Commit(oid), path)` for each path, in order.
     pub async fn files_at(&self, oid: &str, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, GitError> {
         if oid.starts_with('-') {
-            return Err(GitError::Failed { command: format!("git ls-tree {oid}"), stderr: format!("Révision invalide : {oid}"), code: -1 });
+            return Err(GitError::Failed { command: format!("git ls-tree {oid}"), stderr: tr!("rs.git.refs.invalid_revision_2", oid = oid), code: -1 });
         }
         let mut present = std::collections::HashSet::new();
         for chunk in paths.chunks(100) {
@@ -219,7 +220,7 @@ impl Repo {
             Rev::Head => format!("HEAD:{path}"),
             Rev::Index => format!(":{path}"),
             Rev::Commit(oid) if oid.starts_with('-') => {
-                return Err(GitError::Failed { command: format!("git cat-file --filters {oid}:{path}"), stderr: format!("Révision invalide : {oid}"), code: -1 });
+                return Err(GitError::Failed { command: format!("git cat-file --filters {oid}:{path}"), stderr: tr!("rs.git.refs.invalid_revision_2", oid = oid), code: -1 });
             }
             Rev::Commit(oid) => format!("{oid}:{path}"),
             Rev::Stage(n) => format!(":{n}:{path}"),

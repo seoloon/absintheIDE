@@ -1,5 +1,6 @@
 //! `git clone` for the home screen: the user's `git` does the work (its credential helpers, its config); this only picks
 //! the folder, refuses to touch anything that exists, and removes the half-cloned folder when cancelled.
+use absinthe_i18n::tr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -19,27 +20,27 @@ pub fn folder_name(url: &str) -> Option<String> {
 pub async fn clone(url: &str, parent: &Path, name: Option<&str>, cancel: &CancellationToken, progress: &(dyn Fn(String) + Sync)) -> Result<PathBuf, String> {
     let url = url.trim();
     if url.is_empty() || url.starts_with('-') {
-        return Err("adresse du dépôt refusée".into());
+        return Err(tr!("rs.git.clone.repository_address_refused").into());
     }
-    let name = name.map(str::to_string).or_else(|| folder_name(url)).ok_or("impossible de déduire le nom du dossier de l'adresse")?;
+    let name = name.map(str::to_string).or_else(|| folder_name(url)).ok_or(tr!("rs.git.clone.cannot_derive_the_folder_name"))?;
     if name.contains(['/', '\\']) || name.starts_with("..") {
-        return Err("nom de dossier refusé".into());
+        return Err(tr!("rs.git.clone.folder_name_refused").into());
     }
     let target = parent.join(&name);
     if std::fs::read_dir(&target).is_ok_and(|mut d| d.next().is_some()) || (target.is_file()) {
-        return Err(format!("« {} » existe déjà et n'est pas vide", target.display()));
+        return Err(tr!("rs.git.clone.already_exists_and_is_not", a0 = target.display()));
     }
     let existed = target.exists();
     let mut cmd = command(Path::new("git"));
     cmd.args(["clone", "--progress", "--", url]).arg(&target).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("git est introuvable : {e}"))?;
-    let mut lines = BufReader::new(child.stderr.take().ok_or("sortie de git indisponible")?).split(b'\r');
+    let mut child = cmd.spawn().map_err(|e| tr!("rs.git.clone.git_was_not_found", e = e))?;
+    let mut lines = BufReader::new(child.stderr.take().ok_or(tr!("rs.git.clone.git_output_unavailable"))?).split(b'\r');
     let mut last = String::new();
     let result = loop {
         tokio::select! {
             () = cancel.cancelled() => {
                 let _ = child.kill().await;
-                break Err("clonage annulé".to_string());
+                break Err(tr!("rs.git.clone.clone_cancelled").to_string());
             }
             line = lines.next_segment() => match line {
                 Ok(Some(l)) => {

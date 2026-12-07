@@ -3,6 +3,7 @@
 //! (preflight F14: the verification instance never touches the author's entries). Never in a settings file, a journal
 //! or a trace; never sent to a window: `get` is for the core (an agent's environment at launch).
 
+use absinthe_i18n::tr;
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry, Error};
@@ -34,9 +35,9 @@ impl Secrets {
 
     fn entry_in(&self, service: &str, name: &str) -> Result<Entry, String> {
         if name.trim().is_empty() {
-            return Err("nom de secret vide".into());
+            return Err(tr!("rs.app.secrets.empty_secret_name").into());
         }
-        let store = self.store.as_ref().ok_or("aucun trousseau du système n'est disponible : le secret n'est pas enregistré.")?;
+        let store = self.store.as_ref().ok_or(tr!("rs.app.secrets.no_system_keychain_is_available"))?;
         Entry::new_in_store(store, service, name).map_err(|e| format!("trousseau : {e}"))
     }
 

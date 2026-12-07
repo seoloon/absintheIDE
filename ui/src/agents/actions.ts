@@ -7,6 +7,7 @@ import { core, type AgentsError } from "../lib/core";
 import { applyLocally } from "../lsp/applyEdit";
 import { flushAll } from "../editor/collab";
 import { idsOf, selectSession, type FileSummary } from "./agentsStore";
+import { tr, trn } from "../lib/i18n.ts";
 
 const asError = (e: unknown): AgentsError => (typeof e === "object" && e && "kind" in e ? (e as AgentsError) : { kind: "message", message: String(e) });
 
@@ -20,15 +21,15 @@ export async function withAgentErrors<T>(dialogs: DialogsValue, workspace: numbe
       const err = asError(e);
       if (err.kind === "agentConfig") {
         const ok = await dialogs.confirm({
-          title: "Ce projet configure l’agent",
+          title: tr("actions.this_project_configures_the_agent"),
           body: createElement("div", { className: "flex flex-col gap-2 text-[12.5px]" },
-            createElement("p", null, "Ces fichiers du dépôt règlent l’agent (commandes lancées, serveurs, autorisations). Lisez-les avant de démarrer :"),
+            createElement("p", null, tr("actions.these_files_of_the_repository")),
             ...err.files.map((f) => createElement("div", { key: f.path, className: "rounded-md border border-border bg-surface-raised px-2 py-1.5" },
               createElement("div", { className: "font-mono text-[11.5px] text-text" }, f.path),
-              ...[...f.hooks.map((h) => `commande : ${h}`), ...f.servers.map((s) => `serveur : ${s}`), ...(f.keys.length ? [`réglages : ${f.keys.join(", ")}`] : [])]
+              ...[...f.hooks.map((h) => tr("actions.hook", { h })), ...f.servers.map((s) => tr("actions.server", { s })), ...(f.keys.length ? [tr("actions.settings", { value: f.keys.join(", ") })] : [])]
                 .map((line, i) => createElement("div", { key: i, className: "font-mono text-[11px] text-text-muted" }, line)),
             ))),
-          confirmLabel: "Faire confiance et démarrer",
+          confirmLabel: tr("actions.trust_and_start"),
           destructive: false,
         });
         if (ok !== true) return null;
@@ -36,9 +37,9 @@ export async function withAgentErrors<T>(dialogs: DialogsValue, workspace: numbe
         continue;
       }
       const body = err.kind === "tooManyActive"
-        ? `${err.max} sessions sont déjà actives. Arrêtez-en une (menu de son onglet, « Arrêter ») puis réessayez.`
+        ? tr("actions.sessions_are_already_active_stop", { max: err.max })
         : err.message;
-      await dialogs.confirm({ title: "Action de l’agent impossible", body, confirmLabel: "Fermer", destructive: false });
+      await dialogs.confirm({ title: tr("actions.agent_action_failed"), body, confirmLabel: tr("actions.close"), destructive: false });
       return null;
     }
   }
@@ -56,7 +57,7 @@ export async function startSession(dialogs: DialogsValue, workspace: number, age
 export async function acceptFiles(dialogs: DialogsValue, windowLabel: string, session: string, files: FileSummary[]): Promise<void> {
   const selection = (await Promise.all(files.map(async (s) => ({ path: s.path, ids: idsOf(await core.proposalsFile(session, s.path), false) }))))
     .filter((s) => s.ids.length);
-  const skipped = files.filter((f) => f.conflicts > 0).map((f) => `${f.path} : ${f.conflicts} conflit${f.conflicts > 1 ? "s" : ""}, à relire dans le diff`);
+  const skipped = files.filter((f) => f.conflicts > 0).map((f) => trn("actions.conflicts_to_review", f.conflicts, { path: f.path }));
   let problems = skipped;
   if (selection.length) {
     // Keystrokes not yet pushed would make the core's versions look stale.
@@ -64,9 +65,9 @@ export async function acceptFiles(dialogs: DialogsValue, windowLabel: string, se
     const out = await core.proposalsApply(session, windowLabel, selection);
     const missed: string[] = [];
     for (const l of out.local) if (!(await applyLocally(l).catch(() => false))) missed.push(l.uri);
-    problems = [...out.errors, ...out.unsaved.map((u) => `non enregistré, laissé ouvert : ${u}`), ...missed.map((u) => `changé entre-temps, non modifié : ${u}`), ...skipped];
+    problems = [...out.errors, ...out.unsaved.map((u) => tr("actions.not_saved_left_open", { u })), ...missed.map((u) => tr("actions.changed_meanwhile_not_modified", { u })), ...skipped];
   }
-  if (problems.length) await dialogs.confirm({ title: "Propositions acceptées en partie", body: problems.join("\n"), confirmLabel: "Fermer", destructive: false });
+  if (problems.length) await dialogs.confirm({ title: tr("actions.proposals_partly_accepted"), body: problems.join("\n"), confirmLabel: tr("actions.close"), destructive: false });
 }
 
 /** « Rejeter »: nothing changes for the user; these blocks come back only if the agent changes them again. */

@@ -1,6 +1,7 @@
 //! Searching a remote project with the host's own ripgrep (`rg`): the same query, the matches placed as UTF-16 ranges
 //! like the local search's. shortcut: no overlay of unsaved documents, one listing at the end (not streamed), `rg`
 //! must be installed on the host (the message says so); add a `grep -rIn` fallback when a host has no ripgrep.
+use absinthe_i18n::tr;
 use std::path::PathBuf;
 
 use absinthe_core::host::virtual_path;
@@ -70,7 +71,7 @@ pub async fn search(conn: &Connection, host: &str, root: &str, q: &Query) -> Res
     let out = conn.exec(&search_command(root, q)).await.map_err(|e| e.to_string())?;
     // rg: 0 matches, 1 none, 2 error (a bad regex still prints matches of the rest).
     match out.code {
-        Some(127) => Err("ripgrep (rg) n'est pas installé sur l'hôte distant : la recherche en a besoin.".into()),
+        Some(127) => Err(tr!("rs.remote.search.ripgrep_rg_is_not_installed").into()),
         Some(2) if out.stdout.is_empty() => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
         _ => Ok(parse(host, root, &out.stdout_text(), q.max_matches)),
     }
@@ -80,7 +81,7 @@ pub async fn search(conn: &Connection, host: &str, root: &str, q: &Query) -> Res
 pub async fn files(conn: &Connection, root: &str) -> Result<Vec<String>, String> {
     let out = conn.exec(&format!("cd {} && rg --files --no-messages", shell_quote(root))).await.map_err(|e| e.to_string())?;
     if out.code == Some(127) {
-        return Err("ripgrep (rg) n'est pas installé sur l'hôte distant.".into());
+        return Err(tr!("rs.remote.search.ripgrep_rg_is_not_installed_2").into());
     }
     Ok(out.stdout_text().lines().map(|l| l.trim_start_matches("./").to_string()).collect())
 }

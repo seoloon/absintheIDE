@@ -3,6 +3,7 @@
 //! never kept), then the password (asked, not remembered). `exec` runs a command; `sftp` opens the file subsystem.
 //! shortcut: no `ProxyJump` / `ProxyCommand` transport, no SSH agent, no keyboard-interactive; the configuration is read
 //! (`config`) but only a direct connection is made. Add them when a host needs them.
+use absinthe_i18n::tr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -49,10 +50,10 @@ pub enum ConnError {
 impl std::fmt::Display for ConnError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::HostKeyRefused => f.write_str("clé d'hôte refusée"),
-            Self::HostKeyChanged { expected } => write!(f, "LA CLÉ DE L'HÔTE A CHANGÉ (attendue : {}) : connexion refusée, quelqu'un se fait peut-être passer pour ce serveur", expected.join(", ")),
-            Self::HostKeyRevoked => f.write_str("la clé de l'hôte est révoquée (@revoked) : connexion refusée"),
-            Self::AuthFailed => f.write_str("authentification refusée par le serveur"),
+            Self::HostKeyRefused => f.write_str(tr!("rs.remote.connection.host_key_refused")),
+            Self::HostKeyChanged { expected } => write!(f, "{}", tr!("rs.remote.connection.the_host_key_has_changed", a0 = expected.join(", "))),
+            Self::HostKeyRevoked => f.write_str(tr!("rs.remote.connection.the_host_key_is_revoked")),
+            Self::AuthFailed => f.write_str(tr!("rs.remote.connection.authentication_refused_by_the_server")),
             Self::Other(m) => f.write_str(m),
         }
     }
@@ -76,7 +77,7 @@ impl client::Handler for Client {
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
-            *self.outcome.lock().unwrap() = Some(ConnError::Other("les certificats d'hôte ne sont pas pris en charge".into()));
+            *self.outcome.lock().unwrap() = Some(ConnError::Other(tr!("rs.remote.connection.host_certificates_are_not_supported").into()));
             return Ok(false);
         };
         let (Ok(blob), key_type) = (key.to_bytes(), key.algorithm().as_str().to_string()) else { return Ok(false) };
@@ -252,7 +253,7 @@ async fn establish(config: &HostConfig, identity_defaults: &[PathBuf], prompter:
         }
     };
     let mut handle = match connected {
-        Err(_) => return Err(ConnError::Other(format!("{}:{} ne répond pas ({} s)", config.host_name, config.port, timeout.as_secs()))),
+        Err(_) => return Err(ConnError::Other(tr!("rs.remote.connection.does_not_answer_s", a0 = config.host_name, a1 = config.port, a2 = timeout.as_secs()))),
         Ok(Err(e)) => return Err(outcome.lock().unwrap().take().unwrap_or_else(|| other(e))),
         Ok(Ok(h)) => h,
     };

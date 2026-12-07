@@ -3,6 +3,7 @@ import { Decoration, EditorView, gutter, GutterMarker, ViewPlugin, type Decorati
 import type { Breakpoint } from "../lib/core";
 import { editorShortcuts } from "../workbench/editorKeys";
 import { debugView, samePath, subscribeDebug, verification, type DebugView } from "./session";
+import { tr } from "../lib/i18n.ts";
 
 // Breakpoints in the gutter (a click or F9 adds / removes one; right-click: its menu) and the line where the program
 // stopped. The core keeps the breakpoints and moves them with the text; this only draws them, mapped through local
@@ -14,7 +15,7 @@ class Dot extends GutterMarker {
   toDOM() {
     const el = document.createElement("span");
     el.className = `cm-breakpoint cm-breakpoint-${this.state}${this.bp.condition ? " cm-breakpoint-condition" : ""}`;
-    const parts = [this.state === "unverified" ? "Point d’arrêt non lié" : "Point d’arrêt"];
+    const parts = [this.state === "unverified" ? tr("breakpoints.unbound_breakpoint") : tr("breakpoints.breakpoint")];
     if (this.bp.condition) parts.push(`si ${this.bp.condition}`);
     if (this.message) parts.push(this.message);
     el.title = parts.join(" · ");
@@ -27,7 +28,7 @@ class Here extends GutterMarker {
   toDOM() {
     const el = document.createElement("span");
     el.className = "cm-debug-here";
-    el.title = "Arrêté ici";
+    el.title = tr("breakpoints.stopped_here");
     return el;
   }
 }

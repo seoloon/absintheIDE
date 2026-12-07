@@ -5,6 +5,7 @@
 //! Pure Rust with no way to start a program (author's rule: a specification's « generators » are never run). The
 //! folder's entries are listed by the caller through `Fs` (async) and handed in `CompletionCtx::entries`.
 
+use absinthe_i18n::tr;
 mod parse;
 mod sources;
 pub mod spec;
@@ -134,7 +135,7 @@ fn suggest(spec: Option<&Spec>, l: &Line, shell: ShellKind, ctx: &CompletionCtx)
 
 /// The commands that have a specification.
 fn command_names(out: &mut Vec<Candidate>) {
-    out.extend(spec::commands().map(|n| Candidate { quoted: false, ..Candidate::new(n, Kind::Subcommand, Some("commande")) }));
+    out.extend(spec::commands().map(|n| Candidate { quoted: false, ..Candidate::new(n, Kind::Subcommand, Some(tr!("rs.project.complete.command"))) }));
 }
 
 /// Follows `words` (the command first) through `spec`, then lists what the specification allows next.

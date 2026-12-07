@@ -1,5 +1,6 @@
 //! Language servers on the remote machine. The server speaks `file:///srv/x/a.rs`, the core knows that file as
 //! `file:///@ssh/<host>/srv/x/a.rs`: each message is translated at the pipe (`Content-Length` framing redone).
+use absinthe_i18n::tr;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -29,7 +30,7 @@ async fn read_frame(r: &mut (impl AsyncRead + Unpin)) -> io::Result<Option<Strin
         }
         head.push(byte[0]);
         if head.len() > 4096 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "en-tête LSP trop long"));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, tr!("rs.remote.lsp.lsp_header_too_long")));
         }
     }
     let head = String::from_utf8_lossy(&head).to_lowercase();
@@ -63,12 +64,12 @@ impl Launcher for RemoteLauncher {
         Box::pin(async move {
             // The server must be on the host's PATH: nothing is installed over SSH behind the user's back.
             let found = self.conn.exec(&format!("command -v {}", shell_quote(&cfg.command))).await.is_ok_and(|o| o.code == Some(0));
-            if found { Ok((cfg.command.clone(), cfg.args.clone())) } else { Err((format!("« {} » n'est pas installé sur l'hôte « {} » : installez-le là-bas (le serveur de langage y tourne).", cfg.command, self.conn.config.alias), None)) }
+            if found { Ok((cfg.command.clone(), cfg.args.clone())) } else { Err((tr!("rs.remote.lsp.is_not_installed_on_the", a0 = cfg.command, a1 = self.conn.config.alias), None)) }
         })
     }
 
     fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process> {
-        let (host, posix) = split_virtual(cwd).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "le dossier n'est pas sur l'hôte"))?;
+        let (host, posix) = split_virtual(cwd).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.lsp.the_folder_is_not_on")))?;
         let line = command_line(command, args, &posix, &[])?;
         let conn = self.conn.clone();
         let channel = tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(conn.open_exec(&line))).map_err(|e| io::Error::other(e.to_string()))?;

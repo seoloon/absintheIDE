@@ -4,6 +4,7 @@
 //! fingerprint of those files in the approval store (`Store::approve`, preflight F4), asked again when they change.
 //! Named `repo_config`: `absinthe_core::trust::Trust` is the project's trust (restricted mode), a separate gate.
 
+use absinthe_i18n::tr;
 use std::collections::{BTreeSet, HashSet};
 use std::io;
 use std::path::Path;
@@ -144,7 +145,7 @@ fn read(project: &Path, path: String) -> Option<AgentConfigFile> {
         Ok(b) => b,
         Err(e) => {
             let hash = fingerprint(format!("\0illisible\0{e}").as_bytes());
-            return Some(AgentConfigFile { path, keys: vec![format!("illisible : {e}")], hooks: vec![], servers: vec![], hash });
+            return Some(AgentConfigFile { path, keys: vec![tr!("rs.agents.repo_config.unreadable", e = e)], hooks: vec![], servers: vec![], hash });
         }
     };
     let doc = if path.ends_with(".toml") {
@@ -169,7 +170,7 @@ fn read(project: &Path, path: String) -> Option<AgentConfigFile> {
             hooks.extend(doc.get(helper).and_then(Value::as_str).map(String::from));
         }
         let allow = doc.pointer("/permissions/allow").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-        hooks.extend(allow.map(|a| format!("autorisé sans demander : {a}")));
+        hooks.extend(allow.map(|a| tr!("rs.agents.repo_config.allowed_without_asking", a = a)));
         list_servers(doc.get("mcpServers").or_else(|| doc.get("mcp")).or_else(|| doc.get("mcp_servers")), &mut servers);
     }
     Some(AgentConfigFile { path, keys, hooks, servers, hash: fingerprint(&bytes) })

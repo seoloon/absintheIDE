@@ -15,6 +15,7 @@ import { agentTurnAt } from "../agents/agentsStore";
 import { blockedLabel, restricted, RESTRICTED, useProject } from "../project/projectStore";
 import { resolveChoice, runItems } from "../project/runConfigs";
 import { choiceEntries, runTooltip, useRunActions } from "../project/RunWidget";
+import { tr } from "../lib/i18n.ts";
 
 /** Files js-debug runs with Node (a script of the project, debugged without writing a configuration by hand). */
 export const nodeScript = (path: string) => /\.(m|c)?(j|t)s$/i.test(path);
@@ -44,9 +45,9 @@ function commandText(c: DebugCommand): string {
   const quote = (w: string) => (/\s/.test(w) ? `"${w}"` : w);
   return [
     `type       ${c.kind} (${c.request})`,
-    c.runtime.length ? `exécutable ${c.runtime.map(quote).join(" ")}` : "",
-    c.program.length ? `programme  ${c.program.map(quote).join(" ")}` : "",
-    c.cwd ? `dossier    ${c.cwd}` : "",
+    c.runtime.length ? tr("debugToolbar.executable", { value: c.runtime.map(quote).join(" ") }) : "",
+    c.program.length ? tr("run.program_line", { program: c.program.map(quote).join(" ") }) : "",
+    c.cwd ? tr("run.folder_line", { cwd: c.cwd }) : "",
     c.env.length ? `env        ${c.env.map(quote).join(" ")}` : "",
     ...c.other.map((o) => `option     ${o}`),
   ].filter(Boolean).join("\n");
@@ -65,15 +66,15 @@ export function useDebugActions() {
     let r = await startConfig(windowLabel, name, noDebug);
     if (r.kind === "approve") {
       const ok = await dialogs.confirm({
-        title: `Autoriser « ${name} » à s’exécuter ?`,
+        title: tr("debugToolbar.allow_to_run", { name }),
         body: (
           <div className="flex flex-col gap-2">
-            <span>Cette configuration de .absinthe/launch.toml lance :</span>
+            <span>{tr("debugToolbar.this_configuration_of_absinthe_launch")}</span>
             <pre className={pre}>{commandText(r.command)}</pre>
-            <span className="text-text-muted">Elle sera redemandée si elle change.</span>
+            <span className="text-text-muted">{tr("debugToolbar.it_will_be_asked_again")}</span>
           </div>
         ),
-        confirmLabel: noDebug ? "Autoriser et lancer" : "Autoriser et déboguer",
+        confirmLabel: noDebug ? tr("debugToolbar.allow_and_run") : tr("debugToolbar.allow_and_debug"),
         destructive: false,
       });
       if (ok !== true) return;
@@ -89,14 +90,14 @@ export function useDebugActions() {
   const confirmAndStart = async (p: DebugProposal, noDebug: boolean) => {
     if (!p.exists) {
       const ok = await dialogs.confirm({
-        title: p.creates ? "Créer .absinthe/launch.toml ?" : "Ajouter cette configuration à .absinthe/launch.toml ?",
+        title: p.creates ? tr("debugToolbar.create_absinthe_launch_toml") : tr("debugToolbar.add_this_configuration_to_absinthe"),
         body: (
           <div className="flex flex-col gap-2">
-            <span>{p.creates ? "Ce fichier sera créé dans le projet :" : "Ces lignes seront ajoutées à la fin du fichier :"}</span>
+            <span>{p.creates ? tr("debugToolbar.this_file_will_be_created") : tr("debugToolbar.these_lines_will_be_added")}</span>
             <pre className={pre}>{p.text}</pre>
           </div>
         ),
-        confirmLabel: noDebug ? "Écrire et lancer" : "Écrire et déboguer",
+        confirmLabel: noDebug ? tr("debugToolbar.write_and_run") : tr("debugToolbar.write_and_debug"),
         destructive: false,
       });
       if (ok !== true) return;
@@ -114,14 +115,14 @@ export function useDebugActions() {
   const debugCargo = (target: CargoTarget) => {
     if (restricted()) return void fail(RESTRICTED);
     showPanel("cargo");
-    setBusy("Compilation…");
+    setBusy(tr("debugToolbar.compiling"));
     void once(() => core.debugPropose(windowLabel, { cargo: target })
       .finally(() => setBusy(null))
       .then((p) => confirmAndStart(p, false)))
       .catch((e) => dialogs.confirm({
-        title: "Débogage impossible",
+        title: tr("debugToolbar.cannot_debug"),
         body: <pre className="selectable max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] text-text">{String(e)}</pre>,
-        confirmLabel: "Fermer",
+        confirmLabel: tr("debugToolbar.close"),
         destructive: false,
       }));
   };
@@ -137,9 +138,9 @@ export function useDebugActions() {
     const path = activeEditorPath(dock);
     if (path && nodeScript(path)) return debugFile(path, noDebug);
     void once(() => dialogs.confirm({
-      title: "Aucune configuration de débogage",
-      body: v.configError ?? "Ouvrez un script Node (.js, .ts) puis « Déboguer », ou utilisez « Déboguer » du ▶ d’une fonction Rust dans la marge. Les configurations vont dans .absinthe/launch.toml.",
-      confirmLabel: "Fermer",
+      title: tr("debugToolbar.no_debug_configuration"),
+      body: v.configError ?? tr("debugToolbar.open_a_node_script_js"),
+      confirmLabel: tr("debugToolbar.close"),
       destructive: false,
     }));
   };
@@ -203,9 +204,9 @@ export function DebugToolbar({ className }: { className: string }) {
   const bug = () => {
     if (!task || debugName) return actions.debugOrContinue();
     void dialogs.confirm({
-      title: "Aucune configuration de débogage liée",
-      body: `« ${task.display} » ne désigne aucune configuration de .absinthe/launch.toml (clé « debug » d’une configuration de .absinthe/run.toml). Créez-en une, puis liez-la, ou choisissez une configuration de débogage dans la liste.`,
-      confirmLabel: "Créer une configuration de débogage",
+      title: tr("debugToolbar.no_linked_debug_configuration"),
+      body: tr("debugToolbar.names_no_configuration_of_absinthe", { display: task.display }),
+      confirmLabel: tr("debugToolbar.create_a_debug_configuration"),
       destructive: false,
     }).then((ok) => ok === true && createDebug());
   };
@@ -240,14 +241,14 @@ export function DebugToolbar({ className }: { className: string }) {
   const items_: MenuEntry[] = [
     ...choiceEntries(items, launches, choice),
     { type: "separator", key: "s" },
-    ...(task ? [{ type: "item", icon: Play, key: "run", label: blockedLabel(`Exécuter « ${task.display} »`, blocked), shortcut: label("runTask"), disabled: blocked, onSelect: () => tasks.run(task) } as MenuEntry] : []),
-    { type: "item", icon: Square, key: "stop", label: "Arrêter", shortcut: label(session ? "debugStop" : "stopTask"), disabled: !session && !stopTarget, onSelect: stop },
+    ...(task ? [{ type: "item", icon: Play, key: "run", label: blockedLabel(tr("debugToolbar.run", { display: task.display }), blocked), shortcut: label("runTask"), disabled: blocked, onSelect: () => tasks.run(task) } as MenuEntry] : []),
+    { type: "item", icon: Square, key: "stop", label: tr("debugToolbar.stop"), shortcut: label(session ? "debugStop" : "stopTask"), disabled: !session && !stopTarget, onSelect: stop },
     { type: "separator", key: "s2" },
-    ...(task && task.source !== "run" ? [{ type: "item", icon: Save, key: "save", label: "Enregistrer comme configuration…", onSelect: () => tasks.saveAs(task) } as MenuEntry] : []),
-    { type: "item", icon: PenLine, key: "edit", label: "Modifier les configurations…", onSelect: () => tasks.editFile("run.toml") },
-    { type: "item", icon: FilePlus, key: "debug", label: "Créer une configuration de débogage…", onSelect: createDebug },
-    ...(script && nodeScript(script) ? [{ type: "item", icon: BugIcon, key: "file", label: `Déboguer ${baseName(script)}…`, onSelect: () => actions.debugFile(script) } as MenuEntry] : []),
-    { type: "item", icon: RefreshCw, key: "reload", label: "Relire .absinthe/launch.toml", onSelect: () => void refreshDebug(windowLabel) },
+    ...(task && task.source !== "run" ? [{ type: "item", icon: Save, key: "save", label: tr("debugToolbar.save_as_configuration"), onSelect: () => tasks.saveAs(task) } as MenuEntry] : []),
+    { type: "item", icon: PenLine, key: "edit", label: tr("debugToolbar.edit_configurations"), onSelect: () => tasks.editFile("run.toml") },
+    { type: "item", icon: FilePlus, key: "debug", label: tr("debugToolbar.create_a_debug_configuration_2"), onSelect: createDebug },
+    ...(script && nodeScript(script) ? [{ type: "item", icon: BugIcon, key: "file", label: tr("debugToolbar.debug", { value: baseName(script) }), onSelect: () => actions.debugFile(script) } as MenuEntry] : []),
+    { type: "item", icon: RefreshCw, key: "reload", label: tr("debugToolbar.reload_absinthe_launch_toml"), onSelect: () => void refreshDebug(windowLabel) },
   ];
 
   // `blocked`: restricted mode. Shown, inert, and its tooltip says why (a `disabled` button gets no hover).
@@ -260,8 +261,8 @@ export function DebugToolbar({ className }: { className: string }) {
   );
 
   const error = project.runError ?? v.configError;
-  const name = session ? session.name : task?.display ?? (choice?.kind === "launch" ? choice.name : error ? "Configuration illisible" : "Aucune configuration");
-  const hint = error ?? (session ? (stopped ? "Session arrêtée" : "Session en cours") : taskRunning ? "En cours d’exécution" : "Configuration d’exécution");
+  const name = session ? session.name : task?.display ?? (choice?.kind === "launch" ? choice.name : error ? tr("debugToolbar.unreadable_configuration") : tr("debugToolbar.no_configuration"));
+  const hint = error ?? (session ? (stopped ? tr("debugToolbar.session_stopped") : tr("debugToolbar.session_running")) : taskRunning ? tr("debugToolbar.running") : tr("debugToolbar.run_configuration"));
   return (
     <div data-tauri-drag-region="false" className={className} onContextMenu={(e) => menu.open(e, items_)}>
       <DropdownMenu
@@ -288,21 +289,21 @@ export function DebugToolbar({ className }: { className: string }) {
         <>
           {/* Continuer while stopped, Pause while it runs (same place, as in VS Code). */}
           {stopped
-            ? button("debugStart", "Continuer", "Continuer", <Play size={16} strokeWidth={1.75} />, () => actions.debugOrContinue(), { color: "text-accent" })
-            : button("debugPause", "Mettre en pause", "Mettre en pause", <Pause size={16} strokeWidth={1.75} />, actions.pause, { color: "text-accent" })}
-          {button("stepOver", "Pas à pas principal", "Pas à pas principal", <Redo2 size={16} strokeWidth={1.75} />, () => actions.step("next"), { disabled: !stopped })}
-          {button("stepInto", "Entrer", "Entrer", <ArrowDownToDot size={16} strokeWidth={1.75} />, () => actions.step("stepIn"), { disabled: !stopped })}
-          {button("stepOut", "Sortir", "Sortir", <ArrowUpFromDot size={16} strokeWidth={1.75} />, () => actions.step("stepOut"), { disabled: !stopped })}
+            ? button("debugStart", tr("debugToolbar.continue"), tr("debugToolbar.continue"), <Play size={16} strokeWidth={1.75} />, () => actions.debugOrContinue(), { color: "text-accent" })
+            : button("debugPause", tr("debugToolbar.pause"), tr("debugToolbar.pause"), <Pause size={16} strokeWidth={1.75} />, actions.pause, { color: "text-accent" })}
+          {button("stepOver", tr("debugToolbar.step_over"), tr("debugToolbar.step_over"), <Redo2 size={16} strokeWidth={1.75} />, () => actions.step("next"), { disabled: !stopped })}
+          {button("stepInto", tr("debugToolbar.step_into"), tr("debugToolbar.step_into"), <ArrowDownToDot size={16} strokeWidth={1.75} />, () => actions.step("stepIn"), { disabled: !stopped })}
+          {button("stepOut", tr("debugToolbar.step_out"), tr("debugToolbar.step_out"), <ArrowUpFromDot size={16} strokeWidth={1.75} />, () => actions.step("stepOut"), { disabled: !stopped })}
         </>
       ) : (
         <>
-          {button(task ? "runTask" : "debugRun", task ? runTooltip(task) : "Lancer sans débogage", "Exécuter",
+          {button(task ? "runTask" : "debugRun", task ? runTooltip(task) : tr("debugToolbar.run_without_debugging"), tr("debugToolbar.run_2"),
             <svg width={16} height={16} viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5Z" fill="currentColor" /></svg>,
             play, { disabled: !!v.busy || !choice, color: "text-accent", blocked })}
-          {button("debugStart", task && !debugName ? `Aucune configuration de débogage liée à « ${task.display} » : menu ▾ › Créer une configuration de débogage` : "Déboguer", "Déboguer", <Bug />, bug, { disabled: !!v.busy, blocked })}
+          {button("debugStart", task && !debugName ? tr("debugToolbar.no_debug_configuration_linked_to", { display: task.display }) : tr("debugToolbar.debug_2"), tr("debugToolbar.debug_2"), <Bug />, bug, { disabled: !!v.busy, blocked })}
         </>
       )}
-      {button(session ? "debugStop" : "stopTask", "Arrêter", "Arrêter",
+      {button(session ? "debugStop" : "stopTask", tr("debugToolbar.stop"), tr("debugToolbar.stop"),
         <svg width={16} height={16} viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>,
         stop, { disabled: !session && !stopTarget, color: "text-danger" })}
       {menu.element}

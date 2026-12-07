@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { Button, Switch, TextField, useDialogs } from "@coresys/cscl-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { core } from "../lib/core";
+import { LANGUAGES, tr, language } from "../lib/i18n.ts";
 import { useGit } from "../git/gitStore";
 import { Segmented } from "../lib/Segmented";
 import { ImportExport } from "./ImportExport";
@@ -29,59 +30,67 @@ export function SettingsForm() {
   const shortcut = useShortcutLabel();
   return (
     <div className="flex flex-col">
-      <h2 className="pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Apparence</h2>
+      <h2 className="pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">{tr("settingsForm.appearance")}</h2>
       <div className="divide-y divide-border">
-        <Row label="Thème" hint="« Système » suit le réglage clair ou sombre de l’ordinateur.">
+        <Row label="Langue / Language">
+          <Segmented<string>
+            ariaLabel="Langue / Language"
+            value={s.language}
+            onChange={(language) => void updateSettings({ language })}
+            options={[{ value: "system", label: tr("settingsForm.system") }, ...LANGUAGES.map((l) => ({ value: l.id, label: l.label }))]}
+          />
+        </Row>
+        <Row label={tr("settingsForm.theme")} hint={tr("settingsForm.system_follows_the_computer_s")}>
           <Segmented<Theme>
-            ariaLabel="Thème"
+            ariaLabel={tr("settingsForm.theme")}
             value={s.theme}
             onChange={(theme) => void updateSettings({ theme })}
-            options={[{ value: "dark", label: "Sombre" }, { value: "light", label: "Clair" }, { value: "system", label: "Système" }]}
+            options={[{ value: "dark", label: tr("settingsForm.dark") }, { value: "light", label: tr("settingsForm.light") }, { value: "system", label: tr("settingsForm.system") }]}
           />
         </Row>
-        <Row label="Taille de l’interface" hint="Agrandit ou réduit tout l’IDE, de ×0,5 à ×2.">
+        <Row label={tr("settingsForm.interface_size")} hint={tr("settingsForm.enlarges_or_shrinks_the_whole")}>
           <Segmented<string>
-            ariaLabel="Taille de l’interface"
+            ariaLabel={tr("settingsForm.interface_size")}
             value={String(UI_SCALES.reduce((a, b) => (Math.abs(b - s.uiScale) < Math.abs(a - s.uiScale) ? b : a)))}
             onChange={(v) => void updateSettings({ uiScale: Number(v) })}
-            options={UI_SCALES.map((v) => ({ value: String(v), label: `×${String(v).replace(".", ",")}` }))}
+            options={UI_SCALES.map((v) => ({ value: String(v), label: `×${v.toLocaleString(language)}` }))}
           />
         </Row>
       </div>
-      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Éditeur</h2>
+      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">{tr("settingsForm.editor")}</h2>
       <div className="divide-y divide-border">
         <ImportExport Row={Row} />
-        <Row label="Journal" hint="Fichiers gardés sur cette machine, secrets masqués, jamais envoyés.">
+        <Row label={tr("settingsForm.log")} hint={tr("settingsForm.files_kept_on_this_machine")}>
           <Segmented<Settings["logLevel"]>
-            ariaLabel="Niveau du journal"
+            ariaLabel={tr("settingsForm.log_level")}
             value={s.logLevel}
             onChange={(logLevel) => void updateSettings({ logLevel })}
-            options={[{ value: "error", label: "Erreurs" }, { value: "warn", label: "Alertes" }, { value: "info", label: "Infos" }, { value: "debug", label: "Débogage" }]}
+            options={[{ value: "error", label: tr("settingsForm.errors") }, { value: "warn", label: tr("settingsForm.warnings") }, { value: "info", label: "Infos" }, { value: "debug", label: tr("settingsForm.debug") }]}
           />
-          <Button size="sm" variant="secondary" onClick={() => void invoke("logs_open_folder")}>Ouvrir le dossier</Button>
-          <Button size="sm" variant="secondary" onClick={() => setDiagnostics(true)}>Paquet de diagnostic…</Button>
+          <Button size="sm" variant="secondary" onClick={() => void invoke("logs_open_folder")}>{tr("settingsForm.open_folder")}</Button>
+          <Button size="sm" variant="secondary" onClick={() => setDiagnostics(true)}>{tr("settingsForm.diagnostic_bundle")}</Button>
           {diagnostics && <DiagnosticsDialog onClose={() => setDiagnostics(false)} />}
         </Row>
-        <Row label="Indices en ligne" hint="Types et noms de paramètres affichés dans le code par le serveur de langage.">
-          <Switch label="Indices en ligne" checked={s.inlayHints} onChange={(inlayHints) => void updateSettings({ inlayHints })} />
+        <Row label={tr("settingsForm.inlay_hints")} hint={tr("settingsForm.types_and_parameter_names_shown")}>
+          <Switch label={tr("settingsForm.inlay_hints")} checked={s.inlayHints} onChange={(inlayHints) => void updateSettings({ inlayHints })} />
         </Row>
-        <Row label="Vérifier avec Clippy" hint="rust-analyzer vérifie le code Rust avec cargo clippy au lieu de cargo check.">
+        <Row label={tr("settingsForm.check_with_clippy")} hint={tr("settingsForm.rust_analyzer_checks_rust_code")}>
 
-          <Switch label="Vérifier avec Clippy" checked={s.clippyCheck} onChange={(clippyCheck) => void updateSettings({ clippyCheck })} />
+          <Switch label={tr("settingsForm.check_with_clippy")} checked={s.clippyCheck} onChange={(clippyCheck) => void updateSettings({ clippyCheck })} />
         </Row>
       </div>
-      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Formater à l’enregistrement</h2>
+      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">{tr("settingsForm.format_on_save")}</h2>
       <div className="divide-y divide-border">
         {FORMAT_LANGUAGES.map((l) => {
           const on = s.formatOnSave.includes(l.id);
           // Prettier only formats the web languages (`absinthe_lsp::prettier`); « Formater » itself is Maj+Alt+F.
           const hint = ["typescript", "css", "html", "json"].includes(l.id)
-            ? `Prettier du projet s’il est configuré, sinon le serveur de langage (comme ${shortcut("format")}).`
-            : `Le serveur de langage (comme ${shortcut("format")}).`;
+            ? tr("settingsForm.the_project_s_prettier_if", { value: shortcut("format") })
+            : tr("settingsForm.the_language_server_like", { value: shortcut("format") });
           return (
             <Row key={l.id} label={l.label} hint={hint}>
               <Switch
-                label={`Formater ${l.label} à l’enregistrement`}
+                label={tr("settingsForm.format_on_save_2", { label: l.label })}
                 checked={on}
                 onChange={(v) => void updateSettings({ formatOnSave: v ? [...s.formatOnSave, l.id] : s.formatOnSave.filter((x) => x !== l.id) })}
               />
@@ -96,7 +105,7 @@ export function SettingsForm() {
   );
 }
 
-const SOURCE = { user: "chemin réglé", system: "PATH", module: "MinGit de l’IDE" };
+const SOURCE = { user: tr("settingsForm.set_path"), system: "PATH", module: tr("settingsForm.ide_s_mingit") };
 
 /** « Git »: which git runs (conception §2.1), periodic fetch, « Toujours --force-with-lease ». */
 function GitSettings() {
@@ -111,7 +120,7 @@ function GitSettings() {
   useEffect(() => {
     void core.gitLocate().then(
       (g) => setFound(`git ${g.version.join(".")} (${SOURCE[g.source]}) : ${g.program}`),
-      (e: { kind?: string; version?: number[] }) => setFound(e.kind === "tooOld" ? `git ${e.version?.join(".")} : trop ancien (2.40 minimum)` : "Aucun git trouvé"),
+      (e: { kind?: string; version?: number[] }) => setFound(e.kind === "tooOld" ? `git ${e.version?.join(".")} : trop ancien (2.40 minimum)` : tr("settingsForm.no_git_found")),
     );
   }, [s.gitPath, located]);
   const savePath = () => { const p = path.trim() || null; if (p !== s.gitPath) void updateSettings({ gitPath: p }); };
@@ -124,13 +133,13 @@ function GitSettings() {
     <>
       <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Git</h2>
       <div className="divide-y divide-border">
-        <Row label="Chemin de git" hint={`Vide : le git du PATH, puis celui installé par l’IDE. Utilisé : ${found}`}>
-          <TextField aria-label="Chemin de git" mono className="w-72" placeholder="git du PATH" value={path} onChange={(e) => setPath(e.target.value)} onBlur={savePath} onKeyDown={(e) => e.key === "Enter" && savePath()} />
+        <Row label={tr("settingsForm.git_path")} hint={tr("settingsForm.empty_the_git_on_the", { found })}>
+          <TextField aria-label={tr("settingsForm.git_path")} mono className="w-72" placeholder={tr("settingsForm.git_from_the_path")} value={path} onChange={(e) => setPath(e.target.value)} onBlur={savePath} onKeyDown={(e) => e.key === "Enter" && savePath()} />
         </Row>
-        <Row label="Récupérer automatiquement" hint="git fetch toutes les n minutes ; 0 : jamais.">
-          <TextField aria-label="Minutes entre deux récupérations" type="number" min={0} className="w-24" value={minutes} onChange={(e) => setMinutes(e.target.value)} onBlur={saveMinutes} onKeyDown={(e) => e.key === "Enter" && saveMinutes()} trailing="min" />
+        <Row label={tr("settingsForm.fetch_automatically")} hint={tr("settingsForm.git_fetch_every_n_minutes")}>
+          <TextField aria-label={tr("settingsForm.minutes_between_two_fetches")} type="number" min={0} className="w-24" value={minutes} onChange={(e) => setMinutes(e.target.value)} onBlur={saveMinutes} onKeyDown={(e) => e.key === "Enter" && saveMinutes()} trailing="min" />
         </Row>
-        <Row label="Toujours --force-with-lease" hint="Push remplace les commits distants s’il le faut (jamais --force nu), après une confirmation qui les compte.">
+        <Row label="Toujours --force-with-lease" hint={tr("settingsForm.push_replaces_remote_commits_if")}>
           <Switch label="Toujours --force-with-lease" checked={s.gitForceWithLease} onChange={(gitForceWithLease) => void updateSettings({ gitForceWithLease })} />
         </Row>
       </div>
@@ -147,26 +156,26 @@ function LegacyData() {
   const [legacy, setLegacy] = useState<Legacy | null>(null);
   useEffect(() => void invoke<Legacy | null>("legacy_data").then(setLegacy, () => setLegacy(null)), []);
   if (!legacy) return null;
-  const mb = `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(legacy.bytes / 1e6)} Mo`;
+  const mb = tr("settingsForm.mb", { value: new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(legacy.bytes / 1e6) });
   const remove = async () => {
-    const ok = await dialogs.confirm({ title: "Supprimer l’ancien dossier de données ?", body: `${legacy.path} (${mb}) sera supprimé définitivement. Vos réglages et projets récents actuels sont ailleurs et ne sont pas touchés.`, confirmLabel: "Supprimer" });
+    const ok = await dialogs.confirm({ title: tr("settingsForm.delete_the_old_data_folder"), body: tr("settingsForm.will_be_permanently_deleted_your", { path: legacy.path, mb }), confirmLabel: tr("settingsForm.delete") });
     if (ok !== true) return;
     try {
       await invoke("legacy_data_delete");
       setLegacy(null);
     } catch (e) {
-      void dialogs.confirm({ title: "Suppression impossible", body: String(e), confirmLabel: "Fermer", destructive: false });
+      void dialogs.confirm({ title: tr("settingsForm.cannot_delete"), body: String(e), confirmLabel: tr("settingsForm.close"), destructive: false });
     }
   };
   return (
     <>
-      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Anciennes données</h2>
+      <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">{tr("settingsForm.old_data")}</h2>
       <div className="divide-y divide-border">
-        <Row label="Ancien dossier de données" hint={`${legacy.path} · ${mb}. Copié vers le dossier actuel au premier lancement, jamais modifié depuis.`}>
-          <Button size="sm" variant="secondary" onClick={() => void remove()}>Supprimer</Button>
+        <Row label={tr("settingsForm.old_data_folder")} hint={tr("settingsForm.copied_to_the_current_folder", { path: legacy.path, mb })}>
+          <Button size="sm" variant="secondary" onClick={() => void remove()}>{tr("settingsForm.delete")}</Button>
         </Row>
         {legacy.failed.length > 0 && (
-          <Row label={`${legacy.failed.length} fichier(s) non copié(s)`} hint={legacy.failed.slice(0, 5).map(([p, why]) => `${p} : ${why}`).join(" · ")}>
+          <Row label={tr("settingsForm.file_s_not_copied", { length: legacy.failed.length })} hint={legacy.failed.slice(0, 5).map(([p, why]) => `${p} : ${why}`).join(" · ")}>
             <span />
           </Row>
         )}
@@ -186,7 +195,7 @@ function TerminalSettings() {
     <>
       <h2 className="pb-1 pt-6 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">Terminal</h2>
       <div className="divide-y divide-border">
-        <Row label="Shell" hint="Celui des nouveaux terminaux. Les commandes lancées par l’IDE (tâches, Cargo, Git) gardent le shell par défaut.">
+        <Row label="Shell" hint={tr("settingsForm.the_one_of_new_terminals")}>
           <Segmented<string>
             ariaLabel="Shell"
             value={s.terminalShell ?? fallback}
@@ -194,10 +203,10 @@ function TerminalSettings() {
             options={shells.map((x) => ({ value: x.path, label: x.label }))}
           />
         </Row>
-        <Row label="Intégration du shell" hint="Repère l’invite, la saisie et la commande en cours (suggestions du terminal), sans modifier vos fichiers de configuration. Désactivée : le shell démarre comme avant. Pour les nouveaux terminaux.">
-          <Switch label="Intégration du shell" checked={s.shellIntegration} onChange={(shellIntegration) => void updateSettings({ shellIntegration })} />
+        <Row label={tr("settingsForm.shell_integration")} hint={tr("settingsForm.marks_the_prompt_the_input")}>
+          <Switch label={tr("settingsForm.shell_integration")} checked={s.shellIntegration} onChange={(shellIntegration) => void updateSettings({ shellIntegration })} />
         </Row>
-        <Row label="Suggestions" hint={`Propose sous-commandes, options, scripts du projet, branches et chemins pendant la saisie (après une espace ou un tiret, ou ${shortcut("terminalSuggest")}). Rien n’est exécuté pour les trouver. Demande l’intégration du shell.`}>
+        <Row label="Suggestions" hint={tr("settingsForm.suggests_subcommands_options_project_scripts", { value: shortcut("terminalSuggest") })}>
           <Switch label="Suggestions" checked={s.terminalSuggestions} onChange={(terminalSuggestions) => void updateSettings({ terminalSuggestions })} />
         </Row>
       </div>

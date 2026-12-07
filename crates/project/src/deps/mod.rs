@@ -2,6 +2,7 @@
 //! registries on demand (network), and changed only by the manager's own command (`command`), which the window shows,
 //! the user confirms and a visible terminal runs: the IDE never writes a manifest or a lockfile itself.
 
+use absinthe_i18n::tr;
 pub mod cargo;
 pub mod node;
 pub mod python;
@@ -116,7 +117,7 @@ pub async fn list(fs: &dyn Fs, root: &Path, profile: &ProjectProfile) -> Vec<Sec
             PmKind::Uv => out.push(python::list(&scan, &m.dir).await),
             PmKind::Pip => {
                 let mut s = Section::new(PmKind::Pip, &m.dir, "requirements.txt");
-                s.note = Some("pip (requirements.txt) : non pris en charge, seuls les projets uv (pyproject.toml) sont listés.".into());
+                s.note = Some(tr!("rs.project.deps.pip_requirements_txt_not_supported").into());
                 out.push(s);
             }
             _ => {}
@@ -200,7 +201,7 @@ pub fn merge_audit(out: &mut Checked, sections: &[Section], lock: &str, result: 
                 }
             }
             Err(e) => {
-                out.errors.entry((PmKind::Cargo, s.dir.clone())).or_insert_with(|| format!("Audit impossible : {e}"));
+                out.errors.entry((PmKind::Cargo, s.dir.clone())).or_insert_with(|| tr!("rs.project.deps.audit_failed", e = e));
             }
         }
     }
@@ -256,7 +257,7 @@ pub enum Action {
 impl Section {
     /// The dependency an action names: `name`, of kind `table` when given.
     pub(crate) fn dep(&self, name: &str, table: Option<DepKind>) -> Result<&Dependency, String> {
-        self.deps.iter().find(|d| d.name == name && table.is_none_or(|t| t == d.kind)).ok_or_else(|| format!("« {name} » n’est pas une dépendance de {}.", self.manifest))
+        self.deps.iter().find(|d| d.name == name && table.is_none_or(|t| t == d.kind)).ok_or_else(|| tr!("rs.project.deps.is_not_a_dependency_of", name = name, a0 = self.manifest))
     }
 }
 
@@ -274,7 +275,7 @@ pub struct CommandLine {
 /// One word of the line: shell-quoted (a cloned project's names never add a statement), never an option (`-…`).
 fn word(s: &str) -> Result<String, String> {
     if s.is_empty() || s.starts_with('-') {
-        return Err(format!("« {} » : nom ou version refusé dans une commande.", s.escape_debug()));
+        return Err(tr!("rs.project.deps.name_or_version_refused_in", a0 = s.escape_debug()));
     }
     shell_quote(s)
 }
@@ -286,7 +287,7 @@ pub fn command(action: &Action, section: &Section) -> Result<CommandLine, String
     let pm = section.manager;
     let mut note = None;
     let (line, touches) = match (pm, action) {
-        (PmKind::Pip, _) => return Err("pip : non pris en charge (utilisez uv).".into()),
+        (PmKind::Pip, _) => return Err(tr!("rs.deps.pip_unsupported").into()),
         (PmKind::Cargo, _) => return cargo::command(action, section),
         (_, Action::Add { name, version, dev }) => {
             let spec = match (version, pm) {
@@ -305,7 +306,7 @@ pub fn command(action: &Action, section: &Section) -> Result<CommandLine, String
         (_, Action::Update { name, to, table }) => {
             let d = section.dep(name, *table)?;
             if d.kind == DepKind::Peer {
-                return Err(format!("« {name} » est une peerDependency : son intervalle se change à la main dans package.json."));
+                return Err(tr!("rs.project.deps.is_a_peerdependency_change_its", name = name));
             }
             legacy_dev(section, d)?;
             match pm {
@@ -314,7 +315,7 @@ pub fn command(action: &Action, section: &Section) -> Result<CommandLine, String
                     let key = d.rename.as_deref().unwrap_or(name);
                     let marker = d.target.as_ref().map(|m| format!(" ; {m}")).unwrap_or_default();
                     if !d.requirement.is_empty() && d.requirement != format!(">={to}") {
-                        note = Some(format!("La contrainte de « {name} » devient « >={to} » (actuellement « {} »).", d.requirement));
+                        note = Some(tr!("rs.project.deps.the_constraint_of_becomes_currently", name = name, to = to, a0 = d.requirement));
                     }
                     (format!("uv add {}{}", word(&format!("{key}>={to}{marker}"))?, if d.kind == DepKind::Dev { " --dev" } else { "" }), both())
                 }
@@ -333,7 +334,7 @@ pub fn command(action: &Action, section: &Section) -> Result<CommandLine, String
         (_, Action::Remove { name, table }) => {
             let d = section.dep(name, *table)?;
             if d.kind == DepKind::Peer {
-                return Err(format!("« {name} » est une peerDependency : retirez-la à la main de package.json."));
+                return Err(tr!("rs.project.deps.is_a_peerdependency_remove_it", name = name));
             }
             legacy_dev(section, d)?;
             let verb = if pm == PmKind::Npm { "npm uninstall".to_string() } else { format!("{} remove", pm.name()) };
@@ -348,7 +349,7 @@ pub fn command(action: &Action, section: &Section) -> Result<CommandLine, String
 /// up declared twice.
 fn legacy_dev(section: &Section, d: &Dependency) -> Result<(), String> {
     if section.legacy_dev && d.kind == DepKind::Dev {
-        return Err(format!("« {} » est dans [tool.uv] dev-dependencies (ancien format) : uv l’écrirait dans [dependency-groups]. Changez-la à la main dans pyproject.toml, ou migrez vers [dependency-groups].", d.name));
+        return Err(tr!("rs.project.deps.is_in_tool_uv_dev", a0 = d.name));
     }
     Ok(())
 }
@@ -356,7 +357,7 @@ fn legacy_dev(section: &Section, d: &Dependency) -> Result<(), String> {
 /// `program args` in `cwd`: no console window, held by a job, killed when the future is dropped or after `limit`.
 /// The output is returned whatever the exit code (`npm outdated` exits with 1 when something is outdated).
 pub(crate) async fn run(program: &str, args: &[&str], cwd: &Path, limit: Duration) -> Result<Output, String> {
-    let path = which(program).ok_or_else(|| format!("« {program} » est introuvable dans le PATH."))?;
+    let path = which(program).ok_or_else(|| tr!("rs.project.deps.was_not_found_on_the", program = program))?;
     let mut cmd = absinthe_core::process::command(&path);
     cmd.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.env("NO_COLOR", "1").env("FORCE_COLOR", "0").env("CARGO_TERM_COLOR", "never").env("NPM_CONFIG_UPDATE_NOTIFIER", "false");
@@ -364,7 +365,7 @@ pub(crate) async fn run(program: &str, args: &[&str], cwd: &Path, limit: Duratio
     let _job = absinthe_core::process::hold(&child);
     match tokio::time::timeout(limit, child.wait_with_output()).await {
         Ok(out) => out.map_err(|e| format!("{program} : {e}")),
-        Err(_) => Err(format!("{program} {} n’a pas répondu en {} s.", args.join(" "), limit.as_secs())),
+        Err(_) => Err(tr!("rs.project.deps.did_not_answer_within_s", program = program, a0 = args.join(" "), a1 = limit.as_secs())),
     }
 }
 
@@ -374,7 +375,7 @@ pub(crate) fn failure(program: &str, out: &Output) -> String {
     let lines = |b: &[u8]| String::from_utf8_lossy(b).lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect::<Vec<_>>();
     let err = lines(&out.stderr);
     let said = if err.is_empty() { lines(&out.stdout).into_iter().next().unwrap_or_default() } else { err[err.len().saturating_sub(3)..].join(" ") };
-    if said.is_empty() { format!("{program} a échoué ({}).", out.status) } else { format!("{program} : {said}") }
+    if said.is_empty() { tr!("rs.project.deps.failed", program = program, a0 = out.status) } else { format!("{program} : {said}") }
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 //! opens) and again when a manifest or a lockfile changes, checks them against the registries only on demand, and
 //! types the manager's command in a visible terminal once the window had the user confirm it. The IDE itself never
 //! writes a manifest or a lockfile.
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -219,7 +220,7 @@ async fn command_of(core: &Core, window: &WindowId, manager: PmKind, dir: &str, 
         Some(s) => s,
         None => {
             relist(core, ws, &root).await;
-            known(core).ok_or_else(|| format!("aucune section {} dans « {dir} »", manager.name()))?
+            known(core).ok_or_else(|| tr!("rs.app.deps.no_section_in", a0 = manager.name(), dir = dir))?
         }
     };
     Ok((ws, root, deps::command(action, &section)?))

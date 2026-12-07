@@ -4,6 +4,7 @@ import { useContextMenu } from "@coresys/cscl-ui";
 import { core } from "../lib/core";
 import { copyText, useFail } from "../lib/clipboard";
 import { useDebug } from "./session";
+import { tr } from "../lib/i18n.ts";
 
 /** DAP `Variable` (a scope is one too, without a value). */
 interface Variable { name: string; value: string; type?: string; variablesReference: number; evaluateName?: string }
@@ -48,7 +49,7 @@ function Row({ session, v, depth, open: initially, scope, menu }: { session: num
         )}
       </button>
       {open && children?.map((c, i) => <Row key={`${c.name}:${i}`} session={session} v={c} depth={depth + 1} open={false} scope={false} menu={menu} />)}
-      {open && ref > 0 && !children && <div style={{ paddingLeft: 30 + depth * 14 }} className="h-[var(--absinthe-row)] text-[12.5px] leading-[var(--absinthe-row)] text-text-muted">Chargement…</div>}
+      {open && ref > 0 && !children && <div style={{ paddingLeft: 30 + depth * 14 }} className="h-[var(--absinthe-row)] text-[12.5px] leading-[var(--absinthe-row)] text-text-muted">{tr("variablesPanel.loading")}</div>}
     </>
   );
 }
@@ -71,14 +72,14 @@ export function VariablesPanel() {
   }, [session, frame]);
 
   const onMenu: OpenMenu = (e, v) => menu.open(e, [
-    { type: "item", icon: Copy, key: "value", label: "Copier la valeur", onSelect: () => void copyText(v.value, fail) },
-    { type: "item", icon: Copy, key: "expr", label: "Copier l’expression", onSelect: () => void copyText(v.evaluateName ?? v.name, fail) },
+    { type: "item", icon: Copy, key: "value", label: tr("variablesPanel.copy_value"), onSelect: () => void copyText(v.value, fail) },
+    { type: "item", icon: Copy, key: "expr", label: tr("variablesPanel.copy_expression"), onSelect: () => void copyText(v.evaluateName ?? v.name, fail) },
   ]);
 
   return (
     <div role="tree" aria-label="Variables" className="min-h-0 flex-1 overflow-auto px-2 pb-2">
       {session == null || frame == null ? (
-        <p className="px-2 py-1 text-[12.5px] text-text-muted">Les variables s’affichent quand le programme est arrêté.</p>
+        <p className="px-2 py-1 text-[12.5px] text-text-muted">{tr("variablesPanel.variables_show_when_the_program")}</p>
       ) : (
         scopes?.map((s, i) => (
           <Row key={`${frame}:${s.name}`} session={session} v={{ name: s.name, value: "", variablesReference: s.variablesReference }} depth={0} open={i === 0 && !s.expensive} scope menu={onMenu} />

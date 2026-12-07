@@ -1,6 +1,7 @@
 //! The declarative contributions of the active plugins, merged. The IDE's own entries always win over these
 //! (checked where they are used); between plugins, the first one keeps what both claim.
 
+use absinthe_i18n::tr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -61,11 +62,11 @@ fn snippets(plugin: &str, language: &str, text: &str) -> Result<Vec<Snippet>, St
     let all: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
     all.into_iter()
         .map(|(name, s)| {
-            let prefix = s["prefix"].as_str().ok_or_else(|| format!("extrait {name} sans « prefix »"))?;
+            let prefix = s["prefix"].as_str().ok_or_else(|| tr!("rs.plugins.contributions.snippet_without_prefix", name = name))?;
             let body = match &s["body"] {
                 serde_json::Value::String(line) => line.clone(),
                 serde_json::Value::Array(lines) => lines.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join("\n"),
-                _ => return Err(format!("extrait {name} sans « body »")),
+                _ => return Err(tr!("rs.plugins.contributions.snippet_without_body", name = name)),
             };
             Ok(Snippet { plugin: plugin.into(), language: language.into(), prefix: prefix.into(), body, description: s["description"].as_str().unwrap_or(&name).into() })
         })
@@ -85,11 +86,11 @@ static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^--[a-z0-9-]+$").e
 
 /// CSS variables to colors, nothing else: no other CSS value reaches the page.
 pub fn validate_theme(tokens: &serde_json::Value) -> Result<BTreeMap<String, String>, String> {
-    let map = tokens.as_object().ok_or("un objet « variable : couleur » est attendu")?;
+    let map = tokens.as_object().ok_or(tr!("rs.plugins.contributions.a_variable_color_object_is"))?;
     map.iter()
         .map(|(k, v)| {
             let v = v.as_str().unwrap_or_default();
-            if TOKEN.is_match(k) && COLOR.is_match(v) { Ok((k.clone(), v.to_string())) } else { Err(format!("{k} : « {v} » n'est pas une couleur")) }
+            if TOKEN.is_match(k) && COLOR.is_match(v) { Ok((k.clone(), v.to_string())) } else { Err(tr!("rs.plugins.contributions.is_not_a_color", k = k, v = v)) }
         })
         .collect()
 }
@@ -98,7 +99,7 @@ pub fn validate_theme(tokens: &serde_json::Value) -> Result<BTreeMap<String, Str
 fn read(dir: &Path, file: &str) -> Result<String, String> {
     let real = dir.join(file).canonicalize().map_err(|e| format!("{file} : {e}"))?;
     if !real.starts_with(dir.canonicalize().map_err(|e| e.to_string())?) {
-        return Err(format!("{file} sort du dossier du plugin"));
+        return Err(tr!("rs.plugins.contributions.leaves_the_plugin_folder", file = file));
     }
     std::fs::read_to_string(real).map_err(|e| format!("{file} : {e}"))
 }
@@ -112,7 +113,7 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
         for t in &c.themes {
             match read(dir, &t.tokens).and_then(|text| validate_theme(&serde_json::from_str(&text).map_err(|e| e.to_string())?)) {
                 Ok(tokens) => out.themes.push(Theme { id: format!("{}/{}", m.id, t.id), label: t.label.clone(), kind: t.kind.clone(), tokens }),
-                Err(e) => problem(format!("thème {} : {e}", t.id)),
+                Err(e) => problem(tr!("rs.plugins.contributions.theme", a0 = t.id, e = e)),
             }
         }
         for s in &c.snippets {
@@ -154,9 +155,9 @@ fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Res
         let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default();
         // `module` and `package` would run the IDE's own shipped programs: not for plugins.
         if !m.permissions.process.iter().any(|p| p == command) || server.get("module").is_some() || server.get("package").is_some() {
-            return Err(format!("serveur refusé : « {command} » n'est pas dans permissions.process"));
+            return Err(tr!("rs.plugins.contributions.server_refused_is_not_in", command = command));
         }
     }
     let ids = entries("language").into_iter().filter_map(|l| l.get("id")?.as_str().map(str::to_string));
-    Ok(ids.filter(|id| !seen.insert(id.clone())).map(|id| format!("langage {id} déjà fourni par un autre plugin")).collect())
+    Ok(ids.filter(|id| !seen.insert(id.clone())).map(|id| tr!("rs.plugins.contributions.language_already_provided_by_another", id = id)).collect())
 }

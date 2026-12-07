@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { snippetCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { EMPTY, snippetBody, type Merged } from "./contributions.ts";
+import { tr } from "../lib/i18n.ts";
 
 /** What the active plugins declare in this window; read again after any change, in every window. */
 let current: Merged = EMPTY;
@@ -36,7 +37,7 @@ export function snippetSource(language: string) {
     if (!found.length) return null;
     return {
       from: word?.from ?? context.pos,
-      options: found.map((s) => snippetCompletion(snippetBody(s.body), { label: s.prefix, detail: s.description, info: `Extrait · ${s.plugin}`, type: "text" })),
+      options: found.map((s) => snippetCompletion(snippetBody(s.body), { label: s.prefix, detail: s.description, info: tr("store.snippet", { plugin: s.plugin }), type: "text" })),
     };
   };
 }

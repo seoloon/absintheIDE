@@ -1,5 +1,6 @@
 // « Historique »: what the rows show (relative dates, the graph's lines, the filter) and the pull request card's texts.
 import type { GitCommit, GraphRow, PullRequest } from "../lib/core";
+import { tr, language } from "../lib/i18n.ts";
 
 /** A row's height (jet-01 Git: 6 px padding around the subject and its line) and the lanes' spacing. */
 export const ROW = 46;
@@ -41,15 +42,15 @@ const DAY = 86_400;
 /** jet-01: « à l’instant », « 12 min », « 3 h » (today), « hier », « lun. » (this week), « 12 nov. », « 12 nov. 2025 ». */
 export function relativeDate(time: number, now: number): string {
   const ago = now - time;
-  if (ago < 60) return "à l’instant";
+  if (ago < 60) return tr("history.just_now");
   if (ago < 3600) return `${Math.floor(ago / 60)} min`;
   const [d, today] = [new Date(time * 1000), new Date(now * 1000)];
   const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() / 1000;
   if (time >= midnight) return `${Math.floor(ago / 3600)} h`;
-  if (time >= midnight - DAY) return "hier";
-  if (time >= midnight - 6 * DAY) return new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(d);
+  if (time >= midnight - DAY) return tr("history.yesterday");
+  if (time >= midnight - 6 * DAY) return new Intl.DateTimeFormat(language, { weekday: "short" }).format(d);
   const sameYear = d.getFullYear() === today.getFullYear();
-  return new Intl.DateTimeFormat("fr-FR", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }).format(d);
+  return new Intl.DateTimeFormat(language, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }).format(d);
 }
 
 /** The filter: subject or author (any case), or the start of the hash. */
@@ -63,16 +64,16 @@ const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : 
 /** « 2 vérifications passées », « 1 vérification échouée · 3 en cours ». */
 export function checksText({ passed, failed, pending }: PullRequest["checks"]): string {
   const parts = [
-    failed > 0 && plural(failed, "vérification échouée", "vérifications échouées"),
-    passed > 0 && plural(passed, "vérification passée", "vérifications passées"),
+    failed > 0 && plural(failed, tr("history.check_failed"), tr("history.checks_failed")),
+    passed > 0 && plural(passed, tr("history.check_passed"), tr("history.checks_passed")),
     pending > 0 && `${pending} en cours`,
   ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "aucune vérification";
+  return parts.length ? parts.join(" · ") : tr("history.no_check");
 }
 
 /** « BROUILLON #12 », « OUVERTE #12 », « FUSIONNÉE #12 », « FERMÉE #12 ». */
 export function prBadge(pr: PullRequest): string {
-  const state = pr.state === "MERGED" ? "Fusionnée" : pr.state === "CLOSED" ? "Fermée" : pr.draft ? "Brouillon" : "Ouverte";
+  const state = pr.state === "MERGED" ? tr("history.merged") : pr.state === "CLOSED" ? tr("history.closed") : pr.draft ? tr("history.draft") : tr("history.open");
   return `${state} #${pr.number}`;
 }
 

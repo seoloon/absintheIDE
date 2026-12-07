@@ -1,5 +1,6 @@
 //! Processes on the remote machine as the core's `Exec`: a command line built with POSIX quoting (the program, every
 //! argument, the folder), its streams carried by one SSH channel, ended when the `Process` is dropped.
+use absinthe_i18n::tr;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -23,10 +24,10 @@ impl SshExec {
 /// `cd <cwd> && env K=V exec <program> <args>`: nothing is interpreted by the remote shell but the structure.
 pub fn command_line(program: &str, args: &[String], cwd: &str, env: &[(String, String)]) -> io::Result<String> {
     if cwd.contains('\\') || program.contains('\\') {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "un antislash ne passe jamais à la machine distante"));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.exec.a_backslash_never_goes_to")));
     }
     if let Some((k, _)) = env.iter().find(|(k, _)| k.is_empty() || !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("nom de variable refusé : {k:?}")));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.exec.variable_name_refused", k = format!("{:?}", k))));
     }
     let vars: String = env.iter().map(|(k, v)| format!("{k}={} ", shell_quote(v))).collect();
     let words: Vec<String> = std::iter::once(program).chain(args.iter().map(String::as_str)).map(shell_quote).collect();
@@ -45,7 +46,7 @@ impl Drop for Guard {
 #[async_trait]
 impl Exec for SshExec {
     async fn spawn(&self, program: &str, args: &[String], cwd: &Path, env: &[(String, String)]) -> io::Result<Process> {
-        let cwd = cwd.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "dossier illisible"))?;
+        let cwd = cwd.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.exec.unreadable_folder")))?;
         let line = command_line(program, args, cwd, env)?;
         let mut channel = self.conn.open_exec(&line).await.map_err(|e| io::Error::other(e.to_string()))?;
         let stdin = channel.make_writer();

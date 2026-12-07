@@ -2,6 +2,7 @@
 //! `[tool.uv] dev-dependencies`), the versions of `uv.lock`; `uv pip list --outdated --format json` (the project's
 //! environment) on demand.
 
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
@@ -51,13 +52,13 @@ pub(crate) async fn list(s: &Scan<'_>, dir: &str) -> Section {
     let mut section = Section::new(PmKind::Uv, dir, "pyproject.toml");
     section.check_tool("uv", "uv");
     let Some(py) = s.read(&join(dir, "pyproject.toml")).await else {
-        section.error = Some("pyproject.toml introuvable.".into());
+        section.error = Some(tr!("rs.project.python.pyproject_toml_not_found").into());
         return section;
     };
     let t: Table = match py.parse() {
         Ok(t) => t,
         Err(e) => {
-            section.error = Some(format!("pyproject.toml illisible : {e}"));
+            section.error = Some(tr!("rs.project.python.unreadable_pyproject_toml", e = e));
             return section;
         }
     };
@@ -117,7 +118,7 @@ struct Outdated {
 
 /// `uv pip list --outdated --format json`: `[{ name, version, latest_version }]`, by normalized name.
 pub fn parse_uv_outdated(json: &str) -> Result<HashMap<String, Found>, String> {
-    let list: Vec<Outdated> = serde_json::from_str(json).map_err(|e| format!("uv illisible : {e}"))?;
+    let list: Vec<Outdated> = serde_json::from_str(json).map_err(|e| tr!("rs.project.python.unreadable_uv", e = e))?;
     Ok(list.into_iter().map(|o| (normalize(&o.name), Found { current: Some(o.version), latest: Some(o.latest_version), ..Found::default() })).collect())
 }
 

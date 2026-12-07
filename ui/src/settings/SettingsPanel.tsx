@@ -10,6 +10,7 @@ import { PluginsPanel } from "./PluginsPanel";
 import { AgentsSettings } from "./AgentsSettings";
 import { McpSettings } from "./McpSettings";
 import { useWorkbench } from "../workbench/context";
+import { tr } from "../lib/i18n.ts";
 
 export type SettingsTab = "general" | "keys" | "modules" | "agents" | "mcp" | "security" | "updates" | "plugins";
 type Tab = SettingsTab;
@@ -26,12 +27,12 @@ export function askSettingsTab(t: Tab) {
 /** The tabs of « Réglages », in a project window (all of them) or on the home (`workspaceId` null: no « Agents », which
  * start in a project's terminal, and only the user's MCP servers). */
 export function SettingsTabs({ tab, onTab, windowLabel, workspaceId }: { tab: Tab; onTab: (t: Tab) => void; windowLabel: string; workspaceId: number | null }) {
-  const all: Array<{ id: Tab; label: string }> = [{ id: "general", label: "Général" }, { id: "keys", label: "Raccourcis" }, { id: "modules", label: "Modules" }, { id: "plugins", label: "Plugins" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: "Sécurité" }, { id: "updates", label: "Mises à jour" }];
+  const all: Array<{ id: Tab; label: string }> = [{ id: "general", label: tr("settingsPanel.general") }, { id: "keys", label: tr("settingsPanel.shortcuts") }, { id: "modules", label: "Modules" }, { id: "plugins", label: "Plugins" }, { id: "agents", label: "Agents" }, { id: "mcp", label: "MCP" }, { id: "security", label: tr("settingsPanel.security") }, { id: "updates", label: tr("settingsPanel.updates") }];
   const tabs = workspaceId === null ? all.filter((t) => t.id !== "agents") : all;
   const shown = tabs.some((t) => t.id === tab) ? tab : "general";
   return (
     <>
-      <Tabs<Tab> ariaLabel="Réglages" value={shown} onChange={onTab} className="mb-5" tabs={tabs} />
+      <Tabs<Tab> ariaLabel={tr("settingsPanel.settings")} value={shown} onChange={onTab} className="mb-5" tabs={tabs} />
       {shown === "general" ? <SettingsForm /> : shown === "keys" ? <KeybindingsPanel /> : shown === "plugins" ? <PluginsPanel /> : shown === "modules" ? <ModulesPanel windowLabel={windowLabel} /> : shown === "agents" ? <AgentsSettings /> : shown === "mcp" ? <McpSettings workspaceId={workspaceId} /> : shown === "updates" ? <UpdatesPanel /> : <SecurityPanel />}
     </>
   );
@@ -52,7 +53,7 @@ export function SettingsPanel(_: IDockviewPanelProps) {
   return (
     <div className="@container h-full overflow-auto bg-surface">
       <div className="mx-auto max-w-2xl px-4 py-6 @min-[560px]:px-8">
-        <h1 className="pb-3 text-lg font-semibold">Réglages</h1>
+        <h1 className="pb-3 text-lg font-semibold">{tr("settingsPanel.settings")}</h1>
         <SettingsTabs tab={tab} onTab={setTab} windowLabel={windowLabel} workspaceId={workspace.id} />
       </div>
     </div>

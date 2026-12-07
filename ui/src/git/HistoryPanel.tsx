@@ -17,6 +17,7 @@ import { useRunOp } from "./confirmLoss";
 import { setHistoryPath, splitPath, useGit } from "./gitStore";
 import { forgeName, lanesOf, laneColor, matches, PAGE, relativeDate, reloadLimit, ROW } from "./history";
 import { PanelHeading } from "../dock/PanelHeading";
+import { tr } from "../lib/i18n.ts";
 
 /** Rows drawn above and below the visible ones. */
 const OVERSCAN = 8;
@@ -122,12 +123,12 @@ export function HistoryPanel(props: IDockviewPanelProps) {
   };
   const copyMessage = (c: GitCommit) => void core.gitShow(windowLabel, c.oid).then((d) => copyText(d.body ? `${c.subject}\n\n${d.body}` : c.subject, fail), fail);
   const createBranch = async (c: GitCommit) => {
-    const name = await dialogs.prompt({ title: `Nouvelle branche sur ${c.oid.slice(0, 7)}`, label: "Nom", confirmLabel: "Créer" });
+    const name = await dialogs.prompt({ title: tr("historyPanel.new_branch_on", { value: c.oid.slice(0, 7) }), label: tr("historyPanel.name"), confirmLabel: tr("historyPanel.create") });
     if (name) void run({ kind: "createBranch", name, from: c.oid });
   };
   const compareWorktree = (c: GitCommit) => {
     const root = info?.root ?? "";
-    void compare(`${c.oid.slice(0, 7)} ↔ copie de travail`, () => core.gitChangedFrom(windowLabel, c.oid), (path) => [
+    void compare(tr("historyPanel.working_tree", { value: c.oid.slice(0, 7) }), () => core.gitChangedFrom(windowLabel, c.oid), (path) => [
       { kind: "rev", rev: c.oid, path },
       { kind: "worktree", path: repoAbsolute(path, root) },
     ]);
@@ -142,24 +143,24 @@ export function HistoryPanel(props: IDockviewPanelProps) {
     const branch = status?.branch ?? "HEAD";
     const reset = (mode: "soft" | "mixed" | "hard", label: string): MenuEntry => ({ type: "item", icon: { soft: Layers, mixed: Files, hard: Trash2 }[mode], key: mode, label, danger: mode === "hard", onSelect: () => void run({ kind: "reset", to: c.oid, mode }) });
     menu.open(e, [
-      { type: "item", icon: Copy, key: "hash", label: "Copier le hash", shortcut: shortcut("copy"), onSelect: () => void copyText(c.oid, fail) },
-      { type: "item", icon: Copy, key: "msg", label: "Copier le message", onSelect: () => copyMessage(c) },
+      { type: "item", icon: Copy, key: "hash", label: tr("historyPanel.copy_hash"), shortcut: shortcut("copy"), onSelect: () => void copyText(c.oid, fail) },
+      { type: "item", icon: Copy, key: "msg", label: tr("historyPanel.copy_message"), onSelect: () => copyMessage(c) },
       { type: "separator", key: "s1" },
-      { type: "item", icon: ArrowRightLeft, key: "checkout", label: "Checkout (HEAD détaché)…", onSelect: () => void run({ kind: "checkout", target: c.oid, create: null }) },
-      { type: "item", icon: GitBranchPlus, key: "branch", label: "Créer une branche ici…", onSelect: () => void createBranch(c) },
-      { type: "item", icon: Cherry, key: "pick", label: merge ? "Cherry-pick (pas pour une fusion)" : "Cherry-pick", disabled: merge, onSelect: () => void run({ kind: "cherryPick", oid: c.oid }) },
-      { type: "item", icon: RotateCcw, key: "revert", label: merge ? "Revert (pas pour une fusion)" : "Revert", disabled: merge, onSelect: () => void run({ kind: "revert", oid: c.oid }) },
+      { type: "item", icon: ArrowRightLeft, key: "checkout", label: tr("historyPanel.checkout_detached_head"), onSelect: () => void run({ kind: "checkout", target: c.oid, create: null }) },
+      { type: "item", icon: GitBranchPlus, key: "branch", label: tr("historyPanel.create_a_branch_here"), onSelect: () => void createBranch(c) },
+      { type: "item", icon: Cherry, key: "pick", label: merge ? tr("historyPanel.cherry_pick_not_for_a") : "Cherry-pick", disabled: merge, onSelect: () => void run({ kind: "cherryPick", oid: c.oid }) },
+      { type: "item", icon: RotateCcw, key: "revert", label: merge ? tr("historyPanel.revert_not_for_a_merge") : "Revert", disabled: merge, onSelect: () => void run({ kind: "revert", oid: c.oid }) },
       {
-        type: "submenu", icon: Rewind, key: "reset", label: `Réinitialiser ${branch} ici`,
+        type: "submenu", icon: Rewind, key: "reset", label: tr("historyPanel.reset_here", { branch }),
         items: [
-          reset("soft", "Soft (garde l’index et les fichiers)…"),
-          reset("mixed", "Mixed (garde les fichiers)…"),
-          reset("hard", "Hard (rejette les modifications)…"),
+          reset("soft", tr("historyPanel.soft_keeps_the_index_and")),
+          reset("mixed", tr("historyPanel.mixed_keeps_the_files")),
+          reset("hard", tr("historyPanel.hard_discards_changes")),
         ],
       },
       { type: "separator", key: "s2" },
-      { type: "item", icon: GitCompareArrows, key: "cmp", label: "Comparer avec la copie de travail", onSelect: () => compareWorktree(c) },
-      { type: "item", icon: ExternalLink, key: "web", label: `Ouvrir sur ${web ? forgeName(web) : "GitHub"}`, disabled: !web, onSelect: () => web && void openUrl(`${web}/commit/${c.oid}`).catch(fail) },
+      { type: "item", icon: GitCompareArrows, key: "cmp", label: tr("historyPanel.compare_with_the_working_tree"), onSelect: () => compareWorktree(c) },
+      { type: "item", icon: ExternalLink, key: "web", label: tr("historyPanel.open_on", { value: web ? forgeName(web) : "GitHub" }), disabled: !web, onSelect: () => web && void openUrl(`${web}/commit/${c.oid}`).catch(fail) },
     ]);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -200,7 +201,7 @@ export function HistoryPanel(props: IDockviewPanelProps) {
           <span className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] leading-4 text-text-muted">
             {refs.map((r) => (
               r.kind === "head"
-                ? <span key={`h${r.name}`} title={r.name === "HEAD" ? "HEAD détaché" : `HEAD → ${r.name}`} className={`${refBadge} border-[color-mix(in_srgb,var(--color-accent)_45%,transparent)] bg-accent-muted text-accent`}>HEAD</span>
+                ? <span key={`h${r.name}`} title={r.name === "HEAD" ? tr("historyPanel.detached_head") : `HEAD → ${r.name}`} className={`${refBadge} border-[color-mix(in_srgb,var(--color-accent)_45%,transparent)] bg-accent-muted text-accent`}>HEAD</span>
                 : <span key={`${r.kind}${r.name}`} title={r.name} className={`${refBadge} border-border`} style={r.kind === "branch" ? { color: laneColor(row.color) } : undefined}>
                     {r.kind === "tag" && <Tag size={9} strokeWidth={2} className="shrink-0" />}{r.name}
                   </span>
@@ -216,8 +217,8 @@ export function HistoryPanel(props: IDockviewPanelProps) {
 
   const [fileName] = historyPath ? splitPath(historyPath) : [""];
   let body: React.ReactNode;
-  if (!info?.ready) body = <p className="px-3.5 py-2 text-xs text-text-muted">Chargement…</p>;
-  else if (!status) body = <p className="px-3.5 py-2 text-xs text-text-muted">Ce projet n’est pas dans un dépôt Git.</p>;
+  if (!info?.ready) body = <p className="px-3.5 py-2 text-xs text-text-muted">{tr("historyPanel.loading")}</p>;
+  else if (!status) body = <p className="px-3.5 py-2 text-xs text-text-muted">{tr("historyPanel.this_project_is_not_in")}</p>;
   else {
     body = (
       <>
@@ -225,8 +226,8 @@ export function HistoryPanel(props: IDockviewPanelProps) {
           <div className="flex shrink-0 items-center gap-1.5 px-2.5 pb-1.5">
             <input
               autoFocus
-              aria-label="Filtrer l’historique"
-              placeholder="Sujet, auteur ou hash"
+              aria-label={tr("historyPanel.filter_history")}
+              placeholder={tr("historyPanel.subject_author_or_hash")}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Escape") { setFilter(""); setFiltering(false); } }}
@@ -236,9 +237,9 @@ export function HistoryPanel(props: IDockviewPanelProps) {
         )}
         {historyPath && (
           <div className="flex shrink-0 items-center gap-1.5 px-3.5 pb-1.5 text-[11.5px] text-text-muted">
-            <span className="min-w-0 truncate" title={historyPath}>Historique de <span className="text-text">{fileName}</span></span>
-            <Tooltip label="Tout l’historique">
-              <button type="button" aria-label="Tout l’historique" onClick={() => setHistoryPath(null)} className="rounded p-0.5 hover:bg-surface-hover hover:text-text"><X size={12} strokeWidth={1.75} /></button>
+            <span className="min-w-0 truncate" title={historyPath}>{tr("historyPanel.history_of")}{" "}<span className="text-text">{fileName}</span></span>
+            <Tooltip label={tr("historyPanel.whole_history")}>
+              <button type="button" aria-label={tr("historyPanel.whole_history")} onClick={() => setHistoryPath(null)} className="rounded p-0.5 hover:bg-surface-hover hover:text-text"><X size={12} strokeWidth={1.75} /></button>
             </Tooltip>
           </div>
         )}
@@ -254,11 +255,11 @@ export function HistoryPanel(props: IDockviewPanelProps) {
           <div style={{ height: count * ROW }}>{rows}</div>
           {shown && log.more && (
             <button type="button" disabled={loading} onClick={() => fetchPage(log.commits.length, PAGE)} className="mx-3.5 my-2 text-[12px] text-text-muted hover:text-text disabled:opacity-50">
-              {loading ? "Lecture…" : `Chercher dans les ${PAGE} commits suivants (${log.commits.length} lus)`}
+              {loading ? tr("historyPanel.reading") : tr("historyPanel.search_the_next_commits_read", { PAGE, length: log.commits.length })}
             </button>
           )}
           {error && <p className="selectable absolute inset-x-3.5 top-2 whitespace-pre-wrap text-[12px] text-danger">{error}</p>}
-          {!error && !loading && count === 0 && <p className="absolute inset-x-3.5 top-2 text-[12px] text-text-muted">{filter ? "Aucun commit ne correspond." : "Aucun commit."}</p>}
+          {!error && !loading && count === 0 && <p className="absolute inset-x-3.5 top-2 text-[12px] text-text-muted">{filter ? tr("historyPanel.no_matching_commit") : tr("historyPanel.no_commit")}</p>}
         </div>
         {selectedCommit && <CommitDetails commit={selectedCommit} onClose={() => setSelected(null)} />}
         <PullRequestCard headSubject={headSubject} />
@@ -269,22 +270,22 @@ export function HistoryPanel(props: IDockviewPanelProps) {
   return (
     <div className="flex h-full flex-col bg-surface">
       <PanelHeading panel={props} className="flex h-9 shrink-0 items-center gap-2 pl-3.5 pr-2.5 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">
-        <span className="flex-1 truncate">Historique</span>
+        <span className="flex-1 truncate">{tr("historyPanel.history")}</span>
         {status && (
           <>
-            <Tooltip label="Filtrer (sujet, auteur, hash)" side="bottom">
-              <IconButton aria-label="Filtrer l’historique" aria-pressed={filtering} size="sm" variant="ghost" onClick={() => { setFiltering(!filtering); if (filtering) setFilter(""); }}><Search size={14} strokeWidth={1.75} /></IconButton>
+            <Tooltip label={tr("historyPanel.filter_subject_author_hash")} side="bottom">
+              <IconButton aria-label={tr("historyPanel.filter_history")} aria-pressed={filtering} size="sm" variant="ghost" onClick={() => { setFiltering(!filtering); if (filtering) setFilter(""); }}><Search size={14} strokeWidth={1.75} /></IconButton>
             </Tooltip>
-            <Tooltip label="Actualiser" side="bottom">
-              <IconButton aria-label="Actualiser l’historique" size="sm" variant="ghost" onClick={() => fetchPage(0, reloadLimit(loaded.current))}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
+            <Tooltip label={tr("historyPanel.refresh")} side="bottom">
+              <IconButton aria-label={tr("historyPanel.refresh_history")} size="sm" variant="ghost" onClick={() => fetchPage(0, reloadLimit(loaded.current))}><RefreshCw size={14} strokeWidth={1.75} /></IconButton>
             </Tooltip>
-            <Tooltip label={all ? "Afficher seulement HEAD" : "Afficher toutes les branches, distantes et tags"} side="bottom">
-              <button type="button" aria-pressed={all} onClick={() => setAll(!all)} className={`${chip} ${all ? "bg-accent-muted text-accent" : "bg-surface-raised hover:text-text"}`}>Toutes les branches</button>
+            <Tooltip label={all ? tr("historyPanel.show_head_only") : tr("historyPanel.show_all_branches_remotes_and")} side="bottom">
+              <button type="button" aria-pressed={all} onClick={() => setAll(!all)} className={`${chip} ${all ? "bg-accent-muted text-accent" : "bg-surface-raised hover:text-text"}`}>{tr("historyPanel.all_branches")}</button>
             </Tooltip>
           </>
         )}
-        <Tooltip label="Fermer l’historique" shortcut={shortcut("gitHistory")} side="bottom">
-          <IconButton aria-label="Fermer l’historique" size="sm" variant="ghost" onClick={() => api.close()}><X size={14} strokeWidth={1.75} /></IconButton>
+        <Tooltip label={tr("historyPanel.close_history")} shortcut={shortcut("gitHistory")} side="bottom">
+          <IconButton aria-label={tr("historyPanel.close_history")} size="sm" variant="ghost" onClick={() => api.close()}><X size={14} strokeWidth={1.75} /></IconButton>
         </Tooltip>
       </PanelHeading>
       {body}

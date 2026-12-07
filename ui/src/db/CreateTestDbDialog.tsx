@@ -7,6 +7,7 @@ import { useWorkbench } from "../workbench/context";
 import { db } from "./dbStore";
 import { EnvPreview } from "./EnvPreview";
 import { ENGINES, type Profile, type ProvisionPlanInfo, type ProvisionSpec } from "./dbModel";
+import { tr } from "../lib/i18n.ts";
 
 const VERSIONS: Record<ProvisionSpec["engine"], string> = { postgres: "17-alpine", mysql: "8.4", mariadb: "11", redis: "7-alpine" };
 const select = "h-9 rounded-md border border-border bg-surface-raised px-2 text-[13px] text-text";
@@ -32,27 +33,27 @@ export function CreateTestDbDialog({ onClose }: { onClose: () => void }) {
   return (
     <AppModal onClose={() => !busy && onClose()} labelledBy="db-test-title">
       <form className="flex w-[520px] max-w-full flex-col gap-3 p-6" onSubmit={(e) => { e.preventDefault(); if (!busy && plan) create(); }}>
-        <h1 id="db-test-title" className="text-base font-semibold">Créer une base de test</h1>
+        <h1 id="db-test-title" className="text-base font-semibold">{tr("createTestDbDialog.create_a_test_database")}</h1>
         <div className="flex gap-3">
-          <label className="flex flex-col gap-1 text-[12px] text-text-muted">Moteur
+          <label className="flex flex-col gap-1 text-[12px] text-text-muted">{tr("createTestDbDialog.engine")}
             <select className={select} value={spec.engine} onChange={(e) => { const engine = e.target.value as ProvisionSpec["engine"]; setSpec((s) => ({ ...s, engine, version: VERSIONS[engine] })); }}>
               {(["postgres", "mysql", "mariadb", "redis"] as const).map((k) => <option key={k} value={k}>{ENGINES[k].label}</option>)}
             </select>
           </label>
-          <TextField label="Version de l’image" mono className="flex-1" value={spec.version} onChange={(e) => setSpec((s) => ({ ...s, version: e.target.value }))} />
+          <TextField label={tr("createTestDbDialog.image_version")} mono className="flex-1" value={spec.version} onChange={(e) => setSpec((s) => ({ ...s, version: e.target.value }))} />
         </div>
-        <TextField label="Nom" className="flex-1" value={spec.name} onChange={(e) => setSpec((s) => ({ ...s, name: e.target.value }))} autoFocus />
+        <TextField label={tr("createTestDbDialog.name")} className="flex-1" value={spec.name} onChange={(e) => setSpec((s) => ({ ...s, name: e.target.value }))} autoFocus />
         <fieldset className="flex flex-col gap-1.5 text-[13px]">
-          <label className="flex items-center gap-2"><input type="radio" checked={!spec.persistent} onChange={() => setSpec((s) => ({ ...s, persistent: false }))} />Temporaire <span className="text-text-muted">— supprimée à la fermeture du projet</span></label>
-          <label className="flex items-center gap-2"><input type="radio" checked={spec.persistent} onChange={() => setSpec((s) => ({ ...s, persistent: true }))} />Persistante <span className="text-text-muted">— garde ses données dans un volume nommé</span></label>
+          <label className="flex items-center gap-2"><input type="radio" checked={!spec.persistent} onChange={() => setSpec((s) => ({ ...s, persistent: false }))} />{tr("createTestDbDialog.temporary")}{" "}<span className="text-text-muted">{tr("createTestDbDialog.deleted_when_the_project_closes")}</span></label>
+          <label className="flex items-center gap-2"><input type="radio" checked={spec.persistent} onChange={() => setSpec((s) => ({ ...s, persistent: true }))} />{tr("createTestDbDialog.persistent")}{" "}<span className="text-text-muted">{tr("createTestDbDialog.keeps_its_data_in_a")}</span></label>
         </fieldset>
-        <TextField label="Variable à écrire dans .env" mono value={variable} onChange={(e) => setVariable(e.target.value)} />
+        <TextField label={tr("createTestDbDialog.variable_to_write_in_env")} mono value={variable} onChange={(e) => setVariable(e.target.value)} />
         {plan && <p className="selectable rounded-md bg-surface-raised px-3 py-2 text-[12px] text-text-muted">{plan.summary}</p>}
         {steps.length > 0 && <pre className="selectable max-h-24 overflow-hidden whitespace-pre-wrap font-mono text-[11px] text-text-muted">{steps.join("\n")}</pre>}
         {error && <p className="selectable whitespace-pre-wrap break-words text-[12px] text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Annuler</Button>
-          <Button type="submit" disabled={busy || !plan || !spec.name.trim()}>{busy && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}Créer</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>{tr("createTestDbDialog.cancel")}</Button>
+          <Button type="submit" disabled={busy || !plan || !spec.name.trim()}>{busy && <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin" />}{tr("createTestDbDialog.create")}</Button>
         </div>
       </form>
     </AppModal>

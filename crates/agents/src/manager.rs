@@ -6,6 +6,7 @@
 //! The project's trust (restricted mode) is checked by the caller before `new_session`, `resume` and `prompt`
 //! (`require_trust`, preflight F2); `stop_project` stops the sessions of a project whose trust was revoked.
 
+use absinthe_i18n::tr;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -113,11 +114,11 @@ pub enum SessionError {
 impl std::fmt::Display for SessionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SessionError::AgentConfig(files) => write!(f, "ce projet configure l'agent ({} fichier(s)) : à confirmer avant de démarrer.", files.len()),
-            SessionError::TooManyActive { max, .. } => write!(f, "{max} session(s) active(s) au plus : arrêtez une session prête pour en démarrer une autre."),
-            SessionError::Unknown(id) => write!(f, "session inconnue : {id}"),
+            SessionError::AgentConfig(files) => write!(f, "{}", tr!("rs.agents.manager.this_project_configures_the_agent", a0 = files.len())),
+            SessionError::TooManyActive { max, .. } => write!(f, "{}", tr!("rs.agents.manager.at_most_active_session_s", max = max)),
+            SessionError::Unknown(id) => write!(f, "{}", tr!("rs.agents.manager.unknown_session", id = id)),
             SessionError::Busy(why) => f.write_str(why),
-            SessionError::CannotAlways => f.write_str("« Toujours » ne s'accorde qu'à une commande simple ou à un fichier de la copie."),
+            SessionError::CannotAlways => f.write_str(tr!("rs.agents.manager.always_is_only_granted_to")),
             SessionError::Copy(e) => e.fmt(f),
             SessionError::Agent(e) => e.fmt(f),
             SessionError::Io(e) => e.fmt(f),
@@ -192,7 +193,7 @@ impl SessionManager {
         let mut sessions = HashMap::new();
         for mut info in journal::load_sessions(&config.data_dir) {
             if !matches!(info.state, SessionState::Finished | SessionState::Interrupted { .. } | SessionState::Error { .. }) {
-                info.state = SessionState::Interrupted { reason: "l'IDE s'est arrêté pendant la session.".into() };
+                info.state = SessionState::Interrupted { reason: tr!("rs.agents.manager.the_ide_stopped_during_the").into() };
             }
             info.pid = None;
             info.pending_permissions.clear();
@@ -255,7 +256,7 @@ impl SessionManager {
             if let Some(client) = client
                 && let Err(e) = client.set_mode(&mode).await
             {
-                inner.log(&s, Entry::Note { text: format!("Mode « {mode} » refusé par l'agent : {e}") });
+                inner.log(&s, Entry::Note { text: tr!("rs.agents.manager.mode_refused_by_the_agent", mode = mode, e = e) });
             }
         }
         inner.update(&s, |i| i.state = SessionState::Ready);
@@ -271,17 +272,17 @@ impl SessionManager {
         {
             let i = s.info.lock().unwrap();
             if i.state.in_turn() {
-                return Err(busy("l'agent n'a pas fini son tour."));
+                return Err(busy(tr!("rs.agents.manager.the_agent_has_not_finished")));
             }
             if i.state == SessionState::Finished {
-                return Err(busy("la session est close."));
+                return Err(busy(tr!("rs.agents.manager.the_session_is_closed")));
             }
         }
         // Counted before anything waits: an idle stop armed after the last turn no longer applies.
         let stopped = {
             let mut l = s.live.lock().unwrap();
             if l.stopping.is_some() {
-                return Err(busy("le processus de l'agent s'arrête : renvoyez le message dans un instant."));
+                return Err(busy(tr!("rs.agents.manager.the_agent_process_is_stopping")));
             }
             l.turn += 1;
             l.client.is_none()
@@ -293,7 +294,7 @@ impl SessionManager {
                 i.agent_session.clone().filter(|_| i.resumable && agent)
             };
             let Some(sid) = sid else {
-                return Err(busy("le processus de l'agent est arrêté : « Reprendre » la session ou « Nouvelle session avec ce contexte »."));
+                return Err(busy(tr!("rs.agents.manager.the_agent_process_is_stopped")));
             };
             inner.ensure_copy(&s).await?;
             Some(sid)
@@ -303,17 +304,17 @@ impl SessionManager {
         // Synced before a relaunch: the new process's configuration check sees what it will read.
         {
             let mut copy = s.copy.lock().await;
-            let copy = copy.as_mut().ok_or_else(|| busy("la copie de session n'existe plus."))?;
+            let copy = copy.as_mut().ok_or_else(|| busy(tr!("rs.agents.manager.the_session_copy_no_longer")))?;
             let changes = copy.user_changes(unsaved).await.map_err(SessionError::Copy)?;
             let both = copy.sync_from_user(&changes).await.map_err(SessionError::Io)?;
             if !both.is_empty() {
-                inner.log(&s, Entry::Note { text: format!("Modifié de votre côté et par l'agent, laissé tel quel dans la copie : {}", both.join(", ")) });
+                inner.log(&s, Entry::Note { text: tr!("rs.agents.manager.changed_by_you_and_by", a0 = both.join(", ")) });
             }
         }
         if let Some(sid) = relaunch {
             inner.relaunch(&s, sid).await?;
         }
-        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy("le processus de l'agent s'est arrêté."))?;
+        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy(tr!("rs.agents.manager.the_agent_process_stopped")))?;
         inner.log(&s, Entry::User { blocks: blocks.clone() });
         inner.update(&s, |i| {
             i.state = SessionState::Running { tool: None };
@@ -337,7 +338,7 @@ impl SessionManager {
     /// Stops the turn (`session/cancel`); the permissions still waiting are answered `cancelled`.
     pub async fn cancel(&self, id: &SessionId) -> Result<(), SessionError> {
         let s = self.inner.get(id)?;
-        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy("le processus de l'agent est arrêté."))?;
+        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy(tr!("rs.agents.manager.the_agent_process_is_stopped_2")))?;
         client.cancel().await.map_err(SessionError::Agent)?;
         self.inner.update(&s, |i| i.pending_permissions.clear());
         Ok(())
@@ -345,7 +346,7 @@ impl SessionManager {
 
     pub async fn set_mode(&self, id: &SessionId, mode: &str) -> Result<(), SessionError> {
         let s = self.inner.get(id)?;
-        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy("le processus de l'agent est arrêté."))?;
+        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy(tr!("rs.agents.manager.the_agent_process_is_stopped_2")))?;
         client.set_mode(mode).await.map_err(SessionError::Agent)
     }
 
@@ -353,17 +354,17 @@ impl SessionManager {
     pub async fn answer(&self, id: &SessionId, request: &RequestId, choice: Choice) -> Result<(), SessionError> {
         let inner = &self.inner;
         let s = inner.get(id)?;
-        let answered = || busy("cette demande a déjà reçu une réponse.");
+        let answered = || busy(tr!("rs.agents.manager.this_request_was_already_answered"));
         let p = s.info.lock().unwrap().pending_permissions.iter().find(|p| p.request == *request).cloned().ok_or_else(answered)?;
         // Everything that can refuse comes before the request is taken: a refusal leaves the card as it was.
         let verdict = if choice == Choice::Reject { Verdict::Never } else { Verdict::Always };
-        let answer = outcome(&p.options, verdict).ok_or_else(|| busy("l'agent ne propose pas « Autoriser une fois » : seul « Refuser » peut lui être répondu."))?;
+        let answer = outcome(&p.options, verdict).ok_or_else(|| busy(tr!("rs.agents.manager.the_agent_does_not_offer")))?;
         let (root, project) = s.paths();
         let rule = match choice {
             Choice::AlwaysForProject => Some(rules::rule_for(&PermissionRequestView::of(&p.tool_call), &root).ok_or(SessionError::CannotAlways)?),
             _ => None,
         };
-        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy("le processus de l'agent est arrêté."))?;
+        let client = s.live.lock().unwrap().client.clone().ok_or_else(|| busy(tr!("rs.agents.manager.the_agent_process_is_stopped_2")))?;
         // Taken once (review I2): a second window, or a cancel, finds it gone.
         let taken = {
             let mut i = s.info.lock().unwrap();
@@ -430,10 +431,10 @@ impl SessionManager {
             (i.state.clone(), i.agent_session.clone().filter(|_| i.resumable))
         };
         if state == SessionState::Finished {
-            return Err(busy("la session est close."));
+            return Err(busy(tr!("rs.agents.manager.the_session_is_closed")));
         }
         let Some(sid) = sid else {
-            return Err(busy("cet agent ne sait pas reprendre une session : « Nouvelle session avec ce contexte »."));
+            return Err(busy(tr!("rs.agents.manager.this_agent_cannot_resume_a")));
         };
         {
             let mut l = s.live.lock().unwrap();
@@ -442,7 +443,7 @@ impl SessionManager {
             l.mcp = mcp;
         }
         inner.relaunch(&s, sid).await?;
-        inner.log(&s, Entry::Note { text: "Session reprise.".into() });
+        inner.log(&s, Entry::Note { text: tr!("rs.agents.session_resumed").into() });
         inner.save();
         Ok(())
     }
@@ -451,7 +452,7 @@ impl SessionManager {
     pub fn rename(&self, id: &SessionId, title: &str) -> Result<(), SessionError> {
         let title = title.trim();
         if title.is_empty() {
-            return Err(busy("le titre est vide."));
+            return Err(busy(tr!("rs.agents.manager.the_title_is_empty")));
         }
         let s = self.inner.get(id)?;
         self.inner.update(&s, |i| i.title = title.to_string());
@@ -464,7 +465,7 @@ impl SessionManager {
     pub fn forget(&self, id: &SessionId) -> Result<(), SessionError> {
         let inner = &self.inner;
         if inner.get(id)?.info.lock().unwrap().state != SessionState::Finished {
-            return Err(busy("seule une session close perd son historique : « Clore la session » d'abord."));
+            return Err(busy(tr!("rs.agents.manager.only_a_closed_session_can")));
         }
         inner.sessions.lock().unwrap().remove(id);
         inner.save();
@@ -502,7 +503,7 @@ impl SessionManager {
         let s = self.inner.get(id)?;
         self.inner.ensure_copy(&s).await?;
         let copy = s.copy.lock().await;
-        let copy = copy.as_ref().ok_or_else(|| busy("la copie de session n'existe plus."))?;
+        let copy = copy.as_ref().ok_or_else(|| busy(tr!("rs.agents.manager.the_session_copy_no_longer")))?;
         let paths = match only {
             Some(paths) => paths,
             None => copy.changed_files().await.map_err(SessionError::Io)?,
@@ -539,8 +540,8 @@ impl SessionManager {
         let mut lines: Vec<String> = Vec::new();
         for l in self.history(id, None, 200).await? {
             let (who, blocks) = match (l["type"].as_str(), l["event"]["data"]["role"].as_str()) {
-                (Some("user"), _) => ("Vous", &l["blocks"]),
-                (Some("event"), Some("user")) => ("Vous", &l["event"]["data"]["blocks"]),
+                (Some("user"), _) => (tr!("rs.agents.manager.you"), &l["blocks"]),
+                (Some("event"), Some("user")) => (tr!("rs.agents.manager.you"), &l["event"]["data"]["blocks"]),
                 (Some("event"), Some("agent")) => ("Agent", &l["event"]["data"]["blocks"]),
                 _ => continue,
             };
@@ -559,7 +560,7 @@ impl SessionManager {
             kept.push(line);
         }
         kept.reverse();
-        Ok(format!("Suite de la session « {title} ». Ce qui s'est dit :\n\n{}\n", kept.join("\n")))
+        Ok(tr!("rs.agents.manager.continuation_of_the_session_what", title = title, a0 = kept.join("\n")))
     }
 
     /// Closing the IDE: every process gets `session/cancel`, `stop_grace` to end its turn, then is stopped with
@@ -576,7 +577,7 @@ impl SessionManager {
             let _ = s.journal.lock().unwrap().flush();
             let ended = matches!(s.info.lock().unwrap().state, SessionState::Finished | SessionState::Interrupted { .. } | SessionState::Error { .. });
             if !ended {
-                self.inner.update(s, |i| i.state = SessionState::Interrupted { reason: "arrêtée à la fermeture de l'IDE.".into() });
+                self.inner.update(s, |i| i.state = SessionState::Interrupted { reason: tr!("rs.agents.manager.stopped_when_the_ide_closed").into() });
             }
         }
         self.inner.save();
@@ -653,7 +654,7 @@ impl Inner {
         let (summary, project) = {
             let i = s.info.lock().unwrap();
             if i.state == SessionState::Finished {
-                return Err(busy("la session est close."));
+                return Err(busy(tr!("rs.agents.manager.the_session_is_closed")));
             }
             (i.copy.clone(), i.project.clone())
         };
@@ -691,7 +692,7 @@ impl Inner {
         self.check_limit()?;
         let (agent, mut env, mcp) = {
             let l = s.live.lock().unwrap();
-            (l.agent.clone().ok_or_else(|| busy("agent inconnu : « Reprendre » la session."))?, l.env.clone(), l.mcp.clone())
+            (l.agent.clone().ok_or_else(|| busy(tr!("rs.agents.manager.unknown_agent_resume_the_session")))?, l.env.clone(), l.mcp.clone())
         };
         let (root, project) = s.paths();
         // Every process reads the configuration anew: what it reads now is what must have been confirmed.
@@ -855,15 +856,15 @@ impl Inner {
         let state = match stop {
             Some(Stop::Idle) => None,
             Some(Stop::User) if resumable => Some(SessionState::Ready),
-            Some(Stop::User) => Some(SessionState::Interrupted { reason: "arrêtée par l'utilisateur.".into() }),
+            Some(Stop::User) => Some(SessionState::Interrupted { reason: tr!("rs.agents.manager.stopped_by_the_user").into() }),
             Some(Stop::Closing) => Some(SessionState::Finished),
-            Some(Stop::Shutdown) => Some(SessionState::Interrupted { reason: "arrêtée à la fermeture de l'IDE.".into() }),
+            Some(Stop::Shutdown) => Some(SessionState::Interrupted { reason: tr!("rs.agents.manager.stopped_when_the_ide_closed").into() }),
             Some(Stop::Revoked(reason)) => Some(SessionState::Interrupted { reason }),
             Some(Stop::Failed) => None,
             None => {
-                let code = code.map_or("sans code".into(), |c| format!("code {c}"));
+                let code = code.map_or(tr!("rs.agents.manager.no_code").into(), |c| format!("code {c}"));
                 let last = stderr_tail.lines().rev().find(|l| !l.trim().is_empty()).map(|l| format!(" : {}", l.trim())).unwrap_or_default();
-                Some(SessionState::Interrupted { reason: format!("le processus de l'agent s'est arrêté ({code}){last}") })
+                Some(SessionState::Interrupted { reason: tr!("rs.agents.manager.the_agent_process_stopped_2", code = code, last = last) })
             }
         };
         let _ = s.journal.lock().unwrap().flush();

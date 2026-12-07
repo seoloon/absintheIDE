@@ -1,6 +1,7 @@
 //! A word typed into a shell, quoted for that shell: what the IDE types in a terminal must stay one word, whatever
 //! the name (a file, a branch, a script of a cloned project). No process here: only text.
 
+use absinthe_i18n::tr;
 use crate::terminal::launch::ShellKind;
 
 /// PowerShell's single quotes: the ASCII one and U+2018–U+201B (‘ ’ ‚ ‛), each closing a quoted word.
@@ -11,7 +12,7 @@ const PWSH_QUOTES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{20
 /// escapes `\` and `'`. A control character is refused: the line is typed as keystrokes, it would edit the prompt.
 pub fn shell_quote_for(shell: ShellKind, s: &str) -> Result<String, String> {
     if let Some(c) = s.chars().find(|&c| c < ' ' || c == '\x7f') {
-        return Err(format!("« {} » contient un caractère de contrôle (U+{:04X}) : refusé dans une commande tapée au terminal.", s.escape_debug(), c as u32));
+        return Err(tr!("rs.core.quote.contains_a_control_character_u", a0 = s.escape_debug(), a1 = format!("{:04X}", c as u32)));
     }
     let ps = matches!(shell, ShellKind::PowerShell);
     // A backslash is a path separator for PowerShell, an escape for the others.

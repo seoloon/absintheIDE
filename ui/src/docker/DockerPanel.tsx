@@ -10,18 +10,19 @@ import { useWorkbench } from "../workbench/context";
 import { blockedLabel, useRestricted } from "../project/projectStore";
 import { docker, followLogs, reopen, setStats, startDocker, useDocker, switchHost } from "./dockerStore";
 import { groupContainers, logTime, stripAnsi, subtitle, type ComposeInfo, type DockerContainer, type DockerView, type Group, type LogLine } from "./dockerModel";
+import { tr } from "../lib/i18n.ts";
 
 type Tab = "containers" | "images" | "volumes" | "networks";
-const TABS: [Tab, string][] = [["containers", "Conteneurs"], ["images", "Images"], ["volumes", "Volumes"], ["networks", "Réseaux"]];
+const TABS: [Tab, string][] = [["containers", tr("dockerPanel.containers")], ["images", "Images"], ["volumes", "Volumes"], ["networks", tr("dockerPanel.networks")]];
 const pre = "selectable max-h-[50vh] overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-surface-raised px-3 py-2 font-mono text-[12px] text-text";
 const badge = "inline-flex h-[22px] items-center rounded-full border px-2.5 text-[11px] font-medium normal-case tracking-normal";
 
 const stateBadge = (v: DockerView | null): [string, string] => {
   switch (v?.state.kind) {
-    case "running": case "cliMissing": return ["Moteur actif", "border-accent/40 bg-accent-muted text-accent"];
-    case "stopped": return ["Arrêté", "border-border text-text-muted"];
-    case "notInstalled": return ["Absent", "border-border text-text-muted"];
-    case "error": return ["Erreur", "border-danger/40 text-danger"];
+    case "running": case "cliMissing": return [tr("dockerPanel.engine_running"), "border-accent/40 bg-accent-muted text-accent"];
+    case "stopped": return [tr("dockerPanel.stopped"), "border-border text-text-muted"];
+    case "notInstalled": return [tr("dockerPanel.not_found"), "border-border text-text-muted"];
+    case "error": return [tr("dockerPanel.error"), "border-danger/40 text-danger"];
     default: return ["…", "border-border text-text-muted"];
   }
 };
@@ -39,33 +40,33 @@ async function terminal(r: Runner, request: Parameters<typeof docker.terminal>[1
 
 /** `up` of Compose: the first time this machine runs this file, its services and images are listed first. */
 async function composeRun(r: Runner, action: "up" | "stop" | "restart" | "down" | "downVolumes", services: string[], info: ComposeInfo | null) {
-  if (!info?.file) return void r.fail("Aucun fichier Compose dans ce projet.");
+  if (!info?.file) return void r.fail(tr("dockerPanel.no_compose_file_in_this"));
   let approved: string | null = null;
   if (action === "up" && !info.approved) {
     const ok = await r.dialogs.confirm({
-      title: `Lancer ${info.file} ?`,
+      title: tr("dockerPanel.run", { file: info.file }),
       body: (
         <div className="flex flex-col gap-2">
-          <span>Ce fichier n’a jamais été lancé depuis ce projet sur cette machine. Il peut démarrer ces services, publier des ports et monter des dossiers de l’ordinateur :</span>
+          <span>{tr("dockerPanel.this_file_has_never_been")}</span>
           <pre className={pre}>{info.services.map((s) => `${s.name}${s.image ? ` · ${s.image}` : ""}`).join("\n")}</pre>
-          <span className="text-text-muted">Lisez le fichier avant de continuer ; la commande sera tapée dans un terminal visible.</span>
+          <span className="text-text-muted">{tr("dockerPanel.read_the_file_before_continuing")}</span>
         </div>
       ),
-      confirmLabel: "Lancer", destructive: false,
+      confirmLabel: tr("dockerPanel.run_2"), destructive: false,
     });
     if (ok !== true) return;
     approved = info.hash;
   }
   if (action === "down" || action === "downVolumes") {
     const ok = await r.dialogs.confirm({
-      title: action === "down" ? "Arrêter et supprimer les conteneurs ?" : "Supprimer les conteneurs ET leurs volumes ?",
+      title: action === "down" ? tr("dockerPanel.stop_and_remove_the_containers") : tr("dockerPanel.remove_the_containers_and_their"),
       body: (
         <div className="flex flex-col gap-2">
-          <span>`docker compose down{action === "downVolumes" ? " -v" : ""}` supprimera les conteneurs du projet « {info.project} ».</span>
-          {action === "downVolumes" && <span className="text-danger">Les volumes nommés du projet et leurs données seront perdus.</span>}
+          <span>{tr("dockerPanel.down_removes", { flag: action === "downVolumes" ? " -v" : "", project: info.project })}</span>
+          {action === "downVolumes" && <span className="text-danger">{tr("dockerPanel.the_project_s_named_volumes")}</span>}
         </div>
       ),
-      confirmLabel: "Supprimer", destructive: true,
+      confirmLabel: tr("dockerPanel.remove"), destructive: true,
     });
     if (ok !== true) return;
   }
@@ -106,13 +107,13 @@ function LogsBox({ container, lines, follow, setFollow }: { container: string | 
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { if (follow) end.current?.scrollIntoView({ block: "end" }); }, [lines, follow]);
   return (
-    <section aria-label="Journaux" className="mx-2.5 mb-2.5 flex min-h-[140px] flex-1 flex-col overflow-hidden rounded-lg border border-border bg-bg">
+    <section aria-label={tr("dockerPanel.logs")} className="mx-2.5 mb-2.5 flex min-h-[140px] flex-1 flex-col overflow-hidden rounded-lg border border-border bg-bg">
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-border px-3 text-[12px] text-text-muted">
-        <span className="truncate">Journaux{container ? ` · ${container}` : ""}</span>
-        <button type="button" aria-pressed={follow} onClick={() => setFollow(!follow)} className={`rounded-md px-2 py-0.5 hover:text-text ${follow ? "text-accent" : ""}`}>Suivre</button>
+        <span className="truncate">{tr("dockerPanel.logs")}{container ? ` · ${container}` : ""}</span>
+        <button type="button" aria-pressed={follow} onClick={() => setFollow(!follow)} className={`rounded-md px-2 py-0.5 hover:text-text ${follow ? "text-accent" : ""}`}>{tr("dockerPanel.follow")}</button>
       </div>
       <div className="selectable min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-[11.5px] leading-[1.55]">
-        {container === null && <p className="font-sans text-text-muted">Choisissez un conteneur pour suivre ses journaux.</p>}
+        {container === null && <p className="font-sans text-text-muted">{tr("dockerPanel.choose_a_container_to_follow")}</p>}
         {lines.map((l, i) => (
           <div key={i} className={`whitespace-pre-wrap break-all ${l.stream === "err" ? "text-accent-2" : "text-text"}`}>
             <span className="text-text-muted">{logTime(l.ts)}</span> {stripAnsi(l.text)}
@@ -136,7 +137,7 @@ function HostPicker() {
     <select aria-label="Machine" value={hosts.current ?? ""} onFocus={load}
       onChange={(e) => { const h = e.target.value || null; setHosts((o) => ({ ...o, current: h })); void switchHost(h); }}
       className="h-6 max-w-[140px] rounded-md border border-border bg-surface-raised px-1 text-[11px] normal-case tracking-normal text-text">
-      <option value="">Cet ordinateur</option>
+      <option value="">{tr("dockerPanel.this_computer")}</option>
       {hosts.connected.map((h) => <option key={h} value={h}>{h}</option>)}
     </select>
   );
@@ -187,19 +188,19 @@ export function DockerPanel(props: IDockviewPanelProps) {
   const remove = async (c: DockerContainer) => {
     let volumes = false;
     const ok = await dialogs.confirm({
-      title: `Supprimer le conteneur « ${c.name} » ?`,
+      title: tr("dockerPanel.remove_container", { name: c.name }),
       body: (
         <div className="flex flex-col gap-2">
-          <span>Le conteneur <b>{c.name}</b> ({c.image}) sera supprimé. Son système de fichiers interne est perdu.</span>
-          <label className="flex items-center gap-2 text-text-muted"><input type="checkbox" onChange={(e) => { volumes = e.target.checked; }} />Supprimer aussi ses volumes anonymes</label>
+          <span>{tr("dockerPanel.the_container")}{" "}<b>{c.name}</b> ({c.image}{tr("dockerPanel.will_be_removed_its_internal")}</span>
+          <label className="flex items-center gap-2 text-text-muted"><input type="checkbox" onChange={(e) => { volumes = e.target.checked; }} />{tr("dockerPanel.also_remove_its_anonymous_volumes")}</label>
         </div>
       ),
-      confirmLabel: "Supprimer", destructive: true,
+      confirmLabel: tr("dockerPanel.remove"), destructive: true,
     });
     if (ok === true) { if (selected === c.id) select(null); void docker.act(c.id, "remove", c.name, volumes).catch(fail); }
   };
 
-  const inspect = (c: DockerContainer) => docker.inspect(c.id).then((j) => dialogs.confirm({ title: `Inspecter ${c.name}`, body: <pre className={pre}>{JSON.stringify(j, null, 2)}</pre>, confirmLabel: "Fermer", destructive: false }), fail);
+  const inspect = (c: DockerContainer) => docker.inspect(c.id).then((j) => dialogs.confirm({ title: tr("dockerPanel.inspect", { name: c.name }), body: <pre className={pre}>{JSON.stringify(j, null, 2)}</pre>, confirmLabel: tr("dockerPanel.close"), destructive: false }), fail);
 
   const containerMenu = (e: React.MouseEvent, c: DockerContainer) => {
     e.preventDefault();
@@ -207,17 +208,17 @@ export function DockerPanel(props: IDockviewPanelProps) {
     const on = c.state === "running";
     const port = c.ports.find((p) => p.public);
     const entries: MenuEntry[] = [
-      on ? { type: "item", icon: Square, key: "stop", label: "Arrêter", onSelect: () => act(c.id, "stop") } : { type: "item", icon: Play, key: "start", label: "Démarrer", onSelect: () => act(c.id, "start") },
-      { type: "item", icon: RotateCw, key: "restart", label: "Redémarrer", onSelect: () => act(c.id, "restart") },
-      { type: "item", icon: SquareTerminal, key: "exec", label: "Ouvrir un terminal", disabled: !on, onSelect: () => void terminal(run, { kind: "exec", id: c.id }) },
-      { type: "item", icon: FileSearch, key: "logs", label: "Journaux", onSelect: () => select(c.id) },
-      { type: "item", icon: FileSearch, key: "inspect", label: "Inspecter", onSelect: () => void inspect(c) },
-      { type: "item", icon: ExternalLink, key: "port", label: port ? `Ouvrir localhost:${port.public}` : "Ouvrir le port", disabled: !port, onSelect: () => port && void openUrl(`http://localhost:${port.public}`).catch(fail) },
+      on ? { type: "item", icon: Square, key: "stop", label: tr("dockerPanel.stop"), onSelect: () => act(c.id, "stop") } : { type: "item", icon: Play, key: "start", label: tr("dockerPanel.start"), onSelect: () => act(c.id, "start") },
+      { type: "item", icon: RotateCw, key: "restart", label: tr("dockerPanel.restart"), onSelect: () => act(c.id, "restart") },
+      { type: "item", icon: SquareTerminal, key: "exec", label: tr("dockerPanel.open_a_terminal"), disabled: !on, onSelect: () => void terminal(run, { kind: "exec", id: c.id }) },
+      { type: "item", icon: FileSearch, key: "logs", label: tr("dockerPanel.logs"), onSelect: () => select(c.id) },
+      { type: "item", icon: FileSearch, key: "inspect", label: tr("dockerPanel.inspect_2"), onSelect: () => void inspect(c) },
+      { type: "item", icon: ExternalLink, key: "port", label: port ? tr("dockerPanel.open_localhost", { public: port.public }) : tr("dockerPanel.open_port"), disabled: !port, onSelect: () => port && void openUrl(`http://localhost:${port.public}`).catch(fail) },
       { type: "separator", key: "s1" },
-      { type: "item", icon: Copy, key: "id", label: "Copier l’ID", onSelect: () => void copyText(c.id, fail) },
-      { type: "item", icon: Copy, key: "name", label: "Copier le nom", onSelect: () => void copyText(c.name, fail) },
+      { type: "item", icon: Copy, key: "id", label: tr("dockerPanel.copy_id"), onSelect: () => void copyText(c.id, fail) },
+      { type: "item", icon: Copy, key: "name", label: tr("dockerPanel.copy_name"), onSelect: () => void copyText(c.name, fail) },
       { type: "separator", key: "s2" },
-      { type: "item", icon: Trash2, key: "rm", label: "Supprimer…", danger: true, onSelect: () => void remove(c) },
+      { type: "item", icon: Trash2, key: "rm", label: tr("dockerPanel.remove_2"), danger: true, onSelect: () => void remove(c) },
     ];
     menu.open(e, entries);
   };
@@ -228,12 +229,12 @@ export function DockerPanel(props: IDockviewPanelProps) {
     const item = (key: string, label: string, icon: typeof Play, action: Parameters<typeof composeRun>[1], danger = false): MenuEntry =>
       ({ type: "item", icon, key, label: blockedLabel(label, restricted), danger, disabled: restricted, onSelect: () => void composeRun(run, action, [], compose) });
     menu.open(e, [
-      item("up", "Démarrer le projet (up -d)", Play, "up"),
-      item("stop", "Arrêter", Square, "stop"),
-      item("restart", "Redémarrer", RotateCw, "restart"),
+      item("up", tr("dockerPanel.start_the_project_up_d"), Play, "up"),
+      item("stop", tr("dockerPanel.stop"), Square, "stop"),
+      item("restart", tr("dockerPanel.restart"), RotateCw, "restart"),
       { type: "separator", key: "s" },
-      item("down", "Supprimer les conteneurs (down)…", Trash2, "down", true),
-      item("downv", "Supprimer conteneurs et volumes (down -v)…", Trash2, "downVolumes", true),
+      item("down", tr("dockerPanel.remove_containers_down"), Trash2, "down", true),
+      item("downv", tr("dockerPanel.remove_containers_and_volumes_down"), Trash2, "downVolumes", true),
     ]);
   };
 
@@ -243,32 +244,32 @@ export function DockerPanel(props: IDockviewPanelProps) {
 
   let body: React.ReactNode;
   if (failure) body = <p className="selectable m-3.5 text-[12px] text-danger">{failure}</p>;
-  else if (!view) body = <p className="m-3.5 text-[12px] text-text-muted">Recherche du moteur Docker…</p>;
+  else if (!view) body = <p className="m-3.5 text-[12px] text-text-muted">{tr("dockerPanel.looking_for_the_docker_engine")}</p>;
   else if (view.state.kind === "stopped" || view.state.kind === "notInstalled" || view.state.kind === "error") {
     const installed = view.state.kind === "stopped";
     body = (
       <div className="flex flex-col items-start gap-3 p-3.5 text-[12px] text-text-muted">
-        <p>{view.state.kind === "error" ? view.state.message : installed ? "Docker n’est pas démarré." : "Docker n’est pas installé sur cet ordinateur."}</p>
-        {hint && <Button disabled={starting} onClick={() => { setStarting(true); void docker.startEngine().catch((e) => { setStarting(false); fail(e); }); }}>{starting ? "Démarrage…" : "Démarrer Docker Desktop"}</Button>}
+        <p>{view.state.kind === "error" ? view.state.message : installed ? tr("dockerPanel.docker_is_not_running") : tr("dockerPanel.docker_is_not_installed_on")}</p>
+        {hint && <Button disabled={starting} onClick={() => { setStarting(true); void docker.startEngine().catch((e) => { setStarting(false); fail(e); }); }}>{starting ? tr("dockerPanel.starting") : tr("dockerPanel.start_docker_desktop")}</Button>}
         {view.state.kind === "notInstalled" && (
           <Button onClick={async () => {
             const line = await docker.installCommand();
             if (!line) return void openUrl("https://docs.docker.com/get-docker/").catch(fail);
             const ok = await dialogs.confirm({
-              title: "Installer Docker Desktop ?",
-              body: <div className="flex flex-col gap-2"><span>Cette commande sera tapée dans un terminal visible :</span><pre className={pre}>{line}</pre><span className="text-text-muted">Docker Desktop demande les droits d’administrateur, et WSL sous Windows.</span></div>,
-              confirmLabel: "Installer", destructive: false,
+              title: tr("dockerPanel.install_docker_desktop"),
+              body: <div className="flex flex-col gap-2"><span>{tr("dockerPanel.this_command_will_be_typed")}</span><pre className={pre}>{line}</pre><span className="text-text-muted">{tr("dockerPanel.docker_desktop_asks_for_administrator")}</span></div>,
+              confirmLabel: tr("dockerPanel.install"), destructive: false,
             });
             if (ok === true) await terminal(run, { kind: "install" });
-          }}>Installer Docker Desktop</Button>
+          }}>{tr("dockerPanel.install_docker_desktop_2")}</Button>
         )}
-        <button type="button" onClick={() => void reopen()} className="inline-flex items-center gap-1.5 hover:text-text"><RefreshCw size={13} strokeWidth={1.75} />Réessayer</button>
+        <button type="button" onClick={() => void reopen()} className="inline-flex items-center gap-1.5 hover:text-text"><RefreshCw size={13} strokeWidth={1.75} />{tr("dockerPanel.retry")}</button>
       </div>
     );
   } else {
     const list = (items: { key: string; title: string; sub: string }[], menuFor: (key: string) => MenuEntry[]) => (
       <div role="listbox" className="flex flex-col gap-px py-1">
-        {items.length === 0 && <p className="mx-3.5 my-2 text-[12px] text-text-muted">Aucun élément.</p>}
+        {items.length === 0 && <p className="mx-3.5 my-2 text-[12px] text-text-muted">{tr("dockerPanel.nothing_here")}</p>}
         {items.map((i) => (
           <div key={i.key} onContextMenu={(e) => { e.preventDefault(); menu.open(e, menuFor(i.key)); }} className="mx-1.5 flex h-[40px] cursor-default flex-col justify-center rounded-md px-2.5 hover:bg-surface-hover">
             <span className="truncate text-[13px] text-text">{i.title}</span>
@@ -277,11 +278,11 @@ export function DockerPanel(props: IDockviewPanelProps) {
         ))}
       </div>
     );
-    const copy = (key: string): MenuEntry[] => [{ type: "item", icon: Copy, key: "copy", label: "Copier le nom", onSelect: () => void copyText(key, fail) }];
-    const mb = (n: number) => `${(n / 1e6).toFixed(n > 1e8 ? 0 : 1)} Mo`;
+    const copy = (key: string): MenuEntry[] => [{ type: "item", icon: Copy, key: "copy", label: tr("dockerPanel.copy_name"), onSelect: () => void copyText(key, fail) }];
+    const mb = (n: number) => tr("dockerPanel.mb", { value: (n / 1e6).toFixed(n > 1e8 ? 0 : 1) });
     body = (
       <>
-        {view.state.kind === "cliMissing" && <p className="mx-3.5 mb-2 text-[11px] text-accent-2">La commande « docker » est absente : Compose et le téléchargement d’images sont désactivés.</p>}
+        {view.state.kind === "cliMissing" && <p className="mx-3.5 mb-2 text-[11px] text-accent-2">{tr("dockerPanel.the_docker_command_is_missing")}</p>}
         <div className="min-h-0 overflow-auto">
           {tab === "containers" && groups.map((g) => {
             const shut = collapsed.has(g.project);
@@ -290,7 +291,7 @@ export function DockerPanel(props: IDockviewPanelProps) {
                 <button type="button" onContextMenu={(e) => groupMenu(e, g)} onClick={() => setCollapsed((s) => { const n = new Set(s); if (n.has(g.project)) n.delete(g.project); else n.add(g.project); return n; })}
                   className="flex h-8 w-full items-center gap-1.5 px-3 text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted hover:text-text">
                   {shut ? <ChevronRight size={14} strokeWidth={1.75} /> : <ChevronDown size={14} strokeWidth={1.75} />}
-                  <span className="flex-1 truncate text-left">{g.project ? `Compose · ${g.project}` : "Autres"}</span>
+                  <span className="flex-1 truncate text-left">{g.project ? `Compose · ${g.project}` : tr("dockerPanel.others")}</span>
                   {g.project && <span className="tabular-nums">{g.running}/{g.total}</span>}
                 </button>
                 {!shut && (
@@ -298,20 +299,20 @@ export function DockerPanel(props: IDockviewPanelProps) {
                     {g.containers.map((c) => (
                       <Row key={c.id} title={c.compose?.[1] ?? c.name} sub={c.state === "running" ? subtitle(c) : c.status || c.state} state={c.state} selected={selected === c.id}
                         cpu={c.state === "running" && stats[c.id] ? `${stats[c.id].cpuPercent.toFixed(1).replace(".", ",")} %` : undefined}
-                        action={c.state === "running" ? { label: "Arrêter", icon: "stop" } : { label: "Démarrer", icon: "play" }}
+                        action={c.state === "running" ? { label: tr("dockerPanel.stop"), icon: "stop" } : { label: tr("dockerPanel.start"), icon: "play" }}
                         onClick={() => select(c.id)} onMenu={(e) => containerMenu(e, c)} onAction={() => act(c.id, c.state === "running" ? "stop" : "start")} />
                     ))}
                     {g.missing.map((s) => (
-                      <Row key={s} grey title={s} sub="pas encore créé" state="created" action={{ label: "Démarrer", icon: "play", disabled: restricted }} onAction={() => void composeRun(run, "up", [s], compose)} />
+                      <Row key={s} grey title={s} sub={tr("dockerPanel.not_created_yet")} state="created" action={{ label: tr("dockerPanel.start"), icon: "play", disabled: restricted }} onAction={() => void composeRun(run, "up", [s], compose)} />
                     ))}
                   </div>
                 )}
               </div>
             );
           })}
-          {tab === "containers" && groups.length === 0 && <p className="mx-3.5 my-2 text-[12px] text-text-muted">Aucun conteneur.</p>}
+          {tab === "containers" && groups.length === 0 && <p className="mx-3.5 my-2 text-[12px] text-text-muted">{tr("dockerPanel.no_container")}</p>}
           {tab === "images" && list((snapshot?.images ?? []).map((i) => ({ key: i.tags[0] ?? i.id, title: i.tags[0] ?? i.id.slice(7, 19), sub: `${mb(i.size)} · ${i.containers < 0 ? "?" : i.containers} conteneur(s)` })), (key) => [
-            ...copy(key), { type: "item", icon: RefreshCw, key: "pull", label: "Mettre à jour (pull)", disabled: key.startsWith("sha256:") || view.state.kind === "cliMissing", onSelect: () => void terminal(run, { kind: "pull", image: key }) }])}
+            ...copy(key), { type: "item", icon: RefreshCw, key: "pull", label: tr("dockerPanel.update_pull"), disabled: key.startsWith("sha256:") || view.state.kind === "cliMissing", onSelect: () => void terminal(run, { kind: "pull", image: key }) }])}
           {tab === "volumes" && list((snapshot?.volumes ?? []).map((v) => ({ key: v.name, title: v.name, sub: v.driver })), copy)}
           {tab === "networks" && list((snapshot?.networks ?? []).map((n) => ({ key: n.name, title: n.name, sub: `${n.driver} · ${n.scope}` })), copy)}
         </div>
