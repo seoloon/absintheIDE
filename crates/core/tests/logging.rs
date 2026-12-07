@@ -64,3 +64,27 @@ fn a_crash_report_holds_the_message_and_the_log_end_without_secrets() {
     assert!(text.contains("boom") && text.contains("trace here") && text.contains("last line") && text.contains("0.1.0"));
     assert!(!text.contains("hunter2"));
 }
+
+#[test]
+fn literal_secrets_are_found_and_keychain_references_are_not() {
+    use absinthe_core::logging::has_literal_secret;
+    for text in [
+        r#"env = { DB_PASSWORD = "hunter2" }"#,
+        r#"token = "abc123""#,
+        r#"headers = { Authorization = "Bearer abcdef123456" }"#,
+        r#"headers = { Authorization = "abcdef123456" }"#,
+        r#"headers = { X-Api-Key = "abcdef" }"#,
+        r#"AWS_SECRET_ACCESS_KEY = "abcdef""#,
+        r#"url = "postgres://u:hunter2@host/db""#,
+    ] {
+        assert!(has_literal_secret(text), "{text}");
+    }
+    for text in [
+        r#"env = { TOKEN = { secret = "mcp:fs:TOKEN" } }"#,
+        r#"headers = { Authorization = { secret = "mcp:web:Authorization" } }"#,
+        "[server.env.TOKEN]\nsecret = \"mcp:fs:TOKEN\"",
+        r#"{"theme": "light", "keybindings": {"save": "Ctrl+S"}}"#,
+    ] {
+        assert!(!has_literal_secret(text), "{text}");
+    }
+}

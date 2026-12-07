@@ -18,15 +18,25 @@ static SECRETS: LazyLock<Regex> = LazyLock::new(|| {
         // Credentials in a URL.
         r"|(?P<url>[a-z][a-z0-9+.-]*://)[^/\s@]+@",
         // `password=…`, `"token": "…"`, `PGPASSWORD=…`: the name stays.
-        r#"|(?P<name>(?:password|passwd|token|secret|api[_-]?key)["']?\s*[=:]\s*["']?)[^\s"'&,;}]+"#,
+        r#"|(?P<name>(?:password|passwd|token|secret|api[_-]?key|[_-]key)["']?\s*[=:]\s*["']?)[^\s"'&,;}]+"#,
         r")"
     ))
     .expect("valid pattern")
 });
 
-/// A token written in the clear (by its shape, or in a URL): a reference by name to the keychain is not one.
+/// A quoted value under a header or key name `SECRETS` does not redact by name.
+static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)(?:authorization|cookie)["']?\s*[=:]\s*["']"#).expect("valid pattern"));
+
+/// A secret written in the clear. Only a reference to the keychain (`{ secret = "mcp:…" }`) is not one.
 pub fn has_literal_secret(text: &str) -> bool {
-    SECRETS.captures_iter(text).any(|c| c.name("name").is_none() && c.name("scheme").is_none())
+    SENSITIVE.is_match(text)
+        || SECRETS.captures_iter(text).any(|c| match c.name("name") {
+            Some(name) => {
+                let value = &c[0][name.len()..];
+                !value.starts_with('{') && !value.starts_with("mcp:")
+            }
+            None => true,
+        })
 }
 
 /// `line` with every secret-looking part replaced by `***`.
