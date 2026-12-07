@@ -3,3 +3,4 @@
 pub mod contributions;
 pub mod manifest;
 pub mod resolve;
+pub mod store;
