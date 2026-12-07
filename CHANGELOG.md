@@ -1,5 +1,68 @@
 # Journal des modifications
 
+## 0.1.0-beta.2 — 2026-12-07
+
+- docs: README a jour (phase 6), nouvelle capture, depot range
+- fix(macos): Info.plist en UTF-8 (la compilation Mac echouait)
+- feat(i18n): interface en anglais et en francais, selecteur de langue dans les reglages
+- docs: handoff apres la fusion de la phase 6
+- docs: site du guide sur GitHub Pages, aux couleurs d'Absinthe
+- fix(phase6): derniers points de la verification (apercu d'import, racine d'un disque, isolation entre plugins, fenetre fermee, diagnostic, journal et cache des plugins, langages en double)
+- fix(phase6): retours de la verification finale (memoire des plugins, programmes laisses derriere, raccourcis de l'editeur, etat des plugins, import, guide)
+- docs(phase6): essai de mise a jour de bout en bout
+- docs(phase6): mesures, revue de securite, liste de verification ; cargo deny en CI, pin-project-lite 0.2.19
+- docs(phase6): guide utilisateur complet, integre a l'application (F1), page des raccourcis tiree des liaisons
+- feat(update): modules plus anciens mis de cote apres une mise a jour, installation au prochain demarrage, plugins verifies avec l'IDE
+- feat(phase6): ouvrir avec Absinthe et options d'installation, export par parties, journal en direct, guides des plugins
+- feat(plugins): raccourci Ctrl+Maj+X, nom du langage d'un plugin, exemple Lua complet, isolation des panneaux testee
+- fix(security): un panneau de plugin ne peut declencher que des raccourcis de navigation
+- feat(plugins): panneaux isoles, raccourcis, menus, extraits, coloration, evenements, catalogue signe et git dans l'application
+- feat(plugins): api complete (documents, terminal, choix, panneaux, evenements), index signe, git, revocations, desactivation par projet
+- docs(phase6): guides en anglais, adr, revue de securite, liste de verification et point de passage
+- fix(security): durcissements de relecture (paquet change, en-tete Host, theme retire) et serde_json 1.0.157
+- fix(security): un plugin ne peut pas ecrire dans .git, .absinthe, .vscode ni .husky
+- fix(security): une permission retiree ne lance plus de serveur ; plugins d'exemple et outil d'empaquetage
+- feat(plugins): plugins dans l'application — reglages, permissions, commandes, themes, langages
+- feat(plugins): hote webassembly a capacites, limites de temps et de memoire
+- feat(plugins): paquets extraits defensivement, installation avec accord des permissions, retour arriere
+- feat(plugins): manifeste, dependances et contributions declaratives validees
+- fix(security): export des reglages — tout secret en clair ecarte le fichier, seules les references au trousseau passent
+- feat(settings): reglages versionnes, champs inconnus conserves, import et export sans secrets
+- feat(app): paquet de diagnostic expurge, relu avant enregistrement, jamais envoye
+- feat(app): journaux tournants expurges, rapports de plantage et bornes d'erreur par panneau
+- fix(update): mises a jour fiables (delai de garde, paquet garde, canaux, modules livres)
+- docs(phase5): etat final du distant et liste de verification
+- feat(remote): dialogue Hotes SSH (etat, connexion, ports et processus, redirection), cartes de questions globales, etat dans la barre, projets distants recents
+- fix(terminal): PowerShell accepte les scripts locaux (npm.ps1) pour son processus seulement
+- feat(remote): agent ssh (socket, tube nomme, Pageant), ProxyJump, reconnexion automatique
+- feat(agents): session d'agent refusee avec explication sur un projet distant
+- feat(docker): moteur distant par canaux ssh sans port local (dial://)
+- feat(remote): docker d'un hote ssh dans le panneau (socket redirige), bases de test liees a l'hote
+- feat(db): choix de l'hote ssh d'une connexion; verification TLS refusee a travers un tunnel plutot qu'affaiblie
+- feat(remote): tunnels ssh pour les bases de donnees
+- feat(remote): serveurs de langage distants (lanceur par ssh, URI traduites au tube)
+- feat(remote): terminal distant (PTY par canal ssh)
+- feat(remote): recherche et liste de fichiers par ripgrep distant, detection du projet
+- feat(remote): git, surveillance des fichiers et connexions du projet distant
+- feat(remote): projets ssh ouverts depuis l'accueil (chemins virtuels, fs routé par hote, questions de connexion dans la fenetre)
+- docs(phase5): liste de verification, mesures partielles, handoff et statut du plan
+- feat(remote): processus distants (exec), hote ssh pour le projet, traduction des URI de serveurs de langage
+- feat(remote): connexion ssh (cles d'hote strictes, phrase secrete, mot de passe), fichiers par sftp et execution, testes contre un sshd reel
+- feat(remote): configuration openssh et verification des cles d'hote
+- feat(markdown): blocs de code colores comme dans l'editeur; fix(agents): colonne du plan seulement quand il y a la place; accueil sans mention superflue
+- refactor(core): socle de l'hote du projet (uri, chemins distants, execution) — hote local par defaut
+- fix(accueil): le choix du theme reste dans les reglages, pas sur l'accueil
+- feat(accueil): accueil du jet-01 — detection, pile des projets recents, theme, cloner un depot
+- fix(db): la suppression d'une base de test temporaire ne attend plus l'arret du conteneur
+- feat(db): bases de test par docker, variables du projet, environnements et navigateur redis
+- feat(db): editeur sql avec completion du schema, grille virtualisee, historique, export et plan
+- feat(db): connexions et secrets, explorateur des bases et structure des tables
+- feat(db): pilotes postgresql, mysql/mariadb et redis en flux, lecture seule appliquee par le serveur
+- feat(db): socle des bases de donnees, sqlite, resultats en flux, instructions classees, historique
+- feat(docker): panneau docker, journaux, terminal dans un conteneur, compose et autocompletion
+- feat(docker): detection, api du moteur, evenements et journaux en flux
+- build(macos): signature ad hoc pour que Gatekeeper ne dise pas « endommage »
+
 ## 0.1.0-beta.1 — 2026-12-06
 
 - chore: ignorer .idea et .superpowers
