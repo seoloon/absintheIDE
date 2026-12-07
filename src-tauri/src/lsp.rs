@@ -42,6 +42,9 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
         Err(e) => (None, Some(format!("languages.toml illisible : {e}"))),
     };
     let (mut registry, invalid) = Registry::load(user.as_deref());
+    for module in absinthe_lsp::resolve::retire_outdated(&registry, servers) {
+        eprintln!("module {module} : la version livrée remplace la mise à jour plus ancienne");
+    }
     if let Some(updated) = &servers.updated {
         registry.set_servers_dir(updated);
     }

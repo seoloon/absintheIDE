@@ -35,7 +35,8 @@ Les scripts unitaires restent utilisables : `release:bump`, `release:check`, et 
 
 Réglages › Mises à jour : canal Stable / Bêta, vérification automatique (60 s après le démarrage puis toutes les 24 h,
 désactivable), « Télécharger » (jamais automatique), « Redémarrer pour mettre à jour » (confirmation des documents non
-enregistrés, arrêt de tous les serveurs, installateur NSIS en mode passif puis relance). Installation interrompue :
+enregistrés, arrêt de tous les serveurs, installateur NSIS en mode passif puis relance). Le paquet téléchargé est gardé
+dans `<données>/updates/` : il survit à une fermeture (reproposé à la vérification suivante). Installation interrompue :
 au lancement suivant, « La mise à jour vers X n'a pas abouti » + « Relancer l'installation ».
 
 URL du canal : `https://github.com/seoloon/absintheIDE/releases/download/updates/{stable,beta}.json`, remplaçable par

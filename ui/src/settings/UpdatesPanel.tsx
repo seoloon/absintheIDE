@@ -65,7 +65,7 @@ export function UpdatesPanel() {
         {u?.kind === "incomplete" && (
           <div className="flex flex-col gap-2">
             <p className="text-[13px]">La mise à jour vers {u.version} n’a pas abouti. Vos données n’ont pas été touchées.</p>
-            <div><Button size="sm" onClick={() => void updateCore.check().catch(() => {})}>Relancer l’installation</Button></div>
+            <div><Button size="sm" onClick={() => void updateCore.check().then(updateCore.download).then(install).catch(() => {})}>Relancer l’installation</Button></div>
           </div>
         )}
         {(u?.kind === "available" || u?.kind === "downloading" || u?.kind === "ready") && (

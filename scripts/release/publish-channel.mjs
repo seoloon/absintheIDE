@@ -9,10 +9,12 @@ import { changelogSection, channelJson, channelOf, currentVersion, fail, gh, new
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** The files to write: the channel(s) this version feeds, `beta.json` kept when it already holds a newer version. */
-export function channelFiles(channel, json, currentBeta) {
-  const files = { [`${channel}.json`]: json };
-  if (channel === "stable" && !(currentBeta && newer(currentBeta.version, json.version))) files["beta.json"] = json;
+/** The files to write: the channel(s) this version feeds; a channel that already holds a newer version is kept. */
+export function channelFiles(channel, json, currentBeta, currentStable) {
+  const keeps = (current) => current && newer(current.version, json.version);
+  const files = {};
+  if (channel === "stable" && !keeps(currentStable)) files["stable.json"] = json;
+  if (!keeps(currentBeta)) files["beta.json"] = json;
   return files;
 }
 
@@ -31,14 +33,19 @@ function main() {
     .map((n) => JSON.parse(readFileSync(join(dir, n), "utf8")));
   if (!fragments.length) fail("Aucun fragment latest-*.json dans la publication : lancez release:build puis release:upload sur chaque machine.");
   const json = channelJson(version, changelogSection(root, version), fragments);
-  let currentBeta = null;
-  try {
-    download(dir, "updates", "beta.json");
-    currentBeta = JSON.parse(readFileSync(join(dir, "beta.json"), "utf8"));
-  } catch { /* no beta.json yet */ }
-  try { gh(root, "release", "view", "updates", "--repo", REPO); } catch { gh(root, "release", "create", "updates", "--repo", REPO, "--title", "Fichiers de mise à jour", "--notes", "Lus par l'IDE : ne pas supprimer."); }
+  try { gh(root, "release", "view", "updates", "--repo", REPO); } catch {
+    // Never « Latest »: that badge belongs to the newest version of the IDE.
+    gh(root, "release", "create", "updates", "--repo", REPO, "--latest=false", "--title", "Fichiers de mise à jour", "--notes", "Lus par l'IDE : ne pas supprimer.");
+  }
+  // A channel file listed but not downloadable stops here: treating it as absent could move the channel back.
+  const present = gh(root, "release", "view", "updates", "--repo", REPO, "--json", "assets", "--jq", ".assets[].name").split(/\s+/);
+  const current = (name) => {
+    if (!present.includes(name)) return null;
+    download(dir, "updates", name);
+    return JSON.parse(readFileSync(join(dir, name), "utf8"));
+  };
   // `--clobber` replaces the asset of the same name: each file is written under its final name.
-  for (const [name, content] of Object.entries(channelFiles(channel, json, currentBeta))) {
+  for (const [name, content] of Object.entries(channelFiles(channel, json, current("beta.json"), current("stable.json")))) {
     const f = join(dir, name);
     writeFileSync(f, JSON.stringify(content, null, 2));
     gh(root, "release", "upload", "updates", "--repo", REPO, "--clobber", f);
