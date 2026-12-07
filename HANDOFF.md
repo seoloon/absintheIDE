@@ -7,6 +7,13 @@ et procédure Mac), `docs/design/jet-01/` (référence visuelle), `docs/checklis
 
 ## Où on en est
 
+- **Phase 6 — Extensibilité** (branche `phase6-extensibilite`, ni fusionnée ni poussée, 2026-12-07) : **faite en
+  partie, jamais essayée dans l'application**. Livré : journaux et rapports de plantage, paquet de diagnostic, export /
+  import des réglages, plugins (`crates/plugins` : manifeste, paquets, permissions, hôte WASM ; thèmes, langages,
+  commandes), trois exemples, `docs/book` (anglais), ADR 0010 et 0011. Reste et vérifications :
+  `docs/checklists/phase6.md`.
+  - Pièges : builds dans `D:\DEV\_build\absinthe-p6` ; les tests des plugins exigent la cible `wasm32-wasip2`
+    (`rust-toolchain.toml`) ; le manifeste refuse les clés inconnues.
 - **Phases 0 et 1** : faites sous Windows. Restent côté auteur : `docs/checklists/phase1.md` (souris, macOS) et les
   mesures sur le Mac 8 Go (`docs/perf/PROCEDURE-macos.md`).
 - **Phase 2 — Intelligence** : **faite sous Windows, revue finale passée et corrigée** (Tasks 1–11, `36b3fbb`). Conception
