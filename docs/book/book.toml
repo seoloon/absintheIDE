@@ -3,3 +3,10 @@ title = "Absinthe"
 authors = ["Seoloon"]
 language = "en"
 src = "src"
+
+[output.html]
+default-theme = "coal"
+preferred-dark-theme = "coal"
+additional-css = ["theme/absinthe.css"]
+git-repository-url = "https://github.com/seoloon/absintheIDE"
+site-url = "/absintheIDE/"

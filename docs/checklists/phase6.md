@@ -21,4 +21,4 @@ installateur (entrées du clic droit, choix mémorisé, désinstallation), ouver
 - Les thèmes et langages intégrés ne sont pas reconditionnés en plugin `absinthe.builtin` (refonte sans effet visible).
 - Pas d'index de plugins officiel (il faut un dépôt et une clé de l'auteur).
 - MSI : produit par `scripts/release/build.mjs` pour une version sans suffixe, jamais essayé.
-- Le site mdBook (`mdbook build docs/book`) se construit, mais n'est publié nulle part ; l'application affiche les mêmes pages (F1).
+- Le site du guide (`.github/workflows/pages.yml`) sera publié au premier push sur `main`, après Settings › Pages › Source « GitHub Actions » ; l'application affiche les mêmes pages (F1).
