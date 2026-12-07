@@ -40,6 +40,7 @@ pub enum SavedPanelKind {
     MarkdownPreview { path: String },
     Problems,
     Output,
+    Plugin { plugin: String, panel: String, title: String },
     Cargo,
     Routes,
     Debug,

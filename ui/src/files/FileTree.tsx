@@ -8,6 +8,7 @@ import { core, onCore, revealLabel, type DirEntry } from "../lib/core";
 import { baseName, createTarget, joinPath, parentPath, relativePath, withRootSeparator } from "../lib/paths";
 import { fileType } from "../lib/fileType";
 import { useWorkbench } from "../workbench/context";
+import { languageId, pluginMenu } from "../plugins/run";
 import { diagnosticsStore, useDiagnosticsVersion } from "../lsp/clients";
 import { errorCounts, isUnder } from "../lsp/problems";
 import { changeColor, ignoredBy, useGit } from "../git/gitStore";
@@ -170,6 +171,7 @@ export function FileTree(props: IDockviewPanelProps) {
         { type: "item", icon: Trash2, key: "rm", label: "Mettre à la corbeille", danger: true, onSelect: () => void trash(path, isDir) },
       );
     }
+    items.push(...pluginMenu("explorer", isDir ? undefined : languageId(path), { window: windowLabel, file: path }));
     menu.open({ clientX: e.clientX, clientY: e.clientY, preventDefault() {} }, items);
   };
 

@@ -26,7 +26,8 @@ import { StatusBar, type WindowStatus } from "./StatusBar";
 import { TitleRow } from "./TitleRow";
 import { TrustBanner } from "./TrustBanner";
 import { CrashBanner } from "./CrashBanner";
-import { PluginCommands } from "../plugins/PluginCommands";
+import { PluginHost } from "../plugins/PluginHost";
+import { PluginPanel } from "../plugins/PluginPanel";
 import { withBoundary } from "../lib/ErrorBoundary";
 import { absintheTheme, WorkbenchContext, type WorkbenchValue } from "./context";
 import { chooseAndOpenProject, confirmLoss } from "./openProject";
@@ -69,7 +70,7 @@ function Welcome(_: IDockviewPanelProps) {
 }
 
 const panels = {
-  welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview,
+  welcome: Welcome, files: FileTree, editor: EditorPanel, terminal: TerminalPanel, settings: SettingsPanel, markdownPreview: MarkdownPreview, plugin: PluginPanel,
   problems: ProblemsPanel, output: OutputPanel, cargo: CargoPanel, routes: RoutesPanel, debug: DebugPanel, debugConsole: DebugConsole,
   git: GitPanel, diff: DiffPanel, history: HistoryPanel, search: SearchPanel, dependencies: DependenciesPanel, docker: DockerPanel, dbExplorer: DbExplorer, sqlConsole: SqlConsole,
   agentConversation: ConversationPanel, agentSessions: SessionsPanel, agentSettings: SessionSettingsPanel,
@@ -349,7 +350,7 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
         <StatusBar win={win} />
       </div>
       <BuiltinCommands />
-      <PluginCommands />
+      <PluginHost />
       {palette && <Palette key={palette.key} tab={palette.tab} text={palette.text} onClose={() => setPalette(null)} />}
     </WorkbenchContext.Provider>
   );

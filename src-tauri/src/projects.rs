@@ -129,6 +129,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
                         SavedPanelKind::Settings => Some(PanelKind::Settings),
                         SavedPanelKind::Problems => Some(PanelKind::Problems),
                         SavedPanelKind::Output => Some(PanelKind::Output),
+                        SavedPanelKind::Plugin { plugin, panel, title } => Some(PanelKind::Plugin { plugin: plugin.clone(), panel: panel.clone(), title: title.clone() }),
                         SavedPanelKind::Cargo => Some(PanelKind::Cargo),
                         SavedPanelKind::Routes => Some(PanelKind::Routes),
                         SavedPanelKind::Debug => Some(PanelKind::Debug),

@@ -9,6 +9,7 @@ export type PanelKind =
   | { type: "markdownPreview"; doc: number; path: string }
   | { type: "problems" }
   | { type: "output" }
+  | { type: "plugin"; plugin: string; panel: string; title: string }
   | { type: "cargo" }
   | { type: "routes" }
   | { type: "debug" }

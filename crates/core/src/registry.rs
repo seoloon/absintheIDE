@@ -17,6 +17,8 @@ pub enum PanelKind {
     Problems,
     /// Language servers' logs (« Sortie »).
     Output,
+    /// A page a plugin ships, in a sandboxed frame.
+    Plugin { plugin: String, panel: String, title: String },
     /// Cargo's build, check and clippy runs (« Cargo »).
     Cargo,
     /// The pages of the project's Next.js apps (« Routes »).
@@ -102,7 +104,7 @@ impl PanelKind {
     pub fn one_per_window(&self) -> bool {
         // No `_` arm: a new kind must choose.
         match self {
-            PanelKind::Editor { .. } | PanelKind::Terminal { .. } | PanelKind::SqlConsole { .. } | PanelKind::MarkdownPreview { .. } | PanelKind::Diff { .. } => false,
+            PanelKind::Editor { .. } | PanelKind::Terminal { .. } | PanelKind::SqlConsole { .. } | PanelKind::MarkdownPreview { .. } | PanelKind::Diff { .. } | PanelKind::Plugin { .. } => false,
             PanelKind::Files
             | PanelKind::Welcome
             | PanelKind::Settings

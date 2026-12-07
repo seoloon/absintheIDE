@@ -108,6 +108,7 @@ export function effectiveBindings(defaults: Binding[], user: Record<string, unkn
   const errors: string[] = [];
   const over = new Map<string, Combo | null>();
   for (const [id, text] of Object.entries(user)) {
+    if (id.startsWith("plugin.")) continue; // a plugin's shortcut: read by `pluginBindings`
     if (!defaults.some((d) => d.id === id)) errors.push(`« ${id} » : aucune commande de ce nom`);
     else if (typeof text !== "string") errors.push(`« ${id} » : la combinaison s’écrit entre guillemets, par exemple "Ctrl+Maj+K"`);
     else if (!text.trim()) over.set(id, null);

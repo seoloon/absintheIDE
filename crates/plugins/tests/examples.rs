@@ -9,6 +9,14 @@ fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins")
 }
 
+fn build(name: &'static str, crate_name: &str) -> (&'static str, PathBuf) {
+    let dir = examples().join(name);
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| dir.join("target"), |t| PathBuf::from(t).join("wasm-example").join(name));
+    let status = std::process::Command::new(env!("CARGO")).args(["build", "--release", "--target", "wasm32-wasip2"]).current_dir(&dir).env("CARGO_TARGET_DIR", &target).status().unwrap();
+    assert!(status.success(), "{name}");
+    (name, target.join(format!("wasm32-wasip2/release/{crate_name}.wasm")))
+}
+
 struct OneDocument(PathBuf);
 impl Host for OneDocument {
     fn project_root(&self) -> Option<PathBuf> {
@@ -21,29 +29,21 @@ impl Host for OneDocument {
 
 #[test]
 fn every_example_packs_installs_and_works() {
-    let dir = examples().join("word-count");
-    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| dir.join("target"), |t| PathBuf::from(t).join("wasm-example"));
-    let built = std::process::Command::new(env!("CARGO"))
-        .args(["build", "--release", "--target", "wasm32-wasip2"])
-        .current_dir(&dir)
-        .env("CARGO_TARGET_DIR", &target)
-        .status()
-        .unwrap();
-    assert!(built.success());
+    let built = [build("word-count", "word_count"), build("notes-panel", "notes_panel")];
 
     let t = tempfile::tempdir().unwrap();
     let store = Store::new(t.path().join("plugins"));
-    for name in ["night-theme", "lua-language", "word-count"] {
+    for name in ["night-theme", "lua-language", "word-count", "notes-panel"] {
         let source = t.path().join(name);
         std::fs::create_dir_all(&source).unwrap();
-        for file in ["absinthe-plugin.toml", "languages.toml", "themes/night.json"] {
+        for file in ["absinthe-plugin.toml", "languages.toml", "themes/night.json", "panel/index.html", "panel/panel.js"] {
             if examples().join(name).join(file).is_file() {
                 std::fs::create_dir_all(source.join(file).parent().unwrap()).unwrap();
                 std::fs::copy(examples().join(name).join(file), source.join(file)).unwrap();
             }
         }
-        if name == "word-count" {
-            std::fs::copy(target.join("wasm32-wasip2/release/word_count.wasm"), source.join("plugin.wasm")).unwrap();
+        if let Some(wasm) = built.iter().find(|(n, _)| *n == name) {
+            std::fs::copy(&wasm.1, source.join("plugin.wasm")).unwrap();
         }
         let package = t.path().join(format!("{name}.absplugin"));
         pack(&source, &package).unwrap();
@@ -52,7 +52,7 @@ fn every_example_packs_installs_and_works() {
     let installed = store.list();
     let merged = merge(&installed.iter().map(|i| (&i.manifest, i.dir.as_path())).collect::<Vec<_>>());
     assert!(merged.problems.is_empty(), "{:?}", merged.problems);
-    assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len()), (1, 2, 1));
+    assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len(), merged.panels.len()), (1, 2, 1, 1));
 
     std::fs::write(t.path().join("a.txt"), "one two\nthree").unwrap();
     let counter = installed.iter().find(|i| i.manifest.id == "seoloon.word-count").unwrap();

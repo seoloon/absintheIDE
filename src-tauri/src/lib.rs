@@ -139,6 +139,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(chrome::TrafficLights::default())
         .manage(plugins::Plugins::default())
+        .register_asynchronous_uri_scheme_protocol("absinthe-plugin", |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(plugins::serve_panel(&app, request.uri().path())));
+        })
         .manage(watcher::Watchers::default())
         .manage(git::Picked::default())
         // Fires only for the macOS app menu (no menu elsewhere).
@@ -410,6 +414,12 @@ pub fn run() {
             plugins::plugin_change,
             plugins::plugin_run_command,
             plugins::plugin_run_terminal,
+            plugins::plugin_panel_message,
+            plugins::plugin_event,
+            plugins::plugin_pick_answer,
+            plugins::plugins_browse,
+            plugins::plugin_indexes,
+            plugins::plugin_indexes_set,
             agents::agents_detect,
             agents::sessions_list,
             agents::agents_specs,

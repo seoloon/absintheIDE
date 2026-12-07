@@ -7,6 +7,7 @@ import { copyText, useFail } from "../lib/clipboard";
 import { fileType } from "../lib/fileType";
 import { baseName, parentPath } from "../lib/paths";
 import { useWorkbench } from "../workbench/context";
+import { languageId, pluginMenu } from "../plugins/run";
 import { diagnosticsStore, useDiagnosticsVersion } from "./clients";
 import { offsetOf } from "./diagnostics";
 import { diagnosticText, type LocatedDiagnostic } from "./diagnosticText";
@@ -76,6 +77,7 @@ export function ProblemsPanel() {
       },
       { type: "separator", key: "s2" },
       ...fileItems(f),
+      ...pluginMenu("problems", languageId(f.path), { window: windowLabel, file: f.path }),
     ]);
   };
 

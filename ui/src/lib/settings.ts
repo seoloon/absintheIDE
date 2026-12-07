@@ -49,7 +49,7 @@ const media = window.matchMedia("(prefers-color-scheme: light)");
 let themed: string[] = [];
 async function applyPluginTheme(id: string | null) {
   const root = document.documentElement;
-  const theme = id ? (await invoke<{ themes: { id: string; tokens: Record<string, string> }[] }>("plugins_merged").catch(() => null))?.themes.find((t) => t.id === id) : null;
+  const theme = id ? (await invoke<{ themes: { id: string; tokens: Record<string, string> }[] }>("plugins_merged", { window: null }).catch(() => null))?.themes.find((t) => t.id === id) : null;
   for (const name of themed) root.style.removeProperty(name);
   themed = Object.keys(theme?.tokens ?? {});
   // Names and values were checked by the core: CSS variables holding colors, nothing else.
@@ -57,7 +57,7 @@ async function applyPluginTheme(id: string | null) {
 }
 
 // A plugin disabled or removed takes its theme with it.
-if (typeof window !== "undefined") window.addEventListener("absinthe:plugins", () => void applyPluginTheme(current.pluginTheme));
+if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) void listen("plugins-changed", () => void applyPluginTheme(current.pluginTheme));
 
 function apply() {
   const root = document.documentElement;

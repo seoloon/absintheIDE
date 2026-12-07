@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { IDockviewPanelProps } from "dockview-react";
 import { EditorState } from "@codemirror/state";
+import { autocompletion } from "@codemirror/autocomplete";
+import { snippetSource } from "../plugins/store";
+import { languageId, pluginMenu } from "../plugins/run";
 import { EditorView, closeHoverTooltips, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, selectAll, toggleComment } from "@codemirror/commands";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
@@ -193,6 +196,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         latency: samples.length ? summarize(samples) : undefined,
       }, me);
     };
+    const pluginEvent = (event: string) => void invoke("plugin_event", { window: windowLabel, event, file: filePath, language: languageId(path) }).catch(() => {});
     // Local edits not yet pushed would otherwise be missing from the file (and wrongly marked saved).
     // Whether the last save reached the disk (« Marquer comme résolu » stops when it did not).
     let saving: Promise<boolean> = Promise.resolve(true);
@@ -202,7 +206,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         saving = (formatsOnSave(path) ? formatBeforeSave(v) : Promise.resolve())
           .then(() => s.flush(v))
           .then(() => invoke("save_document", { workspace: workspace.id, doc }))
-          .then(() => { setError(null); return true; }, (e) => { setError(String(e)); return false; });
+          .then(() => { setError(null); pluginEvent("document-saved"); return true; }, (e) => { setError(String(e)); return false; });
       }
       return true;
     };
@@ -234,7 +238,8 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               quickActions((qv) => quickCtxRef.current(qv)),
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
-              snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.servers, dialogsRef.current, setLspError) : [],
+              snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.servers, dialogsRef.current, setLspError, snippetSource(languageId(path)))
+                : autocompletion({ override: [snippetSource(languageId(path))] }),
               snap.servers.some((s) => s.startsWith("rust-analyzer@")) ? runnables((e, list) => runMenuRef.current(e, list)) : [],
               EditorView.updateListener.of((u) => {
                 if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view);
@@ -246,6 +251,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
         const v = view;
         viewRef.current = v;
         report(v);
+        pluginEvent("document-opened");
         setConflicts(v.state.field(conflictField).conflicts.length);
         baseKey.current = "";
         setViewReady((n) => n + 1);
@@ -431,6 +437,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
       { type: "separator", key: "s-reveal" },
       { type: "item", icon: ListTree, key: "tree", label: "Afficher dans l’explorateur de l’IDE", onSelect: () => revealFile(filePath) },
       { type: "item", icon: FolderOpen, key: "os", label: revealLabel, onSelect: () => void core.revealPath(workspace.id, filePath).catch(fail) },
+      ...pluginMenu("editor", languageId(path), { window: windowLabel, file: filePath, selection: selected ? v.state.sliceDoc(v.state.selection.main.from, v.state.selection.main.to) : null }),
     ]);
   };
 

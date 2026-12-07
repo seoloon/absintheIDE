@@ -39,6 +39,7 @@ keyring-core = "1.1.0"
 absinthe-agents = { version = "0.1.0-beta.1", path = "../crates/agents" }
 tauri-plugin-updater = "2"
 absinthe-plugins = { version = "0.1.0-beta.1", path = "../crates/plugins" }
+semver = "1"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 
