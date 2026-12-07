@@ -96,10 +96,11 @@ export function Home({ windowLabel }: { windowLabel: string }) {
   };
 
   useEffect(() => bindShortcuts((id, e) => {
-    if (id !== "openProject" && id !== "settings" && id !== "newWindow") return;
+    if (id !== "openProject" && id !== "settings" && id !== "newWindow" && id !== "help") return;
     e.preventDefault();
     if (id === "openProject") void openFolder();
     else if (id === "settings") setSettingsOpen(true);
+    else if (id === "help") window.dispatchEvent(new Event("absinthe:help"));
     else void core.newWindow(windowLabel);
   }));
 

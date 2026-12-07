@@ -199,6 +199,9 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
       case "openProject":
         void chooseAndOpenProject(windowLabel, true, dialogs);
         break;
+      case "help":
+        window.dispatchEvent(new Event("absinthe:help"));
+        break;
       case "pluginsPanel":
         openSettings();
         askSettingsTab("plugins");

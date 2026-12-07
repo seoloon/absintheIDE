@@ -12,6 +12,6 @@ Run the installer. Absinthe is not code-signed yet:
 ## First steps
 
 - Open a folder from the home screen, or clone a repository.
-- `Ctrl+K` opens the command palette: every action is there.
+- `Ctrl+K` opens the command palette: every action is there. `F1` opens this guide.
 - A project you have not trusted yet opens in restricted mode: nothing from the project is run.
 - Shortcuts can be changed in *Réglages* (settings).

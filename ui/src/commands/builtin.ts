@@ -6,8 +6,7 @@ import {
   CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Container, Columns2, Database, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitFork, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
   MessageSquarePlus, Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Sparkles, Square, SquareArrowOutUpRight,
-  SquareTerminal, Wand, Wrench, X, XSquare,
-} from "lucide-react";
+  SquareTerminal, Wand, Wrench, X, XSquare, CircleQuestionMark } from "lucide-react";
 import { core } from "../lib/core";
 import { copyText, useFail, type Fail } from "../lib/clipboard";
 import { settings } from "../lib/settings";
@@ -146,6 +145,7 @@ define({ id: "settings.keybindingsFile", title: "Ouvrir keybindings.json", categ
 define({ id: "settings.updates", title: "Rechercher les mises à jour", category: "Réglages", icon: CircleArrowUp, run: (d) => { settingsTab("updates")(d); return updateCore.check().catch(() => {}); } });
 define({ id: "settings.security", title: "Réglages › Sécurité", category: "Réglages", icon: ShieldCheck, run: settingsTab("security") });
 shortcut("pluginsPanel", "Réglages", Package);
+shortcut("help", "Réglages", CircleQuestionMark);
 define({ id: "help.diagnostics", title: "Créer un paquet de diagnostic", category: "Réglages", icon: FileSearch, run: () => window.dispatchEvent(new Event("absinthe:diagnostics")) });
 define({ id: "help.logs", title: "Ouvrir le dossier des journaux", category: "Réglages", icon: FolderOpen, run: (d) => invoke("logs_open_folder").catch(d.fail) });
 define({ id: "view.files", title: "Explorateur", category: "Affichage", icon: Files, run: (d) => d.wb.showPanel("files") });
