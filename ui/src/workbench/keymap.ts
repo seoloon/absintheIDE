@@ -132,7 +132,9 @@ export const bindingOf = (id: ShortcutId): Binding | undefined => effective.find
 
 /** Whether `e` is `b`'s keys. */
 export function keysMatch(e: KeyLike, b: Keys, isMac: boolean): boolean {
-  if (b.code ? e.code !== b.code : b.key.toLowerCase() !== e.key.toLowerCase()) return false;
+  // macOS: Option changes the character (Option+C is « ç »), so Alt+letter is the letter's key.
+  const optionLetter = isMac && b.alt && !b.code && /^[a-z]$/i.test(b.key) && e.code === `Key${b.key.toUpperCase()}`;
+  if (b.code ? e.code !== b.code : b.key.toLowerCase() !== e.key.toLowerCase() && !optionLetter) return false;
   // Ctrl is the "mod" key off macOS: a binding uses either `mod` or `ctrl`, never both.
   const wantCtrl = Boolean(b.ctrl || (b.mod && !isMac));
   const wantMeta = Boolean(b.mod && isMac);

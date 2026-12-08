@@ -35,7 +35,8 @@ test("requests_wait_for_flush_and_keep_order", async () => {
   assert.equal(flushes, 1);
 });
 
-test("a failed send does not stop the queue", async () => {
+test("a failed send does not stop the queue", async (t) => {
+  const logged = t.mock.method(console, "error", () => {}); // the expected failure, not test noise
   const sent: string[] = [];
   let first = true;
   const send = sendQueue(async (m) => { if (first) { first = false; throw new Error("boom"); } sent.push(m); }, async () => {});
@@ -43,4 +44,5 @@ test("a failed send does not stop the queue", async () => {
   send('{"x":1}');
   await tick(10);
   assert.deepEqual(sent, ['{"x":1}']);
+  assert.equal(logged.mock.callCount(), 1);
 });

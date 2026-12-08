@@ -67,6 +67,13 @@ test("search_panel_is_ctrl_shift_f_and_its_options_alt_letters", () => {
   assert.equal(terminalKeeps("searchPanel", false), false);
 });
 
+test("option_letter_on_mac_is_the_letter_s_key", () => {
+  // Option changes the character on macOS (Option+C is « ç », Option+Maj+F « Ï »): the key decides there.
+  assert.equal(matchShortcut(key("ç", { altKey: true, code: "KeyC" }), true, "editor"), "searchCase");
+  assert.equal(matchShortcut(key("Ï", { altKey: true, shiftKey: true, code: "KeyF" }), true, "editor"), "format");
+  assert.equal(matchShortcut(key("ç", { altKey: true, code: "KeyC" }), false, "editor"), null, "elsewhere the character decides (AltGr layouts)");
+});
+
 test("git_panel_is_ctrl_shift_g", () => {
   assert.equal(matchShortcut(key("G", { ctrlKey: true, shiftKey: true }), false), "gitPanel");
   assert.equal(shortcutLabel("gitPanel", false), "Ctrl+Maj+G");

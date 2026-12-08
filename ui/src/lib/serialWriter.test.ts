@@ -18,7 +18,8 @@ test("writes are sent one at a time, in order, batching what arrives meanwhile",
   assert.equal(maxInFlight, 1);
 });
 
-test("a failed send does not stop later writes", async () => {
+test("a failed send does not stop later writes", async (t) => {
+  const logged = t.mock.method(console, "error", () => {}); // the expected failure, not test noise
   const sent: string[] = [];
   let first = true;
   const write = serialWriter(async (d) => { if (first) { first = false; throw new Error("boom"); } sent.push(d); });
@@ -27,6 +28,7 @@ test("a failed send does not stop later writes", async () => {
   write("y");
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(sent, ["y"]);
+  assert.equal(logged.mock.callCount(), 1);
 });
 
 test("an accepted suggestion keeps its place among the typed keys", async () => {

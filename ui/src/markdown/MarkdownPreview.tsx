@@ -173,8 +173,9 @@ export function MarkdownPreview(props: IDockviewPanelProps<{ info: PanelInfo }>)
   return (
     <div ref={scroller} className="h-full overflow-auto bg-surface">
       {error && <p className="p-4 text-xs text-danger">{error}</p>}
+      {/* cscl-ui sets `user-select: none` on every element: `.selectable` alone leaves the paragraphs out. */}
       {text !== null && (
-        <article className="selectable mx-auto flex max-w-[760px] flex-col gap-3 px-8 py-6 text-[14px] leading-[1.65]">
+        <article className="selectable [&_*]:select-text mx-auto flex max-w-[760px] flex-col gap-3 px-8 py-6 text-[14px] leading-[1.65]">
           <MarkdownDocument text={text} follow={follow} />
         </article>
       )}

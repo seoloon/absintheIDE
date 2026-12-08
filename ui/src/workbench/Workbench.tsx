@@ -105,7 +105,11 @@ export function Workbench({ info, workspace }: { info: WindowInfo; workspace: Wo
     if (!api) return;
     const unbind = [bindWindow(api, windowLabel, info.dock), bindCrossWindowDnd(api, windowLabel), bindToolDnd(api, windowLabel), bindDocStatus(windowLabel)];
     const visible = (type: string) => api.panels.some((p) => kindOf(p) === type && p.api.isVisible);
-    const track = () => setShown({ files: visible("files"), search: visible("search"), git: visible("git"), dependencies: visible("dependencies"), docker: visible("docker"), dbExplorer: visible("dbExplorer"), routes: visible("routes"), debug: visible("debug"), agents: visible("agentConversation") });
+    // Kept when nothing changed: layout events come at each frame of a resize.
+    const track = () => setShown((prev) => {
+      const next = { files: visible("files"), search: visible("search"), git: visible("git"), dependencies: visible("dependencies"), docker: visible("docker"), dbExplorer: visible("dbExplorer"), routes: visible("routes"), debug: visible("debug"), agents: visible("agentConversation") };
+      return (Object.keys(next) as (keyof typeof next)[]).every((k) => next[k] === prev[k]) ? prev : next;
+    });
     const subs = [api.onDidAddPanel(track), api.onDidRemovePanel(track), api.onDidActivePanelChange(track), api.onDidLayoutChange(track)];
     track();
     return () => { unbind.forEach((u) => u()); subs.forEach((s) => s.dispose()); };
