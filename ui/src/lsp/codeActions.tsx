@@ -65,10 +65,12 @@ async function fetchActions(view: EditorView, from: number, to: number, diagnost
   }
 }
 
-async function execute(client: LSPClient, c: LspCommand) {
+/** `alone`: the action is only this command (no edit), so skipping it must be said. */
+async function execute(client: LSPClient, c: LspCommand, alone: boolean) {
   // Commands the server does not announce are the client's (« rust-analyzer.* »): none are implemented.
   const commands = (client.serverCapabilities?.executeCommandProvider as { commands?: string[] } | undefined)?.commands;
   if (commands?.includes(c.command)) await client.request("workspace/executeCommand", { command: c.command, arguments: c.arguments });
+  else if (alone) throw new Error(tr("codeActions.unsupported_command", { command: c.command }));
 }
 
 /** An edit is applied by the core, a command by the server (which may send `workspace/applyEdit`). */
@@ -77,12 +79,12 @@ async function run(view: EditorView, action: Action) {
   if (!plugin) return;
   const { client } = plugin;
   try {
-    if (isCommand(action)) return await execute(client, action);
+    if (isCommand(action)) return await execute(client, action, true);
     let a = action;
     const resolvable = (client.serverCapabilities?.codeActionProvider as { resolveProvider?: boolean } | undefined)?.resolveProvider;
     if (!a.edit && !a.command && resolvable) a = await client.request<CodeAction, CodeAction>("codeAction/resolve", a);
     if (a.edit) await applyEdit(view, a.edit);
-    if (a.command) await execute(client, a.command);
+    if (a.command) await execute(client, a.command, !a.edit);
   } catch (e) {
     plugin.reportError(tr("codeActions.fix_not_applied"), e);
   }
@@ -271,7 +273,8 @@ class BulbMarker extends GutterMarker {
     const title = () => { el.title = tr("codeActions.show_fixes", { value: shortcutLabel("quickFix", isMac) }); };
     title();
     el.addEventListener("mouseenter", title);
-    el.addEventListener("mousedown", (e) => { e.preventDefault(); quickFix(view); });
+    // The list, even with a hover card open (whose first fix Alt+Entrée would apply).
+    el.addEventListener("mousedown", (e) => { e.preventDefault(); hoverActions.delete(view); quickFix(view); });
     return el;
   }
 }

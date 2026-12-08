@@ -241,6 +241,7 @@
   "codeActions.fixes_unavailable": "Fixes unavailable",
   "codeActions.no_action_available": "No action available",
   "codeActions.show_fixes": "Show fixes ({value})",
+  "codeActions.unsupported_command": "the IDE does not run the command “{command}”",
   "commitBox.advised": "advised).",
   "commitBox.amend_change_the_last_commit": "Amend (change the last commit)",
   "commitBox.change_the_last_commit_amend": "Change the last commit (Amend)",

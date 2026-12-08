@@ -17,11 +17,12 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Applies `l` to this window's editor as one local, undoable transaction (then pushed like typing). The
  * change sets were made on version `l.version`: moved over what the document took since (another window,
- * keystrokes pushed meanwhile) and over local edits not yet pushed. `false`: no editor, or never caught up. */
-export async function applyLocally(l: LocalEdit): Promise<boolean> {
+ * keystrokes pushed meanwhile) and over local edits not yet pushed. `false`: no editor, or never caught up.
+ * `prefer`: the editor that asked, when it shows the file (Ctrl+Z there undoes it). */
+export async function applyLocally(l: LocalEdit, prefer?: EditorView): Promise<boolean> {
   const made = l.changes.map((c) => ChangeSet.fromJSON(c)).reduce((a, b) => a.compose(b));
   for (let tries = 0; tries < 50; tries++) {
-    const view = openView(l.uri);
+    const view = openView(l.uri, prefer);
     if (!view) return false;
     const synced = getSyncedVersion(view.state);
     // Behind the core: the editor is pulling (it is told of every change).
@@ -49,7 +50,7 @@ export async function applyEdit(view: EditorView, edit: unknown): Promise<void> 
   // shortcut: a few ms separate the core's validation from these local edits; one that cannot catch up is reported.
   const missed: string[] = [];
   // A failure (document closed meanwhile: `pull_updates` refuses) is that file's only: the others are still applied.
-  for (const l of outcome.local) if (!(await applyLocally(l).catch(() => false))) missed.push(uriToPath(l.uri));
+  for (const l of outcome.local) if (!(await applyLocally(l, view).catch(() => false))) missed.push(uriToPath(l.uri));
   const problems = [
     ...outcome.unsaved.map((u) => tr("applyEdit.not_saved_left_open", { u })),
     ...missed.map((p) => tr("applyEdit.changed_meanwhile_not_modified", { p })),

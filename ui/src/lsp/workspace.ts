@@ -95,8 +95,11 @@ export function registerView(uri: string, view: EditorView): () => void {
 /** The URIs this window has an editor for. */
 export const openUris = (): string[] => [...views.keys()];
 
-/** An editor of `uri` in this window, if there is one. */
-export const openView = (uri: string): EditorView | undefined => views.get(normalizeUri(uri))?.values().next().value;
+/** An editor of `uri` in this window, if there is one: `prefer` when it shows `uri` (a file split twice). */
+export function openView(uri: string, prefer?: EditorView): EditorView | undefined {
+  const set = views.get(normalizeUri(uri));
+  return prefer && set?.has(prefer) ? prefer : set?.values().next().value;
+}
 
 /** The editor of `uri` once it exists (null after `ms`). */
 export function viewFor(uri: string, ms: number): Promise<EditorView | null> {

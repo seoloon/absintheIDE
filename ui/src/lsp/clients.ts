@@ -103,7 +103,7 @@ function start(windowLabel: string) {
   }).then(() => core.lspDiagnostics()).then((all) => {
     // Events received meanwhile are newer than this snapshot.
     for (const d of all) if (!fresh.has(`${d.server} ${d.uri}`)) put(d.server, d.uri, d.diagnostics);
-  });
+  }).catch((e) => console.error("diagnostics not loaded", e));
 }
 
 /** Every diagnostic of the window: URI → server → diagnostics. Read it after `useDiagnosticsVersion`. */

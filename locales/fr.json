@@ -241,6 +241,7 @@
   "codeActions.fixes_unavailable": "Corrections indisponibles",
   "codeActions.no_action_available": "Aucune action disponible",
   "codeActions.show_fixes": "Afficher les corrections ({value})",
+  "codeActions.unsupported_command": "l’IDE n’exécute pas la commande « {command} »",
   "commitBox.advised": "conseillés).",
   "commitBox.amend_change_the_last_commit": "Amend (modifier le dernier commit)",
   "commitBox.change_the_last_commit_amend": "Modifier le dernier commit (Amend)",

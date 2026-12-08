@@ -6,7 +6,7 @@ import {
   CircleAlert, CircleArrowUp, CircleDot, CloudDownload, Container, Columns2, Database, Command as CommandIcon, Copy, CopyX, Crosshair, Download, Eye, FileJson, FileSearch, Files, FolderOpen, FolderX,
   GitBranch, GitBranchPlus, GitFork, GitCommitHorizontal, Hammer, History, House, Keyboard, LayoutDashboard, Link, ListTree, MessageSquareCode, OctagonX,
   MessageSquarePlus, Package, PanelBottom, Pause, Pencil, Play, Redo2, Route, Rows2, Save, ScrollText, Search, Settings2, ShieldCheck, ShieldOff, Sparkles, Square, SquareArrowOutUpRight,
-  SquareTerminal, Wand, Wrench, X, XSquare, CircleQuestionMark } from "lucide-react";
+  SquareTerminal, Wand, Wrench, X, XSquare, CircleQuestionMark, TextCursorInput, Parentheses } from "lucide-react";
 import { core } from "../lib/core";
 import { copyText, useFail, type Fail } from "../lib/clipboard";
 import { settings } from "../lib/settings";
@@ -169,8 +169,9 @@ define({ id: "view.debug", title: tr("builtin.run_and_debug"), category: tr("bui
 define({ id: "view.debugConsole", title: tr("builtin.debug_console"), category: tr("builtin.view"), icon: PanelBottom, run: (d) => d.wb.showPanel("debugConsole") });
 define({ id: "view.cargo", title: tr("builtin.cargo_panel"), category: tr("builtin.view"), icon: Hammer, when: cargoProject, run: (d) => d.wb.showPanel("cargo") });
 // Langage (the active editor's servers; Alt+Entrée's list also has the quick actions, in every editor)
-for (const [id, icon] of [["quickFix", Wand], ["rename", Pencil], ["definition", Crosshair], ["references", Link], ["format", AlignLeft]] as const) {
-  define({ id: `lsp.${id}`, category: tr("builtin.language"), shortcut: id, icon, when: id === "quickFix" ? inEditor : (_, d) => hasServers(d), run: (d) => activeEditor(d)?.lsp(id) });
+// Completion has the language's own sources and snippets without a server; the signature needs one.
+for (const [id, icon] of [["quickFix", Wand], ["completion", TextCursorInput], ["signature", Parentheses], ["rename", Pencil], ["definition", Crosshair], ["references", Link], ["format", AlignLeft]] as const) {
+  define({ id: `lsp.${id}`, category: tr("builtin.language"), shortcut: id, icon, when: id === "quickFix" || id === "completion" ? inEditor : (_, d) => hasServers(d), run: (d) => activeEditor(d)?.lsp(id) });
 }
 // Cargo (« Valider » is also Slint's: `cargo check` of the project)
 shortcut("cargoBuild", "Cargo", Hammer, cargoProject);
