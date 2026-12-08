@@ -2,6 +2,7 @@
 //! embedded; the user's file replaces entries by `id`, disables them, or adds new ones, without recompiling.
 
 use absinthe_i18n::tr;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -65,6 +66,9 @@ pub struct ServerConfig {
     /// it has nothing there, and left out of the others (its completions would show everywhere in the file).
     #[serde(default)]
     pub embedded: bool,
+    /// Environment variables of its process, over the IDE's.
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
     #[serde(default)]
     pub init_options: Value,
     #[serde(default)]
@@ -263,6 +267,12 @@ mod tests {
         assert_eq!(reg.server("vtsls").unwrap().settings["vtsls"]["autoUseWorkspaceTsdk"], true);
         let eslint = &reg.server("eslint").unwrap().settings;
         assert_eq!((eslint["experimental"]["useFlatConfig"].clone(), eslint["workspaceFolder"]["uri"].clone()), (json!(false), json!("{root_uri}")), "read by the server");
+        // Schemas never come from the network nor a share: the JSON server asks the core for every one; taplo's
+        // downloads go to a proxy that refuses, and restricted mode turns its schemas off.
+        assert_eq!(reg.server("json").unwrap().init_options["handledSchemaProtocols"], json!([]));
+        let taplo = reg.server("taplo").unwrap();
+        assert!(["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"].iter().all(|k| taplo.env.get(*k).is_some_and(|v| v.starts_with("http://127.0.0.1:"))));
+        assert_eq!(taplo.restricted.as_ref().unwrap().settings["evenBetterToml"]["schema"]["enabled"], json!(false));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Starting a server process. A trait so tests use in-memory servers and Phase 5 can start them over SSH.
 
 use absinthe_i18n::tr;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::process::Stdio;
@@ -22,6 +23,11 @@ pub trait Launcher: Send + Sync {
 
     /// Must be called within a tokio runtime.
     fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process>;
+
+    /// `launch` with environment variables over the IDE's (`ServerConfig::env`). Default: a launcher that has none.
+    fn launch_with_env(&self, command: &str, args: &[String], cwd: &Path, _env: &BTreeMap<String, String>) -> io::Result<Process> {
+        self.launch(command, args, cwd)
+    }
 }
 
 /// Local processes, without a console window on Windows; servers shipped with the IDE are found in `dirs`.
@@ -44,8 +50,12 @@ impl Launcher for LocalLauncher {
     }
 
     fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process> {
+        self.launch_with_env(command, args, cwd, &BTreeMap::new())
+    }
+
+    fn launch_with_env(&self, command: &str, args: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> io::Result<Process> {
         let mut cmd = absinthe_core::process::command(Path::new(command));
-        cmd.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.args(args).envs(env).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn()?;
         // Windows: the server (and what it starts: slint-lsp's preview, Node's children) also ends if the IDE crashes
         // or is killed; `kill_on_drop` only covers a normal exit.

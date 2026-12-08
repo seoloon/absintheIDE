@@ -15,6 +15,7 @@
 #                          {servers} = dossier des serveurs npm géré par l'IDE
 #   embedded               ne connaît que des régions du fichier (`slint! { }` dans du Rust) : demandé d'abord pour
 #                          le survol et la navigation (le suivant répond s'il n'a rien), pas pour le reste
+#   env                    variables d'environnement du processus, par-dessus celles de l'IDE
 #   init_options, settings initializationOptions, et réponses à workspace/configuration (clé = section) ;
 #                          {root} et {root_uri} y sont remplacés par la racine du serveur (chemin, URI file://)
 #   restricted             mode restreint (projet sans confiance) : init_options et settings ajoutés par-dessus les
@@ -154,9 +155,10 @@ args = ["--stdio"]
 languages = ["json"]
 module = "vscode-langservers-extracted"
 package = "vscode-langservers-extracted"
-# Schemas (completion, hover, checks): those shipped with the IDE (servers/schemas), asked of the core
-# (`vscode/content`), never downloaded; a `$schema` the IDE does not ship is an empty schema.
-init_options = { handledSchemaProtocols = ["file"] }
+# Schemas (completion, hover, checks): every one is asked of the core (`vscode/content`, no protocol handled by the
+# server): those shipped with the IDE (servers/schemas), a local file of the project; never downloaded, never a
+# share (`file://host/…`). Any other `$schema` is an empty schema.
+init_options = { handledSchemaProtocols = [] }
 [server.settings.json]
 validate = { enable = true }
 schemas = [
@@ -180,16 +182,22 @@ package = "@tailwindcss/language-server"
 
 [[server]]
 id = "taplo"
-restricted = {}
 command = "taplo"
 args = ["lsp", "stdio"]
 languages = ["toml"]
 module = "taplo"
-# The schema shipped with the IDE ({schemas}: its folder), not SchemaStore's online catalog.
+# taplo downloads the SchemaStore catalog when it starts (before any setting) and any schema a file names
+# (`#:schema https://…`) and has no setting against it: every download goes to a proxy that refuses at once.
+env = { HTTPS_PROXY = "http://127.0.0.1:9", HTTP_PROXY = "http://127.0.0.1:9", ALL_PROXY = "http://127.0.0.1:9", https_proxy = "http://127.0.0.1:9", http_proxy = "http://127.0.0.1:9", all_proxy = "http://127.0.0.1:9", NO_PROXY = "", no_proxy = "" }
+# The schema shipped with the IDE ({schemas}: its folder). A file's own `#:schema file://host/…` is still read in a
+# trusted project (taplo has no setting against it): restricted mode turns schemas off.
 [server.settings.evenBetterToml.schema]
 enabled = true
 catalogs = []
 associations = { "(^|/)Cargo\\.toml$" = "{schemas}/cargo.json" }
+# Restricted mode: no schema at all, so nothing a project's file names is ever fetched.
+[server.restricted.settings.evenBetterToml.schema]
+enabled = false
 
 [[server]]
 id = "slint-lsp"

@@ -266,13 +266,41 @@ fn workspace_tsdk(settings: &Value, root: &Path, file: &Path) -> Option<PathBuf>
     })
 }
 
-/// The schema shipped under the file name of `uri` (`https://json.schemastore.org/tsconfig` → `tsconfig.json`), or an
-/// empty schema: the IDE never downloads one, and a missing one must not show as a problem in the user's file.
-fn shipped_schema(dir: Option<&Path>, uri: &str) -> String {
-    let name = uri.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default();
-    let name = if name.contains('.') { name.to_string() } else { format!("{name}.json") };
-    let safe = !name.starts_with('.') && !name.contains(['\\', ':']);
-    dir.filter(|_| safe).and_then(|d| std::fs::read_to_string(d.join(&name)).ok()).unwrap_or_else(|| "{}".into())
+/// The schema at `uri`, for the JSON server (`vscode/content`: every schema goes through the core). `http(s)`: the
+/// one shipped under its file name (`https://json.schemastore.org/tsconfig` → `tsconfig.json`), never downloaded;
+/// `file:`: a local file inside the project `root` only, never a share (Windows would open an SMB connection and
+/// send the user's NTLM hash) nor a link out of it. Otherwise an empty schema: a missing one must not show as a
+/// problem in the user's file.
+fn schema_text(dir: Option<&Path>, root: &Path, uri: &str) -> String {
+    let text = if uri.starts_with("file:") {
+        crate::uri::uri_to_path(uri).filter(|p| inside_locally(p, root)).and_then(|p| std::fs::read_to_string(p).ok())
+    } else if uri.starts_with("https:") || uri.starts_with("http:") {
+        let name = uri.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default();
+        let name = if name.contains('.') { name.to_string() } else { format!("{name}.json") };
+        let safe = !name.starts_with('.') && !name.contains(['\\', ':']);
+        dir.filter(|_| safe).and_then(|d| std::fs::read_to_string(d.join(&name)).ok())
+    } else {
+        None
+    };
+    text.unwrap_or_else(|| "{}".into())
+}
+
+/// `path` is under `root`, both on a local drive (no share, no `..`), and no folder or file between them is a link.
+fn inside_locally(path: &Path, root: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let local = |p: &Path| match p.components().next() {
+        Some(Component::Prefix(x)) => matches!(x.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+        Some(Component::RootDir) => !cfg!(windows),
+        _ => false,
+    };
+    let Ok(rest) = path.strip_prefix(root) else { return false };
+    let mut at = root.to_path_buf();
+    local(path)
+        && local(root)
+        && rest.components().all(|c| {
+            at.push(c);
+            matches!(c, Component::Normal(_)) && std::fs::symlink_metadata(&at).is_ok_and(|m| !m.file_type().is_symlink())
+        })
 }
 
 #[derive(Clone)]
@@ -770,9 +798,9 @@ impl Actor {
                     }
                 }
                 Route::Schema { id, uri } => {
-                    let (dir, tx, launch_no) = (self.shared.registry.schemas_dir().map(Path::to_path_buf), self.tx.clone(), self.launch_no);
+                    let (dir, root, tx, launch_no) = (self.shared.registry.schemas_dir().map(Path::to_path_buf), self.key.root.clone(), self.tx.clone(), self.launch_no);
                     tokio::spawn(async move {
-                        let text = tokio::task::spawn_blocking(move || shipped_schema(dir.as_deref(), &uri)).await.unwrap_or_else(|_| "{}".into());
+                        let text = tokio::task::spawn_blocking(move || schema_text(dir.as_deref(), &root, &uri)).await.unwrap_or_else(|_| "{}".into());
                         let _ = tx.send(Cmd::Answer { launch_no, msg: json!({ "jsonrpc": "2.0", "id": id, "result": text }) });
                     });
                 }
@@ -814,7 +842,7 @@ impl Actor {
                 return;
             }
         };
-        let p = match self.shared.launcher.launch(&program, &args, &cwd) {
+        let p = match self.shared.launcher.launch_with_env(&program, &args, &cwd, &self.cfg.env) {
             Ok(p) => p,
             Err(e) => {
                 let message = if e.kind() == io::ErrorKind::NotFound {
@@ -1737,15 +1765,29 @@ mod tests {
     }
 
     #[test]
-    fn schemas_are_read_from_the_shipped_folder_only() {
+    fn schemas_are_read_from_the_shipped_folder_and_the_project_only() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("tsconfig.json"), r#"{"title":"tsconfig"}"#).unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir(root.join("schemas")).unwrap();
+        std::fs::write(root.join("schemas").join("mine.json"), r#"{"title":"mine"}"#).unwrap();
         let d = Some(dir.path());
-        assert_eq!(shipped_schema(d, "https://json.schemastore.org/tsconfig"), r#"{"title":"tsconfig"}"#, "named without .json");
-        assert_eq!(shipped_schema(d, "https://www.schemastore.org/tsconfig.json#/definitions/x"), r#"{"title":"tsconfig"}"#);
-        assert_eq!(shipped_schema(d, "https://json.schemastore.org/ava.json"), "{}", "not shipped: an empty schema, no download");
-        assert_eq!(shipped_schema(None, "https://json.schemastore.org/tsconfig.json"), "{}");
-        assert_eq!(shipped_schema(d, r"https://x/..\..\secret.json"), "{}", "a file name, never a path");
+        let schema = |uri: &str| schema_text(d, root, uri);
+        assert_eq!(schema("https://json.schemastore.org/tsconfig"), r#"{"title":"tsconfig"}"#, "named without .json");
+        assert_eq!(schema("https://www.schemastore.org/tsconfig.json#/definitions/x"), r#"{"title":"tsconfig"}"#);
+        assert_eq!(schema("https://json.schemastore.org/ava.json"), "{}", "not shipped: an empty schema, no download");
+        assert_eq!(schema_text(None, root, "https://json.schemastore.org/tsconfig.json"), "{}");
+        assert_eq!(schema(r"https://x/..\..\secret.json"), "{}", "a file name, never a path");
+        // `"$schema": "./schemas/mine.json"`: the project's own file.
+        assert_eq!(schema(&path_to_uri(&root.join("schemas").join("mine.json"))), r#"{"title":"mine"}"#);
+        // Never a share (an SMB connection from Windows), nor a file outside the project, nor another scheme.
+        assert_eq!(schema("file://attacker.example/share/x.json"), "{}");
+        assert_eq!(schema(&path_to_uri(&dir.path().join("tsconfig.json"))), "{}", "outside the project");
+        assert_eq!(schema(&format!("{}/schemas/../../x.json", path_to_uri(root))), "{}");
+        assert_eq!(schema("ftp://example/x.json"), "{}");
+        #[cfg(windows)]
+        assert!(!inside_locally(Path::new(r"\\host\share\p\a.json"), Path::new(r"\\host\share\p")), "a project on a share is not read");
     }
 
     /// Restricted mode (conception phase 3 §12): no server runs the project's code; trusting the project, then no
