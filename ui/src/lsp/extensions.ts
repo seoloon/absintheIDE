@@ -80,7 +80,7 @@ export function lspExtensions(client: LSPClient, uri: string, servers: string[],
     lspReport.of(report),
     codeActions(servers),
     inlayHints,
-    // No 100 ms typing pause: the server's list is filtered locally while typing (`validFor` from lsp-client).
+    // No 100 ms typing pause: the server's list is filtered locally while typing (`validFor`, ./completion.ts).
     autocompletion({ override: [completion, snippets], activateOnTypingDelay: 0 }),
     hoverTooltips(),
     signatureHelp({ keymap: false }),
