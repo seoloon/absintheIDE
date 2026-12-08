@@ -437,6 +437,8 @@ impl Mux {
     fn server_notification(&mut self, method: &str, mut msg: Value) -> Vec<Route> {
         match method {
             "window/logMessage" => vec![Route::Log(msg.pointer("/params/message").and_then(Value::as_str).unwrap_or_default().to_string())],
+            // Also in « Sortie »: a window with no editor of the server, or a type 4 (log), shows nothing.
+            "window/showMessage" => vec![Route::Log(msg.pointer("/params/message").and_then(Value::as_str).unwrap_or_default().to_string()), Route::AllClients(msg)],
             "textDocument/publishDiagnostics" => {
                 let Some(params) = msg.get_mut("params").and_then(Value::as_object_mut) else { return Vec::new() };
                 let uri = normalize_uri(params.get("uri").and_then(Value::as_str).unwrap_or_default());
@@ -645,6 +647,8 @@ mod tests {
         assert!(m.server_message(publish(2)).is_empty(), "diagnostics of an older version are dropped");
         let log = m.server_message(json!({ "jsonrpc": "2.0", "method": "window/logMessage", "params": { "type": 3, "message": "indexation" } }));
         assert_eq!(log, vec![Route::Log("indexation".into())]);
+        let show = json!({ "jsonrpc": "2.0", "method": "window/showMessage", "params": { "type": 1, "message": "échec" } });
+        assert_eq!(m.server_message(show.clone()), vec![Route::Log("échec".into()), Route::AllClients(show)], "shown, and kept in « Sortie »");
     }
 
     #[test]

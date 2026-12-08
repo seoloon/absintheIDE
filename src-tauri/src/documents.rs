@@ -221,11 +221,13 @@ pub async fn resolve_conflict(core: State<'_, Core>, workspace: WorkspaceId, doc
         let since = d.version();
         let before = crate::debug::before(&core, workspace, d);
         d.resolve_conflict(keep_mine, &disk).map_err(|_| tr!("rs.app.documents.is_no_longer_a_utf", a0 = path.display()))?;
-        stale = crate::lsp::changed(&core, workspace, d, since);
-        moved = crate::debug::changed(&core, workspace, d, before, since);
+        // « Garder ma version » leaves the text as it is: no `didChange` (servers want a newer version each time).
+        let changed = d.version() != since;
+        stale = changed.then(|| crate::lsp::changed(&core, workspace, d, since));
+        moved = if changed { crate::debug::changed(&core, workspace, d, before, since) } else { None };
         d.version()
     };
-    crate::lsp::forget_cargo(&core, [stale]);
+    crate::lsp::forget_cargo(&core, stale);
     crate::debug::notify(&core, workspace, moved);
     emit_ws(&core, workspace, CoreEvent::DocChanged { doc, version });
     status(&core, workspace, doc);
