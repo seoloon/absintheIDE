@@ -1,8 +1,9 @@
 import { Prec, type Extension } from "@codemirror/state";
 import { keymap, type Command, type EditorView } from "@codemirror/view";
 import { getIndentUnit, indentUnit } from "@codemirror/language";
-import { autocompletion, completeFromList, startCompletion, type Completion, type CompletionContext, type CompletionResult, type CompletionSource } from "@codemirror/autocomplete";
-import { formatDocument, hoverTooltips, jumpToDefinition, LSPPlugin, serverCompletionSource, showSignatureHelp, signatureHelp, type LSPClient } from "@codemirror/lsp-client";
+import { autocompletion, completeAnyWord, completeFromList, startCompletion, type Completion, type CompletionContext, type CompletionResult, type CompletionSource } from "@codemirror/autocomplete";
+import { formatDocument, hoverTooltips, jumpToDefinition, LSPPlugin, showSignatureHelp, signatureHelp, type LSPClient } from "@codemirror/lsp-client";
+import { lspCompletion } from "./completion";
 import type { DialogsValue } from "@coresys/cscl-ui";
 import { closeReferences, findReferences, referencesPanel } from "./references";
 import { lspDialogs, renameSymbol } from "./rename";
@@ -29,18 +30,16 @@ export const lspCommands: Record<LspCommandId, Command> = {
  * hover, signature, navigation, formatting, rename, code actions, inlay hints. `dialogs`: where rename asks the
  * user; `report`: where failures are shown. */
 /** The server's completions replace the language's own (CSS properties were listed twice), except when it has none
- * (starting, failed, without completion, nothing here): then the language's own sources, the first that has some. */
-async function completion(ctx: CompletionContext): Promise<CompletionResult | null> {
-  const plugin = ctx.view && LSPPlugin.get(ctx.view);
-  if (plugin?.client.serverCapabilities?.completionProvider) {
-    const result = await serverCompletionSource(ctx);
-    if (result?.options.length) return result;
-  }
+ * (starting, failed, without completion, nothing here): then the language's own sources, the first that has some,
+ * and on Ctrl+Espace the words of the document. */
+export async function completion(ctx: CompletionContext): Promise<CompletionResult | null> {
+  const result = await lspCompletion(ctx);
+  if (result?.options.length) return result;
   for (const data of ctx.state.languageDataAt<CompletionSource | readonly (string | Completion)[]>("autocomplete", ctx.pos)) {
     const result = await (typeof data === "function" ? data : completeFromList(data))(ctx);
     if (result) return result;
   }
-  return null;
+  return ctx.explicit ? completeAnyWord(ctx) : null;
 }
 
 /** « Aperçu Slint »: slint-lsp's own preview window of the file (`slint/showPreview`, last exported component). */

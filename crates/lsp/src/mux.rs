@@ -113,7 +113,14 @@ fn client_capabilities() -> Value {
         "textDocument": {
             "synchronization": { "didSave": true, "dynamicRegistration": false },
             "completion": {
-                "completionItem": { "snippetSupport": true, "documentationFormat": ["markdown", "plaintext"], "insertReplaceSupport": false },
+                // Resolved by the editor on selection and insertion (ui/src/lsp/completion.ts): servers send lighter lists.
+                "completionItem": {
+                    "snippetSupport": true,
+                    "documentationFormat": ["markdown", "plaintext"],
+                    "insertReplaceSupport": false,
+                    "labelDetailsSupport": true,
+                    "resolveSupport": { "properties": ["documentation", "detail", "additionalTextEdits"] }
+                },
                 "completionList": { "itemDefaults": ["commitCharacters", "editRange", "insertTextFormat"] },
                 "contextSupport": true
             },

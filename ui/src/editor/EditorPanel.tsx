@@ -31,7 +31,7 @@ import { cardDiagnostic, diagnosticsExtension, originOf, type LspDiagnostic } fr
 import { forEachDiagnostic } from "@codemirror/lint";
 import { diagnosticText } from "../lsp/diagnosticText";
 import { diagnosticsFeed, lspClient } from "../lsp/clients";
-import { formatBeforeSave, lspCommands, lspExtensions, showSlintPreview, type LspCommandId } from "../lsp/extensions";
+import { completion, formatBeforeSave, lspCommands, lspExtensions, showSlintPreview, type LspCommandId } from "../lsp/extensions";
 import { formatsOnSave } from "../lib/settings";
 import type { LspReport } from "../lsp/clients";
 import { registerView } from "../lsp/workspace";
@@ -240,7 +240,7 @@ export function EditorPanel(props: IDockviewPanelProps<{ info: PanelInfo }>) {
               ...languageFor(path), cmTheme, collab.extension, latencyProbe(samples),
               diagnosticsExtension(snap.uri, diagnosticsFeed(windowLabel), path, workspace.root, (e) => failRef.current(e)),
               snap.lsp ? lspExtensions(lspClient(windowLabel, snap.lsp, (p) => openRef.current(p)), snap.uri, snap.servers, dialogsRef.current, setLspError, snippetSource(languageId(path)))
-                : autocompletion({ override: [snippetSource(languageId(path))] }),
+                : autocompletion({ override: [completion, snippetSource(languageId(path))], activateOnTypingDelay: 0 }),
               snap.servers.some((s) => s.startsWith("rust-analyzer@")) ? runnables((e, list) => runMenuRef.current(e, list)) : [],
               EditorView.updateListener.of((u) => {
                 if (u.selectionSet || u.docChanged || u.focusChanged) report(u.view);
