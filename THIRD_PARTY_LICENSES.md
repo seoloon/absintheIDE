@@ -652,7 +652,7 @@ SOFTWARE.
 
 ## Schémas JSON de SchemaStore
 
-Complétion et survol de `package.json`, `tsconfig.json`, `jsconfig.json`, `.eslintrc.json`, `.prettierrc.json` et `Cargo.toml` : copies de https://json.schemastore.org (relevées le 2026-12-08, `servers/schemas/`), livrées dans le dossier `servers/schemas` de l'application, références distantes retirées. Les serveurs ne téléchargent aucun schéma : le serveur JSON les demande tous à l'IDE (schémas livrés, fichiers locaux du projet) ; les téléchargements de taplo vont à un proxy local qui refuse. Seule exception : dans un projet de confiance, taplo lit le `#:schema file://…` qu'un fichier TOML nomme lui-même, partage réseau compris ; en mode restreint, ses schémas sont coupés. Licence : Apache-2.0. Source : https://github.com/SchemaStore/schemastore
+Complétion et survol de `package.json`, `tsconfig.json`, `jsconfig.json`, `.eslintrc.json`, `.prettierrc.json` et `Cargo.toml` : copies de https://json.schemastore.org (relevées le 2026-12-08, `servers/schemas/`), livrées dans le dossier `servers/schemas` de l'application, références distantes retirées. Les serveurs ne téléchargent aucun schéma : le serveur JSON les demande tous à l'IDE (schémas livrés, fichiers locaux du projet) ; les téléchargements de taplo vont à un proxy local qui refuse. Seule exception : dans un projet de confiance, taplo lit le schéma `file://…` que nomme un fichier TOML (`#:schema`) ou le `.taplo.toml` du projet, partage réseau compris ; en mode restreint, ses schémas sont coupés. Licence : Apache-2.0. Source : https://github.com/SchemaStore/schemastore
 
 ```
 
