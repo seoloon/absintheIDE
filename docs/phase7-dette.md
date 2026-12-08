@@ -16,13 +16,13 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 
 | Point | Issue |
 |---|---|
-| T3 « Garder ma version » envoie un `didChange` de version inchangée | **Corrigé** (`f-lsp-core`) : plus de `didChange` quand le texte ne change pas. |
+| T3 « Garder ma version » envoie un `didChange` de version inchangée | **Corrigé** (`15b6838`) : plus de `didChange` quand le texte ne change pas. |
 | T3 `open_doc` concurrent pendant `attach` → `lsp: null` jamais réessayé | Fermé : deux ouvertures du même fichier dans les quelques ms de l'attache ; rouvrir l'onglet rattache. |
 | T3 erreurs de lecture de `languages.toml` autres que « absent » avalées | Corrigé avant : `lsp.rs create` rend l'erreur, montrée dans « Sortie ». |
 | T3 `lsp_send` après `ClientGone` réenregistre une fenêtre morte | Fermé : les messages vers une fenêtre fermée sont perdus sans effet ; borné par les fenêtres ouvertes. |
 | T3 F12 vers un fichier refusé attend 10 s | Fermé : le refus s'affiche tout de suite ; seule une promesse invisible attend. |
-| T3 `core.lspDiagnostics()` sans `catch` | **Corrigé** (`f-lsp-ui`). |
-| T3 complétion et signature sans entrée visible | **Corrigé** (`f-lsp-ui`) : dans la palette (catégorie Langage), avec leurs raccourcis. |
+| T3 `core.lspDiagnostics()` sans `catch` | **Corrigé** (`5982523`). |
+| T3 complétion et signature sans entrée visible | **Corrigé** (`5982523`) : dans la palette (catégorie Langage), avec leurs raccourcis. |
 | T3 diagnostics gardés après un plantage jusqu'à la nouvelle publication | Fermé : voulu (pas de liste vide qui clignote pendant le redémarrage) ; un serveur qui reste en échec efface les siens (`set_state`). |
 | T3 pas de test de l'ordre de la colle Tauri ; `toDiagnostics` si la clé n'a pas de `@` | Fermé : remarque de couverture ; toutes les clés ont un `@` par construction (`id@racine`, `cargo@racine`). |
 | T3 `lsp_lines` : confinement lexical (lien suivi) | Fermé : voulu, comme l'explorateur et l'éditeur (paquets liés, espaces de travail pnpm) ; fenêtres de confiance. |
@@ -30,15 +30,15 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T3 l'assainisseur garde `img` et `class` | Fermé : images distantes bloquées par la CSP ; une classe ne restyle que la carte de survol d'un serveur que l'utilisateur lance. |
 | T4 modifications `changes` non versionnées sans contrôle de fraîcheur | Fermé : le cœur revalide plages et chevauchements sur le texte du moment, tout ou rien. |
 | T4 casse du chemin → second document pour le même fichier | Fermé : URI normalisées (lettre de lecteur) ; aucun serveur livré n'écrit une autre casse. |
-| T4 `showMessage` perdu sans éditeur / type 4 | **Corrigé** (`f-lsp-core`) : toujours écrit aussi dans « Sortie » du serveur. |
+| T4 `showMessage` perdu sans éditeur / type 4 | **Corrigé** (`15b6838`) : toujours écrit aussi dans « Sortie » du serveur. |
 | T4 test `apply_edit_answer` sans l'ordre `didChange` avant la réponse | Fermé : remarque de couverture (l'acteur du serveur traite dans l'ordre). |
-| T4 actions « commande seule » non annoncées ignorées sans retour | **Corrigé** (`f-lsp-ui`) : « Correction non appliquée : commande non prise en charge ». |
+| T4 actions « commande seule » non annoncées ignorées sans retour | **Corrigé** (`5982523`) : « Correction non appliquée : commande non prise en charge ». |
 | T4 vérification `keep_open` et fermeture sous deux verrous | Corrigé avant (revue finale phase 2) : `release_unless` sous un seul verrou. |
 | T4 échec de `pull_updates` arrête la boucle | Corrigé avant (revue finale phase 2) : `applyLocally(...).catch(() => false)`. |
 | T4 fenêtre qui ne peut appliquer sa part → modification à moitié appliquée | Fermé : signalée à l'utilisateur ; `shortcut:` de `applyEdit.ts` gardé. |
-| T4 même fichier ouvert dans deux divisions : la modification va dans l'autre, Ctrl+Z inopérant | **Corrigé** (`f-lsp-ui`) : appliquée dans l'éditeur qui l'a demandée. |
+| T4 même fichier ouvert dans deux divisions : la modification va dans l'autre, Ctrl+Z inopérant | **Corrigé** (`5982523`) : appliquée dans l'éditeur qui l'a demandée. |
 | T4 modifications venues du serveur : liste des non-enregistrés perdue, non annulables | Fermé : elles suivent une commande choisie ; l'onglet modifié s'ouvre et se voit. |
-| T4 clic sur l'ampoule avec la carte de survol ouverte applique sa première correction | **Corrigé** (`f-lsp-ui`) : l'ampoule ouvre toujours la liste. |
+| T4 clic sur l'ampoule avec la carte de survol ouverte applique sa première correction | **Corrigé** (`5982523`) : l'ampoule ouvre toujours la liste. |
 | T5 bannière « n'est pas installé » pour un serveur arrêté avant `initialize` | Corrigé avant : message « s'est arrêté avant d'être prêt ». |
 | T5 journaux diffusés toutes les 200 ms à toutes les fenêtres | Fermé : lots de 200 ms, seulement s'il y a des lignes ; aucun coût mesuré (ADR 0006). |
 | T5 diagnostics recalculés 4 fois, liste « Problèmes » non virtualisée | Fermé → T3 (mesures de fluidité) : aucun gel mesuré à ce jour. |
@@ -61,8 +61,8 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T5c chemins à séparateurs mêlés corrigés dans les menus seulement | Fermé : plus aucun symptôme. |
 | T5c révélation d'un chemin hors racine en attente silencieuse | Fermé : un fichier hors projet s'ouvre comme son propre projet (phase 6). |
 | T5c QWERTY non US : Ctrl+Maj+7 du commentaire | Fermé : touche physique comme VS Code ; réassignable dans Réglages › Raccourcis ; entrée de menu. |
-| T5c aperçu Markdown non sélectionnable | **Corrigé** (`f-ui`). |
-| T5c lignes « boom » dans `pnpm test` | **Corrigé** (`f-ui`). |
+| T5c aperçu Markdown non sélectionnable | **Corrigé** (`0037bc9`). |
+| T5c lignes « boom » dans `pnpm test` | **Corrigé** (`0037bc9`). |
 | T6 pas de lots de 200 ms pour la sortie et les diagnostics de Cargo | Fermé → T3 (mesures) : aucun gel mesuré. |
 | T6 lecture jusqu'à la fin du tube (petit-enfant sccache) | Fermé : jamais observé ; le serveur sccache détache ses sorties. |
 | T6 hors Windows, « Arrêter » ne tue que cargo | Fermé : `shortcut:` de `cargo.rs` (groupe de processus) gardé. |
@@ -74,7 +74,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T6 trou du job Windows avant `Assign` | Fermé : `shortcut:` de `cargo.rs` gardé. |
 | T7 plage de remplacement, déduplication, ESLint à chaque frappe | Fermé → T2 (complétion). |
 | T7 routes Next (interception, `pages/_x`, tests, app sans `next.config`) | Fermé : cas marginaux d'affichage du panneau Routes. |
-| T7 `setShown` à chaque changement de disposition | **Corrigé** (`f-ui`) : nouvel état seulement s'il change. |
+| T7 `setShown` à chaque changement de disposition | **Corrigé** (`0037bc9`) : nouvel état seulement s'il change. |
 | T7 `role=listitem` sur un bouton (Routes) | Fermé → T3 (navigation au clavier et accessibilité partout). |
 | T7 pas de modèle de confiance | Corrigé avant : mode restreint (phase 3, tâche 14). |
 | T7 `tsdk` de monorepo choisi par le premier fichier ; Prettier 8 s | Fermé → T2 (TS en monorepo au programme). |
@@ -82,11 +82,11 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T8 `windows-sys` peut-être inutile ; seul le premier saut embarqué a un délai ; aperçu Slint non joué | Fermé : `windows-sys` sert (`status.rs`) ; `shortcut:` de `channel.rs` gardé ; aperçu → AV. |
 | T9 fichier des points d'arrêt sans version ; décalage CRLF non testé ; bit exécutable du `.vsix` sur macOS | Fermé : version ajoutée au premier changement de format (champs `serde(default)`) ; macOS → AV (« codelldb sur macOS »). |
 | T10 événements Debug* à toutes les fenêtres ; écarts de maquette | Fermé : filtrés par la fenêtre ; maquette → T1. |
-| T10 renommer / supprimer laisse les points d'arrêt sous l'ancien chemin | **Corrigé** (`f-debug`) pour le renommage ; fermé pour la suppression (corbeille : le fichier peut revenir, ses points d'arrêt restent supprimables dans le panneau). |
+| T10 renommer / supprimer laisse les points d'arrêt sous l'ancien chemin | **Corrigé** (`9029541`) pour le renommage ; fermé pour la suppression (corbeille : le fichier peut revenir, ses points d'arrêt restent supprimables dans le panneau). |
 | T10 pas d'exécution RED notée ; configuration Rust de la barre de titre ; console qui mêle les sessions | Fermé : couverture ; non reproduit → 4b. |
 | T10 `save_closed` peut perdre une entrée plus récente | Corrigé avant (revue finale phase 2, m1). |
 | T10 `debug_approve` accepte toute empreinte | Fermé : fenêtres de confiance. |
-| T11 verrou `SYSTEM` empoisonné à jamais | **Corrigé** (`f-divers`). |
+| T11 verrou `SYSTEM` empoisonné à jamais | **Corrigé** (`b28e162`). |
 | T11 `didChangeConfiguration` à chaque serveur avec réglages ; scripts de mesure | Fermé : voulu (chacun relit les siens) ; scripts de banc hors app. |
 | T11 bulle de mémoire non comparée à la maquette | Fermé → T1. |
 | Revue finale m2 (`debug_request` sans contrôle de fenêtre) | Fermé : fenêtres de confiance. |
@@ -105,13 +105,13 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T4 garde d'index non atomique ; surlignage des lignes insérées ; diff restauré hors projet ; `text=auto` ; écrans non vus | Fermé : cas rares sans perte ; écrans → 4b. |
 | T5 historique relu après chaque écriture | Fermé : condition (« si ça se voit sur de gros dépôts ») pas arrivée. |
 | T6 fil de lecture par tâche finie ; titre d'un onglet de tâche restauré ; Maj+F10 dans l'éditeur | Fermé : coût nul mesuré ; titre cosmétique ; Maj+F10 = convention Windows du menu contextuel (`keepsShiftF10`). |
-| T7 seconde lecture ; binaire au plafond ; FF/U+2028 ; plafonds ; liste non virtualisée ; Alt+C/W/R sur macOS | Seconde lecture fermée (mesurée sous budget, `task-13-report`) ; liste virtualisée avant (revue finale phase 3) ; **Alt+lettre sur macOS corrigé** (`f-ui`, touche physique quand Option change le caractère) ; le reste fermé (cas rares). |
+| T7 seconde lecture ; binaire au plafond ; FF/U+2028 ; plafonds ; liste non virtualisée ; Alt+C/W/R sur macOS | Seconde lecture fermée (mesurée sous budget, `task-13-report`) ; liste virtualisée avant (revue finale phase 3) ; **Alt+lettre sur macOS corrigé** (`0037bc9`, touche physique quand Option change le caractère) ; le reste fermé (cas rares). |
 | T8 surlignage NFD ; mémo de la palette ; symbole sans plage ; commandes d'éléments absentes | Fermé : `shortcut:` de `files_index.rs` gardé ; absences voulues. |
 | T8b panneau latéral rouvert à la largeur de maquette ; glisser réel ; chemins ignorés plafonnés | Fermé : → 4b ; `shortcut:` de `status.rs` gardé. |
 | T9 Ctrl+S / recherche dans le champ de recherche de CodeMirror | Corrigé avant (revue finale phase 3, I3). |
 | T9 « Ctrl+1 » accepté en AZERTY mais inerte ; touches Alt de complétion macOS ; enregistrement Ctrl+F par CDP seulement | Fermé : l'enregistreur prend le caractère produit (sur AZERTY la touche 1 donne « & ») ; touches en plus sans effet nuisible ; couverture. |
 | T10 annulation avant `deps_check` ; écrans non vus ; conseil corepack | Fermé : → 4b. |
-| T10 `build/absinthe` de `target/` à 72 Go | **Corrigé** (`f-build`) : cause trouvée, la bibliothèque de l'app était aussi produite en `staticlib` (≈ 810 Mo par empreinte) et `cdylib`, inutiles hors mobile. |
+| T10 `build/absinthe` de `target/` à 72 Go | **Corrigé** (`b28e162`) : cause trouvée, la bibliothèque de l'app était aussi produite en `staticlib` (≈ 810 Mo par empreinte) et `cdylib`, inutiles hors mobile. |
 | T11 nonce de PS1 hérité ; `__AbsintheEnter` ; `P;Cwd=` non signé ; tests manquants ; gel de 50 Mo ; shells testés par unité | Fermé : l'intégration ne peut qu'ajouter un avertissement « en cours » (règle B2), une marque forgée ne retire rien ; gel de 50 Mo → T3 ; shells → AV. |
 | T12 citations lâches de `extending` ; filtre de commentaires de F21 ; pwsh macOS / fish | Fermé : sans symptôme ; → AV. |
 | T14 N1 dossier de confiance injoignable au démarrage ; N2 ; N3 | Corrigé avant pour N1/N2 (`resolve_pending`, résolution paresseuse) ; doublon d'entrée sans effet (`revoke` retire toutes les entrées couvrantes) ; N3 passé (une seule fois). |
@@ -121,7 +121,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | Parqué B1 bornes de test 40/60/80 ms | Fermé : les machines de test varient ; budget mesuré. |
 | Parqué marge vs panneau : configurations de diff différentes | Fermé : cosmétique. |
 | Parqué `@` dans le chemin d'une URL | Fermé : affichage seulement, aucune fuite. |
-| Parqué B3 diff de ≥ 32k lignes retombé sur l'ancien diff, sans bannière | **Corrigé** (`f-git`) : un symbole seulement pour les lignes des deux côtés ; la limite passe à ~63k lignes communes, au-delà de la bannière de 50 000 lignes. |
+| Parqué B3 diff de ≥ 32k lignes retombé sur l'ancien diff, sans bannière | **Corrigé** (`d45f205`) : un symbole seulement pour les lignes des deux côtés ; la limite passe à ~63k lignes communes, au-delà de la bannière de 50 000 lignes. |
 | Parqué B4 liste virtuelle (focus, hauteur, aria) | Fermé → T3 (focus clavier partout). |
 | Parqué B5 partage de confiance hors ligne : 3 s par ouverture | Fermé : partage réseau de confiance débranché seulement. |
 | Parqué B7 correction de largeur non testée | Fermé : aucune casse observée. |
@@ -135,13 +135,13 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T1 M6 masquage des traces ; traces mêlées | Fermé : trace de diagnostic, désactivée par défaut. |
 | T1 test `full_turn` qui veut git ; refus en événement brut ; chargement raté | Fermé : couverture, sans symptôme. |
 | T2 copie hors Git sans fichiers cachés | Fermé : `shortcut:` de `copy.rs` gardé. |
-| T2 revue m1 `count` : sortie illisible lue « 0 commit » | **Corrigé** (`f-git`) : erreur, donc confirmation demandée, jamais de perte silencieuse. |
-| T2 revue m3 lien non suivi copié dans la copie de session | **Corrigé** (`f-agents`) : un lien n'est jamais lu au travers (une clé hors projet n'entre pas dans la copie). |
+| T2 revue m1 `count` : sortie illisible lue « 0 commit » | **Corrigé** (`d45f205`) : erreur, donc confirmation demandée, jamais de perte silencieuse. |
+| T2 revue m3 lien non suivi copié dans la copie de session | **Corrigé** (`aa74a05`) : un lien n'est jamais lu au travers (une clé hors projet n'entre pas dans la copie). Le test se saute sans droit de créer un lien (cette machine Windows) : il tourne sur macOS. |
 | T2 revue m2, m4, m5, m6, m7, m8, m9, m10 ; re-revue (copie Folder d'un dépôt né, `--literal-pathspecs`) | Fermé : fuites et cas de récupération après plantage sans perte de données ; m5 et m10 = fenêtres de confiance ; le reste sans symptôme. |
 | T2 échec git : documents non enregistrés laissés de côté ; repli non testé | Fermé : fail-closed (rien d'ignoré n'entre). |
 | T3 fichier texte avec saut de page vu binaire ; revue M1–M8 ; région « Theirs » rejetée qui revient | Fermé : la revue détaillée n'est plus conservée ; cas rares sans perte. |
 | T4 prompt sous `.claude/` redemande confirmation ; règle non journalisée ; glob `a&x` dans un `.cmd` ; arbre parcouru à chaque lancement ; destination de déplacement non lue ; Bun ; `~chiffre` trop large ; `.cmd` + glob | Fermé : tous penchent vers « demander » ; parcours mesuré (~60 ms) ; `shortcut:` gardés. |
-| T4 gardes sensibles à la casse sur macOS | **Corrigé** (`f-agents`) : comparaisons sans casse sur macOS comme sur Windows. |
+| T4 gardes sensibles à la casse sur macOS | **Corrigé** (`aa74a05`) : comparaisons sans casse sur macOS comme sur Windows. |
 | T5 pas d'avis hors copie pendant une commande de terminal ; `prune` avec le git du `PATH` ; `GIT_*` hérités | Fermé : `shortcut:` de `outside.rs` gardé ; variables posées seulement si l'IDE est lancé depuis un tel shell. |
 
 ## Phase 6
@@ -169,5 +169,5 @@ pas de changement de cscl-ui sans l'accord de l'auteur (règle du registre de la
 
 | Commentaire | Issue |
 |---|---|
-| `crates/core/src/project.rs` « canonicaliser au durcissement de la phase 6 » (condition arrivée) | **Fermé par décision** (`f-commentaires`) : lexical voulu (liens vers des paquets, espaces de travail) ; le commentaire dit maintenant pourquoi. |
-| `ui/src/dock/GroupActions.tsx` « MenuEntry n'a pas de champ shortcut » | **Supprimé** (`f-commentaires`) : périmé depuis cscl-ui 2.2.0, les entrées ont leurs raccourcis. |
+| `crates/core/src/project.rs` « canonicaliser au durcissement de la phase 6 » (condition arrivée) | **Fermé par décision** (`c210011`) : lexical voulu (liens vers des paquets, espaces de travail) ; le commentaire dit maintenant pourquoi. |
+| `ui/src/dock/GroupActions.tsx` « MenuEntry n'a pas de champ shortcut » | **Supprimé** (`c210011`) : périmé depuis cscl-ui 2.2.0, les entrées ont leurs raccourcis. |
