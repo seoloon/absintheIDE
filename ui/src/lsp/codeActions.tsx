@@ -273,8 +273,9 @@ class BulbMarker extends GutterMarker {
     const title = () => { el.title = tr("codeActions.show_fixes", { value: shortcutLabel("quickFix", isMac) }); };
     title();
     el.addEventListener("mouseenter", title);
-    // The list, even with a hover card open (whose first fix Alt+Entrée would apply).
-    el.addEventListener("mousedown", (e) => { e.preventDefault(); hoverActions.delete(view); quickFix(view); });
+    // The list, even with a hover card open (whose first fix Alt+Entrée would apply); closed if already open, never
+    // applying its highlighted fix.
+    el.addEventListener("mousedown", (e) => { e.preventDefault(); hoverActions.delete(view); if (!closePopup(view)) quickFix(view); });
     return el;
   }
 }
