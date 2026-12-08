@@ -200,7 +200,7 @@ async function build() {
   const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
   // The npm modules' files (agents' adapters), installed on demand from the app's resources.
   const agentFiles = readdirSync(join(root, "servers", "agents")).flatMap((id) => ["package.json", "package-lock.json"].map((f) => [join("agents", id, f), readFileSync(join(root, "servers", "agents", id, f), "utf8")]));
-  const schemas = readdirSync(join(root, "servers", "schemas")).map((f) => [f, readFileSync(join(root, "servers", "schemas", f), "utf8")]);
+  const schemas = readdirSync(join(root, "servers", "schemas")).filter((f) => f.endsWith(".json")).map((f) => [f, readFileSync(join(root, "servers", "schemas", f), "utf8")]);
   const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8"), ...agentFiles.flat(), ...schemas.flat()].join("\0"));
   // `optional` modules are not shipped: installed on demand (« Installer »).
   const manifest = Object.fromEntries(Object.entries(parseManifest(manifestText)).filter(([, m]) => !m.optional));
@@ -292,7 +292,11 @@ async function licenses(root, manifest, lock, agentFiles) {
     "",
     "## Schémas JSON de SchemaStore",
     "",
-    "Complétion et survol de `package.json`, `tsconfig.json`, `jsconfig.json`, `.eslintrc.json`, `.prettierrc.json` et `Cargo.toml` : copies de https://json.schemastore.org (relevées le 2026-12-08, `servers/schemas/`), livrées dans le dossier `servers/schemas` de l'application, références distantes retirées (rien n'est téléchargé). Licence : Apache-2.0. Source : https://github.com/SchemaStore/schemastore",
+    "Complétion et survol de `package.json`, `tsconfig.json`, `jsconfig.json`, `.eslintrc.json`, `.prettierrc.json` et `Cargo.toml` : copies de https://json.schemastore.org (relevées le 2026-12-08, `servers/schemas/`), livrées dans le dossier `servers/schemas` de l'application, références distantes retirées. Les serveurs ne téléchargent aucun schéma : le serveur JSON les demande tous à l'IDE (schémas livrés, fichiers locaux du projet) ; les téléchargements de taplo vont à un proxy local qui refuse. Seule exception : dans un projet de confiance, taplo lit le `#:schema file://…` qu'un fichier TOML nomme lui-même, partage réseau compris ; en mode restreint, ses schémas sont coupés. Licence : Apache-2.0. Source : https://github.com/SchemaStore/schemastore",
+    "",
+    "```",
+    read(join(root, "servers", "schemas", "LICENSE")).replace(/\r\n/g, "\n").trimEnd(),
+    "```",
   );
   writeIfChanged(join(root, "THIRD_PARTY_LICENSES.md"), md.join("\n") + "\n");
 }
