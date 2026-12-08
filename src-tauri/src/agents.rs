@@ -308,11 +308,16 @@ fn push_log(log: &mut String, title: &str, text: &str) -> String {
         })
         .collect();
     log.push_str(&added);
+    keep_tail(log);
+    added
+}
+
+/// `log` cut to its last `LOG_CAP` bytes.
+fn keep_tail(log: &mut String) {
     if log.len() > LOG_CAP {
         let cut = (log.len() - LOG_CAP..log.len()).find(|&i| log.is_char_boundary(i)).unwrap_or(log.len());
         log.drain(..cut);
     }
-    added
 }
 
 /// « Sortie › Agents » so far; then `agentLog` events.
@@ -373,6 +378,8 @@ async fn relay(app: AppHandle, mut rx: UnboundedReceiver<ManagerEvent>) {
         }
         let (core, agents) = (app.state::<Core>(), app.state::<Agents>());
         if !log.is_empty() {
+            // An agent flooding stderr sends every window at most what the stored log keeps.
+            keep_tail(&mut log);
             core.sink.to_all(CoreEvent::AgentLog { text: log });
         }
         for (session, events) in entries {
@@ -974,20 +981,14 @@ pub async fn proposals_apply(app: AppHandle, session: SessionId, window: WindowI
     let rejected = agents.rejected(&session);
     let mut out = ApplyOutcome::default();
     // Whole files are found among the proposals computed again now; the rest are text blocks.
-    let (_, _, found, sides) = proposals(&app, &session).await?;
+    let (_, _, found, _) = proposals(&app, &session).await?;
     for s in selection {
         let whole = match &s.ids[..] {
             [id] => found.iter().find(|p| proposal_id(p) == Some(id)),
             _ => None,
         };
         let done = match whole {
-            Some(p) => {
-                let agent = |path: &str| sides.iter().find(|(p, _)| p == path).and_then(|(_, s)| s.1.clone());
-                match apply::file_ops(&root, p, agent, s.take) {
-                    Ok(ops) => apply::apply_files(core.fs.as_ref(), &root, &ops).await,
-                    Err(e) => Err(e),
-                }
-            }
+            Some(p) => accept_file(&app, &session, &root, p, s.take).await,
             None => accept_text(&core, &agents, &session, ws, &root, &window, &local, &rejected, &s).await.map(|(edit, id)| {
                 out.local.extend(edit.local);
                 out.unsaved.extend(edit.unsaved);
@@ -1000,6 +1001,21 @@ pub async fn proposals_apply(app: AppHandle, session: SessionId, window: WindowI
     }
     let _ = publish_changes(&app, &session).await;
     Ok(out)
+}
+
+/// Accepts a whole-file proposal, computed again for its paths just before it is written: the earlier selections
+/// awaited, and a file the user made or changed meanwhile is never overwritten.
+async fn accept_file(app: &AppHandle, session: &SessionId, root: &Path, p: &FileProposal, take: bool) -> Result<(), String> {
+    let paths = match p {
+        FileProposal::Renamed { from, to, .. } => vec![from.clone(), to.clone()],
+        _ => vec![summary(p).path],
+    };
+    let (_, _, now, sides) = proposals_of(app, session, Some(paths)).await?;
+    let id = proposal_id(p);
+    let p = now.iter().find(|q| proposal_id(q) == id).ok_or_else(|| format!("{} : {}", summary(p).path, tr!("rs.agents.proposals.the_proposal_changed_since_read")))?;
+    let agent = |path: &str| sides.iter().find(|(q, _)| q == path).and_then(|(_, s)| s.1.clone());
+    let ops = apply::file_ops(root, p, agent, take)?;
+    apply::apply_files(app.state::<Core>().fs.as_ref(), root, &ops).await
 }
 
 /// Accepts the blocks `s` of a text file: its document opened (or reused), the plan made and the acceptance noted
@@ -1039,11 +1055,15 @@ async fn accept_text(core: &Core, agents: &Agents, session: &SessionId, ws: Work
 #[tauri::command]
 pub async fn proposals_reject(app: AppHandle, session: SessionId, ids: Vec<HunkId>) -> Result<(), String> {
     let agents = app.state::<Agents>();
-    let mut all = agents.rejected(&session);
-    all.extend(ids);
-    let bytes = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
-    absinthe_core::persist::write_atomic_sync(&agents.rejected_file(&session), &bytes).map_err(|e| e.to_string())?;
-    agents.rejected.lock().unwrap().insert(session.clone(), all);
+    agents.rejected(&session); // read from disk the first time
+    {
+        // Extended and written under the lock: two rejects at once both stay.
+        let mut rejected = agents.rejected.lock().unwrap();
+        let all = rejected.entry(session.clone()).or_default();
+        all.extend(ids);
+        let bytes = serde_json::to_vec(&*all).map_err(|e| e.to_string())?;
+        absinthe_core::persist::write_atomic_sync(&agents.rejected_file(&session), &bytes).map_err(|e| e.to_string())?;
+    }
     publish_changes(&app, &session).await?;
     Ok(())
 }

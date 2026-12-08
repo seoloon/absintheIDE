@@ -394,6 +394,14 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_user_made_since_is_no_longer_the_created_proposal() {
+        // `proposals_apply` looks the whole-file id up again just before writing.
+        let created = file_proposal("n", None, Some(b"agent\n"), None, &HashSet::new()).unwrap();
+        let now = file_proposal("n", None, Some(b"agent\n"), Some(b"mine\n"), &HashSet::new()).unwrap();
+        assert!(proposal_id(&created).is_some() && proposal_id(&now) != proposal_id(&created), "{now:?}");
+    }
+
+    #[test]
     fn stray_carriage_returns_never_shift_or_change_the_lines() {
         // `\r\r\n`: two lines that `lf` would make one, so the block would land on the line above.
         let p = file_proposal("x", Some(b"a\r\r\nb\n"), Some(b"a\r\r\nB\n"), Some(b"a\r\r\nb\n"), &HashSet::new()).unwrap();

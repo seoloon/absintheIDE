@@ -323,7 +323,9 @@ async fn announce(app: &AppHandle, before: Trust) {
     let after = core.trust.lock().unwrap().clone();
     let roots: Vec<(WorkspaceId, PathBuf)> = core.app.lock().unwrap().workspaces().map(|w| (w.id, w.root.clone())).collect();
     let list = after.list().to_vec();
-    crate::agents::trust_changed(app, &before, &after).await;
+    // The agents stop meanwhile, each waiting up to its cancel's grace: the windows are told now, not after.
+    let (handle, b, a) = (app.clone(), before.clone(), after.clone());
+    tauri::async_runtime::spawn(async move { crate::agents::trust_changed(&handle, &b, &a).await });
     let moved = blocking(move || roots.into_iter().filter(|(_, r)| before.is_trusted(r) != after.is_trusted(r)).map(|(ws, _)| ws).collect::<Vec<_>>()).await.unwrap_or_default();
     core.lsp.retrust();
     for ws in moved {
