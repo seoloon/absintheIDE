@@ -81,6 +81,8 @@ async fn snapshot_includes_dirty_and_unsaved_excludes_ignored() {
     assert_eq!(copy.base(".gitignore").await.unwrap().as_deref(), Some(&b".env\ntarget/\n"[..]), "HEAD");
     assert_eq!(copy.changed_files().await.unwrap(), Vec::<String>::new());
     assert!(copy.base("../outside").await.is_err(), "a path never leaves the copy");
+    // Nor an absolute one: `proposals_file` reads the user's file only once these accepted its path.
+    assert!(copy.bases(&["/etc/passwd".to_string()]).await.is_err() && copy.current("/etc/passwd").is_err());
     copy.close(Some(&repo)).await.unwrap();
 }
 
