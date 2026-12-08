@@ -49,6 +49,9 @@ pub fn create(app: AppHandle, config: &Path, servers: &Dirs, fs: Arc<dyn Fs>, si
     if let Some(updated) = &servers.updated {
         registry.set_servers_dir(updated);
     }
+    if let Some(bundled) = &servers.bundled {
+        registry.set_schemas_dir(&bundled.join("schemas"));
+    }
     // What the active plugins declare (read once, like the user's file: a change applies at the next start).
     if let Ok(data) = app.path().app_data_dir() {
         let languages: Vec<String> = crate::plugins::merged(&data).languages.into_iter().map(|l| l.item).collect();

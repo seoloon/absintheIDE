@@ -147,6 +147,18 @@ args = ["--stdio"]
 languages = ["json"]
 module = "vscode-langservers-extracted"
 package = "vscode-langservers-extracted"
+# Schemas (completion, hover, checks): those shipped with the IDE (servers/schemas), asked of the core
+# (`vscode/content`), never downloaded; a `$schema` the IDE does not ship is an empty schema.
+init_options = { handledSchemaProtocols = ["file"] }
+[server.settings.json]
+validate = { enable = true }
+schemas = [
+  { fileMatch = ["package.json"], url = "https://json.schemastore.org/package.json" },
+  { fileMatch = ["tsconfig.json", "tsconfig.*.json"], url = "https://json.schemastore.org/tsconfig.json" },
+  { fileMatch = ["jsconfig.json", "jsconfig.*.json"], url = "https://json.schemastore.org/jsconfig.json" },
+  { fileMatch = [".eslintrc.json"], url = "https://json.schemastore.org/eslintrc.json" },
+  { fileMatch = [".prettierrc.json"], url = "https://json.schemastore.org/prettierrc.json" },
+]
 
 # Après les serveurs propres au langage : le CSS et le HTML répondent d'abord (survol, formatage).
 [[server]]
@@ -166,6 +178,11 @@ command = "taplo"
 args = ["lsp", "stdio"]
 languages = ["toml"]
 module = "taplo"
+# The schema shipped with the IDE ({schemas}: its folder), not SchemaStore's online catalog.
+[server.settings.evenBetterToml.schema]
+enabled = true
+catalogs = []
+associations = { "(^|/)Cargo\\.toml$" = "{schemas}/cargo.json" }
 
 [[server]]
 id = "slint-lsp"

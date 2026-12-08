@@ -253,6 +253,15 @@ fn workspace_tsdk(settings: &Value, root: &Path, file: &Path) -> Option<PathBuf>
     file.ancestors().skip(1).take_while(|d| d.starts_with(root)).map(lib).find(|l| l.join("tsserver.js").is_file())
 }
 
+/// The schema shipped under the file name of `uri` (`https://json.schemastore.org/tsconfig` → `tsconfig.json`), or an
+/// empty schema: the IDE never downloads one, and a missing one must not show as a problem in the user's file.
+fn shipped_schema(dir: Option<&Path>, uri: &str) -> String {
+    let name = uri.split(['?', '#']).next().unwrap_or_default().rsplit('/').next().unwrap_or_default();
+    let name = if name.contains('.') { name.to_string() } else { format!("{name}.json") };
+    let safe = !name.starts_with('.') && !name.contains(['\\', ':']);
+    dir.filter(|_| safe).and_then(|d| std::fs::read_to_string(d.join(&name)).ok()).unwrap_or_else(|| "{}".into())
+}
+
 #[derive(Clone)]
 pub struct Lsp(Arc<Shared>);
 
@@ -743,6 +752,13 @@ impl Actor {
                     if let Some(reply) = self.core_replies.remove(&id) {
                         let _ = reply.send(result);
                     }
+                }
+                Route::Schema { id, uri } => {
+                    let (dir, tx, launch_no) = (self.shared.registry.schemas_dir().map(Path::to_path_buf), self.tx.clone(), self.launch_no);
+                    tokio::spawn(async move {
+                        let text = tokio::task::spawn_blocking(move || shipped_schema(dir.as_deref(), &uri)).await.unwrap_or_else(|_| "{}".into());
+                        let _ = tx.send(Cmd::Answer { launch_no, msg: json!({ "jsonrpc": "2.0", "id": id, "result": text }) });
+                    });
                 }
                 Route::ApplyEdit { id, edit } => {
                     // Applying takes the core's locks and posts the documents' changes to this task: not awaited here.
@@ -1764,5 +1780,17 @@ mod tests {
     fn server_key_roundtrips_as_text() {
         let k = ServerKey { server: "vtsls".into(), root: PathBuf::from("/p/a@b") };
         assert_eq!(k.to_string().parse::<ServerKey>(), Ok(k));
+    }
+
+    #[test]
+    fn schemas_are_read_from_the_shipped_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tsconfig.json"), r#"{"title":"tsconfig"}"#).unwrap();
+        let d = Some(dir.path());
+        assert_eq!(shipped_schema(d, "https://json.schemastore.org/tsconfig"), r#"{"title":"tsconfig"}"#, "named without .json");
+        assert_eq!(shipped_schema(d, "https://www.schemastore.org/tsconfig.json#/definitions/x"), r#"{"title":"tsconfig"}"#);
+        assert_eq!(shipped_schema(d, "https://json.schemastore.org/ava.json"), "{}", "not shipped: an empty schema, no download");
+        assert_eq!(shipped_schema(None, "https://json.schemastore.org/tsconfig.json"), "{}");
+        assert_eq!(shipped_schema(d, r"https://x/..\..\secret.json"), "{}", "a file name, never a path");
     }
 }

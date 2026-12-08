@@ -649,3 +649,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Schémas JSON de SchemaStore
+
+Complétion et survol de `package.json`, `tsconfig.json`, `jsconfig.json`, `.eslintrc.json`, `.prettierrc.json` et `Cargo.toml` : copies de https://json.schemastore.org (relevées le 2026-12-08, `servers/schemas/`), livrées dans le dossier `servers/schemas` de l'application, références distantes retirées (rien n'est téléchargé). Licence : Apache-2.0. Source : https://github.com/SchemaStore/schemastore

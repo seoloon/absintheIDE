@@ -2,7 +2,7 @@
 //! embedded; the user's file replaces entries by `id`, disables them, or adds new ones, without recompiling.
 
 use absinthe_i18n::tr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -101,6 +101,18 @@ struct File {
 pub struct Registry {
     languages: Vec<LanguageConfig>,
     servers: Vec<ServerConfig>,
+    /// The JSON schemas shipped with the IDE (`set_schemas_dir`).
+    schemas: Option<PathBuf>,
+}
+
+/// `from` replaced by `to` in every string of `v`.
+fn replace_in(v: &mut Value, from: &str, to: &str) {
+    match v {
+        Value::String(s) if s.contains(from) => *s = s.replace(from, to),
+        Value::Array(a) => a.iter_mut().for_each(|x| replace_in(x, from, to)),
+        Value::Object(o) => o.values_mut().for_each(|x| replace_in(x, from, to)),
+        _ => {}
+    }
 }
 
 /// Moved to the core (git uses it too); kept here for the existing callers.
@@ -120,7 +132,7 @@ impl Registry {
     /// The defaults merged with the user's file; an invalid user file is reported and ignored.
     pub fn load(user: Option<&str>) -> (Registry, Option<String>) {
         let defaults: File = toml::from_str(DEFAULTS).expect("languages.toml embarqué invalide");
-        let mut reg = Registry { languages: defaults.language, servers: defaults.server };
+        let mut reg = Registry { languages: defaults.language, servers: defaults.server, schemas: None };
         let error = match user.map(toml::from_str::<File>) {
             Some(Ok(mut u)) => {
                 for s in &mut u.server {
@@ -194,6 +206,21 @@ impl Registry {
         for s in &mut self.servers {
             s.install = s.install.take().map(|i| i.replace("{servers}", &dir));
         }
+    }
+
+    /// The JSON schemas shipped with the IDE are in `dir`: `{schemas}` in settings and options = its `file://` URI
+    /// (taplo reads them there), and the JSON server's `vscode/content` is answered from it (`schemas_dir`).
+    pub fn set_schemas_dir(&mut self, dir: &Path) {
+        let uri = crate::uri::path_to_uri(dir);
+        for s in &mut self.servers {
+            replace_in(&mut s.settings, "{schemas}", &uri);
+            replace_in(&mut s.init_options, "{schemas}", &uri);
+        }
+        self.schemas = Some(dir.to_path_buf());
+    }
+
+    pub fn schemas_dir(&self) -> Option<&Path> {
+        self.schemas.as_deref()
     }
 }
 

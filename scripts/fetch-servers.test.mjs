@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { install, installNpm, installNpmModule, latestAsset, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
+import { htmlScriptLibs, install, installNpm, installNpmModule, latestAsset, offlineSchema, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
 
 const quiet = () => {};
 
@@ -105,4 +105,33 @@ test("an npm module is installed whole from its shipped lockfile, or not at all"
   assert.deepEqual(seen, ["lock 1"], "npm ci runs on the shipped lockfile");
   assert.equal(readFileSync(join(dest, "version"), "utf8"), "0.115.0");
   assert.deepEqual(readdirSync(dir), [".nouveau-claude-agent-acp"]);
+});
+
+test("shipped schemas never point at the network", () => {
+  const cargo = JSON.stringify({
+    $id: "https://www.schemastore.org/cargo.json",
+    properties: {
+      lints: { $ref: "https://www.schemastore.org/cargo-lints-rust.json#/definitions/x", description: "kept" },
+      tool: { $ref: "https://json.schemastore.org/tsconfig" },
+      metadata: { properties: { quikrun: { $ref: "https://www.schemastore.org/quikrun.json", type: "object" } } },
+      local: { $ref: "#/definitions/Build" },
+    },
+  });
+  const out = JSON.parse(offlineSchema(cargo, ["cargo.json", "cargo-lints-rust.json", "tsconfig.json"]));
+  assert.equal(out.$id, undefined, "relative references stay local");
+  assert.deepEqual(out.properties.lints, { $ref: "cargo-lints-rust.json#/definitions/x", description: "kept" });
+  assert.deepEqual(out.properties.tool, { $ref: "tsconfig.json" }, "named without .json");
+  assert.deepEqual(out.properties.metadata.properties.quikrun, { type: "object" }, "not shipped: left unchecked");
+  assert.deepEqual(out.properties.local, { $ref: "#/definitions/Build" });
+});
+
+test("the HTML server finds TypeScript's libraries where it looks for them", () => {
+  const prefix = mkdtempSync(join(tmpdir(), "absinthe-html-"));
+  const lib = join(prefix, "node_modules", "typescript", "lib");
+  mkdirSync(lib, { recursive: true });
+  mkdirSync(join(prefix, "node_modules", "vscode-langservers-extracted"));
+  writeFileSync(join(lib, "lib.dom.d.ts"), "interface Document {}");
+  writeFileSync(join(lib, "tsserver.js"), "");
+  htmlScriptLibs(prefix);
+  assert.deepEqual(readdirSync(join(prefix, "node_modules", "node_modules", "typescript", "lib")), ["lib.dom.d.ts"], "the libraries only");
 });

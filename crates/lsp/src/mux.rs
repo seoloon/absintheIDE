@@ -38,6 +38,9 @@ pub enum Route {
     ApplyEdit { id: Value, edit: Value },
     /// The answer to the core's own request `id` (`Mux::core_request`): never a window's.
     CoreReply { id: String, result: Result<Value, String> },
+    /// `vscode/content` (the JSON server's schemas, `handledSchemaProtocols = ["file"]`): the core answers `id` with
+    /// the schema shipped under `uri`'s file name, never from the network.
+    Schema { id: Value, uri: String },
 }
 
 pub struct MuxConfig {
@@ -415,6 +418,11 @@ impl Mux {
                 let edit = msg.pointer_mut("/params/edit").map(Value::take).unwrap_or(Value::Null);
                 vec![Route::ApplyEdit { id, edit }]
             }
+            // The URI as the only parameter: by position (`[uri]`, vscode-jsonrpc's choice for a string) or bare.
+            "vscode/content" => {
+                let uri = msg.pointer("/params/0").or(msg.get("params")).and_then(Value::as_str).unwrap_or_default().to_string();
+                vec![Route::Schema { id, uri }]
+            }
             // Windows ask their visible lines again.
             "workspace/inlayHint/refresh" => vec![Route::Server(reply(&id, Value::Null)), Route::AllClients(notification(method, Value::Null))],
             "workspace/diagnostic/refresh" => {
@@ -739,6 +747,9 @@ mod tests {
         assert_eq!(m.server_message(config), vec![Route::Server(reply(&json!(40), json!([{ "check": { "command": "clippy" } }, "clippy", null])))]);
         let progress = json!({ "jsonrpc": "2.0", "id": "p1", "method": "window/workDoneProgress/create", "params": { "token": "t" } });
         assert_eq!(m.server_message(progress), vec![Route::Server(reply(&json!("p1"), Value::Null))]);
+        // The JSON server's schemas: the core answers from the shipped ones.
+        let schema = json!({ "jsonrpc": "2.0", "id": 42, "method": "vscode/content", "params": ["https://json.schemastore.org/package.json"] });
+        assert_eq!(m.server_message(schema), vec![Route::Schema { id: json!(42), uri: "https://json.schemastore.org/package.json".into() }]);
         let unknown = json!({ "jsonrpc": "2.0", "id": 41, "method": "custom/thing" });
         assert_eq!(m.server_message(unknown), vec![Route::Server(error(&json!(41), METHOD_NOT_FOUND, "méthode non prise en charge"))]);
     }

@@ -143,6 +143,38 @@ export function installNpmModule(dest, packageJson, lock, version, ci, log = say
   }
 }
 
+/** A JSON schema of servers/schemas made to work offline: a reference to another shipped schema (in `shipped`) becomes
+ * relative to it, any other remote one is dropped (that part is then not checked), and so is the `$id` that would
+ * make relative references remote again. Nothing is ever downloaded by a server reading it. */
+export function offlineSchema(text, shipped) {
+  const schema = JSON.parse(text);
+  delete schema.$id;
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== "object") return;
+    if (typeof v.$ref === "string" && /^https?:\/\//.test(v.$ref)) {
+      const [url, fragment] = v.$ref.split("#");
+      const name = url.split("/").pop();
+      const file = name.includes(".") ? name : `${name}.json`;
+      if (shipped.includes(file)) v.$ref = fragment === undefined ? file : `${file}#${fragment}`;
+      else delete v.$ref;
+    }
+    Object.values(v).forEach(walk);
+  };
+  walk(schema);
+  return JSON.stringify(schema);
+}
+
+/** The HTML server's `<script>` support reads TypeScript's `lib.*.d.ts` (the DOM, ES) from `node_modules/node_modules`
+ * next to its package (a path of its own build): copied there from the TypeScript npm installed (3.3 MB). */
+export function htmlScriptLibs(prefix) {
+  const from = join(prefix, "node_modules", "typescript", "lib");
+  const to = join(prefix, "node_modules", "node_modules", "typescript", "lib");
+  if (!existsSync(join(prefix, "node_modules", "vscode-langservers-extracted")) || !existsSync(from)) return;
+  mkdirSync(to, { recursive: true });
+  for (const f of readdirSync(from)) if (/^lib\..*\.d\.ts$/.test(f)) writeIfChanged(join(to, f), readFileSync(join(from, f), "utf8"));
+}
+
 /** The shipped Node's folder: <node>/node.exe on Windows, <node>/bin/node elsewhere. */
 const shippedNode = () => (process.platform === "win32" ? dirname(process.execPath) : dirname(dirname(process.execPath)));
 
@@ -168,7 +200,8 @@ async function build() {
   const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
   // The npm modules' files (agents' adapters), installed on demand from the app's resources.
   const agentFiles = readdirSync(join(root, "servers", "agents")).flatMap((id) => ["package.json", "package-lock.json"].map((f) => [join("agents", id, f), readFileSync(join(root, "servers", "agents", id, f), "utf8")]));
-  const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8"), ...agentFiles.flat()].join("\0"));
+  const schemas = readdirSync(join(root, "servers", "schemas")).map((f) => [f, readFileSync(join(root, "servers", "schemas", f), "utf8")]);
+  const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8"), ...agentFiles.flat(), ...schemas.flat()].join("\0"));
   // `optional` modules are not shipped: installed on demand (« Installer »).
   const manifest = Object.fromEntries(Object.entries(parseManifest(manifestText)).filter(([, m]) => !m.optional));
   const prefix = join(out, "npm");
@@ -181,6 +214,9 @@ async function build() {
     if (read(join(out, id, "version")) !== m.version) await install(m[plat], join(out, id), id, m.version);
   }
   installNpm(prefix, packageJson, lock, (p) => npm(join(out, "node"), ["ci", "--prefix", p, ...NPM_FLAGS]));
+  htmlScriptLibs(prefix);
+  mkdirSync(join(out, "schemas"), { recursive: true });
+  for (const [file, text] of schemas) writeIfChanged(join(out, "schemas", file), offlineSchema(text, schemas.map(([f]) => f)));
   // « Mettre à jour » runs this script, with the manifest, from the app's resources.
   writeIfChanged(join(out, "fetch-servers.mjs"), readFileSync(SCRIPT, "utf8"));
   writeIfChanged(join(out, "manifest.toml"), manifestText);
@@ -253,6 +289,10 @@ async function licenses(root, manifest, lock, agentFiles) {
     "```text",
     read(join(fig, "LICENSE")).replace(/\r\n/g, "\n").trimEnd(),
     "```",
+    "",
+    "## Schémas JSON de SchemaStore",
+    "",
+    "Complétion et survol de `package.json`, `tsconfig.json`, `jsconfig.json`, `.eslintrc.json`, `.prettierrc.json` et `Cargo.toml` : copies de https://json.schemastore.org (relevées le 2026-12-08, `servers/schemas/`), livrées dans le dossier `servers/schemas` de l'application, références distantes retirées (rien n'est téléchargé). Licence : Apache-2.0. Source : https://github.com/SchemaStore/schemastore",
   );
   writeIfChanged(join(root, "THIRD_PARTY_LICENSES.md"), md.join("\n") + "\n");
 }
@@ -288,6 +328,7 @@ async function update(dest, module, pkg) {
     rmSync(dest, { recursive: true, force: true });
     say(`npm install ${pkg}@latest`);
     npm(shippedNode(), ["install", "--prefix", dest, `${pkg}@latest`, ...(shippedEntry(module)[0]?.npm ? AGENT_NPM_FLAGS : NPM_FLAGS)]);
+    htmlScriptLibs(dest);
     return;
   }
   const [m, entry] = shippedEntry(module);
