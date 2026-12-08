@@ -3,17 +3,25 @@
 État (2026-12-07) : phases 0 à 6 et interface EN/FR dans `main`. Reste la phase 7 (`phase7-finition.md`) et les
 vérifications manuelles (`a-verifier.md`). Demander avant de pousser.
 
-## Maintenant (2026-12-08, phase 7 en pause)
+## Maintenant (2026-12-08, arrêt après la tâche 2, à la demande de l'auteur)
 
-Travail sur la branche **`phase7-finition`** (part de `v0.1.0-beta.2`), rien de poussé ni fusionné. L'auteur a demandé
-la phase 7 en sous-agents, sans arrêt jusqu'au bout, puis a arrêté pour la nuit : reprendre sur demande.
+Travail sur la branche **`phase7-finition`** (contient `main` jusqu'à `cc216d0`), rien de poussé ni fusionné.
 
-- Fait : tâche 1b (Seoloon, `d953451`) ; début de la tâche 4 : guide mis à jour EN/FR (`82b77c4`, relu).
-- Ensuite, dans l'ordre : fin de la tâche 4 (dette ; `docs/phase7-dette.md` pas encore créé), 2 (complétion),
-  1 (fidélité), 3 (fluidité), 4b (parcours), revue finale. La tâche 5 est le passage manuel de l'auteur.
-- Registre, décisions prises et consignes des sous-agents : `.superpowers/sdd/phase7-finition/`
-  (`progress.md`, `constraints.md`).
-- Le dossier de travail est partagé : si l'auteur veut builder, arrêter les agents et repasser sur `main`.
+- Faites et relues : 1b (Seoloon), 4 (dette, `phase7-dette.md`), 2 (complétion, jusqu'à `d35171a`).
+- Restent, dans l'ordre : **1** (fidélité), 3 (fluidité), 4b (parcours), revue finale. La 5 est le passage manuel de
+  l'auteur. Reprendre sur demande.
+- Tâche 1 : les maquettes datent d'avant l'IDE, de petits écarts sont acceptés s'ils sont notés dans
+  `phase7-fidelite.md` ; ne jamais retirer une fonction pour coller à une maquette.
+- Tâche 3 a reçu de la dette : création de fichier/dossier dans l'arbre avec raccourcis, coût de la liste Tailwind dans
+  la webview (voir `phase7-dette.md`).
+- Tâche 4b : les corrections d'interface de la tâche 4 n'ont jamais été vues dans l'app.
+- Pas vérifié : macOS (`PATH` du shell, Option+lettre, Tailwind qui ne démarre pas, cause inconnue), SSH avec
+  variables d'environnement, tests de liens symboliques (sautés sous Windows).
+- Limite connue : dans un projet approuvé, taplo lit un schéma `file://` désigné par le projet, partage réseau compris.
+- À part, sur `main` (non poussé) : `cc216d0` (PATH macOS, installateur Windows périmé dans `release:build`). La beta.3
+  est à publier avec `pnpm release:publish` : la release `updates` n'existe pas encore, aucune mise à jour n'est vue.
+- Registre et consignes des sous-agents : `.superpowers/sdd/phase7-finition/` (`progress.md`, `constraints.md`).
+- Le dossier de travail est partagé : repasser sur `main` avant de builder.
 
 ## Décisions de l'auteur à respecter
 
