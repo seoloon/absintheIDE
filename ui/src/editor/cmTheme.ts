@@ -61,11 +61,15 @@ const base = EditorView.theme({
   ".cm-diagnostic-info::before, .cm-diagnostic-hint::before": { color: "var(--color-text-muted)" },
   ".cm-diagnosticText code": { fontFamily: "var(--font-mono)", color: "var(--absinthe-syntax-type)" },
   ".cm-diagnosticSource": { gridColumn: "2", fontFamily: "var(--font-mono)", fontSize: "11px", color: "var(--color-text-muted)", opacity: "1" },
+  // The selected item's documentation is a child placed beside the list: not clipped by it.
+  ".cm-tooltip.cm-tooltip-autocomplete": { overflow: "visible" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-mono)", padding: "4px" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { borderRadius: "6px", padding: "2px 8px" },
   ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--color-accent-muted)", color: "var(--color-text)" },
   ".cm-lsp-documentation": { padding: "8px 12px", maxWidth: "560px", maxHeight: "320px", overflow: "auto" },
   ".cm-lsp-documentation pre, .cm-lsp-documentation code": { fontFamily: "var(--font-mono)" },
+  // A long signature wraps in the 400 px beside the completion list rather than scrolling sideways.
+  ".cm-lsp-completion-documentation pre": { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
   ".cm-lsp-documentation hr": { border: "none", borderTop: "1px solid var(--color-border)", margin: "6px 0" },
   // Code actions (jet-01 Main: rows of 30 px, light bulb and `Alt ↵` on the first, the first highlighted).
   ".cm-lsp-actions": { padding: "6px" },
