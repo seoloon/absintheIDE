@@ -241,16 +241,27 @@ fn with_root(v: &Value, root: &Path) -> Value {
 
 /// vtsls's `autoUseWorkspaceTsdk` only looks at its root, and in a monorepo (root = the workspace) the project's
 /// TypeScript is in the package: the nearest `node_modules/typescript/lib` from `file` up to `root`, for an absolute
-/// `typescript.tsdk`. `None` when the root has its own, the user set one, or the server does not want it.
+/// `typescript.tsdk`; a file outside every package (a script at the root, opened first) takes the first package's
+/// (`ui/`, `packages/app/`). `None` when the root has its own, the user set one, or the server does not want it.
 fn workspace_tsdk(settings: &Value, root: &Path, file: &Path) -> Option<PathBuf> {
     if settings.pointer("/vtsls/autoUseWorkspaceTsdk") != Some(&Value::Bool(true)) || settings.pointer("/typescript/tsdk").is_some() {
         return None;
     }
     let lib = |d: &Path| d.join("node_modules").join("typescript").join("lib");
-    if lib(root).join("tsserver.js").is_file() {
+    let has = |l: &PathBuf| l.join("tsserver.js").is_file();
+    if has(&lib(root)) {
         return None;
     }
-    file.ancestors().skip(1).take_while(|d| d.starts_with(root)).map(lib).find(|l| l.join("tsserver.js").is_file())
+    let folders = |d: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with('.') && n != "node_modules")).collect();
+        v.sort();
+        v
+    };
+    let near = file.ancestors().skip(1).take_while(|d| d.starts_with(root)).map(lib).find(has);
+    near.or_else(|| {
+        let children = folders(root);
+        children.iter().map(|c| lib(c)).find(has).or_else(|| children.iter().flat_map(|c| folders(c)).map(|g| lib(&g)).find(has))
+    })
 }
 
 /// The schema shipped under the file name of `uri` (`https://json.schemastore.org/tsconfig` → `tsconfig.json`), or an
@@ -1688,7 +1699,14 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(lib.join("tsserver.js"), "").unwrap();
         let wants = json!({ "vtsls": { "autoUseWorkspaceTsdk": true } });
-        assert_eq!(workspace_tsdk(&wants, root, &file), Some(lib), "the package's TypeScript");
+        assert_eq!(workspace_tsdk(&wants, root, &file), Some(lib.clone()), "the package's TypeScript");
+        // A root script opened first (no package around it): the package's TypeScript all the same, `packages/*` too.
+        assert_eq!(workspace_tsdk(&wants, root, &root.join("scripts").join("build.mjs")), Some(lib.clone()));
+        let nested = tempfile::tempdir().unwrap();
+        let deep = nested.path().join("packages").join("web").join("node_modules").join("typescript").join("lib");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("tsserver.js"), "").unwrap();
+        assert_eq!(workspace_tsdk(&wants, nested.path(), &nested.path().join("x.mjs")), Some(deep));
         assert_eq!(workspace_tsdk(&json!({}), root, &file), None, "only for a server that asks for it");
         let set = json!({ "vtsls": { "autoUseWorkspaceTsdk": true }, "typescript": { "tsdk": "x" } });
         assert_eq!(workspace_tsdk(&set, root, &file), None, "the user's own wins");
