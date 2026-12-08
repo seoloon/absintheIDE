@@ -38,7 +38,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T4 fenêtre qui ne peut appliquer sa part → modification à moitié appliquée | Fermé : signalée à l'utilisateur ; `shortcut:` de `applyEdit.ts` gardé. |
 | T4 même fichier ouvert dans deux divisions : la modification va dans l'autre, Ctrl+Z inopérant | **Corrigé** (`5982523`) : appliquée dans l'éditeur qui l'a demandée. |
 | T4 modifications venues du serveur : liste des non-enregistrés perdue, non annulables | Fermé : elles suivent une commande choisie ; l'onglet modifié s'ouvre et se voit. |
-| T4 clic sur l'ampoule avec la carte de survol ouverte applique sa première correction | **Corrigé** (`5982523`) : l'ampoule ouvre toujours la liste. |
+| T4 clic sur l'ampoule avec la carte de survol ouverte applique sa première correction | **Corrigé** (`5982523`, `930ecfc`) : l'ampoule ouvre toujours la liste, et la referme si elle est déjà ouverte, sans appliquer la correction surlignée. |
 | T5 bannière « n'est pas installé » pour un serveur arrêté avant `initialize` | Corrigé avant : message « s'est arrêté avant d'être prêt ». |
 | T5 journaux diffusés toutes les 200 ms à toutes les fenêtres | Fermé : lots de 200 ms, seulement s'il y a des lignes ; aucun coût mesuré (ADR 0006). |
 | T5 diagnostics recalculés 4 fois, liste « Problèmes » non virtualisée | Fermé → T3 (mesures de fluidité) : aucun gel mesuré à ce jour. |
@@ -67,7 +67,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T6 lecture jusqu'à la fin du tube (petit-enfant sccache) | Fermé : jamais observé ; le serveur sccache détache ses sorties. |
 | T6 hors Windows, « Arrêter » ne tue que cargo | Fermé : `shortcut:` de `cargo.rs` (groupe de processus) gardé. |
 | T6 portées de macro dans std ignorées ; `locate()` peut viser un autre fichier | Fermé : cas rares, l'erreur reste dans la sortie Cargo. |
-| T6 pas de raccourci pour Clippy / Tester / Formater / Arrêter | Fermé : au clavier par la palette (Ctrl+Maj+P) ; une touche par commande dépasse les combinaisons sûres en AZERTY encore libres. Décision de l'auteur s'il en veut. |
+| T6 pas de raccourci pour Clippy / Tester / Formater / Arrêter | Fermé : chacune a son entrée visible (barre d'outils du panneau Cargo, palette catégorie Cargo) et se lance au clavier par la palette (Ctrl+Maj+P, sûr en AZERTY), comme toute commande sans touche propre ; la plus fréquente, la compilation, a déjà Ctrl+F9. |
 | T6 diagnostics `cargo@` d'un projet fermé ; une exécution arrêtée s'affiche en échec | Corrigé avant pour le premier (`stop_project`) ; fermé pour le second : la sortie finit par « Arrêté ». |
 | T6 message Cargo tardif qui ressuscite des diagnostics oubliés | Fermé : seulement en modifiant pendant une compilation ; la suivante remet tout à jour. |
 | T6 `stop_all` séquentiel ; course de `stop_project` | Fermé : quitter avec plusieurs Cargo en cours ; borné à 10 s chacun. |
@@ -79,6 +79,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T7 pas de modèle de confiance | Corrigé avant : mode restreint (phase 3, tâche 14). |
 | T7 `tsdk` de monorepo choisi par le premier fichier ; Prettier 8 s | Fermé → T2 (TS en monorepo au programme). |
 | Explorateur : exécution Cargo dans une fenêtre qui se ferme | Fermé → 4b (vérification manuelle). |
+| Contrôleur (après `e8ebf64`) : création en ligne dans l'arbre au lieu de la boîte de saisie ; raccourcis Nouveau fichier / Nouveau dossier | Fermé → T3 (déplacé dans la tâche 3, fluidité, par décision du coordinateur). |
 | T8 `windows-sys` peut-être inutile ; seul le premier saut embarqué a un délai ; aperçu Slint non joué | Fermé : `windows-sys` sert (`status.rs`) ; `shortcut:` de `channel.rs` gardé ; aperçu → AV. |
 | T9 fichier des points d'arrêt sans version ; décalage CRLF non testé ; bit exécutable du `.vsix` sur macOS | Fermé : version ajoutée au premier changement de format (champs `serde(default)`) ; macOS → AV (« codelldb sur macOS »). |
 | T10 événements Debug* à toutes les fenêtres ; écarts de maquette | Fermé : filtrés par la fenêtre ; maquette → T1. |
@@ -105,7 +106,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T4 garde d'index non atomique ; surlignage des lignes insérées ; diff restauré hors projet ; `text=auto` ; écrans non vus | Fermé : cas rares sans perte ; écrans → 4b. |
 | T5 historique relu après chaque écriture | Fermé : condition (« si ça se voit sur de gros dépôts ») pas arrivée. |
 | T6 fil de lecture par tâche finie ; titre d'un onglet de tâche restauré ; Maj+F10 dans l'éditeur | Fermé : coût nul mesuré ; titre cosmétique ; Maj+F10 = convention Windows du menu contextuel (`keepsShiftF10`). |
-| T7 seconde lecture ; binaire au plafond ; FF/U+2028 ; plafonds ; liste non virtualisée ; Alt+C/W/R sur macOS | Seconde lecture fermée (mesurée sous budget, `task-13-report`) ; liste virtualisée avant (revue finale phase 3) ; **Alt+lettre sur macOS corrigé** (`0037bc9`, touche physique quand Option change le caractère) ; le reste fermé (cas rares). |
+| T7 seconde lecture ; binaire au plafond ; FF/U+2028 ; plafonds ; liste non virtualisée ; Alt+C/W/R sur macOS | Seconde lecture fermée (mesurée sous budget, `task-13-report`) ; liste virtualisée avant (revue finale phase 3) ; **Alt+lettre sur macOS corrigé** (`0037bc9`, puis `5e6f781` : la lettre de la disposition, lue par `keyCode` comme CodeMirror, et non la position QWERTY ; test AZERTY) ; le reste fermé (cas rares). |
 | T8 surlignage NFD ; mémo de la palette ; symbole sans plage ; commandes d'éléments absentes | Fermé : `shortcut:` de `files_index.rs` gardé ; absences voulues. |
 | T8b panneau latéral rouvert à la largeur de maquette ; glisser réel ; chemins ignorés plafonnés | Fermé : → 4b ; `shortcut:` de `status.rs` gardé. |
 | T9 Ctrl+S / recherche dans le champ de recherche de CodeMirror | Corrigé avant (revue finale phase 3, I3). |
@@ -139,9 +140,34 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T2 revue m3 lien non suivi copié dans la copie de session | **Corrigé** (`aa74a05`) : un lien n'est jamais lu au travers (une clé hors projet n'entre pas dans la copie). Le test se saute sans droit de créer un lien (cette machine Windows) : il tourne sur macOS. |
 | T2 revue m2, m4, m5, m6, m7, m8, m9, m10 ; re-revue (copie Folder d'un dépôt né, `--literal-pathspecs`) | Fermé : fuites et cas de récupération après plantage sans perte de données ; m5 et m10 = fenêtres de confiance ; le reste sans symptôme. |
 | T2 échec git : documents non enregistrés laissés de côté ; repli non testé | Fermé : fail-closed (rien d'ignoré n'entre). |
-| T3 fichier texte avec saut de page vu binaire ; revue M1–M8 ; région « Theirs » rejetée qui revient | Fermé : la revue détaillée n'est plus conservée ; cas rares sans perte. |
+| T3 fichier texte avec saut de page vu binaire ; région « Theirs » rejetée qui revient | Fermé : cas rares sans perte (fichier proposé entier). |
+| T3 revue M1 `\r\r\n` ramené à une ligne par `lf()`, bloc accepté sur la mauvaise ligne | **Corrigé** (`4f85326`) : un texte de l'utilisateur avec `\r\r\n` est proposé entier ; un `\r` isolé ne rend plus CRLF les lignes insérées dans le texte du cœur (`\n` seul). Un `\r` seul compte une ligne partout (diff, ropey, CodeMirror) : il n'entre pas dans `OTHER_BREAKS`. |
+| T3 revue M2 `ApplyPlan::apply` panique sur un texte plus court | Fermé : seul appelant, `plan_undo`, l'applique à son propre `expect`. |
+| T3 revue M3 fichiers vides appariés en renommage | Fermé : accepter ce « renommage » écrit le fichier vide et met l'ancien à la corbeille, le résultat des deux propositions séparées. |
+| T3 revue M4 deux blocs de même id dont un en conflit | Fermé : penche vers le refus (« vous l'avez aussi modifié »), rien n'est écrit ; deux blocs identiques, rare. |
+| T3 revue M5 id différent selon que le diff dépasse son délai | Fermé : un bloc rejeté ne revient que si un même fichier passe tantôt sous, tantôt au-dessus de 200 ms ; aucune perte. |
+| T3 revue M6 délai partagé, fusion sans délai | Fermé : la fusion ne court qu'une fois les deux diffs passés sous le délai ; aucun gel mesuré (→ T3). |
+| T3 revue M7 tests manquants (insertions au même point, fin sans saut de ligne, `\r` seul, binaire des deux côtés) | Fermé : couverture ; les fins de ligne sont couvertes par le test de `4f85326`. |
+| T3 revue M8 `FileSummary` sans `from` pour un renommage | Fermé : la liste montre le nouveau chemin avec l'état « renommé » ; la proposition ouverte porte `from` et `to`. |
 | T4 prompt sous `.claude/` redemande confirmation ; règle non journalisée ; glob `a&x` dans un `.cmd` ; arbre parcouru à chaque lancement ; destination de déplacement non lue ; Bun ; `~chiffre` trop large ; `.cmd` + glob | Fermé : tous penchent vers « demander » ; parcours mesuré (~60 ms) ; `shortcut:` gardés. |
 | T4 gardes sensibles à la casse sur macOS | **Corrigé** (`aa74a05`) : comparaisons sans casse sur macOS comme sur Windows. |
+| T4 revue : `locate` lexical (lien dans la copie vers l'extérieur) | Corrigé avant (`aae2af6`) : chemin résolu composant par composant. |
+| T4 revue : règles `fetch` jamais vraies ; `wild` exponentiel | Fermé : inertes = côté sûr (on demande) ; motifs écrits par l'utilisateur, tailles réalistes. |
+| T4 revue : deux `prompt` simultanés ; `max_active` dépassé par deux créations simultanées | Fermé : deux envois ou créations dans le même instant depuis deux fenêtres ; dépassement d'une session au plus, rien d'écrit chez l'utilisateur (copie de session). |
+| T4 revue : lancement raté (attente de 2 s, session fantôme après un plantage) ; `shutdown` n'empêche pas un lancement | Fermé : attente sans effet ; le fantôme suppose un plantage de l'IDE pendant le lancement et se ferme comme une autre session ; le job Windows / groupe de processus ferme l'agent à la sortie. |
+| T4 revue : `cancel` sans décision « annulée » au journal ; messages gardés en mémoire jusqu'à l'entrée suivante | Fermé : la carte disparaît, seul le journal est incomplet ; un message d'agent fait quelques Ko. |
+| T4 revue : `settings.local.json` demandé alors qu'ignoré ; empreintes sans les scripts des crochets | Fermé : la question en trop penche vers « demander » ; un script changé vit dans un dépôt dont la configuration a été acceptée (limite notée). |
+| T4 revue : formes de modification multi-fichiers (`changes` de Codex) | Fermé → AV (adaptateurs réels). |
+| T5 revue M1 acceptation d'un fichier entier qui écrase un fichier créé entre-temps par l'utilisateur | **Corrigé** (`4c9cf56`) : la proposition de ce fichier est recalculée juste avant l'écriture ; si son id a changé, rien n'est écrit (« la proposition a changé »). |
+| T5 revue M2 `proposals_file` lit tout chemin donné par la fenêtre | Fermé, déjà gardé : le chemin passe d'abord par `SessionManager::files`, dont `bases` et `current` refusent un chemin absolu ou avec `..` (`rel`) ; le fichier de l'utilisateur n'est lu qu'après. Test ajouté (`7385365`). |
+| T5 revue M3 deux rejets simultanés, l'un perdu | **Corrigé** (`4c9cf56`) : étendu et écrit sous le verrou. |
+| T5 revue M4 annonce de confiance retardée ; session en démarrage non arrêtée | **Corrigé** (`4c9cf56`) pour le retard : les agents s'arrêtent en tâche de fond ; fermé pour le démarrage : l'envoi suivant est refusé (`require_trust` avant chaque envoi). |
+| T5 revue M5 (= report T8 M6) région acceptée laissée si l'édition locale échoue | Fermé : marque d'affichage sur les lignes de l'utilisateur, effacée à la fermeture de la session ; aucun texte changé. |
+| T5 revue M6 racine canonique ≠ racine du document (lecteur `subst`, casse) | Fermé : affichage seulement ; l'acceptation repart du document. |
+| T5 re-revue : avis hors copie sans plafond de chemins | Fermé : les commandes qui écrivent beaucoup (`npm install`, générateurs) tournent dans un terminal, qui coupe l'avis. |
+| T5 re-revue : lot `AgentLog` sans plafond | **Corrigé** (`4c9cf56`) : chaque lot envoyé est coupé à `LOG_CAP`, comme le journal gardé. |
+| Report T7 M10 : Renommer / Arrêter / Clore sans entrée visible | Corrigé avant (`dc65e27`) : groupe « Agents » de la palette. |
+| Synchro : un fichier gardé de la copie lu au travers d'un lien | **Corrigé** (`3496f80`) : `user_changes` saute les liens, comme `Snapshot::take` (test qui se saute sans droit de lien). |
 | T5 pas d'avis hors copie pendant une commande de terminal ; `prune` avec le git du `PATH` ; `GIT_*` hérités | Fermé : `shortcut:` de `outside.rs` gardé ; variables posées seulement si l'IDE est lancé depuis un tel shell. |
 
 ## Phase 6
@@ -156,7 +182,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 Fermés, condition pas arrivée (rien n'a été mesuré ou signalé qui la déclenche) : `crates/agents/src/journal.rs` (×3),
 `rules.rs`, `spec.rs`, `workspace/copy.rs`, `workspace/mod.rs` (×2), `workspace/snapshot.rs` ; `crates/core/src/document.rs`,
 `fs.rs` ; `crates/dap/src/session.rs` (×3) ; `crates/db/src/sql.rs`, `tls.rs` ; `crates/docker/src/logs.rs` ;
-`crates/git/src/refs.rs`, `status.rs` ; `crates/lsp/src/channel.rs`, `prettier.rs`, `root.rs` ;
+`crates/git/src/refs.rs`, `status.rs` ; `crates/lsp/src/channel.rs`, `prettier.rs`, `resolve.rs` (taille montrée), `root.rs` ;
 `crates/project/src/deps/mod.rs`, `detect/cargo.rs`, `detect/compose.rs` ; `crates/remote/src/connection.rs`, `fs.rs`
 (×2), `inspect.rs`, `search.rs`, `watch.rs` ; `crates/search/src/files_index.rs`, `lib.rs` (mesurée sous budget) ;
 `src-tauri/src/agents.rs` (×2), `agents/outside.rs`, `cargo.rs` (×2), `db.rs` (×2), `docker.rs`, `projects.rs`,
