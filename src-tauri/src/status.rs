@@ -102,7 +102,7 @@ fn tree_of(sys: &sysinfo::System, root: sysinfo::Pid) -> (Vec<sysinfo::Pid>, Vec
 /// agent, the commands it runs), by the same walk as `app_memory` (preflight F35). Blocking.
 pub(crate) fn memory_of(roots: &[u32]) -> Vec<u64> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
-    let mut guard = SYSTEM.lock().unwrap();
+    let mut guard = SYSTEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if guard.is_none() {
         let Ok(sys) = sysinfo::System::new() else { return vec![0; roots.len()] };
         *guard = Some(sys);
@@ -124,7 +124,7 @@ static SYSTEM: std::sync::Mutex<Option<sysinfo::System>> = std::sync::Mutex::new
 pub async fn app_memory() -> Result<AppMemory, String> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
     tauri::async_runtime::spawn_blocking(|| {
-        let mut guard = SYSTEM.lock().unwrap();
+        let mut guard = SYSTEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.is_none() {
             *guard = Some(sysinfo::System::new().map_err(|e| e.to_string())?);
         }
