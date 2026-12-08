@@ -400,8 +400,11 @@ impl Repo {
         self.count(&["rev-list", "--count", "--end-of-options", &format!("{base}..{branch}")]).await
     }
 
+    /// An unreadable count is an error, never 0: a 0 would skip the confirmation before losing commits.
     async fn count(&self, args: &[&str]) -> Result<usize, GitError> {
-        Ok(String::from_utf8_lossy(&self.read(args).await?).trim().parse().unwrap_or(0))
+        let out = self.read(args).await?;
+        let text = String::from_utf8_lossy(&out);
+        text.trim().parse().map_err(|_| GitError::Failed { command: format!("git {}", args.join(" ")), stderr: text.into_owned(), code: 0 })
     }
 }
 

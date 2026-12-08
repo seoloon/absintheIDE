@@ -41,14 +41,18 @@ function matchedLines(sa: string, sb: string): [number, number][] {
  * whole middle of a file one block, and « Indexer / Rejeter le bloc » acted on far more than one change. */
 function lineDiff(a: string, b: string, refine: boolean): readonly Change[] {
   const la = keepEnds(a), lb = keepEnds(b);
+  const inA = new Set(la), inB = new Set(lb);
+  // Only lines both sides have can match (`matchedLines`): one symbol each. A line of one side only is "\0" (A) or
+  // "\x01" (B), never on the other side, so files of tens of thousands of changed lines stay under the limit.
   const ids = new Map<string, string>();
-  const sym = (l: string) => {
+  const sym = (l: string, other: Set<string>, alone: string) => {
+    if (!other.has(l)) return alone;
     let c = ids.get(l);
-    if (c === undefined) { const n = ids.size; c = String.fromCharCode(n < 0xd800 ? n : n + 0x800); ids.set(l, c); }
+    if (c === undefined) { const n = ids.size + 2; c = String.fromCharCode(n < 0xd800 ? n : n + 0x800); ids.set(l, c); }
     return c;
   };
-  const sa = la.map(sym).join(""), sb = lb.map(sym).join("");
-  if (ids.size > MAX_LINES) return diff(a, b, { scanLimit: 500, timeout: 1000 });
+  const sa = la.map((l) => sym(l, inB, "\0")).join(""), sb = lb.map((l) => sym(l, inA, "\x01")).join("");
+  if (ids.size + 2 > MAX_LINES) return diff(a, b, { scanLimit: 500, timeout: 1000 });
   const offsets = (lines: string[]) => { const o = [0]; for (const l of lines) o.push(o[o.length - 1] + l.length); return o; };
   const oa = offsets(la), ob = offsets(lb);
   const out: Change[] = [];

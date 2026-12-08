@@ -97,6 +97,14 @@ test("large_file_distant_edits_stay_separate_blocks", () => {
   assert.equal(one.split("\n").filter((l, i) => l !== big[i] && i < 10_000).length, 1);
 });
 
+test("a_file_of_tens_of_thousands_of_changed_lines_keeps_its_blocks", () => {
+  // 50,000 lines, every other one changed: 75,000 distinct lines, past one symbol each. Only the 25,000 both sides
+  // have need one: still a line diff, one block per change (the old fallback made it 1 block).
+  const base = Array.from({ length: 50_000 }, (_, i) => `ligne ${i}`);
+  const edited = base.map((l, i) => (i % 2 ? `${l} changée` : l));
+  assert.equal(chunksOf(base.join("\n") + "\n", edited.join("\n") + "\n").length, 25_000);
+});
+
 test("a_keystroke_in_a_broadly_changed_file_stays_cheap", () => {
   // A file reformatted (every line reindented), then edited before staging: the margin re-diffs the block around each
   // keystroke (`Chunk.updateB`). Budget 16 ms at 10,000 lines; the bound here is generous (slow test machines).
