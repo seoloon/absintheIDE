@@ -129,6 +129,10 @@ args = ["--stdio"]
 languages = ["css", "scss"]
 module = "vscode-langservers-extracted"
 package = "vscode-langservers-extracted"
+# Its checks read the section of the document's language: without one (null), every check failed.
+[server.settings]
+css = { validate = true }
+scss = { validate = true }
 
 [[server]]
 id = "html"
@@ -138,6 +142,9 @@ args = ["--stdio"]
 languages = ["html"]
 module = "vscode-langservers-extracted"
 package = "vscode-langservers-extracted"
+# `<style>` is checked with the `css` section (as the CSS server's).
+[server.settings]
+css = { validate = true }
 
 [[server]]
 id = "json"
