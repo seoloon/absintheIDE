@@ -44,7 +44,8 @@ function main() {
   for (const job of jobs) {
     execFileSync(pnpm, ["tauri", "build", "--bundles", job.bundles, ...(job.target ? ["--target", job.target] : [])], { cwd: root, stdio: "inherit", shell: process.platform === "win32", env: process.env });
     const bundle = join(targetDir, ...(job.target ? [job.target] : []), "release", "bundle");
-    const find = (dir, re) => readdirSync(join(bundle, dir)).find((f) => re.test(f));
+    // The bundle folder keeps older builds: only this version's file (the macOS archive carries no version).
+    const find = (dir, re) => readdirSync(join(bundle, dir)).find((f) => re.test(f) && (f.endsWith(".app.tar.gz") || f.includes(`_${version}_`)));
     const file = find(job.dir, job.artifact);
     const sig = file && existsSync(join(bundle, job.dir, `${file}.sig`)) ? readFileSync(join(bundle, job.dir, `${file}.sig`), "utf8").trim() : null;
     if (!file || !sig) fail(`Artefact signé introuvable dans ${join(bundle, job.dir)} : createUpdaterArtifacts est-il actif ?`);
