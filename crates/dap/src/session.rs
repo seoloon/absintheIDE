@@ -321,7 +321,7 @@ impl Actor {
 
     fn launch(&self, args: &[String]) -> Result<Process, String> {
         let program = &self.start.adapter.program;
-        self.dap.0.launcher.launch(program, args, &self.start.cwd).map_err(|e| match e.kind() {
+        self.dap.0.launcher.launch(program, args, &self.start.cwd, &Default::default()).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => tr!("rs.dap.session.was_not_found_the_debug", program = program),
             _ => tr!("rs.dap.session.could_not_start", program = program, e = e),
         })
@@ -755,7 +755,7 @@ mod tests {
     }
 
     impl Launcher for Fake {
-        fn launch(&self, _command: &str, _args: &[String], _cwd: &Path) -> io::Result<Process> {
+        fn launch(&self, _command: &str, _args: &[String], _cwd: &Path, _env: &std::collections::BTreeMap<String, String>) -> io::Result<Process> {
             if self.missing {
                 return Err(io::ErrorKind::NotFound.into());
             }

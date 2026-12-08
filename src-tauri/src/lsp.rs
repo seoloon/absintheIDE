@@ -86,10 +86,10 @@ impl absinthe_lsp::process::Launcher for HostLauncher {
         }
     }
 
-    fn launch(&self, command: &str, args: &[String], cwd: &Path) -> std::io::Result<absinthe_lsp::process::Process> {
+    fn launch(&self, command: &str, args: &[String], cwd: &Path, env: &std::collections::BTreeMap<String, String>) -> std::io::Result<absinthe_lsp::process::Process> {
         match remote_launcher(cwd) {
-            None => self.local.launch(command, args, cwd),
-            Some(Ok(r)) => r.launch(command, args, cwd),
+            None => self.local.launch(command, args, cwd, env),
+            Some(Ok(r)) => r.launch(command, args, cwd, env),
             Some(Err(e)) => Err(std::io::Error::new(std::io::ErrorKind::NotConnected, e)),
         }
     }
@@ -696,6 +696,22 @@ mod tests {
         let body = &body[..body.find("\n}").unwrap()];
         let gate = body.find("require_trust(&core, &key.root).await?");
         assert!(gate.is_some() && gate < body.find("open_in("), "{body}");
+    }
+
+    /// The app's launcher gives a server the variables of its `languages.toml` entry: taplo's refusing proxy.
+    #[tokio::test]
+    async fn the_app_launcher_passes_the_servers_environment() {
+        use absinthe_lsp::process::Launcher;
+        use tokio::io::AsyncReadExt;
+        let env = Registry::load(None).0.server("taplo").unwrap().env.clone();
+        assert_eq!(env.get("HTTPS_PROXY").map(String::as_str), Some("http://127.0.0.1:9"));
+        let (program, args): (&str, Vec<String>) =
+            if cfg!(windows) { ("cmd.exe", vec!["/C".into(), "echo %HTTPS_PROXY%".into()]) } else { ("sh", vec!["-c".into(), "echo $HTTPS_PROXY".into()]) };
+        let launcher = HostLauncher { local: LocalLauncher::default() };
+        let mut p = launcher.launch(program, &args, &std::env::temp_dir(), &env).unwrap();
+        let mut out = String::new();
+        p.stdout.read_to_string(&mut out).await.unwrap();
+        assert_eq!(out.trim(), "http://127.0.0.1:9");
     }
 
     #[test]

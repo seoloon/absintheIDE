@@ -190,7 +190,7 @@ async fn remote_language_server_pipe_translates_uris() {
     let launcher = absinthe_remote::lsp::RemoteLauncher { conn };
     let cwd = absinthe_core::host::virtual_path("sshd", "/tmp").unwrap();
     // `cat` is a server that answers each message with itself: what comes back crossed the translation twice.
-    let mut p = launcher.launch("cat", &[], &cwd).unwrap();
+    let mut p = launcher.launch("cat", &[], &cwd, &Default::default()).unwrap();
     let body = r#"{"uri":"file:///@ssh/sshd/tmp/a.rs"}"#;
     p.stdin.write_all(format!("Content-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
     let mut got = vec![0u8; 256];

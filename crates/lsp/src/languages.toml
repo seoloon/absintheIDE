@@ -189,8 +189,9 @@ module = "taplo"
 # taplo downloads the SchemaStore catalog when it starts (before any setting) and any schema a file names
 # (`#:schema https://…`) and has no setting against it: every download goes to a proxy that refuses at once.
 env = { HTTPS_PROXY = "http://127.0.0.1:9", HTTP_PROXY = "http://127.0.0.1:9", ALL_PROXY = "http://127.0.0.1:9", https_proxy = "http://127.0.0.1:9", http_proxy = "http://127.0.0.1:9", all_proxy = "http://127.0.0.1:9", NO_PROXY = "", no_proxy = "" }
-# The schema shipped with the IDE ({schemas}: its folder). A file's own `#:schema file://host/…` is still read in a
-# trusted project (taplo has no setting against it): restricted mode turns schemas off.
+# The schema shipped with the IDE ({schemas}: its folder). In a trusted project taplo still reads a local or share
+# schema (`file://host/…`) that a file's `#:schema` or the project's `.taplo.toml` names (no setting against it);
+# restricted mode turns schemas off, and taplo waits for these settings before checking a file.
 [server.settings.evenBetterToml.schema]
 enabled = true
 catalogs = []

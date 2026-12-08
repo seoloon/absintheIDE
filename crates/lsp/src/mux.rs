@@ -38,8 +38,8 @@ pub enum Route {
     ApplyEdit { id: Value, edit: Value },
     /// The answer to the core's own request `id` (`Mux::core_request`): never a window's.
     CoreReply { id: String, result: Result<Value, String> },
-    /// `vscode/content` (the JSON server's schemas, `handledSchemaProtocols = ["file"]`): the core answers `id` with
-    /// the schema shipped under `uri`'s file name, never from the network.
+    /// `vscode/content` (every schema of the JSON server, `handledSchemaProtocols = []`): the core answers `id` with
+    /// a shipped schema or a local file of the project (`supervisor::schema_text`), never from the network or a share.
     Schema { id: Value, uri: String },
 }
 

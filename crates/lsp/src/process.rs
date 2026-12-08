@@ -21,13 +21,9 @@ pub trait Launcher: Send + Sync {
         Box::pin(async move { Ok((cfg.command.clone(), cfg.args.clone())) })
     }
 
-    /// Must be called within a tokio runtime.
-    fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process>;
-
-    /// `launch` with environment variables over the IDE's (`ServerConfig::env`). Default: a launcher that has none.
-    fn launch_with_env(&self, command: &str, args: &[String], cwd: &Path, _env: &BTreeMap<String, String>) -> io::Result<Process> {
-        self.launch(command, args, cwd)
-    }
+    /// Must be called within a tokio runtime. `env` (`ServerConfig::env`) goes over the IDE's variables: every
+    /// launcher must pass it on (taplo's refusing proxy keeps it offline).
+    fn launch(&self, command: &str, args: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> io::Result<Process>;
 }
 
 /// Local processes, without a console window on Windows; servers shipped with the IDE are found in `dirs`.
@@ -49,11 +45,7 @@ impl Launcher for LocalLauncher {
         })
     }
 
-    fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process> {
-        self.launch_with_env(command, args, cwd, &BTreeMap::new())
-    }
-
-    fn launch_with_env(&self, command: &str, args: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> io::Result<Process> {
+    fn launch(&self, command: &str, args: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> io::Result<Process> {
         let mut cmd = absinthe_core::process::command(Path::new(command));
         cmd.args(args).envs(env).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = cmd.spawn()?;

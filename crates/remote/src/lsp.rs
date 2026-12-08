@@ -1,6 +1,7 @@
 //! Language servers on the remote machine. The server speaks `file:///srv/x/a.rs`, the core knows that file as
 //! `file:///@ssh/<host>/srv/x/a.rs`: each message is translated at the pipe (`Content-Length` framing redone).
 use absinthe_i18n::tr;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
@@ -68,9 +69,10 @@ impl Launcher for RemoteLauncher {
         })
     }
 
-    fn launch(&self, command: &str, args: &[String], cwd: &Path) -> io::Result<Process> {
+    fn launch(&self, command: &str, args: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> io::Result<Process> {
         let (host, posix) = split_virtual(cwd).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, tr!("rs.remote.lsp.the_folder_is_not_on")))?;
-        let line = command_line(command, args, &posix, &[])?;
+        let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let line = command_line(command, args, &posix, &env)?;
         let conn = self.conn.clone();
         let channel = tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(conn.open_exec(&line))).map_err(|e| io::Error::other(e.to_string()))?;
         let stdin = channel.make_writer();

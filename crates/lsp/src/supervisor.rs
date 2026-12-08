@@ -842,7 +842,7 @@ impl Actor {
                 return;
             }
         };
-        let p = match self.shared.launcher.launch_with_env(&program, &args, &cwd, &self.cfg.env) {
+        let p = match self.shared.launcher.launch(&program, &args, &cwd, &self.cfg.env) {
             Ok(p) => p,
             Err(e) => {
                 let message = if e.kind() == io::ErrorKind::NotFound {
@@ -1152,11 +1152,13 @@ mod tests {
         launches: AtomicUsize,
         /// (launch number, message received)
         received: Arc<Mutex<Vec<(usize, Value)>>>,
+        /// The environment given to each launch.
+        envs: Mutex<Vec<std::collections::BTreeMap<String, String>>>,
     }
 
     impl Fake {
         fn new(behavior: Behavior) -> Arc<Self> {
-            Arc::new(Fake { behavior, launches: AtomicUsize::new(0), received: Arc::default() })
+            Arc::new(Fake { behavior, launches: AtomicUsize::new(0), received: Arc::default(), envs: Mutex::default() })
         }
         fn launches(&self) -> usize {
             self.launches.load(Ordering::SeqCst)
@@ -1177,7 +1179,8 @@ mod tests {
             })
         }
 
-        fn launch(&self, _command: &str, _args: &[String], cwd: &Path) -> io::Result<Process> {
+        fn launch(&self, _command: &str, _args: &[String], cwd: &Path, env: &std::collections::BTreeMap<String, String>) -> io::Result<Process> {
+            self.envs.lock().unwrap().push(env.clone());
             // `workspace/symbol`: a server rooted in `…/silent` never answers, one in `…/failing` answers an error.
             let (silent, failing) = (cwd.ends_with("silent"), cwd.ends_with("failing"));
             let inside = path_to_uri(&cwd.join("a.rs"));
@@ -1285,6 +1288,7 @@ mod tests {
             languages = ["rust"]
             root_markers = ["Cargo.toml"]
             install = "rustup component add rust-analyzer"
+            env = { HTTPS_PROXY = "http://127.0.0.1:9" }
         "#;
         let (registry, _) = Registry::load(Some(user));
         (Lsp::new(registry, Arc::new(LocalFs), sink.clone(), fake.clone(), edits, trusted), sink)
@@ -1303,6 +1307,15 @@ mod tests {
         assert_eq!(*edits.0.lock().unwrap(), [json!({ "changes": {} })]);
         let answer = fake.received(1).into_iter().find(|m| m["id"] == "edit-1").unwrap();
         assert_eq!(answer, json!({ "jsonrpc": "2.0", "id": "edit-1", "result": { "applied": true } }));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_servers_environment_reaches_its_launcher() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("lancé", || fake.launches() == 1).await;
+        assert_eq!(fake.envs.lock().unwrap()[0].get("HTTPS_PROXY").map(String::as_str), Some("http://127.0.0.1:9"));
     }
 
     fn states(sink: &RecordingSink) -> Vec<LspState> {
