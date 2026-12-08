@@ -52,7 +52,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T5b boutons de Modules avec un serveur `source = user` | Fermé : sans effet nuisible ; `languages.toml` de l'utilisateur prime, comme documenté. |
 | T5b serveur livré manquant : pas de bannière, ✗ dans la barre d'état | Fermé : seul un paquet abîmé y mène ; le ✗ donne le message. |
 | T5b vérification de chaîne Rust aussi pour un rust-analyzer déclaré | Fermé : lui aussi a besoin de la chaîne. |
-| T5b survol JSON/TOML sans schémas | Fermé → T2 (schémas JSON/TOML au programme). |
+| T5b survol JSON/TOML sans schémas | **Corrigé** (`865783f`) : schémas SchemaStore livrés (`package.json`, `tsconfig*.json`, `jsconfig*.json`, `.eslintrc.json`, `.prettierrc.json`, `Cargo.toml`), servis hors ligne au serveur JSON et à taplo. |
 | T5b `node_modules` supprimé à la main avec `.done` présent | Fermé : suppression manuelle dans le dossier de l'app ; « Revenir à la version livrée » répare. |
 | T5b tout code non nul de `rustc --print sysroot` → bannière | Fermé : la sortie d'erreur est montrée ; rustup ≥ 1.28 est courant. |
 | T5c erreurs de `revealPath` sur la ligne d'erreur du document | Corrigé avant : passent par `useFail`. |
@@ -72,12 +72,12 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T6 message Cargo tardif qui ressuscite des diagnostics oubliés | Fermé : seulement en modifiant pendant une compilation ; la suivante remet tout à jour. |
 | T6 `stop_all` séquentiel ; course de `stop_project` | Fermé : quitter avec plusieurs Cargo en cours ; borné à 10 s chacun. |
 | T6 trou du job Windows avant `Assign` | Fermé : `shortcut:` de `cargo.rs` gardé. |
-| T7 plage de remplacement, déduplication, ESLint à chaque frappe | Fermé → T2 (complétion). |
+| T7 plage de remplacement, déduplication, ESLint à chaque frappe | **Corrigé** (`3d0cd0c`, `d7cf73e`, `fedf269`) : chaque élément garde sa plage ; listes des serveurs rangées serveur par serveur (leurs `sortText` ne se comparent pas) ; diagnostics d'ESLint demandés un à la fois par fichier, le dernier texte redemandé à la réponse. Doublons : un libellé déjà donné par un serveur précédent est laissé (dans le cœur, déjà avant). La liste de Tailwind (19 000 éléments) n'est plus copiée trois fois par le cœur : 370 → 100 ms. |
 | T7 routes Next (interception, `pages/_x`, tests, app sans `next.config`) | Fermé : cas marginaux d'affichage du panneau Routes. |
 | T7 `setShown` à chaque changement de disposition | **Corrigé** (`0037bc9`) : nouvel état seulement s'il change. |
 | T7 `role=listitem` sur un bouton (Routes) | Fermé → T3 (navigation au clavier et accessibilité partout). |
 | T7 pas de modèle de confiance | Corrigé avant : mode restreint (phase 3, tâche 14). |
-| T7 `tsdk` de monorepo choisi par le premier fichier ; Prettier 8 s | Fermé → T2 (TS en monorepo au programme). |
+| T7 `tsdk` de monorepo choisi par le premier fichier ; Prettier 8 s | **Corrigé** (`ab71592`) pour le `tsdk` : le TypeScript d'un paquet (`ui/`, `packages/web/`) est trouvé même ouvert depuis la racine ; fermé pour Prettier : limite de formatage d'un très gros fichier, l'erreur est montrée. |
 | Explorateur : exécution Cargo dans une fenêtre qui se ferme | Fermé → 4b (vérification manuelle). |
 | Contrôleur (après `e8ebf64`) : création en ligne dans l'arbre au lieu de la boîte de saisie ; raccourcis Nouveau fichier / Nouveau dossier | Fermé → T3 (déplacé dans la tâche 3, fluidité, par décision du coordinateur). |
 | T8 `windows-sys` peut-être inutile ; seul le premier saut embarqué a un délai ; aperçu Slint non joué | Fermé : `windows-sys` sert (`status.rs`) ; `shortcut:` de `channel.rs` gardé ; aperçu → AV. |
@@ -166,6 +166,9 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T5 revue M6 racine canonique ≠ racine du document (lecteur `subst`, casse) | Fermé : affichage seulement ; l'acceptation repart du document. |
 | T5 re-revue : avis hors copie sans plafond de chemins | Fermé : les commandes qui écrivent beaucoup (`npm install`, générateurs) tournent dans un terminal, qui coupe l'avis. |
 | T5 re-revue : lot `AgentLog` sans plafond | **Corrigé** (`4c9cf56`) : chaque lot envoyé est coupé à `LOG_CAP`, comme le journal gardé. |
+| T3 re-revue : annulation refusée après l'acceptation d'un texte de l'agent avec FF ou LS | Fermé : l'annulation est refusée avec son message, rien n'est écrit ; le texte accepté reste, modifiable à la main. |
+| T3 re-revue : région sans modification de l'agent (`inside` vide) → ancien id | Fermé : un bloc rejeté peut revenir dans ce cas limite ; aucune perte, le rejeter à nouveau suffit. |
+| T4 re-revue 2 : configuration ignorée écrite dans la copie par une commande | Fermé : les outils d'édition sont gardés, seule une commande peut l'écrire ; une commande permise par une règle « Toujours » qui lance des scripts du projet exécute déjà du code arbitraire, un examen ne la contiendrait pas. |
 | Report T7 M10 : Renommer / Arrêter / Clore sans entrée visible | Corrigé avant (`dc65e27`) : groupe « Agents » de la palette. |
 | Synchro : un fichier gardé de la copie lu au travers d'un lien | **Corrigé** (`3496f80`) : `user_changes` saute les liens, comme `Snapshot::take` (test qui se saute sans droit de lien). |
 | T5 pas d'avis hors copie pendant une commande de terminal ; `prune` avec le git du `PATH` ; `GIT_*` hérités | Fermé : `shortcut:` de `outside.rs` gardé ; variables posées seulement si l'IDE est lancé depuis un tel shell. |
