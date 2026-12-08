@@ -73,7 +73,7 @@ pub enum FileProposal {
     Deleted { path: String, id: HunkId },
     /// Deleted and created with the same content (preflight F10).
     Renamed { from: String, to: String, id: HunkId },
-    /// Binary, over 5 MiB, not UTF-8, or a user text with `OTHER_BREAKS`. Sizes in bytes of the user's file and the
+    /// Binary, over 5 MiB, not UTF-8, or a user text with `OTHER_BREAKS` or `\r\r\n`. Sizes in bytes of the user's file and the
     /// agent's, `None` where it does not exist. `conflict`: the user changed the file too; never applied as is.
     Binary { path: String, before: Option<usize>, after: Option<usize>, conflict: bool, id: HunkId },
 }
@@ -190,15 +190,17 @@ fn proposal_with(path: &str, base: Option<&[u8]>, agent: Option<&[u8]>, user: Op
     if a.is_none() && u == b {
         return whole(FileProposal::Deleted { path: path_s, id: id.clone() });
     }
-    // A missing file is an empty text: a change on the other side then overlaps it, a conflict.
-    let user_text = user.map_or(Some(""), text).filter(|t| !t.contains(OTHER_BREAKS));
+    // A missing file is an empty text: a change on the other side then overlaps it, a conflict. `\r\r\n` is two lines,
+    // one once `lf` made it `\r\n`: the user's lines would no longer be the lines the edits count.
+    let user_text = user.map_or(Some(""), text).filter(|t| !t.contains(OTHER_BREAKS) && !t.contains("\r\r\n"));
     let (Some(bt), Some(at), Some(ut)) = (base.map_or(Some(""), text), agent.map_or(Some(""), text), user_text) else {
         let len = |x: Option<&[u8]>| x.map(<[u8]>::len);
         return whole(FileProposal::Binary { path: path_s, before: len(user), after: len(agent), conflict: u != b, id: id.clone() });
     };
     let lf = |t: &str| t.replace("\r\n", "\n");
     let (bn, an, un) = (lf(bt), lf(at), lf(ut));
-    let crlf = ut.contains("\r\n");
+    // Only when every line ends so: the core's text is `\n`-only, a stray `\r` there does not make it CRLF.
+    let crlf = ut.contains("\r\n") && ut.matches('\n').count() == ut.matches("\r\n").count();
     let ending = |s: String| if crlf { s.replace('\n', "\r\n") } else { s };
 
     let started = Instant::now();
@@ -389,5 +391,20 @@ mod tests {
         assert_eq!(hunks.len(), 1);
         assert_eq!((hunks[0].base_range.clone(), hunks[0].user_range.clone(), hunks[0].conflict), (0..2, 0..2, false));
         assert_eq!(hunks[0].agent_text, "a\nB\n");
+    }
+
+    #[test]
+    fn stray_carriage_returns_never_shift_or_change_the_lines() {
+        // `\r\r\n`: two lines that `lf` would make one, so the block would land on the line above.
+        let p = file_proposal("x", Some(b"a\r\r\nb\n"), Some(b"a\r\r\nB\n"), Some(b"a\r\r\nb\n"), &HashSet::new()).unwrap();
+        assert!(matches!(p, FileProposal::Binary { conflict: false, .. }), "{p:?}");
+        // The core's text of a file with a stray `\r` before a CRLF: its lines stay `\n`.
+        let p = file_proposal("x", Some(b"a\r\nb\nc\n"), Some(b"a\r\nb\nC\n"), Some(b"a\r\nb\nc\n"), &HashSet::new()).unwrap();
+        let FileProposal::Text { hunks, .. } = &p else { panic!("{p:?}") };
+        assert_eq!((hunks[0].user_range.clone(), hunks[0].agent_text.as_str()), (2..3, "C\n"));
+        // A CRLF file keeps its endings.
+        let p = file_proposal("x", Some(b"a\r\nb\r\n"), Some(b"a\r\nB\r\n"), Some(b"a\r\nb\r\n"), &HashSet::new()).unwrap();
+        let FileProposal::Text { hunks, .. } = &p else { panic!("{p:?}") };
+        assert_eq!(hunks[0].agent_text, "B\r\n");
     }
 }
