@@ -128,6 +128,14 @@ pub fn notify(core: &Core, ws: WorkspaceId, moved: Moved) {
     core.breakpoints.schedule_save(ws);
 }
 
+/// A file or folder of `ws` was renamed: its breakpoints follow (sessions, gutters and saved state learn it).
+pub fn renamed(core: &Core, ws: WorkspaceId, from: &Path, to: &Path) {
+    let changed = core.breakpoints.projects.lock().unwrap().get_mut(&ws).map(|(_, b)| b.rename(from, to)).unwrap_or_default();
+    for m in changed {
+        notify(core, ws, Some(m));
+    }
+}
+
 /// Before a document of `ws` changes: its text, when it has breakpoints (they will follow the change).
 pub fn before(core: &Core, ws: WorkspaceId, d: &Document) -> Option<Rope> {
     core.breakpoints.has(ws, &d.path).then(|| d.rope().clone())

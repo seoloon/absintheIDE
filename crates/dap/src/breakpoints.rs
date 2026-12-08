@@ -91,6 +91,23 @@ impl Breakpoints {
         self.set(path, moved);
         Ok(changed)
     }
+
+    /// `from` (a file or a folder) was renamed `to`: its breakpoints follow. Each file whose list changed, with its
+    /// list now (empty: none left there).
+    pub fn rename(&mut self, from: &Path, to: &Path) -> Vec<(PathBuf, Vec<Breakpoint>)> {
+        let moving: Vec<PathBuf> = self.files.keys().filter(|p| p.starts_with(from)).cloned().collect();
+        let mut out = Vec::new();
+        for old in moving {
+            let list = self.files.remove(&old).unwrap_or_default();
+            // `to.join("")` would end with a separator: the renamed file itself is `to`.
+            let rest = old.strip_prefix(from).unwrap_or(&old);
+            let new = if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) };
+            self.set(&new, list);
+            out.push((old, Vec::new()));
+            out.push((new.clone(), self.of(&new).to_vec()));
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -151,5 +168,23 @@ mod tests {
         assert!(!b.toggle(&path, 1));
         assert!(!b.toggle(&path, 2));
         assert_eq!(b, Breakpoints::default(), "a file without breakpoints is forgotten");
+    }
+
+    #[test]
+    fn breakpoints_follow_a_renamed_file_or_folder() {
+        let (main, lib, other) = (PathBuf::from("C:/p/src/main.rs"), PathBuf::from("C:/p/src/util/lib.rs"), PathBuf::from("C:/p/srcx/a.rs"));
+        let mut b = Breakpoints::default();
+        for p in [&main, &lib, &other] {
+            b.toggle(p, 3);
+        }
+        let changed = b.rename(&main, Path::new("C:/p/src/app.rs"));
+        assert_eq!(changed, [(main.clone(), vec![]), (PathBuf::from("C:/p/src/app.rs"), vec![Breakpoint { line: 3, condition: None }])]);
+        assert!(b.of(&main).is_empty());
+        // A folder: every file under it, not `srcx` beside it.
+        assert_eq!(b.rename(Path::new("C:/p/src"), Path::new("C:/p/code")).len(), 4);
+        assert_eq!(lines(&b, Path::new("C:/p/code/app.rs")), [3]);
+        assert_eq!(lines(&b, Path::new("C:/p/code/util/lib.rs")), [3]);
+        assert_eq!(lines(&b, &other), [3]);
+        assert!(b.rename(Path::new("C:/p/none"), Path::new("C:/p/x")).is_empty());
     }
 }

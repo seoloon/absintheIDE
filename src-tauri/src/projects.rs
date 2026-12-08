@@ -327,7 +327,9 @@ pub async fn create_dir(core: State<'_, Core>, workspace: WorkspaceId, path: Str
 #[tauri::command]
 pub async fn rename_path(core: State<'_, Core>, workspace: WorkspaceId, from: String, to: String) -> Result<(), String> {
     let (a, b) = (movable(&core, workspace, &from)?, movable(&core, workspace, &to)?);
-    core.fs.rename(&a, &b).await.map_err(|e| format!("{to} : {e}"))
+    core.fs.rename(&a, &b).await.map_err(|e| format!("{to} : {e}"))?;
+    crate::debug::renamed(&core, workspace, &a, &b);
+    Ok(())
 }
 
 /// Moves to the system trash (recoverable); the UI confirms first.
