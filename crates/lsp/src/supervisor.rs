@@ -991,8 +991,9 @@ impl Actor {
                 // Alive but silent: given up with what it wrote, rather than « starting » for ever.
                 _ = tokio::time::sleep_until(self.init_by.unwrap_or_else(Instant::now)), if self.init_by.is_some() && self.mux.is_initializing() => {
                     let message = tr!("rs.lsp.supervisor.no_answer_to_initialize", a0 = self.cfg.id, a1 = INIT_LIMIT.as_secs());
+                    let tail = self.last_words(); // before the headline goes to the log: shown once
                     self.log.push(&format!("{message}\n"));
-                    self.give_up(format!("{message}\n{}", self.last_words()), self.cfg.install.clone()).await;
+                    self.give_up(format!("{message}\n{tail}"), self.cfg.install.clone()).await;
                     continue;
                 }
             } };
