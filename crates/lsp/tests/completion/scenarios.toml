@@ -1,0 +1,91 @@
+# Completion scenarios, replayed against the shipped servers by `tests/completion.rs`.
+#
+# Each top folder is a project (copied to a temporary folder, its root). A file holding `‸` is a scenario's file:
+# the mark is the cursor, removed before the file is opened. Per scenario:
+#   file      the file, from this folder
+#   trigger   the character just typed, if it is one of the server's trigger characters (else: typed identifier)
+#   expect    labels that must be in the list (merged from every server of the file, as an editor gets it)
+#   resolve   a label to resolve (`completionItem/resolve`, as the editor does on selection and on insertion)
+#   doc       text expected in the resolved item's documentation
+#   edit      text expected in the item's `additionalTextEdits` (an automatic import), resolved or not
+#   snippet   a label whose insertion is a snippet (`insertTextFormat` 2)
+
+[[scenario]]
+file = "rust/src/method.rs"
+trigger = "."
+expect = ["push", "len"]
+resolve = "push"
+doc = "Appends"
+
+[[scenario]]
+file = "rust/src/import.rs"
+expect = ["HashMap"]
+resolve = "HashMap"
+edit = "use std::collections::HashMap"
+
+[[scenario]]
+file = "rust/src/snippet.rs"
+expect = ["vec![…]"]
+snippet = "vec![…]"
+
+[[scenario]]
+file = "web/src/array.ts"
+trigger = "."
+expect = ["map", "push"]
+resolve = "map"
+doc = "Calls a defined callback function"
+
+[[scenario]]
+file = "web/src/autoimport.ts"
+expect = ["formatPriceInEuros"]
+resolve = "formatPriceInEuros"
+doc = "Formats a price in euros"
+edit = "import { formatPriceInEuros } from"
+
+[[scenario]]
+file = "web/src/App.tsx"
+expect = ["flex", "flex-col"]
+
+[[scenario]]
+file = "web/src/dom.js"
+expect = ["getElementById"]
+
+[[scenario]]
+file = "web/src/card.css"
+expect = ["flex", "flex-col"]
+
+[[scenario]]
+file = "web/src/plain.css"
+expect = ["display"]
+
+[[scenario]]
+file = "web/script.html"
+expect = ["getElementById"]
+
+[[scenario]]
+file = "web/style.html"
+expect = ["display"]
+
+[[scenario]]
+file = "web/tags.html"
+expect = ["button"]
+
+[[scenario]]
+file = "json/package.json"
+expect = ["scripts", "dependencies"]
+
+[[scenario]]
+file = "json/tsconfig.json"
+expect = ["strict", "strictNullChecks"]
+
+[[scenario]]
+file = "json/.eslintrc.json"
+expect = ["rules"]
+
+[[scenario]]
+file = "toml/Cargo.toml"
+expect = ["edition"]
+
+[[scenario]]
+file = "slint/ui/app.slint"
+expect = ["background"]
