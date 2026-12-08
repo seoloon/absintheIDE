@@ -23,7 +23,7 @@ export async function chooseAndOpenProject(windowLabel: string, hasProject: bool
     // Closing the current project may need its own confirmation (unsaved files, running processes).
     const info = await core.windowInfo(windowLabel);
     if (info.workspace) {
-      const check = await core.closeWorkspace(info.workspace.id, false);
+      const check = await core.workspaceLosses(info.workspace.id);
       if ((check.dirty.length || check.running.length) && !(await confirmLoss(dialogs, check.dirty, check.running))) return;
     }
   }

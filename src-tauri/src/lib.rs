@@ -273,6 +273,8 @@ pub fn run() {
             projects::open_project,
             projects::take_pending_files,
             projects::close_workspace,
+            projects::workspace_losses,
+            projects::set_recent_folder,
             projects::close_project,
             projects::list_dir,
             projects::next_routes,

@@ -14,7 +14,7 @@ import { tr } from "./i18n.ts";
 
 export interface WorkspaceInfo { id: number; name: string; root: string }
 export interface WindowInfo { label: string; workspace: WorkspaceInfo | null; dock: unknown | null }
-export interface RecentProject { path: string; name: string; openedAt: number }
+export interface RecentProject { path: string; name: string; openedAt: number; folder: string | null }
 /** The home list's extras: the stack (« Rust · Tauri ») and how many windows have the project open. */
 export interface HomeOverview { path: string; stack: string[]; windows: number }
 export interface HomeFound { profile: ProjectProfile; ms: number; dockerRunning: boolean | null }
@@ -237,6 +237,8 @@ export const core = {
   sshAnswer: (id: string, yes: boolean, secret?: string) => invoke<void>("ssh_answer", { id, yes, secret }),
   gitClone: (window: string, id: string, url: string, parent: string) => invoke<string>("git_clone", { window, id, url, parent }),
   gitCloneCancel: (id: string) => invoke<void>("git_clone_cancel", { id }),
+  setRecentFolder: (paths: string[], folder: string | null) => invoke<void>("set_recent_folder", { paths, folder }),
+  workspaceLosses: (workspace: number) => invoke<CloseCheck>("workspace_losses", { workspace }),
   forgetRecentProject: (path: string) => invoke<void>("forget_recent_project", { path }),
   openProject: (path: string, window: string | null, target: "thisWindow" | "newWindow") => invoke<string>("open_project", { path, window, target }),
   closeWorkspace: (workspace: number, force: boolean) => invoke<CloseCheck>("close_workspace", { workspace, force }),

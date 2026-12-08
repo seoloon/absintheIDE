@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { AppModal } from "../lib/AppModal";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { FolderOpen, GitBranch, Server, Search, Settings, X } from "lucide-react";
-import { Button, Kbd, useContextMenu, useDialogs } from "@coresys/cscl-ui";
+import { ChevronDown, ChevronRight, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, GitBranch, MoreHorizontal, Pencil, Server, Search, Settings, X } from "lucide-react";
+import { Button, Kbd, useContextMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { WanderingDots } from "./WanderingDots";
 import { Tooltip } from "../lib/Tooltip";
 import { Segmented } from "../lib/Segmented";
@@ -54,6 +54,35 @@ export function Home({ windowLabel }: { windowLabel: string }) {
     if (selected === path) setSelected(null);
     core.forgetRecentProject(path).catch(() => setRecent(before));
   };
+  // Folders of the recent projects: one exists while a project is filed in it.
+  const [closed, setClosed] = useState<string[]>(() => JSON.parse(localStorage.getItem("absinthe.home.closedFolders") ?? "[]"));
+  const folders = [...new Set(recent.flatMap((r) => r.folder ?? []))].sort((a, b) => a.localeCompare(b, language));
+  const file = (paths: string[], folder: string | null) => {
+    const before = recent;
+    const name = folder?.trim() || null;
+    setRecent(recent.map((r) => (paths.includes(r.path) ? { ...r, folder: name } : r)));
+    core.setRecentFolder(paths, name).catch(() => setRecent(before));
+  };
+  const toggle = (folder: string) => {
+    const next = closed.includes(folder) ? closed.filter((f) => f !== folder) : [...closed, folder];
+    setClosed(next);
+    localStorage.setItem("absinthe.home.closedFolders", JSON.stringify(next));
+  };
+  const projectMenu = (r: RecentProject): MenuEntry[] => [
+    { type: "submenu", key: "move", label: tr("home.move_to_folder"), icon: FolderInput, items: [
+      ...folders.filter((f) => f !== r.folder).map((f): MenuEntry => ({ type: "item", key: `f:${f}`, label: f, icon: Folder, onSelect: () => file([r.path], f) })),
+      { type: "item", key: "new", label: tr("home.new_folder"), icon: FolderPlus, onSelect: () => void dialogs.prompt({ title: tr("home.new_folder_title"), label: tr("home.folder_name"), confirmLabel: tr("home.create") }).then((f) => { if (f?.trim()) file([r.path], f); }) },
+    ] },
+    ...(r.folder ? [{ type: "item", key: "out", label: tr("home.remove_from_folder"), icon: FolderMinus, onSelect: () => file([r.path], null) } as MenuEntry] : []),
+    { type: "item", key: "forget", label: tr("home.remove_from_recent_projects"), icon: X, shortcut: tr("keys.delete"), onSelect: () => forget(r.path) },
+  ];
+  const folderMenu = (folder: string): MenuEntry[] => {
+    const paths = recent.filter((r) => r.folder === folder).map((r) => r.path);
+    return [
+      { type: "item", key: "rn", label: tr("home.rename_folder"), icon: Pencil, onSelect: () => void dialogs.prompt({ title: tr("home.rename_folder"), label: tr("home.folder_name"), initialValue: folder, confirmLabel: tr("home.rename") }).then((f) => { if (f?.trim()) file(paths, f); }) },
+      { type: "item", key: "ungroup", label: tr("home.ungroup"), icon: FolderMinus, onSelect: () => file(paths, null) },
+    ];
+  };
   const [target, setTarget] = useState<"thisWindow" | "newWindow">("thisWindow");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cloning, setCloning] = useState(false);
@@ -77,7 +106,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
 
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    return f ? recent.filter((r) => r.name.toLowerCase().includes(f) || r.path.toLowerCase().includes(f)) : recent;
+    return f ? recent.filter((r) => [r.name, r.path, r.folder ?? ""].some((s) => s.toLowerCase().includes(f))) : recent;
   }, [filter, recent]);
 
   const open = async (path: string) => {
@@ -184,10 +213,30 @@ export function Home({ windowLabel }: { windowLabel: string }) {
               {shown.length === 0 && (
                 <p className="p-3 text-[13px] text-text-muted">{recent.length ? tr("home.no_matching_project") : tr("home.no_recent_project_open_a")}</p>
               )}
-              {shown.map((r) => {
+              {/* Folders first, then the loose projects. A filter opens every folder. */}
+              {[...folders, null].map((folder) => {
+                const inside = shown.filter((r) => r.folder === folder || (!folder && !r.folder));
+                if (!inside.length) return null;
+                const open_ = !folder || !!filter.trim() || !closed.includes(folder);
+                return (
+                  <Fragment key={folder ?? ""}>
+                    {folder && (
+                      <div className="group flex shrink-0 items-center gap-1">
+                        <button type="button" aria-expanded={open_} onClick={() => toggle(folder)} onContextMenu={(e) => { e.preventDefault(); menu.open(e, folderMenu(folder)); }} className="flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-3 py-1.5 text-left text-[13px] font-medium hover:bg-surface-hover">
+                          {open_ ? <ChevronDown size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" /> : <ChevronRight size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />}
+                          <Folder size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
+                          <span className="truncate">{folder}</span>
+                          <span className="text-xs font-normal text-text-muted">{inside.length}</span>
+                        </button>
+                        <button type="button" aria-label={tr("home.actions_for", { name: folder })} onClick={(e) => menu.open(e, folderMenu(folder))} className="mr-2.5 flex size-6 shrink-0 items-center justify-center rounded-md text-text-muted opacity-0 hover:bg-surface-hover hover:text-text focus-visible:opacity-100 group-hover:opacity-100">
+                          <MoreHorizontal size={14} strokeWidth={1.75} />
+                        </button>
+                      </div>
+                    )}
+                    {open_ && inside.map((r) => {
                 const on = selected === r.path;
                 return (
-                  <div key={r.path} className="group relative shrink-0">
+                  <div key={r.path} className={`group relative shrink-0 ${r.folder ? "pl-4" : ""}`}>
                   <button
                     type="button"
                     role="option"
@@ -195,7 +244,7 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                     onClick={() => setSelected(r.path)}
                     onDoubleClick={() => void open(r.path)}
                     onKeyDown={(e) => { if (e.key === "Delete") { e.preventDefault(); forget(r.path); } }}
-                    onContextMenu={(e) => { e.preventDefault(); setSelected(r.path); menu.open(e, [{ type: "item", key: "forget", label: tr("home.remove_from_recent_projects"), icon: X, shortcut: tr("keys.delete"), onSelect: () => forget(r.path) }]); }}
+                    onContextMenu={(e) => { e.preventDefault(); setSelected(r.path); menu.open(e, projectMenu(r)); }}
                     className={`flex w-full items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-[13px] ${
                       on ? "bg-accent-muted outline outline-1 -outline-offset-1 outline-[color-mix(in_srgb,var(--color-accent)_35%,transparent)]" : "hover:bg-surface-hover"
                     }`}
@@ -206,15 +255,23 @@ export function Home({ windowLabel }: { windowLabel: string }) {
                       <span className="truncate font-mono text-[11px] text-text-muted">{r.path}</span>
                     </span>
                     {overview[r.path]?.stack.length ? <span className="inline-flex h-[22px] shrink-0 items-center rounded-md border border-border bg-surface-raised px-2 text-[11px] text-text-muted">{overview[r.path].stack.join(" · ")}</span> : null}
-                    <span className="min-w-[72px] shrink-0 whitespace-nowrap text-right text-xs text-text-muted group-hover:invisible">{overview[r.path]?.windows ? trn("count.window", overview[r.path].windows) : when(r.openedAt)}</span>
+                    <span className="min-w-[72px] shrink-0 whitespace-nowrap text-right text-xs text-text-muted group-focus-within:invisible group-hover:invisible">{overview[r.path]?.windows ? trn("count.window", overview[r.path].windows) : when(r.openedAt)}</span>
                   </button>
                   {/* Over the date on hover; the folder itself is never touched. */}
+                  <Tooltip label={tr("home.actions_for", { name: r.name })}>
+                    <button type="button" aria-label={tr("home.actions_for", { name: r.name })} onClick={(e) => menu.open(e, projectMenu(r))} className="absolute right-9 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-muted opacity-0 hover:bg-surface-hover hover:text-text focus-visible:opacity-100 group-hover:opacity-100">
+                      <MoreHorizontal size={14} strokeWidth={1.75} />
+                    </button>
+                  </Tooltip>
                   <Tooltip label={tr("home.remove_from_recent_projects")} shortcut="Suppr">
                     <button type="button" aria-label={tr("home.remove_from_recent_projects_2", { name: r.name })} onClick={() => forget(r.path)} className="absolute right-2.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-text-muted opacity-0 hover:bg-surface-hover hover:text-text focus-visible:opacity-100 group-hover:opacity-100">
                       <X size={14} strokeWidth={1.75} />
                     </button>
                   </Tooltip>
                   </div>
+                );
+                    })}
+                  </Fragment>
                 );
               })}
             </div>
