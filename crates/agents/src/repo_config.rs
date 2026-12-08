@@ -20,11 +20,13 @@ pub const APPROVED: &str = "agent-config-approved";
 /// (settings, hooks and their scripts, plugins, extensions, rules): any of them present needs a confirmation (review I4).
 const FILES: [&str; 5] = [".mcp.json", "opencode.json", "opencode.jsonc", ".env", ".absinthe/mcp.toml"];
 const FOLDERS: [&str; 5] = [".claude", ".codex", ".gemini", ".opencode", ".agents"];
+/// The default file systems of Windows and macOS ignore case (`.Claude/` is `.claude/`): the guards do too.
+pub(crate) const CASELESS: bool = cfg!(any(windows, target_os = "macos"));
 
 /// Whether `rel` (relative, `/`-separated) is agent configuration: one of `FILES` at the root, or anything under one
-/// of `FOLDERS` at any depth (nested skills). Case-insensitive on Windows.
+/// of `FOLDERS` at any depth (nested skills). Case-insensitive where file names are (`CASELESS`).
 pub fn is_agent_config(rel: &str) -> bool {
-    let is = |a: &str, b: &str| if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b };
+    let is = |a: &str, b: &str| if CASELESS { a.eq_ignore_ascii_case(b) } else { a == b };
     let parts: Vec<&str> = rel.split('/').collect();
     FILES.iter().any(|f| is(rel, f)) || parts[..parts.len() - 1].iter().any(|p| FOLDERS.iter().any(|f| is(p, f)))
 }
@@ -102,7 +104,7 @@ fn scan_in(root: &Path, copy: bool) -> Vec<AgentConfigFile> {
         }
     }
     // One entry per file where names ignore case (`.ENV` found by the walk, `.env` from `FILES`).
-    let fold = |p: &str| if cfg!(windows) { p.to_lowercase() } else { p.to_string() };
+    let fold = |p: &str| if CASELESS { p.to_lowercase() } else { p.to_string() };
     let mut seen = BTreeSet::new();
     let paths = paths.into_iter().filter(|p| seen.insert(fold(p)) && (copy || !ENV.contains(&fold(p).as_str())));
     paths.filter_map(|path| read(root, path)).collect()

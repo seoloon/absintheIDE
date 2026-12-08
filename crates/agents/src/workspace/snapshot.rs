@@ -26,6 +26,9 @@ impl Snapshot {
             for e in status.entries.into_iter().filter(|e| !e.submodule) {
                 files.extend(std::iter::once(e.path).chain(e.orig_path).filter(|p| !p.ends_with('/')).map(|p| (p, None)));
             }
+            // A link is never read through (its target may be a key outside the project): the copy keeps what Git
+            // checked out there.
+            files.retain(|p, _| !rel(p).is_ok_and(|r| std::fs::symlink_metadata(project.join(r)).is_ok_and(|m| m.file_type().is_symlink())));
             for (path, content) in files.iter_mut() {
                 *content = read(&project.join(rel(path)?))?;
             }

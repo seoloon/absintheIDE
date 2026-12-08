@@ -121,7 +121,7 @@ pub fn decide<'a>(rules: &'a [Rule], req: &PermissionRequestView, copy_root: &Pa
     if located.is_empty() {
         return (Verdict::Ask, None);
     }
-    let globs = |r: &Rule| globset::GlobBuilder::new(&r.pattern).literal_separator(true).case_insensitive(cfg!(windows)).build().ok().map(|g| g.compile_matcher());
+    let globs = |r: &Rule| globset::GlobBuilder::new(&r.pattern).literal_separator(true).case_insensitive(crate::repo_config::CASELESS).build().ok().map(|g| g.compile_matcher());
     let any = |r: &Rule| globs(r).is_some_and(|g| located.iter().any(|(_, k)| g.is_match(k)));
     let all = |r: &Rule| globs(r).is_some_and(|g| located.iter().all(|(_, k)| g.is_match(k)));
     if let Some(d) = first(Verdict::Never, &any) {
@@ -215,12 +215,12 @@ fn is_assignment(word: &str) -> bool {
 }
 
 /// `p` (relative: to the copy), resolved: whether it is inside the copy, and the text globs match (relative to the
-/// copy, else absolute), `/`-separated, case-folded on Windows. A link or junction in the copy that leads outside, or
+/// copy, else absolute), `/`-separated, case-folded where file names ignore case. A link or junction in the copy that leads outside, or
 /// that cannot be resolved (dangling), is outside (review S2).
 fn locate(copy_root: &Path, p: &Path) -> (bool, String) {
     let text = |p: &Path| {
         let s = p.to_string_lossy().replace('\\', "/");
-        if cfg!(windows) { s.to_lowercase() } else { s }
+        if crate::repo_config::CASELESS { s.to_lowercase() } else { s }
     };
     let full = copy_root.join(p);
     let (Some(path), Some(root)) = (resolve(&full), resolve(copy_root)) else { return (false, text(&normalize(&full))) };

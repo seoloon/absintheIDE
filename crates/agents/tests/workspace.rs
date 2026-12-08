@@ -167,6 +167,26 @@ async fn unsaved_documents_in_a_submodule_or_past_a_link_are_left_out() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_untracked_file_link_is_not_read_through() {
+    let tmp = tempdir();
+    let dir = project(tmp.path());
+    write(tmp.path(), "outside/id.pem", "secret\n");
+    write(&dir, "new.txt", "new\n");
+    // A file link needs a privilege on Windows (developer mode): the case is skipped without it.
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(tmp.path().join("outside/id.pem"), dir.join("key.pem")).is_ok();
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(tmp.path().join("outside/id.pem"), dir.join("key.pem")).is_ok();
+    if !linked {
+        eprintln!("no file link could be made here: skipped");
+        return;
+    }
+    let repo = open(&dir).await;
+    let snapshot = Snapshot::take(&dir, Some(&repo), Vec::new()).await.unwrap();
+    assert_eq!(snapshot.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["new.txt"], "the link's target stays out");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ignored_unsaved_documents_never_reach_the_copy_outside_git() {
     let tmp = tempdir();
     let dir = tmp.path().join("plain");
