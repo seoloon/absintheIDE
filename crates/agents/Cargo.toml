@@ -7,10 +7,10 @@ license.workspace = true
 
 [dependencies]
 absinthe-i18n = { path = "../i18n" }
-absinthe-core = { version = "0.1.0-beta.2", path = "../core" }
-absinthe-git = { version = "0.1.0-beta.2", path = "../git" }
-absinthe-project = { version = "0.1.0-beta.2", path = "../project" }
-absinthe-search = { version = "0.1.0-beta.2", path = "../search" }
+absinthe-core = { version = "0.1.0-beta.3", path = "../core" }
+absinthe-git = { version = "0.1.0-beta.3", path = "../git" }
+absinthe-project = { version = "0.1.0-beta.3", path = "../project" }
+absinthe-search = { version = "0.1.0-beta.3", path = "../search" }
 globset = "0.4.22"
 ignore = "0.4.35"
 notify = "8"

@@ -7,13 +7,13 @@ license.workspace = true
 
 [dependencies]
 absinthe-i18n = { path = "../i18n" }
-absinthe-git = { version = "0.1.0-beta.2", path = "../git" }
-absinthe-lsp = { version = "0.1.0-beta.2", path = "../lsp" }
-absinthe-search = { version = "0.1.0-beta.2", path = "../search" }
+absinthe-git = { version = "0.1.0-beta.3", path = "../git" }
+absinthe-lsp = { version = "0.1.0-beta.3", path = "../lsp" }
+absinthe-search = { version = "0.1.0-beta.3", path = "../search" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio-util = "0.7.20"
-absinthe-core = { version = "0.1.0-beta.2", path = "../core" }
+absinthe-core = { version = "0.1.0-beta.3", path = "../core" }
 async-trait = "0.1.92"
 russh = { version = "0.66.1", default-features = false, features = ["ring", "flate2", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption", "hash-sha1"] }
 russh-sftp = "4.0.0"
