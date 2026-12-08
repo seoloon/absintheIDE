@@ -74,13 +74,13 @@ Ce qu’aucun test ne couvre : à faire à la main (souris, macOS, comptes réel
 - [ ] Configuration Rust lancée depuis la barre de titre : le binaire n'est pas recompilé avant (pas de `preLaunchTask`) — à juger
 - [ ] Rust (rust-analyzer livré) : soulignés + carte d'erreur, complétion, survol, signature, F12, Maj+F12 (fichiers fermés compris), F2 avec aperçu, Alt+Entrée, Maj+Alt+F
 - [ ] TypeScript / TSX (vtsls) dans `ui/` : mêmes fonctions ; ESLint et Tailwind dans un `.tsx` ; Prettier au formatage
-- [ ] HTML, CSS, JSON, TOML : diagnostics, complétion ; survol `.json` / `.toml` absent (schémas non configurés)
+- [ ] HTML, CSS, JSON, TOML : diagnostics, complétion ; survol et complétion de `package.json`, `tsconfig.json`, `Cargo.toml` par les schémas livrés, sans réseau
 - [ ] Panneaux Problèmes (pastilles) et Sortie (journal par serveur), compteurs dans l'explorateur, état des serveurs dans la barre d'état, « Redémarrer » d'un serveur en échec
 - [ ] Serveur absent (hors modules livrés) : commande d'installation montrée, exécutée dans un terminal visible après accord
 - [ ] Cargo : build / check / clippy dans le panneau Cargo, diagnostics `cargo`, runnables ▶ (Exécuter, Tester, Déboguer)
 - [ ] « Vérifier avec Clippy » appliqué dès le démarrage de rust-analyzer (avant la Task 11 : seulement après un changement du réglage)
 - [ ] Réglages › Modules : versions livrées, « Mettre à jour », « Revenir à la version livrée »
-- [ ] Premier lancement sur le Mac : serveurs livrés lancés depuis le `.app` (bit exécutable, quarantaine), Node livré
+- [ ] Premier lancement sur le Mac : serveurs livrés lancés depuis le `.app` (bit exécutable, quarantaine), Node livré, Tailwind (son `.node` non signé ?)
 - [ ] Barre d'état : infobulle de la mémoire détaillée (« IDE · Interface · rust-analyzer · vtsls · Terminaux… »)
 - [ ] Mémoire IDE + serveurs sur ce dépôt (rust-analyzer + vtsls + Tailwind) < 2,5 Go
 - [ ] Mesures Mac 8 Go sur macOS

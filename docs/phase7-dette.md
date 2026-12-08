@@ -52,7 +52,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T5b boutons de Modules avec un serveur `source = user` | Fermé : sans effet nuisible ; `languages.toml` de l'utilisateur prime, comme documenté. |
 | T5b serveur livré manquant : pas de bannière, ✗ dans la barre d'état | Fermé : seul un paquet abîmé y mène ; le ✗ donne le message. |
 | T5b vérification de chaîne Rust aussi pour un rust-analyzer déclaré | Fermé : lui aussi a besoin de la chaîne. |
-| T5b survol JSON/TOML sans schémas | **Corrigé** (`865783f`) : schémas SchemaStore livrés (`package.json`, `tsconfig*.json`, `jsconfig*.json`, `.eslintrc.json`, `.prettierrc.json`, `Cargo.toml`), servis hors ligne au serveur JSON et à taplo. |
+| T5b survol JSON/TOML sans schémas | **Corrigé** (`865783f`) : schémas SchemaStore livrés (`package.json`, `tsconfig*.json`, `jsconfig*.json`, `.eslintrc.json`, `.prettierrc.json`, `Cargo.toml`), servis hors ligne au serveur JSON et à taplo. Revue de la tâche 2 (`1492f5e`) : le serveur JSON demande chaque schéma au cœur (livré, ou fichier local du projet ; jamais un partage `file://hôte/…`, qui envoyait l'empreinte NTLM) ; taplo, sans réglage pour couper ses téléchargements, passe par un proxy local qui refuse tout, et ses schémas sont coupés en mode restreint. Limite gardée : dans un projet de confiance, taplo lit lui-même un `#:schema file://…` du fichier, partages compris. |
 | T5b `node_modules` supprimé à la main avec `.done` présent | Fermé : suppression manuelle dans le dossier de l'app ; « Revenir à la version livrée » répare. |
 | T5b tout code non nul de `rustc --print sysroot` → bannière | Fermé : la sortie d'erreur est montrée ; rustup ≥ 1.28 est courant. |
 | T5c erreurs de `revealPath` sur la ligne d'erreur du document | Corrigé avant : passent par `useFail`. |
@@ -72,7 +72,7 @@ isolés, sans accès aux commandes) ; un durcissement qui ne protège que contre
 | T6 message Cargo tardif qui ressuscite des diagnostics oubliés | Fermé : seulement en modifiant pendant une compilation ; la suivante remet tout à jour. |
 | T6 `stop_all` séquentiel ; course de `stop_project` | Fermé : quitter avec plusieurs Cargo en cours ; borné à 10 s chacun. |
 | T6 trou du job Windows avant `Assign` | Fermé : `shortcut:` de `cargo.rs` gardé. |
-| T7 plage de remplacement, déduplication, ESLint à chaque frappe | **Corrigé** (`3d0cd0c`, `d7cf73e`, `fedf269`) : chaque élément garde sa plage ; listes des serveurs rangées serveur par serveur (leurs `sortText` ne se comparent pas) ; diagnostics d'ESLint demandés un à la fois par fichier, le dernier texte redemandé à la réponse. Doublons : un libellé déjà donné par un serveur précédent est laissé (dans le cœur, déjà avant). La liste de Tailwind (19 000 éléments) n'est plus copiée trois fois par le cœur : 370 → 100 ms. |
+| T7 plage de remplacement, déduplication, ESLint à chaque frappe | **Corrigé** (`3d0cd0c`, `d7cf73e`, `fedf269`) : chaque élément garde sa plage ; listes des serveurs rangées serveur par serveur (leurs `sortText` ne se comparent pas) ; diagnostics d'ESLint demandés un à la fois par fichier, le dernier texte redemandé à la réponse. Doublons : un libellé déjà donné par un serveur précédent est laissé (dans le cœur, déjà avant). La liste de Tailwind (19 000 éléments) n'est plus copiée trois fois par le cœur : 370 → 100 ms. Revue de la tâche 2 (`a527475`) : plages réelles des serveurs (Tailwind après `hover:`) filtrées sur ce qui a été tapé ; un `-` dans une classe garde la liste ; imports résolus tard laissés si le texte a changé entre-temps. |
 | T7 routes Next (interception, `pages/_x`, tests, app sans `next.config`) | Fermé : cas marginaux d'affichage du panneau Routes. |
 | T7 `setShown` à chaque changement de disposition | **Corrigé** (`0037bc9`) : nouvel état seulement s'il change. |
 | T7 `role=listitem` sur un bouton (Routes) | Fermé → T3 (navigation au clavier et accessibilité partout). |
@@ -200,3 +200,16 @@ pas de changement de cscl-ui sans l'accord de l'auteur (règle du registre de la
 |---|---|
 | `crates/core/src/project.rs` « canonicaliser au durcissement de la phase 6 » (condition arrivée) | **Fermé par décision** (`c210011`) : lexical voulu (liens vers des paquets, espaces de travail) ; le commentaire dit maintenant pourquoi. |
 | `ui/src/dock/GroupActions.tsx` « MenuEntry n'a pas de champ shortcut » | **Supprimé** (`c210011`) : périmé depuis cscl-ui 2.2.0, les entrées ont leurs raccourcis. |
+
+## Phase 7, revue de la tâche 2
+
+| Point | Issue |
+|---|---|
+| `toSnippet` : `\}` et `#{` littéraux pris pour des champs | **Corrigé** (`a527475`). |
+| « Une fois par mot de classe » : chaque `-` d'une classe Tailwind redemandait la liste | **Corrigé** (`a527475`) : `validFor` accepte `-` quand la liste a des libellés à tirets. |
+| Titre répété dans le message du délai de 60 s | **Corrigé** (`f73e5cf`). |
+| Commentaire périmé de `extensions.ts` | **Corrigé** (`a527475`). |
+| Texte Apache-2.0 des schémas absent | **Corrigé** (`75ba1ac`) : `servers/schemas/LICENSE`, repris dans `THIRD_PARTY_LICENSES.md`. |
+| Documentation de l'élément choisi coupée par la liste (vue en pilotant l'éditeur) | **Corrigé** (`7aa7b0d`). |
+| Coût de la liste Tailwind (~2 Mo) dans la fenêtre (IPC, lecture) non mesuré | Fermé → T3 (mesures de fluidité). |
+| Tailwind sur macOS : cause de l'échec non confirmée | Fermé → AV (il faut un Mac ; la sortie d'erreur réelle est montrée). |
