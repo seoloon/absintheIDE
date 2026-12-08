@@ -118,8 +118,30 @@ pub(crate) fn restore_terminal(app: &AppHandle, ws: WorkspaceId, root: &Path) ->
     Some((PanelKind::Terminal { term_id }, title))
 }
 
+/// An app opened from the Finder only gets `/usr/bin:/bin:…`: rustc, node, git… of the user are in their shell's `PATH`.
+fn adopt_login_path() {
+    use std::process::{Command, Stdio};
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // `-i`: .zshrc too (nvm, cargo). `printenv`: the same in fish.
+        let _ = tx.send(Command::new(shell).args(["-ilc", "/usr/bin/printenv PATH"]).stdin(Stdio::null()).stderr(Stdio::null()).output());
+    });
+    // A shell profile that waits for something must not keep the app from opening.
+    let Ok(Ok(out)) = rx.recv_timeout(std::time::Duration::from_secs(3)) else { return };
+    // The last line: a profile may print before it.
+    if let Some(path) = String::from_utf8_lossy(&out.stdout).lines().last().filter(|l| l.starts_with('/')) {
+        // SAFETY: called first in `run`; the thread above has sent its result and does nothing more.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First: changing the environment is only sound while there is no other thread.
+    if cfg!(target_os = "macos") {
+        adopt_login_path();
+    }
     perf::START.get_or_init(std::time::Instant::now);
     let builder = tauri::Builder::default()
         // Must be registered first: a second launch forwards its arguments here, then exits.
