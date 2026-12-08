@@ -62,7 +62,8 @@ pub fn normalize(p: &Path) -> PathBuf {
 }
 
 /// `p` (absolute) with `.` and `..` resolved, when it is `root` or inside it.
-/// shortcut: lexical only — a symlink inside the project pointing outside is followed; canonicalize in Phase 6 hardening.
+/// Lexical on purpose (phase 7 decision): a link inside the project that leads outside (a linked package, a workspace
+/// member) is followed, as the explorer shows it; every window runs the IDE's own code.
 pub fn confine(root: &Path, p: &Path) -> Option<PathBuf> {
     let p = normalize(p);
     (p.has_root() && p.starts_with(normalize(root))).then_some(p)

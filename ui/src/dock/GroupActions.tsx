@@ -75,7 +75,6 @@ export function GroupActions(props: IDockviewHeaderActionsProps) {
   const slint = info?.kind.type === "editor" && isSlint(info.kind.path);
   const slintPreview = () => editorCommands(active.id)?.slintPreview();
   const slintReady = !!commands?.servers.length; // like the editor's own menu
-  // shortcut: cscl-ui MenuEntry has no shortcut field yet; the shortcuts show in tooltips and « Réglages ».
   const more: MenuEntry[] = [
     ...(editor
       ? [
