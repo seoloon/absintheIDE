@@ -173,17 +173,29 @@ async fn an_untracked_file_link_is_not_read_through() {
     write(tmp.path(), "outside/id.pem", "secret\n");
     write(&dir, "new.txt", "new\n");
     // A file link needs a privilege on Windows (developer mode): the case is skipped without it.
-    #[cfg(windows)]
-    let linked = std::os::windows::fs::symlink_file(tmp.path().join("outside/id.pem"), dir.join("key.pem")).is_ok();
-    #[cfg(unix)]
-    let linked = std::os::unix::fs::symlink(tmp.path().join("outside/id.pem"), dir.join("key.pem")).is_ok();
-    if !linked {
+    let link = |name: &str| {
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(tmp.path().join("outside/id.pem"), dir.join(name));
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(tmp.path().join("outside/id.pem"), dir.join(name));
+        made.is_ok()
+    };
+    if !link("key.pem") {
         eprintln!("no file link could be made here: skipped");
         return;
     }
     let repo = open(&dir).await;
     let snapshot = Snapshot::take(&dir, Some(&repo), Vec::new()).await.unwrap();
     assert_eq!(snapshot.files.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["new.txt"], "the link's target stays out");
+
+    // A file whose base the copy keeps, then replaced by a link: the sync does not read it either.
+    write(&dir, "a.txt", "a modifié\n");
+    let snapshot = Snapshot::take(&dir, Some(&repo), Vec::new()).await.unwrap();
+    let copy = SessionCopy::create(&dir, Some(&repo), "s-link", "Link", snapshot, &tmp.path().join("data")).await.unwrap();
+    std::fs::remove_file(dir.join("a.txt")).unwrap();
+    assert!(link("a.txt"));
+    let changes = copy.user_changes(Vec::new()).await.unwrap();
+    assert!(changes.iter().all(|(_, b)| b.as_deref() != Some(&b"secret\n"[..])), "{changes:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

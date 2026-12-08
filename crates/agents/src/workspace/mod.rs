@@ -145,12 +145,14 @@ impl SessionCopy {
     pub async fn user_changes(&self, unsaved: Vec<(String, Vec<u8>)>) -> Result<Vec<(String, Option<Vec<u8>>)>, CopyError> {
         let mut files: BTreeMap<String, Option<Vec<u8>>> = Snapshot::take(&self.project, self.project_git.as_ref(), unsaved.clone()).await?.files.into_iter().collect();
         for path in self.kept_paths().await? {
-            if files.contains_key(&path) {
+            let file = self.project.join(rel(&path)?);
+            // A link is never read through, as in `Snapshot::take`: a key outside the project does not enter the copy.
+            if files.contains_key(&path) || std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
                 continue;
             }
             let user = match unsaved.iter().find(|(p, _)| *p == path) {
                 Some((_, text)) => Some(text.clone()),
-                None => read(&self.project.join(rel(&path)?))?,
+                None => read(&file)?,
             };
             files.insert(path, user);
         }
