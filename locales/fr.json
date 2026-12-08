@@ -1925,6 +1925,7 @@
   "rs.lsp.mux.the_server_restarted": "le serveur a redémarré",
   "rs.lsp.mux.unsupported_method": "méthode non prise en charge",
   "rs.lsp.supervisor.could_not_start": "« {program} » n'a pas pu démarrer : {e}",
+  "rs.lsp.supervisor.no_answer_to_initialize": "{a0} n'a pas répondu à son initialisation en {a1} s : il est arrêté.",
   "rs.lsp.supervisor.no_answer_within_s": "pas de réponse en {a0} s",
   "rs.lsp.supervisor.refused_initialization_see_output": "{a0} a refusé l'initialisation (voir Sortie).",
   "rs.lsp.supervisor.stopped_before_being_ready": "« {a0} » s'est arrêté avant d'être prêt.",

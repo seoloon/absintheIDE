@@ -1925,6 +1925,7 @@
   "rs.lsp.mux.the_server_restarted": "the server restarted",
   "rs.lsp.mux.unsupported_method": "unsupported method",
   "rs.lsp.supervisor.could_not_start": "“{program}” could not start: {e}",
+  "rs.lsp.supervisor.no_answer_to_initialize": "{a0} did not answer its initialization within {a1} s: it is stopped.",
   "rs.lsp.supervisor.no_answer_within_s": "no answer within {a0} s",
   "rs.lsp.supervisor.refused_initialization_see_output": "{a0} refused initialization (see Output).",
   "rs.lsp.supervisor.stopped_before_being_ready": "“{a0}” stopped before being ready.",

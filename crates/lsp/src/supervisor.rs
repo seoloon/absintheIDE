@@ -42,6 +42,8 @@ const LOG_CAP: usize = 256 * 1024;
 /// « Sortie » gets a server's new log text at most this often (a busy server writes many small lines).
 const LOG_BATCH: Duration = Duration::from_millis(200);
 const SHUTDOWN_ID: &str = "absinthe-shutdown";
+/// A server that has not answered `initialize` by then is given up.
+const INIT_LIMIT: Duration = Duration::from_secs(60);
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -612,6 +614,8 @@ struct Actor {
     restricted: bool,
     /// vtsls: the package's TypeScript (`workspace_tsdk`), used only in a trusted project.
     tsdk: Option<PathBuf>,
+    /// When the launched process must have answered `initialize` (`INIT_LIMIT`).
+    init_by: Option<Instant>,
     /// rust-analyzer's `experimental/serverStatus`: false while it loads the workspace.
     quiescent: bool,
     /// Commands received while `stop_process` waited for the old process: handled next, in order.
@@ -650,6 +654,7 @@ impl Actor {
             progress: HashSet::new(),
             restricted: false,
             tsdk,
+            init_by: None,
             quiescent: true,
             backlog: VecDeque::new(),
             core_replies: HashMap::new(),
@@ -852,8 +857,16 @@ impl Actor {
         }));
         self.stdin = Some(p.stdin);
         self.guard = Some(p.guard);
+        self.init_by = Some(Instant::now() + INIT_LIMIT);
         let routes = self.mux.start();
         self.route(routes).await;
+    }
+
+    /// The end of the server's stderr and log: its own words, shown with a failure (why a Tailwind that does not start
+    /// on macOS stops, for instance).
+    fn last_words(&self) -> String {
+        let log = self.log.text();
+        log.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect::<String>().trim().to_string()
     }
 
     async fn give_up(&mut self, message: String, install: Option<String>) {
@@ -877,12 +890,11 @@ impl Actor {
         if let Some(e) = &error {
             self.log.push(&tr!("rs.lsp.supervisor.unreadable_server_stream", e = e));
         }
+        let tail = self.last_words();
         if !self.ran {
-            let log = self.log.text();
-            let tail: String = log.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect();
             let headline = tr!("rs.lsp.supervisor.stopped_before_being_ready", a0 = self.cfg.command);
             self.log.push(&format!("{headline}\n"));
-            let message = format!("{headline}\n{}", tail.trim());
+            let message = format!("{headline}\n{tail}");
             self.give_up(message, self.cfg.install.clone()).await;
             return;
         }
@@ -894,7 +906,7 @@ impl Actor {
         if self.crashes.len() > MAX_RESTARTS {
             let message = tr!("rs.lsp.supervisor.stopped_times_in_min_it", a0 = self.cfg.id, a1 = self.crashes.len(), a2 = RESTART_WINDOW.as_secs() / 60);
             self.log.push(&format!("{message}\n"));
-            self.give_up(message, None).await;
+            self.give_up(format!("{message}\n{tail}"), None).await;
             return;
         }
         let routes = self.mux.abort();
@@ -974,6 +986,13 @@ impl Actor {
                 }
                 _ = tokio::time::sleep_until(self.restart_at.unwrap_or_else(Instant::now)), if self.restart_at.is_some() => {
                     self.launch().await;
+                    continue;
+                }
+                // Alive but silent: given up with what it wrote, rather than « starting » for ever.
+                _ = tokio::time::sleep_until(self.init_by.unwrap_or_else(Instant::now)), if self.init_by.is_some() && self.mux.is_initializing() => {
+                    let message = tr!("rs.lsp.supervisor.no_answer_to_initialize", a0 = self.cfg.id, a1 = INIT_LIMIT.as_secs());
+                    self.log.push(&format!("{message}\n"));
+                    self.give_up(format!("{message}\n{}", self.last_words()), self.cfg.install.clone()).await;
                     continue;
                 }
             } };
@@ -1067,7 +1086,7 @@ impl Actor {
                         self.set_state(LspState::Running { busy: self.busy() });
                     } else if !was && !self.mux.is_initializing() && self.stdin.is_some() {
                         let message = tr!("rs.lsp.supervisor.refused_initialization_see_output", a0 = self.cfg.id);
-                        self.give_up(message, None).await;
+                        self.give_up(format!("{message}\n{}", self.last_words()), None).await;
                     }
                 }
                 Cmd::Exited { launch_no, error } if launch_no == self.launch_no && self.stdin.is_some() => self.on_exit(error).await,
@@ -1716,6 +1735,18 @@ mod tests {
         assert_eq!(workspace_tsdk(&wants, root, &file), None, "vtsls finds the root's itself");
     }
 
+    #[test]
+    fn schemas_are_read_from_the_shipped_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tsconfig.json"), r#"{"title":"tsconfig"}"#).unwrap();
+        let d = Some(dir.path());
+        assert_eq!(shipped_schema(d, "https://json.schemastore.org/tsconfig"), r#"{"title":"tsconfig"}"#, "named without .json");
+        assert_eq!(shipped_schema(d, "https://www.schemastore.org/tsconfig.json#/definitions/x"), r#"{"title":"tsconfig"}"#);
+        assert_eq!(shipped_schema(d, "https://json.schemastore.org/ava.json"), "{}", "not shipped: an empty schema, no download");
+        assert_eq!(shipped_schema(None, "https://json.schemastore.org/tsconfig.json"), "{}");
+        assert_eq!(shipped_schema(d, r"https://x/..\..\secret.json"), "{}", "a file name, never a path");
+    }
+
     /// Restricted mode (conception phase 3 §12): no server runs the project's code; trusting the project, then no
     /// longer, relaunches the servers whose mode changes, and only them.
     #[tokio::test(start_paused = true)]
@@ -1798,17 +1829,5 @@ mod tests {
     fn server_key_roundtrips_as_text() {
         let k = ServerKey { server: "vtsls".into(), root: PathBuf::from("/p/a@b") };
         assert_eq!(k.to_string().parse::<ServerKey>(), Ok(k));
-    }
-
-    #[test]
-    fn schemas_are_read_from_the_shipped_folder_only() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("tsconfig.json"), r#"{"title":"tsconfig"}"#).unwrap();
-        let d = Some(dir.path());
-        assert_eq!(shipped_schema(d, "https://json.schemastore.org/tsconfig"), r#"{"title":"tsconfig"}"#, "named without .json");
-        assert_eq!(shipped_schema(d, "https://www.schemastore.org/tsconfig.json#/definitions/x"), r#"{"title":"tsconfig"}"#);
-        assert_eq!(shipped_schema(d, "https://json.schemastore.org/ava.json"), "{}", "not shipped: an empty schema, no download");
-        assert_eq!(shipped_schema(None, "https://json.schemastore.org/tsconfig.json"), "{}");
-        assert_eq!(shipped_schema(d, r"https://x/..\..\secret.json"), "{}", "a file name, never a path");
     }
 }
