@@ -18,7 +18,7 @@ Travail sur la branche **`phase7-finition`** (contient `main` jusqu'à `cc216d0`
 - Pas vérifié : macOS (`PATH` du shell, Option+lettre, Tailwind qui ne démarre pas, cause inconnue), SSH avec
   variables d'environnement, tests de liens symboliques (sautés sous Windows).
 - Limite connue : dans un projet approuvé, taplo lit un schéma `file://` désigné par le projet, partage réseau compris.
-- À part, sur `main` (non poussé) : `cc216d0` (PATH macOS, installateur Windows périmé dans `release:build`). La beta.3
+- À part, sur `main` (poussé) : `cc216d0` (PATH macOS, installateur Windows périmé dans `release:build`). La beta.3
   est à publier avec `pnpm release:publish` : la release `updates` n'existe pas encore, aucune mise à jour n'est vue.
 - Registre et consignes des sous-agents : `.superpowers/sdd/phase7-finition/` (`progress.md`, `constraints.md`).
 - Le dossier de travail est partagé : repasser sur `main` avant de builder.
