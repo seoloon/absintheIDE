@@ -13,7 +13,7 @@ export type ShortcutId = "help" | "pluginsPanel" | "save" | "closeTab" | "nextTa
   | "terminalSuggest" | "sqlRun" | "sqlRunAll"
   | "agentsDashboard" | "askAgent";
 
-export interface KeyLike { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
+export interface KeyLike { key: string; code?: string; keyCode?: number; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }
 
 /** Where a shortcut is matched: the whole window (before any focused widget), the focused code editor or field
  * (search, commit message, diff), or the focused terminal. */
@@ -132,8 +132,9 @@ export const bindingOf = (id: ShortcutId): Binding | undefined => effective.find
 
 /** Whether `e` is `b`'s keys. */
 export function keysMatch(e: KeyLike, b: Keys, isMac: boolean): boolean {
-  // macOS: Option changes the character (Option+C is « ç »), so Alt+letter is the letter's key.
-  const optionLetter = isMac && b.alt && !b.code && /^[a-z]$/i.test(b.key) && e.code === `Key${b.key.toUpperCase()}`;
+  // macOS: Option changes the character (Option+C is « ç »), so Alt+letter is the key of that letter in the user's
+  // layout: `keyCode` (as CodeMirror reads it), not `code`, a QWERTY position (on AZERTY, KeyW is the Z key).
+  const optionLetter = isMac && b.alt && !b.code && /^[a-z]$/i.test(b.key) && e.keyCode === b.key.toUpperCase().charCodeAt(0);
   if (b.code ? e.code !== b.code : b.key.toLowerCase() !== e.key.toLowerCase() && !optionLetter) return false;
   // Ctrl is the "mod" key off macOS: a binding uses either `mod` or `ctrl`, never both.
   const wantCtrl = Boolean(b.ctrl || (b.mod && !isMac));

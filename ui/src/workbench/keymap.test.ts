@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BINDINGS, CONTEXT_MENU_OWNERS, keepsShiftF10, matchShortcut, shortcutLabel, terminalKeeps } from "./keymap.ts";
 
-const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string }> = {}) => ({
+const key = (k: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; code: string; keyCode: number }> = {}) => ({
   key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods,
 });
 
@@ -69,9 +69,12 @@ test("search_panel_is_ctrl_shift_f_and_its_options_alt_letters", () => {
 
 test("option_letter_on_mac_is_the_letter_s_key", () => {
   // Option changes the character on macOS (Option+C is « ç », Option+Maj+F « Ï »): the key decides there.
-  assert.equal(matchShortcut(key("ç", { altKey: true, code: "KeyC" }), true, "editor"), "searchCase");
-  assert.equal(matchShortcut(key("Ï", { altKey: true, shiftKey: true, code: "KeyF" }), true, "editor"), "format");
-  assert.equal(matchShortcut(key("ç", { altKey: true, code: "KeyC" }), false, "editor"), null, "elsewhere the character decides (AltGr layouts)");
+  assert.equal(matchShortcut(key("ç", { altKey: true, code: "KeyC", keyCode: 67 }), true, "editor"), "searchCase");
+  assert.equal(matchShortcut(key("Ï", { altKey: true, shiftKey: true, code: "KeyF", keyCode: 70 }), true, "editor"), "format");
+  assert.equal(matchShortcut(key("ç", { altKey: true, code: "KeyC", keyCode: 67 }), false, "editor"), null, "elsewhere the character decides (AltGr layouts)");
+  // AZERTY: the W key sits where QWERTY has Z (code KeyZ), the Z key where QWERTY has W (code KeyW).
+  assert.equal(matchShortcut(key("‹", { altKey: true, code: "KeyZ", keyCode: 87 }), true, "editor"), "searchWord", "⌥W is the W key of the layout");
+  assert.notEqual(matchShortcut(key("Å", { altKey: true, code: "KeyW", keyCode: 90 }), true, "editor"), "searchWord", "⌥Z is not whole word");
 });
 
 test("git_panel_is_ctrl_shift_g", () => {
