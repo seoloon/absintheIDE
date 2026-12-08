@@ -153,13 +153,6 @@ fn untag(item: &mut Value) -> Option<usize> {
     Some(server)
 }
 
-fn items_of(result: &Value) -> Vec<Value> {
-    match result {
-        Value::Array(a) => a.clone(),
-        _ => result.get("items").and_then(Value::as_array).cloned().unwrap_or_default(),
-    }
-}
-
 /// A completion list's `itemDefaults` written into its items: lists from several servers are concatenated.
 fn with_defaults(mut item: Value, defaults: Option<&Value>) -> Value {
     let (Some(d), Some(o)) = (defaults.and_then(Value::as_object), item.as_object_mut()) else { return item };
@@ -385,8 +378,14 @@ impl Channel {
             return content_modified(&f.client_id);
         }
         f.answers.sort_by_key(|(i, _)| *i);
-        let reply = |result: Value| json!({ "jsonrpc": "2.0", "id": f.client_id, "result": result });
-        let ok: Vec<(usize, &Value)> = f.answers.iter().filter_map(|(i, m)| Some((*i, m.get("result")?))).collect();
+        // Moved in: `json!` would copy `result` through the serializer (300 ms for Tailwind's list).
+        let reply = |result: Value| {
+            let mut m = json!({ "jsonrpc": "2.0", "id": f.client_id });
+            m["result"] = result;
+            m
+        };
+        // Taken, not cloned: Tailwind's completion list is ~19 000 items (4 MB).
+        let ok: Vec<(usize, Value)> = f.answers.iter_mut().filter_map(|(i, m)| Some((*i, m.get_mut("result")?.take()))).collect();
         if ok.is_empty() {
             return match f.answers.first() {
                 Some((_, m)) => json!({ "jsonrpc": "2.0", "id": f.client_id, "error": m.get("error").cloned().unwrap_or_default() }),
@@ -405,29 +404,34 @@ impl Channel {
             "textDocument/completion" => {
                 let (mut items, mut incomplete) = (Vec::new(), false);
                 // A label an earlier server already gave is left out (the CSS server and Tailwind both complete CSS).
-                let mut earlier: HashSet<Value> = HashSet::new();
-                for (i, r) in ok {
-                    let mine: HashSet<Value> = items_of(r).iter().filter_map(|item| item.get("label").cloned()).collect();
+                let mut earlier: HashSet<String> = HashSet::new();
+                let label = |item: &Value| item.get("label").and_then(Value::as_str).map(str::to_string);
+                for (i, mut r) in ok {
                     let (list, defaults) = match r {
-                        Value::Array(a) => (a.clone(), None),
+                        Value::Array(a) => (a, None),
                         _ => {
                             incomplete |= r.get("isIncomplete").and_then(Value::as_bool).unwrap_or(false);
-                            (r.get("items").and_then(Value::as_array).cloned().unwrap_or_default(), r.get("itemDefaults"))
+                            let list = r.get_mut("items").map(Value::take).and_then(|v| if let Value::Array(a) = v { Some(a) } else { None });
+                            (list.unwrap_or_default(), r.get_mut("itemDefaults").map(Value::take))
                         }
                     };
-                    items.extend(list.into_iter().filter(|item| item.get("label").is_none_or(|l| !earlier.contains(l))).map(|item| {
-                        let mut item = with_defaults(item, defaults);
+                    let mine: Vec<String> = list.iter().filter_map(label).collect();
+                    items.extend(list.into_iter().filter(|item| label(item).is_none_or(|l| !earlier.contains(&l))).map(|item| {
+                        let mut item = with_defaults(item, defaults.as_ref());
                         tag(&mut item, i);
                         item
                     }));
                     earlier.extend(mine);
                 }
-                reply(json!({ "isIncomplete": incomplete, "items": items }))
+                let mut list = json!({ "isIncomplete": incomplete });
+                list["items"] = Value::Array(items);
+                reply(list)
             }
             "textDocument/codeAction" => {
                 let mut actions = Vec::new();
                 for (i, r) in ok {
-                    for mut a in r.as_array().cloned().unwrap_or_default() {
+                    let Value::Array(list) = r else { continue };
+                    for mut a in list {
                         // A bare command (`command` is its name) runs through executeCommand, routed by name.
                         if !a.get("command").is_some_and(Value::is_string) {
                             tag(&mut a, i);
@@ -438,12 +442,11 @@ impl Channel {
                 reply(Value::Array(actions))
             }
             "completionItem/resolve" | "codeAction/resolve" => {
-                let (i, r) = ok[0];
-                let mut r = r.clone();
+                let (i, mut r) = ok.into_iter().next().expect("not empty");
                 tag(&mut r, i);
                 reply(r)
             }
-            _ => reply(ok[0].1.clone()),
+            _ => reply(ok.into_iter().next().expect("not empty").1),
         }
     }
 }

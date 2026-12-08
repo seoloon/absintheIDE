@@ -77,7 +77,9 @@ pub struct Mux {
 }
 
 fn reply(id: &Value, result: Value) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+    let mut m = json!({ "jsonrpc": "2.0", "id": id });
+    m["result"] = result; // moved: `json!` would copy it through the serializer
+    m
 }
 
 fn error(id: &Value, code: i64, message: &str) -> Value {
