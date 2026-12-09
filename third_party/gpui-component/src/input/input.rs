@@ -750,12 +750,9 @@ impl RenderOnce for Input {
                 } else {
                     (self.size.input_px(), gutter_padding)
                 };
-                Edges {
-                    top: self.size.input_py(),
-                    right,
-                    bottom: self.size.input_py(),
-                    left,
-                }
+                // Absinthe: code is inset 4 px from the top and bottom, as CodeMirror's `.cm-content`.
+                let py = if presentation.is_code_editor() { px(4.) } else { self.size.input_py() };
+                Edges { top: py, right, bottom: py, left }
             } else {
                 Edges::default()
             },

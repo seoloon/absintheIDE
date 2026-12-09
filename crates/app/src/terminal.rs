@@ -369,7 +369,7 @@ impl BasePanel for TerminalPanel {
 
 impl Panel for TerminalPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        absinthe_core::terminal::default_shell_name()
+        gpui_kit::component::h_flex().gap_2().child(crate::ui::icon(gpui_kit::assets::IconName::Terminal, 14.).flex_shrink_0()).child(absinthe_core::terminal::default_shell_name())
     }
 }
 

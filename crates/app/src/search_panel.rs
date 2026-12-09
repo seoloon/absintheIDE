@@ -129,7 +129,7 @@ impl BasePanel for SearchPanel {
 
 impl Panel for SearchPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        absinthe_i18n::tr!("searchPanel.search")
+        gpui_kit::component::h_flex().gap_2().child(crate::ui::icon(gpui_kit::assets::IconName::Search, 14.).flex_shrink_0()).child(absinthe_i18n::tr!("searchPanel.search"))
     }
 }
 

@@ -446,10 +446,13 @@ impl Theme {
                     .track(|style| style.bg(self.scrollbar))
                     .track_hover(|style| style.bg(self.scrollbar))
                     .track_active(|style| style.bg(self.scrollbar).border_color(self.border))
+                    // Absinthe: Windows' thin scrollbar in the webview: a 6 px pill, 2 px from the edge, at every state.
                     .thumb(|style| {
                         style
                             .bg(self.tokens.scrollbar_thumb)
-                            .radius(self.radius)
+                            .radius(px(3.))
+                            .width(px(6.))
+                            .inset(px(2.))
                             .when(gpui_base::is_mobile(), |style| {
                                 style
                                     .width(MOBILE_SCROLLBAR_THUMB_WIDTH)
@@ -460,7 +463,9 @@ impl Theme {
                     .thumb_hover(|style| {
                         style
                             .bg(self.tokens.scrollbar_thumb_hover)
-                            .radius(self.radius)
+                            .radius(px(3.))
+                            .width(px(6.))
+                            .inset(px(2.))
                             .when(gpui_base::is_mobile(), |style| {
                                 style
                                     .width(SCROLLBAR_THUMB_HOVER_WIDTH)
@@ -470,7 +475,9 @@ impl Theme {
                     .thumb_active(|style| {
                         style
                             .bg(self.tokens.scrollbar_thumb_hover)
-                            .radius(self.radius)
+                            .radius(px(3.))
+                            .width(px(6.))
+                            .inset(px(2.))
                             .when(gpui_base::is_mobile(), |style| {
                                 style
                                     .width(SCROLLBAR_THUMB_ACTIVE_WIDTH)

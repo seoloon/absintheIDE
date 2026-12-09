@@ -53,7 +53,11 @@ fn design(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App) {
         absinthe_core::settings::Theme::System => !matches!(cx.window_appearance(), gpui_kit::WindowAppearance::Light),
     };
     let Some(config) = set.themes.into_iter().find(|t: &ThemeConfig| t.mode.is_dark() == dark) else { return };
-    Theme::update(cx, |t| t.apply_config(&std::rc::Rc::new(config)));
+    Theme::update(cx, |t| {
+        t.apply_config(&std::rc::Rc::new(config));
+        // Windows' scrollbars in the webview are always shown (cscl-ui: thin, the border color).
+        t.scrollbar_mode = gpui_kit::component::scroll::ScrollbarMode::Always;
+    });
 }
 
 /// The icons of the kit (Lucide, as in the Tauri app) and the brand's sign, split in two shapes so the drop takes the accent.

@@ -76,7 +76,8 @@ impl TabVariant {
                 _ => px(36.),
             },
             _ => match self {
-                TabVariant::Underline => px(36.),
+                // Absinthe: dock tabs are 36 px (dockview-theme.css).
+                TabVariant::Underline | TabVariant::Tab => px(36.),
                 _ => px(32.),
             },
         }

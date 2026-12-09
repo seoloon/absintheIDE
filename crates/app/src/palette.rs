@@ -613,7 +613,7 @@ impl Render for Palette {
                     let lead = match row.lead {
                         Lead::Glyph(g) => glyph(g, muted),
                         Lead::Play => svg().path("brand/play-outline.svg").size_4().flex_shrink_0().text_color(if on { accent } else { muted }).into_any_element(),
-                        Lead::Badge(l, c) => div().w_4().flex_shrink_0().font_family("JetBrains Mono").text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(c).child(l).into_any_element(),
+                        Lead::Badge(l, c) => style::badge(l, c, 16.).text_left().into_any_element(),
                     };
                     let label = if row.marks.is_empty() {
                         StyledText::new(row.label.clone()).into_any_element()

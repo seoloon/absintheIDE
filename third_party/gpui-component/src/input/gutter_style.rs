@@ -17,6 +17,8 @@ pub struct GutterStyle {
     active_line_number_color: Option<Hsla>,
     line_number_font_family: Option<SharedString>,
     line_number_font_size: Option<AbsoluteLength>,
+    /// Absinthe: space before the numbers and the column's least width (CodeMirror's padded `.cm-gutterElement`).
+    line_number_leading: Option<(Pixels, Pixels)>,
 }
 
 impl EditorLineNumberRenderer for GutterStyle {
@@ -41,6 +43,10 @@ impl EditorLineNumberRenderer for GutterStyle {
             .map(|digit| window.text_system().layout_width(font_id, font_size, digit))
             .fold(px(0.), Pixels::max)
             * digit_count;
+        let width = match self.line_number_leading {
+            Some((leading, min)) => (width + leading).max(min),
+            None => width,
+        };
         (width, gap)
     }
 
@@ -123,6 +129,12 @@ impl GutterStyle {
         self
     }
 
+    /// Absinthe: puts `leading` before the (right-aligned) numbers, the column being `min` wide at least.
+    pub fn with_line_number_leading(mut self, leading: Pixels, min: Pixels) -> Self {
+        self.line_number_leading = Some((leading, min));
+        self
+    }
+
     /// Sets the color of line numbers outside the current line.
     pub fn with_line_number_color(mut self, color: Hsla) -> Self {
         self.line_number_color = Some(color);
@@ -187,6 +199,7 @@ impl GutterStyle {
         self.line_number_font_size = overrides
             .line_number_font_size
             .or(self.line_number_font_size);
+        self.line_number_leading = overrides.line_number_leading.or(self.line_number_leading);
     }
 
     pub(crate) fn resolve_gap(&self, rem_size: Pixels) -> Pixels {

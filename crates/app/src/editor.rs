@@ -8,7 +8,9 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity};
-use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position};
+use gpui_kit::component::input::{Editor, EditorState, GutterStyle, InputEvent, Position};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::servers::{Servers, SharedDoc};
@@ -86,6 +88,11 @@ fn language_of(path: &Path, size: u64) -> &'static str {
     }
 }
 
+/// The editor as CodeMirror is set up in the Tauri app: no wrapping, no folding arrows, no indent guides.
+fn code_state(language: &'static str, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
+    EditorState::new(window, cx).language(language).soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0))
+}
+
 /// `languageName`: the language's name for the status bar.
 fn language_name(path: &Path) -> String {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
@@ -110,7 +117,7 @@ fn language_name(path: &Path) -> String {
 impl EditorPanel {
     pub fn new(project: Project, path: &Path, snapshot: DocSnapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(path, snapshot.text.len() as u64);
-        let state = cx.new(|cx| EditorState::new(window, cx).language(language));
+        let state = cx.new(|cx| code_state(language, window, cx));
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
         let change = cx.subscribe(&state, |this: &mut Self, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
@@ -191,7 +198,7 @@ impl EditorPanel {
     /// An editor of the saved layout: empty until its file is read.
     pub fn restore(project: Project, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(&path, std::fs::metadata(&path).map_or(0, |m| m.len()));
-        let state = cx.new(|cx| EditorState::new(window, cx).language(language));
+        let state = cx.new(|cx| code_state(language, window, cx));
         let change = cx.subscribe(&state, |this: &mut Self, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.sync_soon(cx);
@@ -256,7 +263,43 @@ impl Focusable for EditorPanel {
 
 impl Render for EditorPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().key_context("EditorPanel").size_full().on_action(cx.listener(Self::save)).child(Editor::new(&self.state).h_full())
+        let theme = cx.theme();
+        // `PathCrumbs`: the path under the project root, above the code (32 px, 12 px muted, the file name in text color).
+        let rel = self.path.strip_prefix(&self.project.root).unwrap_or(&self.path);
+        let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        let last = parts.len().saturating_sub(1);
+        let crumbs = h_flex()
+            .h_8()
+            .min_w_0()
+            .flex_shrink_0()
+            .gap_1()
+            .px_4()
+            .overflow_hidden()
+            .text_xs()
+            .line_height(px(16.))
+            .text_color(theme.muted_foreground)
+            .children(parts.into_iter().enumerate().map(|(i, p)| {
+                h_flex()
+                    .gap_1()
+                    .when(i == last, |s| s.text_color(theme.foreground))
+                    .when(i > 0, |s| s.child(crate::ui::icon(gpui_kit::assets::IconName::ChevronRight, 12.).flex_shrink_0()))
+                    .child(div().truncate().child(p))
+            }));
+        v_flex()
+            .key_context("EditorPanel")
+            .size_full()
+            .on_action(cx.listener(Self::save))
+            .child(crumbs)
+            // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
+            .child(
+                Editor::new(&self.state)
+                    .appearance(false)
+                    .flex_1()
+                    .min_h_0()
+                    .text_size(px(12.5))
+                    .line_height(px(21.))
+                    .gutter_style(GutterStyle::default().with_gap(px(27.)).with_line_number_leading(px(41.), px(57.))),
+            )
     }
 }
 
@@ -271,7 +314,20 @@ impl BasePanel for EditorPanel {
 }
 
 impl Panel for EditorPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        format!("{}{}", self.name, if self.dirty { " ●" } else { "" })
+    /// `Tab.tsx`: the file-type badge (18 px, mono 10 px semibold, its color), then the name; the unsaved dot is the
+    /// dock's (`dirty`).
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (theme, t) = (cx.theme(), crate::style::tokens(cx));
+        h_flex()
+            .gap_2()
+            .min_w_0()
+            .children(crate::style::file_type(&self.name, &t, theme.muted_foreground, theme.primary).map(|(label, color)| {
+                crate::style::badge(label, color, 18.)
+            }))
+            .child(div().truncate().child(self.name.clone()))
+    }
+
+    fn dirty(&self, _: &App) -> bool {
+        self.dirty
     }
 }

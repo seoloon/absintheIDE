@@ -419,7 +419,7 @@ impl Language {
             #[cfg(feature = "tree-sitter-toml")]
             Self::Toml => (
                 tree_sitter_toml_ng::LANGUAGE,
-                tree_sitter_toml_ng::HIGHLIGHTS_QUERY,
+                include_str!("absinthe/toml.scm"),
                 "",
                 "",
             ),

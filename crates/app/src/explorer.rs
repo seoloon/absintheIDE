@@ -119,7 +119,7 @@ impl Render for Explorer {
                 Some(Icon::new(IconName::Folder).size(px(14.)).text_color(theme.muted_foreground).into_any_element())
             } else {
                 Some(match style::file_type(&entry.name, &t, theme.muted_foreground, theme.primary) {
-                    Some((label, color)) => div().w(px(14.)).flex_shrink_0().text_center().font_family("JetBrains Mono").text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(label).into_any_element(),
+                    Some((label, color)) => style::badge(label, color, 14.).into_any_element(),
                     None => Icon::new(IconName::File).size(px(14.)).text_color(theme.muted_foreground).into_any_element(),
                 })
             };
