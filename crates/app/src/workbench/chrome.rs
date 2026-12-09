@@ -334,7 +334,7 @@ impl Workbench {
         let theme = cx.theme().clone();
         let t = style::tokens(cx);
         let item = || h_flex().h_6().px_2().gap(px(6.)).items_center().flex_shrink_0().whitespace_nowrap().rounded(px(6.)).text_size(px(11.5)).text_color(theme.muted_foreground);
-        let button = |id: &'static str| item().id(id).hover(|s| s.bg(theme.list_hover).text_color(theme.foreground));
+        let button = |id: &str| item().id(SharedString::from(id.to_string())).hover(|s| s.bg(theme.list_hover).text_color(theme.foreground));
         let (index, count) = self.window_place(cx);
         let displays = cx.displays();
         let monitor = window.display(cx).and_then(|d| displays.iter().position(|o| o.id() == d.id())).map(|i| i + 1);
@@ -423,13 +423,63 @@ impl Workbench {
             }))
             .child(
                 button("status-problems")
-                    .tooltip(tip(absinthe_i18n::tr!("problemsPanel.problems"), None::<&str>))
+                    .tooltip(tip(absinthe_i18n::tr!("serverStatus.problems"), Some(crate::keymap::label("problems"))))
                     .on_click(cx.listener(|this, _, window, cx| this.show_problems(window, cx)))
+                    .on_mouse_down(MouseButton::Right, {
+                        let this = cx.weak_entity();
+                        move |e, window, cx| {
+                            let this = this.clone();
+                            let items = vec![Entry::item(absinthe_i18n::tr!("serverStatus.show_problems"), move |window, cx| {
+                                this.update(cx, |w, cx| w.show_problems(window, cx)).ok();
+                            })
+                            .icon(IconName::CircleAlert)
+                            .shortcut(crate::keymap::label("problems"))];
+                            menu::show(items, e.position, false, window, cx);
+                            cx.stop_propagation();
+                        }
+                    })
                     .child(icon(IconName::CircleX, 14.).text_color(theme.danger))
                     .child(errors.to_string())
                     .child(icon(IconName::TriangleAlert, 14.).text_color(t.accent_2))
                     .child(warnings.to_string()),
             )
+            // Each language server of the project (`ServerStatus.tsx`): its state, its menu (restart).
+            .children(self.project.servers().into_iter().map(|(key, state)| {
+                use absinthe_core::events::LspState as S;
+                let id = key.split_once('@').map_or(key.as_str(), |(id, _)| id).to_string();
+                let label = match &state {
+                    S::Starting => absinthe_i18n::tr!("serverStatus.starting").to_string(),
+                    S::Running { busy: true } => absinthe_i18n::tr!("serverStatus.analyzing").to_string(),
+                    S::Running { busy: false } => absinthe_i18n::tr!("serverStatus.ready").to_string(),
+                    S::Restarting { attempt } => absinthe_i18n::tr!("serverStatus.restarted_3", attempt = attempt).to_string(),
+                    S::Failed { message, .. } => message.lines().next().unwrap_or_default().to_string(),
+                    S::Stopped => absinthe_i18n::tr!("serverStatus.stopped").to_string(),
+                    S::Restricted => absinthe_i18n::tr!("serverStatus.restricted_mode_not_started").to_string(),
+                };
+                let glyph = match state {
+                    S::Failed { .. } => icon(IconName::X, 14.).text_color(theme.danger).into_any_element(),
+                    S::Restricted => icon(IconName::ShieldOff, 14.).into_any_element(),
+                    S::Running { busy: false } => icon(IconName::Check, 14.).text_color(theme.primary).into_any_element(),
+                    _ => icon(IconName::LoaderCircle, 14.)
+                        .with_animation(SharedString::from(format!("spin-{key}")), Animation::new(std::time::Duration::from_secs(1)).repeat(), |i, d| i.transform(Transformation::rotate(percentage(d))))
+                        .into_any_element(),
+                };
+                let project = self.project.clone();
+                // shortcut: a click shows the server's log in « Sortie » in the Tauri app; the output panel arrives at step 3.
+                button(&format!("status-server-{key}"))
+                    .tooltip(tip(absinthe_i18n::tr!("serverStatus.show_output_2", value = id, value2 = label), None::<&str>))
+                    .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                        let (project, key) = (project.clone(), key.clone());
+                        let items = vec![
+                            Entry::item(absinthe_i18n::tr!("serverStatus.restart"), move |_, _| project.restart_server(&key)).icon(IconName::RotateCw),
+                            Entry::item(absinthe_i18n::tr!("serverStatus.show_output"), |_, _| {}).icon(IconName::ScrollText),
+                        ];
+                        menu::show(items, e.position, false, window, cx);
+                        cx.stop_propagation();
+                    })
+                    .child(glyph)
+                    .child(id)
+            }))
             .child(div().flex_1())
             // The focused editor's cursor, indentation, encoding, line ending and language.
             .children(self.editor_status(window, cx).map(|(line, col, indent, eol, language)| {

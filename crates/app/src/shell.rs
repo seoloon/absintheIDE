@@ -29,6 +29,8 @@ use std::collections::HashMap;
 struct Events {
     /// `(server, file URI)` to the latest LSP `Diagnostic[]` (an empty one clears).
     diagnostics: Mutex<HashMap<(String, String), Value>>,
+    /// Each running server's state (`id@root`); a stopped one leaves (`ServerStatus.tsx`).
+    servers: Mutex<std::collections::BTreeMap<String, absinthe_core::events::LspState>>,
     listeners: Mutex<Vec<UnboundedSender<()>>>,
 }
 
@@ -38,10 +40,21 @@ impl EventSink for Events {
     }
 
     fn to_all(&self, ev: CoreEvent) {
-        if let CoreEvent::Diagnostics { server, uri, diagnostics } = ev {
-            self.diagnostics.lock().unwrap().insert((server, uri), diagnostics);
-            self.listeners.lock().unwrap().retain(|l| l.unbounded_send(()).is_ok());
+        match ev {
+            CoreEvent::Diagnostics { server, uri, diagnostics } => {
+                self.diagnostics.lock().unwrap().insert((server, uri), diagnostics);
+            }
+            CoreEvent::LspStatus { server, state } => {
+                let mut all = self.servers.lock().unwrap();
+                if matches!(state, absinthe_core::events::LspState::Stopped) {
+                    all.remove(&server);
+                } else {
+                    all.insert(server, state);
+                }
+            }
+            _ => return,
         }
+        self.listeners.lock().unwrap().retain(|l| l.unbounded_send(()).is_ok());
     }
 }
 
@@ -181,6 +194,19 @@ impl Project {
         let (tx, rx) = unbounded();
         self.shell.events.listeners.lock().unwrap().push(tx);
         rx
+    }
+
+    /// The project's servers (`projectServers`): key (`id@root`) and state, roots inside the project, in key order.
+    pub fn servers(&self) -> Vec<(String, absinthe_core::events::LspState)> {
+        let all = self.shell.events.servers.lock().unwrap();
+        all.iter().filter(|(k, _)| k.split_once('@').is_some_and(|(_, root)| Path::new(root).starts_with(&self.root))).map(|(k, s)| (k.clone(), s.clone())).collect()
+    }
+
+    /// « Redémarrer » a server (its key, `id@root`).
+    pub fn restart_server(&self, key: &str) {
+        if let Ok(key) = key.parse() {
+            self.shell.lsp.restart(&key);
+        }
     }
 
     /// The diagnostics of the servers of `path` (LSP `Diagnostic[]`, UTF-16 positions), the servers' in priority order.
