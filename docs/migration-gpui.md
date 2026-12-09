@@ -216,3 +216,26 @@ Si l'étape 0 donne **no-go**, rien de ce découpage ne s'applique : la phase 7 
   l'étape 0.
 - Si `@codemirror/collab` ou d'autres briques web sont réellement utilisées (à vérifier dans `ui/src/editor`).
 - Le comportement de `gpui-component` sur macOS et la stabilité de l'API d'une version à l'autre.
+
+## Parité visuelle avec Tauri (exigence de l'auteur, 2026-12-09, obligatoire)
+
+L'app GPUI doit avoir **exactement le même rendu** que l'app Tauri. Référence : l'app Tauri qui tourne (écran par écran, thèmes
+sombre et clair) et les maquettes `docs/design/jet-*`. Aucun panneau n'est « fini » sans ce contrôle.
+
+**Méthode.** Mêmes données dans les deux apps (même projet, même fenêtre 1440×900, même langue), capture de la seule fenêtre de
+chaque app (`scripts/test/gpui-driver.ps1` pour GPUI, CDP pour Tauri), puis `scripts/test/compare-mockup.py` pour empiler les
+zones et un écart de pixels par zone. Chaque écart est corrigé ou listé à l'auteur avec sa cause.
+
+**Limites à connaître d'avance** (à discuter avec l'auteur, pas à découvrir en fin de parcours) :
+- Le rendu du texte diffère entre Chromium (Skia) et GPUI (DirectWrite) : même police et même taille, mais anti-crénage et
+  hinting peuvent décaler de moins d'un pixel. Cible : mêmes tailles, positions, couleurs, espacements et rayons à ±1 px ; le
+  lissage du texte ne peut pas être identique au pixel près.
+- Les composants de `gpui-component` ont leur propre aspect : chacun est restylé aux jetons `cscl-ui` (rayons, bordures, états
+  survol/actif/focus, tailles). Ce qui ne se restyle pas est réécrit.
+- Écarts connus aujourd'hui (non conformes, à traiter avant tout nouveau panneau) : pas de barre d'activités ni d'« îlots » de
+  la maquette `jet-01/Main`, barre de titre et barre d'état différentes, onglets, bandeau de confiance, palette, notifications,
+  barres de défilement, rayons et ombres.
+
+**Ordre.** Étape 1b, avant l'étape 2 : barre d'activités, îlots, barre de titre, barre d'état, onglets, explorateur, éditeur
+(gouttière, numéros, ligne active), terminal, palette, notifications, bandeau, accueil, dans les deux thèmes ; puis chaque
+panneau suivant est livré avec son contrôle de parité.
