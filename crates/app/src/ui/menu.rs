@@ -283,7 +283,6 @@ impl Render for Menu {
             .track_focus(&self.focus)
             .min_w(px(200.))
             .max_w(px(320.))
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss(cx)))
             .on_action(cx.listener(|this, _: &Up, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &Down, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| {
@@ -329,41 +328,118 @@ impl Render for Menu {
     }
 }
 
-/// A menu shown somewhere in a view: where, and which corner meets that point (`align="end"`: its top right).
-pub struct Open {
-    pub at: Point<Pixels>,
-    pub end: bool,
-    pub menu: Entity<Menu>,
+/// The open menu (one at a time, as in the Tauri app), drawn by the window it was opened in.
+#[derive(Default)]
+struct Layer(Option<Shown>);
+
+struct Shown {
+    window: AnyWindowHandle,
+    at: Point<Pixels>,
+    end: bool,
+    menu: Entity<Menu>,
+    /// Its size, known after its first frame (drawn hidden), as `Menu.js` measures it in a layout effect.
+    size: Rc<std::cell::Cell<Option<Size<Pixels>>>>,
     _dismiss: Subscription,
 }
 
-/// Opens `items` at `at` in the view that keeps `slot`; it closes itself (and clears `slot`) when dismissed.
-pub fn open<V: 'static>(
-    slot: impl Fn(&mut V) -> &mut Option<Open> + 'static,
-    items: Vec<Entry>,
-    at: Point<Pixels>,
-    end: bool,
-    window: &mut Window,
-    cx: &mut Context<V>,
-) -> Open {
+impl Global for Layer {}
+
+const EDGE: f32 = 8.;
+/// `Menu.js` measures the menu while `animate-menu-in` starts it at `scale(0.92)`, and places it by that size.
+const MEASURED: f32 = 0.92;
+
+/// Opens `items` with its top-left corner at `at` (its top-right with `end`, `align="end"`).
+pub fn show(items: Vec<Entry>, at: Point<Pixels>, end: bool, window: &mut Window, cx: &mut App) {
     let menu = cx.new(|cx| Menu::new(items, window, cx));
-    let dismiss = cx.subscribe_in(&menu, window, move |this: &mut V, _, _: &DismissEvent, _, cx| {
-        *slot(this) = None;
-        cx.notify();
+    let dismiss = cx.subscribe(&menu, |_, _: &DismissEvent, cx| {
+        cx.defer(|cx| {
+            cx.default_global::<Layer>().0 = None;
+            cx.refresh_windows();
+        })
     });
-    Open { at, end, menu, _dismiss: dismiss }
+    cx.default_global::<Layer>().0 = Some(Shown { window: window.window_handle(), at, end, menu, size: Default::default(), _dismiss: dismiss });
+    cx.refresh_windows();
 }
 
-/// Draws an open menu above everything else.
-pub fn render(open: &Option<Open>) -> Option<impl IntoElement + use<>> {
-    open.as_ref().map(|o| {
-        deferred(
-            anchored()
-                .position(o.at)
-                .anchor(if o.end { Anchor::TopRight } else { Anchor::TopLeft })
-                .snap_to_window_with_margin(px(8.))
-                .child(o.menu.clone()),
-        )
-        .with_priority(10)
+pub fn close(cx: &mut App) {
+    if cx.default_global::<Layer>().0.take().is_some() {
+        cx.refresh_windows();
+    }
+}
+
+/// `DropdownMenu`: `trigger` opens `items` 4 px under it, aligned on its right edge with `end`.
+pub fn dropdown(trigger: Stateful<Div>, end: bool, items: impl Fn(&mut Window, &mut App) -> Vec<Entry> + 'static) -> Div {
+    let rect = Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
+    div()
+        .flex_shrink_0()
+        .on_children_prepainted({
+            let rect = rect.clone();
+            move |b, _, _| {
+                if let Some(b) = b.first() {
+                    rect.set(*b)
+                }
+            }
+        })
+        .child(trigger.on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            let r = rect.get();
+            show(items(window, cx), point(if end { r.right() } else { r.left() }, r.bottom() + px(4.)), end, window, cx);
+        }))
+}
+
+/// `useContextMenu`: a right click on `target` opens `items` at the pointer.
+pub fn context<E: InteractiveElement>(target: E, items: impl Fn(&mut Window, &mut App) -> Vec<Entry> + 'static) -> E {
+    target.on_mouse_down(MouseButton::Right, move |e, window, cx| {
+        cx.stop_propagation();
+        show(items(window, cx), e.position, false, window, cx);
     })
+}
+
+/// The open menu, if it belongs to this window: a click-catching backdrop (`fixed inset-0`) and the menu, above everything.
+/// Put it last in the window's root, which must be `relative`.
+pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
+    let shown = cx.try_global::<Layer>()?.0.as_ref().filter(|s| s.window == window.window_handle())?;
+    let viewport = window.viewport_size();
+    let size = shown.size.clone();
+    // `Menu.js`: aligned on `at`, kept 8 px inside the window, above the point when it would overflow below.
+    let place = |s: Size<Pixels>| {
+        let (w, h) = (s.width * MEASURED, s.height * MEASURED);
+        let room = viewport.height - px(2. * EDGE);
+        let height = h.min(room);
+        let left = if shown.end { shown.at.x - w } else { shown.at.x };
+        let left = left.min(viewport.width - w - px(EDGE)).max(px(EDGE));
+        let mut top = shown.at.y;
+        if top + height > viewport.height - px(EDGE) {
+            top = if shown.at.y - height >= px(EDGE) { shown.at.y - height } else { (viewport.height - height - px(EDGE)).max(px(EDGE)) };
+        }
+        point(left, top)
+    };
+    let measured = size.get();
+    let menu = div()
+        .absolute()
+        .when_some(measured, |d, s| {
+            let p = place(s);
+            d.left(p.x).top(p.y)
+        })
+        .when(measured.is_none(), |d| d.invisible())
+        .on_children_prepainted(move |b, window, _| {
+            if let Some(b) = b.first() {
+                if size.get() != Some(b.size) {
+                    size.set(Some(b.size));
+                    window.refresh();
+                }
+            }
+        })
+        .child(shown.menu.clone());
+    let backdrop = div()
+        .id("menu-backdrop")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
+        .on_mouse_down(MouseButton::Right, |_, _, cx| close(cx))
+        .child(menu);
+    Some(deferred(backdrop).with_priority(10))
 }

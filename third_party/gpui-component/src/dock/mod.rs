@@ -60,6 +60,11 @@ pub use tab_panel::DragPanelPreview;
 
 actions!(dock, [ToggleZoom, ClosePanel]);
 
+/// Absinthe: the right side of every tab bar is drawn by the app (`GroupActions.tsx`), in place of the toolbar.
+pub struct GroupActions(pub std::rc::Rc<dyn Fn(&TabGroupContext, &mut Window, &mut App) -> gpui::AnyElement>);
+
+impl gpui::Global for GroupActions {}
+
 /// A dock that the user opened or closed with one of [`DockSkin`]'s controls:
 /// the collapse button in a tab bar, the strip of a collapsed bottom dock, or
 /// a resize handle dragged past the closed strip and released.

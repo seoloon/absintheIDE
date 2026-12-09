@@ -23,6 +23,7 @@ use crate::terminal::TerminalPanel;
 use crate::windows;
 
 mod chrome;
+pub mod group;
 
 const LAYOUT: &str = "gpui-layout";
 
@@ -499,5 +500,7 @@ impl Render for Workbench {
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
             .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
             .child(self.status_bar(window, cx))
+            .relative()
+            .children(crate::ui::menu::overlay(window, cx))
     }
 }

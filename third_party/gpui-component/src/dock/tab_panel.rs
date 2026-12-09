@@ -751,6 +751,9 @@ impl TabGroupSkin {
                     }),
             )
             .when(!collapsed, |this| {
+                if let Some(actions) = cx.try_global::<super::GroupActions>().map(|g| g.0.clone()) {
+                    return this.suffix(h_flex().h_full().child(actions(group, window, cx)));
+                }
                 // Absinthe: GroupActions.tsx, `flex h-full items-center gap-0.5 pr-1.5`, no border.
                 this.suffix(
                     h_flex()

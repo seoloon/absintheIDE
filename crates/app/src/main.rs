@@ -90,6 +90,7 @@ fn main() {
         design(settings.theme, cx);
         editor::bind_keys(cx);
         ui::menu::bind_keys(cx);
+        workbench::group::install(cx);
         workbench::init(cx);
         // Closing the last window quits, except on macOS (the core's rule).
         if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {

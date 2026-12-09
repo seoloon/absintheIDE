@@ -1,0 +1,106 @@
+//! The right side of every tab bar (`GroupActions.tsx`). Bottom panels: new terminal, detach, maximize. Others: split,
+//! detach, and « ⋯ » (the editor's commands, split down, close the other tabs or all of them).
+use std::rc::Rc;
+
+use absinthe_i18n::tr;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::dock::{GroupActions, TabGroupContext};
+use gpui_kit::component::{h_flex, ActiveTheme as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::ui::menu::{self, Entry};
+use crate::ui::{icon, tip};
+
+/// The panels of the bottom group (`groups.ts` BOTTOM).
+const BOTTOM: [&str; 5] = ["terminal", "problems", "cargo", "output", "debugConsole"];
+
+pub fn install(cx: &mut App) {
+    cx.set_global(GroupActions(Rc::new(|group, window, cx| actions(group, window, cx).into_any_element())));
+}
+
+/// An `IconButton size="sm"`: 16 px, its icon 14 px, ghost; dimmed and inert when disabled.
+fn button(id: &'static str, name: IconName, label: String, shortcut: Option<&'static str>, disabled: bool, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (hover, fg) = (theme.list_hover, theme.foreground);
+    div()
+        .id(id)
+        .flex()
+        .flex_shrink_0()
+        .size_4()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .text_color(theme.muted_foreground)
+        .when(disabled, |s| s.opacity(0.5))
+        .when(!disabled, |s| s.hover(move |s| s.bg(hover).text_color(fg)))
+        .tooltip(tip(label, shortcut))
+        .child(icon(name, 14.))
+}
+
+fn actions(group: &TabGroupContext, _: &mut Window, cx: &mut App) -> Div {
+    let row = h_flex().h_full().items_center().gap(px(2.)).pr(px(6.));
+    let Some(active) = group.active_panel().cloned() else { return row };
+    let panels: Vec<_> = group.panels().iter().map(|p| (p.panel_id(cx), p.panel_name(cx))).collect();
+    let name = active.panel_name(cx);
+    let active_id = active.panel_id(cx);
+    let zoomed = group.is_zoomed();
+    // shortcut: « Détacher » moves a tab to a new window in the Tauri app; GPUI windows don't share panels yet (step 3).
+    let detach = button("detach", IconName::SquareArrowOutUpRight, tr!("groupActions.detach_to_a_new_window").into(), None, false, cx);
+
+    if panels.iter().any(|(_, n)| BOTTOM.contains(n)) {
+        let (label, chevron) = if zoomed { (tr!("groupActions.restore_panel"), IconName::ChevronDown) } else { (tr!("groupActions.maximize_panel"), IconName::ChevronUp) };
+        let g = group.clone();
+        return row
+            .child(
+                button("new-terminal", IconName::Plus, tr!("groupActions.new_terminal").into(), Some("Ctrl+`"), false, cx)
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(super::NewTerminal), cx)),
+            )
+            .child(detach)
+            .child(button("maximize", chevron, label.into(), None, false, cx).on_click(move |_, window, cx| g.toggle_zoom(window, cx)));
+    }
+
+    let editor = name == "editor";
+    let can_split = editor || panels.len() > 1;
+    let g = group.clone();
+    let focus = active.focus_handle(cx);
+    let more = move |_: &mut Window, _: &mut App| {
+        let mut items = Vec::new();
+        if editor {
+            let f = focus.clone();
+            items.push(Entry::item(tr!("keymap.save"), move |window, cx| f.dispatch_action(&crate::editor::Save, window, cx)).icon(IconName::Save).shortcut("Ctrl+S"));
+            // shortcut: the GPUI editor has no find bar nor language commands yet; they arrive with the editor port (step 2).
+            items.push(Entry::item(tr!("keymap.find_replace_in_file"), |_, _| {}).icon(IconName::Search).shortcut("Ctrl+F"));
+            items.push(Entry::Separator);
+            let shift = tr!("keys.shift");
+            for (label, icon_name, keys) in [
+                (tr!("keymap.show_fixes"), IconName::Wand, format!("Alt+{}", tr!("keymap.enter"))),
+                (tr!("keymap.rename_symbol"), IconName::Pencil, "F2".to_string()),
+                (tr!("keymap.go_to_definition"), IconName::Crosshair, "F12".to_string()),
+                (tr!("keymap.find_references"), IconName::Link, format!("{shift}+F12")),
+                (tr!("keymap.format_document"), IconName::TextAlignStart, format!("{shift}+Alt+F")),
+            ] {
+                items.push(Entry::item(label, |_, _| {}).icon(icon_name).shortcut(keys).disabled(true));
+            }
+            items.push(Entry::Separator);
+        }
+        items.push(Entry::item(tr!("groupActions.split_down"), |_, _| {}).icon(IconName::Rows2).disabled(!can_split));
+        items.push(Entry::Separator);
+        let others: Vec<_> = panels.iter().map(|(id, _)| *id).filter(|id| *id != active_id).collect();
+        let all: Vec<_> = panels.iter().map(|(id, _)| *id).collect();
+        let (g1, g2) = (g.clone(), g.clone());
+        items.push(
+            Entry::item(tr!("groupActions.close_other_tabs"), move |window, cx| others.iter().for_each(|id| g1.close(*id, window, cx)))
+                .icon(IconName::CopyX)
+                .disabled(panels.len() < 2),
+        );
+        items.push(Entry::item(tr!("groupActions.close_all_tabs"), move |window, cx| all.iter().for_each(|id| g2.close(*id, window, cx))).icon(IconName::SquareX));
+        items
+    };
+    row
+        // shortcut: « Diviser à droite » opens the document in a second group in the Tauri app; the GPUI dock can't place a
+        // panel beside a group yet (step 3).
+        .child(button("split", IconName::Columns2, tr!("groupActions.split_right").into(), None, !can_split, cx))
+        .child(detach)
+        .child(menu::dropdown(button("more", IconName::Ellipsis, tr!("groupActions.more_actions").into(), None, false, cx), true, more))
+}
