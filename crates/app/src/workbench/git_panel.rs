@@ -298,9 +298,8 @@ impl GitPanel {
             items.push(Entry::item(tr!("changesList.copy_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(shown.clone()))).icon(IconName::Copy));
         }
         {
-            // shortcut: the explorer is shown, not yet scrolled to the file (`revealFile`), until the explorer can select a path.
-            let wb = this.clone();
-            items.push(Entry::item(tr!("changesList.reveal_in_file_manager"), move |window, cx| drop(wb.update(cx, |w, cx| w.show_explorer(window, cx)))).icon(IconName::ListTree).disabled(gone));
+            let (wb, shown) = (this.clone(), abs.clone());
+            items.push(Entry::item(tr!("changesList.reveal_in_file_manager"), move |window, cx| drop(wb.update(cx, |w, cx| w.reveal_file(shown.clone(), window, cx)))).icon(IconName::ListTree).disabled(gone));
         }
         {
             let abs = abs.clone();

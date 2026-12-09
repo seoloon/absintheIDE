@@ -903,10 +903,9 @@ impl HistoryPanel {
                                         let path = path.clone();
                                         move |_: &mut Window, cx: &mut App| cx.write_to_clipboard(ClipboardItem::new_string(path.clone()))
                                     };
-                                    // shortcut: the explorer is shown, not yet scrolled to the file (`revealFile`), until the explorer can select a path.
                                     let reveal = {
-                                        let wb = wb_m.clone();
-                                        move |window: &mut Window, cx: &mut App| drop(wb.update(cx, |w, cx| w.show_explorer(window, cx)))
+                                        let (wb, abs) = (wb_m.clone(), abs.clone());
+                                        move |window: &mut Window, cx: &mut App| drop(wb.update(cx, |w, cx| w.reveal_file(abs.clone(), window, cx)))
                                     };
                                     let items = vec![
                                         Entry::item(tr!("commitDetails.open_diff"), diff).icon(IconName::FileDiff).shortcut(tr!("keys.enter")),

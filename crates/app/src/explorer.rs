@@ -34,6 +34,9 @@ pub struct Explorer {
     entries: HashMap<PathBuf, Vec<DirEntry>>,
     open: HashSet<PathBuf>,
     selected: Option<PathBuf>,
+    /// `revealFile`: scrolled to once its row is drawn (its folders may still be reading).
+    reveal: Option<PathBuf>,
+    scroll: ScrollHandle,
     profile: Profile,
     /// The row being renamed, and its field (`InlineRenameInput`).
     renaming: Option<(PathBuf, Entity<InputState>)>,
@@ -122,6 +125,8 @@ impl Explorer {
             entries: HashMap::new(),
             open,
             selected: None,
+            reveal: None,
+            scroll: ScrollHandle::new(),
             profile,
             renaming: None,
             git: GitMarks::default(),
@@ -364,6 +369,22 @@ impl Explorer {
         .detach();
     }
 
+    /// `revealFile`: its folders opened, the file selected and scrolled to.
+    pub fn reveal(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let root = self.project.root.clone();
+        if !path.starts_with(&root) {
+            return;
+        }
+        for dir in path.ancestors().skip(1).take_while(|d| d.starts_with(&root)) {
+            if self.open.insert(dir.to_path_buf()) && !self.entries.contains_key(dir) {
+                self.load(dir.to_path_buf(), cx);
+            }
+        }
+        self.selected = Some(path.clone());
+        self.reveal = Some(path);
+        cx.notify();
+    }
+
     fn toggle(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         if !self.open.remove(&dir) {
             self.open.insert(dir.clone());
@@ -435,6 +456,10 @@ impl Render for Explorer {
         let mut rows = vec![(root.clone(), DirEntry { name: self.project.name.clone(), is_dir: true, is_symlink: false }, 0, true)];
         if self.open.contains(&root) {
             rows.extend(self.rows().into_iter().map(|(p, e, d)| (p, e, d + 1, false)));
+        }
+        if let Some(i) = self.reveal.as_ref().and_then(|r| rows.iter().position(|(p, ..)| p == r)) {
+            self.scroll.scroll_to_item(i);
+            self.reveal = None;
         }
         let rows = rows.into_iter().enumerate().map(|(i, (path, entry, depth, bold))| {
             let open = entry.is_dir && self.open.contains(&path);
@@ -568,7 +593,7 @@ impl Render for Explorer {
                         cx.notify();
                     }))),
             )
-            .child(v_flex().id("explorer").flex_1().min_h_0().px_2().pb_2().overflow_y_scroll().children(rows))
+            .child(v_flex().id("explorer").flex_1().min_h_0().px_2().pb_2().overflow_y_scroll().track_scroll(&self.scroll).children(rows))
             .when(!chips.is_empty(), |s| {
                 s.child(
                     v_flex()
@@ -606,7 +631,6 @@ impl Explorer {
     fn row_menu(&self, path: &std::path::Path, is_dir: bool, this: WeakEntity<Self>, window: &Window, cx: &App) -> Vec<Entry> {
         use absinthe_i18n::tr;
         let root = self.project.root.clone();
-        // shortcut: the comparisons open Git's panels (step 3); inert until then.
         let dir = if is_dir { path.to_path_buf() } else { path.parent().map_or_else(|| root.clone(), Path::to_path_buf) };
         let create = |folder: bool| {
             let (this, dir) = (this.clone(), dir.clone());

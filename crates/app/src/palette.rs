@@ -18,7 +18,7 @@ use gpui_kit::*;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
-use crate::commands::{self, Act, Ctx, Glyph};
+use crate::commands::{self, Ctx, Glyph};
 use crate::style;
 use crate::ui::menu::{self, Entry};
 use crate::ui::{icon, kbd, keys};
@@ -493,12 +493,21 @@ impl Palette {
         let (p1, p2, p3) = (path.clone(), path.clone(), path.display().to_string());
         let rel = h.path.clone();
         let run = self.closing(move |w, window, cx| w.open_path(p1.clone(), window, cx));
-        let reveal = self.closing(|w, window, cx| w.run_act(Act::Explorer, window, cx));
+        let reveal = {
+            let p = path.clone();
+            self.closing(move |w, window, cx| w.reveal_file(p.clone(), window, cx))
+        };
         let beside = self.closing(move |w, window, cx| w.open_path(p2.clone(), window, cx));
         let copy = self.closing(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(p3.clone())));
         let copy_rel = self.closing(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone())));
         let r = run.clone();
-        let compare = self.ctx.file.as_ref().is_some_and(|f| *f != path);
+        let compare = self.ctx.file.clone().filter(|f| *f != path).map(|active| {
+            let right = path.clone();
+            self.closing(move |w, window, cx| {
+                use crate::workbench::diff_panel::DiffSide;
+                w.open_diff(DiffSide::Worktree { path: active.clone() }, DiffSide::Worktree { path: right.clone() }, window, cx)
+            })
+        });
         Row {
             lead: Lead::Badge(badge.0, badge.1),
             label: name,
@@ -513,9 +522,8 @@ impl Palette {
                     Entry::item(tr!("items.open_to_the_side"), move |w, cx| b(w, cx)).icon(IconName::Columns2),
                     Entry::item(tr!("items.reveal_in_the_ide_explorer"), move |w, cx| c(w, cx)).icon(IconName::ListTree),
                 ];
-                // shortcut: the comparison opens Git's diff panel, ported at step 3: inert until then.
-                if compare {
-                    items.push(Entry::item(tr!("items.compare_with_the_active_file"), |_, _| {}).icon(IconName::GitCompareArrows));
+                if let Some(f) = compare.clone() {
+                    items.push(Entry::item(tr!("items.compare_with_the_active_file"), move |w, cx| f(w, cx)).icon(IconName::GitCompareArrows));
                 }
                 items.extend([
                     Entry::Separator,

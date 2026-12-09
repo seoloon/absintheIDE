@@ -752,7 +752,11 @@ impl Workbench {
                     p.focus_handle(cx).dispatch_action(&gpui_kit::component::input::Search, window, cx);
                 }
             }
-            Act::Reveal | Act::Explorer => self.show_explorer(window, cx),
+            Act::Reveal => match file {
+                Some(f) => self.reveal_file(f, window, cx),
+                None => self.show_explorer(window, cx),
+            },
+            Act::Explorer => self.show_explorer(window, cx),
             Act::Diagnostics => crate::settings::diagnostics::open(self.project.shell().clone(), window, cx),
             Act::Logs => crate::logs::open_folder(cx),
             Act::RevealOs => {
@@ -1106,6 +1110,14 @@ impl Workbench {
         let panel = cx.new(|cx| Explorer::new(self.project.clone(), self.open_file.clone(), self.profile.clone(), cx));
         *self.explorer.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         add(&self.area, panel, DockPlacement::Left, Some(px(254.)), window, cx);
+    }
+
+    /// `revealFile`: the explorer shown, the file's folders opened, the file selected and scrolled to.
+    pub(crate) fn reveal_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_explorer(window, cx);
+        if let Some(e) = self.explorer.borrow().as_ref().and_then(|(_, e)| e.upgrade()) {
+            e.update(cx, |e, cx| e.reveal(path, cx));
+        }
     }
 
     /// The explorer is on screen (its group shows it): its activity bar button looks pressed.
