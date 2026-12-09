@@ -109,7 +109,7 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     let split = move |placement: Placement| {
         move |window: &mut Window, cx: &mut App| {
             if let Some(area) = super::area_of(window, cx) {
-                area.update(cx, |a, cx| a.split_at(node, active_id, placement, window, cx));
+                area.update(cx, |a, cx| super::split_tab(a, node, active_id, placement, window, cx));
             }
         }
     };

@@ -497,7 +497,7 @@ impl Palette {
             let p = path.clone();
             self.closing(move |w, window, cx| w.reveal_file(p.clone(), window, cx))
         };
-        let beside = self.closing(move |w, window, cx| w.open_path(p2.clone(), window, cx));
+        let beside = self.closing(move |w, window, cx| w.open_beside(p2.clone(), window, cx));
         let copy = self.closing(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(p3.clone())));
         let copy_rel = self.closing(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone())));
         let r = run.clone();

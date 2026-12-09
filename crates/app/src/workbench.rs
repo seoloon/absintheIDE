@@ -40,6 +40,12 @@ const LAYOUT: &str = "gpui-layout";
 /// The bottom panels' height (`sync.ts` asks dockview for 248 px and gets 244, less the gaps between groups).
 const BOTTOM_HEIGHT: f32 = 246.;
 
+/// « Diviser à droite / en bas », « Ouvrir à côté »: the tab moved to a new group beside `node`. `DockArea::split_at`
+/// inserts it without taking it out of its group, which left the same tab in both.
+pub(crate) fn split_tab(area: &mut DockArea, node: gpui_kit::component::dock::NodeId, panel: PanelId, placement: gpui_kit::component::Placement, window: &mut Window, cx: &mut Context<DockArea>) {
+    area.move_panel(panel, gpui_kit::component::dock::InsertTarget::Split { node, placement, size: None }, window, cx);
+}
+
 /// Adds `panel` with its presentation (title, tab): `DockArea::add_panel` alone shows the panel's internal name.
 fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, size: Option<Pixels>, window: &mut Window, cx: &mut App) {
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
@@ -723,6 +729,28 @@ impl Workbench {
     }
 
     /// What a palette command does (`commands.rs`).
+    /// « Ouvrir à côté »: the file, then its tab moved to a new group on the right (when it is not alone in its group).
+    pub(crate) fn open_beside(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_at(path, None, true, window, cx);
+    }
+
+    /// Moves `path`'s tab to a new group on the right, when it is not alone in its group. A new tab joins the dock's
+    /// tree when the area commits its edit: looked up after.
+    fn split_beside(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::dock::PaneRef;
+        cx.defer_in(window, move |w, window, cx| {
+            let Some(editor) = w.editor_of(&path) else { return };
+            let id = PanelId::from(editor.entity_id());
+            let area = w.area.read(cx);
+            let Some(tree) = area.layout(DockPlacement::Center) else { return };
+            let Some(node) = tree.find_panel_node(id) else { return };
+            let crowded = tree.find_node(node).is_some_and(|n| matches!(n.kind(), PaneRef::Tabs { panels, .. } if panels.len() > 1));
+            if crowded {
+                w.area.update(cx, |a, cx| split_tab(a, node, id, gpui_kit::component::Placement::Right, window, cx));
+            }
+        });
+    }
+
     pub fn run_act(&mut self, act: crate::commands::Act, window: &mut Window, cx: &mut Context<Self>) {
         use crate::commands::Act;
         let group = group::focused(window, cx);
@@ -776,7 +804,7 @@ impl Workbench {
                 if let (Some(g), Some(id)) = (&group, active_id) {
                     let at = if act == Act::SplitRight { gpui_kit::component::Placement::Right } else { gpui_kit::component::Placement::Bottom };
                     let node = g.node();
-                    self.area.update(cx, |a, cx| a.split_at(node, id, at, window, cx));
+                    self.area.update(cx, |a, cx| split_tab(a, node, id, at, window, cx));
                 }
             }
             Act::OpenProject => self.open_folder(&OpenFolder, window, cx),
@@ -1253,12 +1281,20 @@ impl Workbench {
     }
 
     fn open(&mut self, path: PathBuf, at: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_at(path, at, false, window, cx);
+    }
+
+    /// `open`, `beside`: then moved to a group on the right (« Ouvrir à côté »).
+    fn open_at(&mut self, path: PathBuf, at: Option<(u32, u32)>, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         // A closed tab leaves its entry: only a panel still in the dock is shown again.
         let shown = self.editors.borrow().get(&path).cloned().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
         if let Some((id, editor)) = shown {
             self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
             if let (Some(editor), Some((line, column))) = (editor.upgrade(), at) {
                 editor.update(cx, |e, cx| e.goto(line, column, window, cx));
+            }
+            if beside {
+                self.split_beside(path, window, cx);
             }
             return;
         }
@@ -1279,6 +1315,9 @@ impl Workbench {
                 add(&this.area, panel.clone(), DockPlacement::Center, None, window, cx);
                 if let Some((line, column)) = at {
                     panel.update(cx, |e, cx| e.goto(line, column, window, cx));
+                }
+                if beside {
+                    this.split_beside(path, window, cx);
                 }
             })
             .ok();
