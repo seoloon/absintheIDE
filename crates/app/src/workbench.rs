@@ -498,6 +498,39 @@ impl Workbench {
         cx.notify();
     }
 
+    /// « Retirer la confiance » (`untrust`): the folders that trust the project, named first when one is a parent; the
+    /// window goes back to restricted mode.
+    fn revoke_trust(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use absinthe_i18n::tr;
+        let root = self.project.root.clone();
+        let others: Vec<String> = self.project.covering().into_iter().filter(|p| !p.as_os_str().eq_ignore_ascii_case(root.as_os_str())).map(|p| p.display().to_string()).collect();
+        let asked = (!others.is_empty()).then(|| {
+            let which = if others.len() > 1 { tr!("builtin.these_folders") } else { tr!("builtin.this_folder") };
+            let body = tr!("builtin.this_project_is_trusted_through", value = others.join(", "), value2 = which);
+            crate::ui::dialog::confirm(crate::ui::dialog::Confirm { title: tr!("builtin.also_remove_trust_from_these").into(), body: Some(body), confirm_label: tr!("builtin.remove_trust").into(), ..Default::default() }, window, cx)
+        });
+        let wb = cx.weak_entity();
+        window
+            .spawn(cx, async move |cx| {
+                if let Some(asked) = asked {
+                    if asked.await != Ok(crate::ui::dialog::Answer::Yes) {
+                        return;
+                    }
+                }
+                wb.update_in(cx, |w, window, cx| {
+                    if let Err(e) = w.project.shell().change_trust(&root, false) {
+                        return crate::ui::dialog::fail(e, window, cx);
+                    }
+                    w.restricted = true;
+                    w.dismissed = false;
+                    w.read_git(cx);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+    }
+
     /// The focused editor's status (`editorStatus`), when the focused tab is an editor.
     pub(super) fn editor_status(&self, window: &Window, cx: &App) -> Option<(u32, u32, String, &'static str, String)> {
         let last = cx.try_global::<group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
@@ -691,6 +724,8 @@ impl Workbench {
             Act::Deps => self.show_deps(window, cx),
             Act::Docker => self.show_docker(window, cx),
             Act::RunTask => self.run_task(None, window, cx),
+            Act::Trust => self.grant_trust(false, cx),
+            Act::Untrust => self.revoke_trust(window, cx),
             Act::NextTab => self.cycle_tab(1, window, cx),
             Act::PrevTab => self.cycle_tab(-1, window, cx),
             Act::Pending => {}

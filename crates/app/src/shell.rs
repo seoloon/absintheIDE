@@ -289,6 +289,12 @@ impl Project {
         saved
     }
 
+    /// The trusted folders that cover the project (itself or a parent): what « Retirer la confiance » removes.
+    pub fn covering(&self) -> Vec<PathBuf> {
+        let place = absinthe_core::trust::Place::of(&self.root);
+        self.shell.trust.lock().unwrap().covering(&place)
+    }
+
     /// The folder "trust the parent" would cover, when there is one.
     pub fn parent(&self) -> Option<String> {
         self.root.parent().filter(|p| p.file_name().is_some()).map(|p| p.display().to_string())

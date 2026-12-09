@@ -64,6 +64,8 @@ pub enum Act {
     Deps,
     Docker,
     RunTask,
+    Trust,
+    Untrust,
     NextTab,
     PrevTab,
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
@@ -123,8 +125,8 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(tab, "tab.closeAll", Some(tr!("builtin.close_all_tabs").to_string()), tr!("builtin.tabs").to_string(), L(I::SquareX), None, Act::CloseAll);
     add(true, "shortcut.openProject", None, tr!("builtin.project").to_string(), L(I::FolderOpen), Some("openProject"), Act::OpenProject);
     add(true, "project.close", Some(tr!("builtin.close_project").to_string()), tr!("builtin.project").to_string(), L(I::FolderX), None, Act::CloseProject);
-    add(ctx.restricted, "project.trust", Some(tr!("builtin.trust_project").to_string()), tr!("builtin.project").to_string(), L(I::ShieldCheck), None, pending);
-    add(!ctx.restricted, "project.untrust", Some(tr!("builtin.remove_trust").to_string()), tr!("builtin.project").to_string(), L(I::ShieldOff), None, pending);
+    add(ctx.restricted, "project.trust", Some(tr!("builtin.trust_project").to_string()), tr!("builtin.project").to_string(), L(I::ShieldCheck), None, Act::Trust);
+    add(!ctx.restricted, "project.untrust", Some(tr!("builtin.remove_trust").to_string()), tr!("builtin.project").to_string(), L(I::ShieldOff), None, Act::Untrust);
     add(true, "project.resetLayout", Some(tr!("builtin.reset_layout").to_string()), tr!("builtin.project").to_string(), L(I::LayoutDashboard), None, Act::ResetLayout);
     add(true, "window.home", Some(tr!("builtin.open_home").to_string()), tr!("builtin.window").to_string(), L(I::House), None, Act::Home);
     add(true, "shortcut.newWindow", None, tr!("builtin.window").to_string(), L(I::AppWindow), Some("newWindow"), Act::NewWindow);
