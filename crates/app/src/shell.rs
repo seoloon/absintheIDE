@@ -673,13 +673,25 @@ impl Project {
         async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
-    pub fn git_apply(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<String, String>> + use<> {
+    /// The write, its failure typed (the Git panel's banner says what fixes it) and without a password.
+    pub fn git_apply(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<String, absinthe_git::errors::GitError>> + use<> {
+        use absinthe_git::errors::GitError;
         let repo = self.git_repo();
         let running = self.shell.spawn(async move {
-            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
-            repo.apply(op, tokio_util::sync::CancellationToken::new()).await.map_err(describe)
+            let repo = repo.await.ok_or(GitError::NotARepo)?;
+            repo.apply(op, tokio_util::sync::CancellationToken::new()).await.map_err(GitError::redacted)
         });
-        async move { running.await.unwrap_or_else(|| Err("cancelled".into())) }
+        async move { running.await.unwrap_or(Err(GitError::Cancelled)) }
+    }
+
+    /// « Réessayer dans un terminal »: the command `op` runs, typed as is in a visible terminal.
+    pub fn git_command_line(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<String, String>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            repo.command_line(&op).await
+        });
+        async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
     pub fn read_dir(&self, dir: &Path) -> impl std::future::Future<Output = Option<std::io::Result<Vec<DirEntry>>>> + use<> {

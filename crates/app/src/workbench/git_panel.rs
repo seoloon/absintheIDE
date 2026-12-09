@@ -640,6 +640,7 @@ impl GitPanel {
         let actions = self.op_buttons(&status, busy, cx);
         let commit_box = self.commit_box(staged.len(), busy, errors, warnings, window, cx);
         let banner = self.state_banner(&status, conflicts.len(), cx);
+        let failure = self.failure_banner(banner.is_some(), cx);
 
         let mut sections: Vec<Div> = Vec::new();
         if !conflicts.is_empty() {
@@ -696,6 +697,7 @@ impl GitPanel {
             .min_h_0()
             .child(v_flex().gap_2().px_3().pb_3().child(h_flex().child(branch)).child(actions).child(commit_box))
             .children(banner)
+            .children(failure)
             .child(lists)
             .into_any_element()
     }
@@ -894,8 +896,106 @@ impl GitPanel {
     }
 
     /// `GitBanner.tsx`: the repository's state (merge, rebase n/m, cherry-pick): Continuer / Abandonner / Passer.
-    // shortcut: the last write's failure shows in a dialog (`dialog::fail`), not in this banner with what fixes it
-    // (« Publier la branche », « Pull puis push »…); comes with the typed Git errors in the GPUI shell.
+    /// `GitBanner`'s second banner: the last write that failed, in a line (git's own words stay in « Sortie › Git »),
+    /// with what fixes it; conflicts are the state banner's.
+    fn failure_banner(&self, state_shown: bool, cx: &App) -> Option<Div> {
+        use absinthe_git::errors::GitError;
+        use absinthe_git::write::PullStrategy;
+        let w = self.wb.upgrade()?;
+        let (op, e) = w.read(cx).git_failure.clone()?;
+        if matches!(e, GitError::Conflict { .. }) && state_shown {
+            return None;
+        }
+        let t = style::tokens(cx);
+        let danger = cx.theme().danger;
+        let message: String = match &e {
+            GitError::AuthRequired { .. } => tr!("gitBanner.git_asks_for_credentials_that").into(),
+            GitError::Diverged => tr!("gitBanner.the_local_and_remote_branches").into(),
+            GitError::NoUpstream => tr!("gitBanner.the_branch_has_no_remote").into(),
+            GitError::Rejected { .. } => tr!("gitBanner.push_rejected_the_remote_branch").into(),
+            GitError::Locked { .. } => tr!("gitBanner.another_git_operation_is_running").into(),
+            GitError::Conflict { .. } => tr!("gitBanner.conflicts_resolve_them_then_continue").into(),
+            GitError::NotARepo => tr!("gitBanner.this_folder_is_not_in").into(),
+            GitError::Missing => tr!("gitBanner.git_was_not_found").into(),
+            GitError::Failed { command, stderr, code } => stderr.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string).unwrap_or_else(|| tr!("gitBanner.failed_code", command = command.as_str(), code = *code).to_string()),
+            GitError::Cancelled => tr!("gitBanner.cancelled").into(),
+        };
+        let command = match &e {
+            GitError::AuthRequired { command, .. } => Some(command.clone()),
+            _ => None,
+        };
+        let warning = matches!(e, GitError::Diverged | GitError::NoUpstream);
+        let (fg, border, bg) = if warning { (t.accent_2, t.accent_2.opacity(0.45), t.accent_2_muted) } else { (danger, danger.opacity(0.45), t.danger_muted) };
+        let wb = self.wb.clone();
+        let sm = |id: &'static str, label: SharedString, run: Box<dyn Fn(&mut Window, &mut App)>| button(id, label, Variant::Secondary, true, cx).on_click(move |_, window, cx| run(window, cx));
+        let op_run = |op: GitOp| -> Box<dyn Fn(&mut Window, &mut App)> { Box::new(runner(&wb, op)) };
+        let mut actions: Vec<Stateful<Div>> = Vec::new();
+        match &e {
+            GitError::AuthRequired { .. } => actions.push(sm("git-retry-term", tr!("gitBanner.retry_in_a_terminal").into(), {
+                let (wb, op) = (wb.clone(), op.clone());
+                Box::new(move |window, cx| drop(wb.update(cx, |w, cx| w.retry_in_terminal(op.clone(), window, cx))))
+            })),
+            GitError::Diverged => {
+                actions.push(sm("git-merge", tr!("gitBanner.merge").into(), op_run(GitOp::Pull { remote: None, strategy: Some(PullStrategy::Merge) })));
+                actions.push(sm("git-rebase", tr!("gitBanner.rebase").into(), op_run(GitOp::Pull { remote: None, strategy: Some(PullStrategy::Rebase) })));
+            }
+            GitError::NoUpstream => {
+                let remote = match &op {
+                    GitOp::Push { remote, .. } => remote.clone(),
+                    _ => None,
+                };
+                actions.push(sm("git-publish", tr!("gitBanner.publish_branch").into(), op_run(GitOp::Push { remote, set_upstream: true, force_with_lease: false })));
+            }
+            GitError::Rejected { .. } if matches!(op, GitOp::Push { .. }) => actions.push(sm("git-pull-push", tr!("gitBanner.pull_then_push").into(), {
+                let (wb, op) = (wb.clone(), op.clone());
+                Box::new(move |window, cx| {
+                    let push = op.clone();
+                    drop(wb.update(cx, |w, cx| {
+                        w.run_op_then(GitOp::Pull { remote: None, strategy: None }, window, cx, move |w, ok, window, cx| {
+                            if ok {
+                                w.run_op(push, window, cx);
+                            }
+                        })
+                    }))
+                })
+            })),
+            _ => {}
+        }
+        actions.push(sm("git-failure-output", tr!("gitBanner.git_output").into(), {
+            let wb = wb.clone();
+            Box::new(move |window, cx| drop(wb.update(cx, |w, cx| w.show_output(Some("Git".into()), window, cx))))
+        }));
+        actions.push(sm("git-failure-close", tr!("gitBanner.close").into(), {
+            let wb = wb.clone();
+            Box::new(move |_, cx| {
+                drop(wb.update(cx, |w, cx| {
+                    w.git_failure = None;
+                    cx.notify();
+                }))
+            })
+        }));
+        Some(
+            v_flex()
+                .mx_3()
+                .mb_2()
+                .gap_2()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(border)
+                .bg(bg)
+                .px(px(10.))
+                .py_2()
+                .text_size(px(12.))
+                .child(
+                    v_flex()
+                        .gap_1()
+                        .child(div().text_color(fg).child(message))
+                        .children(command.map(|c| div().font_family("JetBrains Mono").text_size(px(11.5)).text_color(cx.theme().muted_foreground).child(c))),
+                )
+                .child(h_flex().flex_wrap().gap(px(6.)).children(actions)),
+        )
+    }
+
     fn state_banner(&self, status: &absinthe_git::status::Status, conflicts: usize, cx: &App) -> Option<Div> {
         let t = style::tokens(cx);
         let suffix = if conflicts > 0 {
@@ -907,7 +1007,7 @@ impl GitPanel {
             RepoState::Clean => return None,
             RepoState::Merging => tr!("gitBanner.merge_in_progress").into(),
             RepoState::Rebasing { step, total } => tr!("gitBanner.rebase_in_progress", value = if *total > 0 { format!(" ({step}/{total})") } else { String::new() }).into(),
-            RepoState::CherryPicking => "Cherry-pick en cours".into(),
+            RepoState::CherryPicking => tr!("gitBanner.cherry_pick_in_progress").into(),
             RepoState::Reverting => tr!("gitBanner.revert_in_progress").into(),
             RepoState::Bisecting => tr!("gitBanner.bisect_in_progress").into(),
         };

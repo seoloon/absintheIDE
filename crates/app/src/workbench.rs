@@ -332,6 +332,8 @@ pub struct Workbench {
     /// Writes running, and ended since the window opened (the Git panel's lists read again after one).
     git_running: usize,
     git_done: usize,
+    /// The last write that failed and why (`GitBanner`): cleared by the next write or « Fermer ».
+    git_failure: Option<(GitOp, absinthe_git::errors::GitError)>,
     /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
     pub(super) git: Option<absinthe_git::status::Status>,
     /// Its branches, read with it (the branch menu shows them as they were then).
@@ -472,7 +474,7 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }

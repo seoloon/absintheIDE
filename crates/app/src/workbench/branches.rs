@@ -87,8 +87,10 @@ impl Workbench {
                     return;
                 }
             }
+            let shown = op.clone();
             let Ok(running) = this.update(cx, |w, cx| {
                 w.git_running += 1;
+                w.git_failure = None;
                 cx.notify();
                 w.project.git_apply(op)
             }) else {
@@ -99,12 +101,36 @@ impl Workbench {
                 w.git_running -= 1;
                 w.git_done += 1;
                 let ok = done.is_ok();
-                if let Err(e) = done {
-                    dialog::fail(e, window, cx);
+                match done {
+                    Err(absinthe_git::errors::GitError::Cancelled) | Ok(_) => {}
+                    Err(e) => {
+                        w.git_failure = Some((shown, e));
+                        // Said in the Git panel's banner: shown if it is not.
+                        w.show_git(window, cx);
+                    }
                 }
                 w.read_git(cx);
                 cx.notify();
                 then(w, ok, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Réessayer dans un terminal »: the same command, typed in a new terminal at the repository's root; the user
+    /// answers git there.
+    pub(super) fn retry_in_terminal(&mut self, op: GitOp, window: &mut Window, cx: &mut Context<Self>) {
+        let line = self.project.git_command_line(op);
+        let root = self.git_root.clone().unwrap_or_else(|| self.project.root.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let line = line.await;
+            this.update_in(cx, |w, window, cx| match line {
+                Ok(line) => {
+                    w.git_failure = None;
+                    w.typed_terminal(&root, line, window, cx);
+                }
+                Err(e) => dialog::fail(e, window, cx),
             })
             .ok();
         })

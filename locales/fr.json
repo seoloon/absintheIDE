@@ -843,6 +843,7 @@
   "gitBanner.another_git_operation_is_running": "Une autre opération Git est en cours dans ce dépôt (index.lock).",
   "gitBanner.bisect_in_progress": "Bisect en cours",
   "gitBanner.cancelled": "Annulé.",
+  "gitBanner.cherry_pick_in_progress": "Cherry-pick en cours",
   "gitBanner.close": "Fermer",
   "gitBanner.conflicts_resolve_them_then_continue": "Conflits : résolvez-les, puis Continuer.",
   "gitBanner.continue": "Continuer",
