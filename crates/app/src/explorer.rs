@@ -1,6 +1,7 @@
 //! The project's file tree (« Explorer »): folders load when opened, a click on a file asks the workbench to open it.
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use absinthe_core::fs::DirEntry;
 use absinthe_core::project::sort_entries;
@@ -10,21 +11,22 @@ use gpui_kit::*;
 
 use crate::shell::Project;
 
-pub struct OpenFile(pub PathBuf);
+/// What a click on a file does: the workbench shows its editor.
+pub type OpenFile = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 
 pub struct Explorer {
     project: Project,
+    open_file: OpenFile,
     entries: HashMap<PathBuf, Vec<DirEntry>>,
     open: HashSet<PathBuf>,
     focus: FocusHandle,
 }
 
 impl EventEmitter<PanelEvent> for Explorer {}
-impl EventEmitter<OpenFile> for Explorer {}
 
 impl Explorer {
-    pub fn new(project: Project, cx: &mut Context<Self>) -> Self {
-        let mut this = Self { project, entries: HashMap::new(), open: HashSet::new(), focus: cx.focus_handle() };
+    pub fn new(project: Project, open_file: OpenFile, cx: &mut Context<Self>) -> Self {
+        let mut this = Self { project, open_file, entries: HashMap::new(), open: HashSet::new(), focus: cx.focus_handle() };
         let root = this.project.root.clone();
         this.load(root, cx);
         this
@@ -91,11 +93,11 @@ impl Render for Explorer {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .child(format!("{mark}{}", entry.name))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     if entry.is_dir {
                         this.toggle(path.clone(), cx);
                     } else {
-                        cx.emit(OpenFile(path.clone()));
+                        (this.open_file.clone())(path.clone(), window, cx);
                     }
                 }))
         });

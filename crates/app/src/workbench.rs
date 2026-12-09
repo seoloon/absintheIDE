@@ -1,18 +1,23 @@
-//! The project window: the dock, with the explorer on the left and an editor per opened file in the middle.
+//! The project window: the dock (explorer, an editor per opened file, terminals), restored as it was left.
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use gpui_kit::component::dock::{DockArea, DockPlacement, DockSkin, Panel, PanelHandle, PanelId};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, TitleBar};
 use gpui_kit::*;
 
 use crate::editor::EditorPanel;
-use crate::terminal::TerminalPanel;
 use crate::explorer::{Explorer, OpenFile};
 use crate::shell::Project;
+use crate::terminal::TerminalPanel;
 use crate::windows;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, TitleBar};
+
+const LAYOUT: &str = "gpui-layout";
 
 /// Adds `panel` with its presentation (title, tab): `DockArea::add_panel` alone shows the panel's internal name.
 fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, size: Option<Pixels>, window: &mut Window, cx: &mut App) {
@@ -21,30 +26,138 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
 
 actions!(workbench, [NewTerminal]);
 
-pub fn bind_keys(cx: &mut App) {
+/// The editors of a window by file: opening a file again shows its editor.
+type Editors = Rc<RefCell<HashMap<PathBuf, PanelId>>>;
+
+/// What the panel builders need to recreate a window's panels: they are registered once for the app, and read the window being
+/// restored from here (set just before the layout loads).
+struct Restoring {
+    project: Project,
+    open_file: OpenFile,
+    editors: Editors,
+}
+
+impl Global for Restoring {}
+
+/// A panel that could not come back (its shell would not start, its file is not named): what went wrong, in the tab.
+struct Notice(SharedString, FocusHandle);
+
+impl EventEmitter<PanelEvent> for Notice {}
+
+impl Focusable for Notice {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.1.clone()
+    }
+}
+
+impl Render for Notice {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().p_3().child(self.0.clone())
+    }
+}
+
+impl BasePanel for Notice {
+    fn panel_name(&self) -> &'static str {
+        "notice"
+    }
+}
+
+impl Panel for Notice {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        "!"
+    }
+}
+
+fn handle<P: Panel>(panel: Entity<P>) -> Arc<dyn BasePanelView> {
+    Arc::new(PanelHandle::new(panel))
+}
+
+pub fn init(cx: &mut App) {
     // Backquote needs AltGr on AZERTY: the second binding is the one that works on every layout.
     cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench"))]);
+    register_panel(cx, "explorer", |_, _, cx| {
+        let (project, open_file) = {
+            let r = cx.global::<Restoring>();
+            (r.project.clone(), r.open_file.clone())
+        };
+        handle(cx.new(|cx| Explorer::new(project, open_file, cx)))
+    });
+    register_panel(cx, "editor", |ctx, window, cx| {
+        let (project, editors) = {
+            let r = cx.global::<Restoring>();
+            (r.project.clone(), r.editors.clone())
+        };
+        let path = match ctx.info() {
+            PanelInfo::Panel(v) => v.get("path").and_then(|p| p.as_str()).map(PathBuf::from),
+            _ => None,
+        };
+        match path {
+            Some(path) => {
+                let panel = cx.new(|cx| EditorPanel::restore(project, path.clone(), window, cx));
+                editors.borrow_mut().insert(path, PanelId::from(panel.entity_id()));
+                handle(panel)
+            }
+            None => handle(cx.new(|cx| Notice("?".into(), cx.focus_handle()))),
+        }
+    });
+    register_panel(cx, "terminal", |_, _, cx| {
+        let project = cx.global::<Restoring>().project.clone();
+        match TerminalPanel::open(&project, cx) {
+            Ok(panel) => handle(panel),
+            Err(e) => handle(cx.new(|cx| Notice(e.into(), cx.focus_handle()))),
+        }
+    });
 }
 
 pub struct Workbench {
     project: Project,
     area: Entity<DockArea>,
-    /// The editor of each opened file: opening it again shows that one.
-    editors: HashMap<PathBuf, PanelId>,
+    editors: Editors,
     /// Keeps the window's shortcuts working before anything inside it is clicked.
     focus: FocusHandle,
-    _explorer: Subscription,
+    /// The layout write waiting out the burst of changes it follows.
+    saving: Option<Task<()>>,
+    _layout: Subscription,
 }
 
 impl Workbench {
     pub fn new(project: Project, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let area = cx.new(|cx| DockArea::new("main", Some(1), window, cx).with_renderer(DockSkin::new(cx)));
-        let explorer = cx.new(|cx| Explorer::new(project.clone(), cx));
-        let sub = cx.subscribe_in(&explorer, window, |this: &mut Self, _, ev: &OpenFile, window, cx| this.open(ev.0.clone(), window, cx));
-        add(&area, explorer, DockPlacement::Left, Some(px(260.)), window, cx);
+        let editors = Editors::default();
+        let weak = cx.weak_entity();
+        let open_file: OpenFile = Rc::new(move |path, window, cx| {
+            weak.update(cx, |this, cx| this.open(path, window, cx)).ok();
+        });
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone() });
+
+        let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
+        let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
+        if !restored {
+            let explorer = cx.new(|cx| Explorer::new(project.clone(), open_file, cx));
+            add(&area, explorer, DockPlacement::Left, Some(px(260.)), window, cx);
+        }
+
+        let layout = cx.subscribe(&area, |this: &mut Self, _, ev: &DockEvent, cx| {
+            if matches!(ev, DockEvent::LayoutChanged) {
+                this.save_soon(cx);
+            }
+        });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { project, area, editors: HashMap::new(), focus, _explorer: sub }
+        Self { project, area, editors, focus, saving: None, _layout: layout }
+    }
+
+    /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
+    fn save_soon(&mut self, cx: &mut Context<Self>) {
+        self.saving = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            this.update(cx, |this, cx| {
+                let state = this.area.read(cx).dump(cx);
+                // A layout that cannot be written is only lost for the next start: nothing to tell the user now.
+                let _ = this.project.shell().store.save_project(&this.project.root, LAYOUT, &state);
+            })
+            .ok();
+        }));
     }
 
     fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
@@ -56,9 +169,10 @@ impl Workbench {
         }
     }
 
-    fn open(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         // A closed tab leaves its entry: only a panel still in the dock is shown again.
-        if let Some(id) = self.editors.get(&path).copied().filter(|id| self.area.read(cx).panel(*id).is_some()) {
+        let shown = self.editors.borrow().get(&path).copied().filter(|id| self.area.read(cx).panel(*id).is_some());
+        if let Some(id) = shown {
             self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
             return;
         }
@@ -69,7 +183,7 @@ impl Workbench {
             this.update_in(cx, |this, window, cx| {
                 let project = this.project.clone();
                 let panel = cx.new(|cx| EditorPanel::new(project, &path, snapshot, window, cx));
-                this.editors.insert(path.clone(), PanelId::from(panel.entity_id()));
+                this.editors.borrow_mut().insert(path.clone(), PanelId::from(panel.entity_id()));
                 add(&this.area, panel, DockPlacement::Center, None, window, cx);
             })
             .ok();
@@ -81,7 +195,22 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = self.project.shell().clone();
-        let bar = TitleBar::new().child(h_flex().occlude().gap_3().items_center().child(self.project.name.clone()).child(Button::new("open-folder").ghost().small().label(absinthe_i18n::tr!("home.open_a_folder")).on_click(cx.listener(move |_, _, _, cx| windows::pick_and_open(shell.clone(), None, cx)))).child(Button::new("new-terminal").ghost().small().label(absinthe_i18n::tr!("activityBar.new_terminal")).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx)))));
-        v_flex().key_context("Workbench").track_focus(&self.focus).on_action(cx.listener(Self::new_terminal)).size_full().bg(cx.theme().background).child(bar).child(div().flex_1().min_h_0().child(self.area.clone()))
+        let bar = TitleBar::new().child(
+            h_flex()
+                .occlude()
+                .gap_3()
+                .items_center()
+                .child(self.project.name.clone())
+                .child(Button::new("open-folder").ghost().small().label(absinthe_i18n::tr!("home.open_a_folder")).on_click(cx.listener(move |_, _, _, cx| windows::pick_and_open(shell.clone(), None, cx))))
+                .child(Button::new("new-terminal").ghost().small().label(absinthe_i18n::tr!("activityBar.new_terminal")).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx)))),
+        );
+        v_flex()
+            .key_context("Workbench")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::new_terminal))
+            .size_full()
+            .bg(cx.theme().background)
+            .child(bar)
+            .child(div().flex_1().min_h_0().child(self.area.clone()))
     }
 }

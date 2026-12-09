@@ -1,8 +1,8 @@
 //! A file's editor: the text is the editor's while typing, the core's document owns it for saving (conflicts, line endings).
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use absinthe_core::document::{DocId, DocSnapshot};
-use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent};
 use gpui_kit::*;
 
@@ -16,7 +16,9 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct EditorPanel {
     project: Project,
-    doc: DocId,
+    /// `None` while a restored editor waits for its file.
+    doc: Option<DocId>,
+    path: PathBuf,
     name: SharedString,
     dirty: bool,
     state: Entity<EditorState>,
@@ -38,10 +40,10 @@ impl EditorPanel {
         let language = language_of(path);
         let state = cx.new(|cx| EditorState::new(window, cx).language(language));
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
-        let doc = snapshot.id;
         let change = cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
-                let dirty = this.project.set_text(this.doc, &state.read(cx).value());
+                let Some(doc) = this.doc else { return };
+                let dirty = this.project.set_text(doc, &state.read(cx).value());
                 if dirty != this.dirty {
                     this.dirty = dirty;
                     cx.notify();
@@ -49,11 +51,45 @@ impl EditorPanel {
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Self { project, doc, name: name.into(), dirty: snapshot.dirty, state, _change: change }
+        Self { project, doc: Some(snapshot.id), path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change }
+    }
+
+    /// An editor of the saved layout: empty until its file is read.
+    pub fn restore(project: Project, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let language = language_of(&path);
+        let state = cx.new(|cx| EditorState::new(window, cx).language(language));
+        let change = cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                let Some(doc) = this.doc else { return };
+                let dirty = this.project.set_text(doc, &state.read(cx).value());
+                if dirty != this.dirty {
+                    this.dirty = dirty;
+                    cx.notify();
+                }
+            }
+        });
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let opening = project.open_doc(path.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            // A file that is gone or no longer text leaves the tab empty; the notification area comes with the status bar.
+            let Some(Ok(snapshot)) = opening.await else { return };
+            this.update_in(cx, |this, window, cx| {
+                this.doc = Some(snapshot.id);
+                this.dirty = snapshot.dirty;
+                this.state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
+                // Setting the text is not an edit: the document is as the file is.
+                this.dirty = snapshot.dirty;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        Self { project, doc: None, path, name: name.into(), dirty: false, state, _change: change }
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
-        let save = self.project.save(self.doc);
+        let Some(doc) = self.doc else { return };
+        let save = self.project.save(doc);
         cx.spawn(async move |this, cx| {
             if let Some(Ok(true)) = save.await {
                 this.update(cx, |this, cx| {
@@ -84,6 +120,10 @@ impl Render for EditorPanel {
 impl BasePanel for EditorPanel {
     fn panel_name(&self) -> &'static str {
         "editor"
+    }
+
+    fn dump(&self, _: &App) -> PanelState {
+        PanelState { panel_name: "editor".into(), children: Vec::new(), info: PanelInfo::Panel(serde_json::json!({ "path": self.path })) }
     }
 }
 

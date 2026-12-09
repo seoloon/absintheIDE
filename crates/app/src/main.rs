@@ -28,7 +28,7 @@ fn main() {
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         editor::bind_keys(cx);
-        workbench::bind_keys(cx);
+        workbench::init(cx);
         // Closing the last window quits, except on macOS (the core's rule).
         if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {
             cx.on_window_closed(|cx, _| {
