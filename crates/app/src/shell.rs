@@ -457,6 +457,26 @@ impl Project {
         async move { reading.await.flatten() }
     }
 
+    /// The project's dependencies (`deps_list`, no network): refused in restricted mode (listing runs the managers).
+    pub fn deps_list(&self) -> impl std::future::Future<Output = Result<Vec<absinthe_project::deps::Section>, String>> + use<> {
+        let (fs, root, trusted) = (self.shell.fs.clone(), self.root.clone(), self.is_trusted());
+        let listing = self.shell.spawn(async move {
+            if !trusted {
+                return Err(absinthe_i18n::tr!("projectStore.trust_the_project_to_run").to_string());
+            }
+            let profile = absinthe_project::detect::detect(fs.as_ref(), &root).await;
+            Ok(absinthe_project::deps::list(fs.as_ref(), &root, &profile).await)
+        });
+        async move { listing.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
+    /// « Vérifier les mises à jour » (network): the registries' latest versions and the audits' problems.
+    pub fn deps_check(&self, sections: Vec<absinthe_project::deps::Section>, crates: Arc<absinthe_project::deps::registry::Crates>) -> impl std::future::Future<Output = Option<absinthe_project::deps::Checked>> + use<> {
+        let (root, trusted) = (self.root.clone(), self.is_trusted());
+        let checking = self.shell.spawn(async move { if trusted { Some(absinthe_project::deps::check(&root, &sections, crates).await) } else { None } });
+        async move { checking.await.flatten() }
+    }
+
     /// The repository's stashes and worktrees (the Git panel's lists), empty when Git cannot read them.
     pub fn git_lists(&self) -> impl std::future::Future<Output = (Vec<absinthe_git::refs::Stash>, Vec<absinthe_git::refs::Worktree>)> + use<> {
         let repo = self.git_repo();

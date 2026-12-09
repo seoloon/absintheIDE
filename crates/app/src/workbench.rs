@@ -1,7 +1,7 @@
 //! The project window: the dock (explorer, an editor per opened file, terminals), restored as it was left.
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use crate::windows;
 
 mod branches;
 mod chrome;
+mod deps_panel;
 mod git_panel;
 pub mod group;
 pub mod tab_menu;
@@ -42,6 +43,9 @@ actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCom
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
+
+/// The dependencies panel of a window, once there is one.
+type DepsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<deps_panel::DepsPanel>)>>>;
 
 /// The Git panel of a window, once there is one.
 type GitSlot = Rc<RefCell<Option<(PanelId, WeakEntity<git_panel::GitPanel>)>>>;
@@ -71,6 +75,7 @@ struct Restoring {
     settings: SettingsSlot,
     output: OutputSlot,
     git: GitSlot,
+    deps: DepsSlot,
     workbench: WeakEntity<Workbench>,
     profile: Profile,
 }
@@ -187,6 +192,15 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "dependencies", |_, window, cx| {
+        let (workbench, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.workbench.clone(), r.deps.clone())
+        };
+        let panel = cx.new(|cx| deps_panel::DepsPanel::new(workbench, window, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
+    });
     register_panel(cx, "output", |_, _, cx| {
         let (project, slot) = {
             let r = cx.global::<Restoring>();
@@ -218,6 +232,7 @@ pub struct Workbench {
     settings: SettingsSlot,
     output: OutputSlot,
     git_panel: GitSlot,
+    deps_panel: DepsSlot,
     profile: Profile,
     /// Git's status was read once (the Git panel says « Chargement… » before).
     git_ready: bool,
@@ -294,7 +309,8 @@ impl Workbench {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
         let (search, problems, explorer, settings, output, git_panel): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot, OutputSlot, GitSlot) = Default::default();
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), workbench: cx.weak_entity(), profile: profile.clone() });
+        let deps_panel = DepsSlot::default();
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -342,7 +358,7 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -644,6 +660,45 @@ impl Workbench {
                 *self.settings.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
                 add(&self.area, panel, DockPlacement::Center, None, window, cx);
             }
+        }
+    }
+
+    /// Shows « Dépendances » (the one already open, or a new one in the left dock).
+    fn show_deps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.deps_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        if let Some((id, _)) = shown {
+            self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            return;
+        }
+        let wb = cx.weak_entity();
+        let panel = cx.new(|cx| deps_panel::DepsPanel::new(wb, window, cx));
+        *self.deps_panel.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        // 360 px in the Tauri app (its columns need it): the side column widens, never narrows.
+        add(&self.area, panel, DockPlacement::Left, Some(px(360.)), window, cx);
+        self.area.update(cx, |a, cx| {
+            if a.dock_size(DockPlacement::Left).is_some_and(|w| w < px(358.)) {
+                a.set_dock_size(DockPlacement::Left, px(358.), window, cx);
+            }
+        });
+    }
+
+    fn deps_shown(&self, cx: &App) -> bool {
+        self.deps_panel.borrow().as_ref().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(_, e)| e.upgrade()).is_some_and(|e| e.read(cx).shown)
+    }
+
+    fn toggle_deps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.deps_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        match shown {
+            Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
+            _ => self.show_deps(window, cx),
+        }
+    }
+
+    /// A new terminal in `cwd` where `line` is typed (the dependency managers' commands), shown at the bottom.
+    fn typed_terminal(&mut self, cwd: &Path, line: String, window: &mut Window, cx: &mut Context<Self>) {
+        match TerminalPanel::open_typed(&self.project, cwd, line, cx) {
+            Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx),
+            Err(e) => crate::ui::dialog::fail(e, window, cx),
         }
     }
 

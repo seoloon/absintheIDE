@@ -290,7 +290,7 @@ impl Workbench {
         };
         let sep = || div().my_1().child(ui::rule_h(20., cx));
         let primary = theme.primary;
-        let (files, search, git) = (self.explorer_shown(cx), self.search_shown(cx), self.git_shown(cx));
+        let (files, search, git, deps) = (self.explorer_shown(cx), self.search_shown(cx), self.git_shown(cx), self.deps_shown(cx));
         v_flex()
             .w(px(48.))
             .flex_shrink_0()
@@ -316,7 +316,7 @@ impl Workbench {
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_git(window, cx)))
             })
             .child(sep())
-            .child(tool("act-deps", IconName::Package, absinthe_i18n::tr!("activityBar.dependencies"), None, false))
+            .child(tool("act-deps", IconName::Package, absinthe_i18n::tr!("activityBar.dependencies"), None, deps).on_click(cx.listener(|this, _, window, cx| this.toggle_deps(window, cx))))
             .child(tool("act-db", IconName::Database, absinthe_i18n::tr!("activityBar.databases"), None, false))
             .child(tool("act-docker", IconName::Container, "Docker", None, false))
             .child(tool("act-routes", IconName::Route, absinthe_i18n::tr!("activityBar.next_js_routes"), None, false))

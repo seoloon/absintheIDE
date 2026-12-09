@@ -79,6 +79,36 @@ impl TerminalPanel {
         Ok(cx.new(|cx| Self::attach(terminals, id, cx)))
     }
 
+    /// A new terminal in `cwd` where `line` is typed once the shell waits for input (`type_when_ready`): the
+    /// dependency managers' and the tools' commands, run where the user sees them.
+    pub fn open_typed(project: &Project, cwd: &std::path::Path, line: String, cx: &mut App) -> Result<Entity<Self>, String> {
+        let terminals = project.shell().terminals.clone();
+        let id = terminals.spawn(project.workspace, None, true, cwd, 80, 24)?;
+        let typing = terminals.clone();
+        // Runs on the shell's runtime whether or not its result is awaited.
+        let _ = project.shell().spawn(async move {
+            use absinthe_core::terminal::shell::ShellState;
+            let start = std::time::Instant::now();
+            let (mut seen, mut quiet_since) = (0, start);
+            while start.elapsed() < std::time::Duration::from_secs(15) {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                let Ok(n) = typing.bytes(id) else { return };
+                if typing.shell_state(id) == Ok(ShellState::Input) {
+                    break;
+                }
+                if n != seen {
+                    (seen, quiet_since) = (n, std::time::Instant::now());
+                } else if n > 0 && quiet_since.elapsed() >= std::time::Duration::from_millis(500) {
+                    break;
+                }
+            }
+            // In the same write: Ctrl+Home deletes the input before the cursor in PowerShell and cmd, Ctrl+U in zsh and bash.
+            let clear = if cfg!(windows) { "\x1b[1;5H" } else { "\x15" };
+            let _ = tokio::task::spawn_blocking(move || typing.write(id, format!("{clear}{line}\r").as_bytes())).await;
+        });
+        Ok(cx.new(|cx| Self::attach(terminals, id, cx)))
+    }
+
     fn attach(terminals: Arc<Terminals>, id: TermId, cx: &mut Context<Self>) -> Self {
         let term = Term::new(Config { scrolling_history: SCROLLBACK, ..Config::default() }, &Size { cols: 80, lines: 24 }, Proxy { terminals: terminals.clone(), id });
         let (tx, mut rx) = unbounded();
