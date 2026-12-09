@@ -5,15 +5,27 @@ use std::sync::{Arc, Mutex};
 use absinthe_core::app::App;
 use absinthe_core::changeset::diff;
 use absinthe_core::document::{DocId, DocSnapshot, Update};
+use absinthe_core::events::{CoreEvent, EventSink};
 use absinthe_core::fs::{DirEntry, Fs, LocalFs};
+use absinthe_core::ids::WindowId;
+use absinthe_core::terminal::Terminals;
 use absinthe_core::ids::WorkspaceId;
 use absinthe_core::persist::{RecentProject, Store};
+
+/// The core's events (a terminal's shell marks…) have no listener yet: panels read what they need from the core directly.
+struct IgnoreEvents;
+
+impl EventSink for IgnoreEvents {
+    fn to_window(&self, _: &WindowId, _: CoreEvent) {}
+    fn to_all(&self, _: CoreEvent) {}
+}
 
 /// The app's shared state: the core's runtime, files, saved state and open projects.
 pub struct Shell {
     rt: tokio::runtime::Runtime,
     pub fs: Arc<dyn Fs>,
     pub store: Store,
+    pub terminals: Arc<Terminals>,
     app: Mutex<App>,
 }
 
@@ -32,7 +44,9 @@ pub type Failure = String;
 impl Shell {
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
-        Arc::new(Self { rt, fs: Arc::new(LocalFs), store: Store::new(data_dir), app: Mutex::new(App::new()) })
+        // The shells' integration scripts live beside the settings (as in the Tauri app).
+        let terminals = Arc::new(Terminals::new(Arc::new(IgnoreEvents), data_dir.join("shell")));
+        Arc::new(Self { rt, fs: Arc::new(LocalFs), store: Store::new(data_dir), terminals, app: Mutex::new(App::new()) })
     }
 
     /// Opens `root` as a project (the same folder twice is the same project) and files it among the recent ones.
