@@ -254,28 +254,37 @@ impl Workbench {
             }))))
     }
 
-    /// The bar under the dock: the project's errors and warnings, a click opens the list.
+    /// The bar under the dock (jet-01): 32 px, 12 px from the sides, items of 24 px, 11.5 px text in the muted color.
     fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (errors, warnings) = self.counts;
         let theme = cx.theme().clone();
-        let count = |n: usize, color: Hsla, label: &str| h_flex().gap_1().items_center().child(div().size_2().rounded_full().bg(color)).child(format!("{n} {label}"));
+        let item = || h_flex().h_6().px_2().gap(px(6.)).items_center().flex_shrink_0().rounded(px(6.)).text_size(px(11.5)).text_color(theme.muted_foreground);
+        let button = |id: &'static str| item().id(id).cursor_pointer().hover(|s| s.bg(theme.list_hover).text_color(theme.foreground));
+        let restricted = self.restricted;
         h_flex()
-            .px_3()
-            .py_1()
-            .gap_3()
+            .h_8()
+            .flex_shrink_0()
+            .mx_3()
+            .gap_1()
             .items_center()
-            .border_t_1()
-            .border_color(theme.border)
-            .bg(theme.title_bar)
-            .text_color(theme.muted_foreground)
+            .overflow_hidden()
+            .children(restricted.then(|| {
+                button("status-restricted")
+                    .text_color(theme.warning)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dismissed = false;
+                        cx.notify();
+                    }))
+                    .child(Icon::new(IconName::ShieldAlert).size_3p5())
+                    .child(absinthe_i18n::tr!("statusBar.restricted_mode"))
+            }))
             .child(
-                h_flex()
-                    .id("status-problems")
-                    .gap_3()
-                    .cursor_pointer()
+                button("status-problems")
                     .on_click(cx.listener(|this, _, window, cx| this.show_problems(window, cx)))
-                    .child(count(errors, theme.danger, absinthe_i18n::tr!("problemsPanel.errors")))
-                    .child(count(warnings, theme.warning, absinthe_i18n::tr!("problemsPanel.warnings"))),
+                    .child(Icon::new(IconName::CircleX).size_3p5().text_color(theme.danger))
+                    .child(errors.to_string())
+                    .child(Icon::new(IconName::TriangleAlert).size_3p5().text_color(theme.warning))
+                    .child(warnings.to_string()),
             )
     }
 
