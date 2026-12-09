@@ -20,6 +20,7 @@ futures = "0.3.34"
 anyhow = "1"
 lsp-types = "0.97.0"
 absinthe-search = { path = "../search" }
+nucleo-matcher = "0.3.1"
 absinthe-project = { path = "../project" }
 absinthe-git = { path = "../git" }
 sysinfo = "0.40.5"
@@ -31,4 +32,4 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
 tempfile = "3.27.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }

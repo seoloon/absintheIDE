@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
-use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::*;
@@ -33,7 +32,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, ShowSearch, ShowExplorer]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer]);
 
 /// The search panel of a window, once there is one.
 type SearchSlot = Rc<RefCell<Option<(PanelId, WeakEntity<SearchPanel>)>>>;
@@ -95,7 +94,8 @@ fn handle<P: Panel>(panel: Entity<P>) -> Arc<dyn BasePanelView> {
 pub fn init(cx: &mut App) {
     // Backquote needs AltGr on AZERTY: the second binding is the one that works on every layout.
     cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench")),
-        KeyBinding::new("ctrl-k", CommandPalette, Some("Workbench")), KeyBinding::new("ctrl-shift-p", CommandPalette, Some("Workbench")),
+        KeyBinding::new("ctrl-k", CommandPalette, Some("Workbench")), KeyBinding::new("ctrl-p", QuickOpen, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-p", ShowCommands, Some("Workbench")), KeyBinding::new("ctrl-g", GoToLine, Some("Workbench")),
         KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
         KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
     ]);
@@ -186,6 +186,10 @@ pub struct Workbench {
     place: Rc<()>,
     /// The run configuration chosen in the title row (a script's id); the first one when none is.
     pub(super) chosen: Option<String>,
+    /// The palette, while open, and the focus it gives back when it closes.
+    palette: Option<Entity<crate::palette::Palette>>,
+    palette_return: Option<FocusHandle>,
+    _palette: Option<Subscription>,
 }
 
 /// The windows of each project, in the order they opened: « fenêtre 1/2 », « 2 fenêtres ».
@@ -269,7 +273,7 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, profile, git: None, _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, profile, git: None, _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -341,35 +345,124 @@ impl Workbench {
         let _ = window;
     }
 
-    /// Search over the commands, run with Enter; Escape closes it.
-    fn palette(&mut self, _: &CommandPalette, window: &mut Window, cx: &mut Context<Self>) {
-        let this = cx.weak_entity();
-        let state = cx.new(|cx| CommandState::new(window, cx));
-        // The commands, in the order of the list below.
-        let labels = [absinthe_i18n::tr!("activityBar.new_terminal"), absinthe_i18n::tr!("home.open_a_folder"), absinthe_i18n::tr!("problemsPanel.problems"), absinthe_i18n::tr!("searchPanel.search")];
-        window.open_dialog(cx, move |dialog, _, _| {
-            let (this, state, labels) = (this.clone(), state.clone(), labels);
-            dialog.w(px(560.)).close_button(false).content(move |content, _, _| {
-                let this = this.clone();
-                let items = labels.iter().map(|l| CommandItem::new().label(l.to_string())).collect::<Vec<_>>();
-                content.child(
-                    Command::new(&state)
-                        .items(items)
-                        .placeholder(absinthe_i18n::tr!("palette.search_or_run_a_command"))
-                        .empty(|_, _, _| absinthe_i18n::tr!("palette.no_result"))
-                        .on_confirm(move |at, window, cx| {
-                            window.close_dialog(cx);
-                            this.update(cx, |this, cx| match at.row {
-                                0 => this.new_terminal(&NewTerminal, window, cx),
-                                1 => this.open_folder(&OpenFolder, window, cx),
-                                2 => this.show_problems(window, cx),
-                                _ => this.show_search(&ShowSearch, window, cx),
-                            })
-                            .ok();
-                        }),
-                )
-            })
-        });
+    /// The palette (`openPalette`) on `tab`, its field holding `text`.
+    pub fn open_palette(&mut self, tab: &'static str, text: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let group = group::focused(window, cx).filter(|g| g.active_panel().is_some_and(|p| p.focus_handle(cx).contains_focused(window, cx)));
+        let active = group.as_ref().and_then(|g| g.active_panel().cloned());
+        let file = active.as_ref().and_then(|p| p.view().downcast::<EditorPanel>().ok()).map(|e| e.read(cx).path().to_path_buf());
+        let profile = self.profile.read(cx).clone().unwrap_or_default();
+        let ctx = crate::commands::Ctx {
+            editor: file.is_some(),
+            file,
+            has_tab: active.is_some(),
+            several_tabs: group.as_ref().is_some_and(|g| g.panels().len() > 1),
+            restricted: self.restricted,
+            cargo: profile.package_managers.iter().any(|m| matches!(m.kind, absinthe_project::detect::PmKind::Cargo)),
+            repo: self.git.is_some(),
+            staged: self.git.as_ref().is_some_and(|g| g.entries.iter().any(|e| !matches!(e.index, absinthe_git::status::Change::None | absinthe_git::status::Change::Untracked))),
+            chosen_task: self.chosen_script(cx).is_some(),
+            errors: self.counts.0 > 0,
+        };
+        let open_files: Vec<PathBuf> = self.editors.borrow().iter().filter(|(_, (id, _))| self.area.read(cx).panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
+        let opening = crate::palette::Opening {
+            workbench: cx.weak_entity(),
+            root: self.project.root.clone(),
+            project_name: self.project.name.clone(),
+            shell: self.project.shell().clone(),
+            ctx,
+            scripts: if self.restricted { Vec::new() } else { profile.scripts },
+            open_files,
+            tab,
+            text,
+        };
+        if self.palette.is_none() {
+            self.palette_return = window.focused(cx);
+        }
+        let palette = cx.new(|cx| crate::palette::Palette::new(opening, window, cx));
+        self._palette = Some(cx.subscribe_in(&palette, window, |this, _, _: &DismissEvent, window, cx| this.close_palette(window, cx)));
+        self.palette = Some(palette);
+        cx.notify();
+    }
+
+    pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.take().is_none() {
+            return;
+        }
+        self._palette = None;
+        match self.palette_return.take() {
+            Some(f) => window.focus(&f, cx),
+            None => window.focus(&self.focus, cx),
+        }
+        cx.notify();
+    }
+
+    /// What a palette command does (`commands.rs`).
+    pub fn run_act(&mut self, act: crate::commands::Act, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::commands::Act;
+        let group = group::focused(window, cx);
+        let active = group.as_ref().and_then(|g| g.active_panel().cloned());
+        let file = active.as_ref().and_then(|p| p.view().downcast::<EditorPanel>().ok()).map(|e| e.read(cx).path().to_path_buf());
+        let ids: Vec<PanelId> = group.as_ref().map(|g| g.panels().iter().map(|p| p.panel_id(cx)).collect()).unwrap_or_default();
+        let active_id = active.as_ref().map(|p| p.panel_id(cx));
+        let close = |which: Vec<PanelId>, window: &mut Window, cx: &mut Context<Self>| {
+            if let Some(g) = &group {
+                which.iter().for_each(|id| g.close(*id, window, cx));
+            }
+        };
+        match act {
+            Act::Palette(tab, text) => self.open_palette(tab, text, window, cx),
+            Act::Save => {
+                if let Some(p) = &active {
+                    p.focus_handle(cx).dispatch_action(&crate::editor::Save, window, cx);
+                }
+            }
+            Act::Reveal | Act::Explorer => self.show_explorer(window, cx),
+            Act::RevealOs => {
+                if let Some(f) = file {
+                    cx.reveal_path(&f);
+                }
+            }
+            Act::CopyPath => {
+                if let Some(f) = file {
+                    cx.write_to_clipboard(ClipboardItem::new_string(f.display().to_string()));
+                }
+            }
+            Act::CloseTab => close(active_id.into_iter().collect(), window, cx),
+            Act::CloseOthers => close(ids.into_iter().filter(|i| Some(*i) != active_id).collect(), window, cx),
+            Act::CloseAll => close(ids, window, cx),
+            Act::SplitRight | Act::SplitBelow => {
+                if let (Some(g), Some(id)) = (&group, active_id) {
+                    let at = if act == Act::SplitRight { gpui_kit::component::Placement::Right } else { gpui_kit::component::Placement::Bottom };
+                    let node = g.node();
+                    self.area.update(cx, |a, cx| a.split_at(node, id, at, window, cx));
+                }
+            }
+            Act::OpenProject => self.open_folder(&OpenFolder, window, cx),
+            Act::CloseProject => {
+                windows::open_home(self.project.shell().clone(), cx);
+                window.remove_window();
+            }
+            Act::ResetLayout => self.reset_layout(window, cx),
+            Act::Home => windows::open_home(self.project.shell().clone(), cx),
+            Act::NewWindow => self.new_window(cx),
+            Act::NewTerminal => self.new_terminal(&NewTerminal, window, cx),
+            Act::Search => self.show_search(&ShowSearch, window, cx),
+            Act::Problems => self.show_problems(window, cx),
+            Act::Pending => {}
+        }
+    }
+
+    /// `:N` of the palette: the active editor's line N.
+    pub fn go_to_line(&mut self, line: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = group::focused(window, cx).and_then(|g| g.active_panel().cloned()).and_then(|p| p.view().downcast::<EditorPanel>().ok());
+        if let Some(e) = editor {
+            e.update(cx, |e, cx| e.goto(line.saturating_sub(1), 0, window, cx));
+        }
+    }
+
+    /// A file of the palette, opened (or shown) in the editor.
+    pub fn open_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(path, None, window, cx);
     }
 
     /// Shows the search (the one already open, or a new one in the left dock) and focuses its field.
@@ -522,7 +615,10 @@ impl Render for Workbench {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_terminal))
             .on_action(cx.listener(Self::open_folder))
-            .on_action(cx.listener(Self::palette))
+            .on_action(cx.listener(|this, _: &CommandPalette, window, cx| this.open_palette("all", "", window, cx)))
+            .on_action(cx.listener(|this, _: &QuickOpen, window, cx| this.open_palette("files", "", window, cx)))
+            .on_action(cx.listener(|this, _: &ShowCommands, window, cx| this.open_palette("commands", "", window, cx)))
+            .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.open_palette("all", ":", window, cx)))
             .on_action(cx.listener(Self::show_search))
             .on_action(cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)))
             .size_full()
@@ -534,6 +630,7 @@ impl Render for Workbench {
             .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
             .child(self.status_bar(window, cx))
             .relative()
+            .children(crate::palette::overlay(&self.palette))
             .children(crate::ui::menu::overlay(window, cx))
             .children(crate::ui::dialog::overlay(window, cx))
     }

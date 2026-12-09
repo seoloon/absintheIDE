@@ -1,7 +1,10 @@
 //! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the home window.
+mod commands;
 mod editor;
 mod explorer;
 mod home;
+mod keymap;
+mod palette;
 mod problems;
 mod search_panel;
 mod servers;
@@ -62,6 +65,7 @@ impl gpui_kit::AssetSource for Assets {
             "brand/mark-lines.svg" => Ok(Some(include_bytes!("../assets/brand/mark-lines.svg").as_slice().into())),
             "brand/mark-drop.svg" => Ok(Some(include_bytes!("../assets/brand/mark-drop.svg").as_slice().into())),
             "brand/run-config.svg" => Ok(Some(include_bytes!("../assets/brand/run-config.svg").as_slice().into())),
+            "brand/play-outline.svg" => Ok(Some(include_bytes!("../assets/brand/play-outline.svg").as_slice().into())),
             "brand/play.svg" => Ok(Some(include_bytes!("../assets/brand/play.svg").as_slice().into())),
             "brand/stop.svg" => Ok(Some(include_bytes!("../assets/brand/stop.svg").as_slice().into())),
             "brand/history.svg" => Ok(Some(include_bytes!("../assets/brand/history.svg").as_slice().into())),
@@ -92,6 +96,7 @@ fn main() {
         gpui_kit::init(cx);
         design(settings.theme, cx);
         editor::bind_keys(cx);
+        palette::bind_keys(cx);
         ui::menu::bind_keys(cx);
         ui::dialog::bind_keys(cx);
         workbench::group::install(cx);

@@ -1,0 +1,184 @@
+//! The command registry of the Tauri app (`ui/src/commands/builtin.ts`), in its order: titles, categories, icons,
+//! shortcuts and when each applies. What a command does is an `Act` the workbench runs.
+use std::path::PathBuf;
+
+use absinthe_i18n::tr;
+use gpui_kit::assets::IconName;
+
+use crate::keymap;
+
+/// A Lucide icon of the bundled set, or one of the app's own (`brand/…`) where the set lacks it.
+#[derive(Clone, Copy)]
+pub enum Glyph {
+    Lucide(IconName),
+    Svg(&'static str),
+}
+
+/// What the window knows when the commands are listed (`Ctx` and the registry's `Deps`).
+#[derive(Default, Clone)]
+pub struct Ctx {
+    pub file: Option<PathBuf>,
+    /// The active panel is a code editor.
+    pub editor: bool,
+    pub has_tab: bool,
+    pub several_tabs: bool,
+    pub restricted: bool,
+    pub cargo: bool,
+    pub repo: bool,
+    pub staged: bool,
+    pub chosen_task: bool,
+    pub errors: bool,
+}
+
+/// What a command does, run by the workbench (`Workbench::run_act`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Act {
+    Palette(&'static str, &'static str),
+    Save,
+    Reveal,
+    RevealOs,
+    CopyPath,
+    CloseTab,
+    SplitRight,
+    SplitBelow,
+    CloseOthers,
+    CloseAll,
+    OpenProject,
+    CloseProject,
+    ResetLayout,
+    Home,
+    NewWindow,
+    NewTerminal,
+    Explorer,
+    Search,
+    Problems,
+    /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
+    Pending,
+}
+
+pub struct Command {
+    pub id: &'static str,
+    pub title: String,
+    pub category: String,
+    pub icon: Glyph,
+    /// The binding (`keymap.rs`) whose keys it shows.
+    pub shortcut: Option<&'static str>,
+    pub act: Act,
+}
+
+fn is_preview(file: &Option<PathBuf>) -> bool {
+    file.as_ref().and_then(|f| f.extension()).is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown") || e.eq_ignore_ascii_case("slint"))
+}
+
+fn is_slint(file: &Option<PathBuf>) -> bool {
+    file.as_ref().and_then(|f| f.extension()).is_some_and(|e| e.eq_ignore_ascii_case("slint"))
+}
+
+/// The commands that apply in `ctx`, in the registry's order.
+pub fn registered(ctx: &Ctx) -> Vec<Command> {
+    use Glyph::{Lucide as L, Svg};
+    use IconName as I;
+    let mut out = Vec::new();
+    let mut add = |when: bool, id: &'static str, title: Option<String>, category: String, icon: Glyph, shortcut: Option<&'static str>, act: Act| {
+        if when {
+            out.push(Command { id, title: title.unwrap_or_else(|| shortcut.map(keymap::title).unwrap_or_default()), category, icon, shortcut, act });
+        }
+    };
+    let (file, editor, tab) = (ctx.file.is_some(), ctx.editor, ctx.has_tab);
+    let pending = Act::Pending;
+    // Fichier et éditeur
+    add(file, "shortcut.save", None, tr!("builtin.file").to_string(), L(I::Save), Some("save"), Act::Save);
+    add(file, "shortcut.find", None, tr!("builtin.file").to_string(), L(I::Search), Some("find"), pending);
+    add(file, "file.goToLine", None, tr!("builtin.file").to_string(), L(I::ArrowDownToLine), Some("goToLine"), Act::Palette("all", ":"));
+    add(true, "file.quickOpen", None, tr!("builtin.file").to_string(), L(I::FileSearch), Some("quickOpen"), Act::Palette("files", ""));
+    add(true, "palette.commands", None, "Palette".into(), L(I::Command), Some("commands"), Act::Palette("commands", ""));
+    add(is_preview(&ctx.file), "shortcut.preview", None, tr!("builtin.file").to_string(), L(I::Eye), Some("preview"), pending);
+    add(file, "file.reveal", Some(tr!("builtin.reveal_in_the_ide_explorer").to_string()), tr!("builtin.file").to_string(), L(I::ListTree), None, Act::Reveal);
+    add(file, "file.revealOs", Some(tr!("builtin.reveal_in_the_system_file").to_string()), tr!("builtin.file").to_string(), L(I::FolderOpen), None, Act::RevealOs);
+    add(file, "file.copyPath", Some(tr!("builtin.copy_file_path").to_string()), tr!("builtin.file").to_string(), L(I::Copy), None, Act::CopyPath);
+    add(editor, "editor.toggleComment", None, tr!("builtin.editor").to_string(), L(I::MessageSquareCode), Some("toggleComment"), pending);
+    add(editor, "editor.toggleBreakpoint", None, tr!("builtin.debug").to_string(), L(I::CircleDot), Some("toggleBreakpoint"), pending);
+    // Onglets, projet, fenêtres
+    add(true, "shortcut.closeTab", None, tr!("builtin.tabs").to_string(), L(I::X), Some("closeTab"), Act::CloseTab);
+    add(true, "shortcut.nextTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowRight), Some("nextTab"), pending);
+    add(true, "shortcut.prevTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowLeft), Some("prevTab"), pending);
+    add(tab, "tab.splitRight", Some(tr!("builtin.split_right").to_string()), tr!("builtin.tabs").to_string(), L(I::Columns2), None, Act::SplitRight);
+    add(tab, "tab.splitBelow", Some(tr!("builtin.split_down").to_string()), tr!("builtin.tabs").to_string(), L(I::Rows2), None, Act::SplitBelow);
+    add(tab, "tab.detach", Some(tr!("builtin.detach_to_a_new_window").to_string()), tr!("builtin.tabs").to_string(), L(I::SquareArrowOutUpRight), None, pending);
+    add(ctx.several_tabs, "tab.closeOthers", Some(tr!("builtin.close_other_tabs").to_string()), tr!("builtin.tabs").to_string(), L(I::CopyX), None, Act::CloseOthers);
+    add(tab, "tab.closeAll", Some(tr!("builtin.close_all_tabs").to_string()), tr!("builtin.tabs").to_string(), L(I::SquareX), None, Act::CloseAll);
+    add(true, "shortcut.openProject", None, tr!("builtin.project").to_string(), L(I::FolderOpen), Some("openProject"), Act::OpenProject);
+    add(true, "project.close", Some(tr!("builtin.close_project").to_string()), tr!("builtin.project").to_string(), L(I::FolderX), None, Act::CloseProject);
+    add(ctx.restricted, "project.trust", Some(tr!("builtin.trust_project").to_string()), tr!("builtin.project").to_string(), L(I::ShieldCheck), None, pending);
+    add(!ctx.restricted, "project.untrust", Some(tr!("builtin.remove_trust").to_string()), tr!("builtin.project").to_string(), L(I::ShieldOff), None, pending);
+    add(true, "project.resetLayout", Some(tr!("builtin.reset_layout").to_string()), tr!("builtin.project").to_string(), L(I::LayoutDashboard), None, Act::ResetLayout);
+    add(true, "window.home", Some(tr!("builtin.open_home").to_string()), tr!("builtin.window").to_string(), L(I::House), None, Act::Home);
+    add(true, "shortcut.newWindow", None, tr!("builtin.window").to_string(), L(I::AppWindow), Some("newWindow"), Act::NewWindow);
+    // Terminal, réglages, affichage
+    add(true, "shortcut.newTerminal", None, "Terminal".into(), L(I::SquareTerminal), Some("newTerminal"), Act::NewTerminal);
+    add(true, "shortcut.settings", None, tr!("builtin.settings").to_string(), L(I::Settings2), Some("settings"), pending);
+    add(true, "settings.keys", Some(tr!("builtin.settings_shortcuts").to_string()), tr!("builtin.settings").to_string(), L(I::Keyboard), None, pending);
+    add(true, "settings.keybindingsFile", Some(tr!("builtin.open_keybindings_json").to_string()), tr!("builtin.settings").to_string(), L(I::FileBraces), None, pending);
+    add(true, "settings.updates", Some(tr!("builtin.check_for_updates").to_string()), tr!("builtin.settings").to_string(), L(I::CircleArrowUp), None, pending);
+    add(true, "settings.security", Some(tr!("builtin.settings_security").to_string()), tr!("builtin.settings").to_string(), L(I::ShieldCheck), None, pending);
+    add(true, "shortcut.pluginsPanel", None, tr!("builtin.settings").to_string(), L(I::Package), Some("pluginsPanel"), pending);
+    add(true, "shortcut.help", None, tr!("builtin.settings").to_string(), L(I::CircleQuestionMark), Some("help"), pending);
+    add(true, "help.diagnostics", Some(tr!("builtin.create_a_diagnostic_bundle").to_string()), tr!("builtin.settings").to_string(), L(I::FileSearch), None, pending);
+    add(true, "help.logs", Some(tr!("builtin.open_the_logs_folder").to_string()), tr!("builtin.settings").to_string(), L(I::FolderOpen), None, pending);
+    add(true, "view.files", Some(tr!("builtin.explorer").to_string()), tr!("builtin.view").to_string(), L(I::Files), None, Act::Explorer);
+    add(true, "shortcut.searchPanel", None, tr!("builtin.search").to_string(), L(I::Search), Some("searchPanel"), Act::Search);
+    add(true, "shortcut.depsPanel", None, tr!("builtin.view").to_string(), L(I::Package), Some("depsPanel"), pending);
+    add(true, "shortcut.dockerPanel", None, tr!("builtin.view").to_string(), L(I::Container), Some("dockerPanel"), pending);
+    add(true, "shortcut.dbPanel", None, tr!("builtin.view").to_string(), L(I::Database), Some("dbPanel"), pending);
+    add(true, "db.console", Some(tr!("builtin.databases_new_sql_console").to_string()), tr!("builtin.databases").to_string(), L(I::Database), None, pending);
+    add(!ctx.restricted, "deps.check", Some(tr!("builtin.dependencies_check_for_updates").to_string()), tr!("builtin.dependencies").to_string(), L(I::CloudDownload), None, pending);
+    add(true, "shortcut.problems", None, tr!("builtin.view").to_string(), L(I::CircleAlert), Some("problems"), Act::Problems);
+    add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, pending);
+    add(true, "view.routes", Some(tr!("builtin.next_js_routes").to_string()), tr!("builtin.view").to_string(), L(I::Route), None, pending);
+    add(true, "view.debug", Some(tr!("builtin.run_and_debug").to_string()), tr!("builtin.view").to_string(), L(I::Bug), None, pending);
+    add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, pending);
+    add(ctx.cargo, "view.cargo", Some(tr!("builtin.cargo_panel").to_string()), tr!("builtin.view").to_string(), L(I::Hammer), None, pending);
+    // Langage: quickFix and completion in any editor, the others need a server (none attached in the GPUI app's list yet).
+    for (id, icon, shortcut) in [("lsp.quickFix", I::Wand, "quickFix"), ("lsp.completion", I::TextCursorInput, "completion")] {
+        add(editor, id, None, tr!("builtin.language").to_string(), L(icon), Some(shortcut), pending);
+    }
+    // Cargo
+    add(ctx.cargo, "shortcut.cargoBuild", None, "Cargo".into(), L(I::Hammer), Some("cargoBuild"), pending);
+    add(ctx.cargo || is_slint(&ctx.file), "cargo.check", Some(tr!("builtin.validate_cargo_check").to_string()), "Cargo".into(), L(I::Wrench), None, pending);
+    add(ctx.cargo, "cargo.clippy", Some(tr!("builtin.check_with_clippy").to_string()), "Cargo".into(), L(I::ShieldCheck), None, pending);
+    add(ctx.cargo, "cargo.stop", Some(tr!("builtin.stop_cargo").to_string()), "Cargo".into(), L(I::OctagonX), None, pending);
+    // Débogage: no session runs.
+    add(true, "debug.start", None, tr!("builtin.debug").to_string(), L(I::Bug), Some("debugStart"), pending);
+    add(true, "debug.run", None, tr!("builtin.debug").to_string(), L(I::Play), Some("debugRun"), pending);
+    // Git
+    add(true, "shortcut.gitPanel", None, "Git".into(), L(I::GitBranch), Some("gitPanel"), pending);
+    add(true, "git.history", None, "Git".into(), Svg("brand/history.svg"), Some("gitHistory"), pending);
+    add(ctx.repo && ctx.staged, "git.commit", Some(tr!("builtin.git_commit_staged_files").to_string()), "Git".into(), L(I::GitCommitHorizontal), None, pending);
+    for (id, title, icon) in [("git.fetch", "Git : fetch", I::Download), ("git.pull", "Git : pull", I::ArrowDown), ("git.push", "Git : push", I::ArrowUp), ("git.stash", "Git : stash", I::Archive)] {
+        add(ctx.repo, id, Some(title.into()), "Git".into(), L(icon), None, pending);
+    }
+    add(ctx.repo, "git.branch", Some(tr!("builtin.git_new_branch").to_string()), "Git".into(), L(I::GitBranchPlus), None, pending);
+    add(ctx.repo, "git.output", Some(tr!("builtin.open_git_output").to_string()), "Git".into(), L(I::Braces), None, pending);
+    // Tâches
+    add(ctx.chosen_task, "task.run", None, tr!("builtin.tasks").to_string(), L(I::Play), Some("runTask"), pending);
+    // Agents
+    add(true, "shortcut.agentsDashboard", None, "Agents".into(), L(I::Sparkles), Some("agentsDashboard"), pending);
+    add(true, "shortcut.askAgent", None, "Agents".into(), L(I::MessageSquarePlus), Some("askAgent"), pending);
+    add(!ctx.restricted && ctx.errors, "agents.fixErrors", Some(tr!("builtin.agents_fix_project_errors").to_string()), "Agents".into(), L(I::Sparkles), None, pending);
+    add(true, "agents.layout", Some(tr!("builtin.agents_agents_layout_sessions_conversation").to_string()), "Agents".into(), L(I::LayoutDashboard), None, pending);
+    add(true, "agents.layoutCode", Some(tr!("builtin.agents_code_layout").to_string()), "Agents".into(), L(I::LayoutDashboard), None, Act::ResetLayout);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_a_file_the_list_starts_as_the_tauri_app_s() {
+        absinthe_i18n::set_language("fr");
+        let list = registered(&Ctx::default());
+        let titles: Vec<_> = list.iter().take(3).map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, ["Aller au fichier", "Afficher toutes les commandes", "Fermer l’onglet"]);
+    }
+}

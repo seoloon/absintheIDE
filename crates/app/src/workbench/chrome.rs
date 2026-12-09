@@ -5,7 +5,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{CommandPalette, NewTerminal, Workbench};
+use super::{NewTerminal, Workbench};
 use crate::ui::menu::{self, Entry};
 use crate::ui::{self, icon, tip};
 use crate::welcome::mark;
@@ -177,7 +177,7 @@ impl Workbench {
                 .text_color(theme.muted_foreground)
                 .hover(|s| s.text_color(theme.foreground))
                 .tooltip(tip(absinthe_i18n::tr!("titleRow.palette_hint"), Some(PALETTE_KEYS)))
-                .on_click(cx.listener(|this, _, window, cx| this.palette(&CommandPalette, window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.open_palette("all", "", window, cx)))
                 .child(icon(IconName::Search, 16.).flex_shrink_0())
                 .child(div().flex_1().min_w_0().truncate().child(absinthe_i18n::tr!("titleRow.search_or_run_a_command")))
                 .child(ui::keys(PALETTE_KEYS, cx)),
@@ -467,7 +467,7 @@ impl Workbench {
 
 impl Workbench {
     /// The chosen script, else the first (`resolveChoice`).
-    fn chosen_script(&self, cx: &App) -> Option<absinthe_project::detect::Script> {
+    pub(super) fn chosen_script(&self, cx: &App) -> Option<absinthe_project::detect::Script> {
         let scripts = &self.profile.read(cx).as_ref()?.scripts;
         self.chosen.as_ref().and_then(|id| scripts.iter().find(|s| &s.id == id)).or(scripts.first()).cloned()
     }

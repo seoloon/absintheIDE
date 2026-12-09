@@ -84,6 +84,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "lsp-types",
+ "nucleo-matcher",
  "serde_json",
  "sysinfo 0.40.5",
  "tempfile",

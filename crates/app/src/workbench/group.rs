@@ -19,6 +19,16 @@ pub fn install(cx: &mut App) {
     cx.set_global(GroupActions(Rc::new(|group, window, cx| actions(group, window, cx).into_any_element())));
 }
 
+/// Each window's group whose tab has the focus, as last drawn: what the palette's tab commands act on.
+#[derive(Default)]
+pub struct Focused(pub std::collections::HashMap<AnyWindowHandle, TabGroupContext>);
+
+impl Global for Focused {}
+
+pub fn focused(window: &Window, cx: &App) -> Option<TabGroupContext> {
+    cx.try_global::<Focused>()?.0.get(&window.window_handle()).cloned()
+}
+
 /// An `IconButton size="sm"`: 16 px, its icon 14 px, ghost; dimmed and inert when disabled.
 fn button(id: &'static str, name: IconName, label: String, shortcut: Option<&'static str>, disabled: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
@@ -38,9 +48,12 @@ fn button(id: &'static str, name: IconName, label: String, shortcut: Option<&'st
         .child(icon(name, 14.))
 }
 
-fn actions(group: &TabGroupContext, _: &mut Window, cx: &mut App) -> Div {
+fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     let row = h_flex().h_full().items_center().gap(px(2.)).pr(px(6.));
     let Some(active) = group.active_panel().cloned() else { return row };
+    if active.focus_handle(cx).contains_focused(window, cx) {
+        cx.default_global::<Focused>().0.insert(window.window_handle(), group.clone());
+    }
     let panels: Vec<_> = group.panels().iter().map(|p| (p.panel_id(cx), p.panel_name(cx))).collect();
     let name = active.panel_name(cx);
     let active_id = active.panel_id(cx);
