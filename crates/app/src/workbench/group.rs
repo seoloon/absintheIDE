@@ -25,6 +25,18 @@ pub struct Focused(pub std::collections::HashMap<AnyWindowHandle, TabGroupContex
 
 impl Global for Focused {}
 
+/// Each window's last focused editor tab: the status bar keeps showing it while the focus is elsewhere.
+#[derive(Default)]
+pub struct LastEditor(pub std::collections::HashMap<AnyWindowHandle, std::sync::Arc<dyn gpui_kit::component::dock::BasePanelView>>);
+
+impl Global for LastEditor {}
+
+/// Each group's active tab as last drawn, to see an editor become active (its status replaces the shown one).
+#[derive(Default)]
+struct Shown(std::collections::HashMap<(AnyWindowHandle, gpui_kit::component::dock::NodeId), gpui_kit::component::dock::PanelId>);
+
+impl Global for Shown {}
+
 pub fn focused(window: &Window, cx: &App) -> Option<TabGroupContext> {
     cx.try_global::<Focused>()?.0.get(&window.window_handle()).cloned()
 }
@@ -53,6 +65,13 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     let Some(active) = group.active_panel().cloned() else { return row };
     if active.focus_handle(cx).contains_focused(window, cx) {
         cx.default_global::<Focused>().0.insert(window.window_handle(), group.clone());
+    }
+    // `setEditorStatus`: the editor that last became active, or was focused, is the one the status bar shows.
+    let key = (window.window_handle(), group.node());
+    let id = active.panel_id(cx);
+    let became = cx.default_global::<Shown>().0.insert(key, id) != Some(id);
+    if active.panel_name(cx) == "editor" && (became || active.focus_handle(cx).contains_focused(window, cx)) {
+        cx.default_global::<LastEditor>().0.insert(window.window_handle(), active.clone());
     }
     let panels: Vec<_> = group.panels().iter().map(|p| (p.panel_id(cx), p.panel_name(cx))).collect();
     let name = active.panel_name(cx);

@@ -349,18 +349,42 @@ impl Workbench {
             .gap_1()
             .items_center()
             .overflow_hidden()
+            // « Mode restreint » (`TrustBadge`): the banner's choice, from the status bar.
             .when(self.restricted, |s| {
-                s.child(
+                let this = cx.weak_entity();
+                let parent = self.project.parent();
+                s.child(menu::dropdown(
                     button("status-restricted")
                         .text_color(t.accent_2)
                         .tooltip(tip(absinthe_i18n::tr!("statusBar.the_project_s_code_is"), None::<&str>))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.dismissed = false;
-                            cx.notify();
-                        }))
                         .child(icon(IconName::ShieldAlert, 14.))
                         .child(absinthe_i18n::tr!("statusBar.restricted_mode")),
-                )
+                    false,
+                    move |_, _| {
+                        let trust = |parent: bool| {
+                            let this = this.clone();
+                            move |_: &mut Window, cx: &mut App| {
+                                this.update(cx, |w, cx| w.grant_trust(parent, cx)).ok();
+                            }
+                        };
+                        let mut items = vec![Entry::item(absinthe_i18n::tr!("statusBar.trust"), trust(false)).icon(IconName::ShieldCheck)];
+                        if let Some(p) = &parent {
+                            items.push(Entry::item(absinthe_i18n::tr!("statusBar.trust_the_parent_folder", parent = p), trust(true)).icon(IconName::ShieldCheck));
+                        }
+                        let this = this.clone();
+                        items.push(
+                            Entry::item(absinthe_i18n::tr!("statusBar.stay_in_restricted_mode"), move |_, cx| {
+                                this.update(cx, |w, cx| {
+                                    w.dismissed = true;
+                                    cx.notify();
+                                })
+                                .ok();
+                            })
+                            .icon(IconName::Shield),
+                        );
+                        items
+                    },
+                ))
             })
             .children(self.branch_name("statusBar").map(|branch| {
                 let trigger = button("status-branch")
@@ -373,7 +397,8 @@ impl Workbench {
             .children(self.git.as_ref().filter(|g| g.upstream.is_some()).map(|g| {
                 let (ahead, behind) = (g.ahead, g.behind);
                 let upstream = g.upstream.clone().unwrap_or_default();
-                // shortcut: Pull and Push run git's write operations in the Tauri app; they arrive with the Git panel (step 3).
+                let this = cx.weak_entity();
+                let lease = self.project.shell().store.load_settings().git_force_with_lease;
                 menu::dropdown(
                     button("status-sync")
                         .tooltip(tip(absinthe_i18n::tr!("statusBar.commit_s_to_push_to", ahead = ahead, behind = behind, upstream = upstream), None::<&str>))
@@ -383,9 +408,15 @@ impl Workbench {
                         .child(behind.to_string()),
                     false,
                     move |_, _| {
+                        let op = |op: absinthe_git::write::GitOp| {
+                            let this = this.clone();
+                            move |window: &mut Window, cx: &mut App| {
+                                this.update(cx, |w, cx| w.run_op(op.clone(), window, cx)).ok();
+                            }
+                        };
                         vec![
-                            Entry::item(absinthe_i18n::tr!("statusBar.pull_to_fetch", behind = behind), |_, _| {}).icon(IconName::ArrowDown),
-                            Entry::item(absinthe_i18n::tr!("statusBar.push_to_send", ahead = ahead), |_, _| {}).icon(IconName::ArrowUp),
+                            Entry::item(absinthe_i18n::tr!("statusBar.pull_to_fetch", behind = behind), op(absinthe_git::write::GitOp::Pull { remote: None, strategy: None })).icon(IconName::ArrowDown),
+                            Entry::item(absinthe_i18n::tr!("statusBar.push_to_send", ahead = ahead), op(absinthe_git::write::GitOp::Push { remote: None, set_upstream: false, force_with_lease: lease })).icon(IconName::ArrowUp),
                         ]
                     },
                 )
@@ -400,6 +431,16 @@ impl Workbench {
                     .child(warnings.to_string()),
             )
             .child(div().flex_1())
+            // The focused editor's cursor, indentation, encoding, line ending and language.
+            .children(self.editor_status(window, cx).map(|(line, col, indent, eol, language)| {
+                h_flex()
+                    .gap_1()
+                    .child(item().child(format!("Ln {line}, Col {col}")))
+                    .child(item().child(indent))
+                    .child(item().child("UTF-8"))
+                    .child(item().child(eol))
+                    .child(item().child(language))
+            }))
             .child(item().child(icon(IconName::Monitor, 14.)).child(format!("{screen} {} {index}/{count}", absinthe_i18n::tr!("statusBar.window"))))
             .children(self.memory.as_ref().map(|m| {
                 let parts = m.parts.clone();

@@ -34,6 +34,8 @@ pub struct EditorPanel {
     _diagnostics: Option<Task<()>>,
     /// The core gets the text once typing pauses (copying a 10 MB text per keystroke cost ~15 ms).
     syncing: Option<Task<()>>,
+    /// "LF" or "CRLF", as the file is written (the status bar).
+    line_ending: &'static str,
 }
 
 /// LSP `Diagnostic[]` as the editor's diagnostics.
@@ -84,6 +86,27 @@ fn language_of(path: &Path, size: u64) -> &'static str {
     }
 }
 
+/// `languageName`: the language's name for the status bar.
+fn language_name(path: &Path) -> String {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
+    let name = match ext.as_str() {
+        "rs" => "Rust",
+        "ts" => "TypeScript",
+        "tsx" => "TypeScript JSX",
+        "js" | "mjs" | "cjs" => "JavaScript",
+        "jsx" => "JavaScript JSX",
+        "json" => "JSON",
+        "css" => "CSS",
+        "html" | "htm" => "HTML",
+        "md" | "markdown" => "Markdown",
+        "yaml" | "yml" => "YAML",
+        "toml" => "TOML",
+        "slint" => "Slint",
+        _ => return absinthe_i18n::tr!("languages.plain_text").to_string(),
+    };
+    name.to_string()
+}
+
 impl EditorPanel {
     pub fn new(project: Project, path: &Path, snapshot: DocSnapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(path, snapshot.text.len() as u64);
@@ -97,7 +120,7 @@ impl EditorPanel {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
         attach_servers(&state, &project, path, &shared_doc, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending };
         this.follow_diagnostics(cx);
         this
     }
@@ -123,6 +146,15 @@ impl EditorPanel {
     }
 
     /// Puts the cursor at `line`, `column` (0-based, as the servers say them) and focuses the editor.
+    /// What the status bar shows of this editor (`setEditorStatus`): line and column (1-based), indentation, line
+    /// ending, language.
+    pub fn status(&self, cx: &App) -> (u32, u32, String, &'static str, String) {
+        let at = self.state.read(cx).cursor_position();
+        // shortcut: the GPUI editor indents with its default (2 spaces), as CodeMirror's default unit does.
+        let indent = absinthe_i18n::tr!("editorPanel.spaces", length = 2);
+        (at.line + 1, at.character + 1, indent, self.line_ending, language_name(&self.path))
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -181,6 +213,7 @@ impl EditorPanel {
                 this.doc = Some(snapshot.id);
                 this.shared_doc.set(Some(snapshot.id));
                 this.dirty = snapshot.dirty;
+                this.line_ending = snapshot.line_ending;
                 this.state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
                 // Setting the text is not an edit: the document is as the file is.
                 this.dirty = snapshot.dirty;
@@ -191,7 +224,7 @@ impl EditorPanel {
         .detach();
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
         attach_servers(&state, &project, &path, &shared_doc, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF" };
         this.follow_diagnostics(cx);
         this
     }

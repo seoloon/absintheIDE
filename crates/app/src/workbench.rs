@@ -323,20 +323,28 @@ impl Workbench {
         }
     }
 
+    /// « Faire confiance » (to the project, or its parent folder): Git and the tasks come back.
+    pub(super) fn grant_trust(&mut self, parent: bool, cx: &mut Context<Self>) {
+        self.project.trust(parent);
+        self.restricted = false;
+        self.read_git(cx);
+        cx.notify();
+    }
+
+    /// The focused editor's status (`editorStatus`), when the focused tab is an editor.
+    pub(super) fn editor_status(&self, window: &Window, cx: &App) -> Option<(u32, u32, String, &'static str, String)> {
+        let last = cx.try_global::<group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
+        let editor = last.filter(|p| self.area.read(cx).panel(p.panel_id(cx)).is_some())?.view().downcast::<EditorPanel>().ok()?;
+        Some(editor.read(cx).status(cx))
+    }
+
     /// Restricted mode (`TrustBanner.tsx`): what it cuts, and the choice; a strip above the panels, not a dialog.
     /// « Rester en mode restreint » closes it, the status bar's badge stays.
     fn banner(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         use crate::ui::{button, icon, tip, Variant};
         let t = crate::style::tokens(cx);
         let muted = cx.theme().muted_foreground;
-        let trust = |parent: bool| {
-            cx.listener(move |this, _, _, cx| {
-                this.project.trust(parent);
-                this.restricted = false;
-                this.read_git(cx);
-                cx.notify();
-            })
-        };
+        let trust = |parent: bool| cx.listener(move |this, _, _, cx| this.grant_trust(parent, cx));
         let rust = self.profile.read(cx).as_ref().is_some_and(|p| p.package_managers.iter().any(|m| matches!(m.kind, absinthe_project::detect::PmKind::Cargo)));
         let rest = format!(
             " {}{} {}",
