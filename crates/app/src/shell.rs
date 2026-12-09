@@ -428,13 +428,13 @@ impl Project {
         }
     }
 
-    /// The repository's status and its branches (local and remote).
-    pub fn git_status(&self) -> impl std::future::Future<Output = Option<(absinthe_git::status::Status, Vec<absinthe_git::refs::Branch>)>> + use<> {
+    /// The repository's status, its branches (local and remote) and its work tree (the status's paths are relative to it).
+    pub fn git_status(&self) -> impl std::future::Future<Output = Option<(absinthe_git::status::Status, Vec<absinthe_git::refs::Branch>, PathBuf)>> + use<> {
         let repo = self.git_repo();
         let reading = self.shell.spawn(async move {
             let repo = repo.await?;
             let status = repo.status().await.ok()?;
-            Some((status, repo.branches().await.unwrap_or_default()))
+            Some((status, repo.branches().await.unwrap_or_default(), repo.root.clone()))
         });
         async move { reading.await.flatten() }
     }
@@ -461,6 +461,38 @@ impl Project {
     pub fn read_dir(&self, dir: &Path) -> impl std::future::Future<Output = Option<std::io::Result<Vec<DirEntry>>>> + use<> {
         let (fs, dir) = (self.shell.fs.clone(), dir.to_path_buf());
         self.shell.spawn(async move { fs.read_dir(&dir).await })
+    }
+
+    /// « Nouveau fichier » / « Nouveau dossier »: `path` must be in the project (`confined`).
+    pub fn create(&self, path: &Path, dir: bool) -> impl std::future::Future<Output = Option<std::io::Result<()>>> + use<> {
+        let (fs, path, inside) = (self.shell.fs.clone(), path.to_path_buf(), path.starts_with(&self.root) && path != self.root);
+        self.shell.spawn(async move {
+            if !inside {
+                return Err(std::io::Error::other("outside the project"));
+            }
+            if dir { fs.create_dir(&path).await } else { fs.create_file(&path).await }
+        })
+    }
+
+    /// « Renommer » (`rename_path`): both paths in the project, not its root, and no open document under `from`.
+    pub fn rename(&self, from: &Path, to: &Path) -> impl std::future::Future<Output = Option<Result<(), String>>> + use<> {
+        let movable = |p: &Path| p.starts_with(&self.root) && p != self.root;
+        let refused = if !movable(from) || !movable(to) {
+            Some(absinthe_i18n::tr!("rs.app.projects.cannot_rename_or_delete_the").to_string())
+        } else {
+            let app = self.shell.app.lock().unwrap();
+            app.workspace(self.workspace).filter(|w| w.docs.iter().any(|d| d.path.starts_with(from))).map(|_| {
+                let name = from.file_name().map_or_else(|| from.display().to_string(), |n| n.to_string_lossy().into_owned());
+                absinthe_i18n::tr!("rs.app.projects.first_close_the_open_files", name = name)
+            })
+        };
+        let (fs, from, to) = (self.shell.fs.clone(), from.to_path_buf(), to.to_path_buf());
+        self.shell.spawn(async move {
+            if let Some(why) = refused {
+                return Err(why);
+            }
+            fs.rename(&from, &to).await.map_err(|e| format!("{} : {e}", to.display()))
+        })
     }
 
     /// « Mettre à la corbeille »: a path of the project, to the system's trash.

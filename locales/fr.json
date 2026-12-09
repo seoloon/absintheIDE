@@ -1767,6 +1767,7 @@
   "rs.app.project.project_closed": "projet fermé",
   "rs.app.project.window_without_a_project": "fenêtre sans projet",
   "rs.app.projects.cannot_rename_or_delete_the": "impossible de renommer ou supprimer la racine du projet",
+  "rs.app.projects.name_refused": "nom refusé : {name}",
   "rs.app.projects.first_close_the_open_files": "Fermez d'abord les fichiers ouverts de « {name} ».",
   "rs.app.projects.is_at_the_root_of": "{a0} est à la racine d’un disque : le disque entier ne devient pas un projet. Placez le fichier dans un dossier.",
   "rs.app.projects.is_not_a_folder": "{a0} n'est pas un dossier",

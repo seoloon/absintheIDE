@@ -1767,6 +1767,7 @@
   "rs.app.project.project_closed": "project closed",
   "rs.app.project.window_without_a_project": "window without a project",
   "rs.app.projects.cannot_rename_or_delete_the": "cannot rename or delete the project root",
+  "rs.app.projects.name_refused": "name refused: {name}",
   "rs.app.projects.first_close_the_open_files": "First close the open files of “{name}”.",
   "rs.app.projects.is_at_the_root_of": "{a0} is at the root of a drive: the whole drive does not become a project. Put the file in a folder.",
   "rs.app.projects.is_not_a_folder": "{a0} is not a folder",

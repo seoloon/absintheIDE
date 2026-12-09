@@ -311,10 +311,15 @@ impl Workbench {
     fn read_git(&mut self, cx: &mut Context<Self>) {
         let reading = self.project.git_status();
         cx.spawn(async move |this, cx| {
-            let (status, branches) = reading.await.map_or((None, Vec::new()), |(s, b)| (Some(s), b));
+            let (status, branches, root) = reading.await.map_or((None, Vec::new(), None), |(s, b, r)| (Some(s), b, Some(r)));
             this.update(cx, |this, cx| {
                 this.branches = branches;
                 if this.git != status {
+                    // The explorer colours the changed files.
+                    if let Some(explorer) = this.explorer.borrow().as_ref().and_then(|(_, e)| e.upgrade()) {
+                        let shown = status.clone().zip(root);
+                        explorer.update(cx, |e, cx| e.set_git(shown, cx));
+                    }
                     this.git = status;
                     cx.notify();
                 }
