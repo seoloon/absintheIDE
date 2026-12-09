@@ -37,6 +37,7 @@ pub enum Act {
     Save,
     /// The active editor's search bar.
     Find,
+    ToggleComment,
     Reveal,
     RevealOs,
     CopyPath,
@@ -63,6 +64,8 @@ pub enum Act {
     Deps,
     Docker,
     RunTask,
+    NextTab,
+    PrevTab,
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -107,12 +110,12 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(file, "file.reveal", Some(tr!("builtin.reveal_in_the_ide_explorer").to_string()), tr!("builtin.file").to_string(), L(I::ListTree), None, Act::Reveal);
     add(file, "file.revealOs", Some(tr!("builtin.reveal_in_the_system_file").to_string()), tr!("builtin.file").to_string(), L(I::FolderOpen), None, Act::RevealOs);
     add(file, "file.copyPath", Some(tr!("builtin.copy_file_path").to_string()), tr!("builtin.file").to_string(), L(I::Copy), None, Act::CopyPath);
-    add(editor, "editor.toggleComment", None, tr!("builtin.editor").to_string(), L(I::MessageSquareCode), Some("toggleComment"), pending);
+    add(editor, "editor.toggleComment", None, tr!("builtin.editor").to_string(), L(I::MessageSquareCode), Some("toggleComment"), Act::ToggleComment);
     add(editor, "editor.toggleBreakpoint", None, tr!("builtin.debug").to_string(), L(I::CircleDot), Some("toggleBreakpoint"), pending);
     // Onglets, projet, fenêtres
     add(true, "shortcut.closeTab", None, tr!("builtin.tabs").to_string(), L(I::X), Some("closeTab"), Act::CloseTab);
-    add(true, "shortcut.nextTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowRight), Some("nextTab"), pending);
-    add(true, "shortcut.prevTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowLeft), Some("prevTab"), pending);
+    add(true, "shortcut.nextTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowRight), Some("nextTab"), Act::NextTab);
+    add(true, "shortcut.prevTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowLeft), Some("prevTab"), Act::PrevTab);
     add(tab, "tab.splitRight", Some(tr!("builtin.split_right").to_string()), tr!("builtin.tabs").to_string(), L(I::Columns2), None, Act::SplitRight);
     add(tab, "tab.splitBelow", Some(tr!("builtin.split_down").to_string()), tr!("builtin.tabs").to_string(), L(I::Rows2), None, Act::SplitBelow);
     add(tab, "tab.detach", Some(tr!("builtin.detach_to_a_new_window").to_string()), tr!("builtin.tabs").to_string(), L(I::SquareArrowOutUpRight), None, pending);

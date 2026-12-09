@@ -40,7 +40,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, RunTask, StopTask]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, RunTask, StopTask, NextTab, PrevTab]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -133,6 +133,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", ShowDocker, Some("Workbench")),
         KeyBinding::new("shift-f10", RunTask, Some("Workbench")),
         KeyBinding::new("ctrl-f2", StopTask, Some("Workbench")),
+        KeyBinding::new("ctrl-tab", NextTab, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Workbench")),
     ]);
     // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
     if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
@@ -575,6 +577,11 @@ impl Workbench {
                     p.focus_handle(cx).dispatch_action(&crate::editor::Save, window, cx);
                 }
             }
+            Act::ToggleComment => {
+                if let Some(p) = &active {
+                    p.focus_handle(cx).dispatch_action(&crate::editor::ToggleComment, window, cx);
+                }
+            }
             Act::Find => {
                 if let Some(p) = &active {
                     p.focus_handle(cx).dispatch_action(&gpui_kit::component::input::Search, window, cx);
@@ -631,6 +638,8 @@ impl Workbench {
             Act::Deps => self.show_deps(window, cx),
             Act::Docker => self.show_docker(window, cx),
             Act::RunTask => self.run_task(None, window, cx),
+            Act::NextTab => self.cycle_tab(1, window, cx),
+            Act::PrevTab => self.cycle_tab(-1, window, cx),
             Act::Pending => {}
         }
     }
@@ -804,6 +813,21 @@ impl Workbench {
     pub(super) fn stop_target(&self, cx: &App) -> Option<String> {
         let chosen = self.chosen_script(cx).map(|s| s.id).filter(|id| self.project.task_running(id).is_some());
         chosen.or_else(|| self.started.iter().rev().find(|id| self.project.task_running(id).is_some()).cloned())
+    }
+
+    /// `Ctrl+Tab` / `Ctrl+Maj+Tab`: the next (or previous) tab of the active group, round.
+    fn cycle_tab(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(g) = group::focused(window, cx) else { return };
+        let n = g.panels().len() as isize;
+        if n < 2 {
+            return;
+        }
+        let ix = (g.active_ix() as isize + step).rem_euclid(n) as usize;
+        let id = g.panels()[ix].panel_id(cx);
+        self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+        if let Some(p) = g.panels().get(ix) {
+            p.focus_handle(cx).focus(window, cx);
+        }
     }
 
     /// ■ (`Ctrl+F2`).
@@ -1014,6 +1038,8 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &ShowDocker, window, cx| this.show_docker(window, cx)))
             .on_action(cx.listener(|this, _: &RunTask, window, cx| this.run_task(None, window, cx)))
             .on_action(cx.listener(|this, _: &StopTask, _, cx| this.stop_task(cx)))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle_tab(-1, window, cx)))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
             .line_height(relative(1.5))

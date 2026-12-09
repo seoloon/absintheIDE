@@ -16,10 +16,60 @@ use gpui_kit::*;
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
-actions!(editor, [Save]);
+actions!(editor, [Save, ToggleComment]);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("ctrl-s", Save, Some("EditorPanel")), KeyBinding::new("cmd-s", Save, Some("EditorPanel"))]);
+    // `Ctrl+/` at the place of US `/` (`Ctrl+!` in AZERTY), as keymap.ts binds it.
+    if let Some(k) = crate::keymap::physical_key("toggleComment") {
+        cx.bind_keys([KeyBinding::new(format!("ctrl-{k}").leak(), ToggleComment, Some("EditorPanel"))]);
+    }
+}
+
+/// The line comment of the file's language (CodeMirror's `commentTokens.line`); none for a language without one.
+fn line_comment(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "jsonc" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs" | "java" | "kt" | "go" | "swift" | "dart" | "scss" | "less" | "slint" | "php" | "zig" => Some("//"),
+        "toml" | "py" | "yaml" | "yml" | "sh" | "bash" | "zsh" | "fish" | "ps1" | "psm1" | "rb" | "r" | "pl" | "nix" | "dockerfile" | "mk" | "cmake" => Some("#"),
+        "sql" | "lua" | "hs" => Some("--"),
+        "ini" | "asm" => Some(";"),
+        _ => None,
+    }
+}
+
+/// `toggleLineComment` on the lines `sel` touches (a selection ending at a line's start leaves that line out): when every
+/// non-blank one is commented, the comments (and one space after) go; otherwise `token ` is put at their smallest indent.
+/// Answers the byte range replaced and its new text.
+fn toggle_comment(text: &str, sel: std::ops::Range<usize>, token: &str) -> (std::ops::Range<usize>, String) {
+    let start = text[..sel.start].rfind('\n').map_or(0, |i| i + 1);
+    let mut end = sel.end;
+    if end > sel.start && end > start && text.as_bytes()[end - 1] == b'\n' {
+        end -= 1;
+    }
+    let end = text[end..].find('\n').map_or(text.len(), |i| end + i);
+    let end = if text[..end].ends_with('\r') { end - 1 } else { end };
+    let block = &text[start..end];
+    let lines: Vec<&str> = block.split('\n').collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let filled = || lines.iter().filter(|l| !l.trim().is_empty());
+    let commented = filled().all(|l| l.trim_start().starts_with(token));
+    let at = filled().map(|l| indent(l)).min().unwrap_or(0);
+    let out: Vec<String> = lines
+        .iter()
+        .map(|l| {
+            if l.trim().is_empty() {
+                return l.to_string();
+            }
+            if commented {
+                let i = indent(l);
+                let rest = &l[i + token.len()..];
+                format!("{}{}", &l[..i], rest.strip_prefix(' ').unwrap_or(rest))
+            } else {
+                format!("{}{token} {}", &l[..at], &l[at..])
+            }
+        })
+        .collect();
+    (start..end, out.join("\n"))
 }
 
 pub struct EditorPanel {
@@ -236,6 +286,17 @@ impl EditorPanel {
         this
     }
 
+    fn toggle_comment(&mut self, _: &ToggleComment, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(token) = line_comment(&self.path) else { return };
+        self.state.update(cx, |s, cx| {
+            let (range, text) = toggle_comment(&s.value(), s.selected_range(), token);
+            let start = range.start;
+            s.set_selected_range(range, cx);
+            s.replace(text.clone(), window, cx);
+            s.set_selected_range(start..start + text.len(), cx);
+        });
+    }
+
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
         self.sync_now(cx);
         let Some(doc) = self.doc else { return };
@@ -289,6 +350,7 @@ impl Render for EditorPanel {
             .key_context("EditorPanel")
             .size_full()
             .on_action(cx.listener(Self::save))
+            .on_action(cx.listener(Self::toggle_comment))
             .child(crumbs)
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
             .child(
@@ -329,5 +391,25 @@ impl Panel for EditorPanel {
 
     fn dirty(&self, _: &App) -> bool {
         self.dirty
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: it brings GPUI's own `test` attribute.
+    use super::toggle_comment;
+
+    #[test]
+    fn lines_are_commented_at_their_smallest_indent_then_uncommented() {
+        let text = "fn a() {\r\n    let x = 1;\r\n\r\n  y();\r\n}";
+        // From inside line 2 to the start of line 5: lines 2 to 4.
+        let sel = text.find("x").unwrap()..text.find("}").unwrap();
+        let (range, out) = toggle_comment(text, sel, "//");
+        assert_eq!(out, "  //   let x = 1;\r\n\r\n  // y();");
+        let again = format!("{}{out}{}", &text[..range.start], &text[range.end..]);
+        let (r2, back) = toggle_comment(&again, range.start..range.start + out.len(), "//");
+        assert_eq!(format!("{}{back}{}", &again[..r2.start], &again[r2.end..]), text);
+        // A caret: its line only.
+        assert_eq!(toggle_comment("a\nb\nc", 2..2, "#"), (2..3, "# b".to_string()));
     }
 }
