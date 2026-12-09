@@ -15,6 +15,7 @@ use gpui_kit::*;
 
 use crate::editor::EditorPanel;
 use crate::explorer::{Explorer, OpenFile};
+use crate::problems::{counts, ProblemsPanel};
 use crate::shell::Project;
 use crate::terminal::TerminalPanel;
 use crate::windows;
@@ -29,7 +30,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
 actions!(workbench, [NewTerminal, OpenFolder, CommandPalette]);
 
 /// The editors of a window by file: opening a file again shows its editor.
-type Editors = Rc<RefCell<HashMap<PathBuf, PanelId>>>;
+type Editors = Rc<RefCell<HashMap<PathBuf, (PanelId, WeakEntity<EditorPanel>)>>>;
 
 /// What the panel builders need to recreate a window's panels: they are registered once for the app, and read the window being
 /// restored from here (set just before the layout loads).
@@ -99,11 +100,18 @@ pub fn init(cx: &mut App) {
         match path {
             Some(path) => {
                 let panel = cx.new(|cx| EditorPanel::restore(project, path.clone(), window, cx));
-                editors.borrow_mut().insert(path, PanelId::from(panel.entity_id()));
+                editors.borrow_mut().insert(path, (PanelId::from(panel.entity_id()), panel.downgrade()));
                 handle(panel)
             }
             None => handle(cx.new(|cx| Notice("?".into(), cx.focus_handle()))),
         }
+    });
+    register_panel(cx, "problems", |_, _, cx| {
+        let (project, open_file) = {
+            let r = cx.global::<Restoring>();
+            (r.project.clone(), r.open_file.clone())
+        };
+        handle(cx.new(|cx| ProblemsPanel::new(project, open_file, cx)))
     });
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -118,6 +126,12 @@ pub struct Workbench {
     project: Project,
     area: Entity<DockArea>,
     editors: Editors,
+    open_file: OpenFile,
+    /// The problems list, once opened.
+    problems: Option<PanelId>,
+    /// (errors, warnings) of the project, for the status bar.
+    counts: (usize, usize),
+    _counting: Task<()>,
     /// Keeps the window's shortcuts working before anything inside it is clicked.
     focus: FocusHandle,
     /// Restricted mode: the project is not trusted yet, and says so above the dock.
@@ -134,15 +148,15 @@ impl Workbench {
         let area = cx.new(|cx| DockArea::new("main", Some(1), window, cx).with_renderer(DockSkin::new(cx)));
         let editors = Editors::default();
         let weak = cx.weak_entity();
-        let open_file: OpenFile = Rc::new(move |path, window, cx| {
-            weak.update(cx, |this, cx| this.open(path, window, cx)).ok();
+        let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
+            weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
         cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
         if !restored {
-            let explorer = cx.new(|cx| Explorer::new(project.clone(), open_file, cx));
+            let explorer = cx.new(|cx| Explorer::new(project.clone(), open_file.clone(), cx));
             add(&area, explorer, DockPlacement::Left, Some(px(260.)), window, cx);
         }
 
@@ -154,7 +168,16 @@ impl Workbench {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let restricted = !project.is_trusted();
-        Self { project, area, editors, focus, restricted, dismissed: false, saving: None, _layout: layout }
+        let mut changed = project.diagnostics_changed();
+        let counting = cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while changed.next().await.is_some() {
+                if this.update(cx, |this, cx| this.count(cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { project, area, editors, open_file, problems: None, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout }
     }
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
@@ -204,6 +227,31 @@ impl Workbench {
             }))))
     }
 
+    /// The bar under the dock: the project's errors and warnings, a click opens the list.
+    fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (errors, warnings) = self.counts;
+        let theme = cx.theme().clone();
+        let count = |n: usize, color: Hsla, label: &str| h_flex().gap_1().items_center().child(div().size_2().rounded_full().bg(color)).child(format!("{n} {label}"));
+        h_flex()
+            .px_3()
+            .py_1()
+            .gap_3()
+            .items_center()
+            .border_t_1()
+            .border_color(theme.border)
+            .bg(theme.title_bar)
+            .text_color(theme.muted_foreground)
+            .child(
+                h_flex()
+                    .id("status-problems")
+                    .gap_3()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| this.show_problems(window, cx)))
+                    .child(count(errors, theme.danger, absinthe_i18n::tr!("problemsPanel.errors")))
+                    .child(count(warnings, theme.warning, absinthe_i18n::tr!("problemsPanel.warnings"))),
+            )
+    }
+
     fn open_folder(&mut self, _: &OpenFolder, window: &mut Window, cx: &mut Context<Self>) {
         windows::pick_and_open(self.project.shell().clone(), None, cx);
         let _ = window;
@@ -214,7 +262,7 @@ impl Workbench {
         let this = cx.weak_entity();
         let state = cx.new(|cx| CommandState::new(window, cx));
         // The commands, in the order of the list below.
-        let labels = [absinthe_i18n::tr!("activityBar.new_terminal"), absinthe_i18n::tr!("home.open_a_folder")];
+        let labels = [absinthe_i18n::tr!("activityBar.new_terminal"), absinthe_i18n::tr!("home.open_a_folder"), absinthe_i18n::tr!("problemsPanel.problems")];
         window.open_dialog(cx, move |dialog, _, _| {
             let (this, state, labels) = (this.clone(), state.clone(), labels);
             dialog.w(px(560.)).close_button(false).content(move |content, _, _| {
@@ -229,7 +277,8 @@ impl Workbench {
                             window.close_dialog(cx);
                             this.update(cx, |this, cx| match at.row {
                                 0 => this.new_terminal(&NewTerminal, window, cx),
-                                _ => this.open_folder(&OpenFolder, window, cx),
+                                1 => this.open_folder(&OpenFolder, window, cx),
+                                _ => this.show_problems(window, cx),
                             })
                             .ok();
                         }),
@@ -238,11 +287,31 @@ impl Workbench {
         });
     }
 
-    fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        // A closed tab leaves its entry: only a panel still in the dock is shown again.
-        let shown = self.editors.borrow().get(&path).copied().filter(|id| self.area.read(cx).panel(*id).is_some());
-        if let Some(id) = shown {
+    fn count(&mut self, cx: &mut Context<Self>) {
+        self.counts = counts(&self.project.problems());
+        cx.notify();
+    }
+
+    /// Shows the problems list (the one already open, or a new one at the bottom).
+    fn show_problems(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.problems.filter(|id| self.area.read(cx).panel(*id).is_some()) {
             self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            return;
+        }
+        let (project, open_file) = (self.project.clone(), self.open_file.clone());
+        let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, cx));
+        self.problems = Some(PanelId::from(panel.entity_id()));
+        add(&self.area, panel, DockPlacement::Bottom, Some(px(280.)), window, cx);
+    }
+
+    fn open(&mut self, path: PathBuf, at: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) {
+        // A closed tab leaves its entry: only a panel still in the dock is shown again.
+        let shown = self.editors.borrow().get(&path).cloned().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        if let Some((id, editor)) = shown {
+            self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            if let (Some(editor), Some((line, column))) = (editor.upgrade(), at) {
+                editor.update(cx, |e, cx| e.goto(line, column, window, cx));
+            }
             return;
         }
         let opening = self.project.open_doc(path.clone());
@@ -258,8 +327,11 @@ impl Workbench {
             this.update_in(cx, |this, window, cx| {
                 let project = this.project.clone();
                 let panel = cx.new(|cx| EditorPanel::new(project, &path, snapshot, window, cx));
-                this.editors.borrow_mut().insert(path.clone(), PanelId::from(panel.entity_id()));
-                add(&this.area, panel, DockPlacement::Center, None, window, cx);
+                this.editors.borrow_mut().insert(path.clone(), (PanelId::from(panel.entity_id()), panel.downgrade()));
+                add(&this.area, panel.clone(), DockPlacement::Center, None, window, cx);
+                if let Some((line, column)) = at {
+                    panel.update(cx, |e, cx| e.goto(line, column, window, cx));
+                }
             })
             .ok();
         })
@@ -291,5 +363,6 @@ impl Render for Workbench {
             .child(bar)
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
             .child(div().flex_1().min_h_0().child(self.area.clone()))
+            .child(self.status_bar(cx))
     }
 }

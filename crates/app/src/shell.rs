@@ -74,6 +74,19 @@ pub struct Project {
     pub name: String,
 }
 
+/// One diagnostic of a file of the project, as the problems list shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub path: PathBuf,
+    /// 0-based, as the servers say it.
+    pub line: u32,
+    pub column: u32,
+    /// LSP severity: 1 error, 2 warning, 3 information, 4 hint.
+    pub severity: u8,
+    pub message: String,
+    pub source: String,
+}
+
 /// A failure to show, already worded for the user.
 pub type Failure = String;
 
@@ -164,6 +177,30 @@ impl Project {
         let uri = absinthe_lsp::uri::path_to_uri(path);
         let all = self.shell.events.diagnostics.lock().unwrap();
         all.iter().filter(|((_, u), _)| *u == uri).flat_map(|(_, d)| d.as_array().cloned().unwrap_or_default()).collect()
+    }
+
+    /// Every diagnostic of the project's files, errors first, then by file and line.
+    pub fn problems(&self) -> Vec<Problem> {
+        let all = self.shell.events.diagnostics.lock().unwrap();
+        let mut out: Vec<Problem> = all
+            .iter()
+            .filter_map(|((_, uri), list)| Some((absinthe_lsp::uri::uri_to_path(uri).filter(|p| absinthe_core::project::is_within(&self.root, p))?, list.as_array()?)))
+            .flat_map(|(path, list)| {
+                list.iter().filter_map(move |d| {
+                    let start = d.get("range")?.get("start")?;
+                    Some(Problem {
+                        path: path.clone(),
+                        line: start.get("line")?.as_u64()? as u32,
+                        column: start.get("character")?.as_u64()? as u32,
+                        severity: d.get("severity").and_then(Value::as_u64).unwrap_or(3) as u8,
+                        message: d.get("message")?.as_str()?.to_string(),
+                        source: d.get("source").and_then(Value::as_str).unwrap_or_default().to_string(),
+                    })
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| (a.severity, &a.path, a.line).cmp(&(b.severity, &b.path, b.line)));
+        out
     }
 
     pub fn shell(&self) -> &Arc<Shell> {

@@ -81,6 +81,11 @@ impl EditorPanel {
         this
     }
 
+    /// Puts the cursor at `line`, `column` (0-based, as the servers say them) and focuses the editor.
+    pub fn goto(&mut self, line: u32, column: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| s.set_cursor_position(Position::new(line, column), window, cx));
+    }
+
     fn follow_diagnostics(&mut self, cx: &mut Context<Self>) {
         let mut changed = self.project.diagnostics_changed();
         self._diagnostics = Some(cx.spawn(async move |this, cx| {

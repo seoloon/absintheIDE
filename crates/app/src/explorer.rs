@@ -11,8 +11,8 @@ use gpui_kit::*;
 
 use crate::shell::Project;
 
-/// What a click on a file does: the workbench shows its editor.
-pub type OpenFile = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
+/// Shows the editor of a file, the cursor at (line, column) when given.
+pub type OpenFile = Rc<dyn Fn(PathBuf, Option<(u32, u32)>, &mut Window, &mut App)>;
 
 pub struct Explorer {
     project: Project,
@@ -97,7 +97,7 @@ impl Render for Explorer {
                     if entry.is_dir {
                         this.toggle(path.clone(), cx);
                     } else {
-                        (this.open_file.clone())(path.clone(), window, cx);
+                        (this.open_file.clone())(path.clone(), None, window, cx);
                     }
                 }))
         });
