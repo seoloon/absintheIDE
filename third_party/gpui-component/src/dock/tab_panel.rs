@@ -610,7 +610,8 @@ impl TabGroupSkin {
                                             .items_center()
                                             .justify_center()
                                             .rounded(px(4.))
-                                            .ms(-px(4.), cx)
+                                            // Absinthe: 8 px after the label (its 12 px padding less 4, the tab gap less 8).
+                                            .ms(-px(8.), cx)
                                             .me(px(12.), cx)
                                             .text_color(muted)
                                             .hover(move |s| s.bg(hover_bg).text_color(fg))

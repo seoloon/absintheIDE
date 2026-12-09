@@ -154,6 +154,8 @@ impl Workbench {
                 .tooltip(tip(label, Some(shortcut)))
                 .child(svg().path(path).size_4().text_color(color))
         };
+        let blocked = self.restricted;
+        let restricted_label = absinthe_i18n::tr!("projectStore.trust_the_project_to_run").to_string();
         let this = cx.weak_entity();
         let run = Self::island(cx)
             .flex_shrink(1.)
@@ -180,8 +182,16 @@ impl Workbench {
             ))
             // shortcut: ▶ and the insect start the chosen task or the debugger in the Tauri app; the GPUI app has no task
             // runner nor debugger yet (step 3), so they only show.
-            .child(run_icon("run", "brand/play.svg", theme.primary, task.as_ref().map_or_else(|| absinthe_i18n::tr!("debugToolbar.run_without_debugging").to_string(), |n| absinthe_i18n::tr!("runWidget.run_named", name = n.as_str()).to_string()), if task.is_some() { format!("{}+F10", absinthe_i18n::tr!("keys.shift")) } else { "Ctrl+F5".into() }, false))
-            .child(run_icon("debug", "brand/bug.svg", theme.muted_foreground, absinthe_i18n::tr!("debugToolbar.debug_2").to_string(), "F5".into(), false))
+            // Restricted mode: shown, inert, dimmed, their tooltip says why (`blocked`).
+            .child(run_icon(
+                "run",
+                "brand/play.svg",
+                if blocked { theme.muted_foreground } else { theme.primary },
+                if blocked { restricted_label.clone() } else { task.as_ref().map_or_else(|| absinthe_i18n::tr!("debugToolbar.run_without_debugging").to_string(), |n| absinthe_i18n::tr!("runWidget.run_named", name = n.as_str()).to_string()) },
+                if task.is_some() { format!("{}+F10", absinthe_i18n::tr!("keys.shift")) } else { "Ctrl+F5".into() },
+                blocked,
+            ))
+            .child(run_icon("debug", "brand/bug.svg", theme.muted_foreground, if blocked { restricted_label.clone() } else { absinthe_i18n::tr!("debugToolbar.debug_2").to_string() }, "F5".into(), blocked))
             .child(run_icon("stop", "brand/stop.svg", theme.danger, absinthe_i18n::tr!("debugToolbar.stop").to_string(), "Ctrl+F2".into(), true));
 
         // The palette's visible entry: centred in the free space, which still drags the window.

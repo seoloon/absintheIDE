@@ -6,10 +6,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, WindowExt as _};
 use gpui_kit::*;
 
 use crate::editor::EditorPanel;
@@ -323,30 +323,63 @@ impl Workbench {
         }
     }
 
-    /// What restricted mode means, with the way out: trust the project (or its parent folder), or stay as is.
+    /// Restricted mode (`TrustBanner.tsx`): what it cuts, and the choice; a strip above the panels, not a dialog.
+    /// « Rester en mode restreint » closes it, the status bar's badge stays.
     fn banner(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        use crate::ui::{button, icon, tip, Variant};
+        let t = crate::style::tokens(cx);
+        let muted = cx.theme().muted_foreground;
         let trust = |parent: bool| {
             cx.listener(move |this, _, _, cx| {
                 this.project.trust(parent);
                 this.restricted = false;
+                this.read_git(cx);
                 cx.notify();
             })
         };
+        let rust = self.profile.read(cx).as_ref().is_some_and(|p| p.package_managers.iter().any(|m| matches!(m.kind, absinthe_project::detect::PmKind::Cargo)));
+        let rest = format!(
+            " {}{} {}",
+            absinthe_i18n::tr!("trustBanner.git_and_dependencies"),
+            if rust { absinthe_i18n::tr!("trustBanner.and_rust_support_rust_analyzer") } else { "" },
+            absinthe_i18n::tr!("trustBanner.wait_for_trust")
+        );
+        let lead = absinthe_i18n::tr!("trustBanner.this_project_can_run_code");
+        let text = format!("{lead}{rest}");
+        let muted_part = HighlightStyle { color: Some(muted), ..Default::default() };
         h_flex()
-            .gap_3()
-            .px_3()
-            .py_2()
+            .mx_3()
+            .mt_2()
+            .flex_wrap()
             .items_center()
-            .bg(cx.theme().warning.opacity(0.15))
-            .child(div().flex_1().min_w_0().child(absinthe_i18n::tr!("trustBanner.this_project_can_run_code")))
-            .child(h_flex().flex_shrink_0().gap_2().child(Button::new("trust").primary().small().label(absinthe_i18n::tr!("trustBanner.trust")).on_click(trust(false)))
-            .children(self.project.parent().map(|parent| {
-                Button::new("trust-parent").small().label(absinthe_i18n::tr!("trustBanner.trust_the_parent_folder")).tooltip(absinthe_i18n::tr!("trustBanner.all_projects_in", parent = parent)).on_click(trust(true))
-            }))
-            .child(Button::new("stay").ghost().small().label(absinthe_i18n::tr!("trustBanner.stay_in_restricted_mode")).on_click(cx.listener(|this, _, _, cx| {
-                this.dismissed = true;
-                cx.notify();
-            }))))
+            .gap_x_3()
+            .gap_y_2()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(t.accent_2.opacity(0.45))
+            .bg(t.accent_2_muted)
+            .px(px(10.))
+            .py_2()
+            .text_size(px(12.))
+            .line_height(px(18.))
+            .child(icon(IconName::ShieldAlert, 16.).flex_shrink_0().text_color(t.accent_2))
+            .child(div().min_w_0().flex_1().text_color(t.accent_2).child(StyledText::new(text).with_highlights([(lead.len()..lead.len() + rest.len(), muted_part)])))
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .child(button("trust", absinthe_i18n::tr!("trustBanner.trust"), Variant::Primary, true, cx).on_click(trust(false)))
+                    .children(self.project.parent().map(|parent| {
+                        button("trust-parent", absinthe_i18n::tr!("trustBanner.trust_the_parent_folder"), Variant::Secondary, true, cx)
+                            .tooltip(tip(absinthe_i18n::tr!("trustBanner.all_projects_in", parent = parent), None::<&str>))
+                            .on_click(trust(true))
+                    }))
+                    .child(button("stay", absinthe_i18n::tr!("trustBanner.stay_in_restricted_mode"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, _, cx| {
+                        this.dismissed = true;
+                        cx.notify();
+                    }))),
+            )
     }
 
     fn open_folder(&mut self, _: &OpenFolder, window: &mut Window, cx: &mut Context<Self>) {
