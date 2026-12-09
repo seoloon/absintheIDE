@@ -25,8 +25,7 @@ fn items(group: &TabGroupContext, ix: usize, window: &Window, cx: &App) -> Vec<E
     if let Some(path) = path {
         items.push(Entry::Separator);
         items.push(super::compare_menu(path.clone(), window, cx));
-        // shortcut: « Historique du fichier » opens the history panel, ported later in step 3.
-        items.push(Entry::item(tr!("compare.file_history"), |_, _| {}).svg("brand/history.svg"));
+        items.push(super::history_entry(path.clone(), window, cx));
         let text = path.display().to_string();
         items.push(Entry::item(tr!("tab.copy_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))).icon(IconName::Copy));
         items.push(Entry::item(tr!("tab.reveal_in_the_ide_explorer"), |window, cx| window.dispatch_action(Box::new(super::ShowExplorer), cx)).icon(IconName::ListTree));

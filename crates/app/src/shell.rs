@@ -546,6 +546,49 @@ impl Project {
         async move { checking.await.flatten() }
     }
 
+    /// A page of history (`git_log`): `pages` keeps where the graph stands between pages (taken by the caller while it
+    /// runs, given back with the answer). 5000 commits at most per call.
+    pub fn git_log(&self, mut pages: absinthe_git::log::LogPages, mut query: absinthe_git::log::LogQuery) -> impl std::future::Future<Output = (absinthe_git::log::LogPages, Result<absinthe_git::log::LogPage, String>)> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let Some(repo) = repo.await else { return (pages, Err(absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())) };
+            query.limit = query.limit.clamp(1, 5000);
+            let page = pages.page(&repo, query).await.map_err(describe);
+            (pages, page)
+        });
+        async move { reading.await.unwrap_or_else(|| (Default::default(), Err("cancelled".into()))) }
+    }
+
+    /// A commit's message body and changed files (`git_show`).
+    pub fn git_show(&self, oid: String) -> impl std::future::Future<Output = Result<absinthe_git::log::CommitDetail, String>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            if oid.starts_with('-') {
+                return Err(absinthe_i18n::tr!("rs.app.git.invalid_revision", oid = oid).to_string());
+            }
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            repo.show(&oid).await.map_err(describe)
+        });
+        async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
+    /// The files that differ between `rev` and the working tree (`git_changed_from`).
+    pub fn git_changed_from(&self, rev: String) -> impl std::future::Future<Output = Result<Vec<String>, String>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            repo.changed_from(&rev).await.map_err(describe)
+        });
+        async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
+    /// The web page of the remote a pull request would go to (`git_web_url`): never a user or password.
+    pub fn git_web_url(&self) -> impl std::future::Future<Output = Option<String>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move { repo.await?.forge_remote().await.ok()?.and_then(|r| absinthe_git::forge::remote_web_url(&r.fetch_url)) });
+        async move { reading.await.flatten() }
+    }
+
     /// The repository's stashes and worktrees (the Git panel's lists), empty when Git cannot read them.
     pub fn git_lists(&self) -> impl std::future::Future<Output = (Vec<absinthe_git::refs::Stash>, Vec<absinthe_git::refs::Worktree>)> + use<> {
         let repo = self.git_repo();

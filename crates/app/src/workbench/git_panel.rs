@@ -521,8 +521,10 @@ impl GitPanel {
                 // shortcut: « Remotes… » opens RemotesDialog.tsx, ported with the remaining Git dialogs.
                 Entry::item("Remotes…", |_, _| {}).icon(IconName::Cloud).disabled(true),
                 Entry::Separator,
-                // shortcut: « Historique » opens the history panel, ported later in step 3.
-                Entry::item(tr!("gitPanel.history"), |_, _| {}).svg("brand/history.svg").shortcut(keymap::label("gitHistory")).disabled(true),
+                {
+                    let wb = wb.clone();
+                    Entry::item(tr!("gitPanel.history"), move |window, cx| drop(wb.update(cx, |w, cx| w.toggle_history(window, cx)))).svg("brand/history.svg").shortcut(keymap::label("gitHistory"))
+                },
                 Entry::item(tr!("gitPanel.open_git_output"), move |window, cx| drop(wb2.update(cx, |w, cx| w.show_output(Some("Git".into()), window, cx)))).icon(IconName::Braces),
             ]
         })
@@ -566,8 +568,10 @@ impl Render for GitPanel {
                         .child(tr!("gitPanel.cancel")),
                 )
             })
-            // shortcut: « Historique » opens the history panel, ported later in step 3.
-            .when(status.is_some(), |s| s.child(div().id("git-history").flex().flex_shrink_0().size(px(24.)).items_center().justify_center().rounded(px(8.)).hover(|s| s.bg(cx.theme().list_hover)).child(svg().path("brand/history.svg").size(px(14.)).text_color(muted)).tip(Side::Bottom, tr!("gitPanel.history"), Some(keymap::label("gitHistory")))))
+            .when(status.is_some(), |s| s.child(div().id("git-history").on_click({
+                let wb = this.clone();
+                move |_, window, cx| drop(wb.update(cx, |w, cx| w.toggle_history(window, cx)))
+            }).flex().flex_shrink_0().size(px(24.)).items_center().justify_center().rounded(px(8.)).hover(|s| s.bg(cx.theme().list_hover)).child(svg().path("brand/history.svg").size(px(14.)).text_color(muted)).tip(Side::Bottom, tr!("gitPanel.history"), Some(keymap::label("gitHistory")))))
             .child({
                 let wb = this.clone();
                 icon_button("git-refresh", IconName::RefreshCw, 24., 14., cx).tip(Side::Bottom, tr!("gitPanel.refresh"), None::<&str>).on_click(move |_, _, cx| drop(wb.update(cx, |w, cx| w.read_git(cx))))

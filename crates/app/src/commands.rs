@@ -63,6 +63,7 @@ pub enum Act {
     Output(Option<&'static str>),
     Deps,
     Docker,
+    History,
     RunTask,
     Trust,
     Untrust,
@@ -168,7 +169,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "debug.run", None, tr!("builtin.debug").to_string(), L(I::Play), Some("debugRun"), pending);
     // Git
     add(true, "shortcut.gitPanel", None, "Git".into(), L(I::GitBranch), Some("gitPanel"), Act::Git("panel"));
-    add(true, "git.history", None, "Git".into(), Svg("brand/history.svg"), Some("gitHistory"), pending);
+    add(true, "git.history", None, "Git".into(), Svg("brand/history.svg"), Some("gitHistory"), Act::History);
     add(ctx.repo && ctx.staged, "git.commit", Some(tr!("builtin.git_commit_staged_files").to_string()), "Git".into(), L(I::GitCommitHorizontal), None, Act::Git("commit"));
     for (id, title, icon) in [("git.fetch", "Git : fetch", I::Download), ("git.pull", "Git : pull", I::ArrowDown), ("git.push", "Git : push", I::ArrowUp), ("git.stash", "Git : stash", I::Archive)] {
         add(ctx.repo, id, Some(title.into()), "Git".into(), L(icon), None, Act::Git(&id[4..]));

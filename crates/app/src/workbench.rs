@@ -26,6 +26,8 @@ mod branches;
 mod chrome;
 mod deps_panel;
 pub mod diff_panel;
+mod history_panel;
+pub use history_panel::bind_keys as history_bind_keys;
 mod docker_panel;
 mod git_panel;
 pub mod group;
@@ -41,7 +43,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, RunTask, StopTask, NextTab, PrevTab]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -51,6 +53,7 @@ type DepsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<deps_panel::DepsPanel>)>>
 
 /// The Docker panel of a window, once there is one.
 type DockerSlot = Rc<RefCell<Option<(PanelId, WeakEntity<docker_panel::DockerPanel>)>>>;
+type HistorySlot = Rc<RefCell<Option<(PanelId, WeakEntity<history_panel::HistoryPanel>)>>>;
 
 /// The Git panel of a window, once there is one.
 type GitSlot = Rc<RefCell<Option<(PanelId, WeakEntity<git_panel::GitPanel>)>>>;
@@ -82,6 +85,7 @@ struct Restoring {
     git: GitSlot,
     deps: DepsSlot,
     docker: DockerSlot,
+    history: HistorySlot,
     workbench: WeakEntity<Workbench>,
     profile: Profile,
 }
@@ -171,6 +175,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
         KeyBinding::new("ctrl-,", ShowSettings, Some("Workbench")),
         KeyBinding::new("ctrl-shift-g", ShowGit, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-h", ShowHistory, Some("Workbench")),
         KeyBinding::new("ctrl-shift-j", ShowDeps, Some("Workbench")),
         KeyBinding::new("ctrl-shift-o", ShowDocker, Some("Workbench")),
         KeyBinding::new("shift-f10", RunTask, Some("Workbench")),
@@ -263,6 +268,15 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "history", |_, window, cx| {
+        let (workbench, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.workbench.clone(), r.history.clone())
+        };
+        let panel = cx.new(|cx| history_panel::HistoryPanel::new(workbench, None, window, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
+    });
     register_panel(cx, "diff", |ctx, _, cx| {
         let workbench = cx.global::<Restoring>().workbench.clone();
         let sides = match ctx.info() {
@@ -307,6 +321,7 @@ pub struct Workbench {
     git_panel: GitSlot,
     deps_panel: DepsSlot,
     docker_panel: DockerSlot,
+    history_panel: HistorySlot,
     profile: Profile,
     /// Git's status was read once (the Git panel says « Chargement… » before).
     git_ready: bool,
@@ -391,7 +406,8 @@ impl Workbench {
         let (search, problems, explorer, settings, output, git_panel): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot, OutputSlot, GitSlot) = Default::default();
         let deps_panel = DepsSlot::default();
         let docker_panel = DockerSlot::default();
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), workbench: cx.weak_entity(), profile: profile.clone() });
+        let history_panel = HistorySlot::default();
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -454,7 +470,7 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -739,6 +755,7 @@ impl Workbench {
             Act::Settings(tab) => self.show_settings(tab, window, cx),
             Act::Deps => self.show_deps(window, cx),
             Act::Docker => self.show_docker(window, cx),
+            Act::History => self.toggle_history(window, cx),
             Act::RunTask => self.run_task(None, window, cx),
             Act::Trust => self.grant_trust(false, cx),
             Act::Untrust => self.revoke_trust(window, cx),
@@ -859,6 +876,30 @@ impl Workbench {
         match shown {
             Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
             _ => self.show_docker(window, cx),
+        }
+    }
+
+    /// « Historique » (`Ctrl+Maj+H`): the right column; `path` shows that file's history (« Historique du fichier »).
+    pub(crate) fn show_history(&mut self, path: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.history_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        if let Some((id, panel)) = shown {
+            if let Some(panel) = panel.upgrade() {
+                panel.update(cx, |p, cx| p.set_path(path, cx));
+            }
+            self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            return;
+        }
+        let wb = cx.weak_entity();
+        let panel = cx.new(|cx| history_panel::HistoryPanel::new(wb, path, window, cx));
+        *self.history_panel.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        add(&self.area, panel, DockPlacement::Right, Some(px(360.)), window, cx);
+    }
+
+    pub(crate) fn toggle_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.history_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        match shown {
+            Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
+            _ => self.show_history(None, window, cx),
         }
     }
 
@@ -1204,6 +1245,7 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(crate::settings::Tab::General, window, cx)))
             .on_action(cx.listener(|this, _: &ShowGit, window, cx| this.show_git(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowHistory, window, cx| this.toggle_history(window, cx)))
             .on_action(cx.listener(|this, _: &ShowDeps, window, cx| this.show_deps(window, cx)))
             .on_action(cx.listener(|this, _: &ShowDocker, window, cx| this.show_docker(window, cx)))
             .on_action(cx.listener(|this, _: &RunTask, window, cx| this.run_task(None, window, cx)))
@@ -1307,6 +1349,14 @@ pub fn compare_menu(abs: PathBuf, window: &Window, cx: &App) -> crate::ui::menu:
             .icon(IconName::Clipboard),
         ],
     )
+}
+
+/// « Historique du fichier » (`useCompareWith().history`): « Historique » on the commits of `abs`.
+pub fn history_entry(abs: PathBuf, window: &Window, cx: &App) -> crate::ui::menu::Entry {
+    let wb = cx.try_global::<Benches>().and_then(|b| b.0.get(&window.window_handle()).cloned()).unwrap_or_else(WeakEntity::new_invalid);
+    let path = wb.upgrade().and_then(|w| w.read(cx).git.as_ref().and(w.read(cx).repo_path(&abs)));
+    let enabled = path.is_some();
+    crate::ui::menu::Entry::item(absinthe_i18n::tr!("compare.file_history"), move |window, cx| drop(wb.update(cx, |w, cx| w.show_history(path.clone(), window, cx)))).svg("brand/history.svg").disabled(!enabled)
 }
 
 pub fn area_of(window: &Window, cx: &App) -> Option<Entity<DockArea>> {

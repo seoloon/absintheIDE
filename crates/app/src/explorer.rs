@@ -619,7 +619,7 @@ impl Explorer {
         if !is_dir {
             items.push(Entry::Separator);
             items.push(crate::workbench::compare_menu(path.to_path_buf(), window, cx));
-            items.push(Entry::item(tr!("compare.file_history"), |_, _| {}).svg("brand/history.svg"));
+            items.push(crate::workbench::history_entry(path.to_path_buf(), window, cx));
         }
         items.push(Entry::Separator);
         let text = path.display().to_string();

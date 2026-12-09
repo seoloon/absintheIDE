@@ -118,6 +118,7 @@ fn main() {
         design(settings.theme, cx);
         editor::bind_keys(cx);
         workbench::diff_panel::bind_keys(cx);
+        workbench::history_bind_keys(cx);
         palette::bind_keys(cx);
         home::bind_keys(cx);
         ui::menu::bind_keys(cx);
