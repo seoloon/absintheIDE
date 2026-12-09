@@ -5,8 +5,17 @@ $args0 = if ($folder -eq 'none') { @() } else { @($folder) }
 Start-Ui $args0 @{ ABSINTHE_DATA_DIR='D:\DEV\_build\scratch\data' }
 Start-Sleep 3
 if ($keys) { Send $keys; Start-Sleep 1 }
-# clicks: "x,y;r:x,y;m:x,y" in client pixels (r: right button, m: move only, then wait for tooltips)
+# clicks: "x,y;r:x,y;m:x,y;w:x,y,n" in client pixels (r: right button, m: move only, then wait for tooltips; w: n wheel
+# notches down at x,y, up when n < 0)
 foreach ($c in ($clicks -split ';' | Where-Object { $_ })) {
+  if ($c.StartsWith('w:')) {
+    $v = ($c.Substring(2)) -split ','; $h = Get-UiWindow
+    $pt = New-Object PT; $pt.X = [int]$v[0]; $pt.Y = [int]$v[1]; [WN]::ClientToScreen($h, [ref]$pt) | Out-Null
+    [WN]::PostMessage($h, 0x200, [IntPtr]0, (MakeLParam ([int]$v[0]) ([int]$v[1]))) | Out-Null; Start-Sleep -Milliseconds 100
+    $n = [int]$v[2]; $delta = if ($n -lt 0) { 120 } else { -120 }
+    for ($i = 0; $i -lt [math]::Abs($n); $i++) { [WN]::PostMessage($h, 0x20A, [IntPtr](($delta -band 0xFFFF) -shl 16), (MakeLParam $pt.X $pt.Y)) | Out-Null; Start-Sleep -Milliseconds 60 }
+    Start-Sleep -Milliseconds 500; continue
+  }
   $right = $c.StartsWith('r:'); $move = $c.StartsWith('m:'); $xy = ($c -replace '^[rm]:', '') -split ','
   $h = Get-UiWindow; $l = MakeLParam ([int]$xy[0]) ([int]$xy[1])
   [WN]::PostMessage($h, 0x200, [IntPtr]0, $l) | Out-Null; Start-Sleep -Milliseconds 150

@@ -2285,6 +2285,7 @@
   "settingsForm.mb": "{value} Mo",
   "settingsForm.minutes_between_two_fetches": "Minutes entre deux récupérations",
   "settingsForm.no_git_found": "Aucun git trouvé",
+  "settingsForm.git_too_old": "git {version} : trop ancien (2.40 minimum)",
   "settingsForm.old_data": "Anciennes données",
   "settingsForm.old_data_folder": "Ancien dossier de données",
   "settingsForm.open_folder": "Ouvrir le dossier",

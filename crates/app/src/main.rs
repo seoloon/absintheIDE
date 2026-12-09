@@ -8,6 +8,7 @@ mod palette;
 mod problems;
 mod search_panel;
 mod servers;
+mod settings;
 mod shell;
 mod status;
 mod style;
@@ -34,7 +35,6 @@ fn data_dir() -> PathBuf {
 /// The design: its fonts (Sora, JetBrains Mono: SIL OFL, `assets/fonts`) and its colors (`assets/themes`, from the jet 01 tokens), dark
 /// or light as the settings say. The system font drew `(` and `)` as `*` and `+`.
 fn design(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App) {
-    use gpui_kit::component::{Theme, ThemeConfig, ThemeSet};
     let files: [&'static [u8]; 5] = [
         include_bytes!("../assets/fonts/Sora-Regular.ttf"),
         include_bytes!("../assets/fonts/Sora-Medium.ttf"),
@@ -46,6 +46,12 @@ fn design(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App) {
     if cx.text_system().add_fonts(files.into_iter().map(std::borrow::Cow::Borrowed).collect()).is_err() {
         return;
     }
+    apply_theme(theme, cx);
+}
+
+/// The dark or light colors (`Réglages › Thème`, « Système » follows the computer), applied to every window.
+pub fn apply_theme(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App) {
+    use gpui_kit::component::{Theme, ThemeConfig, ThemeSet};
     let Ok(set) = serde_json::from_str::<ThemeSet>(include_str!("../assets/themes/absinthe.json")) else { return };
     let dark = match theme {
         absinthe_core::settings::Theme::Dark => true,
@@ -78,6 +84,10 @@ impl gpui_kit::AssetSource for Assets {
             "brand/trash-2.svg" => Ok(Some(include_bytes!("../assets/brand/trash-2.svg").as_slice().into())),
             "brand/bug.svg" => Ok(Some(include_bytes!("../assets/brand/bug.svg").as_slice().into())),
             // Lucide as the Tauri app draws it: a 1.75 stroke (`strokeWidth={1.75}`); `icons-2/` keeps the original 2 (window buttons).
+            // `icons-3/`: the heavy stroke of cscl-ui's check (`strokeWidth: 3`).
+            _ if path.starts_with("icons-3/") => Ok(gpui_kit::assets::AllAssets
+                .load(&path.replacen("icons-3/", "icons/", 1))?
+                .map(|svg| String::from_utf8_lossy(&svg).replace("stroke-width=\"2\"", "stroke-width=\"3\"").into_bytes().into())),
             _ => match path.strip_prefix("icons-2/") {
                 Some(name) => gpui_kit::assets::AllAssets.load(&format!("icons/{name}")),
                 None => Ok(gpui_kit::assets::AllAssets.load(path)?.map(|svg| match path.starts_with("icons/") {

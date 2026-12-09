@@ -1,0 +1,237 @@
+//! « Réglages » (`ui/src/settings/SettingsPanel.tsx`): a dock panel in a project window, the same tabs in a dialog on the
+//! home (without « Agents »). Changes apply at once to every window.
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use absinthe_core::settings::Settings;
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::shell::Shell;
+use crate::ui::icon;
+
+mod general;
+
+/// `SettingsTab`, in the order of the tab list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    General,
+    Keys,
+    Modules,
+    Plugins,
+    Agents,
+    Mcp,
+    Security,
+    Updates,
+}
+
+impl Tab {
+    const ALL: [Tab; 8] = [Tab::General, Tab::Keys, Tab::Modules, Tab::Plugins, Tab::Agents, Tab::Mcp, Tab::Security, Tab::Updates];
+
+    /// « Modules », « Plugins », « Agents » and « MCP » are the same words in every language (as in the TSX).
+    fn label(self) -> &'static str {
+        match self {
+            Tab::General => absinthe_i18n::tr!("settingsPanel.general"),
+            Tab::Keys => absinthe_i18n::tr!("settingsPanel.shortcuts"),
+            Tab::Modules => "Modules",
+            Tab::Plugins => "Plugins",
+            Tab::Agents => "Agents",
+            Tab::Mcp => "MCP",
+            Tab::Security => absinthe_i18n::tr!("settingsPanel.security"),
+            Tab::Updates => absinthe_i18n::tr!("settingsPanel.updates"),
+        }
+    }
+}
+
+/// The settings every window shows, as last written.
+struct Current(Settings);
+
+impl Global for Current {}
+
+pub fn current(shell: &Shell, cx: &mut App) -> Settings {
+    if !cx.has_global::<Current>() {
+        cx.set_global(Current(shell.store.load_settings()));
+    }
+    cx.global::<Current>().0.clone()
+}
+
+/// `updateSettings`: written, then the language and the theme applied to every window.
+pub fn update(shell: &Shell, change: impl FnOnce(&mut Settings), cx: &mut App) {
+    let before = current(shell, cx);
+    let after = shell.update_settings(change);
+    if before.language != after.language {
+        absinthe_i18n::set_language(&after.language);
+    }
+    if before.theme != after.theme {
+        crate::apply_theme(after.theme, cx);
+    }
+    cx.set_global(Current(after));
+    cx.refresh_windows();
+}
+
+/// `SettingsTabs`: the tab list (`Tabs` of cscl-ui) and the chosen tab.
+pub struct SettingsTabs {
+    tab: Tab,
+    /// On the home: no « Agents » (they start in a project's terminal).
+    home: bool,
+    general: Entity<general::General>,
+}
+
+impl SettingsTabs {
+    pub fn new(shell: Arc<Shell>, tab: Tab, home: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let general = cx.new(|cx| general::General::new(shell, window, cx));
+        Self { tab, home, general }
+    }
+
+    /// `askSettingsTab`: a command asked for this tab.
+    pub fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.tab = tab;
+        cx.notify();
+    }
+
+    fn tabs(&self) -> impl Iterator<Item = Tab> + use<> {
+        let home = self.home;
+        Tab::ALL.into_iter().filter(move |t| !(home && *t == Tab::Agents))
+    }
+}
+
+impl Render for SettingsTabs {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let shown = if self.tabs().any(|t| t == self.tab) { self.tab } else { Tab::General };
+        // `h-10 px-3 text-sm font-medium`, a 2 px underline over the list's 1 px border (`-mb-px`).
+        let list = h_flex()
+            .id("settings-tabs")
+            .relative()
+            .h_10()
+            .gap_1()
+            .overflow_x_scroll()
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(theme.border))
+            .children(self.tabs().map(|t| {
+                let on = t == shown;
+                let fg = theme.foreground;
+                h_flex()
+                    .id(SharedString::from(format!("settings-tab-{t:?}")))
+                    .flex_shrink_0()
+                    .h_10()
+                    .px_3()
+                    .items_center()
+                    .whitespace_nowrap()
+                    .border_b_2()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .map(|s| if on { s.border_color(theme.primary).text_color(fg) } else { s.border_color(transparent_black()).text_color(theme.muted_foreground).hover(move |s| s.text_color(fg)) })
+                    .child(t.label())
+                    .on_click(cx.listener(move |this, _, _, cx| this.show(t, cx)))
+            }));
+        let content = match shown {
+            Tab::General => self.general.clone().into_any_element(),
+            // shortcut: the other tabs are ported one by one after « Général »; until then they show nothing.
+            _ => div().into_any_element(),
+        };
+        v_flex().w_full().child(div().mb_5().child(list)).child(content)
+    }
+}
+
+/// « Réglages » in the dock (one per window, in the centre like an editor).
+pub struct SettingsPanel {
+    pub tabs: Entity<SettingsTabs>,
+    scroll: ScrollHandle,
+    /// The panel's width at the last frame: `px-8` from 560 px (`@min-[560px]`), else `px-4`.
+    width: Rc<Cell<Pixels>>,
+    focus: FocusHandle,
+}
+
+impl SettingsPanel {
+    pub fn new(shell: Arc<Shell>, tab: Tab, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let tabs = cx.new(|cx| SettingsTabs::new(shell, tab, false, window, cx));
+        Self { tabs, scroll: ScrollHandle::new(), width: Rc::new(Cell::new(px(1000.))), focus: cx.focus_handle() }
+    }
+}
+
+impl EventEmitter<PanelEvent> for SettingsPanel {}
+
+impl Focusable for SettingsPanel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for SettingsPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let width = self.width.clone();
+        let wide = width.get() >= px(560.);
+        // The webview's scrollbar takes 10 px of the width when the page overflows (GPUI's is drawn over it).
+        let overflows = self.scroll.max_offset().y > px(0.);
+        div()
+            .size_full()
+            .relative()
+            .bg(theme.background)
+            .track_focus(&self.focus)
+            .child(canvas(move |b, _, _| width.set(b.size.width), |_, _, _, _| {}).absolute().size_full())
+            .child(
+                div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll).when(overflows, |s| s.pr(px(10.))).child(
+                    v_flex()
+                        .mx_auto()
+                        .w_full()
+                        .max_w(px(672.))
+                        .px(px(if wide { 32. } else { 16. }))
+                        .py_6()
+                        .child(div().pb_3().text_size(px(18.)).line_height(px(28.)).font_weight(FontWeight::SEMIBOLD).child(absinthe_i18n::tr!("settingsPanel.settings")))
+                        .child(self.tabs.clone()),
+                ),
+            )
+            .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll))
+    }
+}
+
+impl BasePanel for SettingsPanel {
+    fn panel_name(&self) -> &'static str {
+        "settings"
+    }
+}
+
+impl Panel for SettingsPanel {
+    /// `Tab.tsx`: the `Settings2` icon, then « Réglages ».
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        h_flex().gap_2().child(icon(gpui_kit::assets::IconName::Settings2, 14.).flex_shrink_0()).child(absinthe_i18n::tr!("settingsPanel.settings"))
+    }
+}
+
+/// A section title (`h2`): 11 px medium capitals, muted, 4 px under; 24 px above but for the first.
+pub fn section(title: &str, first: bool, cx: &App) -> Div {
+    div()
+        .pb_1()
+        .when(!first, |s| s.pt_6())
+        .text_size(px(11.))
+        .line_height(px(16.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(cx.theme().muted_foreground)
+        .child(title.to_uppercase())
+}
+
+/// `Row`: the label and its hint on the left (220 px at least), the control on the right, or under them when there is no
+/// room; a line above but for the first of its section.
+pub fn row(label: impl Into<SharedString>, hint: Option<SharedString>, control: impl IntoElement, first: bool, cx: &App) -> Div {
+    let theme = cx.theme();
+    h_flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x_6()
+        .gap_y_2()
+        .py_3()
+        .when(!first, |s| s.border_t_1().border_color(theme.border))
+        .child(
+            v_flex()
+                .min_w(px(220.))
+                .flex_1()
+                .gap(px(2.))
+                .child(div().text_size(px(13.)).line_height(px(20.)).child(label.into()))
+                .children(hint.map(|h| div().text_size(px(12.)).line_height(px(16.)).text_color(theme.muted_foreground).child(h))),
+        )
+        .child(div().max_w_full().child(control))
+}

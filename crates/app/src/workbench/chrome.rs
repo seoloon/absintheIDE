@@ -324,7 +324,7 @@ impl Workbench {
             .child(sep())
             .child(tool("act-agents", IconName::Sparkles, "Agents", None, false))
             .child(div().flex_1())
-            .child(tool("act-settings", IconName::Settings2, absinthe_i18n::tr!("activityBar.settings"), Some(keymap::label("settings")), false))
+            .child(tool("act-settings", IconName::Settings2, absinthe_i18n::tr!("activityBar.settings"), Some(keymap::label("settings")), false).on_click(cx.listener(|this, _, window, cx| this.show_settings(crate::settings::Tab::General, window, cx))))
     }
 
     /// The status bar (`StatusBar.tsx`): 32 px, 12 px from the sides, items of 24 px, 11.5 px text in the muted color.

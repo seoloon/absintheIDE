@@ -36,7 +36,10 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings]);
+
+/// The settings panel of a window, once there is one.
+type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
 
 /// The search panel of a window, once there is one.
 type SearchSlot = Rc<RefCell<Option<(PanelId, WeakEntity<SearchPanel>)>>>;
@@ -57,6 +60,7 @@ struct Restoring {
     search: SearchSlot,
     problems: Rc<RefCell<Option<PanelId>>>,
     explorer: ExplorerSlot,
+    settings: SettingsSlot,
     profile: Profile,
 }
 
@@ -102,6 +106,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-p", ShowCommands, Some("Workbench")), KeyBinding::new("ctrl-g", GoToLine, Some("Workbench")),
         KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
         KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
+        KeyBinding::new("ctrl-,", ShowSettings, Some("Workbench")),
     ]);
     // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
     if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
@@ -152,6 +157,15 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "settings", |_, window, cx| {
+        let (shell, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.project.shell().clone(), r.settings.clone())
+        };
+        let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, crate::settings::Tab::General, window, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
+    });
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -171,6 +185,7 @@ pub struct Workbench {
     problems: Rc<RefCell<Option<PanelId>>>,
     search: SearchSlot,
     explorer: ExplorerSlot,
+    settings: SettingsSlot,
     profile: Profile,
     /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
     pub(super) git: Option<absinthe_git::status::Status>,
@@ -239,8 +254,8 @@ impl Workbench {
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
-        let (search, problems, explorer): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot) = (Rc::default(), Rc::default(), Rc::default());
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), profile: profile.clone() });
+        let (search, problems, explorer, settings): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot) = Default::default();
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -288,7 +303,7 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, profile, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, profile, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -505,6 +520,7 @@ impl Workbench {
             Act::NewTerminal => self.new_terminal(&NewTerminal, window, cx),
             Act::Search => self.show_search(&ShowSearch, window, cx),
             Act::Problems => self.show_problems(window, cx),
+            Act::Settings(tab) => self.show_settings(tab, window, cx),
             Act::Pending => {}
         }
     }
@@ -548,6 +564,23 @@ impl Workbench {
                 a.set_dock_size(DockPlacement::Left, px(298.), window, cx);
             }
         });
+    }
+
+    /// « Réglages » (one per window, in the centre), on `tab` (`askSettingsTab`).
+    pub(super) fn show_settings(&mut self, tab: crate::settings::Tab, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.settings.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(id, p)| Some((id, p.upgrade()?)));
+        match shown {
+            Some((id, panel)) => {
+                self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+                panel.read(cx).tabs.clone().update(cx, |t, cx| t.show(tab, cx));
+            }
+            None => {
+                let shell = self.project.shell().clone();
+                let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, tab, window, cx));
+                *self.settings.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+                add(&self.area, panel, DockPlacement::Center, None, window, cx);
+            }
+        }
     }
 
     /// Shows the explorer (the one already open, or a new one in the left dock).
@@ -685,6 +718,7 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.open_palette("all", ":", window, cx)))
             .on_action(cx.listener(Self::show_search))
             .on_action(cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(crate::settings::Tab::General, window, cx)))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
             .line_height(relative(1.5))

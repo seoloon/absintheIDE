@@ -247,3 +247,70 @@ pub fn badge_dot(n: usize, color: Hsla, cx: &App) -> Div {
         .text_color(cx.theme().title_bar)
         .child(text)
 }
+
+/// `Switch`: 44 × 24, a 20 px white knob 2 px inside, the accent when on, the hover surface when off.
+pub fn switch(id: impl Into<ElementId>, on: bool, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    div()
+        .id(id)
+        .relative()
+        .h_6()
+        .w(px(44.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(if on { theme.primary } else { theme.list_hover })
+        .child(div().absolute().top(px(2.)).left(px(if on { 22. } else { 2. })).size_5().rounded_full().bg(white()).shadow_sm())
+}
+
+/// `Segmented` (`ui/src/lib/Segmented.tsx`): the tray, 3 px inside, its options 4 px apart.
+pub fn segmented(cx: &App) -> Div {
+    let theme = cx.theme();
+    h_flex().flex_wrap().gap_1().rounded(px(8.)).border_1().border_color(theme.border).bg(style::tokens(cx).surface_raised).p(px(3.))
+}
+
+/// One option of `segmented`: 24 px high, 10 px inside, 12 px medium; the chosen one on the hover surface.
+pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (hover, fg) = (theme.list_hover, theme.foreground);
+    div()
+        .id(id)
+        .flex()
+        .h_6()
+        .items_center()
+        .whitespace_nowrap()
+        .rounded(px(8.))
+        .px(px(10.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .map(|s| if on { s.bg(hover).text_color(fg) } else { s.text_color(theme.muted_foreground).hover(move |s| s.bg(hover).text_color(fg)) })
+        .child(label.into())
+}
+
+/// `Checkbox` of cscl-ui: an 18 px box (4 px radius, 1.5 px muted border, the text color on hover), the accent with a
+/// heavy check (stroke 3) when ticked; its label 14 px, 10 px away.
+pub fn checkbox(id: impl Into<ElementId>, on: bool, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let (fg, accent) = (theme.foreground, theme.primary);
+    let id: ElementId = id.into();
+    let group: SharedString = format!("{id:?}").into();
+    let check = svg().path("icons-3/check.svg").size(px(14.)).text_color(theme.background).when(!on, |s| s.invisible());
+    h_flex()
+        .id(id)
+        .group(group.clone())
+        .items_start()
+        .gap(px(10.))
+        .child(
+            div()
+                .mt(px(1.))
+                .flex()
+                .flex_none()
+                .size(px(18.))
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .border(px(1.5))
+                .map(|s| if on { s.border_color(accent).bg(accent) } else { s.border_color(theme.muted_foreground).group_hover(group, move |s| s.border_color(fg)) })
+                .child(check),
+        )
+        .child(div().text_size(px(14.)).line_height(px(20.)).text_color(fg).child(label.into()))
+}

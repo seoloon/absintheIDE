@@ -568,35 +568,13 @@ impl Home {
 
     /// `Segmented`: « Cette fenêtre / Nouvelle fenêtre ».
     fn segmented(&self, cx: &mut Context<Self>) -> Div {
-        let theme = cx.theme().clone();
-        let t = style::tokens(cx);
-        let option = |id: &'static str, label: String, on: bool, value: bool| {
-            div()
-                .id(id)
-                .flex()
-                .h_6()
-                .items_center()
-                .whitespace_nowrap()
-                .rounded(px(8.))
-                .px(px(10.))
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .map(|s| if on { s.bg(theme.list_hover).text_color(theme.foreground) } else { s.text_color(theme.muted_foreground).hover(|s| s.bg(theme.list_hover).text_color(theme.foreground)) })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.new_window = value;
-                    cx.notify();
-                }))
-                .child(label)
+        let option = |id: &'static str, label: &'static str, value: bool, cx: &mut Context<Self>| {
+            crate::ui::segment(id, label, self.new_window == value, cx).on_click(cx.listener(move |this, _, _, cx| {
+                this.new_window = value;
+                cx.notify();
+            }))
         };
-        h_flex()
-            .gap_1()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(theme.border)
-            .bg(t.surface_raised)
-            .p(px(3.))
-            .child(option("this-window", tr!("home.this_window").into(), !self.new_window, false))
-            .child(option("new-window", tr!("home.new_window").into(), self.new_window, true))
+        crate::ui::segmented(cx).child(option("this-window", tr!("home.this_window"), false, cx)).child(option("new-window", tr!("home.new_window"), true, cx))
     }
 }
 

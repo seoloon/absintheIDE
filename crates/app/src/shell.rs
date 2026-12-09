@@ -11,6 +11,7 @@ use absinthe_core::ids::WindowId;
 use absinthe_core::terminal::Terminals;
 use absinthe_core::ids::WorkspaceId;
 use absinthe_core::persist::{RecentProject, Store};
+use absinthe_core::settings::Settings;
 use absinthe_core::trust::Trust;
 use absinthe_lsp::config::Registry;
 use absinthe_search::{FileMatches, Query, Summary};
@@ -144,6 +145,7 @@ impl Shell {
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs }), Arc::new(NoEdits), trusted);
         let shell = Arc::new(Self { rt, fs, trust, store, terminals, events, lsp, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()) });
+        shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
         shell.rt.spawn_blocking(move || Trust::resolve_pending(&resolving.trust));
@@ -158,6 +160,34 @@ impl Shell {
         // A failure to remember the project must not stop it from opening.
         let _ = self.store.push_recent(RecentProject { path: root.display().to_string(), name: name.clone(), opened_at, folder: None });
         Project { shell: self.clone(), workspace, root, name }
+    }
+
+    /// Changes the settings (`set_settings` of the Tauri app): written, then sent to the servers when they read it. A
+    /// file that cannot be written keeps the change for this run only.
+    pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Settings {
+        let before = self.store.load_settings();
+        let mut after = before.clone();
+        change(&mut after);
+        if let Err(e) = self.store.save_settings(&after) {
+            eprintln!("settings not saved: {e}");
+        }
+        if before.clippy_check != after.clippy_check {
+            self.apply_to_servers(&after);
+        }
+        after
+    }
+
+    /// « Vérifier avec Clippy » is rust-analyzer's check command.
+    fn apply_to_servers(&self, settings: &Settings) {
+        let command = if settings.clippy_check { "clippy" } else { "check" };
+        self.lsp.set_settings("rust-analyzer", serde_json::json!({ "rust-analyzer": { "check": { "command": command } } }));
+    }
+
+    /// The git the projects run (« Réglages › Git »): the set path, the `PATH`'s, then the IDE's MinGit.
+    pub fn locate_git(&self) -> impl std::future::Future<Output = Option<Result<absinthe_git::locate::Located, absinthe_git::locate::GitMissing>>> + use<> {
+        let user = self.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+        let modules = self.store.data_dir().join("servers");
+        self.spawn(async move { absinthe_git::locate::find_git(user.as_deref(), &modules).await })
     }
 
     /// Runs `fut` on the core's runtime (its file access is tokio's); awaiting the result works from any executor.

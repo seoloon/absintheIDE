@@ -52,6 +52,8 @@ pub enum Act {
     Explorer,
     Search,
     Problems,
+    /// « Réglages », on a tab.
+    Settings(crate::settings::Tab),
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -116,12 +118,12 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "shortcut.newWindow", None, tr!("builtin.window").to_string(), L(I::AppWindow), Some("newWindow"), Act::NewWindow);
     // Terminal, réglages, affichage
     add(true, "shortcut.newTerminal", None, "Terminal".into(), L(I::SquareTerminal), Some("newTerminal"), Act::NewTerminal);
-    add(true, "shortcut.settings", None, tr!("builtin.settings").to_string(), L(I::Settings2), Some("settings"), pending);
-    add(true, "settings.keys", Some(tr!("builtin.settings_shortcuts").to_string()), tr!("builtin.settings").to_string(), L(I::Keyboard), None, pending);
+    add(true, "shortcut.settings", None, tr!("builtin.settings").to_string(), L(I::Settings2), Some("settings"), Act::Settings(crate::settings::Tab::General));
+    add(true, "settings.keys", Some(tr!("builtin.settings_shortcuts").to_string()), tr!("builtin.settings").to_string(), L(I::Keyboard), None, Act::Settings(crate::settings::Tab::Keys));
     add(true, "settings.keybindingsFile", Some(tr!("builtin.open_keybindings_json").to_string()), tr!("builtin.settings").to_string(), L(I::FileBraces), None, pending);
-    add(true, "settings.updates", Some(tr!("builtin.check_for_updates").to_string()), tr!("builtin.settings").to_string(), L(I::CircleArrowUp), None, pending);
-    add(true, "settings.security", Some(tr!("builtin.settings_security").to_string()), tr!("builtin.settings").to_string(), L(I::ShieldCheck), None, pending);
-    add(true, "shortcut.pluginsPanel", None, tr!("builtin.settings").to_string(), L(I::Package), Some("pluginsPanel"), pending);
+    add(true, "settings.updates", Some(tr!("builtin.check_for_updates").to_string()), tr!("builtin.settings").to_string(), L(I::CircleArrowUp), None, Act::Settings(crate::settings::Tab::Updates));
+    add(true, "settings.security", Some(tr!("builtin.settings_security").to_string()), tr!("builtin.settings").to_string(), L(I::ShieldCheck), None, Act::Settings(crate::settings::Tab::Security));
+    add(true, "shortcut.pluginsPanel", None, tr!("builtin.settings").to_string(), L(I::Package), Some("pluginsPanel"), Act::Settings(crate::settings::Tab::Plugins));
     add(true, "shortcut.help", None, tr!("builtin.settings").to_string(), L(I::CircleQuestionMark), Some("help"), pending);
     add(true, "help.diagnostics", Some(tr!("builtin.create_a_diagnostic_bundle").to_string()), tr!("builtin.settings").to_string(), L(I::FileSearch), None, pending);
     add(true, "help.logs", Some(tr!("builtin.open_the_logs_folder").to_string()), tr!("builtin.settings").to_string(), L(I::FolderOpen), None, pending);

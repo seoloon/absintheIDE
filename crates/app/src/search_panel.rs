@@ -468,18 +468,8 @@ impl Render for SearchPanel {
                     .tip(Side::Bottom, absinthe_i18n::tr!("searchPanel.replace_all_preview_first"), None::<&str>),
             )
         });
-        // cscl-ui `Switch`: 44 × 24, a 20 px white knob, the accent when on.
-        let on = self.include_ignored;
-        let switch = div()
-            .id("search-ignored")
-            .relative()
-            .h_6()
-            .w(px(44.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(if on { theme.primary } else { theme.list_hover })
+        let switch = crate::ui::switch("search-ignored", self.include_ignored, cx)
             .tip(Side::Top, absinthe_i18n::tr!("searchPanel.also_search_ignored_files"), None::<&str>)
-            .child(div().absolute().top(px(2.)).left(px(if on { 22. } else { 2. })).size_5().rounded_full().bg(white()).shadow_sm())
             .on_click(cx.listener(|this, _, _, cx| this.toggle(|s| &mut s.include_ignored, cx)));
         let fields = v_flex()
             .gap(px(6.))

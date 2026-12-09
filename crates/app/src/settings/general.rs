@@ -1,0 +1,430 @@
+//! « Général » (`SettingsForm.tsx`, `ImportExport.tsx`): appearance, editor, format on save, Git, terminal, old data.
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use absinthe_core::settings::{Settings, Theme};
+use absinthe_core::settings_io::{self, Sources};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::{current, row, section, update};
+use crate::shell::Shell;
+use crate::style;
+use crate::ui::dialog::{self, Answer, Confirm};
+use crate::ui::{button, checkbox, segment, segmented, switch, Variant};
+
+const UI_SCALES: [f64; 7] = [0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
+
+/// `FORMAT_LANGUAGES`: id, label; Prettier formats the web ones.
+fn format_languages() -> [(&'static str, &'static str); 7] {
+    [
+        ("rust", "Rust"),
+        ("typescript", absinthe_i18n::tr!("settings.typescript_and_javascript")),
+        ("css", absinthe_i18n::tr!("settings.css_and_scss")),
+        ("html", "HTML"),
+        ("json", "JSON"),
+        ("toml", "TOML"),
+        ("slint", "Slint"),
+    ]
+}
+
+/// `PARTS` of « Exporter et importer ».
+fn parts() -> [(&'static str, &'static str); 7] {
+    [
+        ("settings", absinthe_i18n::tr!("importExport.settings")),
+        ("keybindings", absinthe_i18n::tr!("importExport.shortcuts")),
+        ("languages", absinthe_i18n::tr!("importExport.languages")),
+        ("agents", "Agents"),
+        ("mcp", absinthe_i18n::tr!("importExport.mcp_servers")),
+        ("layouts", absinthe_i18n::tr!("importExport.project_layouts")),
+        ("plugins", absinthe_i18n::tr!("importExport.plugin_list")),
+    ]
+}
+
+/// A number as the language writes it (`toLocaleString`): « 0,75 » in French.
+fn decimal(v: f64) -> String {
+    let s = v.to_string();
+    if absinthe_i18n::language() == "fr" { s.replace('.', ",") } else { s }
+}
+
+pub struct General {
+    shell: Arc<Shell>,
+    git_path: Entity<InputState>,
+    minutes: Entity<InputState>,
+    /// « Utilisé : … », once git was looked for.
+    found: String,
+    shells: Vec<absinthe_core::terminal::launch::ShellChoice>,
+    legacy: Option<absinthe_core::migrate::Legacy>,
+    /// What « Exporter et importer » says under its label.
+    status: String,
+    chosen: Vec<&'static str>,
+    _subs: Vec<Subscription>,
+}
+
+impl General {
+    pub fn new(shell: Arc<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let s = current(&shell, cx);
+        let git_path = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(absinthe_i18n::tr!("settingsForm.git_from_the_path")).default_value(s.git_path.clone().unwrap_or_default())
+        });
+        let minutes = cx.new(|cx| InputState::new(window, cx).default_value(s.git_fetch_minutes.to_string()));
+        let subs = vec![
+            cx.subscribe_in(&git_path, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    this.save_path(window, cx);
+                }
+            }),
+            cx.subscribe_in(&minutes, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    this.save_minutes(window, cx);
+                }
+            }),
+        ];
+        let legacy = absinthe_core::migrate::legacy(shell.store.data_dir());
+        let mut this = Self {
+            shell,
+            git_path,
+            minutes,
+            found: "…".into(),
+            shells: absinthe_core::terminal::launch::shells(),
+            legacy,
+            status: absinthe_i18n::tr!("importExport.what_is_checked_is_exported").into(),
+            chosen: parts().iter().map(|(id, _)| *id).collect(),
+            _subs: subs,
+        };
+        this.locate_git(cx);
+        this
+    }
+
+    fn set(&self, change: impl FnOnce(&mut Settings), cx: &mut App) {
+        update(&self.shell, change, cx);
+    }
+
+    /// « Utilisé : git 2.45.1 (PATH) : C:\…\git.exe », or why there is none.
+    fn locate_git(&mut self, cx: &mut Context<Self>) {
+        let locating = self.shell.locate_git();
+        cx.spawn(async move |this, cx| {
+            let found = match locating.await {
+                Some(Ok(g)) => {
+                    let source = match g.source {
+                        absinthe_git::locate::Source::User => absinthe_i18n::tr!("settingsForm.set_path"),
+                        absinthe_git::locate::Source::System => "PATH",
+                        absinthe_git::locate::Source::Module => absinthe_i18n::tr!("settingsForm.ide_s_mingit"),
+                    };
+                    let (a, b, c) = g.version;
+                    format!("git {a}.{b}.{c} ({source}) : {}", g.program.display())
+                }
+                Some(Err(absinthe_git::locate::GitMissing::TooOld { version: (a, b, c), .. })) => absinthe_i18n::tr!("settingsForm.git_too_old", version = format!("{a}.{b}.{c}")),
+                _ => absinthe_i18n::tr!("settingsForm.no_git_found").into(),
+            };
+            this.update(cx, |this, cx| {
+                this.found = found;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn save_path(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.git_path.read(cx).value().trim().to_string();
+        let path = (!typed.is_empty()).then_some(typed);
+        if path != current(&self.shell, cx).git_path {
+            self.set(|s| s.git_path = path, cx);
+            self.locate_git(cx);
+        }
+    }
+
+    /// 0 to 1440 minutes, rounded; the field shows what was kept.
+    fn save_minutes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.minutes.read(cx).value().trim().replace(',', ".");
+        let n = typed.parse::<f64>().map_or(0, |v| v.round().clamp(0., 1440.) as u32);
+        self.minutes.update(cx, |m, cx| m.set_value(n.to_string(), window, cx));
+        if n != current(&self.shell, cx).git_fetch_minutes {
+            self.set(|s| s.git_fetch_minutes = n, cx);
+        }
+    }
+
+    fn sources(&self) -> Sources {
+        // shortcut: the GPUI app keeps its config (languages.toml, keybindings) in its data folder; split them when it reads `<config>`.
+        let data = self.shell.store.data_dir().to_path_buf();
+        Sources { config: data.clone(), data }
+    }
+
+    /// « Exporter… »: the chosen parts to a file the user names.
+    fn export(&mut self, cx: &mut Context<Self>) {
+        let dir = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+        let name = format!("absinthe-reglages-{}.json", jiff::Zoned::now().date());
+        let asked = cx.prompt_for_new_path(&dir, Some(&name));
+        let (sources, chosen) = (self.sources(), self.chosen.clone());
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(dest))) = asked.await else { return };
+            // shortcut: no plugin list until the plugins are ported (step 3).
+            let out = settings_io::export(&sources, env!("CARGO_PKG_VERSION"), &chosen, None);
+            let status = match std::fs::write(&dest, out.to_json()) {
+                Err(e) => format!("{} : {e}", dest.display()),
+                Ok(()) if out.skipped.is_empty() => absinthe_i18n::tr!("importExport.exported").into(),
+                Ok(()) => absinthe_i18n::tr!("importExport.exported_without_a_secret_is", value = out.skipped.join(", ")),
+            };
+            this.update(cx, |this, cx| {
+                this.status = status;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Annuler l'import »: the files as they were before the last import.
+    fn undo_import(&mut self, cx: &mut Context<Self>) {
+        self.status = match settings_io::undo(&self.sources()) {
+            Ok(()) => absinthe_i18n::tr!("importExport.import_undone_restart_absinthe").into(),
+            Err(e) => e.to_string(),
+        };
+        cx.notify();
+    }
+
+    /// « Supprimer » the old data folder, after a confirmation.
+    fn delete_legacy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(legacy) = &self.legacy else { return };
+        let mb = mb(legacy.bytes);
+        let answer = dialog::confirm(
+            Confirm {
+                title: absinthe_i18n::tr!("settingsForm.delete_the_old_data_folder").into(),
+                body: Some(absinthe_i18n::tr!("settingsForm.will_be_permanently_deleted_your", path = legacy.path.display(), mb = mb)),
+                confirm_label: absinthe_i18n::tr!("settingsForm.delete").into(),
+                ..Default::default()
+            },
+            window,
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await != Ok(Answer::Yes) {
+                return;
+            }
+            this.update_in(cx, |this, window, cx| match absinthe_core::migrate::delete_legacy(this.shell.store.data_dir()) {
+                Ok(()) => {
+                    this.legacy = None;
+                    cx.notify();
+                }
+                Err(e) => {
+                    let _ = dialog::confirm(
+                        Confirm {
+                            title: absinthe_i18n::tr!("settingsForm.cannot_delete").into(),
+                            body: Some(e.to_string()),
+                            confirm_label: absinthe_i18n::tr!("settingsForm.close").into(),
+                            primary: true,
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+fn mb(bytes: u64) -> String {
+    absinthe_i18n::tr!("settingsForm.mb", value = decimal((bytes as f64 / 1e6 * 10.).round() / 10.))
+}
+
+/// A `Switch` in the control column: the line box of an inline button (31 px), the switch at its top.
+fn toggle(id: &'static str, on: bool, cx: &mut Context<General>, change: impl Fn(&mut Settings, bool) + 'static) -> Div {
+    div().h(px(31.)).child(switch(id, on, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| change(s, !on), cx))))
+}
+
+/// A `TextField` (36 px, 8 px radius, accent border when focused), `width` px wide, with its `trailing` text.
+fn text_field(input: &Entity<InputState>, width: f32, mono: bool, trailing: Option<&'static str>, window: &Window, cx: &App) -> Div {
+    let theme = cx.theme();
+    let focused = input.read(cx).focus_handle(cx).contains_focused(window, cx);
+    let muted = theme.muted_foreground;
+    h_flex()
+        .w(px(width))
+        .h_9()
+        .items_center()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(if focused { theme.primary } else { theme.border })
+        .when(!focused, |s| s.hover(move |s| s.border_color(muted)))
+        .bg(style::tokens(cx).surface_raised)
+        .px_3()
+        .text_size(px(14.))
+        .when(mono, |s| s.font_family("JetBrains Mono"))
+        .child(div().flex_1().min_w_0().child(Input::new(input).appearance(false).px_0()))
+        .children(trailing.map(|t| div().pl_3().mr(px(-4.)).text_color(muted).child(t)))
+}
+
+impl Render for General {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = current(&self.shell, cx);
+        let theme = cx.theme().clone();
+
+        // Apparence
+        let languages = [("system", absinthe_i18n::tr!("settingsForm.system")), ("en", "English"), ("fr", "Français")];
+        let language = segmented(cx).children(languages.into_iter().map(|(id, label)| {
+            segment(SharedString::from(format!("lang-{id}")), label, s.language == id, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.language = id.into(), cx)))
+        }));
+        let themes = [(Theme::Dark, absinthe_i18n::tr!("settingsForm.dark")), (Theme::Light, absinthe_i18n::tr!("settingsForm.light")), (Theme::System, absinthe_i18n::tr!("settingsForm.system"))];
+        let theme_choice = segmented(cx).children(themes.into_iter().map(|(t, label)| {
+            segment(SharedString::from(format!("theme-{t:?}")), label, s.theme == t, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.theme = t, cx)))
+        }));
+        let nearest = UI_SCALES.into_iter().fold(1., |a, b| if (b - s.ui_scale).abs() < (a - s.ui_scale).abs() { b } else { a });
+        // shortcut: the size is saved but GPUI has no zoom of the whole window (sizes are pixels); apply it with a scale factor of the windows.
+        let scale = segmented(cx).children(UI_SCALES.into_iter().map(|v| {
+            segment(SharedString::from(format!("scale-{v}")), format!("×{}", decimal(v)), v == nearest, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.ui_scale = v, cx)))
+        }));
+
+        // Éditeur
+        let chosen = self.chosen.clone();
+        let part_boxes = h_flex().flex_wrap().gap_x_4().gap_y_2().children(parts().into_iter().map(|(id, label)| {
+            let on = chosen.contains(&id);
+            checkbox(SharedString::from(format!("part-{id}")), on, label, cx).on_click(cx.listener(move |this, _, _, cx| {
+                if on {
+                    this.chosen.retain(|c| *c != id);
+                } else {
+                    this.chosen.push(id);
+                }
+                cx.notify();
+            }))
+        }));
+        let nothing = self.chosen.is_empty();
+        let import_export = v_flex().gap_2().child(part_boxes).child(
+            h_flex()
+                .flex_wrap()
+                .gap(px(6.))
+                .child(button("export", absinthe_i18n::tr!("importExport.export"), Variant::Secondary, true, cx).when(nothing, |b| b.opacity(0.5)).when(!nothing, |b| b.on_click(cx.listener(|this, _, _, cx| this.export(cx)))))
+                // shortcut: « Importer… » needs its preview (the programs a file would let the IDE run); inert until it is ported.
+                .child(button("import", absinthe_i18n::tr!("importExport.import_2"), Variant::Secondary, true, cx))
+                .child(button("undo-import", absinthe_i18n::tr!("importExport.undo_import"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, _, cx| this.undo_import(cx)))),
+        );
+        let levels = [("error", absinthe_i18n::tr!("settingsForm.errors")), ("warn", absinthe_i18n::tr!("settingsForm.warnings")), ("info", "Infos"), ("debug", absinthe_i18n::tr!("settingsForm.debug"))];
+        // The Tauri app glues the buttons under the choice; here they sit 8 px below, 6 px apart, on the right.
+        let log = v_flex()
+            .items_end()
+            .gap_2()
+            .child(segmented(cx).children(levels.into_iter().map(|(id, label)| {
+                segment(SharedString::from(format!("log-{id}")), label, s.log_level == id, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.log_level = id.into(), cx)))
+            })))
+            // shortcut: the GPUI app writes no log files yet: « Ouvrir le dossier » and the diagnostic bundle wait for its logging.
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .child(button("logs-folder", absinthe_i18n::tr!("settingsForm.open_folder"), Variant::Secondary, true, cx))
+                    .child(button("diagnostics", absinthe_i18n::tr!("settingsForm.diagnostic_bundle"), Variant::Secondary, true, cx)),
+            );
+
+        let format = crate::keymap::label("format");
+        let format_rows = format_languages().into_iter().enumerate().map(|(n, (id, label))| {
+            let hint = if ["typescript", "css", "html", "json"].contains(&id) {
+                absinthe_i18n::tr!("settingsForm.the_project_s_prettier_if", value = format.clone())
+            } else {
+                absinthe_i18n::tr!("settingsForm.the_language_server_like", value = format.clone())
+            };
+            let on = s.format_on_save.iter().any(|l| l == id);
+            let control = div().h(px(31.)).child(switch(SharedString::from(format!("fmt-{id}")), on, cx).on_click(cx.listener(move |this, _, _, cx| {
+                this.set(|s| if on { s.format_on_save.retain(|l| l != id) } else { s.format_on_save.push(id.into()) }, cx)
+            })));
+            row(label, Some(hint.into()), control, n == 0, cx)
+        }).collect::<Vec<_>>();
+
+        let fallback = self.shells.first().map(|x| x.path.clone()).unwrap_or_default();
+        let shell_now = s.terminal_shell.clone().unwrap_or_else(|| fallback.clone());
+        let shells = segmented(cx).children(self.shells.iter().enumerate().map(|(n, x)| {
+            let (path, fallback) = (x.path.clone(), fallback.clone());
+            segment(SharedString::from(format!("shell-{n}")), x.label.clone(), x.path == shell_now, cx)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let chosen = (path != fallback).then(|| path.clone());
+                    this.set(|s| s.terminal_shell = chosen, cx)
+                }))
+        }));
+        let suggest = crate::keymap::label("terminalSuggest");
+
+        let legacy = self.legacy.as_ref().map(|l| {
+            let mb = mb(l.bytes);
+            let failed = (!l.failed.is_empty()).then(|| {
+                let why = l.failed.iter().take(5).map(|(p, why)| format!("{} : {why}", p.display())).collect::<Vec<_>>().join(" · ");
+                row(absinthe_i18n::tr!("settingsForm.file_s_not_copied", length = l.failed.len()), Some(why.into()), div(), false, cx)
+            });
+            v_flex()
+                .child(section(absinthe_i18n::tr!("settingsForm.old_data"), false, cx))
+                .child(row(
+                    absinthe_i18n::tr!("settingsForm.old_data_folder"),
+                    Some(absinthe_i18n::tr!("settingsForm.copied_to_the_current_folder", path = l.path.display(), mb = mb).into()),
+                    button("legacy-delete", absinthe_i18n::tr!("settingsForm.delete"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| this.delete_legacy(window, cx))),
+                    true,
+                    cx,
+                ))
+                .children(failed)
+        });
+
+        v_flex()
+            .text_color(theme.foreground)
+            .child(section(absinthe_i18n::tr!("settingsForm.appearance"), true, cx))
+            .child(row("Langue / Language", None, language, true, cx))
+            .child(row(absinthe_i18n::tr!("settingsForm.theme"), Some(absinthe_i18n::tr!("settingsForm.system_follows_the_computer_s").into()), theme_choice, false, cx))
+            .child(row(absinthe_i18n::tr!("settingsForm.interface_size"), Some(absinthe_i18n::tr!("settingsForm.enlarges_or_shrinks_the_whole").into()), scale, false, cx))
+            .child(section(absinthe_i18n::tr!("settingsForm.editor"), false, cx))
+            .child(row(absinthe_i18n::tr!("importExport.export_and_import"), Some(self.status.clone().into()), import_export, true, cx))
+            .child(row(absinthe_i18n::tr!("settingsForm.log"), Some(absinthe_i18n::tr!("settingsForm.files_kept_on_this_machine").into()), log, false, cx))
+            .child(row(
+                absinthe_i18n::tr!("settingsForm.inlay_hints"),
+                Some(absinthe_i18n::tr!("settingsForm.types_and_parameter_names_shown").into()),
+                toggle("inlay-hints", s.inlay_hints, cx, |s, v| s.inlay_hints = v),
+                false,
+                cx,
+            ))
+            .child(row(
+                absinthe_i18n::tr!("settingsForm.check_with_clippy"),
+                Some(absinthe_i18n::tr!("settingsForm.rust_analyzer_checks_rust_code").into()),
+                toggle("clippy", s.clippy_check, cx, |s, v| s.clippy_check = v),
+                false,
+                cx,
+            ))
+            .child(section(absinthe_i18n::tr!("settingsForm.format_on_save"), false, cx))
+            .children(format_rows)
+            .child(section("Git", false, cx))
+            .child(row(
+                absinthe_i18n::tr!("settingsForm.git_path"),
+                Some(absinthe_i18n::tr!("settingsForm.empty_the_git_on_the", found = self.found.clone()).into()),
+                text_field(&self.git_path, 288., true, None, window, cx),
+                true,
+                cx,
+            ))
+            .child(row(
+                absinthe_i18n::tr!("settingsForm.fetch_automatically"),
+                Some(absinthe_i18n::tr!("settingsForm.git_fetch_every_n_minutes").into()),
+                text_field(&self.minutes, 96., false, Some("min"), window, cx),
+                false,
+                cx,
+            ))
+            .child(row(
+                "Toujours --force-with-lease",
+                Some(absinthe_i18n::tr!("settingsForm.push_replaces_remote_commits_if").into()),
+                toggle("force-with-lease", s.git_force_with_lease, cx, |s, v| s.git_force_with_lease = v),
+                false,
+                cx,
+            ))
+            .child(section("Terminal", false, cx))
+            .child(row("Shell", Some(absinthe_i18n::tr!("settingsForm.the_one_of_new_terminals").into()), shells, true, cx))
+            .child(row(
+                absinthe_i18n::tr!("settingsForm.shell_integration"),
+                Some(absinthe_i18n::tr!("settingsForm.marks_the_prompt_the_input").into()),
+                toggle("shell-integration", s.shell_integration, cx, |s, v| s.shell_integration = v),
+                false,
+                cx,
+            ))
+            .child(row(
+                "Suggestions",
+                Some(absinthe_i18n::tr!("settingsForm.suggests_subcommands_options_project_scripts", value = suggest).into()),
+                toggle("terminal-suggestions", s.terminal_suggestions, cx, |s, v| s.terminal_suggestions = v),
+                false,
+                cx,
+            ))
+            .children(legacy)
+    }
+}

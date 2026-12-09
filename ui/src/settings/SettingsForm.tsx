@@ -120,7 +120,7 @@ function GitSettings() {
   useEffect(() => {
     void core.gitLocate().then(
       (g) => setFound(`git ${g.version.join(".")} (${SOURCE[g.source]}) : ${g.program}`),
-      (e: { kind?: string; version?: number[] }) => setFound(e.kind === "tooOld" ? `git ${e.version?.join(".")} : trop ancien (2.40 minimum)` : tr("settingsForm.no_git_found")),
+      (e: { kind?: string; version?: number[] }) => setFound(e.kind === "tooOld" ? tr("settingsForm.git_too_old", { version: e.version?.join(".") ?? "" }) : tr("settingsForm.no_git_found")),
     );
   }, [s.gitPath, located]);
   const savePath = () => { const p = path.trim() || null; if (p !== s.gitPath) void updateSettings({ gitPath: p }); };

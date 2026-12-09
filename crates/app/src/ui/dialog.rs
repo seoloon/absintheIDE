@@ -247,5 +247,5 @@ pub fn field(input: &Entity<InputState>, window: &Window, cx: &App) -> Div {
         .bg(style::tokens(cx).surface_raised)
         .px_3()
         .text_size(px(14.))
-        .child(Input::new(input).appearance(false))
+        .child(Input::new(input).appearance(false).px_0())
 }

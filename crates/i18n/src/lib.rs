@@ -19,6 +19,11 @@ pub fn set_language(setting: &str) {
     CURRENT.store(index, Ordering::Relaxed);
 }
 
+/// The current language's id (`fr`, `en`): its number format.
+pub fn language() -> &'static str {
+    LANGUAGES[CURRENT.load(Ordering::Relaxed)].0
+}
+
 /// The message of `key` in the current language (the key itself if unknown, which the tests forbid).
 pub fn get(key: &'static str) -> &'static str {
     CATALOGS[CURRENT.load(Ordering::Relaxed)].get(key).map_or(key, String::as_str)
