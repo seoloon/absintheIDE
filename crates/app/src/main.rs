@@ -3,6 +3,7 @@ mod commands;
 mod editor;
 mod explorer;
 mod home;
+mod home_dialogs;
 mod keymap;
 mod palette;
 mod problems;

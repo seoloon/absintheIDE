@@ -615,9 +615,11 @@ impl Render for Home {
                 v_flex()
                     .gap_1()
                     .child(Self::action("open-folder", IconName::FolderOpen, true, tr!("home.open_a_folder").into(), Some("O"), cx).on_click(cx.listener(|this, _, window, cx| this.open_folder(window, cx))))
-                    // shortcut: cloning and SSH open their own dialogs (`CloneDialog`, `SshDialog`), ported with the remote work (step 3).
-                    .child(Self::action("clone", IconName::GitBranch, false, tr!("home.clone_a_repository").into(), None, cx))
-                    .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx))
+                    .child(Self::action("clone", IconName::GitBranch, false, tr!("home.clone_a_repository").into(), None, cx).on_click(cx.listener(|this, _, window, cx| {
+                        let home = cx.entity().downgrade();
+                        crate::home_dialogs::CloneDialog::open(this.shell.clone(), move |path, window, cx| drop(home.update(cx, |h, cx| h.open(path, window, cx))), window, cx)
+                    })))
+                    .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx).on_click(|_, window, cx| crate::home_dialogs::SshDialog::open(window, cx)))
                     .child(Self::action("settings", IconName::Settings, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
             )
             .child(div().flex_1())

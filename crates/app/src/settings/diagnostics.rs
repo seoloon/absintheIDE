@@ -30,8 +30,9 @@ pub struct Diagnostics {
 /// Opens the dialog in this window (« Paquet de diagnostic » of « Réglages › Journal », the crash banner).
 pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| Diagnostics::new(shell, window, cx));
-    // `w-[min(640px,92vw)]` loses to the Modal's `max-w-sm`: 384 px, as the Tauri app shows it.
-    modal::open(view.into(), 384., 20., window, cx);
+    // The Tauri app's `w-[min(640px,92vw)]` loses to the Modal's `max-w-sm` (384 px, the buttons cut at the bottom): a
+    // layout mistake, so the width asked for here.
+    modal::open(view.into(), 640., 20., window, cx);
 }
 
 impl Diagnostics {
