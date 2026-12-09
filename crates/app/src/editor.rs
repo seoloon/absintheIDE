@@ -32,6 +32,8 @@ pub struct EditorPanel {
     _change: Subscription,
     /// Shows the servers' diagnostics of this file as they come.
     _diagnostics: Option<Task<()>>,
+    /// The core gets the text once typing pauses (copying a 10 MB text per keystroke cost ~15 ms).
+    syncing: Option<Task<()>>,
 }
 
 /// LSP `Diagnostic[]` as the editor's diagnostics.
@@ -87,22 +89,37 @@ impl EditorPanel {
         let language = language_of(path, snapshot.text.len() as u64);
         let state = cx.new(|cx| EditorState::new(window, cx).language(language));
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
-        let change = cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
+        let change = cx.subscribe(&state, |this: &mut Self, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
-                let Some(doc) = this.doc else { return };
-                let dirty = this.project.set_text(doc, &state.read(cx).value());
-                if dirty != this.dirty {
-                    this.dirty = dirty;
-                    cx.notify();
-                }
+                this.sync_soon(cx);
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
         attach_servers(&state, &project, path, &shared_doc, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None };
         this.follow_diagnostics(cx);
         this
+    }
+
+    /// The editor's text becomes the core document's after a pause in typing (the servers and the search read the core).
+    fn sync_soon(&mut self, cx: &mut Context<Self>) {
+        self.syncing = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
+            this.update(cx, |this, cx| this.sync_now(cx)).ok();
+        }));
+    }
+
+    /// The core document is made the editor's text now (before saving); the tab shows whether it differs from the file.
+    fn sync_now(&mut self, cx: &mut Context<Self>) {
+        self.syncing = None;
+        let Some(doc) = self.doc else { return };
+        let value = self.state.read(cx).value();
+        let dirty = self.project.set_text(doc, &value);
+        if dirty != self.dirty {
+            self.dirty = dirty;
+            cx.notify();
+        }
     }
 
     /// Puts the cursor at `line`, `column` (0-based, as the servers say them) and focuses the editor.
@@ -139,14 +156,9 @@ impl EditorPanel {
     pub fn restore(project: Project, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(&path, std::fs::metadata(&path).map_or(0, |m| m.len()));
         let state = cx.new(|cx| EditorState::new(window, cx).language(language));
-        let change = cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
+        let change = cx.subscribe(&state, |this: &mut Self, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
-                let Some(doc) = this.doc else { return };
-                let dirty = this.project.set_text(doc, &state.read(cx).value());
-                if dirty != this.dirty {
-                    this.dirty = dirty;
-                    cx.notify();
-                }
+                this.sync_soon(cx);
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -175,12 +187,13 @@ impl EditorPanel {
         .detach();
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
         attach_servers(&state, &project, &path, &shared_doc, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None };
         this.follow_diagnostics(cx);
         this
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+        self.sync_now(cx);
         let Some(doc) = self.doc else { return };
         let save = self.project.save(doc);
         cx.spawn(async move |this, cx| {
