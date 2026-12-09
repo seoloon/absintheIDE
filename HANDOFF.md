@@ -232,28 +232,90 @@ Docker : raccourcis assumés (`shortcut:` dans `docker_panel.rs`) : pas de « Ma
 bouton, inspection en texte brut, ANSI retirés. Docker Desktop arrêté ici : seul l'état « pas démarré » a été comparé (6 %, dû
 au décalage de 2 px de la colonne).
 
-## 8. Reste à faire (ordre conseillé)
+## 7 bis. Fait dans la session du 2026-12-09 (nuit) → 2026-12-10
 
-1. **Panneaux de l'étape 3 restants**, avec leur fonction (`docs/migration-gpui.md`) : SSH, bases de données,
-   débogage, historique et diff (le diff débloque « Ouvrir le diff » de Git et « Comparer » des branches et des stash),
-   agents, routes Next.js, Cargo, extensions. Les entrées de la barre d'activités et de la palette existent (inertes).
-2. Sortie : les sorties Git, Agents et Absinthe sont vides (rien n'est capté dans l'app GPUI).
-3. Git : bandeau d'échec typé (« Publier la branche », « Pull puis push »…), annulation d'une écriture, Remotes…,
-   installation de MinGit, Git absent ou trop ancien distingués.
-4. **Thème clair :** tout recomparer en clair. Les jetons sont dans `absinthe.json` et `style.rs`, mais rien n'a été vérifié en
-   clair.
-5. **Animations :**
-   - Déjà faites : ouverture des menus (fondu et échelle 0,92), points de l'accueil, rotation du serveur, délai des
-     infobulles.
-   - Manquent : transitions de survol (environ 150 ms dans Tauri), fondu des dialogues et de la palette, glissement des
-     panneaux, interrupteur (200 ms).
-6. **Petits écarts connus :**
-   - flèches des barres de défilement Windows ;
-   - piste horizontale de l'éditeur qui commence après la gouttière ;
-   - mise en évidence des crochets appariés ;
-   - libellé d'outil des scripts dans la palette (`toolOf`) ;
-   - éléments de la barre d'état pour tâche, env, agents et SSH : Tauri ne les montre que s'ils sont actifs.
-7. **Mettre à jour `docs/migration-gpui.md`** (section « Parité visuelle », avancement) et la mémoire du projet.
+Tout est commité sur `migration-gpui` (rien de poussé). Ordre chronologique :
+
+| Commit | Quoi |
+|---|---|
+| `4967670` | Panneau Diff (`workbench/diff_panel.rs`) : côte à côte / unifié, blocs, F7 / Maj+F7, indexer / désindexer / rejeter le bloc, indexer le fichier ; ouvert par Git (double-clic, Ouvrir le diff, Comparer les versions) et « Comparer avec » (HEAD, un fichier, le presse-papiers) de l'explorateur et des onglets ; `ui/menu.rs` `MEASURED = 1` (un menu haut reste dans la fenêtre) |
+| `288da4a` | Sélecteur `ui/picker.rs` (`pick(...)`, look de CommandPalette, `modal::open_top`) ; « Comparer avec › Une branche ou un commit » |
+| `012529f` | Panneau Historique (`workbench/history_panel.rs`) : graphe page par page (`LogPages`), filtre, toutes les branches, historique d'un fichier, détail du commit + fichiers, menu du commit (copier, checkout, branche, cherry-pick, revert, reset, comparer, ouvrir sur la forge), Ctrl+Maj+H |
+| `b32ab23` | « Comparer » d'un stash et « Comparer avec la copie de travail » d'une branche (`Workbench::compare_files`) |
+| `1593223` | Carte Pull request sous l'historique (`workbench/pull_request.rs`) : `gh` (état, vérifications), dialogue Créer une PR (commande montrée), installer gh / se connecter dans un terminal visible après confirmation |
+| `18a5c5c` | Dialogue Remotes (`workbench/remotes.rs`) depuis le menu « … » du panneau Git |
+| `3078a0a` | Bandeau d'échec Git dans le panneau Git (au lieu d'un dialogue) : `git_apply` renvoie `GitError` typé, `Workbench.git_failure`, actions Réessayer dans un terminal / Fusionner / Rebaser / Publier la branche / Pull puis push / Sortie Git / Fermer ; le panneau Git s'affiche sur un échec |
+| `5a9ad9d` | Sortie › Git : chaque écriture logue `$ commande` + réponse (`Events::git_log`, 1 Mo, sans mot de passe) |
+| `7764163` | Journaux de l'IDE (`crates/app/src/logs.rs`, copie de `src-tauri/src/logs.rs`) : `<data>/logs`, niveau des Réglages, rapport de plantage ; Sortie › Absinthe (relu chaque seconde) ; bandeau après plantage (Voir le rapport en boîte défilante, Paquet de diagnostic, Ignorer) ; « Ouvrir le dossier » ; palette `help.logs` / `help.diagnostics` |
+| `5a04482` | `revealFile` : `Explorer::reveal(path)` (ouvre les dossiers, sélectionne, défile) via `Workbench::reveal_file`, depuis la palette, Git, l'historique et `Act::Reveal` ; « Comparer avec le fichier actif » de la palette |
+| `8fb0740` | **Bug de la dock corrigé** : `DockArea::split_at` insérait l'onglet sans le retirer de son groupe (onglet dupliqué). Remplacé partout par `workbench::split_tab` (= `move_panel` + `InsertTarget::Split`). « Ouvrir à côté » de la palette (`open_beside` → `open_at(.., beside=true)` → `split_beside` différé) |
+| `b99a24c` | Remplacer tout / Remplacer dans ce fichier (`crates/app/src/replace.rs`, `ReplacePreview`) : aperçu par `plan_replace`, cases par occurrence / fichier, éditeurs ouverts modifiés sans enregistrer (`EditorPanel::set_text`), fichiers fermés écrits via document du cœur (`open_doc` → `set_text` → `save`, encodage et fins de ligne gardés) ; menus clic droit des résultats (Ouvrir, Copier la ligne / le chemin, Exclure ce fichier / dossier, Remplacer dans ce fichier) ; `apply_edits` testé. Vérifié : remplacement réel dans un fichier fermé (puis restauré par git) |
+
+### Méthode de travail (comme la session précédente)
+
+1. Lire le composant Tauri de référence dans `ui/src/...` (+ la commande Rust dans `src-tauri/src/...`).
+2. Chercher le `// shortcut:` correspondant dans `crates/app/src` (`grep -rn "shortcut:" crates/app/src`) : c'est la liste
+   des dettes ; chaque entrée inerte y est notée. ~55 restent.
+3. Porter en réutilisant : `ui::{button, icon, modal, dialog, menu, picker, switch, checkbox}`, `style::tokens(cx)`,
+   `Workbench::{run_op, run_op_then, open_path, open_diff, compare_files, reveal_file, typed_terminal, show_output,
+   editor_of, editor_text}`, `Project::{git_*, open_doc, set_text, save, read_text, read_dir}`.
+4. Toute chaîne visible : `tr!("clé.existante")` (les clés Tauri existent déjà presque toutes dans `locales/*.json`) ; une
+   nouvelle clé → `rs.app.<zone>.<clé>` dans **les deux** fichiers `locales/en.json` et `locales/fr.json`.
+5. `cargo build -p absinthe-app` puis capture `shot.ps1`, lire le PNG, corriger ; `cargo test -p absinthe-app` et
+   `cargo test -p absinthe-i18n` ; `git status` puis commit en français sans accents
+   (`feat(app): …` + ligne `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
+
+### Pièges de cette session (en plus de §6)
+
+- **Réentrance** : un callback exécuté *pendant* une mise à jour du `Workbench` (les `then` de `run_op_then`,
+  `show_history`, …) ne doit pas appeler un panneau qui relit le workbench : `cx.defer(...)`, sinon panique « cannot read
+  Workbench while it is already being updated ».
+- `Workbench::open` est asynchrone (lit le fichier) : agir sur le nouvel onglet *après* (`open_at(.., beside)`), et la
+  dock ne connaît le panneau qu'après un `defer_in`.
+- `DockArea::split_at` duplique l'onglet : toujours `workbench::split_tab`.
+- L'API de dock est dans `~/.cargo/registry/.../gpui-base-0.13.0/src/dock/` (`dock_area.rs`, `layout/`), pas dans
+  `third_party/gpui-component` (qui n'est que le skin). `PaneRef`, `InsertTarget`, `NodeId` sont réexportés par
+  `gpui_kit::component::dock`.
+- `dialog::confirm` n'a pas de corps défilant : pour un long texte, un petit modal dédié (voir `logs::show_report`).
+- **Pilote de test (`gpui-driver.ps1` `Send`)** : poste des WM_KEYDOWN *sans modificateurs* → majuscules perdues, `.`
+  devient `;` (AZERTY), `^+f` est tapé **littéralement** dans le champ focalisé (ça a tapé dans un éditeur une fois, non
+  enregistré). Ne jamais taper de raccourci avec `t:` ; ouvrir les panneaux par clic. Une touche `{ENTER}` dans la palette
+  exécute le *premier* résultat (ça a lancé une tâche `cargo test`) : cliquer la ligne voulue.
+- Les boutons de la barre d'activités **basculent** selon la disposition sauvée du run précédent
+  (`D:\DEV\_build\scratch\data\gpui-layout\*.json`) : regarder la capture précédente avant de cliquer, ou effacer ce
+  fichier pour repartir de la disposition par défaut.
+- Tester une opération Git qui échoue sans effet de bord : « Branche… » avec le nom `main` (existe déjà). **Ne pas** taper
+  un nom avec `.` (un `bad;;name` a été créé puis supprimé).
+- Le projet ouvert par `shot.ps1` est `D:\DEV\AbsintheIDE\crates\core` (le vrai dépôt) : toute écriture de test doit être
+  restaurée par `git checkout -- <fichier>` aussitôt (fait pour `crates/core/src/app.rs`, `quote.rs`).
+- rust-analyzer démarre dans l'instance de test (jusqu'à 6 Go) : ajouter des `m:x,y` (attentes) avant de lire des résultats.
+
+## 8. Reste à faire (ordre conseillé, état au 2026-12-10)
+
+1. **Langage dans l'éditeur** (le plus visible pour l'auteur) : `group.rs:125` — corrections (code actions), renommer,
+   références, formater, aller à la définition, survol ; `problems.rs:290/296` (corrections listées inertes). Tauri :
+   `ui/src/lsp/*`, `src-tauri/src/lsp.rs`. `Project::ask(doc, method, params)` existe déjà pour les requêtes LSP.
+2. **Menu Exécuter** : lister `.absinthe/run.toml` (`shell.rs:458`), pas seulement les scripts détectés.
+3. **Débogage** (`chrome.rs:185`, `editor.toggleBreakpoint` de la palette) : crate `absinthe-dap` déjà en dépendance ;
+   Tauri `src-tauri/src/debug.rs`, `ui/src/debug/*`.
+4. **Agents** (`chrome.rs:241` disposition « Agents », `git_panel.rs:802` message de commit par agent, `problems.rs:242`,
+   `output.rs` sortie Agents) : crate `absinthe-agents` ; Tauri `ui/src/agents/*`.
+5. **Bases de données** (barre d'activités, `db*` de la palette) : crate `absinthe-db` ; Tauri `ui/src/db/*`.
+6. **SSH** (`home_dialogs.rs:191`, `docker_panel.rs:254`) ; **routes Next.js**, **panneau Cargo** (`cargo*` palette) ;
+   **extensions/plugins** (`settings/plugins.rs:91`, `general.rs:164`).
+7. Palette encore `Act::Pending` (`commands.rs`) : `tab.detach`, `shortcut.preview`, `editor.toggleBreakpoint`,
+   `settings.keybindingsFile`, `help`, `deps.check`, routes, debug*, cargo*, agents*, db*.
+8. Réglages : enregistrement des raccourcis (`settings/keys.rs:147`), Importer… avec aperçu (`general.rs:301`), modules
+   (`settings/modules.rs:107`), MCP (`settings/mcp.rs:55`), mises à jour (`settings/updates.rs:30`), agents
+   (`settings/agents.rs:97/131`), zoom de l'interface (`general.rs:277`).
+9. Git restant : annuler une écriture en cours (`git_panel.rs:560`), Git absent / trop ancien distingué
+   (`git_panel.rs:602`), MinGit.
+10. Divers : terminal « Ouvrir un terminal ici » dans le dossier (`explorer.rs:633`), Détacher un onglet
+    (`group.rs:89`, `tab_menu.rs:22`), sélection dans le diff (`diff_panel.rs:525`) et défilement horizontal
+    (`diff_panel.rs:841`), diff sans éditeur ouvert (`diff_panel.rs:439`).
+11. **Thème clair** à recomparer entièrement ; **animations** manquantes (survol 150 ms, fondu des dialogues et de la
+    palette, interrupteur 200 ms).
+12. Mettre à jour `docs/migration-gpui.md` (avancement) et la mémoire `project-state` / `gpui-migration`.
 
 ## 9. À signaler à l'auteur au rapport final (ce qu'il doit regarder)
 
@@ -261,7 +323,7 @@ au décalage de 2 px de la colonne).
   décider si on le garde dans le dépôt.
 - **Ses données dans l'instance Tauri de référence :** elle utilise son vrai dossier de données. Pendant les tests, `crates\core`
   a été ouvert et un projet de test non approuvé a été ouvert puis retiré de ses projets récents. Sa disposition a pu changer.
-- **Entrées inertes :** les entrées marquées `shortcut:` (39) sont visibles mais inertes ou grisées tant que leur fonction n'est
+- **Entrées inertes :** les entrées marquées `shortcut:` (~55) sont visibles mais inertes ou grisées tant que leur fonction n'est
   pas portée.
 - **Flou d'arrière-plan :** absent, GPUI n'a pas de flou d'arrière-plan.
 - **Erreurs de commit :** l'amend de `13b8cbd` (non poussé) et le commit `3f2f09b`, qui retire deux fichiers parasites.
@@ -274,5 +336,11 @@ au décalage de 2 px de la colonne).
 - **Non testé de bout en bout :** le clonage par le réseau, un commit et un push depuis le panneau Git (seule l'indexation
   l'a été), une action de dépendance confirmée.
 - **Données lues dans le dossier de données :** `mcp.toml`, `agents.toml`, `keybindings.json` de l'utilisateur.
-- **Absents de l'app GPUI :** le programme de mise à jour et les journaux (« Absinthe est à jour » et la sortie Absinthe
-  sont des `shortcut:`).
+- **Absent de l'app GPUI :** le programme de mise à jour (« Absinthe est à jour » est un `shortcut:`). Les journaux sont
+  portés depuis `7764163` (`<data GPUI>/logs`).
+- **Dock :** `DockArea::split_at` (gpui-base, crate externe) duplique l'onglet ; contourné dans l'app (`split_tab`). À
+  signaler en amont si on garde gpui-base.
+- **Tests de la session 2026-12-10 dans le vrai dépôt :** une branche `bad;;name` créée par erreur puis supprimée ;
+  `crates/core/src/app.rs` modifié par un remplacement de test puis restauré (`git checkout`). Vérifié propre.
+- **Référence Tauri :** le panneau Historique avait été ouvert dans l'instance Tauri (vraies données de l'auteur) pour
+  comparer ; un clic de fermeture a été envoyé, état non revérifié.
