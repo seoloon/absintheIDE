@@ -314,3 +314,9 @@ pub fn checkbox(id: impl Into<ElementId>, on: bool, label: impl Into<SharedStrin
         )
         .child(div().text_size(px(14.)).line_height(px(20.)).text_color(fg).child(label.into()))
 }
+
+/// `InlineBanner` (warning): 8 px radius, 12 px inside, 10 px high padding, 12 px text in the second accent.
+pub fn banner(message: impl Into<SharedString>, cx: &App) -> Div {
+    let w = style::tokens(cx).accent_2;
+    h_flex().items_center().gap(px(10.)).rounded(px(8.)).border_1().border_color(w.opacity(0.4)).bg(w.opacity(0.1)).px_3().py(px(10.)).text_size(px(12.)).line_height(px(16.)).text_color(w).child(div().flex_1().child(message.into()))
+}

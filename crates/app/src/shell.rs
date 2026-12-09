@@ -228,6 +228,26 @@ impl Shell {
         self.lsp.set_settings("rust-analyzer", serde_json::json!({ "rust-analyzer": { "check": { "command": command } } }));
     }
 
+    /// « Réglages › Sécurité »: the trusted folders.
+    pub fn trusted_folders(&self) -> Vec<PathBuf> {
+        self.trust.lock().unwrap().list().to_vec()
+    }
+
+    /// `project_trust_grant` / `project_trust_revoke`: a copy changed and saved, then put in place; the servers whose mode
+    /// changes start again.
+    pub fn change_trust(&self, path: &Path, grant: bool) -> std::io::Result<()> {
+        let mut after = self.trust.lock().unwrap().clone();
+        let changed = if grant { after.grant(path) } else { after.revoke(path) };
+        if !changed {
+            return Ok(());
+        }
+        after.save(&self.store)?;
+        *self.trust.lock().unwrap() = after;
+        // shortcut: the agents' sessions and the projects' Git are not told (Tauri's `announce`); ported with them (step 3).
+        self.lsp.retrust();
+        Ok(())
+    }
+
     /// The git the projects run (« Réglages › Git »): the set path, the `PATH`'s, then the IDE's MinGit.
     pub fn locate_git(&self) -> impl std::future::Future<Output = Option<Result<absinthe_git::locate::Located, absinthe_git::locate::GitMissing>>> + use<> {
         let user = self.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);

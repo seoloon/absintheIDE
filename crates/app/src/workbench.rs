@@ -158,11 +158,11 @@ pub fn init(cx: &mut App) {
         handle(panel)
     });
     register_panel(cx, "settings", |_, window, cx| {
-        let (shell, slot) = {
+        let (shell, root, slot) = {
             let r = cx.global::<Restoring>();
-            (r.project.shell().clone(), r.settings.clone())
+            (r.project.shell().clone(), r.project.root.clone(), r.settings.clone())
         };
-        let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, crate::settings::Tab::General, window, cx));
+        let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, crate::settings::Tab::General, root, window, cx));
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
@@ -575,8 +575,8 @@ impl Workbench {
                 panel.read(cx).tabs.clone().update(cx, |t, cx| t.show(tab, cx));
             }
             None => {
-                let shell = self.project.shell().clone();
-                let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, tab, window, cx));
+                let (shell, root) = (self.project.shell().clone(), self.project.root.clone());
+                let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, tab, root, window, cx));
                 *self.settings.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
                 add(&self.area, panel, DockPlacement::Center, None, window, cx);
             }

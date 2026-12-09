@@ -6,7 +6,7 @@ use absinthe_agents::detect::Detection;
 use absinthe_agents::spec::{load_specs, AgentSpec, Os, BUILTIN};
 use absinthe_agents::{AcpAdapter, AgentAdapter as _};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -54,7 +54,7 @@ impl Agents {
 }
 
 /// The cards' buttons (`button` of the TSX): 28 px, 10 px inside, 12 px medium, an icon 6 px before.
-fn small(id: impl Into<ElementId>, glyph: Option<IconName>, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
+pub(super) fn small(id: impl Into<ElementId>, glyph: Option<Icon>, label: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     let hover = theme.list_hover;
     h_flex()
@@ -73,8 +73,11 @@ fn small(id: impl Into<ElementId>, glyph: Option<IconName>, label: impl Into<Sha
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.foreground)
         .hover(move |s| s.bg(hover))
-        .children(glyph.map(|g| icon(g, 14.)))
-        .child(label.into())
+        .children(glyph)
+        .map(|s| {
+            let label = label.into();
+            if label.is_empty() { s } else { s.child(label) }
+        })
 }
 
 impl Render for Agents {
@@ -92,7 +95,7 @@ impl Render for Agents {
         }
         let default = current(&self.shell, cx).default_agent.unwrap_or_default();
         // shortcut: « Vérifier les mises à jour » asks the npm registry (`agent_latest`); inert until an HTTP client is in the app.
-        out = out.child(h_flex().child(small("agents-check", Some(IconName::RefreshCw), absinthe_i18n::tr!("agentsSettings.check_for_updates"), cx)));
+        out = out.child(h_flex().child(small("agents-check", Some(icon(IconName::RefreshCw, 14.)), absinthe_i18n::tr!("agentsSettings.check_for_updates"), cx)));
         let choices = std::iter::once((String::new(), absinthe_i18n::tr!("agentsSettings.the_first_installed").to_string())).chain(self.specs.iter().map(|s| (s.id.clone(), s.name.clone())));
         out = out.child(
             h_flex()
@@ -130,13 +133,13 @@ impl Render for Agents {
             let actions = h_flex()
                 .gap_2()
                 .when(missing && install > 0, |s| {
-                    s.child(small(SharedString::from(format!("ag-install-{id}")), Some(IconName::Download), if install == 1 { absinthe_i18n::tr!("agentsSettings.install_2") } else { absinthe_i18n::tr!("agentsSettings.install_3") }, cx))
+                    s.child(small(SharedString::from(format!("ag-install-{id}")), Some(icon(IconName::Download, 14.)), if install == 1 { absinthe_i18n::tr!("agentsSettings.install_2") } else { absinthe_i18n::tr!("agentsSettings.install_3") }, cx))
                 })
                 .when(!missing && updates > 0, |s| {
-                    s.child(small(SharedString::from(format!("ag-update-{id}")), Some(IconName::RefreshCw), if updates == 1 { absinthe_i18n::tr!("agentsSettings.update_2") } else { absinthe_i18n::tr!("agentsSettings.update_3") }, cx))
+                    s.child(small(SharedString::from(format!("ag-update-{id}")), Some(icon(IconName::RefreshCw, 14.)), if updates == 1 { absinthe_i18n::tr!("agentsSettings.update_2") } else { absinthe_i18n::tr!("agentsSettings.update_3") }, cx))
                 })
                 .when(matches!(d, Detection::NeedsAuth { .. }) && spec.login_command.is_some(), |s| {
-                    s.child(small(SharedString::from(format!("ag-login-{id}")), Some(IconName::LogIn), absinthe_i18n::tr!("agentsSettings.sign_in"), cx))
+                    s.child(small(SharedString::from(format!("ag-login-{id}")), Some(icon(IconName::LogIn, 14.)), absinthe_i18n::tr!("agentsSettings.sign_in"), cx))
                 })
                 .child(small(SharedString::from(format!("ag-read-{id}")), None, absinthe_i18n::tr!("agentsSettings.reload"), cx).on_click(cx.listener(|this, _, _, cx| this.read(cx))));
             v_flex()

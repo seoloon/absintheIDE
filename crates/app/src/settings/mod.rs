@@ -1,6 +1,7 @@
 //! « Réglages » (`ui/src/settings/SettingsPanel.tsx`): a dock panel in a project window, the same tabs in a dialog on the
 //! home (without « Agents »). Changes apply at once to every window.
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -16,8 +17,11 @@ use crate::ui::icon;
 mod agents;
 mod general;
 mod keys;
+mod mcp;
 mod modules;
 mod plugins;
+mod security;
+mod updates;
 
 /// `SettingsTab`, in the order of the tab list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,23 +89,31 @@ pub struct SettingsTabs {
     keys: Entity<keys::Keys>,
     modules: Entity<modules::Modules>,
     plugins: Entity<plugins::Plugins>,
+    mcp: Entity<mcp::Mcp>,
+    security: Entity<security::Security>,
+    updates: Entity<updates::Updates>,
     /// Made when the tab is first shown: it runs each agent's version command (`agents_detect` on mount).
     agents: Option<Entity<agents::Agents>>,
     shell: Arc<Shell>,
 }
 
 impl SettingsTabs {
-    pub fn new(shell: Arc<Shell>, tab: Tab, home: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(shell: Arc<Shell>, tab: Tab, home: bool, root: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let general = cx.new(|cx| general::General::new(shell.clone(), window, cx));
         let keys = cx.new(|cx| keys::Keys::new(shell.clone(), window, cx));
         let modules = cx.new(|cx| modules::Modules::new(shell.clone(), cx));
         let plugins = cx.new(|cx| plugins::Plugins::new(shell.clone(), window, cx));
+        let mcp = cx.new(|_| mcp::Mcp::new(shell.clone(), root));
+        let security = cx.new(|_| security::Security::new(shell.clone()));
+        let updates = cx.new(|_| updates::Updates::new(shell.clone()));
         // A tab that changes height (its content read late) makes the panel check its overflow again.
         cx.observe(&general, |_, _, cx| cx.notify()).detach();
         cx.observe(&keys, |_, _, cx| cx.notify()).detach();
         cx.observe(&modules, |_, _, cx| cx.notify()).detach();
         cx.observe(&plugins, |_, _, cx| cx.notify()).detach();
-        Self { tab, home, general, keys, modules, plugins, agents: None, shell }
+        cx.observe(&mcp, |_, _, cx| cx.notify()).detach();
+        cx.observe(&security, |_, _, cx| cx.notify()).detach();
+        Self { tab, home, general, keys, modules, plugins, mcp, security, updates, agents: None, shell }
     }
 
     /// `askSettingsTab`: a command asked for this tab.
@@ -161,8 +173,9 @@ impl Render for SettingsTabs {
                     .clone()
                     .into_any_element()
             }
-            // shortcut: the other tabs are ported one by one after « Général »; until then they show nothing.
-            _ => div().into_any_element(),
+            Tab::Mcp => self.mcp.clone().into_any_element(),
+            Tab::Security => self.security.clone().into_any_element(),
+            Tab::Updates => self.updates.clone().into_any_element(),
         };
         v_flex().w_full().child(div().mb_5().child(list)).child(content)
     }
@@ -178,8 +191,8 @@ pub struct SettingsPanel {
 }
 
 impl SettingsPanel {
-    pub fn new(shell: Arc<Shell>, tab: Tab, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let tabs = cx.new(|cx| SettingsTabs::new(shell, tab, false, window, cx));
+    pub fn new(shell: Arc<Shell>, tab: Tab, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let tabs = cx.new(|cx| SettingsTabs::new(shell, tab, false, Some(root), window, cx));
         cx.observe(&tabs, |_, _, cx| cx.notify()).detach();
         Self { tabs, scroll: ScrollHandle::new(), width: Rc::new(Cell::new(px(1000.))), focus: cx.focus_handle() }
     }
