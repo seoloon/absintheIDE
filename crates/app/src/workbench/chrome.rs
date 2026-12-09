@@ -15,8 +15,36 @@ use crate::{style, windows};
 const PALETTE_KEYS: &str = "Ctrl+K";
 
 impl Workbench {
+    /// Minimise, maximise, close (cscl-ui `WindowControls`: 44 px wide, Lucide at stroke 2), in their island.
+    pub(crate) fn window_controls(window: &Window, cx: &App) -> Div {
+        let theme = cx.theme().clone();
+        let control = |id: &'static str, path: &'static str, size: f32, area: WindowControlArea, label: &str, close: bool| {
+            let label = label.to_string();
+            div()
+                .id(id)
+                .flex()
+                .w(px(44.))
+                .h_full()
+                .items_center()
+                .justify_center()
+                .text_color(theme.muted_foreground)
+                .map(|s| if close { s.hover(|s| s.bg(theme.danger).text_color(gpui_kit::white())) } else { s.hover(|s| s.bg(theme.list_hover).text_color(theme.foreground)) })
+                .tooltip(tip(label, None::<&str>))
+                .window_control_area(area)
+                .child(svg().path(path).size(px(size)).text_color(theme.muted_foreground))
+        };
+        let maximized = window.is_maximized();
+        Self::island(cx)
+            .overflow_hidden()
+            .items_stretch()
+            .p(px(0.))
+            .child(control("win-min", "icons-2/minus.svg", 14., WindowControlArea::Min, absinthe_i18n::tr!("titleRow.minimize"), false))
+            .child(control("win-max", "icons-2/square.svg", 12., WindowControlArea::Max, if maximized { absinthe_i18n::tr!("titleRow.restore") } else { absinthe_i18n::tr!("titleRow.maximize") }, false))
+            .child(control("win-close", "icons-2/x.svg", 14., WindowControlArea::Close, absinthe_i18n::tr!("titleRow.close"), true))
+    }
+
     /// Every title-row island: 40 px high, radius 12, the panels' border, the float shadow.
-    fn island(cx: &App) -> Div {
+    pub(crate) fn island(cx: &App) -> Div {
         let theme = cx.theme();
         h_flex()
             .occlude()
@@ -208,30 +236,7 @@ impl Workbench {
                     .child(div().whitespace_nowrap().child(windows_label)),
             );
 
-        // Minimise, maximise, close (cscl-ui `WindowControls`: 44 px wide, Lucide at stroke 2).
-        let control = |id: &'static str, path: &'static str, size: f32, area: WindowControlArea, label: &str, close: bool| {
-            let label = label.to_string();
-            div()
-                .id(id)
-                .flex()
-                .w(px(44.))
-                .h_full()
-                .items_center()
-                .justify_center()
-                .text_color(theme.muted_foreground)
-                .map(|s| if close { s.hover(|s| s.bg(theme.danger).text_color(gpui_kit::white())) } else { s.hover(|s| s.bg(theme.list_hover).text_color(theme.foreground)) })
-                .tooltip(tip(label, None::<&str>))
-                .window_control_area(area)
-                .child(svg().path(path).size(px(size)).text_color(theme.muted_foreground))
-        };
-        let maximized = window.is_maximized();
-        let controls = Self::island(cx)
-            .overflow_hidden()
-            .items_stretch()
-            .p(px(0.))
-            .child(control("win-min", "icons-2/minus.svg", 14., WindowControlArea::Min, absinthe_i18n::tr!("titleRow.minimize"), false))
-            .child(control("win-max", "icons-2/square.svg", 12., WindowControlArea::Max, if maximized { absinthe_i18n::tr!("titleRow.restore") } else { absinthe_i18n::tr!("titleRow.maximize") }, false))
-            .child(control("win-close", "icons-2/x.svg", 14., WindowControlArea::Close, absinthe_i18n::tr!("titleRow.close"), true));
+        let controls = Self::window_controls(window, cx);
 
         h_flex()
             .h(px(50.))

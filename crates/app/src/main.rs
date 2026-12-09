@@ -66,6 +66,8 @@ impl gpui_kit::AssetSource for Assets {
             "brand/mark-drop.svg" => Ok(Some(include_bytes!("../assets/brand/mark-drop.svg").as_slice().into())),
             "brand/run-config.svg" => Ok(Some(include_bytes!("../assets/brand/run-config.svg").as_slice().into())),
             "brand/play-outline.svg" => Ok(Some(include_bytes!("../assets/brand/play-outline.svg").as_slice().into())),
+            "brand/wordmark-text.svg" => Ok(Some(include_bytes!("../assets/brand/wordmark-text.svg").as_slice().into())),
+            "brand/wordmark-drop.svg" => Ok(Some(include_bytes!("../assets/brand/wordmark-drop.svg").as_slice().into())),
             "brand/play.svg" => Ok(Some(include_bytes!("../assets/brand/play.svg").as_slice().into())),
             "brand/stop.svg" => Ok(Some(include_bytes!("../assets/brand/stop.svg").as_slice().into())),
             "brand/history.svg" => Ok(Some(include_bytes!("../assets/brand/history.svg").as_slice().into())),
@@ -97,6 +99,7 @@ fn main() {
         design(settings.theme, cx);
         editor::bind_keys(cx);
         palette::bind_keys(cx);
+        home::bind_keys(cx);
         ui::menu::bind_keys(cx);
         ui::dialog::bind_keys(cx);
         workbench::group::install(cx);

@@ -201,6 +201,11 @@ pub struct OpenWindows(HashMap<PathBuf, Vec<std::rc::Weak<()>>>);
 
 impl Global for OpenWindows {}
 
+/// How many windows show the project at `root` (the home's « 1 fenêtre »).
+pub fn windows_of(root: &std::path::Path, cx: &App) -> usize {
+    cx.try_global::<OpenWindows>().and_then(|w| w.0.get(root)).map_or(0, |w| w.iter().filter(|w| w.upgrade().is_some()).count())
+}
+
 impl Workbench {
     pub fn new(project: Project, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // A single panel shows its tab too, as dockview does.

@@ -83,6 +83,7 @@ dependencies = [
  "anyhow",
  "futures",
  "gpui-kit",
+ "jiff 0.2.46",
  "lsp-types",
  "nucleo-matcher",
  "serde_json",
