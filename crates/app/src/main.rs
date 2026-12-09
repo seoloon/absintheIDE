@@ -116,6 +116,7 @@ fn main() {
         home::bind_keys(cx);
         ui::menu::bind_keys(cx);
         ui::dialog::bind_keys(cx);
+        ui::modal::bind_keys(cx);
         workbench::group::install(cx);
         workbench::tab_menu::install(cx);
         workbench::init(cx);

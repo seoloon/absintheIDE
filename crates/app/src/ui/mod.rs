@@ -9,6 +9,7 @@ use crate::style;
 
 pub mod dialog;
 pub mod menu;
+pub mod modal;
 
 /// A Lucide icon at `size` px (the Tauri app's `size={…} strokeWidth={1.75}`).
 pub fn icon(name: IconName, size: f32) -> Icon {
@@ -312,7 +313,10 @@ pub fn checkbox(id: impl Into<ElementId>, on: bool, label: impl Into<SharedStrin
                 .map(|s| if on { s.border_color(accent).bg(accent) } else { s.border_color(theme.muted_foreground).group_hover(group, move |s| s.border_color(fg)) })
                 .child(check),
         )
-        .child(div().text_size(px(14.)).line_height(px(20.)).text_color(fg).child(label.into()))
+        .map(|s| {
+            let label = label.into();
+            if label.is_empty() { s } else { s.child(div().text_size(px(14.)).line_height(px(20.)).text_color(fg).child(label)) }
+        })
 }
 
 /// `InlineBanner` (warning): 8 px radius, 12 px inside, 10 px high padding, 12 px text in the second accent.

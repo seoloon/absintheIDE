@@ -730,6 +730,7 @@ impl Render for Workbench {
             .relative()
             .children(crate::palette::overlay(&self.palette))
             .children(crate::ui::menu::overlay(window, cx))
+            .children(crate::ui::modal::overlay(window, cx))
             .children(crate::ui::dialog::overlay(window, cx))
     }
 }

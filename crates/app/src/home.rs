@@ -779,6 +779,7 @@ impl Render for Home {
                 ),
             )
             .children(menu::overlay(window, cx))
+            .children(crate::ui::modal::overlay(window, cx))
             .children(dialog::overlay(window, cx))
     }
 }

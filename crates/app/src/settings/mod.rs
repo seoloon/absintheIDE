@@ -15,6 +15,7 @@ use crate::shell::Shell;
 use crate::ui::icon;
 
 mod agents;
+pub mod diagnostics;
 mod general;
 mod keys;
 mod mcp;

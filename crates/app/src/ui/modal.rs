@@ -1,0 +1,104 @@
+//! `AppModal` (cscl-ui `Modal` with a close button): a view over a 60 % black backdrop, closed by Escape, a click on the
+//! backdrop or its × (top right). One stack for every window; each window draws its own.
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::*;
+
+use crate::style;
+use crate::ui::icon;
+
+actions!(modal, [Close]);
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", Close, Some("AbModal"))]);
+}
+
+struct Open {
+    window: AnyWindowHandle,
+    view: AnyView,
+    focus: FocusHandle,
+    /// The panel's width (`w-[min(640px,92vw)]`: 640 at most, 92 % of the window) and padding.
+    width: f32,
+    padding: f32,
+}
+
+#[derive(Default)]
+struct Stack(Vec<Open>);
+
+impl Global for Stack {}
+
+/// Shows `view` in this window, `width` px wide at most, with `padding` inside; the panel takes the focus.
+pub fn open(view: AnyView, width: f32, padding: f32, window: &mut Window, cx: &mut App) {
+    let focus = cx.focus_handle();
+    window.focus(&focus, cx);
+    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding });
+    cx.refresh_windows();
+}
+
+/// Closes the top modal of this window.
+pub fn close(window: &mut Window, cx: &mut App) {
+    let handle = window.window_handle();
+    let stack = &mut cx.default_global::<Stack>().0;
+    if let Some(i) = stack.iter().rposition(|o| o.window == handle) {
+        stack.remove(i);
+    }
+    cx.refresh_windows();
+}
+
+/// The top modal of this window. Put it in the window's root (`relative`), before `dialog::overlay`.
+pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
+    let o = cx.try_global::<Stack>()?.0.iter().rev().find(|o| o.window == window.window_handle())?;
+    let theme = cx.theme();
+    let width = px(o.width).min(window.viewport_size().width * 0.92);
+    let (muted, fg, hover) = (theme.muted_foreground, theme.foreground, theme.list_hover);
+    let close_button = div()
+        .id("modal-close")
+        .absolute()
+        .right_3()
+        .top_3()
+        .size_7()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .text_color(muted)
+        .hover(move |s| s.bg(hover).text_color(fg))
+        .child(icon(IconName::X, 15.))
+        .on_click(|_, window, cx| close(window, cx));
+    let panel = div()
+        .id("modal")
+        .key_context("AbModal")
+        .track_focus(&o.focus)
+        .on_action(|_: &Close, window, cx| close(window, cx))
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .relative()
+        .w(width)
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.background)
+        .p(px(o.padding))
+        .shadow(style::tokens(cx).shadow_float())
+        .child(o.view.clone())
+        .child(close_button);
+    Some(
+        deferred(
+            div()
+                .id("modal-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .bg(gpui_kit::black().opacity(0.6))
+                .occlude()
+                .on_mouse_down(MouseButton::Left, |_, window, cx| close(window, cx))
+                .child(panel),
+        )
+        .with_priority(19),
+    )
+}
