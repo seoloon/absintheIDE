@@ -288,19 +288,48 @@ impl Project {
 
     /// The repository's status (`git status`), as the Tauri app reads it: none in restricted mode (a repository's config
     /// can name programs), without git or outside a repository.
-    pub fn git_status(&self) -> impl std::future::Future<Output = Option<absinthe_git::status::Status>> + use<> {
+    /// The project's repository, through the user's Git (`git_path`) or the shipped one; none in restricted mode.
+    fn git_repo(&self) -> impl std::future::Future<Output = Option<absinthe_git::Repo>> + Send + use<> {
         let (root, trusted) = (self.root.clone(), self.is_trusted());
         let user = self.shell.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
         let modules = self.shell.store.data_dir().join("servers");
-        let reading = self.shell.spawn(async move {
+        async move {
             if !trusted {
                 return None;
             }
             let found = absinthe_git::locate::find_git(user.as_deref(), &modules).await.ok()?;
-            let repo = absinthe_git::Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program }), &root).await.ok()??;
-            repo.status().await.ok()
+            absinthe_git::Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program }), &root).await.ok()?
+        }
+    }
+
+    /// The repository's status and its branches (local and remote).
+    pub fn git_status(&self) -> impl std::future::Future<Output = Option<(absinthe_git::status::Status, Vec<absinthe_git::refs::Branch>)>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await?;
+            let status = repo.status().await.ok()?;
+            Some((status, repo.branches().await.unwrap_or_default()))
         });
         async move { reading.await.flatten() }
+    }
+
+    /// What `op` would lose (`git_loss`), `None` when nothing; then, confirmed, `git_apply`.
+    pub fn git_loss(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<Option<absinthe_git::write::Loss>, String>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            repo.loss(&op).await.map_err(describe)
+        });
+        async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
+    pub fn git_apply(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<String, String>> + use<> {
+        let repo = self.git_repo();
+        let running = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            repo.apply(op, tokio_util::sync::CancellationToken::new()).await.map_err(describe)
+        });
+        async move { running.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
     pub fn read_dir(&self, dir: &Path) -> impl std::future::Future<Output = Option<std::io::Result<Vec<DirEntry>>>> + use<> {
@@ -432,5 +461,22 @@ mod tests {
         std::fs::write(&file, "changed elsewhere\n").unwrap();
         assert!(!wait(project.save(doc.id)).unwrap().unwrap(), "refused: the file changed meanwhile");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
+    }
+}
+
+/// A Git failure as the user reads it (`describe` of the Tauri app), without any password a URL in it holds.
+fn describe(e: absinthe_git::errors::GitError) -> String {
+    use absinthe_git::errors::GitError;
+    use absinthe_i18n::tr;
+    match e.redacted() {
+        GitError::NotARepo => tr!("rs.app.git.this_folder_is_not_in").into(),
+        GitError::Missing => tr!("rs.app.git.git_was_not_found").into(),
+        GitError::Locked { output } => tr!("rs.app.git.another_git_operation_is_running", output = output),
+        GitError::AuthRequired { output, .. } | GitError::Conflict { output } => output,
+        GitError::Rejected { reason } => reason,
+        GitError::Diverged => tr!("rs.app.git.the_branches_have_diverged_merge").into(),
+        GitError::NoUpstream => tr!("rs.app.git.the_branch_has_no_remote").into(),
+        GitError::Failed { stderr, .. } => stderr,
+        GitError::Cancelled => tr!("rs.app.git.cancelled").into(),
     }
 }

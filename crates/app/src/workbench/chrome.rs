@@ -99,11 +99,12 @@ impl Workbench {
                 menu::dropdown(trigger, true, move |_, cx| this.upgrade().map(|w| w.read(cx).project_items(&this)).unwrap_or_default())
             })
             .children(self.branch_name("titleRow").map(|branch| {
-                Self::row_button("branch", cx)
+                let trigger = Self::row_button("branch", cx)
                     .tooltip(tip(absinthe_i18n::tr!("titleRow.branch_switch_create_merge", branch = branch.as_str()), None::<&str>))
                     .child(icon(IconName::GitBranch, 14.).flex_shrink_0())
                     .child(div().max_w(px(200.)).truncate().child(branch))
-                    .child(icon(IconName::ChevronDown, 14.).flex_shrink_0())
+                    .child(icon(IconName::ChevronDown, 14.).flex_shrink_0());
+                self.branch_menu(trigger, true, cx)
             }));
 
         // The run configuration (`DebugToolbar`): its menu, ▶, the insect, ■.
@@ -347,10 +348,11 @@ impl Workbench {
                 )
             })
             .children(self.branch_name("statusBar").map(|branch| {
-                button("status-branch")
+                let trigger = button("status-branch")
                     .tooltip(tip(absinthe_i18n::tr!("statusBar.branch_switch_create_merge"), None::<&str>))
                     .child(icon(IconName::GitBranch, 14.))
-                    .child(branch)
+                    .child(branch);
+                self.branch_menu(trigger, false, cx)
             }))
             // How far the branch is from its upstream (its menu: Pull, Push).
             .children(self.git.as_ref().filter(|g| g.upstream.is_some()).map(|g| {
@@ -534,6 +536,18 @@ impl Workbench {
         Some(g.branch.clone().unwrap_or_else(|| {
             if area == "titleRow" { absinthe_i18n::tr!("titleRow.detached_head", value = oid) } else { absinthe_i18n::tr!("statusBar.detached_head", value = oid) }
         }))
+    }
+
+    /// The branch menu under `trigger`; the branches are read again as it opens, for the next time.
+    fn branch_menu(&self, trigger: Stateful<Div>, end: bool, cx: &mut Context<Self>) -> Div {
+        let this = cx.weak_entity();
+        menu::dropdown(trigger, end, move |_, cx| {
+            this.update(cx, |w, cx| {
+                w.read_git(cx);
+                w.branch_items(cx)
+            })
+            .unwrap_or_default()
+        })
     }
 
     /// The number of changed files (the Git button's badge).

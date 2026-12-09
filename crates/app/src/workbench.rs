@@ -21,6 +21,7 @@ use crate::shell::Project;
 use crate::terminal::TerminalPanel;
 use crate::windows;
 
+mod branches;
 mod chrome;
 pub mod group;
 pub mod tab_menu;
@@ -166,6 +167,8 @@ pub struct Workbench {
     profile: Profile,
     /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
     pub(super) git: Option<absinthe_git::status::Status>,
+    /// Its branches, read with it (the branch menu shows them as they were then).
+    branches: Vec<absinthe_git::refs::Branch>,
     _git: Subscription,
     /// (errors, warnings) of the project, for the status bar.
     counts: (usize, usize),
@@ -273,7 +276,7 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, profile, git: None, _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, profile, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -281,8 +284,9 @@ impl Workbench {
     fn read_git(&mut self, cx: &mut Context<Self>) {
         let reading = self.project.git_status();
         cx.spawn(async move |this, cx| {
-            let status = reading.await;
+            let (status, branches) = reading.await.map_or((None, Vec::new()), |(s, b)| (Some(s), b));
             this.update(cx, |this, cx| {
+                this.branches = branches;
                 if this.git != status {
                     this.git = status;
                     cx.notify();
