@@ -49,12 +49,29 @@ fn design(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App) {
     Theme::update(cx, |t| t.apply_config(&std::rc::Rc::new(config)));
 }
 
+/// The icons of the kit (Lucide, as in the Tauri app) and the brand's sign, split in two shapes so the drop takes the accent.
+struct Assets;
+
+impl gpui_kit::AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        match path {
+            "brand/mark-lines.svg" => Ok(Some(include_bytes!("../assets/brand/mark-lines.svg").as_slice().into())),
+            "brand/mark-drop.svg" => Ok(Some(include_bytes!("../assets/brand/mark-drop.svg").as_slice().into())),
+            _ => gpui_kit::assets::AllAssets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<gpui_kit::SharedString>> {
+        gpui_kit::assets::AllAssets.list(path)
+    }
+}
+
 fn main() {
     let shell = shell::Shell::new(data_dir());
     let settings = shell.store.load_settings();
     absinthe_i18n::set_language(&settings.language);
     let folder = std::env::args_os().nth(1).map(PathBuf::from);
-    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+    gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
         design(settings.theme, cx);
         editor::bind_keys(cx);

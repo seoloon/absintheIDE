@@ -13,3 +13,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# gpui-component with the dock skin of the design (floating, rounded panels, 36 px tabs): docs/migration-gpui.md, "Parité visuelle".
+[patch.crates-io]
+gpui-component = { path = "third_party/gpui-component" }

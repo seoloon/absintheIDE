@@ -11,7 +11,7 @@ use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockAr
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, TitleBar, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::*;
 
 use crate::editor::EditorPanel;
@@ -348,6 +348,124 @@ impl Workbench {
         add(&self.area, panel, DockPlacement::Left, Some(px(260.)), window, cx);
     }
 
+    /// The title row of the design (jet-01): 10 px from the top, 12 px from the sides, 8 px between 40 px islands (sign and project,
+    /// palette field, window buttons). The free pixels around the islands drag the window.
+    fn title_row(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme().clone();
+        let island = || h_flex().occlude().h(px(40.)).flex_shrink_0().items_center().rounded(px(12.)).border_1().border_color(theme.border).bg(theme.background).shadow_sm();
+        let shell = self.project.shell().clone();
+        let name = self.project.name.clone();
+        let keys = ["Ctrl", "Shift", "P"].map(|k| div().px_1p5().py_0p5().rounded(px(4.)).border_1().border_color(theme.border).text_size(px(10.)).font_family("JetBrains Mono").child(k));
+        let control = |id: &'static str, icon: gpui_kit::component::IconName, area: WindowControlArea, danger: bool| {
+            div()
+                .id(id)
+                .w(px(44.))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.foreground)
+                .hover(|s| if danger { s.bg(theme.danger).text_color(theme.danger_foreground) } else { s.bg(theme.list_hover) })
+                .window_control_area(area)
+                .child(Icon::new(icon).size_4())
+        };
+        let maximized = window.is_maximized();
+        h_flex()
+            .h(px(50.))
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .pt(px(10.))
+            .window_control_area(WindowControlArea::Drag)
+            .child(
+                island()
+                    .pl(px(10.))
+                    .pr(px(6.))
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .id("home")
+                            .size_7()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme.list_hover))
+                            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(absinthe_i18n::tr!("titleRow.open_home")).build(window, cx))
+                            .on_click({
+                                let shell = shell.clone();
+                                move |_, _, cx| windows::open_home(shell.clone(), cx)
+                            })
+                            .child(
+                                div()
+                                    .relative()
+                                    .size(px(24.))
+                                    .text_color(theme.foreground)
+                                    .child(svg().path("brand/mark-lines.svg").size_full().absolute().text_color(theme.foreground))
+                                    .child(svg().path("brand/mark-drop.svg").size_full().absolute().text_color(theme.primary)),
+                            ),
+                    )
+                    .child(div().mx(px(6.)).h(px(18.)).w(px(1.)).bg(theme.border))
+                    .child(
+                        h_flex()
+                            .id("project")
+                            .h_7()
+                            .px_2()
+                            .gap(px(6.))
+                            .items_center()
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .hover(|s| s.bg(theme.list_hover))
+                            .tooltip({
+                                let root: SharedString = self.project.root.display().to_string().into();
+                                move |window, cx| gpui_kit::component::tooltip::Tooltip::new(root.clone()).build(window, cx)
+                            })
+                            .on_click(move |_, _, cx| windows::pick_and_open(shell.clone(), None, cx))
+                            .child(name)
+                            .child(Icon::new(IconName::ChevronDown).size_3p5().text_color(theme.muted_foreground)),
+                    ),
+            )
+            .child(
+                h_flex().flex_1().min_w_0().justify_center().child(
+                    h_flex()
+                        .occlude()
+                        .id("palette-field")
+                        .h(px(40.))
+                        .w_full()
+                        .max_w(px(460.))
+                        .items_center()
+                        .gap(px(10.))
+                        .pl(px(14.))
+                        .pr_2()
+                        .rounded(px(12.))
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.background)
+                        .shadow_sm()
+                        .cursor_pointer()
+                        .text_size(px(13.))
+                        .text_color(theme.muted_foreground)
+                        .hover(|s| s.text_color(theme.foreground))
+                        .on_click(cx.listener(|this, _, window, cx| this.palette(&CommandPalette, window, cx)))
+                        .child(Icon::new(IconName::Search).size_4())
+                        .child(div().flex_1().min_w_0().truncate().child(absinthe_i18n::tr!("titleRow.search_or_run_a_command")))
+                        .child(h_flex().gap_1().children(keys)),
+                ),
+            )
+            .child(
+                island()
+                    .overflow_hidden()
+                    .items_stretch()
+                    .child(control("win-min", gpui_kit::component::IconName::WindowMinimize, WindowControlArea::Min, false))
+                    .child(control("win-max", if maximized { gpui_kit::component::IconName::WindowRestore } else { gpui_kit::component::IconName::WindowMaximize }, WindowControlArea::Max, false))
+                    .child(control("win-close", gpui_kit::component::IconName::WindowClose, WindowControlArea::Close, true)),
+            )
+    }
+
     /// The 48 px bar of the design (jet-01): one icon per tool that exists, the active one on the accent tint.
     fn activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
@@ -436,18 +554,8 @@ impl Workbench {
 }
 
 impl Render for Workbench {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shell = self.project.shell().clone();
-        let bar = TitleBar::new().child(
-            h_flex()
-                .occlude()
-                .gap_3()
-                .items_center()
-                .child(self.project.name.clone())
-                .child(Button::new("open-folder").ghost().small().label(absinthe_i18n::tr!("home.open_a_folder")).on_click(cx.listener(move |_, _, _, cx| windows::pick_and_open(shell.clone(), None, cx))))
-                .child(Button::new("palette").ghost().small().label(absinthe_i18n::tr!("palette.commands")).on_click(cx.listener(|this, _, window, cx| this.palette(&CommandPalette, window, cx))))
-                .child(Button::new("new-terminal").ghost().small().label(absinthe_i18n::tr!("activityBar.new_terminal")).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx)))),
-        );
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let bar = self.title_row(window, cx);
         v_flex()
             .key_context("Workbench")
             .track_focus(&self.focus)
@@ -456,7 +564,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::palette))
             .on_action(cx.listener(Self::show_search))
             .size_full()
-            .bg(cx.theme().background)
+            .bg(cx.theme().title_bar)
             .child(bar)
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
             .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
