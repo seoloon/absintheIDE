@@ -64,6 +64,8 @@ impl gpui_kit::AssetSource for Assets {
             "brand/run-config.svg" => Ok(Some(include_bytes!("../assets/brand/run-config.svg").as_slice().into())),
             "brand/play.svg" => Ok(Some(include_bytes!("../assets/brand/play.svg").as_slice().into())),
             "brand/stop.svg" => Ok(Some(include_bytes!("../assets/brand/stop.svg").as_slice().into())),
+            "brand/history.svg" => Ok(Some(include_bytes!("../assets/brand/history.svg").as_slice().into())),
+            "brand/trash-2.svg" => Ok(Some(include_bytes!("../assets/brand/trash-2.svg").as_slice().into())),
             "brand/bug.svg" => Ok(Some(include_bytes!("../assets/brand/bug.svg").as_slice().into())),
             // Lucide as the Tauri app draws it: a 1.75 stroke (`strokeWidth={1.75}`); `icons-2/` keeps the original 2 (window buttons).
             _ => match path.strip_prefix("icons-2/") {
@@ -92,6 +94,7 @@ fn main() {
         editor::bind_keys(cx);
         ui::menu::bind_keys(cx);
         workbench::group::install(cx);
+        workbench::tab_menu::install(cx);
         workbench::init(cx);
         // Closing the last window quits, except on macOS (the core's rule).
         if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {

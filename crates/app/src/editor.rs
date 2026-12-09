@@ -123,6 +123,10 @@ impl EditorPanel {
     }
 
     /// Puts the cursor at `line`, `column` (0-based, as the servers say them) and focuses the editor.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn goto(&mut self, line: u32, column: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.state.update(cx, |s, cx| s.set_cursor_position(Position::new(line, column), window, cx));
     }

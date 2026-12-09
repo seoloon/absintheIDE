@@ -4,6 +4,9 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{rgb, App, BoxShadow, Hsla, point, px};
 
 pub struct Tokens {
+    /// `--color-accent-muted`: selected rows, active tools.
+    pub accent_muted: Hsla,
+    pub git_ignored: Hsla,
     pub accent_2: Hsla,
     pub accent_2_muted: Hsla,
     pub surface_raised: Hsla,
@@ -19,6 +22,8 @@ pub fn tokens(cx: &App) -> Tokens {
     let dark = cx.theme().mode.is_dark();
     let c = |d: u32, l: u32| -> Hsla { rgb(if dark { d } else { l }).into() };
     Tokens {
+        accent_muted: c(0x252c18, 0xe3f1cf),
+        git_ignored: c(0xb8977a, 0xa4703f),
         accent_2: c(0xfbbf24, 0xd97706),
         accent_2_muted: c(0x4a3510, 0xfef3c7),
         surface_raised: c(0x141414, 0xf9fafb),

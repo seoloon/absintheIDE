@@ -30,7 +30,7 @@ pub type Action = Rc<dyn Fn(&mut Window, &mut App)>;
 /// One row of a menu (`MenuEntry` of cscl-ui).
 #[derive(Clone)]
 pub enum Entry {
-    Item { icon: Option<IconName>, label: SharedString, shortcut: Option<SharedString>, disabled: bool, danger: bool, run: Action },
+    Item { icon: Option<IconName>, svg: Option<&'static str>, label: SharedString, shortcut: Option<SharedString>, disabled: bool, danger: bool, run: Action },
     Check { label: SharedString, checked: bool, disabled: bool, run: Action },
     Label(SharedString),
     Separator,
@@ -39,7 +39,7 @@ pub enum Entry {
 
 impl Entry {
     pub fn item(label: impl Into<SharedString>, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Entry::Item { icon: None, label: label.into(), shortcut: None, disabled: false, danger: false, run: Rc::new(run) }
+        Entry::Item { icon: None, svg: None, label: label.into(), shortcut: None, disabled: false, danger: false, run: Rc::new(run) }
     }
 
     pub fn check(label: impl Into<SharedString>, checked: bool, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -57,6 +57,14 @@ impl Entry {
     pub fn icon(mut self, name: IconName) -> Self {
         if let Entry::Item { icon, .. } = &mut self {
             *icon = Some(name);
+        }
+        self
+    }
+
+    /// An icon of the app's own (`brand/…`), for a Lucide icon the bundled set lacks.
+    pub fn svg(mut self, path: &'static str) -> Self {
+        if let Entry::Item { svg, .. } = &mut self {
+            *svg = Some(path);
         }
         self
     }
@@ -210,11 +218,12 @@ impl Menu {
                 match entry {
                     Entry::Separator => div().my_1().h(px(1.)).bg(theme.border).into_any_element(),
                     Entry::Label(text) => div().px_3().pb_1().pt(px(6.)).text_size(px(12.)).line_height(px(16.)).text_color(theme.muted_foreground).child(text.clone()).into_any_element(),
-                    Entry::Item { icon: i, label, shortcut, disabled, danger, .. } => {
+                    Entry::Item { icon: i, svg: path, label, shortcut, disabled, danger, .. } => {
                         let entry = entry.clone();
                         row(ElementId::NamedInteger(if sub { "sub".into() } else { "item".into() }, ix as u64), *disabled, *danger, selected == Some(ix))
                             .when(has_check, |s| s.child(div().w_3().flex_shrink_0()))
                             .when_some(*i, |s, i| s.child(icon(i, 14.).flex_shrink_0().text_color(if *danger { theme.danger } else { theme.muted_foreground })))
+                            .when_some(*path, |s, p| s.child(svg().path(p).size(px(14.)).flex_shrink_0().text_color(if *danger { theme.danger } else { theme.muted_foreground })))
                             .child(div().min_w_0().truncate().when(shortcut.is_some(), |s| s.flex_1()).child(label.clone()))
                             .when_some(shortcut.clone(), |s, k| s.child(div().ml_4().flex_shrink_0().child(kbd(k, cx))))
                             .when(!sub, |s| s.on_hover(cx.listener(move |this, on: &bool, _, cx| if *on { this.hover(ix, cx) })))

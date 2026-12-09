@@ -24,6 +24,7 @@ use crate::windows;
 
 mod chrome;
 pub mod group;
+pub mod tab_menu;
 
 const LAYOUT: &str = "gpui-layout";
 
@@ -32,7 +33,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, ShowSearch]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, ShowSearch, ShowExplorer]);
 
 /// The search panel of a window, once there is one.
 type SearchSlot = Rc<RefCell<Option<(PanelId, WeakEntity<SearchPanel>)>>>;
@@ -523,6 +524,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::palette))
             .on_action(cx.listener(Self::show_search))
+            .on_action(cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
             .line_height(relative(1.5))

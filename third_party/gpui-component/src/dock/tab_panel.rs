@@ -642,6 +642,24 @@ impl TabGroupSkin {
                             // the stored index: a hidden displayed tab falls
                             // back to the first visible one.
                             .selected(!collapsed && Some(ix) == displayed_ix)
+                            // Absinthe: the right click opens the app's tab menu, the middle click closes the tab.
+                            .on_mouse_down(gpui::MouseButton::Right, {
+                                let group = group.clone();
+                                move |e, window, cx| {
+                                    if let Some(menu) = cx.try_global::<super::TabMenu>().map(|m| m.0.clone()) {
+                                        cx.stop_propagation();
+                                        menu(&group, ix, e.position, window, cx);
+                                    }
+                                }
+                            })
+                            .on_mouse_down(gpui::MouseButton::Middle, {
+                                let group = group.clone();
+                                let id = panel.panel_id(cx);
+                                move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    group.close(id, window, cx);
+                                }
+                            })
                             .on_click({
                                 let group = group.clone();
                                 let area = self.shared.area().clone();

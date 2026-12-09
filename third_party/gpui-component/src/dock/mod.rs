@@ -65,6 +65,11 @@ pub struct GroupActions(pub std::rc::Rc<dyn Fn(&TabGroupContext, &mut Window, &m
 
 impl gpui::Global for GroupActions {}
 
+/// Absinthe: a right click on a tab (`Tab.tsx`): the group, the tab's index, where the pointer is.
+pub struct TabMenu(pub std::rc::Rc<dyn Fn(&TabGroupContext, usize, gpui::Point<gpui::Pixels>, &mut Window, &mut App)>);
+
+impl gpui::Global for TabMenu {}
+
 /// A dock that the user opened or closed with one of [`DockSkin`]'s controls:
 /// the collapse button in a tab bar, the strip of a collapsed bottom dock, or
 /// a resize handle dragged past the closed strip and released.

@@ -251,6 +251,7 @@ impl Workbench {
     /// debug, new terminal | agents; settings at the bottom. The shown tool's button sits on the accent tint.
     pub(super) fn activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
+        let accent_muted = style::tokens(cx).accent_muted;
         let tool = |id: &'static str, name: IconName, label: &str, shortcut: Option<&'static str>, active: bool| {
             let (hover, fg) = (theme.list_hover, theme.foreground);
             div()
@@ -264,7 +265,7 @@ impl Workbench {
                 .rounded(px(8.))
                 .map(|s| {
                     if active {
-                        s.bg(theme.list_active).text_color(theme.primary)
+                        s.bg(accent_muted).text_color(theme.primary)
                     } else {
                         s.text_color(theme.muted_foreground).hover(move |s| s.bg(hover).text_color(fg))
                     }

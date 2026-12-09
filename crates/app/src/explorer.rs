@@ -15,6 +15,7 @@ use gpui_kit::*;
 
 use crate::shell::Project;
 use crate::style;
+use crate::ui::menu::Entry;
 
 /// The project's detected profile, once known: shared by a window's explorer and title row.
 pub type Profile = Entity<Option<ProjectProfile>>;
@@ -133,10 +134,19 @@ impl Render for Explorer {
                 .rounded(px(6.))
                 .text_size(px(12.5))
                 .when(entry.name.starts_with('.'), |s| s.text_color(theme.muted_foreground))
-                .map(|s| if selected { s.bg(theme.list_active) } else { s.hover(|s| s.bg(theme.list_hover)) })
+                .map(|s| if selected { s.bg(t.accent_muted) } else { s.hover(|s| s.bg(theme.list_hover)) })
                 .child(lead)
                 .children(kind)
                 .child(div().min_w_0().truncate().when(bold, |s| s.font_weight(FontWeight::SEMIBOLD)).child(entry.name.clone()))
+                .on_mouse_down(MouseButton::Right, cx.listener({
+                    let (path, is_dir) = (path.clone(), entry.is_dir);
+                    move |this, e: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.selected = Some(path.clone());
+                        cx.notify();
+                        crate::ui::menu::show(this.row_menu(&path, is_dir), e.position, false, window, cx);
+                    }
+                }))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.selected = Some(path.clone());
                     if entry.is_dir {
@@ -211,6 +221,53 @@ impl Render for Explorer {
                         }))),
                 )
             })
+    }
+}
+
+impl Explorer {
+    /// The right click on a row (`FileTree.tsx`): create, compare (a file), copy the path, show it in Windows' explorer,
+    /// a terminal, rename and move to the trash.
+    fn row_menu(&self, path: &std::path::Path, is_dir: bool) -> Vec<Entry> {
+        use absinthe_i18n::tr;
+        let root = self.project.root.clone();
+        // shortcut: creating, renaming and the trash need the tree's inline name field and the confirmation dialog, ported
+        // next; the comparisons open Git's panels (step 3).
+        let mut items = vec![
+            Entry::item(tr!("fileTree.new_file_2"), |_, _| {}).icon(IconName::FilePlus),
+            Entry::item(tr!("fileTree.new_folder_2"), |_, _| {}).icon(IconName::FolderPlus),
+        ];
+        if !is_dir {
+            items.push(Entry::Separator);
+            items.push(Entry::submenu(
+                tr!("compare.compare_with"),
+                Some(IconName::GitCompareArrows),
+                vec![
+                    Entry::item("HEAD", |_, _| {}).icon(IconName::GitCommitHorizontal),
+                    Entry::item(tr!("compare.a_branch_or_a_commit"), |_, _| {}).icon(IconName::GitBranch),
+                    Entry::Separator,
+                    Entry::item(tr!("compare.a_file"), |_, _| {}).icon(IconName::FileText),
+                    Entry::item(tr!("compare.the_clipboard"), |_, _| {}).icon(IconName::Clipboard),
+                ],
+            ));
+            items.push(Entry::item(tr!("compare.file_history"), |_, _| {}).svg("brand/history.svg"));
+        }
+        items.push(Entry::Separator);
+        let text = path.display().to_string();
+        items.push(Entry::item(tr!("fileTree.copy_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))).icon(IconName::Copy));
+        if path != root {
+            let rel = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+            items.push(Entry::item(tr!("fileTree.copy_relative_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone()))).icon(IconName::Copy));
+        }
+        let shown = path.to_path_buf();
+        items.push(Entry::item(tr!("core.show_in_file_explorer"), move |_, cx| cx.reveal_path(&shown)).icon(IconName::FolderOpen));
+        // shortcut: the terminal starts in the project's root, not in this folder, until `TerminalPanel::open` takes a cwd.
+        items.push(Entry::item(tr!("fileTree.open_a_terminal_here"), |window, cx| window.dispatch_action(Box::new(crate::workbench::NewTerminal), cx)).icon(IconName::SquareTerminal));
+        if path != root {
+            items.push(Entry::Separator);
+            items.push(Entry::item(tr!("fileTree.rename"), |_, _| {}).icon(IconName::Pencil));
+            items.push(Entry::item(tr!("fileTree.move_to_trash"), |_, _| {}).svg("brand/trash-2.svg").danger());
+        }
+        items
     }
 }
 
