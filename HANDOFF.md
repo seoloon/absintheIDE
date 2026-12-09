@@ -210,10 +210,46 @@ Absinthe :
 - Les placeholders des `InputState` sont fixés à leur création : un changement de langue à chaud ne les met pas à jour
   (à noter en `shortcut:` le jour où la langue change à chaud).
 
-## 7. Travail en cours
+## 7. Travail en cours : panneau Docker (écrit, ni branché ni compilé, non commité)
 
-Rien d'entamé : chaque panneau terminé est commité. Prochain : Docker (`ui/src/docker/`, backend `src-tauri/src/docker.rs`
-sur `crates/docker`), puis SSH, bases de données, débogage, historique et diff, agents, routes Next.js, Cargo, extensions.
+`crates/app/src/workbench/docker_panel.rs` (non suivi par Git) porte `DockerPanel.tsx` et le backend de
+`src-tauri/src/docker.rs` :
+- détection, `Watcher` gardé par le panneau, abonnement au `watch::Receiver` ;
+- journaux (`Follower` lu toutes les 50 ms, 5000 lignes au plus) et stats toutes les 2 s ;
+- onglets, groupes Compose avec les services manquants, menus de conteneur et de groupe ;
+- Compose avec approbation (`compose-approved`, même clé que Tauri), `exec`, `pull` et installation tapés dans un
+  terminal (`typed_terminal`) ;
+- « Démarrer Docker Desktop » ;
+- un test.
+
+Pour finir :
+1. Branchement. Dans `workbench.rs` :
+   - `mod docker_panel;` ;
+   - `DockerSlot`, `Restoring.docker` et `register_panel(cx, "docker", …)`, sur le modèle de « dependencies » ;
+   - `show_docker`, `docker_shown` et `toggle_docker`, dans le dock **droit** (`DockPlacement::Right`) à **360 px**.
+     Tauri le place dans la colonne de droite (`ui/src/dock/sync.ts`), sans barre d'onglets ;
+   - la liaison Ctrl+Maj+O (`keymap.rs` a déjà `dockerPanel`).
+2. Dans `chrome.rs`, le bouton `act-docker` bascule le panneau. Dans `commands.rs`, `shortcut.dockerPanel` y mène.
+3. Dans `crates/app/Cargo.toml`, ajouter `absinthe-docker = { path = "../docker" }` (et `serde_json` s'il manque).
+4. Ajouter la clé `rs.app.docker.n_containers` (« {count} container(s) » / « {count} conteneur(s) ») dans **les deux**
+   locales. Tauri écrit ce texte en dur.
+5. Compiler. Points à surveiller :
+   - la signature de `engine_call` (closure `AsyncFnOnce` envoyée au runtime ; au besoin, la remplacer par une
+     fonction qui prend un `Box<dyn FnOnce(Engine) -> BoxFuture>`) ;
+   - le `Default` de `DockerSnapshot` (`unwrap_or_default`) ;
+   - `.font_family(".SystemUIFont")` en double dans la note des journaux (garder `Sora`).
+6. Lancer `cargo test -p absinthe-app names_with_shell_syntax` et `cargo test -p absinthe-i18n`.
+7. Vérifier contre Tauri. Docker Desktop est installé mais **arrêté** sur cette machine : comparer l'état « Docker n'est
+   pas démarré ». Ne pas lancer Docker Desktop sans l'accord de l'auteur.
+8. Commiter.
+
+Raccourcis assumés, notés en `shortcut:` dans le fichier :
+- pas de choix de « Machine » (hôte SSH) ;
+- la case « Supprimer aussi ses volumes anonymes » devient le second bouton du dialogue ;
+- l'inspection est affichée en texte brut ;
+- les codes ANSI sont retirés.
+
+Ensuite : SSH, bases de données, débogage, historique et diff, agents, routes Next.js, Cargo, extensions.
 
 ## 8. Reste à faire (ordre conseillé)
 
