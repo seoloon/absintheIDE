@@ -12,13 +12,43 @@ use absinthe_core::terminal::Terminals;
 use absinthe_core::ids::WorkspaceId;
 use absinthe_core::persist::{RecentProject, Store};
 use absinthe_core::trust::Trust;
+use absinthe_lsp::config::Registry;
+use absinthe_lsp::process::LocalLauncher;
+use absinthe_lsp::resolve::{Dirs, PLATFORM};
+use absinthe_lsp::{BoxFuture, EditHandler, Lsp, ServerKey};
+use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
+use serde_json::Value;
+use std::collections::HashMap;
 
-/// The core's events (a terminal's shell marks…) have no listener yet: panels read what they need from the core directly.
-struct IgnoreEvents;
+/// What the core reports: the servers' diagnostics are kept by file and the panels that show them are told; the rest
+/// (a terminal's shell marks…) is read from the core directly when a panel needs it.
+#[derive(Default)]
+struct Events {
+    /// `(server, file URI)` to the latest LSP `Diagnostic[]` (an empty one clears).
+    diagnostics: Mutex<HashMap<(String, String), Value>>,
+    listeners: Mutex<Vec<UnboundedSender<()>>>,
+}
 
-impl EventSink for IgnoreEvents {
-    fn to_window(&self, _: &WindowId, _: CoreEvent) {}
-    fn to_all(&self, _: CoreEvent) {}
+impl EventSink for Events {
+    fn to_window(&self, _: &WindowId, ev: CoreEvent) {
+        self.to_all(ev);
+    }
+
+    fn to_all(&self, ev: CoreEvent) {
+        if let CoreEvent::Diagnostics { server, uri, diagnostics } = ev {
+            self.diagnostics.lock().unwrap().insert((server, uri), diagnostics);
+            self.listeners.lock().unwrap().retain(|l| l.unbounded_send(()).is_ok());
+        }
+    }
+}
+
+/// A server asking the editor to apply an edit: not supported yet (code actions come with the completion client).
+struct NoEdits;
+
+impl EditHandler for NoEdits {
+    fn apply(&self, _: Value) -> BoxFuture<'static, bool> {
+        Box::pin(async { false })
+    }
 }
 
 /// The app's shared state: the core's runtime, files, saved state and open projects.
@@ -28,7 +58,11 @@ pub struct Shell {
     pub store: Store,
     pub terminals: Arc<Terminals>,
     app: Mutex<App>,
-    trust: Mutex<Trust>,
+    trust: Arc<Mutex<Trust>>,
+    events: Arc<Events>,
+    lsp: Lsp,
+    /// The servers of each open document, in priority order.
+    doc_servers: Mutex<HashMap<(WorkspaceId, DocId), Vec<ServerKey>>>,
 }
 
 /// One open folder: what a project window works on.
@@ -47,9 +81,30 @@ impl Shell {
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
         // The shells' integration scripts live beside the settings (as in the Tauri app).
-        let terminals = Arc::new(Terminals::new(Arc::new(IgnoreEvents), data_dir.join("shell")));
-        let store = Store::new(data_dir);
-        let shell = Arc::new(Self { rt, fs: Arc::new(LocalFs), trust: Mutex::new(Trust::load(&store)), store, terminals, app: Mutex::new(App::new()) });
+        let events = Arc::new(Events::default());
+        let terminals = Arc::new(Terminals::new(events.clone(), data_dir.join("shell")));
+        let store = Store::new(data_dir.clone());
+        let trust = Arc::new(Mutex::new(Trust::load(&store)));
+        let fs: Arc<dyn Fs> = Arc::new(LocalFs);
+        // The servers the installer ships live beside the executable; without them the ones on PATH are used.
+        let bundled = std::env::var_os("ABSINTHE_SERVERS_DIR")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_exe().ok()?.parent().map(|d| d.join("servers").join(PLATFORM)))
+            .filter(|d| d.exists());
+        let dirs = Dirs { updated: Some(data_dir.join("servers")), bundled };
+        let (mut registry, _) = Registry::load(std::fs::read_to_string(data_dir.join("languages.toml")).ok().as_deref());
+        if let Some(updated) = &dirs.updated {
+            registry.set_servers_dir(updated);
+        }
+        if let Some(b) = &dirs.bundled {
+            registry.set_schemas_dir(&b.join("schemas"));
+        }
+        // Asked at each server launch, off the async threads (`Place::of` reads the disk): a restricted project runs no server.
+        let asked = trust.clone();
+        let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
+        let _inside = rt.enter();
+        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs }), Arc::new(NoEdits), trusted);
+        let shell = Arc::new(Self { rt, fs, trust, store, terminals, events, lsp, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()) });
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
         shell.rt.spawn_blocking(move || Trust::resolve_pending(&resolving.trust));
@@ -85,12 +140,30 @@ impl Project {
         let target = if parent { self.root.parent().unwrap_or(&self.root) } else { &self.root };
         let mut trust = self.shell.trust.lock().unwrap();
         trust.grant(target);
-        trust.save(&self.shell.store).is_ok()
+        let saved = trust.save(&self.shell.store).is_ok();
+        drop(trust);
+        // Servers that waited for the trust start now.
+        self.shell.lsp.retrust();
+        saved
     }
 
     /// The folder "trust the parent" would cover, when there is one.
     pub fn parent(&self) -> Option<String> {
         self.root.parent().filter(|p| p.file_name().is_some()).map(|p| p.display().to_string())
+    }
+
+    /// A receiver that gets `()` each time some diagnostics changed.
+    pub fn diagnostics_changed(&self) -> UnboundedReceiver<()> {
+        let (tx, rx) = unbounded();
+        self.shell.events.listeners.lock().unwrap().push(tx);
+        rx
+    }
+
+    /// The diagnostics of the servers of `path` (LSP `Diagnostic[]`, UTF-16 positions), the servers' in priority order.
+    pub fn diagnostics_of(&self, path: &Path) -> Vec<Value> {
+        let uri = absinthe_lsp::uri::path_to_uri(path);
+        let all = self.shell.events.diagnostics.lock().unwrap();
+        all.iter().filter(|((_, u), _)| *u == uri).flat_map(|(_, d)| d.as_array().cloned().unwrap_or_default()).collect()
     }
 
     pub fn shell(&self) -> &Arc<Shell> {
@@ -107,12 +180,32 @@ impl Project {
         let this = self.clone();
         self.shell.spawn(async move {
             let bytes = this.shell.fs.read(&path).await.map_err(|e| e.to_string())?;
-            let mut app = this.shell.app.lock().unwrap();
-            let docs = &mut app.workspace_mut(this.workspace).ok_or("no project")?.docs;
-            let shown = path.display().to_string();
-            let id = docs.open(path, &bytes).map_err(|_| format!("{} {shown}", absinthe_i18n::tr!("diffPanel.binary_file")))?;
-            Ok(docs.get(id).expect("just opened").snapshot())
+            let (id, snapshot) = {
+                let mut app = this.shell.app.lock().unwrap();
+                let docs = &mut app.workspace_mut(this.workspace).ok_or("no project")?.docs;
+                let shown = path.display().to_string();
+                let id = docs.open(path.clone(), &bytes).map_err(|_| format!("{} {shown}", absinthe_i18n::tr!("diffPanel.binary_file")))?;
+                (id, docs.get(id).expect("just opened").snapshot())
+            };
+            this.attach(id, &path).await;
+            Ok(snapshot)
         })
+    }
+
+    /// The document was opened in the core: finds its servers and opens it in each (starting them, when the project is trusted).
+    /// Reads marker files, so it runs once per document, not per keystroke.
+    async fn attach(&self, doc: DocId, path: &Path) {
+        let keys = self.shell.lsp.servers_for(&self.root, path).await;
+        let app = self.shell.app.lock().unwrap();
+        let Some(d) = app.workspace(self.workspace).and_then(|w| w.docs.get(doc)) else { return };
+        let mut servers = self.shell.doc_servers.lock().unwrap();
+        if servers.contains_key(&(self.workspace, doc)) {
+            return; // opened twice at once
+        }
+        for k in &keys {
+            self.shell.lsp.open(k, &d.path, d.version(), d.rope().clone());
+        }
+        servers.insert((self.workspace, doc), keys);
     }
 
     /// The editor's text becomes the core document's, as one change; whether the document differs from disk.
@@ -125,6 +218,14 @@ impl Project {
             let changes = diff(&old, text);
             let base = d.version();
             let _ = d.push(base, vec![Update { client_id: "gpui".into(), changes }]);
+            // Under the lock that accepted the change: servers get changes in the order the document took them.
+            if let Some(keys) = self.shell.doc_servers.lock().unwrap().get(&(self.workspace, doc)) {
+                let changes: Vec<Value> = d.pull(base).unwrap_or_default().into_iter().map(|u| u.changes).collect();
+                for k in keys {
+                    self.shell.lsp.change(k, &d.path, d.version(), changes.clone(), d.rope().clone());
+                }
+            }
+            self.shell.lsp.forget_cargo_diagnostics(&d.path);
         }
         d.is_dirty()
     }
@@ -147,6 +248,10 @@ impl Project {
             let mut app = this.shell.app.lock().unwrap();
             if let Some(d) = app.workspace_mut(this.workspace).and_then(|w| w.docs.get_mut(doc)) {
                 d.mark_saved(&snapshot);
+            }
+            this.shell.lsp.forget_cargo_diagnostics(&path);
+            for k in this.shell.doc_servers.lock().unwrap().get(&(this.workspace, doc)).into_iter().flatten() {
+                this.shell.lsp.save(k, &path);
             }
             Ok(true)
         })

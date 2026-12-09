@@ -5,7 +5,8 @@ use absinthe_core::document::{DocId, DocSnapshot};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
-use gpui_kit::component::input::{Editor, EditorState, InputEvent};
+use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity};
+use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position};
 use gpui_kit::*;
 
 use crate::shell::Project;
@@ -25,6 +26,28 @@ pub struct EditorPanel {
     dirty: bool,
     state: Entity<EditorState>,
     _change: Subscription,
+    /// Shows the servers' diagnostics of this file as they come.
+    _diagnostics: Option<Task<()>>,
+}
+
+/// LSP `Diagnostic[]` as the editor's diagnostics.
+fn diagnostics_from(list: &[serde_json::Value]) -> Vec<Diagnostic> {
+    let pos = |v: &serde_json::Value| Position::new(v["line"].as_u64().unwrap_or(0) as u32, v["character"].as_u64().unwrap_or(0) as u32);
+    list.iter()
+        .filter_map(|d| {
+            let range = d.get("range")?;
+            let mut out = Diagnostic::new(pos(&range["start"])..pos(&range["end"]), d.get("message")?.as_str()?.to_string());
+            out.severity = match d.get("severity").and_then(serde_json::Value::as_u64) {
+                Some(1) => DiagnosticSeverity::Error,
+                Some(2) => DiagnosticSeverity::Warning,
+                Some(4) => DiagnosticSeverity::Hint,
+                _ => DiagnosticSeverity::Info,
+            };
+            out.source = d.get("source").and_then(|s| s.as_str()).map(|s| s.to_string().into());
+            out.code = d.get("code").map(|c| c.as_str().map_or_else(|| c.to_string(), str::to_string).into());
+            Some(out)
+        })
+        .collect()
 }
 
 /// The highlighter's name for a file, when the build has one for it.
@@ -53,7 +76,34 @@ impl EditorPanel {
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Self { project, doc: Some(snapshot.id), path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change }
+        let mut this = Self { project, doc: Some(snapshot.id), path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None };
+        this.follow_diagnostics(cx);
+        this
+    }
+
+    fn follow_diagnostics(&mut self, cx: &mut Context<Self>) {
+        let mut changed = self.project.diagnostics_changed();
+        self._diagnostics = Some(cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while changed.next().await.is_some() {
+                if this.update(cx, |this, cx| this.show_diagnostics(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// The servers' diagnostics of the file, drawn in the editor (UTF-16 positions: the editor's own).
+    fn show_diagnostics(&mut self, cx: &mut Context<Self>) {
+        let found = diagnostics_from(&self.project.diagnostics_of(&self.path));
+        self.state.update(cx, |s, cx| {
+            let text = s.text().clone();
+            if let Some(set) = s.diagnostics_mut() {
+                set.reset(&text);
+                set.extend(found);
+            }
+            cx.notify();
+        });
     }
 
     /// An editor of the saved layout: empty until its file is read.
@@ -93,7 +143,9 @@ impl EditorPanel {
             .ok();
         })
         .detach();
-        Self { project, doc: None, path, name: name.into(), dirty: false, state, _change: change }
+        let mut this = Self { project, doc: None, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None };
+        this.follow_diagnostics(cx);
+        this
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {

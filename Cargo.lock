@@ -75,6 +75,7 @@ version = "0.1.0-beta.3"
 dependencies = [
  "absinthe-core",
  "absinthe-i18n",
+ "absinthe-lsp",
  "alacritty_terminal",
  "futures",
  "gpui-kit",
