@@ -257,6 +257,35 @@ impl Project {
         &self.shell
     }
 
+    /// What the project is made of (technologies, scripts…): the « Projet détecté » block and the run configuration.
+    pub fn detect(&self) -> impl std::future::Future<Output = Option<absinthe_project::detect::ProjectProfile>> + use<> {
+        let (fs, root) = (self.shell.fs.clone(), self.root.clone());
+        self.shell.spawn(async move { absinthe_project::detect::detect(fs.as_ref(), &root).await })
+    }
+
+    /// The checked-out branch, from `.git/HEAD` (a worktree's `.git` file points to its own folder).
+    /// shortcut: reads HEAD once and knows nothing else of Git, until the Git panel brings the core's status (step 3).
+    pub fn branch(&self) -> Option<String> {
+        let mut dir = Some(self.root.as_path());
+        while let Some(d) = dir {
+            let dot = d.join(".git");
+            let git_dir = if dot.is_dir() {
+                dot
+            } else if let Ok(text) = std::fs::read_to_string(&dot) {
+                d.join(text.strip_prefix("gitdir:")?.trim())
+            } else {
+                dir = d.parent();
+                continue;
+            };
+            let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+            return Some(match head.trim().strip_prefix("ref: refs/heads/") {
+                Some(branch) => branch.to_string(),
+                None => head.trim().chars().take(7).collect(),
+            });
+        }
+        None
+    }
+
     pub fn read_dir(&self, dir: &Path) -> impl std::future::Future<Output = Option<std::io::Result<Vec<DirEntry>>>> + use<> {
         let (fs, dir) = (self.shell.fs.clone(), dir.to_path_buf());
         self.shell.spawn(async move { fs.read_dir(&dir).await })

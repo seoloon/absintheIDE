@@ -122,13 +122,14 @@ impl Render for Tooltip {
                 .bg(cx.theme().tokens.popover)
                 .border_1()
                 .border_color(cx.theme().border)
-                .shadow_md()
-                .rounded(cx.theme().radius)
+                // Absinthe: the Tauri app's tooltip (rounded-md, px-2 py-1, text-xs, shadow-float).
+                .shadow_lg()
+                .rounded(px(8.))
                 .justify_between()
-                .py_0p5()
+                .py_1()
                 .px_2()
-                .text_sm()
-                .gap_3()
+                .text_xs()
+                .gap_2()
                 .refine_style(&self.style)
                 .map(|this| {
                     this.child(

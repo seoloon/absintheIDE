@@ -100,7 +100,8 @@ impl TabVariant {
                 TabVariant::Underline => px(32.),
             },
             _ => match self {
-                TabVariant::Tab => px(30.),
+                // Absinthe: dock tabs are 36 px (dockview-theme.css).
+                TabVariant::Tab => px(36.),
                 TabVariant::Outline | TabVariant::Pill => px(26.),
                 TabVariant::Segmented | TabVariant::Folder => px(24.),
                 TabVariant::Underline => px(26.),
@@ -168,12 +169,12 @@ impl TabVariant {
 
     fn normal(&self, cx: &App) -> TabStyle {
         match self {
+            // Absinthe: no side borders, a 2 px underline (accent when selected), as dockview-theme.css.
             TabVariant::Tab => TabStyle {
                 fg: cx.theme().tab_foreground,
                 bg: cx.theme().transparent.into(),
                 borders: Edges {
-                    left: px(1.),
-                    right: px(1.),
+                    bottom: px(2.),
                     ..Default::default()
                 },
                 border_color: cx.theme().transparent,
@@ -221,8 +222,7 @@ impl TabVariant {
                 fg: cx.theme().tab_active_foreground,
                 bg: cx.theme().transparent.into(),
                 borders: Edges {
-                    left: px(1.),
-                    right: px(1.),
+                    bottom: px(2.),
                     ..Default::default()
                 },
                 border_color: cx.theme().transparent,
@@ -274,13 +274,12 @@ impl TabVariant {
         match self {
             TabVariant::Tab => TabStyle {
                 fg: cx.theme().tab_active_foreground,
-                bg: cx.theme().tokens.tab_active.into(),
+                bg: cx.theme().transparent.into(),
                 borders: Edges {
-                    left: px(1.),
-                    right: px(1.),
+                    bottom: px(2.),
                     ..Default::default()
                 },
-                border_color: cx.theme().border,
+                border_color: cx.theme().primary,
                 ..Default::default()
             },
             TabVariant::Outline => TabStyle {
@@ -970,6 +969,8 @@ impl RenderOnce for Tab {
                 }])
             })
             .relative()
+            // Absinthe: the close button shows while the tab is hovered (`group/tab` in Tab.tsx).
+            .group("dock-tab")
             // Prefix, label and suffix read from the start edge.
             .flex_row_dir(cx)
             // Wrapping would move the overflow onto a clipped second line instead
@@ -987,6 +988,8 @@ impl RenderOnce for Tab {
             .map(|this| match self.size {
                 Size::XSmall => this.text_xs(),
                 Size::Large => this.text_base(),
+                // Absinthe: dockview tabs are 12.5 px.
+                _ if self.variant == TabVariant::Tab => this.text_size(px(12.5)),
                 _ => this.text_sm(),
             })
             .rounded(radius)

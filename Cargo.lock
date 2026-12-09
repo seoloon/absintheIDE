@@ -76,6 +76,7 @@ dependencies = [
  "absinthe-core",
  "absinthe-i18n",
  "absinthe-lsp",
+ "absinthe-project",
  "absinthe-search",
  "alacritty_terminal",
  "anyhow",
@@ -83,9 +84,11 @@ dependencies = [
  "gpui-kit",
  "lsp-types",
  "serde_json",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "tokio-util",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

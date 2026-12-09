@@ -706,7 +706,8 @@ impl RenderOnce for TabBar {
             .bg(bg)
             .text_color(cx.theme().tab_foreground)
             .when(
-                self.variant == TabVariant::Underline || self.variant == TabVariant::Tab,
+                // Absinthe: dockview draws no line under its tabs.
+                self.variant == TabVariant::Underline,
                 |this| {
                     this.child(
                         div()

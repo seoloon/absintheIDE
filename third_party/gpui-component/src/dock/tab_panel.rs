@@ -29,7 +29,7 @@ use gpui_base::{
 use rust_i18n::t;
 
 use crate::{
-    ActiveTheme as _, IconName, Selectable as _, Sizable as _,
+    ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     dock::{
         ClosePanel, PanelControl, PanelHandle, PanelStyle, PanelView, SkinShared, ToggleZoom,
@@ -327,6 +327,14 @@ impl TabGroupSkin {
         if group.is_collapsed() {
             return div();
         }
+        // Absinthe: a panel that draws its own actions (title suffix) replaces the toolbar.
+        if group
+            .active_panel()
+            .and_then(PanelHandle::of)
+            .is_some_and(|handle| handle.title_suffix(window, cx).is_some())
+        {
+            return div();
+        }
 
         let zoomed = group.is_zoomed();
         let handle = group.active_panel().and_then(PanelHandle::of);
@@ -586,31 +594,36 @@ impl TabGroupSkin {
                                     && self.shared.close_button_visible.get()
                                     && group.is_panel_closable(panel.panel_id(cx), cx),
                                 |this| {
+                                    // Absinthe: Tab.tsx's close button, 16 px, its X (12 px) shown on hover; an unsaved
+                                    // panel shows a dot there until hovered.
+                                    let dirty = handle.is_some_and(|h| h.dirty(cx));
+                                    let muted = cx.theme().muted_foreground;
+                                    let (hover_bg, fg) = (cx.theme().tokens.secondary_hover, cx.theme().foreground);
                                     this.suffix(
-                                        Button::new(("close-tab", ix))
-                                            .icon(IconName::Close)
-                                            .xsmall()
-                                            // The regular ghost hover matches the
-                                            // inactive tab bar background in the
-                                            // default theme. Use a stronger theme
-                                            // surface while keeping a transparent
-                                            // idle background and no border.
-                                            .custom(
-                                                ButtonCustomVariant::new(cx)
-                                                    .foreground(cx.theme().secondary_foreground)
-                                                    .hover(*cx.theme().tokens.secondary_hover)
-                                                    .active(*cx.theme().tokens.secondary_active),
-                                            )
-                                            // The 20px XS button has a 12px icon:
-                                            // 4px inside plus 8px outside matches
-                                            // the label's 12px leading padding.
-                                            // Offset the label's own 12px right
-                                            // padding and the tab's 4px gap so the
-                                            // text-to-icon distance is also 12px.
-                                            .ms(-px(8.), cx)
-                                            .me(rems(0.5), cx)
-                                            .tab_stop(false)
+                                        div()
+                                            .id(("close-tab", ix))
+                                            .relative()
+                                            .flex()
+                                            .size_4()
+                                            .flex_shrink_0()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(4.))
+                                            .ms(-px(4.), cx)
+                                            .me(px(12.), cx)
+                                            .text_color(muted)
+                                            .hover(move |s| s.bg(hover_bg).text_color(fg))
                                             .debug_selector(|| CLOSE_BUTTON_SELECTOR.to_string())
+                                            .when(dirty, |this| {
+                                                this.child(div().absolute().size_2().rounded_full().bg(fg).group_hover("dock-tab", |s| s.invisible()))
+                                            })
+                                            .child(
+                                                div()
+                                                    .invisible()
+                                                    .group_hover("dock-tab", |s| s.visible())
+                                                    .child(Icon::new(IconName::Close).size(px(12.))),
+                                            )
+                                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                             .on_click({
                                                 let group = group.clone();
                                                 let panel_id = panel.panel_id(cx);
@@ -738,18 +751,15 @@ impl TabGroupSkin {
                     }),
             )
             .when(!collapsed, |this| {
+                // Absinthe: GroupActions.tsx, `flex h-full items-center gap-0.5 pr-1.5`, no border.
                 this.suffix(
                     h_flex()
                         .items_center()
                         .top_0()
                         .inset_e(px(0.), cx)
-                        .border_s(px(1.), cx)
-                        .border_b_1()
                         .h_full()
-                        .border_color(cx.theme().border)
-                        .bg(cx.theme().tokens.tab_bar)
-                        .px_2()
-                        .gap_1()
+                        .pe(px(6.), cx)
+                        .gap(px(2.))
                         .children(
                             group
                                 .active_panel()
@@ -778,6 +788,15 @@ impl TabGroupRenderer for TabGroupSkin {
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius_lg)
             .overflow_hidden()
+            // --shadow-card of cscl-ui.
+            .shadow({
+                let (a, b) = if cx.theme().mode.is_dark() { (0.4, 0.5) } else { (0.06, 0.08) };
+                let black = |a: f32| gpui::Hsla { h: 0., s: 0., l: 0., a };
+                vec![
+                    gpui::BoxShadow { color: black(a), offset: gpui::point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false },
+                    gpui::BoxShadow { color: black(b), offset: gpui::point(px(0.), px(4.)), blur_radius: px(12.), spread_radius: px(-4.), inset: false },
+                ]
+            })
             // A collapsed group is a strip of tabs with no content, and the
             // actions act on content. The old dock gated them the same way.
             .when(!group.is_collapsed(), |this| {
@@ -822,7 +841,7 @@ impl TabGroupRenderer for TabGroupSkin {
 
         // The fill and the collapsed-group exception are base's; the padding
         // is this skin's, and is the only reason this hook is implemented.
-        div().id("active-panel").when(padded, |this| this.pt_2())
+        div().id("active-panel").when(padded && false, |this| this.pt_2())
     }
 
     fn render_tab_bar(
@@ -841,14 +860,9 @@ impl TabGroupRenderer for TabGroupSkin {
 
         match visible.as_slice() {
             [] => Empty.into_any_element(),
-            [ix] if self.shared.panel_style() == PanelStyle::Auto => {
-                // A panel that draws its own chrome declines the title bar.
-                let panel = &group.panels()[*ix];
-                if PanelHandle::of(panel).is_some_and(|handle| !handle.title_bar(cx)) {
-                    return Empty.into_any_element();
-                }
-                self.render_title(group, *ix, window, cx)
-            }
+            // A panel that draws its own chrome declines the title bar (Absinthe: in either style).
+            [ix] if PanelHandle::of(&group.panels()[*ix]).is_some_and(|handle| !handle.title_bar(cx)) => Empty.into_any_element(),
+            [ix] if self.shared.panel_style() == PanelStyle::Auto => self.render_title(group, *ix, window, cx),
             _ => self.render_tabs(group, window, cx),
         }
     }

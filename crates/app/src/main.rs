@@ -6,6 +6,10 @@ mod problems;
 mod search_panel;
 mod servers;
 mod shell;
+mod status;
+mod style;
+mod ui;
+mod welcome;
 mod terminal;
 mod windows;
 mod workbench;
@@ -57,7 +61,17 @@ impl gpui_kit::AssetSource for Assets {
         match path {
             "brand/mark-lines.svg" => Ok(Some(include_bytes!("../assets/brand/mark-lines.svg").as_slice().into())),
             "brand/mark-drop.svg" => Ok(Some(include_bytes!("../assets/brand/mark-drop.svg").as_slice().into())),
-            _ => gpui_kit::assets::AllAssets.load(path),
+            "brand/run-config.svg" => Ok(Some(include_bytes!("../assets/brand/run-config.svg").as_slice().into())),
+            "brand/play.svg" => Ok(Some(include_bytes!("../assets/brand/play.svg").as_slice().into())),
+            "brand/stop.svg" => Ok(Some(include_bytes!("../assets/brand/stop.svg").as_slice().into())),
+            // Lucide as the Tauri app draws it: a 1.75 stroke (`strokeWidth={1.75}`); `icons-2/` keeps the original 2 (window buttons).
+            _ => match path.strip_prefix("icons-2/") {
+                Some(name) => gpui_kit::assets::AllAssets.load(&format!("icons/{name}")),
+                None => Ok(gpui_kit::assets::AllAssets.load(path)?.map(|svg| match path.starts_with("icons/") {
+                    true => String::from_utf8_lossy(&svg).replace("stroke-width=\"2\"", "stroke-width=\"1.75\"").into_bytes().into(),
+                    false => svg,
+                })),
+            },
         }
     }
 
@@ -75,6 +89,7 @@ fn main() {
         gpui_kit::init(cx);
         design(settings.theme, cx);
         editor::bind_keys(cx);
+        ui::menu::bind_keys(cx);
         workbench::init(cx);
         // Closing the last window quits, except on macOS (the core's rule).
         if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {

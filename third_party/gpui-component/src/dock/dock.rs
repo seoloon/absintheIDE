@@ -51,11 +51,11 @@ impl DockAreaRenderer for DockSkin {
     // these return -- so a skin that has no appearance to add returns a bare
     // frame and still gets a dock area the right shape.
     fn frame(&self, _: &mut Window, cx: &mut App) -> Stateful<Div> {
-        div().id("dock-area").gap_2().bg(cx.theme().title_bar)
+        div().id("dock-area").gap_1().bg(cx.theme().title_bar)
     }
 
     fn center_frame(&self, _: &mut Window, _: &mut App) -> Stateful<Div> {
-        div().id("dock-area-center").gap_2()
+        div().id("dock-area-center").gap_1()
     }
 
     fn render_split_handle(
@@ -74,7 +74,7 @@ impl DockAreaRenderer for DockSkin {
         div()
             .id(("dock-split-frame", node.as_u64()))
             .bg(cx.theme().title_bar)
-            .gap_2()
+            .gap_1()
     }
 
     fn render_dock(

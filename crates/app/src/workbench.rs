@@ -10,17 +10,19 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::*;
 
 use crate::editor::EditorPanel;
-use crate::explorer::{Explorer, OpenFile};
+use crate::explorer::{Explorer, OpenFile, Profile};
+use crate::welcome::Welcome;
 use crate::problems::{counts, ProblemsPanel};
 use crate::search_panel::SearchPanel;
 use crate::shell::Project;
 use crate::terminal::TerminalPanel;
 use crate::windows;
+
+mod chrome;
 
 const LAYOUT: &str = "gpui-layout";
 
@@ -34,6 +36,9 @@ actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, ShowSearch]);
 /// The search panel of a window, once there is one.
 type SearchSlot = Rc<RefCell<Option<(PanelId, WeakEntity<SearchPanel>)>>>;
 
+/// The explorer of a window, once there is one.
+type ExplorerSlot = Rc<RefCell<Option<(PanelId, WeakEntity<Explorer>)>>>;
+
 /// The editors of a window by file: opening a file again shows its editor.
 type Editors = Rc<RefCell<HashMap<PathBuf, (PanelId, WeakEntity<EditorPanel>)>>>;
 
@@ -46,7 +51,8 @@ struct Restoring {
     /// The window's search and problems panels, restored ones included.
     search: SearchSlot,
     problems: Rc<RefCell<Option<PanelId>>>,
-    explorer: Rc<RefCell<Option<PanelId>>>,
+    explorer: ExplorerSlot,
+    profile: Profile,
 }
 
 impl Global for Restoring {}
@@ -87,17 +93,17 @@ fn handle<P: Panel>(panel: Entity<P>) -> Arc<dyn BasePanelView> {
 pub fn init(cx: &mut App) {
     // Backquote needs AltGr on AZERTY: the second binding is the one that works on every layout.
     cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-p", CommandPalette, Some("Workbench")),
+        KeyBinding::new("ctrl-k", CommandPalette, Some("Workbench")), KeyBinding::new("ctrl-shift-p", CommandPalette, Some("Workbench")),
         KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
         KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
     ]);
     register_panel(cx, "explorer", |_, _, cx| {
-        let (project, open_file, slot) = {
+        let (project, open_file, slot, profile) = {
             let r = cx.global::<Restoring>();
-            (r.project.clone(), r.open_file.clone(), r.explorer.clone())
+            (r.project.clone(), r.open_file.clone(), r.explorer.clone(), r.profile.clone())
         };
-        let panel = cx.new(|cx| Explorer::new(project, open_file, cx));
-        *slot.borrow_mut() = Some(PanelId::from(panel.entity_id()));
+        let panel = cx.new(|cx| Explorer::new(project, open_file, profile, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
     register_panel(cx, "editor", |ctx, window, cx| {
@@ -136,6 +142,7 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
         match TerminalPanel::open(&project, cx) {
@@ -153,7 +160,10 @@ pub struct Workbench {
     /// The problems list, once opened.
     problems: Rc<RefCell<Option<PanelId>>>,
     search: SearchSlot,
-    explorer: Rc<RefCell<Option<PanelId>>>,
+    explorer: ExplorerSlot,
+    profile: Profile,
+    /// The checked-out branch, read once.
+    branch: Option<String>,
     /// (errors, warnings) of the project, for the status bar.
     counts: (usize, usize),
     _counting: Task<()>,
@@ -166,25 +176,55 @@ pub struct Workbench {
     /// The layout write waiting out the burst of changes it follows.
     saving: Option<Task<()>>,
     _layout: Subscription,
+    /// The app's memory (status bar), polled.
+    memory: Option<crate::status::AppMemory>,
+    _memory: Task<()>,
+    /// This window's place among its project's windows (`OpenWindows`).
+    place: Rc<()>,
 }
+
+/// The windows of each project, in the order they opened: « fenêtre 1/2 », « 2 fenêtres ».
+#[derive(Default)]
+pub struct OpenWindows(HashMap<PathBuf, Vec<std::rc::Weak<()>>>);
+
+impl Global for OpenWindows {}
 
 impl Workbench {
     pub fn new(project: Project, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let area = cx.new(|cx| DockArea::new("main", Some(1), window, cx).with_renderer(DockSkin::new(cx)));
+        // A single panel shows its tab too, as dockview does.
+        let (area, skin) = DockSkin::dock_area("main", Some(1), window, cx);
+        skin.set_panel_style(gpui_kit::component::dock::PanelStyle::TabBar, cx);
+        // dockview has neither the collapse buttons nor a line between panels: they sit 8 px apart.
+        skin.set_toggle_button_visible(false, cx);
+        skin.set_close_button_visible(true, cx);
+        skin.set_split_divider_line_visible(false, cx);
+        let profile: Profile = cx.new(|_| None);
+        let detecting = project.detect();
+        let filling = profile.downgrade();
+        cx.spawn(async move |_, cx| {
+            if let Some(found) = detecting.await {
+                filling.update(cx, |p, cx| {
+                    *p = Some(found);
+                    cx.notify();
+                }).ok();
+            }
+        })
+        .detach();
         let editors = Editors::default();
         let weak = cx.weak_entity();
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
-        let (search, problems, explorer): (SearchSlot, Rc<RefCell<Option<PanelId>>>, Rc<RefCell<Option<PanelId>>>) = (Rc::default(), Rc::default(), Rc::default());
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer) });
+        let (search, problems, explorer): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot) = (Rc::default(), Rc::default(), Rc::default());
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
         if !restored {
-            let panel = cx.new(|cx| Explorer::new(project.clone(), open_file.clone(), cx));
-            *explorer.borrow_mut() = Some(PanelId::from(panel.entity_id()));
-            add(&area, panel, DockPlacement::Left, Some(px(260.)), window, cx);
+            let panel = cx.new(|cx| Explorer::new(project.clone(), open_file.clone(), profile.clone(), cx));
+            *explorer.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+            add(&area, panel, DockPlacement::Left, Some(px(254.)), window, cx);
+            add(&area, cx.new(Welcome::new), DockPlacement::Center, None, window, cx);
         }
 
         let layout = cx.subscribe(&area, |this: &mut Self, _, ev: &DockEvent, cx| {
@@ -204,7 +244,25 @@ impl Workbench {
                 }
             }
         });
-        Self { project, area, editors, open_file, problems, search, explorer, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout }
+        let branch = project.branch();
+        cx.observe(&profile, |_, _, cx| cx.notify()).detach();
+        // The status bar's memory, every 3 s as in the Tauri app (`core.appMemory`).
+        let polling = cx.spawn(async move |this, cx| loop {
+            let memory = cx.background_executor().spawn(async { crate::status::app_memory().ok() }).await;
+            let alive = this
+                .update(cx, |this, cx| {
+                    this.memory = memory;
+                    cx.notify();
+                })
+                .is_ok();
+            if !alive {
+                break;
+            }
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+        });
+        let place = Rc::new(());
+        cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
+        Self { project, area, editors, open_file, problems, search, explorer, profile, branch, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place }
     }
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
@@ -252,40 +310,6 @@ impl Workbench {
                 this.dismissed = true;
                 cx.notify();
             }))))
-    }
-
-    /// The bar under the dock (jet-01): 32 px, 12 px from the sides, items of 24 px, 11.5 px text in the muted color.
-    fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let (errors, warnings) = self.counts;
-        let theme = cx.theme().clone();
-        let item = || h_flex().h_6().px_2().gap(px(6.)).items_center().flex_shrink_0().rounded(px(6.)).text_size(px(11.5)).text_color(theme.muted_foreground);
-        let button = |id: &'static str| item().id(id).cursor_pointer().hover(|s| s.bg(theme.list_hover).text_color(theme.foreground));
-        let restricted = self.restricted;
-        h_flex()
-            .h_8()
-            .flex_shrink_0()
-            .mx_3()
-            .gap_1()
-            .items_center()
-            .overflow_hidden()
-            .children(restricted.then(|| {
-                button("status-restricted")
-                    .text_color(theme.warning)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.dismissed = false;
-                        cx.notify();
-                    }))
-                    .child(Icon::new(IconName::ShieldAlert).size_3p5())
-                    .child(absinthe_i18n::tr!("statusBar.restricted_mode"))
-            }))
-            .child(
-                button("status-problems")
-                    .on_click(cx.listener(|this, _, window, cx| this.show_problems(window, cx)))
-                    .child(Icon::new(IconName::CircleX).size_3p5().text_color(theme.danger))
-                    .child(errors.to_string())
-                    .child(Icon::new(IconName::TriangleAlert).size_3p5().text_color(theme.warning))
-                    .child(warnings.to_string()),
-            )
     }
 
     fn open_folder(&mut self, _: &OpenFolder, window: &mut Window, cx: &mut Context<Self>) {
@@ -347,166 +371,63 @@ impl Workbench {
 
     /// Shows the explorer (the one already open, or a new one in the left dock).
     fn show_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = (*self.explorer.borrow()).filter(|id| self.area.read(cx).panel(*id).is_some());
-        if let Some(id) = shown {
+        let shown = self.explorer.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        if let Some((id, _)) = shown {
             self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
             return;
         }
-        let panel = cx.new(|cx| Explorer::new(self.project.clone(), self.open_file.clone(), cx));
-        *self.explorer.borrow_mut() = Some(PanelId::from(panel.entity_id()));
-        add(&self.area, panel, DockPlacement::Left, Some(px(260.)), window, cx);
+        let panel = cx.new(|cx| Explorer::new(self.project.clone(), self.open_file.clone(), self.profile.clone(), cx));
+        *self.explorer.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        add(&self.area, panel, DockPlacement::Left, Some(px(254.)), window, cx);
     }
 
-    /// The title row of the design (jet-01): 10 px from the top, 12 px from the sides, 8 px between 40 px islands (sign and project,
-    /// palette field, window buttons). The free pixels around the islands drag the window.
-    fn title_row(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
-        let island = || h_flex().occlude().h(px(40.)).flex_shrink_0().items_center().rounded(px(12.)).border_1().border_color(theme.border).bg(theme.background).shadow_sm();
-        let shell = self.project.shell().clone();
-        let name = self.project.name.clone();
-        let keys = ["Ctrl", "Shift", "P"].map(|k| div().px_1p5().py_0p5().rounded(px(4.)).border_1().border_color(theme.border).text_size(px(10.)).font_family("JetBrains Mono").child(k));
-        let control = |id: &'static str, icon: gpui_kit::component::IconName, area: WindowControlArea, danger: bool| {
-            div()
-                .id(id)
-                .w(px(44.))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.foreground)
-                .hover(|s| if danger { s.bg(theme.danger).text_color(theme.danger_foreground) } else { s.bg(theme.list_hover) })
-                .window_control_area(area)
-                .child(Icon::new(icon).size_4())
-        };
-        let maximized = window.is_maximized();
-        h_flex()
-            .h(px(50.))
-            .flex_shrink_0()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .pt(px(10.))
-            .window_control_area(WindowControlArea::Drag)
-            .child(
-                island()
-                    .pl(px(10.))
-                    .pr(px(6.))
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .id("home")
-                            .size_7()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.list_hover))
-                            .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(absinthe_i18n::tr!("titleRow.open_home")).build(window, cx))
-                            .on_click({
-                                let shell = shell.clone();
-                                move |_, _, cx| windows::open_home(shell.clone(), cx)
-                            })
-                            .child(
-                                div()
-                                    .relative()
-                                    .size(px(24.))
-                                    .text_color(theme.foreground)
-                                    .child(svg().path("brand/mark-lines.svg").size_full().absolute().text_color(theme.foreground))
-                                    .child(svg().path("brand/mark-drop.svg").size_full().absolute().text_color(theme.primary)),
-                            ),
-                    )
-                    .child(div().mx(px(6.)).h(px(18.)).w(px(1.)).bg(theme.border))
-                    .child(
-                        h_flex()
-                            .id("project")
-                            .h_7()
-                            .px_2()
-                            .gap(px(6.))
-                            .items_center()
-                            .rounded(px(6.))
-                            .cursor_pointer()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .hover(|s| s.bg(theme.list_hover))
-                            .tooltip({
-                                let root: SharedString = self.project.root.display().to_string().into();
-                                move |window, cx| gpui_kit::component::tooltip::Tooltip::new(root.clone()).build(window, cx)
-                            })
-                            .on_click(move |_, _, cx| windows::pick_and_open(shell.clone(), None, cx))
-                            .child(name)
-                            .child(Icon::new(IconName::ChevronDown).size_3p5().text_color(theme.muted_foreground)),
-                    ),
-            )
-            .child(
-                h_flex().flex_1().min_w_0().justify_center().child(
-                    h_flex()
-                        .occlude()
-                        .id("palette-field")
-                        .h(px(40.))
-                        .w_full()
-                        .max_w(px(460.))
-                        .items_center()
-                        .gap(px(10.))
-                        .pl(px(14.))
-                        .pr_2()
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .shadow_sm()
-                        .cursor_pointer()
-                        .text_size(px(13.))
-                        .text_color(theme.muted_foreground)
-                        .hover(|s| s.text_color(theme.foreground))
-                        .on_click(cx.listener(|this, _, window, cx| this.palette(&CommandPalette, window, cx)))
-                        .child(Icon::new(IconName::Search).size_4())
-                        .child(div().flex_1().min_w_0().truncate().child(absinthe_i18n::tr!("titleRow.search_or_run_a_command")))
-                        .child(h_flex().gap_1().children(keys)),
-                ),
-            )
-            .child(
-                island()
-                    .overflow_hidden()
-                    .items_stretch()
-                    .child(control("win-min", gpui_kit::component::IconName::WindowMinimize, WindowControlArea::Min, false))
-                    .child(control("win-max", if maximized { gpui_kit::component::IconName::WindowRestore } else { gpui_kit::component::IconName::WindowMaximize }, WindowControlArea::Max, false))
-                    .child(control("win-close", gpui_kit::component::IconName::WindowClose, WindowControlArea::Close, true)),
-            )
+    /// The explorer is on screen (its group shows it): its activity bar button looks pressed.
+    fn explorer_shown(&self, cx: &App) -> bool {
+        self.explorer.borrow().as_ref().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(_, e)| e.upgrade()).is_some_and(|e| e.read(cx).shown)
     }
 
-    /// The 48 px bar of the design (jet-01): one icon per tool that exists, the active one on the accent tint.
-    fn activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
-        let tool = |id: &'static str, icon: IconName, label: SharedString, on: fn(&mut Self, &mut Window, &mut Context<Self>)| {
-            div()
-                .id(id)
-                .size_9()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .cursor_pointer()
-                .text_color(theme.muted_foreground)
-                .hover(|s| s.bg(theme.list_hover).text_color(theme.foreground))
-                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
-                .on_click(cx.listener(move |this, _, window, cx| on(this, window, cx)))
-                .child(Icon::new(icon).size_5())
-        };
-        v_flex()
-            .w(px(48.))
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .py_2()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.sidebar)
-            .child(tool("act-files", IconName::Files, absinthe_i18n::tr!("activityBar.explorer").into(), Self::show_explorer))
-            .child(tool("act-search", IconName::Search, absinthe_i18n::tr!("activityBar.search_in_project").into(), |t, w, cx| t.show_search(&ShowSearch, w, cx)))
-            .child(div().my_1().h(px(1.)).w(px(20.)).bg(theme.border))
-            .child(tool("act-terminal", IconName::SquareTerminal, absinthe_i18n::tr!("activityBar.new_terminal").into(), |t, w, cx| t.new_terminal(&NewTerminal, w, cx)))
+    fn search_shown(&self, cx: &App) -> bool {
+        self.search.borrow().as_ref().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(_, e)| e.upgrade()).is_some_and(|e| e.read(cx).shown)
+    }
+
+    /// Activity bar: shows the explorer, or closes it when it is already shown (`toggle` in `Workbench.tsx`).
+    fn toggle_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.explorer.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        match shown {
+            Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
+            _ => self.show_explorer(window, cx),
+        }
+    }
+
+    fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.search.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        match shown {
+            Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
+            _ => self.show_search(&ShowSearch, window, cx),
+        }
+    }
+
+    fn close_panel<P: Panel>(&mut self, panel: WeakEntity<P>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = panel.upgrade() {
+            self.area.update(cx, |a, cx| a.remove_panel(panel, window, cx));
+        }
+    }
+
+    /// (1-based position of this window among its project's open windows, how many there are).
+    fn window_place(&self, cx: &App) -> (usize, usize) {
+        let alive: Vec<_> = cx.try_global::<OpenWindows>().and_then(|w| w.0.get(&self.project.root)).into_iter().flatten().filter_map(|w| w.upgrade()).collect();
+        let index = alive.iter().position(|p| Rc::ptr_eq(p, &self.place)).map_or(1, |i| i + 1);
+        (index, alive.len().max(1))
+    }
+
+    /// « Nouvelle fenêtre »: another window on the same project.
+    fn new_window(&mut self, cx: &mut Context<Self>) {
+        windows::open_project(self.project.shell(), self.project.root.clone(), cx).detach_and_log_err(cx);
+    }
+
+    /// The project's menu (`TitleRow.tsx`): open a project, recent projects, close.
+    fn project_menu(&mut self, _at: Point<Pixels>, _window: &mut Window, cx: &mut Context<Self>) {
+        windows::pick_and_open(self.project.shell().clone(), None, cx);
     }
 
     fn count(&mut self, cx: &mut Context<Self>) {
@@ -576,7 +497,7 @@ impl Render for Workbench {
             .bg(cx.theme().title_bar)
             .child(bar)
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
-            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
-            .child(self.status_bar(cx))
+            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
+            .child(self.status_bar(window, cx))
     }
 }

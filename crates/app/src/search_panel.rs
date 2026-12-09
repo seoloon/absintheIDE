@@ -14,6 +14,8 @@ use crate::explorer::OpenFile;
 use crate::shell::{Project, SearchEvent};
 
 pub struct SearchPanel {
+    /// Shown in its group (the activity bar's pressed button).
+    pub shown: bool,
     project: Project,
     open_file: OpenFile,
     input: Entity<InputState>,
@@ -45,7 +47,7 @@ impl SearchPanel {
                 this.run(cx);
             }
         });
-        Self { project, open_file, input, case_sensitive: false, whole_word: false, regex: false, files: Vec::new(), matches: 0, state: State::Idle, cancel: None, task: None, _typing: typing }
+        Self { project, open_file, input, case_sensitive: false, whole_word: false, regex: false, files: Vec::new(), matches: 0, state: State::Idle, cancel: None, task: None, _typing: typing, shown: false }
     }
 
     /// The window focuses the search field when the panel is brought forward.
@@ -117,6 +119,11 @@ impl Focusable for SearchPanel {
 impl BasePanel for SearchPanel {
     fn panel_name(&self) -> &'static str {
         "search"
+    }
+
+    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.shown = active;
+        cx.notify();
     }
 }
 

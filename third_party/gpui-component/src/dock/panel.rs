@@ -150,6 +150,11 @@ pub trait Panel: gpui_base::dock::Panel {
     fn title_bar(&self, cx: &App) -> bool {
         true
     }
+
+    /// Absinthe: unsaved changes, shown as a dot in place of the tab's close button.
+    fn dirty(&self, cx: &App) -> bool {
+        false
+    }
 }
 
 /// Object-safe counterpart of [`Panel`], and the presentation half of the
@@ -164,6 +169,7 @@ pub trait PanelView: gpui_base::dock::PanelView {
     fn zoom_control(&self, cx: &App) -> Option<PanelControl>;
     fn inner_padding(&self, cx: &App) -> bool;
     fn title_bar(&self, cx: &App) -> bool;
+    fn dirty(&self, cx: &App) -> bool;
 }
 
 impl<T: Panel> PanelView for Entity<T> {
@@ -204,6 +210,10 @@ impl<T: Panel> PanelView for Entity<T> {
 
     fn title_bar(&self, cx: &App) -> bool {
         self.read(cx).title_bar(cx)
+    }
+
+    fn dirty(&self, cx: &App) -> bool {
+        self.read(cx).dirty(cx)
     }
 }
 
