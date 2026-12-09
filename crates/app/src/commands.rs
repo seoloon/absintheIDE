@@ -54,6 +54,8 @@ pub enum Act {
     Problems,
     /// « Réglages », on a tab.
     Settings(crate::settings::Tab),
+    /// « Git »: the panel (`"panel"`, `"commit"`, `"branch"`) or a write (`"fetch"`, `"pull"`, `"push"`, `"stash"`).
+    Git(&'static str),
     /// « Sortie », on an entry (`selectOutput`) when given.
     Output(Option<&'static str>),
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
@@ -155,13 +157,13 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "debug.start", None, tr!("builtin.debug").to_string(), L(I::Bug), Some("debugStart"), pending);
     add(true, "debug.run", None, tr!("builtin.debug").to_string(), L(I::Play), Some("debugRun"), pending);
     // Git
-    add(true, "shortcut.gitPanel", None, "Git".into(), L(I::GitBranch), Some("gitPanel"), pending);
+    add(true, "shortcut.gitPanel", None, "Git".into(), L(I::GitBranch), Some("gitPanel"), Act::Git("panel"));
     add(true, "git.history", None, "Git".into(), Svg("brand/history.svg"), Some("gitHistory"), pending);
-    add(ctx.repo && ctx.staged, "git.commit", Some(tr!("builtin.git_commit_staged_files").to_string()), "Git".into(), L(I::GitCommitHorizontal), None, pending);
+    add(ctx.repo && ctx.staged, "git.commit", Some(tr!("builtin.git_commit_staged_files").to_string()), "Git".into(), L(I::GitCommitHorizontal), None, Act::Git("commit"));
     for (id, title, icon) in [("git.fetch", "Git : fetch", I::Download), ("git.pull", "Git : pull", I::ArrowDown), ("git.push", "Git : push", I::ArrowUp), ("git.stash", "Git : stash", I::Archive)] {
-        add(ctx.repo, id, Some(title.into()), "Git".into(), L(icon), None, pending);
+        add(ctx.repo, id, Some(title.into()), "Git".into(), L(icon), None, Act::Git(&id[4..]));
     }
-    add(ctx.repo, "git.branch", Some(tr!("builtin.git_new_branch").to_string()), "Git".into(), L(I::GitBranchPlus), None, pending);
+    add(ctx.repo, "git.branch", Some(tr!("builtin.git_new_branch").to_string()), "Git".into(), L(I::GitBranchPlus), None, Act::Git("branch"));
     add(ctx.repo, "git.output", Some(tr!("builtin.open_git_output").to_string()), "Git".into(), L(I::Braces), None, Act::Output(Some("Git")));
     // Tâches
     add(ctx.chosen_task, "task.run", None, tr!("builtin.tasks").to_string(), L(I::Play), Some("runTask"), pending);

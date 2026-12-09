@@ -1,0 +1,1058 @@
+//! « Git » (`GitPanel.tsx`, jet-01 Git, left column): branch and remote, Pull · Push · Stash, the commit message, the
+//! changes, stashes and worktrees. The status is the workbench's (read at the start, when the window comes back and after
+//! each write); the writes go through `run_op` (confirmed when they lose something).
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use absinthe_git::refs::{Stash, Worktree};
+use absinthe_git::status::{Change, Entry as GitEntry, RepoState};
+use absinthe_git::write::GitOp;
+use absinthe_i18n::tr;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::Workbench;
+use crate::ui::dialog::{self, Answer, Confirm, Prompt};
+use crate::ui::menu::{self, Entry};
+use crate::ui::{button, icon, icon_button, Side, Tipped as _, Variant};
+use crate::{keymap, style};
+
+/// The subject line git tools show whole (jet-01: the first line past 72 characters is pointed out).
+const SUBJECT: usize = 72;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum List {
+    Conflicts,
+    Staged,
+    Unstaged,
+    Untracked,
+}
+
+/// `groups`: conflicts, staged, unstaged and untracked entries, each sorted by path.
+fn groups(entries: &[GitEntry]) -> [Vec<GitEntry>; 4] {
+    let mut sorted = entries.to_vec();
+    sorted.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut g: [Vec<GitEntry>; 4] = Default::default();
+    for e in sorted {
+        if e.conflict.is_some() {
+            g[0].push(e);
+        } else if e.worktree == Change::Untracked {
+            g[3].push(e);
+        } else {
+            if e.index != Change::None {
+                g[1].push(e.clone());
+            }
+            if e.worktree != Change::None {
+                g[2].push(e);
+            }
+        }
+    }
+    g
+}
+
+fn letter(c: Change) -> &'static str {
+    match c {
+        Change::None => "",
+        Change::Added => "A",
+        Change::Modified => "M",
+        Change::Deleted => "D",
+        Change::Renamed => "R",
+        Change::Copied => "C",
+        Change::TypeChanged => "T",
+        Change::Untracked => "U",
+    }
+}
+
+/// `crates/core/src/lib.rs` → (`lib.rs`, `crates/core/src`).
+fn split(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').map_or((path, ""), |(dir, name)| (name, dir))
+}
+
+pub struct GitPanel {
+    wb: WeakEntity<Workbench>,
+    me: WeakEntity<Self>,
+    message: Entity<TextareaState>,
+    amend: bool,
+    /// « Commiter quand même » despite the project's errors.
+    forced: bool,
+    selected: Option<(List, String)>,
+    folded: HashSet<&'static str>,
+    stashes: Vec<Stash>,
+    worktrees: Vec<Worktree>,
+    /// What the lists were read for (stash count, branch, writes done): read again when it changes.
+    read_for: Option<(u32, Option<String>, usize)>,
+    pub shown: bool,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<PanelEvent> for GitPanel {}
+
+impl GitPanel {
+    pub fn new(wb: WeakEntity<Workbench>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 3).placeholder(tr!("commitBox.message_to_commit", value = keymap::label("commit"))));
+        let mut subscriptions = vec![cx.subscribe_in(&message, window, |this, _, e: &InputEvent, window, cx| match e {
+            InputEvent::PressEnter { secondary: true, .. } => this.commit(false, window, cx),
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        })];
+        if let Some(w) = wb.upgrade() {
+            subscriptions.push(cx.observe(&w, |this, _, cx| {
+                this.read_lists(cx);
+                cx.notify();
+            }));
+        }
+        let this = Self { wb, me: cx.weak_entity(), message, amend: false, forced: false, selected: None, folded: HashSet::new(), stashes: Vec::new(), worktrees: Vec::new(), read_for: None, shown: false, focus: cx.focus_handle(), scroll: ScrollHandle::new(), _subscriptions: subscriptions };
+        // The workbench is being updated while it makes the panel (`show_git`, a layout restored): read after.
+        let me = cx.weak_entity();
+        cx.defer(move |cx| drop(me.update(cx, |this, cx| this.read_lists(cx))));
+        this
+    }
+
+    /// Stashes and worktrees, read again when the stash count, the branch or a write changes them.
+    fn read_lists(&mut self, cx: &mut Context<Self>) {
+        let Some(w) = self.wb.upgrade() else { return };
+        let w = w.read(cx);
+        let Some(status) = &w.git else { return };
+        let key = (status.stash_count, status.branch.clone(), w.git_done);
+        if self.read_for.as_ref() == Some(&key) {
+            return;
+        }
+        self.read_for = Some(key);
+        let reading = w.project.git_lists();
+        cx.spawn(async move |this, cx| {
+            let (stashes, worktrees) = reading.await;
+            this.update(cx, |this, cx| {
+                this.stashes = stashes;
+                this.worktrees = worktrees;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn run(&self, op: GitOp, window: &mut Window, cx: &mut App) {
+        self.wb.update(cx, |w, cx| w.run_op(op, window, cx)).ok();
+    }
+
+    fn commit(&mut self, push: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(w) = self.wb.upgrade() else { return };
+        let message = self.message.read(cx).value().to_string();
+        let (staged, busy, errors, lease) = {
+            let w = w.read(cx);
+            let staged = w.git.as_ref().map_or(0, |s| groups(&s.entries)[1].len());
+            (staged, w.git_running > 0, w.counts.0, w.project.shell().store.load_settings().git_force_with_lease)
+        };
+        if message.trim().is_empty() || (staged == 0 && !self.amend) || busy || (errors > 0 && !self.forced) {
+            return;
+        }
+        let amend = self.amend;
+        let panel = cx.weak_entity();
+        w.update(cx, |w, cx| {
+            w.run_op_then(GitOp::Commit { message, amend, sign_off: false }, window, cx, move |w, ok, window, cx| {
+                if !ok {
+                    return;
+                }
+                panel
+                    .update(cx, |p, cx| {
+                        p.message.update(cx, |m, cx| m.set_value("", window, cx));
+                        p.amend = false;
+                        p.forced = false;
+                    })
+                    .ok();
+                // An amended commit already pushed replaces the remote one: only with --force-with-lease, confirmed.
+                if push {
+                    w.run_op(GitOp::Push { remote: None, set_upstream: false, force_with_lease: amend || lease }, window, cx);
+                }
+            })
+        });
+    }
+
+    fn new_branch(&self, window: &mut Window, cx: &mut App) {
+        let prompt = Prompt { title: tr!("gitPanel.new_branch").into(), label: Some(tr!("gitPanel.name").into()), confirm_label: tr!("gitPanel.create_and_switch").into(), ..Default::default() };
+        let answer = dialog::prompt(prompt, window, cx);
+        let wb = self.wb.clone();
+        window
+            .spawn(cx, async move |cx| {
+                if let Ok(Some(name)) = answer.await {
+                    wb.update_in(cx, |w, window, cx| w.run_op(GitOp::Checkout { target: "HEAD".into(), create: Some(name) }, window, cx)).ok();
+                }
+            })
+            .detach();
+    }
+
+    /// « Mettre à la corbeille » of untracked files (they cannot be got back from Git), confirmed.
+    fn trash_untracked(&self, root: &Path, paths: Vec<String>, window: &mut Window, cx: &mut App) {
+        let title = match paths.as_slice() {
+            [one] => tr!("changesList.move_to_the_trash", value = one.as_str()),
+            _ => tr!("changesList.move_untracked_files_to_the", length = paths.len()),
+        };
+        let asked = dialog::confirm(Confirm { title: title.into(), body: Some(tr!("changesList.this_file_is_not_tracked").into()), confirm_label: tr!("changesList.move_to_trash").into(), ..Default::default() }, window, cx);
+        let (wb, root) = (self.wb.clone(), root.to_path_buf());
+        window
+            .spawn(cx, async move |cx| {
+                if asked.await != Ok(Answer::Yes) {
+                    return;
+                }
+                let Ok(project) = wb.update(cx, |w, _| w.project.clone()) else { return };
+                for p in paths {
+                    if let Some(Err(e)) = project.trash(&root.join(&p)).await {
+                        wb.update_in(cx, |_, window, cx| dialog::fail(e.to_string(), window, cx)).ok();
+                        break;
+                    }
+                }
+                wb.update(cx, |w, cx| w.read_git(cx)).ok();
+            })
+            .detach();
+    }
+
+    /// « Marquer comme résolu »: refused while the file still has conflict markers, unless « Marquer quand même ».
+    fn mark_resolved(&self, root: &Path, path: String, window: &mut Window, cx: &mut App) {
+        let markers = std::fs::read_to_string(root.join(&path)).ok().map(|t| t.lines().filter(|l| l.starts_with("<<<<<<<")).count());
+        if markers == Some(0) {
+            return self.run(GitOp::MarkResolved { paths: vec![path] }, window, cx);
+        }
+        let title = match markers {
+            None => tr!("confirmLoss.cannot_check_the_conflict_markers").to_string(),
+            Some(n) => absinthe_i18n::trn!("confirmLoss.markers_left_one", "confirmLoss.markers_left_other", n).to_string(),
+        };
+        let asked = dialog::confirm(Confirm { title, body: Some(tr!("confirmLoss.its_markers_would_be_saved").into()), confirm_label: tr!("confirmLoss.mark_anyway").into(), ..Default::default() }, window, cx);
+        let wb = self.wb.clone();
+        window
+            .spawn(cx, async move |cx| {
+                if asked.await == Ok(Answer::Yes) {
+                    wb.update_in(cx, |w, window, cx| w.run_op(GitOp::MarkResolved { paths: vec![path] }, window, cx)).ok();
+                }
+            })
+            .detach();
+    }
+
+    /// Double-click and Entrée.
+    // shortcut: the Tauri app opens the file's diff (« Ouvrir le diff »); the diff view comes with the history panel (step 3),
+    // until then the file opens.
+    fn activate(&self, root: &Path, entry: &GitEntry, window: &mut Window, cx: &mut App) {
+        if entry.worktree == Change::Deleted {
+            return;
+        }
+        let path = root.join(&entry.path);
+        self.wb.update(cx, |w, cx| w.open_path(path, window, cx)).ok();
+    }
+
+    fn row_menu(&self, root: &Path, entry: &GitEntry, list: List) -> Vec<Entry> {
+        let this = self.wb.clone();
+        let run = |op: GitOp| {
+            let wb = this.clone();
+            move |window: &mut Window, cx: &mut App| drop(wb.update(cx, |w, cx| w.run_op(op.clone(), window, cx)))
+        };
+        let path = entry.path.clone();
+        let abs = root.join(&path);
+        let gone = entry.worktree == Change::Deleted;
+        let mut items = Vec::new();
+        match list {
+            List::Staged => items.push(Entry::item(tr!("changesList.unstage"), run(GitOp::Unstage { paths: vec![path.clone()] })).icon(IconName::Minus)),
+            List::Conflicts => {
+                let (me, root, path) = (self.weak(), root.to_path_buf(), path.clone());
+                items.push(Entry::item(tr!("changesList.mark_as_resolved"), move |window, cx| drop(me.update(cx, |p, cx| p.mark_resolved(&root, path.clone(), window, cx)))).icon(IconName::Check));
+            }
+            _ => items.push(Entry::item(tr!("changesList.stage"), run(GitOp::Stage { paths: vec![path.clone()] })).icon(IconName::Plus)),
+        }
+        if list == List::Unstaged {
+            items.push(Entry::item(tr!("changesList.discard_changes"), run(GitOp::Discard { paths: vec![path.clone()] })).icon(IconName::Undo2).danger());
+        }
+        if list == List::Untracked {
+            let (me, root, path) = (self.weak(), root.to_path_buf(), path.clone());
+            items.push(Entry::item(tr!("changesList.move_to_trash"), move |window, cx| drop(me.update(cx, |p, cx| p.trash_untracked(&root, vec![path.clone()], window, cx)))).svg("brand/trash-2.svg").danger());
+        }
+        items.push(Entry::Separator);
+        // shortcut: the diff view comes with the history panel (step 3): « Ouvrir le diff » / « Comparer les versions » are disabled.
+        let (diff_label, diff_icon) = if list == List::Conflicts { (tr!("changesList.compare_versions"), IconName::GitCompareArrows) } else { (tr!("changesList.open_diff"), IconName::FileDiff) };
+        items.push(Entry::item(diff_label, |_, _| {}).icon(diff_icon).disabled(true));
+        {
+            let (wb, abs) = (this.clone(), abs.clone());
+            items.push(Entry::item(tr!("changesList.open"), move |window, cx| drop(wb.update(cx, |w, cx| w.open_path(abs.clone(), window, cx)))).icon(IconName::FileText).disabled(gone));
+        }
+        {
+            let shown = abs.to_string_lossy().into_owned();
+            items.push(Entry::item(tr!("changesList.copy_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(shown.clone()))).icon(IconName::Copy));
+        }
+        {
+            // shortcut: the explorer is shown, not yet scrolled to the file (`revealFile`), until the explorer can select a path.
+            let wb = this.clone();
+            items.push(Entry::item(tr!("changesList.reveal_in_file_manager"), move |window, cx| drop(wb.update(cx, |w, cx| w.show_explorer(window, cx)))).icon(IconName::ListTree).disabled(gone));
+        }
+        {
+            let abs = abs.clone();
+            items.push(Entry::item(tr!("core.show_in_file_explorer"), move |_, cx| cx.reveal_path(&abs)).icon(IconName::FolderOpen).disabled(gone));
+        }
+        if list == List::Untracked {
+            let (wb, root, path) = (this.clone(), root.to_path_buf(), path.clone());
+            items.push(
+                Entry::item(tr!("changesList.add_to_gitignore"), move |window, cx| {
+                    // `gitIgnore`: the path, anchored at the repository's root, at the end of its `.gitignore`.
+                    let file = root.join(".gitignore");
+                    let before = std::fs::read_to_string(&file).unwrap_or_default();
+                    let sep = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
+                    match std::fs::write(&file, format!("{before}{sep}/{path}\n")) {
+                        Ok(()) => drop(wb.update(cx, |w, cx| w.read_git(cx))),
+                        Err(e) => dialog::fail(e.to_string(), window, cx),
+                    }
+                })
+                .icon(IconName::EyeOff),
+            );
+        }
+        items
+    }
+
+    fn weak(&self) -> WeakEntity<Self> {
+        self.me.clone()
+    }
+}
+
+impl Focusable for GitPanel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl BasePanel for GitPanel {
+    fn panel_name(&self) -> &'static str {
+        "git"
+    }
+
+    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.shown = active;
+        cx.notify();
+    }
+}
+
+impl Panel for GitPanel {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        h_flex().gap_2().child(icon(IconName::GitBranch, 14.).flex_shrink_0()).child("Git")
+    }
+
+    /// The side column shows no tab bar: the panel draws its heading.
+    fn title_bar(&self, _: &App) -> bool {
+        false
+    }
+}
+
+/// The count after Pull / Push and in a section's title.
+fn count(n: usize, cx: &App) -> Div {
+    let theme = cx.theme();
+    div().flex().h_4().items_center().rounded_full().border_1().border_color(theme.border).px(px(6.)).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground).child(n.to_string())
+}
+
+/// `small` of `GitPanel.tsx`: 28 px, 8 px radius, bordered, raised.
+fn small(id: impl Into<ElementId>, disabled: bool, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    let hover = theme.list_hover;
+    h_flex()
+        .id(id)
+        .h_7()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme.border)
+        .bg(style::tokens(cx).surface_raised)
+        .px(px(10.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme.foreground)
+        .whitespace_nowrap()
+        .map(|s| if disabled { s.opacity(0.5) } else { s.hover(move |s| s.bg(hover)) })
+}
+
+fn link(id: &'static str, label: String) -> Stateful<Div> {
+    div().id(id).child(label)
+}
+
+/// Runs `op` from a menu entry or a button.
+fn runner(wb: &WeakEntity<Workbench>, op: GitOp) -> impl Fn(&mut Window, &mut App) + 'static {
+    let wb = wb.clone();
+    move |window: &mut Window, cx: &mut App| drop(wb.update(cx, |w, cx| w.run_op(op.clone(), window, cx)))
+}
+
+impl GitPanel {
+    /// A list's title (jet-01: chevron, name, count, an action on the right), folding it.
+    #[allow(clippy::too_many_arguments)]
+    fn section(&self, key: &'static str, title: String, n: usize, action: Option<Stateful<Div>>, rows: Vec<AnyElement>, first: bool, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let open = !self.folded.contains(key);
+        let fg = theme.foreground;
+        v_flex()
+            .when(!first, |s| s.mt(px(6.)))
+            .child(
+                h_flex()
+                    .h(px(26.))
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(px(6.))
+                    .pl_2()
+                    .pr(px(10.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.muted_foreground)
+                    .child(
+                        h_flex()
+                            .id(SharedString::from(format!("git-section-{key}")))
+                            .min_w_0()
+                            .items_center()
+                            .gap(px(6.))
+                            .hover(move |s| s.text_color(fg))
+                            .child(icon(if open { IconName::ChevronDown } else { IconName::ChevronRight }, 14.).flex_shrink_0())
+                            .child(title.to_uppercase())
+                            .child(count(n, cx))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.folded.remove(key) {
+                                    this.folded.insert(key);
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().flex_1())
+                    .children(action.map(|a| a.hover(move |s| s.text_color(fg)))),
+            )
+            .when(open, |s| s.children(rows))
+    }
+
+    fn change_row(&self, root: &Path, entry: &GitEntry, list: List, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let t = style::tokens(cx);
+        let (name, dir) = split(&entry.path);
+        let kind = style::file_type(name, &t, theme.muted_foreground, theme.primary);
+        let change = match list {
+            List::Conflicts => None,
+            List::Staged => Some(entry.index),
+            _ => Some(entry.worktree),
+        };
+        let color = match change {
+            None | Some(Change::Deleted) => theme.danger,
+            Some(Change::Added | Change::Untracked) => theme.primary,
+            _ => t.accent_2,
+        };
+        let key = (list, entry.path.clone());
+        let selected = self.selected.as_ref() == Some(&key);
+        let hover = theme.list_hover;
+        let gone = entry.worktree == Change::Deleted || entry.index == Change::Deleted;
+        let tip = match &entry.orig_path {
+            Some(o) => format!("{o} → {}", entry.path),
+            None => entry.path.clone(),
+        };
+        let (root_c, entry_c) = (root.to_path_buf(), entry.clone());
+        let (root_m, entry_m) = (root.to_path_buf(), entry.clone());
+        h_flex()
+            .id(SharedString::from(format!("git-{list:?}-{}", entry.path)))
+            .h(px(26.))
+            .items_center()
+            .gap(px(6.))
+            .whitespace_nowrap()
+            .rounded(px(6.))
+            .pl_7()
+            .pr(px(10.))
+            .text_size(px(12.5))
+            .map(|s| if selected { s.bg(t.accent_muted) } else { s.hover(move |s| s.bg(hover)) })
+            .tip(Side::Right, tip, None::<&str>)
+            .child(style::badge(kind.map_or("·", |k| k.0), kind.map_or(theme.muted_foreground, |k| k.1), 14.))
+            .child(div().flex_shrink_0().when(gone, |s| s.line_through()).child(name.to_string()))
+            .child(div().min_w_0().truncate().text_size(px(11.)).text_color(theme.muted_foreground).child(dir.to_string()))
+            .child(div().flex_1())
+            .child(div().flex_shrink_0().font_family("JetBrains Mono").text_size(px(11.)).text_color(color).child(change.map_or("!", letter)))
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                this.selected = Some(key.clone());
+                cx.notify();
+                if e.click_count() == 2 {
+                    this.activate(&root_c, &entry_c, window, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    this.selected = Some((list, entry_m.path.clone()));
+                    cx.notify();
+                    menu::show(this.row_menu(&root_m, &entry_m, list), e.position, false, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .into_any_element()
+    }
+
+    fn more_menu(&self, cx: &App) -> Div {
+        let (wb, me, amend) = (self.wb.clone(), self.me.clone(), self.amend);
+        let lease = wb.upgrade().map(|w| w.read(cx).project.shell().store.load_settings().git_force_with_lease).unwrap_or_default();
+        menu::dropdown(icon_button("git-more", IconName::Ellipsis, 24., 14., cx).tip(Side::Bottom, tr!("gitPanel.more_actions"), None::<&str>), true, move |_, _| {
+            let (me2, me3, wb2) = (me.clone(), me.clone(), wb.clone());
+            vec![
+                Entry::item("Fetch", runner(&wb, GitOp::Fetch { remote: None, prune: false })).icon(IconName::Download),
+                Entry::item("Pull", runner(&wb, GitOp::Pull { remote: None, strategy: None })).icon(IconName::ArrowDown),
+                Entry::item("Push", runner(&wb, GitOp::Push { remote: None, set_upstream: false, force_with_lease: lease })).icon(IconName::ArrowUp),
+                Entry::item("Stash", runner(&wb, GitOp::StashPush { message: None, include_untracked: false, paths: Vec::new() })).icon(IconName::Archive),
+                Entry::item(tr!("gitPanel.stash_with_untracked_files"), runner(&wb, GitOp::StashPush { message: None, include_untracked: true, paths: Vec::new() })).icon(IconName::FolderArchive),
+                Entry::Separator,
+                Entry::check(tr!("commitBox.amend_change_the_last_commit"), amend, move |_, cx| {
+                    drop(me2.update(cx, |p, cx| {
+                        p.amend = !p.amend;
+                        cx.notify();
+                    }))
+                }),
+                Entry::item(tr!("gitPanel.branch"), move |window, cx| drop(me3.update(cx, |p, cx| p.new_branch(window, cx)))).icon(IconName::GitBranch),
+                // shortcut: « Remotes… » opens RemotesDialog.tsx, ported with the remaining Git dialogs.
+                Entry::item("Remotes…", |_, _| {}).icon(IconName::Cloud).disabled(true),
+                Entry::Separator,
+                // shortcut: « Historique » opens the history panel, ported later in step 3.
+                Entry::item(tr!("gitPanel.history"), |_, _| {}).svg("brand/history.svg").shortcut(keymap::label("gitHistory")).disabled(true),
+                Entry::item(tr!("gitPanel.open_git_output"), move |window, cx| drop(wb2.update(cx, |w, cx| w.show_output(Some("Git".into()), window, cx)))).icon(IconName::Braces),
+            ]
+        })
+    }
+}
+
+impl Render for GitPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let muted = theme.muted_foreground;
+        let Some(wb) = self.wb.upgrade() else { return div().into_any_element() };
+        let (status, root, ready, restricted, busy, (errors, warnings), remote) = {
+            let w = wb.read(cx);
+            let remote = w.git.as_ref().and_then(|s| s.upstream.as_ref().and_then(|u| u.split('/').next().map(str::to_string))).or_else(|| w.branches.iter().find_map(|b| b.remote.clone()));
+            (w.git.clone(), w.git_root.clone(), w.git_ready, w.restricted, w.git_running > 0, w.counts, remote)
+        };
+        let this = self.wb.clone();
+
+        let heading = h_flex()
+            .h_9()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .pl(px(14.))
+            .pr(px(10.))
+            .text_size(px(11.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(muted)
+            .child(div().flex_1().truncate().child("GIT"))
+            // shortcut: a running write cannot be stopped from the GPUI app yet (its cancellation token is not kept): the
+            // indicator shows, « Annuler » does nothing.
+            .when(busy, |s| {
+                s.child(
+                    h_flex()
+                        .h_6()
+                        .gap_1()
+                        .px(px(6.))
+                        .items_center()
+                        .rounded(px(6.))
+                        .child(icon(IconName::LoaderCircle, 14.).with_animation("git-spin", Animation::new(std::time::Duration::from_secs(1)).repeat(), |i, d| i.transform(Transformation::rotate(percentage(d)))))
+                        .child(tr!("gitPanel.cancel")),
+                )
+            })
+            // shortcut: « Historique » opens the history panel, ported later in step 3.
+            .when(status.is_some(), |s| s.child(div().id("git-history").flex().flex_shrink_0().size(px(24.)).items_center().justify_center().rounded(px(8.)).hover(|s| s.bg(cx.theme().list_hover)).child(svg().path("brand/history.svg").size(px(14.)).text_color(muted)).tip(Side::Bottom, tr!("gitPanel.history"), Some(keymap::label("gitHistory")))))
+            .child({
+                let wb = this.clone();
+                icon_button("git-refresh", IconName::RefreshCw, 24., 14., cx).tip(Side::Bottom, tr!("gitPanel.refresh"), None::<&str>).on_click(move |_, _, cx| drop(wb.update(cx, |w, cx| w.read_git(cx))))
+            })
+            .when(status.is_some(), |s| s.child(self.more_menu(cx)));
+
+        let note = |text: String| div().px(px(14.)).py_2().text_size(px(12.)).text_color(muted).child(text);
+        let body: AnyElement = if !ready {
+            note(tr!("gitPanel.loading").into()).into_any_element()
+        } else if restricted {
+            let wb = this.clone();
+            v_flex()
+                .items_start()
+                .gap_2()
+                .px(px(14.))
+                .py_2()
+                .text_size(px(12.))
+                .text_color(muted)
+                .child(tr!("gitPanel.git_is_disabled_in_restricted"))
+                .child(button("git-trust", tr!("gitPanel.trust"), Variant::Primary, true, cx).on_click(move |_, _, cx| drop(wb.update(cx, |w, cx| w.grant_trust(false, cx)))))
+                .into_any_element()
+        } else if let (Some(status), Some(root)) = (status, root) {
+            self.repo_body(status, root, remote, busy, errors, warnings, window, cx)
+        } else {
+            // shortcut: a missing or too old Git, and a repository Git refuses, show as « not in a repository » (the GPUI
+            // app does not tell them apart yet; MinGit's install comes with the modules).
+            let wb = this.clone();
+            v_flex()
+                .items_start()
+                .gap_2()
+                .px(px(14.))
+                .py_2()
+                .text_size(px(12.))
+                .text_color(muted)
+                .child(tr!("gitPanel.this_project_is_not_in"))
+                .child(button("git-init", tr!("gitPanel.initialize_a_git_repository"), Variant::Primary, true, cx).on_click(move |_, window, cx| {
+                    let Ok(init) = wb.update(cx, |w, _| w.project.git_init()) else { return };
+                    let wb = wb.clone();
+                    window
+                        .spawn(cx, async move |cx| {
+                            let done = init.await;
+                            wb.update_in(cx, |w, window, cx| {
+                                if let Err(e) = done {
+                                    dialog::fail(e, window, cx);
+                                }
+                                w.read_git(cx);
+                            })
+                            .ok();
+                        })
+                        .detach();
+                }))
+                .into_any_element()
+        };
+        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(heading).child(body).into_any_element()
+    }
+}
+
+impl GitPanel {
+    #[allow(clippy::too_many_arguments)]
+    fn repo_body(&mut self, status: absinthe_git::status::Status, root: PathBuf, remote: Option<String>, busy: bool, errors: usize, warnings: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let [conflicts, staged, unstaged, untracked] = groups(&status.entries);
+        let branch = self.branch_button(&status, remote, cx);
+        let actions = self.op_buttons(&status, busy, cx);
+        let commit_box = self.commit_box(staged.len(), busy, errors, warnings, window, cx);
+        let banner = self.state_banner(&status, conflicts.len(), cx);
+
+        let mut sections: Vec<Div> = Vec::new();
+        if !conflicts.is_empty() {
+            let rows = conflicts.iter().map(|e| self.change_row(&root, e, List::Conflicts, cx)).collect();
+            sections.push(self.section("conflicts", tr!("changesList.conflicts").into(), conflicts.len(), None, rows, true, cx));
+        }
+        {
+            let action = (!staged.is_empty()).then(|| {
+                let run = runner(&self.wb, GitOp::UnstageAll);
+                link("git-unstage-all", tr!("changesList.unstage_all").into()).on_click(move |_, window, cx| run(window, cx))
+            });
+            let rows = staged.iter().map(|e| self.change_row(&root, e, List::Staged, cx)).collect();
+            let first = sections.is_empty();
+            sections.push(self.section("staged", tr!("changesList.staged").into(), staged.len(), action, rows, first, cx));
+        }
+        {
+            let action = (!unstaged.is_empty()).then(|| {
+                let run = runner(&self.wb, GitOp::Stage { paths: unstaged.iter().map(|e| e.path.clone()).collect() });
+                link("git-stage-all", tr!("changesList.stage_all").into()).on_click(move |_, window, cx| run(window, cx))
+            });
+            let rows = unstaged.iter().map(|e| self.change_row(&root, e, List::Unstaged, cx)).collect();
+            sections.push(self.section("unstaged", tr!("changesList.modified").into(), unstaged.len(), action, rows, false, cx));
+        }
+        if !untracked.is_empty() {
+            let run = runner(&self.wb, GitOp::Stage { paths: untracked.iter().map(|e| e.path.clone()).collect() });
+            let action = link("git-stage-untracked", tr!("changesList.stage_all").into()).on_click(move |_, window, cx| run(window, cx));
+            let rows = untracked.iter().map(|e| self.change_row(&root, e, List::Untracked, cx)).collect();
+            sections.push(self.section("untracked", tr!("changesList.untracked").into(), untracked.len(), Some(action), rows, false, cx));
+        }
+        let t = style::tokens(cx);
+        let truncated = status.truncated.then(|| div().px_2().py_1().text_size(px(11.)).text_color(t.accent_2).child(tr!("changesList.more_than_10_000_changes")));
+        if !self.stashes.is_empty() {
+            let rows = self.stash_rows(cx);
+            sections.push(self.section("stash", "Stash".into(), self.stashes.len(), None, rows, false, cx));
+        }
+        {
+            let rows = self.worktree_rows(&root, cx);
+            let (me, root) = (self.me.clone(), root.clone());
+            let action = link("git-worktree-add", tr!("worktreeList.add_2").into()).on_click(move |_, window, cx| drop(me.update(cx, |p, cx| p.add_worktree(&root, window, cx))));
+            sections.push(self.section("worktrees", "Worktrees".into(), self.worktrees.len(), Some(action), rows, false, cx));
+        }
+
+        let theme = cx.theme();
+        let lists = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(v_flex().id("git-lists").size_full().overflow_y_scroll().track_scroll(&self.scroll).px(px(6.)).py_2().children(sections).children(truncated))
+            .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll));
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(v_flex().gap_2().px_3().pb_3().child(h_flex().child(branch)).child(actions).child(commit_box))
+            .children(banner)
+            .child(lists)
+            .into_any_element()
+    }
+
+    fn branch_button(&self, status: &absinthe_git::status::Status, remote: Option<String>, cx: &App) -> Div {
+        let muted = cx.theme().muted_foreground;
+        let wb = self.wb.clone();
+        let name = status.branch.clone().unwrap_or_else(|| tr!("gitPanel.detached_head", value = status.oid.as_deref().map_or("?", |o| &o[..7.min(o.len())])).into());
+        menu::dropdown(
+            small("git-branch", false, cx)
+                .flex_1()
+                .h(px(34.))
+                .justify_start()
+                .gap_2()
+                .child(icon(IconName::GitBranch, 14.).flex_shrink_0())
+                .child(div().min_w_0().flex_1().truncate().text_size(px(12.5)).child(name))
+                .children(remote.map(|r| div().font_family("JetBrains Mono").text_size(px(11.)).text_color(muted).child(r)))
+                .child(icon(IconName::ChevronDown, 14.).flex_shrink_0().text_color(muted)),
+            false,
+            move |_, cx| wb.update(cx, |w, cx| w.branch_items(cx)).unwrap_or_default(),
+        )
+        .flex_1()
+    }
+
+    fn op_buttons(&self, status: &absinthe_git::status::Status, busy: bool, cx: &App) -> Div {
+        let lease = self.wb.upgrade().map(|w| w.read(cx).project.shell().store.load_settings().git_force_with_lease).unwrap_or_default();
+        let op_button = |id: &'static str, op: GitOp| {
+            let run = runner(&self.wb, op);
+            small(id, busy, cx).flex_1().when(!busy, |s| s.on_click(move |_, window, cx| run(window, cx)))
+        };
+        let pull_tip = if status.behind > 0 { absinthe_i18n::trn!("gitPanel.pull_behind_one", "gitPanel.pull_behind_other", status.behind as usize).to_string() } else { "Pull".into() };
+        let push_tip: String = if status.upstream.is_some() { "Push".into() } else { tr!("gitPanel.push_no_remote_branch_yet").into() };
+        h_flex()
+            .gap(px(6.))
+            .child(
+                op_button("git-pull", GitOp::Pull { remote: None, strategy: None })
+                    .tip(Side::Top, pull_tip, None::<&str>)
+                    .child(icon(IconName::ArrowDown, 14.).flex_shrink_0())
+                    .child("Pull")
+                    .when(status.behind > 0, |s| s.child(count(status.behind as usize, cx))),
+            )
+            .child(
+                op_button("git-push", GitOp::Push { remote: None, set_upstream: false, force_with_lease: lease })
+                    .tip(Side::Top, push_tip, None::<&str>)
+                    .child(icon(IconName::ArrowUp, 14.).flex_shrink_0())
+                    .child("Push")
+                    .when(status.ahead > 0, |s| s.child(count(status.ahead as usize, cx))),
+            )
+            .child(op_button("git-stash", GitOp::StashPush { message: None, include_untracked: false, paths: Vec::new() }).tip(Side::Top, tr!("gitPanel.stash_changes"), None::<&str>).child("Stash"))
+    }
+
+    /// `CommitBox.tsx`: « Message du commit » (`Ctrl+Entrée` commits), « Commit (n fichiers) » (« Amend » in its menu),
+    /// « Commit et push ».
+    fn commit_box(&self, staged: usize, busy: bool, errors: usize, warnings: usize, window: &Window, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let t = style::tokens(cx);
+        let muted = theme.muted_foreground;
+        let message = self.message.read(cx).value().to_string();
+        let subject = message.lines().next().unwrap_or_default().chars().count();
+        let held = errors > 0 && !self.forced;
+        let can = !message.trim().is_empty() && (staged > 0 || self.amend) && !busy && !held;
+        let focused = self.message.read(cx).focus_handle(cx).is_focused(window);
+        let files = absinthe_i18n::trn!("count.file_one", "count.file_other", staged).to_string();
+        let commit_label = format!("{} ({files})", if self.amend { "Amend" } else { "Commit" });
+        let amend_menu = {
+            let (me, amend) = (self.me.clone(), self.amend);
+            move |e: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+                let me = me.clone();
+                let items = vec![Entry::check(tr!("commitBox.amend_change_the_last_commit"), amend, move |_, cx| {
+                    drop(me.update(cx, |p, cx| {
+                        p.amend = !p.amend;
+                        cx.notify();
+                    }))
+                })];
+                menu::show(items, e.position, false, window, cx);
+                cx.stop_propagation();
+            }
+        };
+        let primary_hover = theme.primary_hover;
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .mt(px(6.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(muted)
+                    .child(tr!("commitBox.commit_message").to_uppercase())
+                    .when(self.amend, |s| s.child(div().ml(px(6.)).text_color(t.accent_2).child(tr!("commitBox.changes_the_last_commit")))),
+            )
+            .child(
+                div()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if focused { theme.primary } else { theme.border })
+                    .bg(t.surface_raised)
+                    .px(px(2.))
+                    .py(px(6.))
+                    .text_size(px(12.5))
+                    .child(Textarea::new(&self.message).appearance(false).small().text_size(px(12.5)).line_height(px(15.75))),
+            )
+            // shortcut: « Rédiger le message avec un agent » asks an agent session, ported with the agents (step 3).
+            .child(
+                h_flex()
+                    .mt(px(-2.))
+                    .gap(px(6.))
+                    .items_center()
+                    .text_size(px(11.5))
+                    .text_color(muted)
+                    .opacity(0.5)
+                    .child(icon(IconName::Sparkles, 13.).flex_shrink_0())
+                    .child(tr!("commitBox.write_the_message_with_an")),
+            )
+            .when(subject > SUBJECT, |s| {
+                s.child(div().mt(px(-4.)).text_size(px(11.)).text_color(t.accent_2).child(format!("{} {subject} {}{SUBJECT} {}", tr!("commitBox.first_line"), tr!("commitBox.characters"), tr!("commitBox.advised"))))
+            })
+            .map(|s| {
+                if errors > 0 {
+                    let wb = self.wb.clone();
+                    let count = absinthe_i18n::trn!("count.error_in_project_one", "count.error_in_project_other", errors).to_string();
+                    s.child(
+                        h_flex()
+                            .mt(px(-2.))
+                            .items_start()
+                            .gap(px(6.))
+                            .text_size(px(11.))
+                            .text_color(theme.danger)
+                            .child(icon(IconName::CircleAlert, 13.).mt(px(1.)).flex_shrink_0())
+                            .child(
+                                h_flex()
+                                    .flex_1()
+                                    .flex_wrap()
+                                    .child(div().id("git-errors").hover(|s| s.underline()).child(count).on_click(move |_, window, cx| drop(wb.update(cx, |w, cx| w.show_problems(window, cx)))))
+                                    .child(if self.forced { tr!("commitBox.commit_allowed_anyway") } else { tr!("commitBox.commit_blocked") })
+                                    .when(!self.forced, |s| {
+                                        s.child(div().id("git-force").font_weight(FontWeight::MEDIUM).underline().child(tr!("commitBox.commit_anyway")).on_click(cx.listener(|this, _, _, cx| {
+                                            this.forced = true;
+                                            cx.notify();
+                                        })))
+                                    }),
+                            ),
+                    )
+                } else if warnings > 0 {
+                    let wb = self.wb.clone();
+                    s.child(
+                        h_flex()
+                            .id("git-warnings")
+                            .mt(px(-2.))
+                            .gap(px(6.))
+                            .items_center()
+                            .text_size(px(11.))
+                            .text_color(t.accent_2)
+                            .hover(|s| s.underline())
+                            .child(icon(IconName::TriangleAlert, 13.).flex_shrink_0())
+                            .child(absinthe_i18n::trn!("count.warning_in_project_one", "count.warning_in_project_other", warnings).to_string())
+                            .on_click(move |_, window, cx| drop(wb.update(cx, |w, cx| w.show_problems(window, cx)))),
+                    )
+                } else {
+                    s
+                }
+            })
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .on_mouse_down(MouseButton::Right, amend_menu)
+                    .child(
+                        h_flex()
+                            .id("git-commit")
+                            .min_w_0()
+                            .flex_1()
+                            .h_8()
+                            .items_center()
+                            .justify_center()
+                            .gap_1()
+                            .rounded(px(8.))
+                            .px_2()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .whitespace_nowrap()
+                            .bg(theme.primary)
+                            .text_color(theme.title_bar)
+                            .tip(Side::Top, if self.amend { tr!("commitBox.change_the_last_commit_amend") } else { tr!("commitBox.commit_staged_files") }, Some(keymap::label("commit")))
+                            .child(icon(IconName::Check, 14.).flex_shrink_0())
+                            .child(div().truncate().child(commit_label))
+                            .map(|s| if can { s.hover(move |s| s.bg(primary_hover)).on_click(cx.listener(|this, _, window, cx| this.commit(false, window, cx))) } else { s.opacity(0.5) }),
+                    )
+                    .child(
+                        small("git-commit-push", !can, cx)
+                            .h_8()
+                            .min_w_0()
+                            .px_2()
+                            .child(div().truncate().child(tr!("commitBox.commit_and_push")))
+                            .when(can, |s| s.on_click(cx.listener(|this, _, window, cx| this.commit(true, window, cx)))),
+                    ),
+            )
+    }
+
+    /// `GitBanner.tsx`: the repository's state (merge, rebase n/m, cherry-pick): Continuer / Abandonner / Passer.
+    // shortcut: the last write's failure shows in a dialog (`dialog::fail`), not in this banner with what fixes it
+    // (« Publier la branche », « Pull puis push »…); comes with the typed Git errors in the GPUI shell.
+    fn state_banner(&self, status: &absinthe_git::status::Status, conflicts: usize, cx: &App) -> Option<Div> {
+        let t = style::tokens(cx);
+        let suffix = if conflicts > 0 {
+            tr!("gitBanner.state_conflicts", conflicts = absinthe_i18n::trn!("count.conflict_one", "count.conflict_other", conflicts).to_string()).to_string()
+        } else {
+            String::new()
+        };
+        let base: String = match &status.state {
+            RepoState::Clean => return None,
+            RepoState::Merging => tr!("gitBanner.merge_in_progress").into(),
+            RepoState::Rebasing { step, total } => tr!("gitBanner.rebase_in_progress", value = if *total > 0 { format!(" ({step}/{total})") } else { String::new() }).into(),
+            RepoState::CherryPicking => "Cherry-pick en cours".into(),
+            RepoState::Reverting => tr!("gitBanner.revert_in_progress").into(),
+            RepoState::Bisecting => tr!("gitBanner.bisect_in_progress").into(),
+        };
+        let line = format!("{base}{suffix}");
+        let bisect = status.state == RepoState::Bisecting;
+        let merging = status.state == RepoState::Merging;
+        let sm = |id: &'static str, label: String, op: GitOp| {
+            let run = runner(&self.wb, op);
+            button(id, label, Variant::Secondary, true, cx).on_click(move |_, window, cx| run(window, cx))
+        };
+        Some(
+            v_flex()
+                .mx_3()
+                .mb_2()
+                .gap_2()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(t.accent_2.opacity(0.45))
+                .bg(t.accent_2_muted)
+                .px(px(10.))
+                .py_2()
+                .text_size(px(12.))
+                .child(div().text_color(t.accent_2).child(if bisect { format!("{line}{} git bisect reset", tr!("gitBanner.finish_it_in_a_terminal")) } else { line }))
+                .when(!bisect, |s| {
+                    s.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(sm("git-continue", tr!("gitBanner.continue").into(), GitOp::Continue))
+                            .child(sm("git-abort", tr!("gitBanner.abort").into(), GitOp::Abort))
+                            .when(!merging, |s| s.child(sm("git-skip", tr!("gitBanner.skip").into(), GitOp::Skip))),
+                    )
+                }),
+        )
+    }
+
+    /// `StashList.tsx`: `stash@{0}` then its message; appliquer, extraire, supprimer (confirmed).
+    fn stash_rows(&self, cx: &App) -> Vec<AnyElement> {
+        let theme = cx.theme();
+        let (hover, muted) = (theme.list_hover, theme.muted_foreground);
+        self.stashes
+            .iter()
+            .map(|s| {
+                let index = s.index;
+                let shown = s.message.split_once(": ").filter(|(head, _)| head.starts_with("On ")).map_or(s.message.as_str(), |(_, m)| m).to_string();
+                let apply = runner(&self.wb, GitOp::StashApply { index, pop: false });
+                let wb = self.wb.clone();
+                h_flex()
+                    .id(SharedString::from(format!("git-stash-{}", s.oid)))
+                    .h(px(26.))
+                    .items_center()
+                    .gap(px(6.))
+                    .whitespace_nowrap()
+                    .rounded(px(6.))
+                    .pl_7()
+                    .pr(px(10.))
+                    .text_size(px(12.5))
+                    .text_color(muted)
+                    .hover(move |s| s.bg(hover))
+                    .tip(Side::Right, tr!("stashList.right_click_apply_pop_compare"), None::<&str>)
+                    .child(div().font_family("JetBrains Mono").text_size(px(11.)).child(format!("stash@{{{index}}}")))
+                    .child(div().min_w_0().truncate().child(shown))
+                    .on_click(move |e, window, cx| {
+                        if e.click_count() == 2 {
+                            apply(window, cx);
+                        }
+                    })
+                    .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                        let items = vec![
+                            Entry::item(tr!("stashList.apply"), runner(&wb, GitOp::StashApply { index, pop: false })).icon(IconName::ArchiveRestore),
+                            Entry::item(tr!("stashList.pop_apply_and_drop"), runner(&wb, GitOp::StashApply { index, pop: true })).icon(IconName::PackageOpen),
+                            // shortcut: « Comparer » opens the stash's files in the diff view (history panel, step 3).
+                            Entry::item(tr!("stashList.compare"), |_, _| {}).icon(IconName::GitCompareArrows).disabled(true),
+                            Entry::Separator,
+                            Entry::item(tr!("stashList.drop"), runner(&wb, GitOp::StashDrop { index })).svg("brand/trash-2.svg").danger(),
+                        ];
+                        menu::show(items, e.position, false, window, cx);
+                        cx.stop_propagation();
+                    })
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// `WorktreeList.tsx`: a dot, the folder's name, « actuel »; open in a new window, add, remove.
+    fn worktree_rows(&self, root: &Path, cx: &App) -> Vec<AnyElement> {
+        let theme = cx.theme();
+        let t = style::tokens(cx);
+        let (hover, muted, primary) = (theme.list_hover, theme.muted_foreground, theme.primary);
+        let same = |a: &Path, b: &Path| a == b || (a.canonicalize().ok().is_some() && a.canonicalize().ok() == b.canonicalize().ok());
+        self.worktrees
+            .iter()
+            .map(|w| {
+                let current = same(&w.path, root);
+                let name = w.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let (path, wb, me, root) = (w.path.clone(), self.wb.clone(), self.me.clone(), root.to_path_buf());
+                let open = {
+                    let (wb, path) = (wb.clone(), path.clone());
+                    move |cx: &mut App| drop(wb.update(cx, |w, cx| crate::windows::open_project(w.project.shell(), path.clone(), cx).detach()))
+                };
+                let open_click = open.clone();
+                h_flex()
+                    .id(SharedString::from(format!("git-worktree-{}", w.path.display())))
+                    .h(px(26.))
+                    .items_center()
+                    .gap(px(6.))
+                    .whitespace_nowrap()
+                    .rounded(px(6.))
+                    .pl_7()
+                    .pr(px(10.))
+                    .text_size(px(12.5))
+                    .hover(move |s| s.bg(hover))
+                    .tip(Side::Right, w.path.display().to_string(), None::<&str>)
+                    .child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(if current { primary } else { t.accent_2 }))
+                    .child(div().min_w_0().truncate().child(name))
+                    .map(|s| {
+                        if current {
+                            s.child(div().text_size(px(11.)).text_color(muted).child(tr!("worktreeList.current")))
+                        } else {
+                            s.children(w.branch.clone().map(|b| div().min_w_0().truncate().text_size(px(11.)).text_color(muted).child(b)))
+                        }
+                    })
+                    .on_click(move |e, _, cx| {
+                        if e.click_count() == 2 && !current {
+                            open_click(cx);
+                        }
+                    })
+                    .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                        let open = open.clone();
+                        let (me, root) = (me.clone(), root.clone());
+                        let mut items = vec![
+                            Entry::item(tr!("worktreeList.open_in_a_new_window"), move |_, cx| open(cx)).icon(IconName::AppWindow).disabled(current),
+                            Entry::item(tr!("worktreeList.add_a_worktree_2"), move |window, cx| drop(me.update(cx, |p, cx| p.add_worktree(&root, window, cx)))).icon(IconName::FolderPlus),
+                        ];
+                        // shortcut: a worktree an agent session works in shows its session instead (agents, step 3).
+                        if !current {
+                            items.push(Entry::Separator);
+                            items.push(Entry::item(tr!("worktreeList.remove"), runner(&wb, GitOp::WorktreeRemove { path: path.clone(), force: true })).svg("brand/trash-2.svg").danger());
+                        }
+                        menu::show(items, e.position, false, window, cx);
+                        cx.stop_propagation();
+                    })
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// « Ajouter un worktree… »: a new branch, checked out in a folder next to the repository.
+    fn add_worktree(&self, root: &Path, window: &mut Window, cx: &mut App) {
+        let prompt = Prompt { title: tr!("worktreeList.add_a_worktree").into(), body: Some(tr!("worktreeList.a_new_branch_checked_out").into()), label: Some(tr!("worktreeList.branch").into()), confirm_label: tr!("worktreeList.next").into(), ..Default::default() };
+        let answer = dialog::prompt(prompt, window, cx);
+        let (wb, root) = (self.wb.clone(), root.to_path_buf());
+        window
+            .spawn(cx, async move |cx| {
+                let Ok(Some(branch)) = answer.await else { return };
+                let base = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let initial = root.parent().unwrap_or(&root).join(format!("{base}-{}", branch.replace(['/', '\\'], "-")));
+                let Ok(asked) = cx.update(|window, cx| {
+                    let prompt = Prompt { title: tr!("worktreeList.worktree_folder").into(), label: Some(tr!("worktreeList.path").into()), initial: initial.display().to_string(), confirm_label: tr!("worktreeList.add").into(), ..Default::default() };
+                    dialog::prompt(prompt, window, cx)
+                }) else {
+                    return;
+                };
+                if let Ok(Some(path)) = asked.await {
+                    wb.update_in(cx, |w, window, cx| w.run_op(GitOp::WorktreeAdd { path: PathBuf::from(path), branch, create: true, start: None, detach: false }, window, cx)).ok();
+                }
+            })
+            .detach();
+    }
+}

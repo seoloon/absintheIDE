@@ -290,7 +290,7 @@ impl Workbench {
         };
         let sep = || div().my_1().child(ui::rule_h(20., cx));
         let primary = theme.primary;
-        let (files, search) = (self.explorer_shown(cx), self.search_shown(cx));
+        let (files, search, git) = (self.explorer_shown(cx), self.search_shown(cx), self.git_shown(cx));
         v_flex()
             .w(px(48.))
             .flex_shrink_0()
@@ -311,7 +311,9 @@ impl Workbench {
                     1 => format!("Git, {}", absinthe_i18n::tr!("count.change_one", count = changes)),
                     n => format!("Git, {}", absinthe_i18n::tr!("count.change_other", count = n)),
                 };
-                tool("act-git", IconName::GitBranch, &label, Some(keymap::label("gitPanel")), false).when(changes > 0, |b| b.child(ui::badge_dot(changes, primary, cx)))
+                tool("act-git", IconName::GitBranch, &label, Some(keymap::label("gitPanel")), git)
+                    .when(changes > 0, |b| b.child(ui::badge_dot(changes, primary, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_git(window, cx)))
             })
             .child(sep())
             .child(tool("act-deps", IconName::Package, absinthe_i18n::tr!("activityBar.dependencies"), None, false))

@@ -41,6 +41,14 @@ fn wording(op: &GitOp) -> (String, String) {
             let shown = if target.len() == 40 && target.chars().all(|c| c.is_ascii_hexdigit()) { &target[..7] } else { target.as_str() };
             (tr!("confirmLoss.switch_to", value = shown), tr!("confirmLoss.switch").into())
         }
+        GitOp::Discard { paths } => match paths.as_slice() {
+            [one] => (tr!("confirmLoss.discard_changes_to", value = one.as_str()), tr!("confirmLoss.discard").into()),
+            _ => (tr!("confirmLoss.discard_changes").into(), tr!("confirmLoss.discard").into()),
+        },
+        GitOp::StashDrop { index } => (tr!("confirmLoss.drop_stash", index = *index), tr!("confirmLoss.drop").into()),
+        GitOp::WorktreeRemove { .. } => (tr!("confirmLoss.remove_this_worktree").into(), tr!("confirmLoss.remove").into()),
+        GitOp::RemoveRemote { name } => (tr!("confirmLoss.remove_remote", name = name.as_str()), tr!("confirmLoss.remove").into()),
+        GitOp::Push { .. } => (tr!("confirmLoss.push_with_force_with_lease").into(), tr!("confirmLoss.push").into()),
         _ => (tr!("confirmLoss.continue").into(), tr!("confirmLoss.continue_2").into()),
     }
 }
@@ -48,6 +56,11 @@ fn wording(op: &GitOp) -> (String, String) {
 impl Workbench {
     /// `useRunOp`: what `op` loses, asked; then the write, and Git's status read again.
     pub(super) fn run_op(&self, op: GitOp, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_op_then(op, window, cx, |_, _, _, _| {});
+    }
+
+    /// `run_op`, then `then` with whether the write went through (`waitOp`).
+    pub(super) fn run_op_then(&self, op: GitOp, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static) {
         let loss = self.project.git_loss(op.clone());
         cx.spawn_in(window, async move |this, cx| {
             let loss = match loss.await {
@@ -74,13 +87,24 @@ impl Workbench {
                     return;
                 }
             }
-            let Ok(running) = this.update(cx, |w, _| w.project.git_apply(op)) else { return };
+            let Ok(running) = this.update(cx, |w, cx| {
+                w.git_running += 1;
+                cx.notify();
+                w.project.git_apply(op)
+            }) else {
+                return;
+            };
             let done = running.await;
             this.update_in(cx, |w, window, cx| {
+                w.git_running -= 1;
+                w.git_done += 1;
+                let ok = done.is_ok();
                 if let Err(e) = done {
                     dialog::fail(e, window, cx);
                 }
                 w.read_git(cx);
+                cx.notify();
+                then(w, ok, window, cx);
             })
             .ok();
         })

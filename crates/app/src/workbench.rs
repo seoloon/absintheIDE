@@ -15,6 +15,7 @@ use gpui_kit::*;
 use crate::editor::EditorPanel;
 use crate::explorer::{Explorer, OpenFile, Profile};
 use crate::welcome::Welcome;
+use absinthe_git::write::GitOp;
 use crate::problems::{counts, ProblemsPanel};
 use crate::search_panel::SearchPanel;
 use crate::shell::Project;
@@ -23,6 +24,7 @@ use crate::windows;
 
 mod branches;
 mod chrome;
+mod git_panel;
 pub mod group;
 pub mod tab_menu;
 
@@ -36,10 +38,13 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
+
+/// The Git panel of a window, once there is one.
+type GitSlot = Rc<RefCell<Option<(PanelId, WeakEntity<git_panel::GitPanel>)>>>;
 
 /// The output panel of a window, once there is one.
 type OutputSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::output::OutputPanel>)>>>;
@@ -65,6 +70,8 @@ struct Restoring {
     explorer: ExplorerSlot,
     settings: SettingsSlot,
     output: OutputSlot,
+    git: GitSlot,
+    workbench: WeakEntity<Workbench>,
     profile: Profile,
 }
 
@@ -111,6 +118,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
         KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
         KeyBinding::new("ctrl-,", ShowSettings, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-g", ShowGit, Some("Workbench")),
     ]);
     // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
     if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
@@ -170,6 +178,15 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "git", |_, window, cx| {
+        let (workbench, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.workbench.clone(), r.git.clone())
+        };
+        let panel = cx.new(|cx| git_panel::GitPanel::new(workbench, window, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
+    });
     register_panel(cx, "output", |_, _, cx| {
         let (project, slot) = {
             let r = cx.global::<Restoring>();
@@ -200,7 +217,15 @@ pub struct Workbench {
     explorer: ExplorerSlot,
     settings: SettingsSlot,
     output: OutputSlot,
+    git_panel: GitSlot,
     profile: Profile,
+    /// Git's status was read once (the Git panel says « Chargement… » before).
+    git_ready: bool,
+    /// The repository's work tree (the status's paths are relative to it).
+    git_root: Option<PathBuf>,
+    /// Writes running, and ended since the window opened (the Git panel's lists read again after one).
+    git_running: usize,
+    git_done: usize,
     /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
     pub(super) git: Option<absinthe_git::status::Status>,
     /// Its branches, read with it (the branch menu shows them as they were then).
@@ -268,8 +293,8 @@ impl Workbench {
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
-        let (search, problems, explorer, settings, output): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot, OutputSlot) = Default::default();
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), profile: profile.clone() });
+        let (search, problems, explorer, settings, output, git_panel): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot, OutputSlot, GitSlot) = Default::default();
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -317,7 +342,7 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, profile, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -328,6 +353,11 @@ impl Workbench {
             let (status, branches, root) = reading.await.map_or((None, Vec::new(), None), |(s, b, r)| (Some(s), b, Some(r)));
             this.update(cx, |this, cx| {
                 this.branches = branches;
+                if !this.git_ready || this.git_root != root {
+                    this.git_ready = true;
+                    this.git_root = root.clone();
+                    cx.notify();
+                }
                 if this.git != status {
                     // The explorer colours the changed files.
                     if let Some(explorer) = this.explorer.borrow().as_ref().and_then(|(_, e)| e.upgrade()) {
@@ -540,6 +570,20 @@ impl Workbench {
             Act::Search => self.show_search(&ShowSearch, window, cx),
             Act::Problems => self.show_problems(window, cx),
             Act::Output(entry) => self.show_output(entry.map(str::to_string), window, cx),
+            Act::Git(what) => {
+                let lease = self.project.shell().store.load_settings().git_force_with_lease;
+                let op = match what {
+                    "fetch" => Some(GitOp::Fetch { remote: None, prune: false }),
+                    "pull" => Some(GitOp::Pull { remote: None, strategy: None }),
+                    "push" => Some(GitOp::Push { remote: None, set_upstream: false, force_with_lease: lease }),
+                    "stash" => Some(GitOp::StashPush { message: None, include_untracked: false, paths: Vec::new() }),
+                    _ => None,
+                };
+                match op {
+                    Some(op) => self.run_op(op, window, cx),
+                    None => self.show_git(window, cx),
+                }
+            }
             Act::Settings(tab) => self.show_settings(tab, window, cx),
             Act::Pending => {}
         }
@@ -600,6 +644,37 @@ impl Workbench {
                 *self.settings.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
                 add(&self.area, panel, DockPlacement::Center, None, window, cx);
             }
+        }
+    }
+
+    /// Shows « Git » (the one already open, or a new one in the left dock, 300 px as in jet-01).
+    fn show_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.git_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        if let Some((id, _)) = shown {
+            self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            return;
+        }
+        let wb = cx.weak_entity();
+        let panel = cx.new(|cx| git_panel::GitPanel::new(wb, window, cx));
+        *self.git_panel.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        add(&self.area, panel, DockPlacement::Left, Some(px(300.)), window, cx);
+        // « Git » is 300 px wide in jet-01: its side column widens, never narrows.
+        self.area.update(cx, |a, cx| {
+            if a.dock_size(DockPlacement::Left).is_some_and(|w| w < px(298.)) {
+                a.set_dock_size(DockPlacement::Left, px(298.), window, cx);
+            }
+        });
+    }
+
+    fn git_shown(&self, cx: &App) -> bool {
+        self.git_panel.borrow().as_ref().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(_, e)| e.upgrade()).is_some_and(|e| e.read(cx).shown)
+    }
+
+    fn toggle_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.git_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        match shown {
+            Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
+            _ => self.show_git(window, cx),
         }
     }
 
@@ -760,6 +835,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::show_search))
             .on_action(cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(crate::settings::Tab::General, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowGit, window, cx| this.show_git(window, cx)))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
             .line_height(relative(1.5))

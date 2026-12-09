@@ -457,6 +457,36 @@ impl Project {
         async move { reading.await.flatten() }
     }
 
+    /// The repository's stashes and worktrees (the Git panel's lists), empty when Git cannot read them.
+    pub fn git_lists(&self) -> impl std::future::Future<Output = (Vec<absinthe_git::refs::Stash>, Vec<absinthe_git::refs::Worktree>)> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let Some(repo) = repo.await else { return (Vec::new(), Vec::new()) };
+            (repo.stashes().await.unwrap_or_default(), repo.worktrees().await.unwrap_or_default())
+        });
+        async move { reading.await.unwrap_or_default() }
+    }
+
+    /// « Initialiser un dépôt Git » (`git_init`): `git init` in the project's folder, trusted only.
+    pub fn git_init(&self) -> impl std::future::Future<Output = Result<(), String>> + use<> {
+        let (root, trusted) = (self.root.clone(), self.is_trusted());
+        let user = self.shell.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+        let modules = self.shell.store.data_dir().join("servers");
+        let running = self.shell.spawn(async move {
+            if !trusted {
+                return Err(absinthe_i18n::tr!("gitPanel.git_is_disabled_in_restricted").to_string());
+            }
+            let found = absinthe_git::locate::find_git(user.as_deref(), &modules).await.map_err(|_| absinthe_i18n::tr!("rs.app.git.git_is_not_installed").to_string())?;
+            let out = tokio::process::Command::new(&found.program).args(["init", "-q"]).current_dir(&root).output().await.map_err(|e| e.to_string())?;
+            if out.status.success() {
+                return Ok(());
+            }
+            let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if why.is_empty() { absinthe_i18n::tr!("rs.app.git.git_init_failed_code", a0 = out.status.code().unwrap_or(-1)).to_string() } else { why })
+        });
+        async move { running.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
     /// What `op` would lose (`git_loss`), `None` when nothing; then, confirmed, `git_apply`.
     pub fn git_loss(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<Option<absinthe_git::write::Loss>, String>> + use<> {
         let repo = self.git_repo();

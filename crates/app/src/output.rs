@@ -182,7 +182,7 @@ impl Render for OutputPanel {
             .id("output-log")
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+            .on_scroll(cx.listener(|this, _, _, cx| {
                 // Read after the wheel moved the view: at the end (4 px) it follows again.
                 let (offset, max) = (this.scroll.offset().y, this.scroll.max_offset().y);
                 this.at_end = max - (-offset) < px(4.);
