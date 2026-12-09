@@ -187,6 +187,19 @@ struct Look {
     font: Font,
     fg: Hsla,
     bg: Hsla,
+    /// The 16 named colors (`xtermTheme.ts`: the design's colors).
+    ansi: [Hsla; 16],
+    cursor: Hsla,
+    focused: bool,
+}
+
+/// `xtermTheme`: the named colors from the design tokens, as the Tauri terminal has them.
+fn ansi(cx: &App) -> [Hsla; 16] {
+    let (theme, t) = (cx.theme(), crate::style::tokens(cx));
+    [
+        t.surface_raised, theme.danger, t.syntax_string, t.syntax_function, t.syntax_type, t.syntax_keyword, t.syntax_type, theme.muted_foreground,
+        t.syntax_comment, theme.danger, theme.primary, t.syntax_function, t.syntax_type, t.syntax_macro, t.syntax_type, theme.foreground,
+    ]
 }
 
 #[derive(Clone, Copy)]
@@ -202,7 +215,10 @@ fn clean_paste(text: &str) -> String {
 }
 
 /// The xterm palette: the 16 named colors, the 6×6×6 cube, the grays.
-fn indexed(i: u8) -> Hsla {
+fn indexed(i: u8, ansi: &[Hsla; 16]) -> Hsla {
+    if let Some(c) = ansi.get(usize::from(i)) {
+        return *c;
+    }
     const BASE: [u32; 16] = [
         0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5, 0x666666, 0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xffffff,
     ];
@@ -225,20 +241,24 @@ fn rgb_to_hsla(rgb: u32) -> Hsla {
     Rgba { r: ((rgb >> 16) & 0xff) as f32 / 255., g: ((rgb >> 8) & 0xff) as f32 / 255., b: (rgb & 0xff) as f32 / 255., a: 1. }.into()
 }
 
-fn resolve(color: Color, fg: Hsla, bg: Hsla) -> Hsla {
+fn resolve(color: Color, look: &Look) -> Hsla {
+    let (fg, bg) = (look.fg, look.bg);
     match color {
         Color::Spec(c) => rgb_to_hsla((u32::from(c.r) << 16) | (u32::from(c.g) << 8) | u32::from(c.b)),
-        Color::Indexed(i) => indexed(i),
+        Color::Indexed(i) => indexed(i, &look.ansi),
         Color::Named(n) => match n {
             NamedColor::Foreground | NamedColor::BrightForeground | NamedColor::DimForeground => fg,
             NamedColor::Background => bg,
             NamedColor::Cursor => fg,
-            n => indexed(match n as usize {
-                i @ 0..=15 => i as u8,
-                // dim colors: the plain ones
-                i @ 259..=266 => (i - 259) as u8,
-                _ => 7,
-            }),
+            n => indexed(
+                match n as usize {
+                    i @ 0..=15 => i as u8,
+                    // dim colors: the plain ones
+                    i @ 259..=266 => (i - 259) as u8,
+                    _ => 7,
+                },
+                &look.ansi,
+            ),
         },
     }
 }
@@ -252,16 +272,17 @@ impl Focusable for TerminalPanel {
 impl EventEmitter<PanelEvent> for TerminalPanel {}
 
 impl Render for TerminalPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity();
         let paint_this = this.clone();
+        let (ansi, focused) = (ansi(cx), self.focus.is_focused(window));
         let theme = cx.theme();
         let font = Font { family: theme.mono_font_family.clone(), ..Font::default() };
         let (fg, bg) = (theme.foreground, theme.background);
         let size = px(FONT_SIZE);
         let line_height = px((FONT_SIZE * 1.25).ceil());
         let weak = this.downgrade();
-        let look = Look { font: font.clone(), fg, bg };
+        let look = Look { font: font.clone(), fg, bg, ansi, cursor: theme.primary, focused };
         div()
             .key_context("Terminal")
             .track_focus(&self.focus)
@@ -270,6 +291,11 @@ impl Render for TerminalPanel {
             .on_scroll(cx.listener(move |this, ev, _, cx| this.scroll(ev, line_height, cx)))
             .size_full()
             .bg(bg)
+            // `TerminalPanel.tsx`: the grid inside 8 px above and below, 14 px on the left, 8 px on the right.
+            .pt_2()
+            .pb_2()
+            .pl(px(14.))
+            .pr_2()
             .child(
                 canvas(
                     {
@@ -295,6 +321,7 @@ impl Render for TerminalPanel {
 impl TerminalPanel {
     fn paint(&self, bounds: Bounds<Pixels>, cell: Size2, look: &Look, window: &mut Window, cx: &mut App) {
         let (font, fg, bg) = (&look.font, look.fg, look.bg);
+        let _ = bg;
         let content = self.term.renderable_content();
         let offset = content.display_offset as i32;
         // One string and its styled runs per row.
@@ -306,7 +333,7 @@ impl TerminalPanel {
             }
             let row = item.point.line.0 + offset;
             let Some((text, runs)) = usize::try_from(row).ok().and_then(|r| rows.get_mut(r)) else { continue };
-            let (mut front, mut back) = (resolve(c.fg, fg, bg), resolve(c.bg, fg, bg));
+            let (mut front, mut back) = (resolve(c.fg, look), resolve(c.bg, look));
             if c.flags.contains(Flags::INVERSE) {
                 std::mem::swap(&mut front, &mut back);
             }
@@ -338,7 +365,19 @@ impl TerminalPanel {
         if offset == 0 && content.mode.contains(TermMode::SHOW_CURSOR) {
             let cur = content.cursor.point;
             let at = point(origin.x + cell.w * cur.column.0 as f32, origin.y + cell.h * cur.line.0 as f32);
-            window.paint_quad(fill(Bounds::new(at, size(cell.w, cell.h)), fg.opacity(0.6)));
+            // xterm: a block in the accent, its letter in the surface color; an outline while the terminal is not focused.
+            let cell_bounds = Bounds::new(at, size(cell.w, cell.h));
+            if look.focused {
+                window.paint_quad(fill(cell_bounds, look.cursor));
+                let ch = self.term.grid()[cur].c;
+                if ch != ' ' && ch != '\0' {
+                    let run = TextRun { len: ch.len_utf8(), font: font.clone(), color: look.bg, background_color: None, underline: None, strikethrough: None };
+                    let line = window.text_system().shape_line(ch.to_string().into(), px(FONT_SIZE), &[run], None);
+                    let _ = line.paint(at, cell.h, TextAlign::Left, None, window, cx);
+                }
+            } else {
+                window.paint_quad(outline(cell_bounds, look.cursor, BorderStyle::Solid));
+            }
         }
     }
 }

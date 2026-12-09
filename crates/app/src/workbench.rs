@@ -28,6 +28,9 @@ pub mod tab_menu;
 
 const LAYOUT: &str = "gpui-layout";
 
+/// The bottom panels' height (`sync.ts` asks dockview for 248 px and gets 244, less the gaps between groups).
+const BOTTOM_HEIGHT: f32 = 246.;
+
 /// Adds `panel` with its presentation (title, tab): `DockArea::add_panel` alone shows the panel's internal name.
 fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, size: Option<Pixels>, window: &mut Window, cx: &mut App) {
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
@@ -100,6 +103,10 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
         KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
     ]);
+    // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
+    if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
+        cx.bind_keys([KeyBinding::new(format!("ctrl-{k}").leak(), NewTerminal, Some("Workbench"))]);
+    }
     register_panel(cx, "explorer", |_, _, cx| {
         let (project, open_file, slot, profile) = {
             let r = cx.global::<Restoring>();
@@ -318,7 +325,7 @@ impl Workbench {
     fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
         let project = self.project.clone();
         match TerminalPanel::open(&project, cx) {
-            Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(280.)), window, cx),
+            Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx),
             Err(e) => window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("terminal.cannot_start_the_shell")), cx),
         }
     }
@@ -341,7 +348,7 @@ impl Workbench {
     /// Restricted mode (`TrustBanner.tsx`): what it cuts, and the choice; a strip above the panels, not a dialog.
     /// « Rester en mode restreint » closes it, the status bar's badge stays.
     fn banner(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        use crate::ui::{button, icon, tip, Variant};
+        use crate::ui::{button, icon, Side, Tipped as _, Variant};
         let t = crate::style::tokens(cx);
         let muted = cx.theme().muted_foreground;
         let trust = |parent: bool| cx.listener(move |this, _, _, cx| this.grant_trust(parent, cx));
@@ -380,7 +387,7 @@ impl Workbench {
                     .child(button("trust", absinthe_i18n::tr!("trustBanner.trust"), Variant::Primary, true, cx).on_click(trust(false)))
                     .children(self.project.parent().map(|parent| {
                         button("trust-parent", absinthe_i18n::tr!("trustBanner.trust_the_parent_folder"), Variant::Secondary, true, cx)
-                            .tooltip(tip(absinthe_i18n::tr!("trustBanner.all_projects_in", parent = parent), None::<&str>))
+                            .tip(Side::Top, absinthe_i18n::tr!("trustBanner.all_projects_in", parent = parent), None::<&str>)
                             .on_click(trust(true))
                     }))
                     .child(button("stay", absinthe_i18n::tr!("trustBanner.stay_in_restricted_mode"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, _, cx| {
@@ -619,7 +626,7 @@ impl Workbench {
         let (project, open_file) = (self.project.clone(), self.open_file.clone());
         let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, cx));
         *self.problems.borrow_mut() = Some(PanelId::from(panel.entity_id()));
-        add(&self.area, panel, DockPlacement::Bottom, Some(px(280.)), window, cx);
+        add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
     }
 
     fn open(&mut self, path: PathBuf, at: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) {

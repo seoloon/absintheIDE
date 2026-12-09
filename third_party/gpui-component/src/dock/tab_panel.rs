@@ -30,7 +30,7 @@ use rust_i18n::t;
 
 use crate::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
-    button::{Button, ButtonCustomVariant, ButtonVariants as _},
+    button::{Button, ButtonVariants as _},
     dock::{
         ClosePanel, PanelControl, PanelHandle, PanelStyle, PanelView, SkinShared, ToggleZoom,
         toggle_dock_by_user,

@@ -1,7 +1,6 @@
 //! The cscl-ui primitives the Tauri app is built from (`@coresys/cscl-ui`, `ui/src/lib`), drawn with GPUI: same sizes, radii,
 //! colors and states, so a screen ported from a TSX file reads one for one.
 use gpui_kit::assets::IconName;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -43,18 +42,121 @@ pub fn keys(label: &str, cx: &App) -> Div {
     h_flex().flex_shrink_0().gap(px(3.)).children(label.split('+').map(|k| kbd(k.to_string(), cx)))
 }
 
-/// The tooltip of the Tauri app: the label, then the shortcut in the muted color.
-pub fn tip(label: impl Into<SharedString>, shortcut: Option<impl Into<SharedString>>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let label: SharedString = label.into();
-    let shortcut: Option<SharedString> = shortcut.map(Into::into);
-    move |window, cx| {
-        let (label, shortcut) = (label.clone(), shortcut.clone());
-        Tooltip::element(move |_, cx| {
-            h_flex().gap_2().child(label.clone()).when_some(shortcut.clone(), |s, k| s.child(div().text_color(cx.theme().muted_foreground).child(k)))
-        })
-        .build(window, cx)
+/// Where a tooltip goes from its trigger (`Tooltip.tsx`: `side`, 6 px away, flipped when there is no room).
+#[derive(Clone, Copy, PartialEq)]
+pub enum Side {
+    Top,
+    Bottom,
+    Right,
+}
+
+type TipContent = std::rc::Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
+
+/// The tooltip of the Tauri app, placed beside its trigger (GPUI puts one at the mouse): its size is measured on the first
+/// frame, drawn hidden, then it is placed.
+struct PlacedTip {
+    trigger: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
+    side: Side,
+    size: std::rc::Rc<std::cell::Cell<Option<Size<Pixels>>>>,
+    content: TipContent,
+}
+
+impl Render for PlacedTip {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        const GAP: f32 = 6.;
+        const MARGIN: f32 = 4.;
+        let theme = cx.theme();
+        let (trigger, measured) = (self.trigger.get(), self.size.get());
+        let size_cell = self.size.clone();
+        let view = cx.entity().downgrade();
+        // `rounded-md border bg-surface-raised px-2 py-1 text-xs shadow-float`, one line.
+        let body = h_flex()
+            .whitespace_nowrap()
+            .font_family(theme.font_family.clone())
+            .bg(style::tokens(cx).surface_raised)
+            .text_color(theme.foreground)
+            .border_1()
+            .border_color(theme.border)
+            .rounded(px(6.))
+            .shadow(style::tokens(cx).shadow_float())
+            .px_2()
+            .py_1()
+            .text_xs()
+            .line_height(px(16.))
+            .child((self.content)(window, cx))
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        if size_cell.get() != Some(bounds.size) {
+                            size_cell.set(Some(bounds.size));
+                            view.update(cx, |_, cx| cx.notify()).ok();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
+        let Some(size) = measured else {
+            return anchored().position(point(px(-10000.), px(-10000.))).child(body.invisible());
+        };
+        let view_size = window.viewport_size();
+        let (w, h, t) = (size.width, size.height, trigger);
+        let (mut x, mut y);
+        match self.side {
+            Side::Right => {
+                x = if t.right() + px(GAP) + w > view_size.width - px(MARGIN) { t.left() - px(GAP) - w } else { t.right() + px(GAP) };
+                y = t.top() + t.size.height / 2. - h / 2.;
+            }
+            side => {
+                x = t.left() + t.size.width / 2. - w / 2.;
+                let above = t.top() - px(GAP) - h;
+                let below = t.bottom() + px(GAP);
+                y = if side == Side::Top {
+                    if above < px(MARGIN) { below } else { above }
+                } else if below + h > view_size.height - px(MARGIN) {
+                    above
+                } else {
+                    below
+                };
+            }
+        }
+        let clamp = |v: Pixels, max: Pixels| v.min(max.max(px(MARGIN))).max(px(MARGIN));
+        x = clamp(x, view_size.width - w - px(MARGIN));
+        y = clamp(y, view_size.height - h - px(MARGIN));
+        anchored().position(point(x, y)).child(body)
     }
 }
+
+/// A tooltip beside the element: `tip` (a label and its shortcut, muted) or `tip_with` (any content).
+pub trait Tipped: StatefulInteractiveElement + ParentElement + Styled + Sized {
+    fn tip(self, side: Side, label: impl Into<SharedString>, shortcut: Option<impl Into<SharedString>>) -> Self {
+        let label: SharedString = label.into();
+        let shortcut: Option<SharedString> = shortcut.map(Into::into);
+        self.tip_with(side, move |_, cx| {
+            h_flex()
+                .gap_2()
+                .child(label.clone())
+                .when_some(shortcut.clone(), |s, k| s.child(div().text_color(cx.theme().muted_foreground).child(k)))
+                .into_any_element()
+        })
+    }
+
+    fn tip_with(self, side: Side, content: impl Fn(&mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        let trigger = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
+        let content: TipContent = std::rc::Rc::new(content);
+        let measure = trigger.clone();
+        // The trigger's bounds, as it is drawn (an absolute child the size of it).
+        self.relative()
+            .child(canvas(move |bounds, _, _| measure.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .tooltip(move |_, cx| {
+                let (trigger, content) = (trigger.clone(), content.clone());
+                cx.new(|_| PlacedTip { trigger, side, size: Default::default(), content }).into()
+            })
+    }
+}
+
+impl Tipped for Stateful<Div> {}
 
 /// `IconButton` ghost: `size` px square, 8 px radius, the icon muted, the hover tint.
 pub fn icon_button(id: impl Into<ElementId>, name: IconName, size: f32, icon_size: f32, cx: &App) -> Stateful<Div> {

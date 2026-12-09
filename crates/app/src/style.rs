@@ -15,6 +15,9 @@ pub struct Tokens {
     pub syntax_function: Hsla,
     pub syntax_keyword: Hsla,
     pub syntax_number: Hsla,
+    pub syntax_string: Hsla,
+    pub syntax_comment: Hsla,
+    pub syntax_macro: Hsla,
     dark: bool,
 }
 
@@ -32,6 +35,9 @@ pub fn tokens(cx: &App) -> Tokens {
         syntax_function: c(0xf5d77a, 0xa16207),
         syntax_keyword: c(0xc4a7ff, 0x7c3aed),
         syntax_number: c(0xfdba74, 0xc2410c),
+        syntax_string: c(0xa7e08a, 0x3f6212),
+        syntax_comment: c(0x6e6e74, 0x6b7280),
+        syntax_macro: c(0xf9a8d4, 0xbe185d),
         dark,
     }
 }

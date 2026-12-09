@@ -670,7 +670,7 @@ impl Render for Palette {
                 .on_click(cx.listener(move |this, _, window, cx| this.choose_tab(tab, window, cx)))
                 .child(tab_label(tab));
             match tab_keys(tab) {
-                Some(k) => b.tooltip(crate::ui::tip(tab_label(tab), Some(crate::keymap::label(k)))),
+                Some(k) => crate::ui::Tipped::tip(b, crate::ui::Side::Bottom, tab_label(tab), Some(crate::keymap::label(k))),
                 None => b,
             }
         });

@@ -19,7 +19,7 @@ use crate::shell::Shell;
 use crate::style;
 use crate::ui::dialog::{self, Prompt};
 use crate::ui::menu::{self, Entry};
-use crate::ui::{button, icon, kbd, tip, Variant};
+use crate::ui::{button, icon, kbd, Side, Tipped as _, Variant};
 use crate::welcome::mark;
 use crate::windows;
 use crate::workbench::Workbench;
@@ -433,7 +433,7 @@ impl Home {
             )
             .child(
                 small(format!("more-{}", r.path).into(), IconName::Ellipsis, 36.)
-                    .tooltip(tip(tr!("home.actions_for", name = r.name.as_str()), None::<&str>))
+                    .tip(Side::Top, tr!("home.actions_for", name = r.name.as_str()), None::<&str>)
                     .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                         this.select(p3.clone(), cx);
                         let items = this.project_menu(&row2, cx);
@@ -442,7 +442,7 @@ impl Home {
             )
             .child(
                 small(format!("forget-{}", r.path).into(), IconName::X, 10.)
-                    .tooltip(tip(tr!("home.remove_from_recent_projects"), Some("Suppr")))
+                    .tip(Side::Top, tr!("home.remove_from_recent_projects"), Some("Suppr"))
                     .on_click(cx.listener(move |this, _, _, cx| this.forget(&p4, cx))),
             )
             .into_any_element()

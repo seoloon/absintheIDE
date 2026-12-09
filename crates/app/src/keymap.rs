@@ -17,7 +17,7 @@ pub struct Binding {
 enum Key {
     Text(&'static str),
     Word(fn() -> String),
-    /// A Windows virtual key whose character follows the layout (« ` » on QWERTY is « ² » on AZERTY).
+    /// A physical key (its scan code) whose character follows the layout (« ` » on QWERTY is « ² » on AZERTY).
     Physical(u32, &'static str),
 }
 
@@ -38,7 +38,7 @@ pub const BINDINGS: &[Binding] = &[
     b!("closeTab", "keymap.close_tab", Text("W"), true, false, false),
     b!("nextTab", "keymap.next_tab", Text("Tab"), true, false, false),
     b!("prevTab", "keymap.previous_tab", Text("Tab"), true, true, false),
-    b!("newTerminal", "keymap.new_terminal", Physical(0xC0, "`"), true, false, false),
+    b!("newTerminal", "keymap.new_terminal", Physical(0x29, "`"), true, false, false),
     b!("newWindow", "keymap.new_window", Text("N"), true, true, false),
     b!("openProject", "keymap.open_a_folder", Text("O"), true, false, false),
     b!("preview", "keymap.markdown_slint_preview", Text("V"), true, true, false),
@@ -89,7 +89,7 @@ pub const BINDINGS: &[Binding] = &[
     b!("copy", "keymap.copy", Text("C"), true, false, false),
     b!("paste", "keymap.paste", Text("V"), true, false, false),
     b!("selectAll", "keymap.select_all", Text("A"), true, false, false),
-    b!("toggleComment", "keymap.comment_line", Physical(0xBF, "/"), true, false, false),
+    b!("toggleComment", "keymap.comment_line", Physical(0x35, "/"), true, false, false),
 ];
 
 pub fn binding(id: &str) -> Option<&'static Binding> {
@@ -117,7 +117,7 @@ pub fn keys(id: &str) -> Vec<String> {
     out.push(match b.key {
         Text(t) => t.to_string(),
         Word(w) => w(),
-        Physical(vk, fallback) => layout_char(vk).unwrap_or_else(|| fallback.to_string()),
+        Physical(scan, fallback) => layout_char(scan).unwrap_or_else(|| fallback.to_string()),
     });
     out
 }
@@ -127,13 +127,22 @@ pub fn label(id: &str) -> String {
     keys(id).join("+")
 }
 
-/// The character the user's keyboard layout gives a physical key (`navigator.keyboard.getLayoutMap`).
+/// The character the user's keyboard layout gives the key at a physical place (its scan code: `navigator.keyboard.getLayoutMap`
+/// keys by `code`, the place, so AZERTY's `Backquote` is « ² »).
 #[cfg(windows)]
-fn layout_char(vk: u32) -> Option<String> {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_CHAR};
-    // SAFETY: a pure lookup in the active layout's tables.
-    let c = unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) } & 0x7fff_ffff;
+fn layout_char(scan: u32) -> Option<String> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK};
+    // SAFETY: pure lookups in the active layout's tables.
+    let c = unsafe { MapVirtualKeyW(MapVirtualKeyW(scan, MAPVK_VSC_TO_VK), MAPVK_VK_TO_CHAR) } & 0x7fff_ffff;
     char::from_u32(c).filter(|c| !c.is_control()).map(|c| c.to_uppercase().to_string())
+}
+
+/// The key of a binding at a physical place as GPUI names it on this layout (« ² » on AZERTY), to bind it.
+pub fn physical_key(id: &str) -> Option<String> {
+    match binding(id)?.key {
+        Physical(scan, _) => layout_char(scan).map(|c| c.to_lowercase()),
+        _ => None,
+    }
 }
 
 #[cfg(not(windows))]

@@ -48,7 +48,7 @@ fn items(group: &TabGroupContext, ix: usize, cx: &App) -> Vec<Entry> {
     };
     let others: Vec<_> = ids.iter().copied().filter(|i| *i != id).collect();
     let right: Vec<_> = ids[ix + 1..].to_vec();
-    items.push(Entry::item(tr!("tab.close"), close(vec![id])).icon(IconName::X).shortcut("Ctrl+W"));
+    items.push(Entry::item(tr!("tab.close"), close(vec![id])).icon(IconName::X).shortcut(crate::keymap::label("closeTab")));
     items.push(Entry::item(tr!("tab.close_others"), close(others)).icon(IconName::CopyX).disabled(ids.len() < 2));
     items.push(Entry::item(tr!("tab.close_tabs_to_the_right"), close(right.clone())).icon(IconName::ArrowRightToLine).disabled(right.is_empty()));
     items.push(Entry::item(tr!("tab.close_all"), close(ids.clone())).icon(IconName::SquareX));

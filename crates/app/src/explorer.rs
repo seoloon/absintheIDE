@@ -8,7 +8,6 @@ use absinthe_core::project::sort_entries;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use absinthe_project::detect::ProjectProfile;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -16,6 +15,7 @@ use gpui_kit::*;
 use crate::shell::Project;
 use crate::style;
 use crate::ui::menu::Entry;
+use crate::ui::Tipped as _;
 
 /// The project's detected profile, once known: shared by a window's explorer and title row.
 pub type Profile = Entity<Option<ProjectProfile>>;
@@ -169,7 +169,7 @@ impl Render for Explorer {
                 .rounded(px(8.))
                 .text_color(theme.muted_foreground)
                 .hover(|s| s.text_color(theme.foreground))
-                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+                .tip(crate::ui::Side::Top, label.clone(), None::<&str>)
                 .child(Icon::new(icon).size_4())
         };
         let heading = |text: &str| div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(text.to_uppercase());

@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::ui::menu::{self, Entry};
-use crate::ui::{icon, tip};
+use crate::ui::{icon, Side, Tipped as _};
 
 /// The panels of the bottom group (`groups.ts` BOTTOM).
 const BOTTOM: [&str; 5] = ["terminal", "problems", "cargo", "output", "debugConsole"];
@@ -25,7 +25,8 @@ pub struct Focused(pub std::collections::HashMap<AnyWindowHandle, TabGroupContex
 
 impl Global for Focused {}
 
-/// Each window's last focused editor tab: the status bar keeps showing it while the focus is elsewhere.
+/// Each window's active group's active tab (dockview's): set when a group is focused or a tab becomes active in it. The
+/// status bar shows the editor's status only while it is this tab (`EditorPanel.tsx`: `onDidActiveChange`).
 #[derive(Default)]
 pub struct LastEditor(pub std::collections::HashMap<AnyWindowHandle, std::sync::Arc<dyn gpui_kit::component::dock::BasePanelView>>);
 
@@ -42,7 +43,7 @@ pub fn focused(window: &Window, cx: &App) -> Option<TabGroupContext> {
 }
 
 /// An `IconButton size="sm"`: 16 px, its icon 14 px, ghost; dimmed and inert when disabled.
-fn button(id: &'static str, name: IconName, label: String, shortcut: Option<&'static str>, disabled: bool, cx: &App) -> Stateful<Div> {
+fn button(id: &'static str, name: IconName, label: String, shortcut: Option<String>, disabled: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     let (hover, fg) = (theme.list_hover, theme.foreground);
     div()
@@ -56,7 +57,7 @@ fn button(id: &'static str, name: IconName, label: String, shortcut: Option<&'st
         .text_color(theme.muted_foreground)
         .when(disabled, |s| s.opacity(0.5))
         .when(!disabled, |s| s.hover(move |s| s.bg(hover).text_color(fg)))
-        .tooltip(tip(label, shortcut))
+        .tip(Side::Top, label, shortcut)
         .child(icon(name, 14.))
 }
 
@@ -66,12 +67,20 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     if active.focus_handle(cx).contains_focused(window, cx) {
         cx.default_global::<Focused>().0.insert(window.window_handle(), group.clone());
     }
-    // `setEditorStatus`: the editor that last became active, or was focused, is the one the status bar shows.
+    // dockview's active group: the one focused, or where a tab was just opened or selected (a new group's first tab
+    // counts as one).
     let key = (window.window_handle(), group.node());
     let id = active.panel_id(cx);
-    let became = cx.default_global::<Shown>().0.insert(key, id) != Some(id);
-    if active.panel_name(cx) == "editor" && (became || active.focus_handle(cx).contains_focused(window, cx)) {
-        cx.default_global::<LastEditor>().0.insert(window.window_handle(), active.clone());
+    let before = cx.default_global::<Shown>().0.insert(key, id);
+    // shortcut: a restored layout's groups are all new: the last drawn is taken as the active one (dockview restores
+    // the saved one); keep the saved active group if it matters.
+    let became = before != Some(id);
+    if became || active.focus_handle(cx).contains_focused(window, cx) {
+        let old = cx.default_global::<LastEditor>().0.insert(window.window_handle(), active.clone());
+        // The status bar was drawn before the groups: drawn again with the new tab.
+        if old.is_none_or(|o| o.panel_id(cx) != id) {
+            window.refresh();
+        }
     }
     let panels: Vec<_> = group.panels().iter().map(|p| (p.panel_id(cx), p.panel_name(cx))).collect();
     let name = active.panel_name(cx);
@@ -85,7 +94,7 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
         let g = group.clone();
         return row
             .child(
-                button("new-terminal", IconName::Plus, tr!("groupActions.new_terminal").into(), Some("Ctrl+`"), false, cx)
+                button("new-terminal", IconName::Plus, tr!("groupActions.new_terminal").into(), Some(crate::keymap::label("newTerminal")), false, cx)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(super::NewTerminal), cx)),
             )
             .child(detach)
@@ -110,9 +119,9 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
         let mut items = Vec::new();
         if editor {
             let f = focus.clone();
-            items.push(Entry::item(tr!("keymap.save"), move |window, cx| f.dispatch_action(&crate::editor::Save, window, cx)).icon(IconName::Save).shortcut("Ctrl+S"));
+            items.push(Entry::item(tr!("keymap.save"), move |window, cx| f.dispatch_action(&crate::editor::Save, window, cx)).icon(IconName::Save).shortcut(crate::keymap::label("save")));
             // shortcut: the GPUI editor has no find bar nor language commands yet; they arrive with the editor port (step 2).
-            items.push(Entry::item(tr!("keymap.find_replace_in_file"), |_, _| {}).icon(IconName::Search).shortcut("Ctrl+F"));
+            items.push(Entry::item(tr!("keymap.find_replace_in_file"), |_, _| {}).icon(IconName::Search).shortcut(crate::keymap::label("find")));
             items.push(Entry::Separator);
             let shift = tr!("keys.shift");
             for (label, icon_name, keys) in [
