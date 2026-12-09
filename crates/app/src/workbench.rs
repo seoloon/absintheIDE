@@ -27,6 +27,7 @@ mod chrome;
 mod deps_panel;
 pub mod diff_panel;
 mod history_panel;
+mod pull_request;
 pub use history_panel::bind_keys as history_bind_keys;
 mod docker_panel;
 mod git_panel;

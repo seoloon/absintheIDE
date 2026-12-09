@@ -145,6 +145,7 @@ pub struct HistoryPanel {
     /// What the list was read for (HEAD, branch, ahead, behind, writes done): read again when it changes.
     read_for: Option<(Option<String>, Option<String>, u32, u32, usize)>,
     web_for: Option<Option<String>>,
+    pr: super::pull_request::PrCard,
     scroll: UniformListScrollHandle,
     pub shown: bool,
     focus: FocusHandle,
@@ -187,6 +188,7 @@ impl HistoryPanel {
             request: 0,
             read_for: None,
             web_for: None,
+            pr: Default::default(),
             scroll: UniformListScrollHandle::new(),
             shown: false,
             focus: cx.focus_handle(),
@@ -220,9 +222,18 @@ impl HistoryPanel {
         let key = (status.oid.clone(), status.branch.clone(), status.ahead, status.behind, w.git_done);
         let upstream = Some(status.upstream.clone());
         let web = (self.web_for.as_ref() != Some(&upstream.clone().flatten())).then(|| w.project.git_web_url());
+        // The pull request: on another branch, after a push (no commit ahead any more).
+        let pr_key = (status.branch.clone(), status.ahead);
+        let pr_stale = self.pr.read_for.as_ref().is_none_or(|(b, ahead)| *b != pr_key.0 || (*ahead > 0 && pr_key.1 == 0));
         if self.read_for.as_ref() != Some(&key) {
             self.read_for = Some(key);
             self.fetch(0, reload_limit(self.commits.len()), cx);
+        }
+        if pr_stale {
+            self.pr.read_for = Some(pr_key);
+            self.load_pr(cx);
+        } else if let Some(r) = self.pr.read_for.as_mut() {
+            r.1 = pr_key.1;
         }
         if let Some(web) = web {
             self.web_for = upstream;
@@ -236,6 +247,27 @@ impl HistoryPanel {
             })
             .detach();
         }
+    }
+
+    fn load_pr(&mut self, cx: &mut Context<Self>) {
+        let Some(w) = self.wb.upgrade() else { return };
+        let w = w.read(cx);
+        if w.git.as_ref().and_then(|s| s.branch.as_ref()).is_none() {
+            return;
+        }
+        let reading = w.project.git_pr();
+        self.pr.loading = true;
+        cx.spawn(async move |this, cx| {
+            let info = reading.await;
+            this.update(cx, |this, cx| {
+                this.pr.loading = false;
+                // A failure to read the remote: the card says nothing (`setPr(null)`).
+                this.pr.info = info.ok();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn fetch(&mut self, skip: usize, limit: usize, cx: &mut Context<Self>) {
@@ -617,7 +649,7 @@ impl HistoryPanel {
         let (more, loading, error) = (self.more, self.loading, self.error.is_some());
         let now = jiff::Zoned::now();
         let list = uniform_list("history-rows", count, {
-            let shown = shown.clone();
+            let (shown, head) = (shown.clone(), head.clone());
             move |range: Range<usize>, _, cx| {
                 // The next page when the end comes near (not with a filter: one matching nothing would read it all).
                 if !filtered && more && !loading && !error && range.end + 40 >= count {
@@ -744,6 +776,13 @@ impl HistoryPanel {
                 }))
         });
         let details = self.selected.clone().and_then(|oid| self.commits.iter().find(|c| c.oid == oid).cloned()).map(|c| self.details(c, cx));
+        let branch = self.wb.upgrade().and_then(|w| w.read(cx).git.as_ref().and_then(|s| s.branch.clone()));
+        let head_subject = head.as_ref().and_then(|h| self.commits.iter().find(|c| &c.oid == h)).map(|c| c.subject.clone()).unwrap_or_default();
+        let reload = {
+            let me = cx.weak_entity();
+            move |_: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.load_pr(cx)))
+        };
+        let pr = super::pull_request::card(&self.pr, branch, head_subject, self.wb.clone(), reload, cx);
 
         v_flex()
             .flex_1()
@@ -770,6 +809,7 @@ impl HistoryPanel {
             )
             .children(next)
             .children(details)
+            .child(pr)
     }
 
     /// `CommitDetails`: the message, author and date, the files with `+a −b` (a merge: against its first parent); a

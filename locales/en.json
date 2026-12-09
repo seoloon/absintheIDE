@@ -1707,6 +1707,7 @@
   "rs.app.git.this_project_is_not_in": "This project is not in a Git repository.",
   "rs.app.git.window_without_a_project": "window without a project",
   "rs.app.history.day_month_year": "{month} {day}, {year}",
+  "rs.app.history.pending": "{n} pending",
   "rs.app.home.day_month": "{month} {day}",
   "rs.app.home.months": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
   "rs.app.home.weekdays": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",

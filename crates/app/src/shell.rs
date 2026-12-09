@@ -589,6 +589,40 @@ impl Project {
         async move { reading.await.flatten() }
     }
 
+    /// The current branch's pull request through the user's `gh` (`git_pr`): its lookup (`None`: gh is not installed),
+    /// the remote's web page and the default base branch.
+    pub fn git_pr(&self) -> impl std::future::Future<Output = Result<(Option<absinthe_git::forge::PrLookup>, Option<String>, String), String>> + use<> {
+        use absinthe_git::forge;
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            let remote = repo.forge_remote().await.map_err(describe)?;
+            let web = remote.as_ref().and_then(|r| forge::remote_web_url(&r.fetch_url));
+            let base = repo.default_base(remote.as_ref().map_or("origin", |r| r.name.as_str())).await;
+            let lookup = match forge::find_gh() {
+                Some(gh) => Some(forge::pr_view(&gh, &repo.root).await),
+                None => None,
+            };
+            Ok((lookup, web, base))
+        });
+        async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
+    /// « Créer une pull request » (`git_pr_create`): `gh pr create`, the description on its input; the new URL.
+    pub fn git_pr_create(&self, title: String, body: String, base: String, draft: bool) -> impl std::future::Future<Output = Result<String, String>> + use<> {
+        use absinthe_git::forge;
+        let repo = self.git_repo();
+        let creating = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            if title.trim().is_empty() || base.trim().is_empty() {
+                return Err(absinthe_i18n::tr!("rs.app.git.the_title_and_the_base").to_string());
+            }
+            let gh = forge::find_gh().ok_or_else(|| absinthe_i18n::tr!("rs.app.git.github_cli_gh_was_not").to_string())?;
+            forge::pr_create(&gh, &repo.root, title.trim(), &body, base.trim(), draft).await
+        });
+        async move { creating.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
     /// The repository's stashes and worktrees (the Git panel's lists), empty when Git cannot read them.
     pub fn git_lists(&self) -> impl std::future::Future<Output = (Vec<absinthe_git::refs::Stash>, Vec<absinthe_git::refs::Worktree>)> + use<> {
         let repo = self.git_repo();
