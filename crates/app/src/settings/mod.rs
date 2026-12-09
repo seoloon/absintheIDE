@@ -295,3 +295,39 @@ pub fn row(label: impl Into<SharedString>, hint: Option<SharedString>, control: 
         )
         .child(div().max_w_full().child(control))
 }
+
+/// « Réglages » of the home (`Home.tsx`): the tabs without « Agents », in a modal 760 px wide at most, 90 % of the
+/// window high at most, scrolled inside.
+pub struct HomeSettings {
+    tabs: Entity<SettingsTabs>,
+    scroll: ScrollHandle,
+}
+
+impl HomeSettings {
+    pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) {
+        let view = cx.new(|cx| {
+            let tabs = cx.new(|cx| SettingsTabs::new(shell, Tab::General, true, None, window, cx));
+            cx.observe(&tabs, |_, _, cx| cx.notify()).detach();
+            HomeSettings { tabs, scroll: ScrollHandle::new() }
+        });
+        crate::ui::modal::open(view.into(), 760., 0., window, cx);
+    }
+}
+
+impl Render for HomeSettings {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .relative()
+            .child(
+                div()
+                    .id("home-settings")
+                    .max_h(window.viewport_size().height * 0.9)
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .p_6()
+                    .child(div().pb_4().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).child(absinthe_i18n::tr!("home.settings")))
+                    .child(self.tabs.clone()),
+            )
+            .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll))
+    }
+}

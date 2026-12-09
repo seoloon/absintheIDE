@@ -618,8 +618,7 @@ impl Render for Home {
                     // shortcut: cloning and SSH open their own dialogs (`CloneDialog`, `SshDialog`), ported with the remote work (step 3).
                     .child(Self::action("clone", IconName::GitBranch, false, tr!("home.clone_a_repository").into(), None, cx))
                     .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx))
-                    // shortcut: « Réglages » opens the settings in a modal, ported with the settings (step 3).
-                    .child(Self::action("settings", IconName::Settings, false, tr!("home.settings").into(), Some(","), cx)),
+                    .child(Self::action("settings", IconName::Settings, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
             )
             .child(div().flex_1())
             .child(
@@ -735,6 +734,7 @@ impl Render for Home {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(window, cx)))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| windows::open_home(this.shell.clone(), cx)))
+            .on_action(cx.listener(|this, _: &Settings, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))
             .relative()
             .size_full()
             .flex()
