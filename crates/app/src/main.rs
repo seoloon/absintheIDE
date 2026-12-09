@@ -54,7 +54,7 @@ fn main() {
     let settings = shell.store.load_settings();
     absinthe_i18n::set_language(&settings.language);
     let folder = std::env::args_os().nth(1).map(PathBuf::from);
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         design(settings.theme, cx);
         editor::bind_keys(cx);

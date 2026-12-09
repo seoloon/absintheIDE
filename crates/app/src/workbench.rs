@@ -10,7 +10,8 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _, TitleBar, WindowExt as _};
 use gpui_kit::*;
 
 use crate::editor::EditorPanel;
@@ -45,6 +46,7 @@ struct Restoring {
     /// The window's search and problems panels, restored ones included.
     search: SearchSlot,
     problems: Rc<RefCell<Option<PanelId>>>,
+    explorer: Rc<RefCell<Option<PanelId>>>,
 }
 
 impl Global for Restoring {}
@@ -90,11 +92,13 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
     ]);
     register_panel(cx, "explorer", |_, _, cx| {
-        let (project, open_file) = {
+        let (project, open_file, slot) = {
             let r = cx.global::<Restoring>();
-            (r.project.clone(), r.open_file.clone())
+            (r.project.clone(), r.open_file.clone(), r.explorer.clone())
         };
-        handle(cx.new(|cx| Explorer::new(project, open_file, cx)))
+        let panel = cx.new(|cx| Explorer::new(project, open_file, cx));
+        *slot.borrow_mut() = Some(PanelId::from(panel.entity_id()));
+        handle(panel)
     });
     register_panel(cx, "editor", |ctx, window, cx| {
         let (project, editors) = {
@@ -149,6 +153,7 @@ pub struct Workbench {
     /// The problems list, once opened.
     problems: Rc<RefCell<Option<PanelId>>>,
     search: SearchSlot,
+    explorer: Rc<RefCell<Option<PanelId>>>,
     /// (errors, warnings) of the project, for the status bar.
     counts: (usize, usize),
     _counting: Task<()>,
@@ -171,14 +176,15 @@ impl Workbench {
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
-        let (search, problems) = (Rc::default(), Rc::default());
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems) });
+        let (search, problems, explorer): (SearchSlot, Rc<RefCell<Option<PanelId>>>, Rc<RefCell<Option<PanelId>>>) = (Rc::default(), Rc::default(), Rc::default());
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer) });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
         if !restored {
-            let explorer = cx.new(|cx| Explorer::new(project.clone(), open_file.clone(), cx));
-            add(&area, explorer, DockPlacement::Left, Some(px(260.)), window, cx);
+            let panel = cx.new(|cx| Explorer::new(project.clone(), open_file.clone(), cx));
+            *explorer.borrow_mut() = Some(PanelId::from(panel.entity_id()));
+            add(&area, panel, DockPlacement::Left, Some(px(260.)), window, cx);
         }
 
         let layout = cx.subscribe(&area, |this: &mut Self, _, ev: &DockEvent, cx| {
@@ -198,7 +204,7 @@ impl Workbench {
                 }
             }
         });
-        Self { project, area, editors, open_file, problems, search, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout }
+        Self { project, area, editors, open_file, problems, search, explorer, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout }
     }
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
@@ -330,6 +336,52 @@ impl Workbench {
         }
     }
 
+    /// Shows the explorer (the one already open, or a new one in the left dock).
+    fn show_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = (*self.explorer.borrow()).filter(|id| self.area.read(cx).panel(*id).is_some());
+        if let Some(id) = shown {
+            self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            return;
+        }
+        let panel = cx.new(|cx| Explorer::new(self.project.clone(), self.open_file.clone(), cx));
+        *self.explorer.borrow_mut() = Some(PanelId::from(panel.entity_id()));
+        add(&self.area, panel, DockPlacement::Left, Some(px(260.)), window, cx);
+    }
+
+    /// The 48 px bar of the design (jet-01): one icon per tool that exists, the active one on the accent tint.
+    fn activity_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme().clone();
+        let tool = |id: &'static str, icon: IconName, label: SharedString, on: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .size_9()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .text_color(theme.muted_foreground)
+                .hover(|s| s.bg(theme.list_hover).text_color(theme.foreground))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| on(this, window, cx)))
+                .child(Icon::new(icon).size_5())
+        };
+        v_flex()
+            .w(px(48.))
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .py_2()
+            .rounded(theme.radius_lg)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.sidebar)
+            .child(tool("act-files", IconName::Files, absinthe_i18n::tr!("activityBar.explorer").into(), Self::show_explorer))
+            .child(tool("act-search", IconName::Search, absinthe_i18n::tr!("activityBar.search_in_project").into(), |t, w, cx| t.show_search(&ShowSearch, w, cx)))
+            .child(div().my_1().h(px(1.)).w(px(20.)).bg(theme.border))
+            .child(tool("act-terminal", IconName::SquareTerminal, absinthe_i18n::tr!("activityBar.new_terminal").into(), |t, w, cx| t.new_terminal(&NewTerminal, w, cx)))
+    }
+
     fn count(&mut self, cx: &mut Context<Self>) {
         self.counts = counts(&self.project.problems());
         cx.notify();
@@ -407,7 +459,7 @@ impl Render for Workbench {
             .bg(cx.theme().background)
             .child(bar)
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
-            .child(div().flex_1().min_h_0().child(self.area.clone()))
+            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
             .child(self.status_bar(cx))
     }
 }
