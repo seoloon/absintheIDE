@@ -2,6 +2,7 @@
 //! backdrop or its × (top right). One stack for every window; each window draws its own.
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::style;
@@ -20,6 +21,8 @@ struct Open {
     /// The panel's width (`w-[min(640px,92vw)]`: 640 at most, 92 % of the window) and padding.
     width: f32,
     padding: f32,
+    /// cscl-ui `CommandPalette`'s modal: 8 % of the window from the top, no × (Escape and the backdrop close it).
+    top: bool,
 }
 
 #[derive(Default)]
@@ -31,7 +34,14 @@ impl Global for Stack {}
 pub fn open(view: AnyView, width: f32, padding: f32, window: &mut Window, cx: &mut App) {
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
-    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding });
+    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding, top: false });
+    cx.refresh_windows();
+}
+
+/// `open` as `CommandPalette` does: near the top, without ×; the view focuses its own field.
+pub fn open_top(view: AnyView, width: f32, window: &mut Window, cx: &mut App) {
+    let focus = cx.focus_handle();
+    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding: 0., top: true });
     cx.refresh_windows();
 }
 
@@ -81,7 +91,8 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .p(px(o.padding))
         .shadow(style::tokens(cx).shadow_float())
         .child(o.view.clone())
-        .child(close_button);
+        .when(!o.top, |s| s.child(close_button));
+    let top = o.top.then(|| window.viewport_size().height * 0.08);
     Some(
         deferred(
             div()
@@ -91,9 +102,12 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
                 .left_0()
                 .size_full()
                 .flex()
-                .items_center()
                 .justify_center()
                 .p_6()
+                .map(|s| match top {
+                    Some(top) => s.items_start().pt(top + px(24.)),
+                    None => s.items_center(),
+                })
                 .bg(gpui_kit::black().opacity(0.6))
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, window, cx| close(window, cx))

@@ -10,6 +10,7 @@ use crate::style;
 pub mod dialog;
 pub mod menu;
 pub mod modal;
+pub mod picker;
 
 /// A Lucide icon at `size` px (the Tauri app's `size={…} strokeWidth={1.75}`).
 pub fn icon(name: IconName, size: f32) -> Icon {

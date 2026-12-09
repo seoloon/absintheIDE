@@ -1269,8 +1269,24 @@ pub fn compare_menu(abs: PathBuf, window: &Window, cx: &App) -> crate::ui::menu:
             }))
             .icon(IconName::GitCommitHorizontal)
             .disabled(!in_repo),
-            // shortcut: the Tauri app lists the branches (and takes a typed commit) in a picker; ported with the history.
-            Entry::item(tr!("compare.a_branch_or_a_commit"), |_, _| {}).icon(IconName::GitBranch).disabled(true),
+            Entry::item(tr!("compare.a_branch_or_a_commit"), with(|w, abs, window, cx| {
+                use crate::ui::picker::{pick, PickItem};
+                let items = w.branches.iter().map(|b| PickItem::new(&b.name, &b.name, if b.head { Some(tr!("compare.current").into()) } else if b.remote.is_some() { Some(tr!("compare.remote").into()) } else { None })).collect();
+                let typed: fn(&str) -> Option<PickItem> = |q| (q.len() >= 4 && q.len() <= 40 && q.chars().all(|c| c.is_ascii_hexdigit())).then(|| PickItem::new(q, format!("Commit {q}"), None));
+                let chosen = pick(tr!("compare.branches").into(), tr!("compare.branch_or_a_commit_hash").into(), items, Some(typed), window, cx);
+                cx.spawn_in(window, async move |w, cx| {
+                    let Ok(Some(rev)) = chosen.await else { return };
+                    w.update_in(cx, |w, window, cx| {
+                        if let Some(path) = w.repo_path(&abs) {
+                            w.open_diff(DiffSide::rev(&rev, &path), DiffSide::Worktree { path: abs }, window, cx);
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }))
+            .icon(IconName::GitBranch)
+            .disabled(!in_repo),
             Entry::Separator,
             Entry::item(tr!("compare.a_file"), with(|_, abs, window, cx| {
                 let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
