@@ -155,6 +155,7 @@ impl TerminalPanel {
     }
 
     fn paste(&self, text: &str) {
+        let text = clean_paste(text);
         if self.term.mode().contains(TermMode::BRACKETED_PASTE) {
             self.write(format!("\x1b[200~{text}\x1b[201~").as_bytes());
         } else {
@@ -192,6 +193,12 @@ struct Look {
 struct Size2 {
     w: Pixels,
     h: Pixels,
+}
+
+/// Pasted text without control characters (ESC included) except tab and line breaks: a paste must not be able to end the
+/// bracketed paste early (`ESC [ 201 ~`) and make the rest run as typed commands.
+fn clean_paste(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r')).collect()
 }
 
 /// The xterm palette: the 16 named colors, the 6×6×6 cube, the grays.
@@ -370,5 +377,16 @@ impl Drop for TerminalPanel {
     fn drop(&mut self) {
         // The panel is closed (or the window): the shell ends with it.
         self.terminals.kill(self.id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paste_cannot_carry_escape_sequences() {
+        assert_eq!(clean_paste("ls\x1b[201~; rm -rf x\x1b[200~"), "ls[201~; rm -rf x[200~");
+        assert_eq!(clean_paste("a\tb\r\nc\x07\x00d\u{9b}e"), "a\tb\r\ncde");
     }
 }
