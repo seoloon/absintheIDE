@@ -1,0 +1,21 @@
+[package]
+name = "absinthe-app"
+description = "AbsintheIDE desktop app, GPUI interface over absinthe-core (replaces the Tauri shell once at parity)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+# Named apart from `absinthe` (src-tauri) until the migration reaches parity (docs/migration-gpui.md).
+name = "absinthe-gpui"
+path = "src/main.rs"
+
+[dependencies]
+absinthe-core = { path = "../core" }
+absinthe-i18n = { path = "../i18n" }
+gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-toml", "tree-sitter-typescript"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
