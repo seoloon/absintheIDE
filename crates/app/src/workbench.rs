@@ -134,12 +134,12 @@ pub fn init(cx: &mut App) {
             None => handle(cx.new(|cx| Notice("?".into(), cx.focus_handle()))),
         }
     });
-    register_panel(cx, "problems", |_, _, cx| {
+    register_panel(cx, "problems", |_, window, cx| {
         let (project, open_file, slot) = {
             let r = cx.global::<Restoring>();
             (r.project.clone(), r.open_file.clone(), r.problems.clone())
         };
-        let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, cx));
+        let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, window, cx));
         *slot.borrow_mut() = Some(PanelId::from(panel.entity_id()));
         handle(panel)
     });
@@ -631,7 +631,7 @@ impl Workbench {
             return;
         }
         let (project, open_file) = (self.project.clone(), self.open_file.clone());
-        let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, cx));
+        let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, window, cx));
         *self.problems.borrow_mut() = Some(PanelId::from(panel.entity_id()));
         add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
     }

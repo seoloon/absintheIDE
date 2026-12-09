@@ -101,6 +101,8 @@ pub struct Problem {
     pub severity: u8,
     pub message: String,
     pub source: String,
+    /// The diagnostic's code (`E0308`, `unused_variables`…), empty when none.
+    pub code: String,
 }
 
 /// What a search reports as it runs.
@@ -268,14 +270,17 @@ impl Project {
                         path: path.clone(),
                         line: start.get("line")?.as_u64()? as u32,
                         column: start.get("character")?.as_u64()? as u32,
-                        severity: d.get("severity").and_then(Value::as_u64).unwrap_or(3) as u8,
+                        // `severityOf`: none is an error.
+                        severity: d.get("severity").and_then(Value::as_u64).unwrap_or(1) as u8,
                         message: d.get("message")?.as_str()?.to_string(),
                         source: d.get("source").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        code: d.get("code").map(|c| c.as_str().map_or_else(|| c.to_string(), str::to_string)).unwrap_or_default(),
                     })
                 })
             })
             .collect();
-        out.sort_by(|a, b| (a.severity, &a.path, a.line).cmp(&(b.severity, &b.path, b.line)));
+        // `projectFiles`: by file, each file's problems by position.
+        out.sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
         out
     }
 
