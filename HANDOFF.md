@@ -210,50 +210,31 @@ Absinthe :
 - Les placeholders des `InputState` sont fixés à leur création : un changement de langue à chaud ne les met pas à jour
   (à noter en `shortcut:` le jour où la langue change à chaud).
 
-## 7. Travail en cours : panneau Docker (écrit, ni branché ni compilé, non commité)
+## 7. Fait dans la session suivante (2026-12-09, soir)
 
-`crates/app/src/workbench/docker_panel.rs` (non suivi par Git) porte `DockerPanel.tsx` et le backend de
-`src-tauri/src/docker.rs` :
-- détection, `Watcher` gardé par le panneau, abonnement au `watch::Receiver` ;
-- journaux (`Follower` lu toutes les 50 ms, 5000 lignes au plus) et stats toutes les 2 s ;
-- onglets, groupes Compose avec les services manquants, menus de conteneur et de groupe ;
-- Compose avec approbation (`compose-approved`, même clé que Tauri), `exec`, `pull` et installation tapés dans un
-  terminal (`typed_terminal`) ;
-- « Démarrer Docker Desktop » ;
-- un test.
+| Commit | Quoi |
+|---|---|
+| `4926b88` | Panneau Docker branché (dock droit 360 px, Ctrl+Maj+O, barre d'activités, palette) ; Ctrl+Maj+J et palette vers Dépendances |
+| `6a5b3e9` | Exécuter les tâches : ▶, Maj+F10, menu, palette (scripts) → terminal au nom de la tâche (`Project::run_task`, `Tasks` du cœur) ; ■ et Ctrl+F2 ; point vert pendant l'exécution |
+| `…` | Ctrl+F (barre de recherche de l'éditeur gpui-component, `searchable(true)`) ; libellés internes gpui-component en français (`locales/ui.yml` vendu, `set_locale`) |
+| `04a0f3e` | Commenter la ligne (Ctrl+/ physique, palette ; `toggle_comment` testé) ; Ctrl+Tab / Ctrl+Maj+Tab |
+| `7d8f175` | Garde-fous de fermeture : onglet modifié / terminal occupé (crochet `CloseGuard` du dock vendu), fenêtre (`on_window_should_close`) et « Fermer le projet » nomment les fichiers non enregistrés |
+| `673717b` | Faire confiance / Retirer la confiance (palette) |
 
-Pour finir :
-1. Branchement. Dans `workbench.rs` :
-   - `mod docker_panel;` ;
-   - `DockerSlot`, `Restoring.docker` et `register_panel(cx, "docker", …)`, sur le modèle de « dependencies » ;
-   - `show_docker`, `docker_shown` et `toggle_docker`, dans le dock **droit** (`DockPlacement::Right`) à **360 px**.
-     Tauri le place dans la colonne de droite (`ui/src/dock/sync.ts`), sans barre d'onglets ;
-   - la liaison Ctrl+Maj+O (`keymap.rs` a déjà `dockerPanel`).
-2. Dans `chrome.rs`, le bouton `act-docker` bascule le panneau. Dans `commands.rs`, `shortcut.dockerPanel` y mène.
-3. Dans `crates/app/Cargo.toml`, ajouter `absinthe-docker = { path = "../docker" }` (et `serde_json` s'il manque).
-4. Ajouter la clé `rs.app.docker.n_containers` (« {count} container(s) » / « {count} conteneur(s) ») dans **les deux**
-   locales. Tauri écrit ce texte en dur.
-5. Compiler. Points à surveiller :
-   - la signature de `engine_call` (closure `AsyncFnOnce` envoyée au runtime ; au besoin, la remplacer par une
-     fonction qui prend un `Box<dyn FnOnce(Engine) -> BoxFuture>`) ;
-   - le `Default` de `DockerSnapshot` (`unwrap_or_default`) ;
-   - `.font_family(".SystemUIFont")` en double dans la note des journaux (garder `Sora`).
-6. Lancer `cargo test -p absinthe-app names_with_shell_syntax` et `cargo test -p absinthe-i18n`.
-7. Vérifier contre Tauri. Docker Desktop est installé mais **arrêté** sur cette machine : comparer l'état « Docker n'est
-   pas démarré ». Ne pas lancer Docker Desktop sans l'accord de l'auteur.
-8. Commiter.
+Pièges vus :
+- `use super::*` dans un module de test importe la macro `test` de gpui (« recursion limit reached while expanding #[test] ») :
+  importer les noms un par un.
+- `shot.ps1` : `t:texte` tape au milieu des clics, `close` envoie `WM_CLOSE` (un clic posté sur la croix ne passe pas par la
+  zone non cliente). Le pilote ne simule pas Maj : `>` devient `<` (passer par l'onglet « Commandes » de la palette).
+- Une tâche lancée par ▶ dans l'instance de test compile dans `D:\DEV\AbsintheIDE\target` (84 Go déjà là avant).
 
-Raccourcis assumés, notés en `shortcut:` dans le fichier :
-- pas de choix de « Machine » (hôte SSH) ;
-- la case « Supprimer aussi ses volumes anonymes » devient le second bouton du dialogue ;
-- l'inspection est affichée en texte brut ;
-- les codes ANSI sont retirés.
-
-Ensuite : SSH, bases de données, débogage, historique et diff, agents, routes Next.js, Cargo, extensions.
+Docker : raccourcis assumés (`shortcut:` dans `docker_panel.rs`) : pas de « Machine » SSH, case « volumes anonymes » en second
+bouton, inspection en texte brut, ANSI retirés. Docker Desktop arrêté ici : seul l'état « pas démarré » a été comparé (6 %, dû
+au décalage de 2 px de la colonne).
 
 ## 8. Reste à faire (ordre conseillé)
 
-1. **Panneaux de l'étape 3 restants**, avec leur fonction (`docs/migration-gpui.md`) : Docker, SSH, bases de données,
+1. **Panneaux de l'étape 3 restants**, avec leur fonction (`docs/migration-gpui.md`) : SSH, bases de données,
    débogage, historique et diff (le diff débloque « Ouvrir le diff » de Git et « Comparer » des branches et des stash),
    agents, routes Next.js, Cargo, extensions. Les entrées de la barre d'activités et de la palette existent (inertes).
 2. Sortie : les sorties Git, Agents et Absinthe sont vides (rien n'est capté dans l'app GPUI).
