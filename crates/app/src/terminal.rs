@@ -382,7 +382,8 @@ impl Drop for TerminalPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: it brings GPUI's own `test` attribute, which shadows the standard one.
+    use super::clean_paste;
 
     #[test]
     fn a_paste_cannot_carry_escape_sequences() {
