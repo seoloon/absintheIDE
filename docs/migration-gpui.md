@@ -13,6 +13,34 @@
   pas seulement du moteur web. Un port GPUI naïf peut retrouver le même appétit.
 - Conséquence : **l'étape 0 est un point de passage obligatoire**, pas une formalité.
 
+## Mesures de l'étape 0 (2026-12-09, Windows, build release sans LTO, instance isolée)
+
+Deux métriques coexistent, **elles ne se comparent pas** : la jauge de l'IDE (`status.rs`, `PrivateUsage` : mémoire
+privée *engagée*) et l'ADR 0006 (« mémoire de travail privée », colonne « Mémoire » du Gestionnaire des tâches).
+
+| Scénario (instance neuve, 25-40 s de repos) | WebView, ADR (WS privé) | WebView, jauge de l'IDE | Total ADR |
+|---|---|---|---|
+| Accueil seul | 126 Mo | 281 Mo | 135 Mo |
+| 1 fenêtre, `big.rs` 100 000 lignes, 1 terminal (scénario de l'ADR 0006) | 130 Mo | **251 Mo** | 179 Mo (ADR : 153 ; budget 300) |
+| Projet `AbsintheIDE` (rust-analyzer chargé) | 150 Mo | 248 Mo | — |
+| Spike GPUI (4 panneaux, 10 000 lignes, sans LSP ni terminal) | — | 156 à 181 Mo (process unique, GPU compris) | 98 à 125 Mo |
+
+Lecture :
+- **Une instance neuve respecte encore l'ADR 0006** (130 Mo de WebView, total 179 Mo, budget 300). Dans la jauge de l'IDE
+  elle affiche ~250 Mo, **pas 500**. Les ~250 Mo manquants de la session de l'auteur viennent donc de l'*état accumulé*
+  (durée de la session, nombre de fenêtres / fichiers / terminaux / agents, fuite éventuelle du renderer), pas du moteur web.
+- Ventilation d'une instance neuve (jauge) : processus GPU 97-160 Mo (la plus grosse part, dont l'essentiel est de la
+  mémoire engagée mais peu résidente : 28-39 Mo de WS), renderer 60-85 Mo, navigateur ~40 Mo, utilitaires ~20 Mo.
+- **Gain réaliste de GPUI à contenu comparable : ~70 à 100 Mo dans la jauge (≈ 30-40 %), ~30 Mo en mémoire de travail.**
+  Pas un facteur 5. Il ne résout pas à lui seul le 500 Mo de l'auteur : un état qui grossit en JS grossirait aussi en Rust.
+- Hors périmètre « Interface » mais énorme : `rust-analyzer` sur ce dépôt = **3,5 Go** de mémoire de travail privée
+  (4,2 Go engagés) ; suivi à part (`ra-memory.mjs`), aucun framework d'interface n'y change rien.
+
+**Conséquence pour la décision.** Avant tout port, trouver ce qui fait passer 250 Mo (neuf) à ~500 Mo (session de l'auteur) :
+reproduire sa session (nombre de fenêtres, fichiers ouverts, terminaux, agents, durée) et mesurer la croissance. Si c'est une
+fuite ou un état non libéré, c'est un correctif de quelques jours sur `phase7-finition` et le go GPUI doit se justifier par
+d'autres raisons (latence, rendu, maîtrise), pas par la RAM.
+
 ## Ce qui est réutilisé, ce qui est réécrit
 
 | Élément | Taille | Sort |
