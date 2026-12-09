@@ -111,6 +111,16 @@ impl TerminalPanel {
         Ok(cx.new(|cx| Self::attach(terminals, id, cx)))
     }
 
+    /// Its shell runs a command (closing would stop it).
+    pub fn busy(&self) -> bool {
+        !self.terminals.running_children(&[self.id]).is_empty()
+    }
+
+    /// The tab's name.
+    pub fn name(&self) -> String {
+        self.title.clone().unwrap_or_else(absinthe_core::terminal::default_shell_name)
+    }
+
     /// The terminal of a task the core started (`Project::run_task`).
     pub fn open_task(project: &Project, id: TermId, name: String, cx: &mut App) -> Entity<Self> {
         let terminals = project.shell().terminals.clone();

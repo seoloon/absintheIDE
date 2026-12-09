@@ -566,15 +566,8 @@ impl Workbench {
             })
             .icon(IconName::LayoutDashboard),
         );
-        // shortcut: the Tauri app asks first when a document is unsaved or a process runs; the GPUI editor doesn't track
-        // unsaved changes yet (editor port).
-        items.push(
-            Entry::item(tr!("builtin.close_project"), move |window, cx| {
-                windows::open_home(shell.clone(), cx);
-                window.remove_window();
-            })
-            .icon(IconName::FolderX),
-        );
+        let closing = this.clone();
+        items.push(Entry::item(tr!("builtin.close_project"), move |window, cx| drop(closing.update(cx, |w, cx| w.close_window(true, window, cx)))).icon(IconName::FolderX));
         items
     }
 }

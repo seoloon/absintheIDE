@@ -631,7 +631,7 @@ impl TabGroupSkin {
                                                 let panel_id = panel.panel_id(cx);
                                                 move |_, window, cx| {
                                                     cx.stop_propagation();
-                                                    group.close(panel_id, window, cx);
+                                                    super::close_tabs(&group, vec![panel_id], window, cx);
                                                 }
                                             }),
                                     )
@@ -658,7 +658,7 @@ impl TabGroupSkin {
                                 let id = panel.panel_id(cx);
                                 move |_, window, cx| {
                                     cx.stop_propagation();
-                                    group.close(id, window, cx);
+                                    super::close_tabs(&group, vec![id], window, cx);
                                 }
                             })
                             .on_click({
@@ -844,7 +844,7 @@ impl TabGroupRenderer for TabGroupSkin {
                             return;
                         };
                         let panel = panel.panel_id(cx);
-                        group.close(panel, window, cx);
+                        super::close_tabs(&group, vec![panel], window, cx);
                     }
                 })
             })

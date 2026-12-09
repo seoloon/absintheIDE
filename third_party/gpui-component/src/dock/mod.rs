@@ -70,6 +70,19 @@ pub struct TabMenu(pub std::rc::Rc<dyn Fn(&TabGroupContext, usize, gpui::Point<g
 
 impl gpui::Global for TabMenu {}
 
+/// Absinthe: closing tabs (`closePanelSafely`): the app asks first when that would lose work, then closes them itself.
+pub struct CloseGuard(pub std::rc::Rc<dyn Fn(&TabGroupContext, Vec<PanelId>, &mut Window, &mut App)>);
+
+impl gpui::Global for CloseGuard {}
+
+/// Closes `ids` of `group` through the app's [`CloseGuard`] when it has one.
+pub fn close_tabs(group: &TabGroupContext, ids: Vec<PanelId>, window: &mut Window, cx: &mut App) {
+    match cx.try_global::<CloseGuard>().map(|g| g.0.clone()) {
+        Some(guard) => guard(group, ids, window, cx),
+        None => ids.into_iter().for_each(|id| group.close(id, window, cx)),
+    }
+}
+
 /// A dock that the user opened or closed with one of [`DockSkin`]'s controls:
 /// the collapse button in a tab bar, the strip of a collapsed bottom dock, or
 /// a resize handle dragged past the closed strip and released.

@@ -44,7 +44,7 @@ fn items(group: &TabGroupContext, ix: usize, cx: &App) -> Vec<Entry> {
     items.push(Entry::Separator);
     let close = |which: Vec<_>| {
         let group = group.clone();
-        move |window: &mut Window, cx: &mut App| which.iter().for_each(|id| group.close(*id, window, cx))
+        move |window: &mut Window, cx: &mut App| gpui_kit::component::dock::close_tabs(&group, which.clone(), window, cx)
     };
     let others: Vec<_> = ids.iter().copied().filter(|i| *i != id).collect();
     let right: Vec<_> = ids[ix + 1..].to_vec();

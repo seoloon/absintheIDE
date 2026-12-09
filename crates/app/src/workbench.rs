@@ -120,7 +120,48 @@ fn handle<P: Panel>(panel: Entity<P>) -> Arc<dyn BasePanelView> {
     Arc::new(PanelHandle::new(panel))
 }
 
+/// What closing a panel would lose (`panel_close_risk`): an editor's unsaved changes, a terminal's running command.
+fn close_risk(panel: &Arc<dyn BasePanelView>, cx: &App) -> Option<crate::ui::dialog::Confirm> {
+    use absinthe_i18n::tr;
+    use crate::ui::dialog::Confirm;
+    if let Ok(e) = panel.view().downcast::<EditorPanel>() {
+        let e = e.read(cx);
+        return e.unsaved().then(|| Confirm { title: tr!("closePanel.close_without_saving", name = e.name().as_ref()).into(), body: Some(tr!("closePanel.unsaved_changes_will_be_lost").into()), confirm_label: tr!("closePanel.close_without_saving_2").into(), ..Default::default() });
+    }
+    if let Ok(t) = panel.view().downcast::<TerminalPanel>() {
+        let t = t.read(cx);
+        return t.busy().then(|| Confirm { title: tr!("closePanel.close_terminal", name = t.name().as_str()).into(), body: Some(tr!("closePanel.a_command_is_running_it").into()), confirm_label: tr!("closePanel.stop_and_close").into(), ..Default::default() });
+    }
+    None
+}
+
+/// `closePanelSafely` for every way a tab closes: the safe ones close, each one at risk asks first.
+fn close_guarded(group: &gpui_kit::component::dock::TabGroupContext, ids: Vec<PanelId>, window: &mut Window, cx: &mut App) {
+    let mut asks = Vec::new();
+    for id in ids {
+        match group.panels().iter().find(|p| p.panel_id(cx) == id).and_then(|p| close_risk(p, cx)) {
+            Some(c) => asks.push((id, c)),
+            None => group.close(id, window, cx),
+        }
+    }
+    if asks.is_empty() {
+        return;
+    }
+    let group = group.clone();
+    window
+        .spawn(cx, async move |cx| {
+            for (id, c) in asks {
+                let Ok(asked) = cx.update(|window, cx| crate::ui::dialog::confirm(c, window, cx)) else { return };
+                if asked.await == Ok(crate::ui::dialog::Answer::Yes) {
+                    cx.update(|window, cx| group.close(id, window, cx)).ok();
+                }
+            }
+        })
+        .detach();
+}
+
 pub fn init(cx: &mut App) {
+    cx.set_global(gpui_kit::component::dock::CloseGuard(Rc::new(close_guarded)));
     // Backquote needs AltGr on AZERTY: the second binding is the one that works on every layout.
     cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench")),
         KeyBinding::new("ctrl-k", CommandPalette, Some("Workbench")), KeyBinding::new("ctrl-p", QuickOpen, Some("Workbench")),
@@ -288,6 +329,8 @@ pub struct Workbench {
     pub(super) chosen: Option<String>,
     /// The tasks started from this window, the last one last (■ stops it when the chosen one doesn't run).
     started: Vec<String>,
+    /// The user chose to close despite unsaved files: the window closes without asking again.
+    leaving: bool,
     /// The palette, while open, and the focus it gives back when it closes.
     palette: Option<Entity<crate::palette::Palette>>,
     palette_return: Option<FocusHandle>,
@@ -382,7 +425,20 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), palette: None, palette_return: None, _palette: None };
+        // The window's close button and Alt+F4: unsaved files ask first.
+        let asking = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            asking
+                .update(cx, |w, cx| {
+                    if w.leaving || w.unsaved(cx).is_empty() {
+                        return true;
+                    }
+                    w.close_window(false, window, cx);
+                    false
+                })
+                .unwrap_or(true)
+        });
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -567,7 +623,7 @@ impl Workbench {
         let active_id = active.as_ref().map(|p| p.panel_id(cx));
         let close = |which: Vec<PanelId>, window: &mut Window, cx: &mut Context<Self>| {
             if let Some(g) = &group {
-                which.iter().for_each(|id| g.close(*id, window, cx));
+                gpui_kit::component::dock::close_tabs(g, which, window, cx);
             }
         };
         match act {
@@ -609,10 +665,7 @@ impl Workbench {
                 }
             }
             Act::OpenProject => self.open_folder(&OpenFolder, window, cx),
-            Act::CloseProject => {
-                windows::open_home(self.project.shell().clone(), cx);
-                window.remove_window();
-            }
+            Act::CloseProject => self.close_window(true, window, cx),
             Act::ResetLayout => self.reset_layout(window, cx),
             Act::Home => windows::open_home(self.project.shell().clone(), cx),
             Act::NewWindow => self.new_window(cx),
@@ -918,6 +971,43 @@ impl Workbench {
         if let Some(panel) = panel.upgrade() {
             self.area.update(cx, |a, cx| a.remove_panel(panel, window, cx));
         }
+    }
+
+    /// The window's unsaved files (`confirmLoss`'s `dirty`).
+    fn unsaved(&self, cx: &App) -> Vec<String> {
+        let editors = self.editors.borrow();
+        let mut names: Vec<String> = editors.values().filter_map(|(_, e)| e.upgrade()).filter(|e| e.read(cx).unsaved()).map(|e| e.read(cx).name().to_string()).collect();
+        names.sort();
+        names
+    }
+
+    /// Closes the window (back to the home when `home`), asking first when files are unsaved (`confirmLoss`).
+    // shortcut: the Tauri app also names the processes still running in the project's terminals; the window's own
+    // terminals are not listed here yet (each tab asks when closed).
+    pub(super) fn close_window(&mut self, home: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let dirty = self.unsaved(cx);
+        let shell = self.project.shell().clone();
+        let leave = move |window: &mut Window, cx: &mut App| {
+            if home {
+                windows::open_home(shell.clone(), cx);
+            }
+            window.remove_window();
+        };
+        if dirty.is_empty() {
+            return leave(window, cx);
+        }
+        let body = dirty.iter().map(|d| absinthe_i18n::tr!("openProject.not_saved", d = d.as_str()).to_string()).collect::<Vec<_>>().join("\n");
+        let c = crate::ui::dialog::Confirm { title: absinthe_i18n::tr!("openProject.close_the_project_anyway").into(), body: Some(body), confirm_label: absinthe_i18n::tr!("openProject.close_without_saving").into(), ..Default::default() };
+        let asked = crate::ui::dialog::confirm(c, window, cx);
+        let wb = cx.weak_entity();
+        window
+            .spawn(cx, async move |cx| {
+                if asked.await == Ok(crate::ui::dialog::Answer::Yes) {
+                    wb.update(cx, |w, _| w.leaving = true).ok();
+                    cx.update(|window, cx| leave(window, cx)).ok();
+                }
+            })
+            .detach();
     }
 
     /// (1-based position of this window among its project's open windows, how many there are).

@@ -212,6 +212,15 @@ impl EditorPanel {
         (at.line + 1, at.character + 1, indent, self.line_ending, language_name(&self.path))
     }
 
+    /// Changes not written to the file (typed changes not yet given to the core count).
+    pub fn unsaved(&self) -> bool {
+        self.dirty || self.syncing.is_some()
+    }
+
+    pub fn name(&self) -> SharedString {
+        self.name.clone()
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
