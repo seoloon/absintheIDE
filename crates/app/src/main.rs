@@ -4,6 +4,7 @@ mod editor;
 mod explorer;
 mod home;
 mod home_dialogs;
+mod output;
 mod keymap;
 mod palette;
 mod problems;

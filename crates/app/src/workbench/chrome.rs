@@ -464,14 +464,17 @@ impl Workbench {
                         .into_any_element(),
                 };
                 let project = self.project.clone();
-                // shortcut: a click shows the server's log in « Sortie » in the Tauri app; the output panel arrives at step 3.
+                let wb = cx.entity().downgrade();
+                let (shown_key, shown_wb) = (key.clone(), wb.clone());
                 button(&format!("status-server-{key}"))
                     .tip(Side::Top, absinthe_i18n::tr!("serverStatus.show_output_2", value = id, value2 = label), None::<&str>)
+                    .on_click(move |_, window, cx| drop(shown_wb.update(cx, |w, cx| w.show_output(Some(shown_key.clone()), window, cx))))
                     .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                        let (project, key) = (project.clone(), key.clone());
+                        let (project, key, wb) = (project.clone(), key.clone(), wb.clone());
+                        let output = key.clone();
                         let items = vec![
                             Entry::item(absinthe_i18n::tr!("serverStatus.restart"), move |_, _| project.restart_server(&key)).icon(IconName::RotateCw),
-                            Entry::item(absinthe_i18n::tr!("serverStatus.show_output"), |_, _| {}).icon(IconName::ScrollText),
+                            Entry::item(absinthe_i18n::tr!("serverStatus.show_output"), move |window, cx| drop(wb.update(cx, |w, cx| w.show_output(Some(output.clone()), window, cx)))).icon(IconName::ScrollText),
                         ];
                         menu::show(items, e.position, false, window, cx);
                         cx.stop_propagation();

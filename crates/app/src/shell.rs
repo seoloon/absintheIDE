@@ -33,6 +33,8 @@ struct Events {
     /// Each running server's state (`id@root`); a stopped one leaves (`ServerStatus.tsx`).
     servers: Mutex<std::collections::BTreeMap<String, absinthe_core::events::LspState>>,
     listeners: Mutex<Vec<UnboundedSender<()>>>,
+    /// Told the key of each server whose log grew (`lspLog`).
+    log_listeners: Mutex<Vec<UnboundedSender<String>>>,
 }
 
 impl EventSink for Events {
@@ -52,6 +54,10 @@ impl EventSink for Events {
                 } else {
                     all.insert(server, state);
                 }
+            }
+            CoreEvent::LspLog { server, .. } => {
+                self.log_listeners.lock().unwrap().retain(|l| l.unbounded_send(server.clone()).is_ok());
+                return;
             }
             _ => return,
         }
@@ -297,6 +303,18 @@ impl Project {
     pub fn servers(&self) -> Vec<(String, absinthe_core::events::LspState)> {
         let all = self.shell.events.servers.lock().unwrap();
         all.iter().filter(|(k, _)| k.split_once('@').is_some_and(|(_, root)| Path::new(root).starts_with(&self.root))).map(|(k, s)| (k.clone(), s.clone())).collect()
+    }
+
+    /// A server's log as the core keeps it (`lsp_log`, its last 256 KiB).
+    pub fn server_log(&self, key: &str) -> String {
+        key.parse().map(|k| self.shell.lsp.log(&k)).unwrap_or_default()
+    }
+
+    /// A receiver that gets the key of each server whose log grew.
+    pub fn logs_changed(&self) -> UnboundedReceiver<String> {
+        let (tx, rx) = unbounded();
+        self.shell.events.log_listeners.lock().unwrap().push(tx);
+        rx
     }
 
     /// « Redémarrer » a server (its key, `id@root`).

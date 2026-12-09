@@ -54,6 +54,8 @@ pub enum Act {
     Problems,
     /// « Réglages », on a tab.
     Settings(crate::settings::Tab),
+    /// « Sortie », on an entry (`selectOutput`) when given.
+    Output(Option<&'static str>),
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -135,7 +137,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "db.console", Some(tr!("builtin.databases_new_sql_console").to_string()), tr!("builtin.databases").to_string(), L(I::Database), None, pending);
     add(!ctx.restricted, "deps.check", Some(tr!("builtin.dependencies_check_for_updates").to_string()), tr!("builtin.dependencies").to_string(), L(I::CloudDownload), None, pending);
     add(true, "shortcut.problems", None, tr!("builtin.view").to_string(), L(I::CircleAlert), Some("problems"), Act::Problems);
-    add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, pending);
+    add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, Act::Output(None));
     add(true, "view.routes", Some(tr!("builtin.next_js_routes").to_string()), tr!("builtin.view").to_string(), L(I::Route), None, pending);
     add(true, "view.debug", Some(tr!("builtin.run_and_debug").to_string()), tr!("builtin.view").to_string(), L(I::Bug), None, pending);
     add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, pending);
@@ -160,7 +162,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
         add(ctx.repo, id, Some(title.into()), "Git".into(), L(icon), None, pending);
     }
     add(ctx.repo, "git.branch", Some(tr!("builtin.git_new_branch").to_string()), "Git".into(), L(I::GitBranchPlus), None, pending);
-    add(ctx.repo, "git.output", Some(tr!("builtin.open_git_output").to_string()), "Git".into(), L(I::Braces), None, pending);
+    add(ctx.repo, "git.output", Some(tr!("builtin.open_git_output").to_string()), "Git".into(), L(I::Braces), None, Act::Output(Some("Git")));
     // Tâches
     add(ctx.chosen_task, "task.run", None, tr!("builtin.tasks").to_string(), L(I::Play), Some("runTask"), pending);
     // Agents

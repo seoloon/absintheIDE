@@ -41,6 +41,9 @@ actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCom
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
 
+/// The output panel of a window, once there is one.
+type OutputSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::output::OutputPanel>)>>>;
+
 /// The search panel of a window, once there is one.
 type SearchSlot = Rc<RefCell<Option<(PanelId, WeakEntity<SearchPanel>)>>>;
 
@@ -61,6 +64,7 @@ struct Restoring {
     problems: Rc<RefCell<Option<PanelId>>>,
     explorer: ExplorerSlot,
     settings: SettingsSlot,
+    output: OutputSlot,
     profile: Profile,
 }
 
@@ -166,6 +170,15 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "output", |_, _, cx| {
+        let (project, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.project.clone(), r.output.clone())
+        };
+        let panel = cx.new(|cx| crate::output::OutputPanel::new(project, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
+    });
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -186,6 +199,7 @@ pub struct Workbench {
     search: SearchSlot,
     explorer: ExplorerSlot,
     settings: SettingsSlot,
+    output: OutputSlot,
     profile: Profile,
     /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
     pub(super) git: Option<absinthe_git::status::Status>,
@@ -254,8 +268,8 @@ impl Workbench {
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
-        let (search, problems, explorer, settings): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot) = Default::default();
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), profile: profile.clone() });
+        let (search, problems, explorer, settings, output): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot, OutputSlot) = Default::default();
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -303,7 +317,7 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, profile, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, profile, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -525,6 +539,7 @@ impl Workbench {
             Act::NewTerminal => self.new_terminal(&NewTerminal, window, cx),
             Act::Search => self.show_search(&ShowSearch, window, cx),
             Act::Problems => self.show_problems(window, cx),
+            Act::Output(entry) => self.show_output(entry.map(str::to_string), window, cx),
             Act::Settings(tab) => self.show_settings(tab, window, cx),
             Act::Pending => {}
         }
@@ -659,6 +674,27 @@ impl Workbench {
     fn count(&mut self, cx: &mut Context<Self>) {
         self.counts = counts(&self.project.problems());
         cx.notify();
+    }
+
+    /// Shows « Sortie » (the one already open, or a new one at the bottom), on `entry` when given.
+    pub(super) fn show_output(&mut self, entry: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.output.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(id, p)| Some((id, p.upgrade()?)));
+        let panel = match shown {
+            Some((id, panel)) => {
+                self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+                panel
+            }
+            None => {
+                let project = self.project.clone();
+                let panel = cx.new(|cx| crate::output::OutputPanel::new(project, cx));
+                *self.output.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+                add(&self.area, panel.clone(), DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
+                panel
+            }
+        };
+        if let Some(entry) = entry {
+            panel.update(cx, |p, cx| p.select(entry, cx));
+        }
     }
 
     /// Shows the problems list (the one already open, or a new one at the bottom).
