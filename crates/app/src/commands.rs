@@ -60,6 +60,7 @@ pub enum Act {
     Output(Option<&'static str>),
     Deps,
     Docker,
+    RunTask,
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -168,7 +169,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(ctx.repo, "git.branch", Some(tr!("builtin.git_new_branch").to_string()), "Git".into(), L(I::GitBranchPlus), None, Act::Git("branch"));
     add(ctx.repo, "git.output", Some(tr!("builtin.open_git_output").to_string()), "Git".into(), L(I::Braces), None, Act::Output(Some("Git")));
     // Tâches
-    add(ctx.chosen_task, "task.run", None, tr!("builtin.tasks").to_string(), L(I::Play), Some("runTask"), pending);
+    add(ctx.chosen_task, "task.run", None, tr!("builtin.tasks").to_string(), L(I::Play), Some("runTask"), Act::RunTask);
     // Agents
     add(true, "shortcut.agentsDashboard", None, "Agents".into(), L(I::Sparkles), Some("agentsDashboard"), pending);
     add(true, "shortcut.askAgent", None, "Agents".into(), L(I::MessageSquarePlus), Some("askAgent"), pending);

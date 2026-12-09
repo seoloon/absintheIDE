@@ -135,7 +135,10 @@ impl Workbench {
             }));
 
         // The run configuration (`DebugToolbar`): its menu, ▶, the insect, ■.
-        let task = self.chosen_script(cx).map(|s| s.label);
+        let chosen = self.chosen_script(cx);
+        let running = chosen.as_ref().is_some_and(|s| self.project.task_running(&s.id).is_some());
+        let stoppable = self.stop_target(cx).is_some();
+        let task = chosen.map(|s| s.label);
         let name = task.clone().unwrap_or_else(|| absinthe_i18n::tr!("debugToolbar.no_configuration").to_string());
         // `iconBtn`: 28 px, dimmed to 40 % and inert when disabled.
         let run_icon = |id: &'static str, path: &'static str, color: Hsla, label: String, shortcut: String, disabled: bool| {
@@ -172,15 +175,15 @@ impl Workbench {
                     .rounded(px(8.))
                     .text_size(px(12.5))
                     .hover(|s| s.bg(theme.list_hover))
-                    .tip(Side::Bottom, format!("{name} — {}", absinthe_i18n::tr!("debugToolbar.run_configuration")), None::<&str>)
-                    .child(svg().path("brand/run-config.svg").size(px(14.)).flex_shrink_0().text_color(t.syntax_type))
+                    .tip(Side::Bottom, format!("{name} — {}", if running { absinthe_i18n::tr!("debugToolbar.running") } else { absinthe_i18n::tr!("debugToolbar.run_configuration") }), None::<&str>)
+                    .map(|s| if running { s.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(theme.primary)) } else { s.child(svg().path("brand/run-config.svg").size(px(14.)).flex_shrink_0().text_color(t.syntax_type)) })
                     .child(div().min_w_0().truncate().child(name.clone()))
                     .child(chevron()),
                 true,
                 move |_, cx| this.upgrade().map(|w| w.read(cx).run_items(&this, cx)).unwrap_or_default(),
             ))
-            // shortcut: ▶ and the insect start the chosen task or the debugger in the Tauri app; the GPUI app has no task
-            // runner nor debugger yet (step 3), so they only show.
+            // shortcut: the insect starts the debugger in the Tauri app; the GPUI app has no debugger yet (step 3), so it only
+            // shows. ▶ without a task runs the chosen launch configuration, which comes with it.
             // Restricted mode: shown, inert, dimmed, their tooltip says why (`blocked`).
             .child(run_icon(
                 "run",
@@ -188,10 +191,11 @@ impl Workbench {
                 if blocked { theme.muted_foreground } else { theme.primary },
                 if blocked { restricted_label.clone() } else { task.as_ref().map_or_else(|| absinthe_i18n::tr!("debugToolbar.run_without_debugging").to_string(), |n| absinthe_i18n::tr!("runWidget.run_named", name = n.as_str()).to_string()) },
                 keymap::label(if task.is_some() { "runTask" } else { "debugRun" }),
-                blocked,
-            ))
+                blocked || task.is_none(),
+            )
+            .when(!blocked && task.is_some(), |b| b.on_click(cx.listener(|this, _, window, cx| this.run_task(None, window, cx)))))
             .child(run_icon("debug", "brand/bug.svg", theme.muted_foreground, if blocked { restricted_label.clone() } else { absinthe_i18n::tr!("debugToolbar.debug_2").to_string() }, keymap::label("debugStart"), blocked))
-            .child(run_icon("stop", "brand/stop.svg", theme.danger, absinthe_i18n::tr!("debugToolbar.stop").to_string(), keymap::label("stopTask"), true));
+            .child(run_icon("stop", "brand/stop.svg", theme.danger, absinthe_i18n::tr!("debugToolbar.stop").to_string(), keymap::label("stopTask"), !stoppable).when(stoppable, |b| b.on_click(cx.listener(|this, _, _, cx| this.stop_task(cx)))));
 
         // The palette's visible entry: centred in the free space, which still drags the window.
         let palette = h_flex().flex_1().min_w(px(240.)).justify_center().child(
@@ -622,9 +626,13 @@ impl Workbench {
         items.push(Entry::Separator);
         let task = self.chosen_script(cx);
         if let Some(task) = &task {
-            items.push(Entry::item(tr!("debugToolbar.run", display = display(task).as_str()), |_, _| {}).icon(IconName::Play).shortcut(format!("{}+F10", tr!("keys.shift"))));
+            let label = tr!("debugToolbar.run", display = display(task).as_str());
+            let label = if self.restricted { tr!("projectStore.restricted_label", label = label.as_str()).to_string() } else { label.to_string() };
+            let this = this.clone();
+            items.push(Entry::item(label, move |window, cx| drop(this.update(cx, |w, cx| w.run_task(None, window, cx)))).icon(IconName::Play).shortcut(keymap::label("runTask")).disabled(self.restricted));
         }
-        items.push(Entry::item(tr!("debugToolbar.stop"), |_, _| {}).icon(IconName::Square).shortcut(keymap::label("stopTask")).disabled(true));
+        let stop = this.clone();
+        items.push(Entry::item(tr!("debugToolbar.stop"), move |_, cx| drop(stop.update(cx, |w, cx| w.stop_task(cx)))).icon(IconName::Square).shortcut(keymap::label("stopTask")).disabled(self.stop_target(cx).is_none()));
         items.push(Entry::Separator);
         if task.is_some() {
             items.push(Entry::item(tr!("debugToolbar.save_as_configuration"), |_, _| {}).icon(IconName::Save));

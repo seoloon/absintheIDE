@@ -67,6 +67,8 @@ pub struct TerminalPanel {
     term: Term<Proxy>,
     processor: Processor<StdSyncHandler>,
     size: (usize, usize),
+    /// A task's name (its tab says it, as `add_titled_panel` does); the shell's otherwise.
+    title: Option<String>,
     focus: FocusHandle,
     _reader: Task<()>,
 }
@@ -109,6 +111,16 @@ impl TerminalPanel {
         Ok(cx.new(|cx| Self::attach(terminals, id, cx)))
     }
 
+    /// The terminal of a task the core started (`Project::run_task`).
+    pub fn open_task(project: &Project, id: TermId, name: String, cx: &mut App) -> Entity<Self> {
+        let terminals = project.shell().terminals.clone();
+        cx.new(|cx| {
+            let mut panel = Self::attach(terminals, id, cx);
+            panel.title = Some(name);
+            panel
+        })
+    }
+
     fn attach(terminals: Arc<Terminals>, id: TermId, cx: &mut Context<Self>) -> Self {
         let term = Term::new(Config { scrolling_history: SCROLLBACK, ..Config::default() }, &Size { cols: 80, lines: 24 }, Proxy { terminals: terminals.clone(), id });
         let (tx, mut rx) = unbounded();
@@ -134,7 +146,7 @@ impl TerminalPanel {
                 }
             }
         });
-        Self { terminals, id, term, processor: Processor::default(), size: (80, 24), focus: cx.focus_handle(), _reader: reader }
+        Self { terminals, id, term, processor: Processor::default(), size: (80, 24), title: None, focus: cx.focus_handle(), _reader: reader }
     }
 
     fn write(&self, bytes: &[u8]) {
@@ -438,7 +450,7 @@ impl BasePanel for TerminalPanel {
 
 impl Panel for TerminalPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui_kit::component::h_flex().gap_2().child(crate::ui::icon(gpui_kit::assets::IconName::Terminal, 14.).flex_shrink_0()).child(absinthe_core::terminal::default_shell_name())
+        gpui_kit::component::h_flex().gap_2().child(crate::ui::icon(gpui_kit::assets::IconName::Terminal, 14.).flex_shrink_0()).child(self.title.clone().unwrap_or_else(|| absinthe_core::terminal::default_shell_name()))
     }
 }
 

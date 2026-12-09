@@ -7,7 +7,7 @@ use absinthe_core::changeset::diff;
 use absinthe_core::document::{DocId, DocSnapshot, Update};
 use absinthe_core::events::{CoreEvent, EventSink};
 use absinthe_core::fs::{DirEntry, Fs, LocalFs};
-use absinthe_core::ids::WindowId;
+use absinthe_core::ids::{TermId, WindowId};
 use absinthe_core::terminal::Terminals;
 use absinthe_core::ids::WorkspaceId;
 use absinthe_core::persist::{RecentProject, Store};
@@ -80,6 +80,8 @@ pub struct Shell {
     pub fs: Arc<dyn Fs>,
     pub store: Store,
     pub terminals: Arc<Terminals>,
+    /// The projects' running tasks (▶ of the title row).
+    tasks: Arc<absinthe_project::tasks::Tasks>,
     app: Mutex<App>,
     trust: Arc<Mutex<Trust>>,
     events: Arc<Events>,
@@ -152,7 +154,7 @@ impl Shell {
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }), Arc::new(NoEdits), trusted);
-        let shell = Arc::new(Self { rt, fs, trust, store, terminals, events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()) });
+        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()) });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -405,6 +407,48 @@ impl Project {
     pub fn detect(&self) -> impl std::future::Future<Output = Option<absinthe_project::detect::ProjectProfile>> + use<> {
         let (fs, root) = (self.shell.fs.clone(), self.root.clone());
         self.shell.spawn(async move { absinthe_project::detect::detect(fs.as_ref(), &root).await })
+    }
+
+    /// « Exécuter » (`task_run`): the task `id` (a detected script, or `run:<name>`) in a new terminal of the core; one
+    /// already running is stopped first (the window asked). A `run.toml` configuration not allowed yet comes back to be shown.
+    /// Answers the terminal and the task's name.
+    pub fn run_task(&self, profile: absinthe_project::detect::ProjectProfile, id: String) -> impl std::future::Future<Output = Result<(TermId, String), String>> + use<> {
+        use absinthe_project::tasks::{prepare, Prepared};
+        let (shell, ws, root) = (self.shell.clone(), self.workspace, self.root.clone());
+        let running = self.shell.spawn(async move {
+            let runs = if id.starts_with("run:") { absinthe_project::run_config::RunConfigs::load(shell.fs.as_ref(), &root).await?.runs } else { Vec::new() };
+            let trust = shell.trust.lock().unwrap().clone();
+            let cmd = match prepare(&shell.store, &trust, &root, &profile, &runs, &id)? {
+                // shortcut: the run menu lists the detected scripts only (not `.absinthe/run.toml`), so nothing asks to be
+                // allowed yet; show and approve the command (`approve` in RunWidget.tsx) once those configurations are listed.
+                Prepared::Confirm { command, .. } => return Err(absinthe_i18n::tr!("runWidget.allow_to_run", name = command.name.as_str()).into()),
+                Prepared::Run(c) => c,
+            };
+            if let Some(term) = shell.tasks.running(ws, &cmd.id) {
+                let _ = shell.terminals.stop(term);
+            }
+            let term = shell.tasks.run(&shell.terminals, shell.events.clone(), ws, &cmd)?;
+            Ok((term, cmd.name))
+        });
+        async move { running.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
+    /// The task's terminal while its process runs (an ended one is marked so, as `watch_exit` does).
+    pub fn task_running(&self, id: &str) -> Option<TermId> {
+        let term = self.shell.tasks.running(self.workspace, id)?;
+        if matches!(self.shell.terminals.exit_status(term), Ok(None)) {
+            return Some(term);
+        }
+        self.shell.tasks.ended(&*self.shell.events, self.workspace, id, term);
+        None
+    }
+
+    /// « Arrêter » (`Ctrl+F2`): the task and every process it started; its terminal stays.
+    pub fn stop_task(&self, id: &str) {
+        if let Some(term) = self.task_running(id) {
+            let terminals = self.shell.terminals.clone();
+            drop(self.shell.spawn(async move { tokio::task::spawn_blocking(move || terminals.stop(term)).await }));
+        }
     }
 
     /// The checked-out branch, from `.git/HEAD` (a worktree's `.git` file points to its own folder).

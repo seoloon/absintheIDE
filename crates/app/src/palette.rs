@@ -344,8 +344,8 @@ impl Palette {
                     let detail = [tool, s.cwd.clone()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
                     let command = s.command.clone();
                     let copy = command.clone();
-                    // shortcut: running a task needs the task runner of the GPUI app (step 3): the palette closes.
-                    let run = self.closing(|_, _, _| {});
+                    let id = s.id.clone();
+                    let run = self.closing(move |w, window, cx| w.run_task(Some(id.clone()), window, cx));
                     let copy_run = self.closing(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())));
                     let run2 = run.clone();
                     Row {

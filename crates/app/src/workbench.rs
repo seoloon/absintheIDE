@@ -40,7 +40,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, RunTask, StopTask]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -131,6 +131,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-g", ShowGit, Some("Workbench")),
         KeyBinding::new("ctrl-shift-j", ShowDeps, Some("Workbench")),
         KeyBinding::new("ctrl-shift-o", ShowDocker, Some("Workbench")),
+        KeyBinding::new("shift-f10", RunTask, Some("Workbench")),
+        KeyBinding::new("ctrl-f2", StopTask, Some("Workbench")),
     ]);
     // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
     if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
@@ -282,6 +284,8 @@ pub struct Workbench {
     place: Rc<()>,
     /// The run configuration chosen in the title row (a script's id); the first one when none is.
     pub(super) chosen: Option<String>,
+    /// The tasks started from this window, the last one last (■ stops it when the chosen one doesn't run).
+    started: Vec<String>,
     /// The palette, while open, and the focus it gives back when it closes.
     palette: Option<Entity<crate::palette::Palette>>,
     palette_return: Option<FocusHandle>,
@@ -376,7 +380,7 @@ impl Workbench {
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -621,6 +625,7 @@ impl Workbench {
             Act::Settings(tab) => self.show_settings(tab, window, cx),
             Act::Deps => self.show_deps(window, cx),
             Act::Docker => self.show_docker(window, cx),
+            Act::RunTask => self.run_task(None, window, cx),
             Act::Pending => {}
         }
     }
@@ -736,6 +741,70 @@ impl Workbench {
         match shown {
             Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
             _ => self.show_docker(window, cx),
+        }
+    }
+
+    /// ▶ (`Maj+F10`, the palette): the task `id`, else the chosen one, in a new terminal at the bottom. Already running:
+    /// asks to restart it. Restricted mode: the reason, not a run.
+    pub(crate) fn run_task(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ui::dialog::{self, Answer, Confirm};
+        if self.restricted {
+            return dialog::fail(absinthe_core::trust::restricted_reason(), window, cx);
+        }
+        let Some(profile) = self.profile.read(cx).clone() else { return };
+        let Some(script) = id.and_then(|id| profile.scripts.iter().find(|s| s.id == id).cloned()).or_else(|| self.chosen_script(cx)) else { return };
+        let asked = self.project.task_running(&script.id).map(|_| {
+            let c = Confirm { title: absinthe_i18n::tr!("runWidget.is_already_running", display = script.label.as_str()).into(), body: Some(absinthe_i18n::tr!("runWidget.stop_it_and_run_it").into()), confirm_label: absinthe_i18n::tr!("runWidget.rerun").into(), primary: true, ..Default::default() };
+            dialog::confirm(c, window, cx)
+        });
+        let (project, wb, id) = (self.project.clone(), cx.weak_entity(), script.id.clone());
+        window
+            .spawn(cx, async move |cx| {
+                if let Some(asked) = asked {
+                    if asked.await != Ok(Answer::Yes) {
+                        return;
+                    }
+                }
+                let started = project.run_task(profile, id.clone()).await;
+                wb.update_in(cx, |w, window, cx| match started {
+                    Ok((term, name)) => {
+                        let panel = TerminalPanel::open_task(&w.project, term, name, cx);
+                        add(&w.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
+                        w.started.retain(|t| t != &id);
+                        w.started.push(id.clone());
+                        w.watch_task(id, cx);
+                    }
+                    Err(e) => dialog::fail(e, window, cx),
+                })
+                .ok();
+            })
+            .detach();
+    }
+
+    /// Redraws the run island when the task ends (its dot, ■).
+    fn watch_task(&mut self, id: String, cx: &mut Context<Self>) {
+        cx.notify();
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let Ok(running) = this.update(cx, |w, _| w.project.task_running(&id).is_some()) else { return };
+            if !running {
+                this.update(cx, |_, cx| cx.notify()).ok();
+                return;
+            }
+        })
+        .detach();
+    }
+
+    /// What ■ stops (`stopTarget`): the chosen task when it runs, else the last one started that still runs.
+    pub(super) fn stop_target(&self, cx: &App) -> Option<String> {
+        let chosen = self.chosen_script(cx).map(|s| s.id).filter(|id| self.project.task_running(id).is_some());
+        chosen.or_else(|| self.started.iter().rev().find(|id| self.project.task_running(id).is_some()).cloned())
+    }
+
+    /// ■ (`Ctrl+F2`).
+    pub(super) fn stop_task(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.stop_target(cx) {
+            self.project.stop_task(&id);
         }
     }
 
@@ -938,6 +1007,8 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &ShowGit, window, cx| this.show_git(window, cx)))
             .on_action(cx.listener(|this, _: &ShowDeps, window, cx| this.show_deps(window, cx)))
             .on_action(cx.listener(|this, _: &ShowDocker, window, cx| this.show_docker(window, cx)))
+            .on_action(cx.listener(|this, _: &RunTask, window, cx| this.run_task(None, window, cx)))
+            .on_action(cx.listener(|this, _: &StopTask, _, cx| this.stop_task(cx)))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
             .line_height(relative(1.5))
