@@ -33,8 +33,33 @@ struct Events {
     /// Each running server's state (`id@root`); a stopped one leaves (`ServerStatus.tsx`).
     servers: Mutex<std::collections::BTreeMap<String, absinthe_core::events::LspState>>,
     listeners: Mutex<Vec<UnboundedSender<()>>>,
-    /// Told the key of each server whose log grew (`lspLog`).
+    /// Told the key of each server whose log grew (`lspLog`), « Git » when a project's Git output did.
     log_listeners: Mutex<Vec<UnboundedSender<String>>>,
+    /// « Sortie › Git » of each workspace: each write's command and git's answer, without passwords.
+    git_logs: Mutex<HashMap<WorkspaceId, String>>,
+}
+
+/// « Sortie › Git » keeps its last 1 MB (`push_capped`).
+const GIT_LOG_CAP: usize = 1 << 20;
+
+impl Events {
+    /// An operation in « Sortie › Git »: its command, then git's output (`logged`), redacted.
+    fn git_log(&self, ws: WorkspaceId, command: &str, text: &str) {
+        let line = absinthe_git::refs::redact(&format!("$ {command}\n{text}{}", if text.ends_with('\n') || text.is_empty() { "" } else { "\n" }));
+        {
+            let mut logs = self.git_logs.lock().unwrap();
+            let log = logs.entry(ws).or_default();
+            log.push_str(&line);
+            if log.len() > GIT_LOG_CAP {
+                let mut cut = log.len() - GIT_LOG_CAP;
+                while !log.is_char_boundary(cut) {
+                    cut += 1;
+                }
+                log.drain(..cut);
+            }
+        }
+        self.log_listeners.lock().unwrap().retain(|l| l.unbounded_send("Git".into()).is_ok());
+    }
 }
 
 impl EventSink for Events {
@@ -314,6 +339,11 @@ impl Project {
     }
 
     /// A server's log as the core keeps it (`lsp_log`, its last 256 KiB).
+    /// « Sortie › Git » of the project so far.
+    pub fn git_output(&self) -> String {
+        self.shell.events.git_logs.lock().unwrap().get(&self.workspace).cloned().unwrap_or_default()
+    }
+
     pub fn server_log(&self, key: &str) -> String {
         key.parse().map(|k| self.shell.lsp.log(&k)).unwrap_or_default()
     }
@@ -677,9 +707,17 @@ impl Project {
     pub fn git_apply(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<String, absinthe_git::errors::GitError>> + use<> {
         use absinthe_git::errors::GitError;
         let repo = self.git_repo();
+        let (events, ws) = (self.shell.events.clone(), self.workspace);
         let running = self.shell.spawn(async move {
             let repo = repo.await.ok_or(GitError::NotARepo)?;
-            repo.apply(op, tokio_util::sync::CancellationToken::new()).await.map_err(GitError::redacted)
+            let command = repo.command_line(&op).await.unwrap_or_else(|_| "git".into());
+            let result = repo.apply(op, tokio_util::sync::CancellationToken::new()).await.map_err(GitError::redacted);
+            let text = match &result {
+                Ok(out) => out.clone(),
+                Err(e) => describe(e.clone()),
+            };
+            events.git_log(ws, &command, &text);
+            result
         });
         async move { running.await.unwrap_or(Err(GitError::Cancelled)) }
     }

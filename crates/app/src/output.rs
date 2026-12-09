@@ -80,9 +80,10 @@ impl OutputPanel {
     /// A server's log, read again (only a server's: the other outputs are not kept by the GPUI app yet).
     fn reload(&mut self, cx: &mut Context<Self>) {
         let text = match self.read.as_deref() {
-            // shortcut: Git's output, the agents' stderr and the IDE's log file are not captured by the GPUI app yet
-            // (Git and agents come with step 3, the log file with its logging); they show « Aucune sortie ».
-            Some(GIT_OUTPUT | AGENTS_OUTPUT | IDE_OUTPUT) | None => String::new(),
+            Some(GIT_OUTPUT) => self.project.git_output(),
+            // shortcut: the agents' stderr and the IDE's log file are not captured by the GPUI app yet (agents come
+            // with step 3, the log file with its logging); they show « Aucune sortie ».
+            Some(AGENTS_OUTPUT | IDE_OUTPUT) | None => String::new(),
             Some(key) => self.project.server_log(key),
         };
         self.cleared = self.cleared.min(text.len());
