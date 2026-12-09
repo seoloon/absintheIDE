@@ -535,6 +535,7 @@ impl Render for Workbench {
             .child(self.status_bar(window, cx))
             .relative()
             .children(crate::ui::menu::overlay(window, cx))
+            .children(crate::ui::dialog::overlay(window, cx))
     }
 }
 

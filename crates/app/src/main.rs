@@ -93,6 +93,7 @@ fn main() {
         design(settings.theme, cx);
         editor::bind_keys(cx);
         ui::menu::bind_keys(cx);
+        ui::dialog::bind_keys(cx);
         workbench::group::install(cx);
         workbench::tab_menu::install(cx);
         workbench::init(cx);

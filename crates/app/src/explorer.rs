@@ -144,7 +144,8 @@ impl Render for Explorer {
                         cx.stop_propagation();
                         this.selected = Some(path.clone());
                         cx.notify();
-                        crate::ui::menu::show(this.row_menu(&path, is_dir), e.position, false, window, cx);
+                        let items = this.row_menu(&path, is_dir, cx.weak_entity());
+                        crate::ui::menu::show(items, e.position, false, window, cx);
                     }
                 }))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -227,7 +228,7 @@ impl Render for Explorer {
 impl Explorer {
     /// The right click on a row (`FileTree.tsx`): create, compare (a file), copy the path, show it in Windows' explorer,
     /// a terminal, rename and move to the trash.
-    fn row_menu(&self, path: &std::path::Path, is_dir: bool) -> Vec<Entry> {
+    fn row_menu(&self, path: &std::path::Path, is_dir: bool, this: WeakEntity<Self>) -> Vec<Entry> {
         use absinthe_i18n::tr;
         let root = self.project.root.clone();
         // shortcut: creating, renaming and the trash need the tree's inline name field and the confirmation dialog, ported
@@ -265,7 +266,42 @@ impl Explorer {
         if path != root {
             items.push(Entry::Separator);
             items.push(Entry::item(tr!("fileTree.rename"), |_, _| {}).icon(IconName::Pencil));
-            items.push(Entry::item(tr!("fileTree.move_to_trash"), |_, _| {}).svg("brand/trash-2.svg").danger());
+            let gone = path.to_path_buf();
+            items.push(
+                Entry::item(tr!("fileTree.move_to_trash"), move |window, cx| {
+                    let name = gone.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let asked = crate::ui::dialog::confirm(
+                        crate::ui::dialog::Confirm {
+                            title: tr!("fileTree.move_to_the_trash", value = name),
+                            body: is_dir.then(|| tr!("fileTree.the_folder_and_everything_in").to_string()),
+                            confirm_label: tr!("fileTree.move_to_trash").to_string(),
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                    let (this, gone) = (this.clone(), gone.clone());
+                    window.spawn(cx, async move |cx| {
+                        if asked.await != Ok(crate::ui::dialog::Answer::Yes) {
+                            return;
+                        }
+                        let Some(trashing) = this.update(cx, |t, _| t.project.trash(&gone)).ok() else { return };
+                        let done = trashing.await;
+                        this.update_in(cx, |t, window, cx| {
+                            if let Some(Err(e)) = done {
+                                crate::ui::dialog::fail(format!("{} : {e}", gone.display()), window, cx);
+                            }
+                            if let Some(parent) = gone.parent() {
+                                t.load(parent.to_path_buf(), cx);
+                            }
+                        })
+                        .ok();
+                    })
+                    .detach();
+                })
+                .svg("brand/trash-2.svg")
+                .danger(),
+            );
         }
         items
     }

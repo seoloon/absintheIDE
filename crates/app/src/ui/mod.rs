@@ -8,6 +8,7 @@ use gpui_kit::*;
 
 use crate::style;
 
+pub mod dialog;
 pub mod menu;
 
 /// A Lucide icon at `size` px (the Tauri app's `size={…} strokeWidth={1.75}`).

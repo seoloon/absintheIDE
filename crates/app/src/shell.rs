@@ -308,6 +308,17 @@ impl Project {
         self.shell.spawn(async move { fs.read_dir(&dir).await })
     }
 
+    /// « Mettre à la corbeille »: a path of the project, to the system's trash.
+    pub fn trash(&self, path: &Path) -> impl std::future::Future<Output = Option<std::io::Result<()>>> + use<> {
+        let (fs, path, inside) = (self.shell.fs.clone(), path.to_path_buf(), path.starts_with(&self.root) && path != self.root);
+        self.shell.spawn(async move {
+            if !inside {
+                return Err(std::io::Error::other("outside the project"));
+            }
+            fs.remove_to_trash(&path).await
+        })
+    }
+
     /// Opens (or finds) the project's document for `path`; its text as the core holds it.
     pub fn open_doc(&self, path: PathBuf) -> impl std::future::Future<Output = Option<Result<DocSnapshot, Failure>>> + use<> {
         let this = self.clone();
