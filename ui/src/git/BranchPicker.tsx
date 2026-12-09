@@ -3,6 +3,7 @@ import { DropdownMenu, useDialogs, type MenuEntry } from "@coresys/cscl-ui";
 import { core, type GitBranch } from "../lib/core";
 import { useWorkbench } from "../workbench/context";
 import { useRunOp } from "./confirmLoss";
+import { branchTree } from "./branchTree.ts";
 import { useGit } from "./gitStore";
 import { repoAbsolute, useCompareFiles } from "./compare";
 import { ArrowRightLeft, Cloud, GitBranchIcon, GitBranchPlus, GitCompareArrows, GitGraph, GitMerge, Pencil, Trash2 } from "lucide-react";
@@ -55,8 +56,8 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
     { type: "item", icon: GitBranchPlus, key: "new", label: tr("branchPicker.new_branch_2"), onSelect: () => void create() },
     { type: "separator", key: "s0" },
     { type: "label", key: "l", label: branches.length ? tr("branchPicker.local_branches") : tr("branchPicker.loading_branches") },
-    ...locals.map((b): MenuEntry => ({
-      type: "submenu", icon: GitBranchIcon, key: `l:${b.name}`, label: b.head ? tr("branchPicker.current_name", { name: b.name }) : b.name,
+    ...branchTree(locals, "l", (b, name): MenuEntry => ({
+      type: "submenu", icon: GitBranchIcon, key: `l:${b.name}`, label: b.head ? tr("branchPicker.current_name", { name }) : name,
       items: [
         ...(b.head ? [] : [{ type: "item", icon: ArrowRightLeft, key: "co", label: tr("branchPicker.switch"), onSelect: () => void run({ kind: "checkout", target: b.name, create: null }) } as MenuEntry]),
         ...joins(b.name),
@@ -67,11 +68,11 @@ export function BranchPicker({ trigger, align }: { trigger: (open: (e: MouseEven
       ],
     })),
     ...(remotes.length ? [{ type: "label", key: "r", label: tr("branchPicker.remote_branches") } as MenuEntry] : []),
-    ...remotes.map((b): MenuEntry => {
+    ...branchTree(remotes, "r", (b, name): MenuEntry => {
       const local = b.name.slice(b.remote!.length + 1);
       const exists = locals.some((l) => l.name === local);
       return {
-        type: "submenu", icon: Cloud, key: `r:${b.name}`, label: b.name,
+        type: "submenu", icon: Cloud, key: `r:${b.name}`, label: name,
         items: [
           { type: "item", icon: ArrowRightLeft, key: "co", label: exists ? tr("branchPicker.switch_to", { local }) : tr("branchPicker.switch_new_branch", { local }), onSelect: () => void run(exists ? { kind: "checkout", target: local, create: null } : { kind: "checkout", target: b.name, create: local }) },
           ...joins(b.name),

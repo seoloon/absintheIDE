@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## 0.1.0-beta.3 — 2026-12-08
+
+- fix(projet): « Dans cette fenetre » ne ferme plus l'application
+- fix(macos): PATH du shell de l'utilisateur au demarrage (Rust introuvable)
+
 ## 0.1.0-beta.2 — 2026-12-07
 
 - docs: README a jour (phase 6), nouvelle capture, depot range

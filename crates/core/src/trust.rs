@@ -297,7 +297,7 @@ mod tests {
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
         for (p, t) in [(&a, 1), (&b, 2)] {
             std::fs::create_dir_all(p).unwrap();
-            store.push_recent(RecentProject { path: p.display().to_string(), name: "p".into(), opened_at: t }).unwrap();
+            store.push_recent(RecentProject { path: p.display().to_string(), name: "p".into(), opened_at: t , folder: None }).unwrap();
         }
         let mut trust = resolved(Trust::load(&store));
         assert!(trust.is_trusted(&a) && trust.is_trusted(&b), "{trust:?}");

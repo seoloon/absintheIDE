@@ -18,6 +18,9 @@ pub struct RecentProject {
     pub path: String,
     pub name: String,
     pub opened_at: u64,
+    /// The home screen's folder it was filed under.
+    #[serde(default)]
+    pub folder: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -222,20 +225,33 @@ impl Store {
         })
     }
 
-    /// Most recent first, one entry per path, at most 20.
+    /// Most recent first, one entry per path, at most 20 outside folders (a filed project is never dropped).
     pub fn push_recent(&self, p: RecentProject) -> io::Result<()> {
         let mut v = self.load_recent();
+        let folder = v.iter().find(|r| r.path == p.path).and_then(|r| r.folder.clone());
         v.retain(|r| r.path != p.path);
-        v.insert(0, p);
-        v.truncate(MAX_RECENT);
-        write_atomic_sync(&self.recent_file(), &serde_json::to_vec_pretty(&v).map_err(io::Error::other)?)
+        v.insert(0, RecentProject { folder, ..p });
+        let mut loose = 0;
+        v.retain(|r| r.folder.is_some() || { loose += 1; loose <= MAX_RECENT });
+        self.write_recent(&v)
+    }
+
+    pub fn set_recent_folder(&self, paths: &[String], folder: Option<String>) -> io::Result<()> {
+        let folder = folder.map(|f| f.trim().to_string()).filter(|f| !f.is_empty());
+        let mut v = self.load_recent();
+        v.iter_mut().filter(|r| paths.contains(&r.path)).for_each(|r| r.folder = folder.clone());
+        self.write_recent(&v)
+    }
+
+    fn write_recent(&self, v: &[RecentProject]) -> io::Result<()> {
+        write_atomic_sync(&self.recent_file(), &serde_json::to_vec_pretty(v).map_err(io::Error::other)?)
     }
 
     /// Takes `path` off the recent projects (the folder itself is untouched).
     pub fn forget_recent(&self, path: &str) -> io::Result<()> {
         let mut v = self.load_recent();
         v.retain(|r| r.path != path);
-        write_atomic_sync(&self.recent_file(), &serde_json::to_vec_pretty(&v).map_err(io::Error::other)?)
+        self.write_recent(&v)
     }
 }
 
@@ -287,10 +303,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
         for p in ["/a", "/b"] {
-            store.push_recent(RecentProject { path: p.into(), name: p.into(), opened_at: 1 }).unwrap();
+            store.push_recent(RecentProject { path: p.into(), name: p.into(), opened_at: 1 , folder: None }).unwrap();
         }
         store.forget_recent("/a").unwrap();
         assert_eq!(store.load_recent().iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["/b"]);
+    }
+
+    #[test]
+    fn a_filed_project_keeps_its_folder_and_is_never_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let project = |path: String| RecentProject { name: path.clone(), path, opened_at: 1, folder: None };
+        store.push_recent(project("/kept".into())).unwrap();
+        store.set_recent_folder(&["/kept".into()], Some(" CoreSys ".into())).unwrap();
+        for i in 0..25 {
+            store.push_recent(project(format!("/p{i}"))).unwrap();
+        }
+        assert_eq!(store.load_recent().len(), 21);
+        store.push_recent(project("/kept".into())).unwrap();
+        assert_eq!(store.load_recent()[0].folder.as_deref(), Some("CoreSys"));
+        store.set_recent_folder(&["/kept".into()], Some("  ".into())).unwrap();
+        assert_eq!(store.load_recent()[0].folder, None);
     }
 
     #[test]
@@ -298,9 +331,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
         for i in 0..25 {
-            store.push_recent(RecentProject { path: format!("/p{i}"), name: format!("p{i}"), opened_at: i }).unwrap();
+            store.push_recent(RecentProject { path: format!("/p{i}"), name: format!("p{i}"), opened_at: i , folder: None }).unwrap();
         }
-        store.push_recent(RecentProject { path: "/p10".into(), name: "p10".into(), opened_at: 99 }).unwrap();
+        store.push_recent(RecentProject { path: "/p10".into(), name: "p10".into(), opened_at: 99 , folder: None }).unwrap();
         let r = store.load_recent();
         assert_eq!(r.len(), 20);
         assert_eq!(r[0].path, "/p10");

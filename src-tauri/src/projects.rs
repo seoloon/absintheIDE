@@ -36,6 +36,13 @@ pub async fn forget_recent_project(core: State<'_, Core>, path: String) -> Resul
     tauri::async_runtime::spawn_blocking(move || store.forget_recent(&path)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
+/// Files a recent project under a folder of the home screen (`None`: out of any).
+#[tauri::command]
+pub async fn set_recent_folder(core: State<'_, Core>, paths: Vec<String>, folder: Option<String>) -> Result<(), String> {
+    let store = core.store.clone();
+    tauri::async_runtime::spawn_blocking(move || store.set_recent_folder(&paths, folder)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
 /// How long opening a project waits for the trusted folders to resolve (an offline share: opened in restricted mode,
 /// trusted once it answers).
 const RESOLVE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
@@ -101,7 +108,7 @@ pub async fn open_project(app: AppHandle, path: String, window: Option<WindowId>
     let breakpoints = core.breakpoints.clone();
     let layout = tauri::async_runtime::spawn_blocking(move || {
         let opened_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let _ = store.push_recent(RecentProject { path: recent_root, name: recent_name, opened_at });
+        let _ = store.push_recent(RecentProject { path: recent_root, name: recent_name, opened_at, folder: None });
         breakpoints.load(ws, &layout_root);
         store.load_layout(&layout_root)
     })
@@ -259,6 +266,14 @@ pub async fn close_project(app: AppHandle, window: WindowId, force: bool) -> Res
 pub struct CloseCheck {
     dirty: Vec<String>,
     running: Vec<String>,
+}
+
+/// What closing the project would lose; nothing closes (« Dans cette fenêtre »: `open_project` then closes it, keeping
+/// the window).
+#[tauri::command]
+pub async fn workspace_losses(app: AppHandle, workspace: WorkspaceId) -> CloseCheck {
+    let (dirty, running) = crate::close_check(&app, &[workspace]).await;
+    CloseCheck { dirty, running }
 }
 
 /// `force: false` → returns what would be lost (nothing closes if non-empty); `force: true` closes.

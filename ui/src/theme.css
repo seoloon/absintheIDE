@@ -14,3 +14,9 @@
    scrollbar, 10 px) and set over its 6 px right padding and the panel's edge, so the rows end where the mockup puts
    them, with or without the scrollbar. */
 .scroll-in-padding { scrollbar-gutter: stable; margin-right: -4px; }
+
+/* cscl-ui submenus sit in a scrolling box that clips their own submenus (branch folders). Only a box capped to the
+   window needs to scroll. shortcut: a folder taller than the window still clips them; upgrade in cscl-ui. */
+[role="menu"] > div.overflow-y-auto:not([style*="max-height"]) {
+  overflow: visible;
+}
