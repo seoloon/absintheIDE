@@ -163,8 +163,9 @@ pub struct Workbench {
     search: SearchSlot,
     explorer: ExplorerSlot,
     profile: Profile,
-    /// The checked-out branch, read once.
-    branch: Option<String>,
+    /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
+    pub(super) git: Option<absinthe_git::status::Status>,
+    _git: Subscription,
     /// (errors, warnings) of the project, for the status bar.
     counts: (usize, usize),
     _counting: Task<()>,
@@ -182,6 +183,8 @@ pub struct Workbench {
     _memory: Task<()>,
     /// This window's place among its project's windows (`OpenWindows`).
     place: Rc<()>,
+    /// The run configuration chosen in the title row (a script's id); the first one when none is.
+    pub(super) chosen: Option<String>,
 }
 
 /// The windows of each project, in the order they opened: « fenêtre 1/2 », « 2 fenêtres ».
@@ -222,10 +225,7 @@ impl Workbench {
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
         if !restored {
-            let panel = cx.new(|cx| Explorer::new(project.clone(), open_file.clone(), profile.clone(), cx));
-            *explorer.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
-            add(&area, panel, DockPlacement::Left, Some(px(254.)), window, cx);
-            add(&area, cx.new(Welcome::new), DockPlacement::Center, None, window, cx);
+            default_layout(&area, &project, &open_file, &profile, &explorer, window, cx);
         }
 
         let layout = cx.subscribe(&area, |this: &mut Self, _, ev: &DockEvent, cx| {
@@ -245,7 +245,11 @@ impl Workbench {
                 }
             }
         });
-        let branch = project.branch();
+        let git = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            if window.is_window_active() {
+                this.read_git(cx);
+            }
+        });
         cx.observe(&profile, |_, _, cx| cx.notify()).detach();
         // The status bar's memory, every 3 s as in the Tauri app (`core.appMemory`).
         let polling = cx.spawn(async move |this, cx| loop {
@@ -261,9 +265,27 @@ impl Workbench {
             }
             cx.background_executor().timer(Duration::from_secs(3)).await;
         });
+        cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        Self { project, area, editors, open_file, problems, search, explorer, profile, branch, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place }
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, profile, git: None, _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None };
+        this.read_git(cx);
+        this
+    }
+
+    fn read_git(&mut self, cx: &mut Context<Self>) {
+        let reading = self.project.git_status();
+        cx.spawn(async move |this, cx| {
+            let status = reading.await;
+            this.update(cx, |this, cx| {
+                if this.git != status {
+                    this.git = status;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
@@ -427,8 +449,15 @@ impl Workbench {
     }
 
     /// The project's menu (`TitleRow.tsx`): open a project, recent projects, close.
-    fn project_menu(&mut self, _at: Point<Pixels>, _window: &mut Window, cx: &mut Context<Self>) {
-        windows::pick_and_open(self.project.shell().clone(), None, cx);
+    fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.area.update(cx, |a, cx| {
+            for at in [DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
+                a.remove_dock(at, window, cx);
+            }
+            a.set_center(gpui_kit::component::dock::DockLayout::tabs(), window, cx);
+        });
+        *self.problems.borrow_mut() = None;
+        default_layout(&self.area, &self.project, &self.open_file, &self.profile, &self.explorer, window, cx);
     }
 
     fn count(&mut self, cx: &mut Context<Self>) {
@@ -495,6 +524,8 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::palette))
             .on_action(cx.listener(Self::show_search))
             .size_full()
+            // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
+            .line_height(relative(1.5))
             .bg(cx.theme().title_bar)
             .child(bar)
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
@@ -503,4 +534,22 @@ impl Render for Workbench {
             .relative()
             .children(crate::ui::menu::overlay(window, cx))
     }
+}
+
+/// The layout of a project opened for the first time (and « Réinitialiser la disposition »): the explorer, then welcome.
+fn default_layout(area: &Entity<DockArea>, project: &Project, open_file: &OpenFile, profile: &Profile, explorer: &ExplorerSlot, window: &mut Window, cx: &mut App) {
+    let panel = cx.new(|cx| Explorer::new(project.clone(), open_file.clone(), profile.clone(), cx));
+    *explorer.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+    add(area, panel, DockPlacement::Left, Some(px(254.)), window, cx);
+    add(area, cx.new(Welcome::new), DockPlacement::Center, None, window, cx);
+}
+
+/// Each window's dock, for the tab bars' actions (`GroupActions`), which only know their group.
+#[derive(Default)]
+pub struct Areas(pub HashMap<AnyWindowHandle, WeakEntity<DockArea>>);
+
+impl Global for Areas {}
+
+pub fn area_of(window: &Window, cx: &App) -> Option<Entity<DockArea>> {
+    cx.try_global::<Areas>()?.0.get(&window.window_handle())?.upgrade()
 }

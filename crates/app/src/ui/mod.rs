@@ -43,12 +43,13 @@ pub fn keys(label: &str, cx: &App) -> Div {
 }
 
 /// The tooltip of the Tauri app: the label, then the shortcut in the muted color.
-pub fn tip(label: impl Into<SharedString>, shortcut: Option<&'static str>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+pub fn tip(label: impl Into<SharedString>, shortcut: Option<impl Into<SharedString>>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let label: SharedString = label.into();
+    let shortcut: Option<SharedString> = shortcut.map(Into::into);
     move |window, cx| {
-        let label = label.clone();
+        let (label, shortcut) = (label.clone(), shortcut.clone());
         Tooltip::element(move |_, cx| {
-            h_flex().gap_2().child(label.clone()).when_some(shortcut, |s, k| s.child(div().text_color(cx.theme().muted_foreground).child(k)))
+            h_flex().gap_2().child(label.clone()).when_some(shortcut.clone(), |s, k| s.child(div().text_color(cx.theme().muted_foreground).child(k)))
         })
         .build(window, cx)
     }

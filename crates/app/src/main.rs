@@ -64,6 +64,7 @@ impl gpui_kit::AssetSource for Assets {
             "brand/run-config.svg" => Ok(Some(include_bytes!("../assets/brand/run-config.svg").as_slice().into())),
             "brand/play.svg" => Ok(Some(include_bytes!("../assets/brand/play.svg").as_slice().into())),
             "brand/stop.svg" => Ok(Some(include_bytes!("../assets/brand/stop.svg").as_slice().into())),
+            "brand/bug.svg" => Ok(Some(include_bytes!("../assets/brand/bug.svg").as_slice().into())),
             // Lucide as the Tauri app draws it: a 1.75 stroke (`strokeWidth={1.75}`); `icons-2/` keeps the original 2 (window buttons).
             _ => match path.strip_prefix("icons-2/") {
                 Some(name) => gpui_kit::assets::AllAssets.load(&format!("icons/{name}")),

@@ -592,7 +592,8 @@ impl TabGroupSkin {
                             .when(
                                 !collapsed
                                     && self.shared.close_button_visible.get()
-                                    && group.is_panel_closable(panel.panel_id(cx), cx),
+                                    // Absinthe: dockview keeps every tab's close button, the last tab of the centre too.
+                                    && panel.closable(cx),
                                 |this| {
                                     // Absinthe: Tab.tsx's close button, 16 px, its X (12 px) shown on hover; an unsaved
                                     // panel shows a dot there until hovered.

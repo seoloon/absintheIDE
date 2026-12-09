@@ -286,6 +286,23 @@ impl Project {
         None
     }
 
+    /// The repository's status (`git status`), as the Tauri app reads it: none in restricted mode (a repository's config
+    /// can name programs), without git or outside a repository.
+    pub fn git_status(&self) -> impl std::future::Future<Output = Option<absinthe_git::status::Status>> + use<> {
+        let (root, trusted) = (self.root.clone(), self.is_trusted());
+        let user = self.shell.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+        let modules = self.shell.store.data_dir().join("servers");
+        let reading = self.shell.spawn(async move {
+            if !trusted {
+                return None;
+            }
+            let found = absinthe_git::locate::find_git(user.as_deref(), &modules).await.ok()?;
+            let repo = absinthe_git::Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program }), &root).await.ok()??;
+            repo.status().await.ok()
+        });
+        async move { reading.await.flatten() }
+    }
+
     pub fn read_dir(&self, dir: &Path) -> impl std::future::Future<Output = Option<std::io::Result<Vec<DirEntry>>>> + use<> {
         let (fs, dir) = (self.shell.fs.clone(), dir.to_path_buf());
         self.shell.spawn(async move { fs.read_dir(&dir).await })

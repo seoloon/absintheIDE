@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{CommandPalette, NewTerminal, Workbench};
+use crate::ui::menu::{self, Entry};
 use crate::ui::{self, icon, tip};
 use crate::welcome::mark;
 use crate::{style, windows};
@@ -71,7 +72,7 @@ impl Workbench {
                     .justify_center()
                     .rounded(px(8.))
                     .hover(|s| s.bg(theme.list_hover))
-                    .tooltip(tip(absinthe_i18n::tr!("titleRow.open_home"), None))
+                    .tooltip(tip(absinthe_i18n::tr!("titleRow.open_home"), None::<&str>))
                     .on_click({
                         let shell = shell.clone();
                         move |_, _, cx| windows::open_home(shell.clone(), cx)
@@ -79,8 +80,8 @@ impl Workbench {
                     .child(mark(px(24.), theme.foreground, theme.primary)),
             )
             .child(div().mx(px(6.)).child(ui::rule_v(18., cx)))
-            .child(
-                h_flex()
+            .child({
+                let trigger = h_flex()
                     .id("project")
                     .h_7()
                     .min_w_0()
@@ -91,24 +92,25 @@ impl Workbench {
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .hover(|s| s.bg(theme.list_hover))
-                    .tooltip(tip(self.project.root.display().to_string(), None))
-                    .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| this.project_menu(ev.position(), window, cx)))
+                    .tooltip(tip(self.project.root.display().to_string(), None::<&str>))
                     .child(div().min_w_0().truncate().child(self.project.name.clone()))
-                    .child(chevron()),
-            )
-            .children(self.branch.clone().map(|branch| {
+                    .child(chevron());
+                let this = cx.weak_entity();
+                menu::dropdown(trigger, true, move |_, cx| this.upgrade().map(|w| w.read(cx).project_items(&this)).unwrap_or_default())
+            })
+            .children(self.branch_name("titleRow").map(|branch| {
                 Self::row_button("branch", cx)
-                    .tooltip(tip(absinthe_i18n::tr!("titleRow.branch_switch_create_merge", branch = branch.as_str()), None))
+                    .tooltip(tip(absinthe_i18n::tr!("titleRow.branch_switch_create_merge", branch = branch.as_str()), None::<&str>))
                     .child(icon(IconName::GitBranch, 14.).flex_shrink_0())
                     .child(div().max_w(px(200.)).truncate().child(branch))
                     .child(icon(IconName::ChevronDown, 14.).flex_shrink_0())
             }));
 
         // The run configuration (`DebugToolbar`): its menu, ▶, the insect, ■.
-        let task = self.profile.read(cx).as_ref().and_then(|p| p.scripts.first()).map(|s| s.label.clone());
+        let task = self.chosen_script(cx).map(|s| s.label);
         let name = task.clone().unwrap_or_else(|| absinthe_i18n::tr!("debugToolbar.no_configuration").to_string());
-        let run_icon = |id: &'static str, path: Option<&'static str>, lucide: Option<IconName>, color: Hsla, label: &str| {
-            let label = label.to_string();
+        // `iconBtn`: 28 px, dimmed to 40 % and inert when disabled.
+        let run_icon = |id: &'static str, path: &'static str, color: Hsla, label: String, shortcut: String, disabled: bool| {
             div()
                 .id(id)
                 .flex()
@@ -118,19 +120,17 @@ impl Workbench {
                 .justify_center()
                 .rounded(px(8.))
                 .text_color(color)
-                .hover(|s| s.bg(theme.list_hover))
-                .tooltip(tip(label, None))
-                .map(|s| match (path, lucide) {
-                    (Some(p), _) => s.child(svg().path(p).size_4().text_color(color)),
-                    (None, Some(i)) => s.child(icon(i, 16.)),
-                    _ => s,
-                })
+                .when(disabled, |s| s.opacity(0.4))
+                .when(!disabled, |s| s.hover(|s| s.bg(theme.list_hover)))
+                .tooltip(tip(label, Some(shortcut)))
+                .child(svg().path(path).size_4().text_color(color))
         };
+        let this = cx.weak_entity();
         let run = Self::island(cx)
             .flex_shrink(1.)
             .px(px(6.))
             .gap(px(2.))
-            .child(
+            .child(menu::dropdown(
                 h_flex()
                     .id("run-config")
                     .h_7()
@@ -142,14 +142,18 @@ impl Workbench {
                     .rounded(px(8.))
                     .text_size(px(12.5))
                     .hover(|s| s.bg(theme.list_hover))
-                    .tooltip(tip(format!("{name} — {}", absinthe_i18n::tr!("debugToolbar.run_configuration")), None))
+                    .tooltip(tip(format!("{name} — {}", absinthe_i18n::tr!("debugToolbar.run_configuration")), None::<&str>))
                     .child(svg().path("brand/run-config.svg").size(px(14.)).flex_shrink_0().text_color(t.syntax_type))
                     .child(div().min_w_0().truncate().child(name.clone()))
                     .child(chevron()),
-            )
-            .child(run_icon("run", Some("brand/play.svg"), None, theme.primary, absinthe_i18n::tr!("debugToolbar.run_2")))
-            .child(run_icon("debug", None, Some(IconName::Bug), theme.muted_foreground, absinthe_i18n::tr!("debugToolbar.debug_2")))
-            .child(run_icon("stop", Some("brand/stop.svg"), None, theme.danger, absinthe_i18n::tr!("debugToolbar.stop")));
+                true,
+                move |_, cx| this.upgrade().map(|w| w.read(cx).run_items(&this, cx)).unwrap_or_default(),
+            ))
+            // shortcut: ▶ and the insect start the chosen task or the debugger in the Tauri app; the GPUI app has no task
+            // runner nor debugger yet (step 3), so they only show.
+            .child(run_icon("run", "brand/play.svg", theme.primary, task.as_ref().map_or_else(|| absinthe_i18n::tr!("debugToolbar.run_without_debugging").to_string(), |n| absinthe_i18n::tr!("runWidget.run_named", name = n.as_str()).to_string()), if task.is_some() { format!("{}+F10", absinthe_i18n::tr!("keys.shift")) } else { "Ctrl+F5".into() }, false))
+            .child(run_icon("debug", "brand/bug.svg", theme.muted_foreground, absinthe_i18n::tr!("debugToolbar.debug_2").to_string(), "F5".into(), false))
+            .child(run_icon("stop", "brand/stop.svg", theme.danger, absinthe_i18n::tr!("debugToolbar.stop").to_string(), "Ctrl+F2".into(), true));
 
         // The palette's visible entry: centred in the free space, which still drags the window.
         let palette = h_flex().flex_1().min_w(px(240.)).justify_center().child(
@@ -185,16 +189,19 @@ impl Workbench {
         let layout = Self::island(cx)
             .px(px(6.))
             .gap(px(2.))
-            .child(
+            .child(menu::dropdown(
                 Self::row_button("layout", cx)
-                    .tooltip(tip(absinthe_i18n::tr!("titleRow.layout_code_the_editors_or"), None))
+                    .tooltip(tip(absinthe_i18n::tr!("titleRow.layout_code_the_editors_or"), None::<&str>))
                     .child(icon(IconName::LayoutPanelLeft, 14.).flex_shrink_0())
                     .child(div().whitespace_nowrap().child(format!("{} Code", absinthe_i18n::tr!("titleRow.layout_2"))))
                     .child(icon(IconName::ChevronDown, 14.).flex_shrink_0()),
-            )
+                true,
+                // shortcut: « Agents » (the sessions column) arrives with the agents panel (step 3); « Code » is the only layout.
+                |_, _| vec![Entry::item("Code", |_, _| {}).icon(IconName::LayoutPanelLeft), Entry::item("Agents", |_, _| {}).icon(IconName::Sparkles)],
+            ))
             .child(
                 Self::row_button("new-window", cx)
-                    .tooltip(tip(if count > 1 { absinthe_i18n::tr!("titleRow.new_window_open", windowCount = count).to_string() } else { absinthe_i18n::tr!("titleRow.new_window").to_string() }, None))
+                    .tooltip(tip(if count > 1 { absinthe_i18n::tr!("titleRow.new_window_open", windowCount = count).to_string() } else { absinthe_i18n::tr!("titleRow.new_window").to_string() }, None::<&str>))
                     .on_click(cx.listener(|this, _, _, cx| this.new_window(cx)))
                     .child(icon(if count > 1 { IconName::Copy } else { IconName::AppWindow }, 14.).flex_shrink_0())
                     .child(div().whitespace_nowrap().child(windows_label)),
@@ -212,7 +219,7 @@ impl Workbench {
                 .justify_center()
                 .text_color(theme.muted_foreground)
                 .map(|s| if close { s.hover(|s| s.bg(theme.danger).text_color(gpui_kit::white())) } else { s.hover(|s| s.bg(theme.list_hover).text_color(theme.foreground)) })
-                .tooltip(tip(label, None))
+                .tooltip(tip(label, None::<&str>))
                 .window_control_area(area)
                 .child(svg().path(path).size(px(size)).text_color(theme.muted_foreground))
         };
@@ -266,6 +273,7 @@ impl Workbench {
                 .child(icon(name, 16.))
         };
         let sep = || div().my_1().child(ui::rule_h(20., cx));
+        let primary = theme.primary;
         let (files, search) = (self.explorer_shown(cx), self.search_shown(cx));
         v_flex()
             .w(px(48.))
@@ -280,7 +288,15 @@ impl Workbench {
             .shadow(style::tokens(cx).shadow_float())
             .child(tool("act-files", IconName::Files, absinthe_i18n::tr!("activityBar.explorer"), None, files).on_click(cx.listener(|this, _, window, cx| this.toggle_explorer(window, cx))))
             .child(tool("act-search", IconName::Search, absinthe_i18n::tr!("activityBar.search_in_project"), Some("Ctrl+Shift+F"), search).on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))))
-            .child(tool("act-git", IconName::GitBranch, "Git", Some("Ctrl+Shift+G"), false))
+            .child({
+                let changes = self.git_changes();
+                let label = match changes {
+                    0 => "Git".to_string(),
+                    1 => format!("Git, {}", absinthe_i18n::tr!("count.change_one", count = changes)),
+                    n => format!("Git, {}", absinthe_i18n::tr!("count.change_other", count = n)),
+                };
+                tool("act-git", IconName::GitBranch, &label, Some("Ctrl+Shift+G"), false).when(changes > 0, |b| b.child(ui::badge_dot(changes, primary, cx)))
+            })
             .child(sep())
             .child(tool("act-deps", IconName::Package, absinthe_i18n::tr!("activityBar.dependencies"), None, false))
             .child(tool("act-db", IconName::Database, absinthe_i18n::tr!("activityBar.databases"), None, false))
@@ -320,7 +336,7 @@ impl Workbench {
                 s.child(
                     button("status-restricted")
                         .text_color(t.accent_2)
-                        .tooltip(tip(absinthe_i18n::tr!("statusBar.the_project_s_code_is"), None))
+                        .tooltip(tip(absinthe_i18n::tr!("statusBar.the_project_s_code_is"), None::<&str>))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.dismissed = false;
                             cx.notify();
@@ -329,15 +345,36 @@ impl Workbench {
                         .child(absinthe_i18n::tr!("statusBar.restricted_mode")),
                 )
             })
-            .children(self.branch.clone().map(|branch| {
+            .children(self.branch_name("statusBar").map(|branch| {
                 button("status-branch")
-                    .tooltip(tip(absinthe_i18n::tr!("statusBar.branch_switch_create_merge"), None))
+                    .tooltip(tip(absinthe_i18n::tr!("statusBar.branch_switch_create_merge"), None::<&str>))
                     .child(icon(IconName::GitBranch, 14.))
                     .child(branch)
             }))
+            // How far the branch is from its upstream (its menu: Pull, Push).
+            .children(self.git.as_ref().filter(|g| g.upstream.is_some()).map(|g| {
+                let (ahead, behind) = (g.ahead, g.behind);
+                let upstream = g.upstream.clone().unwrap_or_default();
+                // shortcut: Pull and Push run git's write operations in the Tauri app; they arrive with the Git panel (step 3).
+                menu::dropdown(
+                    button("status-sync")
+                        .tooltip(tip(absinthe_i18n::tr!("statusBar.commit_s_to_push_to", ahead = ahead, behind = behind, upstream = upstream), None::<&str>))
+                        .child(icon(IconName::ArrowUp, 14.))
+                        .child(ahead.to_string())
+                        .child(icon(IconName::ArrowDown, 14.))
+                        .child(behind.to_string()),
+                    false,
+                    move |_, _| {
+                        vec![
+                            Entry::item(absinthe_i18n::tr!("statusBar.pull_to_fetch", behind = behind), |_, _| {}).icon(IconName::ArrowDown),
+                            Entry::item(absinthe_i18n::tr!("statusBar.push_to_send", ahead = ahead), |_, _| {}).icon(IconName::ArrowUp),
+                        ]
+                    },
+                )
+            }))
             .child(
                 button("status-problems")
-                    .tooltip(tip(absinthe_i18n::tr!("problemsPanel.problems"), None))
+                    .tooltip(tip(absinthe_i18n::tr!("problemsPanel.problems"), None::<&str>))
                     .on_click(cx.listener(|this, _, window, cx| this.show_problems(window, cx)))
                     .child(icon(IconName::CircleX, 14.).text_color(theme.danger))
                     .child(errors.to_string())
@@ -366,3 +403,140 @@ impl Workbench {
     }
 }
 
+
+impl Workbench {
+    /// The project menu (`TitleRow.tsx`): open a folder, the recent projects (and a submenu to forget them), reset the
+    /// layout, close the project.
+    fn project_items(&self, this: &WeakEntity<Self>) -> Vec<Entry> {
+        use absinthe_i18n::tr;
+        let shell = self.project.shell().clone();
+        let root = self.project.root.display().to_string();
+        let others: Vec<_> = shell.store.load_recent().into_iter().filter(|r| r.path != root).collect();
+        let mut items = vec![{
+            let this = this.clone();
+            Entry::item(tr!("keymap.open_a_folder"), move |window, cx| {
+                this.update(cx, |this, cx| this.open_folder(&super::OpenFolder, window, cx)).ok();
+            })
+            .icon(IconName::FolderOpen)
+            .shortcut("Ctrl+O")
+        }];
+        if !others.is_empty() {
+            items.push(Entry::Separator);
+            items.push(Entry::label(tr!("titleRow.recent_projects")));
+            for r in others.iter().take(8) {
+                let (shell, path) = (shell.clone(), std::path::PathBuf::from(&r.path));
+                items.push(
+                    Entry::item(r.name.clone(), move |window, cx| windows::open_then_close(&shell, path.clone(), Some(window.window_handle()), cx))
+                        .icon(IconName::FolderClock),
+                );
+            }
+            let forget = others
+                .iter()
+                .map(|r| {
+                    let (shell, path) = (shell.clone(), r.path.clone());
+                    Entry::item(r.name.clone(), move |_, _| {
+                        // A recent entry that cannot be forgotten stays listed: nothing is lost.
+                        let _ = shell.store.forget_recent(&path);
+                    })
+                    .icon(IconName::X)
+                })
+                .collect();
+            items.push(Entry::submenu(tr!("titleRow.remove_from_recent_projects"), Some(IconName::X), forget));
+        }
+        items.push(Entry::Separator);
+        let reset = this.clone();
+        items.push(
+            Entry::item(tr!("builtin.reset_layout"), move |window, cx| {
+                reset.update(cx, |this, cx| this.reset_layout(window, cx)).ok();
+            })
+            .icon(IconName::LayoutDashboard),
+        );
+        // shortcut: the Tauri app asks first when a document is unsaved or a process runs; the GPUI editor doesn't track
+        // unsaved changes yet (editor port).
+        items.push(
+            Entry::item(tr!("builtin.close_project"), move |window, cx| {
+                windows::open_home(shell.clone(), cx);
+                window.remove_window();
+            })
+            .icon(IconName::FolderX),
+        );
+        items
+    }
+}
+
+impl Workbench {
+    /// The chosen script, else the first (`resolveChoice`).
+    fn chosen_script(&self, cx: &App) -> Option<absinthe_project::detect::Script> {
+        let scripts = &self.profile.read(cx).as_ref()?.scripts;
+        self.chosen.as_ref().and_then(|id| scripts.iter().find(|s| &s.id == id)).or(scripts.first()).cloned()
+    }
+
+    /// The run configuration menu (`DebugToolbar` and `choiceEntries`): the detected scripts (Cargo's in a submenu, those
+    /// of a sub-folder in one per folder), then run, stop and the configuration files.
+    fn run_items(&self, this: &WeakEntity<Self>, cx: &App) -> Vec<Entry> {
+        use absinthe_i18n::tr;
+        use absinthe_project::detect::ScriptSource;
+        let scripts = self.profile.read(cx).as_ref().map(|p| p.scripts.clone()).unwrap_or_default();
+        let chosen = self.chosen_script(cx).map(|s| s.id);
+        let entry = |s: &absinthe_project::detect::Script, label: String| {
+            let (this, id) = (this.clone(), s.id.clone());
+            Entry::check(label, chosen.as_deref() == Some(s.id.as_str()), move |_, cx| {
+                this.update(cx, |w, cx| {
+                    w.chosen = Some(id.clone());
+                    cx.notify();
+                })
+                .ok();
+            })
+        };
+        // `runItems`: a label found twice shows its folder.
+        let display = |s: &absinthe_project::detect::Script| {
+            if !s.cwd.is_empty() && scripts.iter().any(|o| o.id != s.id && o.label == s.label) { format!("{} · {}", s.label, s.cwd) } else { s.label.clone() }
+        };
+        let mut items = Vec::new();
+        let others: Vec<_> = scripts.iter().filter(|s| s.source != ScriptSource::Cargo).collect();
+        let cargo: Vec<_> = scripts.iter().filter(|s| s.source == ScriptSource::Cargo).collect();
+        if !scripts.is_empty() {
+            items.push(Entry::label(tr!("runWidget.detected_scripts")));
+            items.extend(others.iter().filter(|s| s.cwd.is_empty()).map(|s| entry(s, display(s))));
+            let mut folders: Vec<&str> = others.iter().map(|s| s.cwd.as_str()).filter(|c| !c.is_empty()).collect();
+            folders.dedup();
+            for f in folders {
+                let sub = others.iter().filter(|s| s.cwd == f).map(|s| entry(s, s.label.clone())).collect();
+                items.push(Entry::submenu(f.to_string(), Some(IconName::Folder), sub));
+            }
+            if !cargo.is_empty() {
+                items.push(Entry::submenu("Cargo", Some(IconName::Hammer), cargo.iter().map(|s| entry(s, display(s))).collect()));
+            }
+        }
+        items.push(Entry::Separator);
+        let task = self.chosen_script(cx);
+        if let Some(task) = &task {
+            items.push(Entry::item(tr!("debugToolbar.run", display = display(task).as_str()), |_, _| {}).icon(IconName::Play).shortcut(format!("{}+F10", tr!("keys.shift"))));
+        }
+        items.push(Entry::item(tr!("debugToolbar.stop"), |_, _| {}).icon(IconName::Square).shortcut("Ctrl+F2").disabled(true));
+        items.push(Entry::Separator);
+        if task.is_some() {
+            items.push(Entry::item(tr!("debugToolbar.save_as_configuration"), |_, _| {}).icon(IconName::Save));
+        }
+        items.push(Entry::item(tr!("debugToolbar.edit_configurations"), |_, _| {}).icon(IconName::PenLine));
+        items.push(Entry::item(tr!("debugToolbar.create_a_debug_configuration_2"), |_, _| {}).icon(IconName::FilePlus));
+        items.push(Entry::item(tr!("debugToolbar.reload_absinthe_launch_toml"), |_, _| {}).icon(IconName::RefreshCw));
+        items
+    }
+}
+
+impl Workbench {
+    /// The branch shown in the title row and the status bar, from Git's status (none without it, as in restricted mode).
+    fn branch_name(&self, area: &str) -> Option<String> {
+        let g = self.git.as_ref()?;
+        let oid = g.oid.as_deref().map(|o| o.chars().take(7).collect::<String>()).unwrap_or_else(|| "?".into());
+        Some(g.branch.clone().unwrap_or_else(|| {
+            if area == "titleRow" { absinthe_i18n::tr!("titleRow.detached_head", value = oid) } else { absinthe_i18n::tr!("statusBar.detached_head", value = oid) }
+        }))
+    }
+
+    /// The number of changed files (the Git button's badge).
+    pub(super) fn git_changes(&self) -> usize {
+        self.git.as_ref().map_or(0, |g| g.entries.len())
+    }
+}

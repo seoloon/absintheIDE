@@ -21,6 +21,7 @@ anyhow = "1"
 lsp-types = "0.97.0"
 absinthe-search = { path = "../search" }
 absinthe-project = { path = "../project" }
+absinthe-git = { path = "../git" }
 sysinfo = "0.40.5"
 tokio-util = "0.7.20"
 serde_json = "1.0.154"

@@ -74,6 +74,7 @@ name = "absinthe-app"
 version = "0.1.0-beta.3"
 dependencies = [
  "absinthe-core",
+ "absinthe-git",
  "absinthe-i18n",
  "absinthe-lsp",
  "absinthe-project",

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use absinthe_i18n::tr;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::dock::{GroupActions, TabGroupContext};
-use gpui_kit::component::{h_flex, ActiveTheme as _};
+use gpui_kit::component::{h_flex, ActiveTheme as _, Placement};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -62,6 +62,16 @@ fn actions(group: &TabGroupContext, _: &mut Window, cx: &mut App) -> Div {
 
     let editor = name == "editor";
     let can_split = editor || panels.len() > 1;
+    let node = group.node();
+    // shortcut: the Tauri app splits an editor into a twin of the same document; here the tab itself moves (as it does for
+    // other panels) until the GPUI editor shares its buffer between views (editor port).
+    let split = move |placement: Placement| {
+        move |window: &mut Window, cx: &mut App| {
+            if let Some(area) = super::area_of(window, cx) {
+                area.update(cx, |a, cx| a.split_at(node, active_id, placement, window, cx));
+            }
+        }
+    };
     let g = group.clone();
     let focus = active.focus_handle(cx);
     let more = move |_: &mut Window, _: &mut App| {
@@ -84,7 +94,7 @@ fn actions(group: &TabGroupContext, _: &mut Window, cx: &mut App) -> Div {
             }
             items.push(Entry::Separator);
         }
-        items.push(Entry::item(tr!("groupActions.split_down"), |_, _| {}).icon(IconName::Rows2).disabled(!can_split));
+        items.push(Entry::item(tr!("groupActions.split_down"), split(Placement::Bottom)).icon(IconName::Rows2).disabled(!can_split));
         items.push(Entry::Separator);
         let others: Vec<_> = panels.iter().map(|(id, _)| *id).filter(|id| *id != active_id).collect();
         let all: Vec<_> = panels.iter().map(|(id, _)| *id).collect();
@@ -98,9 +108,10 @@ fn actions(group: &TabGroupContext, _: &mut Window, cx: &mut App) -> Div {
         items
     };
     row
-        // shortcut: « Diviser à droite » opens the document in a second group in the Tauri app; the GPUI dock can't place a
-        // panel beside a group yet (step 3).
-        .child(button("split", IconName::Columns2, tr!("groupActions.split_right").into(), None, !can_split, cx))
+        .child(button("split", IconName::Columns2, tr!("groupActions.split_right").into(), None, !can_split, cx).when(can_split, |b| {
+            let right = split(Placement::Right);
+            b.on_click(move |_, window, cx| right(window, cx))
+        }))
         .child(detach)
         .child(menu::dropdown(button("more", IconName::Ellipsis, tr!("groupActions.more_actions").into(), None, false, cx), true, more))
 }
