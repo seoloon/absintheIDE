@@ -780,6 +780,13 @@ impl Project {
         })
     }
 
+    /// A file's text as a document would read it (BOM dropped, CRLF → LF); `None`: unreadable or not text.
+    pub fn read_text(&self, path: PathBuf) -> impl std::future::Future<Output = Option<String>> + use<> {
+        let fs = self.shell.fs.clone();
+        let reading = self.shell.spawn(async move { fs.read(&path).await.ok().and_then(|b| absinthe_core::document::decode(&b).ok()).map(|(text, ..)| text) });
+        async move { reading.await.flatten() }
+    }
+
     /// Opens (or finds) the project's document for `path`; its text as the core holds it.
     pub fn open_doc(&self, path: PathBuf) -> impl std::future::Future<Output = Option<Result<DocSnapshot, Failure>>> + use<> {
         let this = self.clone();

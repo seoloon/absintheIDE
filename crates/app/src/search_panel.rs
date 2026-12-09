@@ -65,7 +65,7 @@ impl EventEmitter<PanelEvent> for SearchPanel {}
 
 /// `snippetStart`: where a result line starts to be shown (UTF-16 units): its indentation dropped, and a long text before
 /// the first match cut so that the match is in view.
-fn snippet_start(text: &str, first: usize) -> usize {
+pub(crate) fn snippet_start(text: &str, first: usize) -> usize {
     let len = text.encode_utf16().count();
     let indent = len - text.trim_start().encode_utf16().count();
     if first.saturating_sub(indent) > 40 { first - 24 } else { indent.min(first) }
@@ -178,16 +178,7 @@ impl SearchPanel {
         let cancel = CancellationToken::new();
         self.cancel = Some(cancel.clone());
         self.state = State::Searching;
-        let query = Query {
-            pattern,
-            regex: self.regex,
-            case_sensitive: self.case_sensitive,
-            whole_word: self.whole_word,
-            include: globs(&self.include.read(cx).value()),
-            exclude: globs(&self.exclude.read(cx).value()),
-            include_ignored: self.include_ignored,
-            ..Query::default()
-        };
+        let query = self.query(pattern, cx);
         let mut events = self.project.search(query, cancel);
         self.task = Some(cx.spawn(async move |this, cx| {
             while let Some(first) = events.next().await {
@@ -216,6 +207,84 @@ impl SearchPanel {
             }
         }));
         cx.notify();
+    }
+
+    fn query(&self, pattern: String, cx: &App) -> Query {
+        Query {
+            pattern,
+            regex: self.regex,
+            case_sensitive: self.case_sensitive,
+            whole_word: self.whole_word,
+            include: globs(&self.include.read(cx).value()),
+            exclude: globs(&self.exclude.read(cx).value()),
+            include_ignored: self.include_ignored,
+            ..Query::default()
+        }
+    }
+
+    /// After a replacement: the same search again (`runSearch`).
+    pub fn search_again(&mut self, cx: &mut Context<Self>) {
+        self.run(cx);
+    }
+
+    /// « Remplacer tout » / « Remplacer dans ce fichier »: the preview of `files`.
+    fn preview(&self, files: Vec<FileMatches>, window: &mut Window, cx: &mut Context<Self>) {
+        if files.is_empty() {
+            return;
+        }
+        let wb = crate::workbench::of_window(window, cx);
+        let query = self.query(self.input.read(cx).value().to_string(), cx);
+        let replacement = self.replace.read(cx).value().to_string();
+        crate::replace::ReplacePreview::open(wb, self.project.clone(), cx.weak_entity(), files, query, replacement, window, cx);
+    }
+
+    /// « Exclure ce fichier / ce dossier »: the glob added to the exclusions (the search runs again).
+    fn exclude(&mut self, glob: String, window: &mut Window, cx: &mut Context<Self>) {
+        let mut all = globs(&self.exclude.read(cx).value());
+        all.push(glob);
+        let joined = all.join(", ");
+        self.exclude.update(cx, |i, cx| i.set_value(joined, window, cx));
+        self.run(cx);
+    }
+
+    /// The right click on a file or a line (`fileItems`).
+    fn row_menu(&self, i: usize, line: Option<usize>, root: &Path, cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        use crate::ui::menu::{self, Entry};
+        use absinthe_i18n::tr;
+        let f = self.files[i].clone();
+        let rel = Path::new(&f.path).strip_prefix(root).map_or_else(|_| f.path.clone(), |r| r.to_string_lossy().replace('\\', "/"));
+        let dir = rel.rsplit_once('/').map(|(d, _)| d.to_string());
+        let (open, me) = (self.open_file.clone(), cx.weak_entity());
+        let at = line.map(|j| (f.matches[j].line, f.matches[j].ranges.first().map_or(0, |r| r.0)));
+        let text = line.map(|j| f.matches[j].text.clone());
+        move |e, window, cx| {
+            let path = PathBuf::from(&f.path);
+            let (o, p1) = (open.clone(), path.clone());
+            let mut items = vec![Entry::item(tr!("searchPanel.open"), move |window, cx| o(p1.clone(), at, window, cx)).icon(IconName::FileText)];
+            if let Some(t) = text.clone() {
+                items.push(Entry::item(tr!("searchPanel.copy_line"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(t.clone()))).icon(IconName::Copy));
+            }
+            let full = f.path.clone();
+            items.push(Entry::item(tr!("searchPanel.copy_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(full.clone()))).icon(IconName::Copy));
+            items.push(Entry::Separator);
+            let (m1, r1) = (me.clone(), rel.clone());
+            items.push(Entry::item(tr!("searchPanel.exclude_this_file"), move |window, cx| drop(m1.update(cx, |s, cx| s.exclude(r1.clone(), window, cx)))).icon(IconName::FileMinus));
+            let (m2, d2) = (me.clone(), dir.clone());
+            items.push(
+                Entry::item(tr!("searchPanel.exclude_this_folder"), move |window, cx| {
+                    if let Some(d) = &d2 {
+                        drop(m2.update(cx, |s, cx| s.exclude(format!("{d}/"), window, cx)));
+                    }
+                })
+                .icon(IconName::FolderMinus)
+                .disabled(dir.is_none()),
+            );
+            items.push(Entry::Separator);
+            let (m3, one) = (me.clone(), f.clone());
+            items.push(Entry::item(tr!("searchPanel.replace_in_this_file"), move |window, cx| drop(m3.update(cx, |s, cx| s.preview(vec![one.clone()], window, cx)))).icon(IconName::Replace));
+            menu::show(items, e.position, false, window, cx);
+            cx.stop_propagation();
+        }
     }
 
     fn toggle(&mut self, flag: fn(&mut Self) -> &mut bool, cx: &mut Context<Self>) {
@@ -291,6 +360,7 @@ impl SearchPanel {
                             .text_color(theme.muted_foreground)
                             .child(count.to_string()),
                     )
+                    .on_mouse_down(MouseButton::Right, self.row_menu(i, None, root, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !this.folded.remove(&key) {
                             this.folded.insert(key.clone());
@@ -310,6 +380,7 @@ impl SearchPanel {
                     .pl(px(28.))
                     .child(div().w(px(28.)).flex_shrink_0().text_right().font_family("JetBrains Mono").text_size(px(11.)).text_color(theme.muted_foreground).child((m.line + 1).to_string()))
                     .child(div().min_w_0().truncate().child(StyledText::new(text).with_highlights(marks.into_iter().map(|r| (r, mark)))))
+                    .on_mouse_down(MouseButton::Right, self.row_menu(i, Some(j), root, cx))
                     .on_click(move |_, window, cx| open(path.clone(), Some(at), window, cx))
                     .into_any_element()
             }
@@ -459,12 +530,13 @@ impl Render for SearchPanel {
             .child(option("search-case", "Aa", absinthe_i18n::tr!("searchPanel.match_case"), "searchCase", self.case_sensitive).on_click(cx.listener(|this, _, _, cx| this.toggle(|s| &mut s.case_sensitive, cx))))
             .child(option("search-word", "ab|", absinthe_i18n::tr!("searchPanel.whole_word"), "searchWord", self.whole_word).on_click(cx.listener(|this, _, _, cx| this.toggle(|s| &mut s.whole_word, cx))))
             .child(option("search-regex", ".*", absinthe_i18n::tr!("searchPanel.regular_expression"), "searchRegex", self.regex).on_click(cx.listener(|this, _, _, cx| this.toggle(|s| &mut s.regex, cx))));
-        // shortcut: « Remplacer tout » (its preview and the edits) arrives with the replace preview dialog (step 3).
+        let can_replace = !self.files.is_empty() && !matches!(self.state, State::Searching);
         let replace = self.show_replace.then(|| {
             field(&self.replace, window, cx).child(
                 icon_button("search-replace-all", IconName::Replace, 22., 14., cx)
                     .rounded(px(6.))
-                    .opacity(0.4)
+                    .when(!can_replace, |b| b.opacity(0.4))
+                    .when(can_replace, |b| b.on_click(cx.listener(|this, _, window, cx| this.preview(this.files.clone(), window, cx))))
                     .tip(Side::Bottom, absinthe_i18n::tr!("searchPanel.replace_all_preview_first"), None::<&str>),
             )
         });

@@ -1061,12 +1061,12 @@ impl Workbench {
     }
 
     /// The text of `path` as its open editor has it, when one is open in this window.
-    pub(super) fn editor_text(&self, path: &Path, cx: &App) -> Option<String> {
+    pub(crate) fn editor_text(&self, path: &Path, cx: &App) -> Option<String> {
         self.editor_of(path).map(|e| e.read(cx).text(cx))
     }
 
     /// The editor open on `path` in this window.
-    pub(super) fn editor_of(&self, path: &Path) -> Option<Entity<EditorPanel>> {
+    pub(crate) fn editor_of(&self, path: &Path) -> Option<Entity<EditorPanel>> {
         self.editors.borrow().get(path).and_then(|(_, e)| e.upgrade())
     }
 
@@ -1385,6 +1385,11 @@ impl Global for Areas {}
 pub struct Benches(pub HashMap<AnyWindowHandle, WeakEntity<Workbench>>);
 
 impl Global for Benches {}
+
+/// The workbench of `window` (an invalid handle in a window without one).
+pub fn of_window(window: &Window, cx: &App) -> WeakEntity<Workbench> {
+    cx.try_global::<Benches>().and_then(|b| b.0.get(&window.window_handle()).cloned()).unwrap_or_else(WeakEntity::new_invalid)
+}
 
 /// « Comparer avec… » (`useCompareWith().menu`) for the file `abs`: HEAD, a branch or a commit, another file, the
 /// clipboard, against its working copy.

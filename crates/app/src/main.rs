@@ -9,6 +9,7 @@ mod output;
 mod keymap;
 mod palette;
 mod problems;
+mod replace;
 mod search_panel;
 mod servers;
 mod settings;
