@@ -1,5 +1,7 @@
 //! A file's editor: the text is the editor's while typing, the core's document owns it for saving (conflicts, line endings).
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use absinthe_core::document::{DocId, DocSnapshot};
 use gpui_kit::component::notification::Notification;
@@ -9,6 +11,7 @@ use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, Position};
 use gpui_kit::*;
 
+use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
 actions!(editor, [Save]);
@@ -21,6 +24,7 @@ pub struct EditorPanel {
     project: Project,
     /// `None` while a restored editor waits for its file.
     doc: Option<DocId>,
+    shared_doc: SharedDoc,
     path: PathBuf,
     name: SharedString,
     dirty: bool,
@@ -50,6 +54,17 @@ fn diagnostics_from(list: &[serde_json::Value]) -> Vec<Diagnostic> {
         .collect()
 }
 
+/// The editor asks the servers of its file for completion, hover and the definition under the pointer.
+fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, doc: &SharedDoc, cx: &mut Context<EditorPanel>) {
+    let servers = Rc::new(Servers { project: project.clone(), path: path.to_path_buf(), doc: doc.clone() });
+    state.update(cx, |s, _| {
+        let lsp = s.lsp_mut();
+        lsp.completion_provider = Some(servers.clone());
+        lsp.hover_provider = Some(servers.clone());
+        lsp.definition_provider = Some(servers);
+    });
+}
+
 /// The highlighter's name for a file, when the build has one for it.
 fn language_of(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()) {
@@ -76,7 +91,9 @@ impl EditorPanel {
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut this = Self { project, doc: Some(snapshot.id), path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None };
+        let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
+        attach_servers(&state, &project, path, &shared_doc, cx);
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None };
         this.follow_diagnostics(cx);
         this
     }
@@ -139,6 +156,7 @@ impl EditorPanel {
             };
             this.update_in(cx, |this, window, cx| {
                 this.doc = Some(snapshot.id);
+                this.shared_doc.set(Some(snapshot.id));
                 this.dirty = snapshot.dirty;
                 this.state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
                 // Setting the text is not an edit: the document is as the file is.
@@ -148,7 +166,9 @@ impl EditorPanel {
             .ok();
         })
         .detach();
-        let mut this = Self { project, doc: None, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None };
+        let shared_doc: SharedDoc = Rc::new(Cell::new(None));
+        attach_servers(&state, &project, &path, &shared_doc, cx);
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None };
         this.follow_diagnostics(cx);
         this
     }

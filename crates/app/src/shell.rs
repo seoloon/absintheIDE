@@ -16,6 +16,7 @@ use absinthe_lsp::config::Registry;
 use absinthe_lsp::process::LocalLauncher;
 use absinthe_lsp::resolve::{Dirs, PLATFORM};
 use absinthe_lsp::{BoxFuture, EditHandler, Lsp, ServerKey};
+use futures::FutureExt as _;
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -177,6 +178,22 @@ impl Project {
         let uri = absinthe_lsp::uri::path_to_uri(path);
         let all = self.shell.events.diagnostics.lock().unwrap();
         all.iter().filter(|((_, u), _)| *u == uri).flat_map(|(_, d)| d.as_array().cloned().unwrap_or_default()).collect()
+    }
+
+    /// A request to each server of the document, the answers of those that gave one (in priority order).
+    pub fn ask(&self, doc: DocId, method: &'static str, params: Value) -> impl std::future::Future<Output = Vec<Value>> + use<> {
+        let keys = self.shell.doc_servers.lock().unwrap().get(&(self.workspace, doc)).cloned().unwrap_or_default();
+        let shell = self.shell.clone();
+        self.shell.spawn(async move {
+            let mut answers = Vec::new();
+            for k in keys {
+                if let Ok(a) = shell.lsp.ask(&k, method, params.clone(), std::time::Duration::from_secs(10)).await {
+                    answers.push(a);
+                }
+            }
+            answers
+        })
+        .map(|a| a.unwrap_or_default())
     }
 
     /// Every diagnostic of the project's files, errors first, then by file and line.
