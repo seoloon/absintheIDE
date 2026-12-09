@@ -115,6 +115,22 @@ l'app, capture par `PrintWindow`, rien ne touche le bureau).
 viennent avec les panneaux qu'ils servent) ; l'écran Réglages arrive à l'étape 3 ; l'état déplié de l'explorateur n'est pas
 restauré ; la confiance se résout en arrière-plan (un projet de confiance peut montrer le bandeau un instant au démarrage).
 
+**Avancement étape 2** (en cours ; vérifié sur la vraie fenêtre) : superviseur LSP du cœur branché dans `Shell` (ouverture,
+changements, enregistrement des documents ; serveurs lancés seulement pour un projet de confiance), diagnostics soulignés dans
+l'éditeur (rust-analyzer livré : erreur de type vue), panneau Problèmes + barre d'état (erreurs/avertissements), complétion
+(liste du serveur filtrée sur le mot tapé et classée par `sortText` : le serveur laisse le filtrage au client), survol et
+« aller à la définition » (fournisseurs de l'éditeur), recherche ripgrep du cœur (Ctrl+Maj+F, texte non enregistré inclus).
+Reste de l'étape 2 : `completion.ts` complet (résolution `completionItem/resolve`, `additionalTextEdits`, snippets, rejeu du
+corpus `crates/lsp/tests/completion`), actions de code et `applyEdit`, remplacer dans le projet, panneau Sortie, état déplié
+de l'explorateur.
+
+**Mesure RAM (nouvelle app, scénario ADR 0006 : une fenêtre, 100 000 lignes / 9,7 Mo, un terminal ; jauge = mémoire privée)** :
+141 Mo au repos, 174 Mo avec le fichier et le terminal (mémoire de travail 75 puis 114 Mo). **Piège trouvé** : la coloration
+Rust d'un fichier de 9,7 Mo coûtait ~345 Mo (515 Mo au total) ; au-delà de 2 Mo l'éditeur n'est plus coloré (`HIGHLIGHT_LIMIT`,
+`shortcut:` marqué). Ordre de grandeur face à Tauri (même scénario, instance neuve : 251 Mo à la jauge, 179 Mo de mémoire de
+travail) : environ −30 %, pas ×5. Les ~500 Mo vus par l'auteur restent à expliquer par l'état accumulé de sa session. Latence de
+frappe à 100 000 lignes : **pas encore mesurée** (le critère p95 < 16 ms reste ouvert).
+
 **Étape 2 — Cœur d'IDE.** Explorateur de fichiers, éditeur + LSP (diagnostics, complétion, survol), recherche, terminal,
 Problèmes/Sortie. Le client de complétion de la phase 7 (`completion.ts`) est porté ici et rejoué contre le corpus
 `crates/lsp/tests/completion/`. À la fin : on peut éditer et compiler un projet Rust dans la nouvelle app.

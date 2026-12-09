@@ -65,8 +65,15 @@ fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, d
     });
 }
 
-/// The highlighter's name for a file, when the build has one for it.
-fn language_of(path: &Path) -> &'static str {
+/// Past this size a file is shown without highlighting: the syntax tree of a 10 MB file took ~350 MB (measured, 100 000 lines).
+/// shortcut: a fixed size, the tree is built for the whole file; highlight the visible part only if large files must be colored.
+const HIGHLIGHT_LIMIT: u64 = 2 * 1024 * 1024;
+
+/// The highlighter's name for a file of `size` bytes, when the build has one for it.
+fn language_of(path: &Path, size: u64) -> &'static str {
+    if size > HIGHLIGHT_LIMIT {
+        return "text";
+    }
     match path.extension().and_then(|e| e.to_str()) {
         Some("rs") => "rust",
         Some("toml") => "toml",
@@ -77,7 +84,7 @@ fn language_of(path: &Path) -> &'static str {
 
 impl EditorPanel {
     pub fn new(project: Project, path: &Path, snapshot: DocSnapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let language = language_of(path);
+        let language = language_of(path, snapshot.text.len() as u64);
         let state = cx.new(|cx| EditorState::new(window, cx).language(language));
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
         let change = cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
@@ -130,7 +137,7 @@ impl EditorPanel {
 
     /// An editor of the saved layout: empty until its file is read.
     pub fn restore(project: Project, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let language = language_of(&path);
+        let language = language_of(&path, std::fs::metadata(&path).map_or(0, |m| m.len()));
         let state = cx.new(|cx| EditorState::new(window, cx).language(language));
         let change = cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
