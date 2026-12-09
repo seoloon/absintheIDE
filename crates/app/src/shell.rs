@@ -13,6 +13,8 @@ use absinthe_core::ids::WorkspaceId;
 use absinthe_core::persist::{RecentProject, Store};
 use absinthe_core::trust::Trust;
 use absinthe_lsp::config::Registry;
+use absinthe_search::{FileMatches, Query, Summary};
+use tokio_util::sync::CancellationToken;
 use absinthe_lsp::process::LocalLauncher;
 use absinthe_lsp::resolve::{Dirs, PLATFORM};
 use absinthe_lsp::{BoxFuture, EditHandler, Lsp, ServerKey};
@@ -86,6 +88,14 @@ pub struct Problem {
     pub severity: u8,
     pub message: String,
     pub source: String,
+}
+
+/// What a search reports as it runs.
+pub enum SearchEvent {
+    /// A file with matches (found in no particular order).
+    File(FileMatches),
+    Done(Summary),
+    Failed(String),
 }
 
 /// A failure to show, already worded for the user.
@@ -178,6 +188,29 @@ impl Project {
         let uri = absinthe_lsp::uri::path_to_uri(path);
         let all = self.shell.events.diagnostics.lock().unwrap();
         all.iter().filter(|((_, u), _)| *u == uri).flat_map(|(_, d)| d.as_array().cloned().unwrap_or_default()).collect()
+    }
+
+    /// Searches the project's files for `query` (the open documents' unsaved text instead of their file); results arrive on the
+    /// channel as they are found. `cancel` stops it (a newer search replaces this one).
+    pub fn search(&self, query: Query, cancel: CancellationToken) -> UnboundedReceiver<SearchEvent> {
+        let (tx, rx) = unbounded();
+        let (root, workspace, shell) = (self.root.clone(), self.workspace, self.shell.clone());
+        self.shell.rt.spawn_blocking(move || {
+            let modified: HashMap<PathBuf, String> = {
+                let app = shell.app.lock().unwrap();
+                app.workspace(workspace).map(|w| w.docs.iter().filter(|d| d.is_dirty()).map(|d| (d.path.clone(), d.rope().to_string())).collect()).unwrap_or_default()
+            };
+            let overlay = |p: &Path| modified.get(p).cloned();
+            let found = tx.clone();
+            let end = match absinthe_search::search(&root, &query, &overlay, cancel, move |f| {
+                let _ = found.unbounded_send(SearchEvent::File(f));
+            }) {
+                Ok(summary) => SearchEvent::Done(summary),
+                Err(e) => SearchEvent::Failed(e.to_string()),
+            };
+            let _ = tx.unbounded_send(end);
+        });
+        rx
     }
 
     /// A request to each server of the document, the answers of those that gave one (in priority order).

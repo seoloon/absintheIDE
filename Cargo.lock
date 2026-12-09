@@ -76,6 +76,7 @@ dependencies = [
  "absinthe-core",
  "absinthe-i18n",
  "absinthe-lsp",
+ "absinthe-search",
  "alacritty_terminal",
  "anyhow",
  "futures",
@@ -84,6 +85,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

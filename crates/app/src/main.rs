@@ -3,6 +3,7 @@ mod editor;
 mod explorer;
 mod home;
 mod problems;
+mod search_panel;
 mod servers;
 mod shell;
 mod terminal;

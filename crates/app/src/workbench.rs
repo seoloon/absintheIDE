@@ -16,6 +16,7 @@ use gpui_kit::*;
 use crate::editor::EditorPanel;
 use crate::explorer::{Explorer, OpenFile};
 use crate::problems::{counts, ProblemsPanel};
+use crate::search_panel::SearchPanel;
 use crate::shell::Project;
 use crate::terminal::TerminalPanel;
 use crate::windows;
@@ -27,7 +28,10 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, ShowSearch]);
+
+/// The search panel of a window, once there is one.
+type SearchSlot = Rc<RefCell<Option<(PanelId, WeakEntity<SearchPanel>)>>>;
 
 /// The editors of a window by file: opening a file again shows its editor.
 type Editors = Rc<RefCell<HashMap<PathBuf, (PanelId, WeakEntity<EditorPanel>)>>>;
@@ -38,6 +42,9 @@ struct Restoring {
     project: Project,
     open_file: OpenFile,
     editors: Editors,
+    /// The window's search and problems panels, restored ones included.
+    search: SearchSlot,
+    problems: Rc<RefCell<Option<PanelId>>>,
 }
 
 impl Global for Restoring {}
@@ -80,6 +87,7 @@ pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench")),
         KeyBinding::new("ctrl-shift-p", CommandPalette, Some("Workbench")),
         KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
     ]);
     register_panel(cx, "explorer", |_, _, cx| {
         let (project, open_file) = {
@@ -107,11 +115,22 @@ pub fn init(cx: &mut App) {
         }
     });
     register_panel(cx, "problems", |_, _, cx| {
-        let (project, open_file) = {
+        let (project, open_file, slot) = {
             let r = cx.global::<Restoring>();
-            (r.project.clone(), r.open_file.clone())
+            (r.project.clone(), r.open_file.clone(), r.problems.clone())
         };
-        handle(cx.new(|cx| ProblemsPanel::new(project, open_file, cx)))
+        let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, cx));
+        *slot.borrow_mut() = Some(PanelId::from(panel.entity_id()));
+        handle(panel)
+    });
+    register_panel(cx, "search", |_, window, cx| {
+        let (project, open_file, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.project.clone(), r.open_file.clone(), r.search.clone())
+        };
+        let panel = cx.new(|cx| SearchPanel::new(project, open_file, window, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
     });
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -128,7 +147,8 @@ pub struct Workbench {
     editors: Editors,
     open_file: OpenFile,
     /// The problems list, once opened.
-    problems: Option<PanelId>,
+    problems: Rc<RefCell<Option<PanelId>>>,
+    search: SearchSlot,
     /// (errors, warnings) of the project, for the status bar.
     counts: (usize, usize),
     _counting: Task<()>,
@@ -151,7 +171,8 @@ impl Workbench {
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone() });
+        let (search, problems) = (Rc::default(), Rc::default());
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems) });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -177,7 +198,7 @@ impl Workbench {
                 }
             }
         });
-        Self { project, area, editors, open_file, problems: None, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout }
+        Self { project, area, editors, open_file, problems, search, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout }
     }
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
@@ -262,7 +283,7 @@ impl Workbench {
         let this = cx.weak_entity();
         let state = cx.new(|cx| CommandState::new(window, cx));
         // The commands, in the order of the list below.
-        let labels = [absinthe_i18n::tr!("activityBar.new_terminal"), absinthe_i18n::tr!("home.open_a_folder"), absinthe_i18n::tr!("problemsPanel.problems")];
+        let labels = [absinthe_i18n::tr!("activityBar.new_terminal"), absinthe_i18n::tr!("home.open_a_folder"), absinthe_i18n::tr!("problemsPanel.problems"), absinthe_i18n::tr!("searchPanel.search")];
         window.open_dialog(cx, move |dialog, _, _| {
             let (this, state, labels) = (this.clone(), state.clone(), labels);
             dialog.w(px(560.)).close_button(false).content(move |content, _, _| {
@@ -278,13 +299,35 @@ impl Workbench {
                             this.update(cx, |this, cx| match at.row {
                                 0 => this.new_terminal(&NewTerminal, window, cx),
                                 1 => this.open_folder(&OpenFolder, window, cx),
-                                _ => this.show_problems(window, cx),
+                                2 => this.show_problems(window, cx),
+                                _ => this.show_search(&ShowSearch, window, cx),
                             })
                             .ok();
                         }),
                 )
             })
         });
+    }
+
+    /// Shows the search (the one already open, or a new one in the left dock) and focuses its field.
+    fn show_search(&mut self, _: &ShowSearch, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.search.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        let panel = match shown {
+            Some((id, panel)) => {
+                self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+                panel.upgrade()
+            }
+            None => {
+                let (project, open_file) = (self.project.clone(), self.open_file.clone());
+                let panel = cx.new(|cx| SearchPanel::new(project, open_file, window, cx));
+                *self.search.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+                add(&self.area, panel.clone(), DockPlacement::Left, Some(px(300.)), window, cx);
+                Some(panel)
+            }
+        };
+        if let Some(panel) = panel {
+            panel.update(cx, |p, cx| p.focus_input(window, cx));
+        }
     }
 
     fn count(&mut self, cx: &mut Context<Self>) {
@@ -294,13 +337,14 @@ impl Workbench {
 
     /// Shows the problems list (the one already open, or a new one at the bottom).
     fn show_problems(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.problems.filter(|id| self.area.read(cx).panel(*id).is_some()) {
+        let shown = (*self.problems.borrow()).filter(|id| self.area.read(cx).panel(*id).is_some());
+        if let Some(id) = shown {
             self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
             return;
         }
         let (project, open_file) = (self.project.clone(), self.open_file.clone());
         let panel = cx.new(|cx| ProblemsPanel::new(project, open_file, cx));
-        self.problems = Some(PanelId::from(panel.entity_id()));
+        *self.problems.borrow_mut() = Some(PanelId::from(panel.entity_id()));
         add(&self.area, panel, DockPlacement::Bottom, Some(px(280.)), window, cx);
     }
 
@@ -358,6 +402,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::new_terminal))
             .on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(Self::palette))
+            .on_action(cx.listener(Self::show_search))
             .size_full()
             .bg(cx.theme().background)
             .child(bar)
