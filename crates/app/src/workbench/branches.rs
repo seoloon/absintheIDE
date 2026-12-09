@@ -143,8 +143,20 @@ impl Workbench {
                 _ => Vec::new(),
             }
         };
-        // shortcut: « Comparer avec la copie de travail » opens Git's file comparison, ported with the Git panel (step 3).
-        let compare = || Entry::item(tr!("branchPicker.compare_with_the_working_tree"), |_, _| {}).icon(IconName::GitCompareArrows);
+        // « Comparer avec la copie de travail »: the files that differ, the one chosen in a diff.
+        let compare = |name: &str| {
+            let (this, name) = (this.clone(), name.to_string());
+            Entry::item(tr!("branchPicker.compare_with_the_working_tree"), move |window, cx| {
+                let name = name.clone();
+                drop(this.update(cx, |w, cx| {
+                    let title = tr!("branchPicker.working_tree", name = name.as_str()).to_string();
+                    let (root, rev) = (w.git_root.clone().unwrap_or_default(), name.clone());
+                    let load = w.project.git_changed_from(name);
+                    w.compare_files(title, load, move |path| (super::diff_panel::DiffSide::rev(&rev, path), super::diff_panel::DiffSide::Worktree { path: root.join(path) }), window, cx);
+                }))
+            })
+            .icon(IconName::GitCompareArrows)
+        };
 
         let create = {
             let (this, current) = (this.clone(), current.clone());
@@ -175,7 +187,7 @@ impl Workbench {
             }
             sub.extend(joins(&b.name));
             if !b.head {
-                sub.push(compare());
+                sub.push(compare(&b.name));
             }
             sub.push(Entry::Separator);
             let (this, from) = (this.clone(), b.name.clone());
@@ -214,7 +226,7 @@ impl Workbench {
             };
             let mut sub = vec![Entry::item(label, run(op)).icon(IconName::ArrowRightLeft)];
             sub.extend(joins(&b.name));
-            sub.push(compare());
+            sub.push(compare(&b.name));
             sub.push(Entry::Separator);
             let (this, full) = (this.clone(), b.name.clone());
             let (r, l) = (remote.clone(), local.clone());

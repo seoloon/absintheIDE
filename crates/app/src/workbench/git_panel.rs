@@ -15,6 +15,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::diff_panel::DiffSide;
 use super::Workbench;
 use crate::ui::dialog::{self, Answer, Confirm, Prompt};
 use crate::ui::menu::{self, Entry};
@@ -951,7 +952,7 @@ impl GitPanel {
                 let index = s.index;
                 let shown = s.message.split_once(": ").filter(|(head, _)| head.starts_with("On ")).map_or(s.message.as_str(), |(_, m)| m).to_string();
                 let apply = runner(&self.wb, GitOp::StashApply { index, pop: false });
-                let wb = self.wb.clone();
+                let (wb, oid) = (self.wb.clone(), s.oid.clone());
                 h_flex()
                     .id(SharedString::from(format!("git-stash-{}", s.oid)))
                     .h(px(26.))
@@ -976,8 +977,19 @@ impl GitPanel {
                         let items = vec![
                             Entry::item(tr!("stashList.apply"), runner(&wb, GitOp::StashApply { index, pop: false })).icon(IconName::ArchiveRestore),
                             Entry::item(tr!("stashList.pop_apply_and_drop"), runner(&wb, GitOp::StashApply { index, pop: true })).icon(IconName::PackageOpen),
-                            // shortcut: « Comparer » opens the stash's files in the diff view (history panel, step 3).
-                            Entry::item(tr!("stashList.compare"), |_, _| {}).icon(IconName::GitCompareArrows).disabled(true),
+                            // The stash's files against the commit it was made on.
+                            Entry::item(tr!("stashList.compare"), {
+                                let (wb, oid) = (wb.clone(), oid.clone());
+                                move |window, cx| {
+                                    let oid = oid.clone();
+                                    drop(wb.update(cx, |w, cx| {
+                                        let load = w.project.git_show(oid.clone());
+                                        let load = async move { load.await.map(|d| d.files.into_iter().map(|f| f.path).collect()) };
+                                        w.compare_files(format!("stash@{{{index}}}"), load, move |path| (DiffSide::rev(&format!("{oid}^"), path), DiffSide::rev(&oid, path)), window, cx);
+                                    }))
+                                }
+                            })
+                            .icon(IconName::GitCompareArrows),
                             Entry::Separator,
                             Entry::item(tr!("stashList.drop"), runner(&wb, GitOp::StashDrop { index })).svg("brand/trash-2.svg").danger(),
                         ];
