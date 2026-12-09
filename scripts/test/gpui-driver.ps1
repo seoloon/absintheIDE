@@ -56,13 +56,11 @@ function Send([string]$text) {
       $name = $text.Substring($i + 1, $text.IndexOf('}', $i) - $i - 1); $i = $text.IndexOf('}', $i) + 1
       $code = $script:vk[$name]
       [WN]::PostMessage($h, 0x100, [IntPtr]$code, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 30
-      if ($name -eq 'ENTER') { [WN]::PostMessage($h, 0x102, [IntPtr]13, [IntPtr]1) | Out-Null }
       [WN]::PostMessage($h, 0x101, [IntPtr]$code, [IntPtr]1) | Out-Null
     } else {
-      # A real key press: key down, the character it makes, key up.
+      # A real key press: key down and key up (the message loop makes the character itself: sending WM_CHAR too types twice).
       $c = [char]$text[$i]; $vk = [WN]::VkKeyScan($c) -band 0xFF; $sc = [WN]::MapVirtualKey([uint32]$vk, 0); $lp = [IntPtr](1 -bor ($sc -shl 16))
       [WN]::PostMessage($h, 0x100, [IntPtr]$vk, $lp) | Out-Null
-      [WN]::PostMessage($h, 0x102, [IntPtr][int]$c, $lp) | Out-Null
       [WN]::PostMessage($h, 0x101, [IntPtr]$vk, [IntPtr](1 -bor ($sc -shl 16) -bor 0xC0000000)) | Out-Null; $i++
     }
     Start-Sleep -Milliseconds 25

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
+use gpui_kit::component::command::{Command, CommandItem, CommandState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _};
 use gpui_kit::*;
@@ -25,7 +26,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette]);
 
 /// The editors of a window by file: opening a file again shows its editor.
 type Editors = Rc<RefCell<HashMap<PathBuf, PanelId>>>;
@@ -75,7 +76,10 @@ fn handle<P: Panel>(panel: Entity<P>) -> Arc<dyn BasePanelView> {
 
 pub fn init(cx: &mut App) {
     // Backquote needs AltGr on AZERTY: the second binding is the one that works on every layout.
-    cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench"))]);
+    cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-p", CommandPalette, Some("Workbench")),
+        KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
+    ]);
     register_panel(cx, "explorer", |_, _, cx| {
         let (project, open_file) = {
             let r = cx.global::<Restoring>();
@@ -169,6 +173,40 @@ impl Workbench {
         }
     }
 
+    fn open_folder(&mut self, _: &OpenFolder, window: &mut Window, cx: &mut Context<Self>) {
+        windows::pick_and_open(self.project.shell().clone(), None, cx);
+        let _ = window;
+    }
+
+    /// Search over the commands, run with Enter; Escape closes it.
+    fn palette(&mut self, _: &CommandPalette, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        let state = cx.new(|cx| CommandState::new(window, cx));
+        // The commands, in the order of the list below.
+        let labels = [absinthe_i18n::tr!("activityBar.new_terminal"), absinthe_i18n::tr!("home.open_a_folder")];
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (this, state, labels) = (this.clone(), state.clone(), labels.clone());
+            dialog.w(px(560.)).close_button(false).content(move |content, _, _| {
+                let this = this.clone();
+                let items = labels.iter().map(|l| CommandItem::new().label(l.to_string())).collect::<Vec<_>>();
+                content.child(
+                    Command::new(&state)
+                        .items(items)
+                        .placeholder(absinthe_i18n::tr!("palette.search_or_run_a_command"))
+                        .empty(|_, _, _| absinthe_i18n::tr!("palette.no_result"))
+                        .on_confirm(move |at, window, cx| {
+                            window.close_dialog(cx);
+                            this.update(cx, |this, cx| match at.row {
+                                0 => this.new_terminal(&NewTerminal, window, cx),
+                                _ => this.open_folder(&OpenFolder, window, cx),
+                            })
+                            .ok();
+                        }),
+                )
+            })
+        });
+    }
+
     fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         // A closed tab leaves its entry: only a panel still in the dock is shown again.
         let shown = self.editors.borrow().get(&path).copied().filter(|id| self.area.read(cx).panel(*id).is_some());
@@ -208,12 +246,15 @@ impl Render for Workbench {
                 .items_center()
                 .child(self.project.name.clone())
                 .child(Button::new("open-folder").ghost().small().label(absinthe_i18n::tr!("home.open_a_folder")).on_click(cx.listener(move |_, _, _, cx| windows::pick_and_open(shell.clone(), None, cx))))
+                .child(Button::new("palette").ghost().small().label(absinthe_i18n::tr!("palette.commands")).on_click(cx.listener(|this, _, window, cx| this.palette(&CommandPalette, window, cx))))
                 .child(Button::new("new-terminal").ghost().small().label(absinthe_i18n::tr!("activityBar.new_terminal")).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx)))),
         );
         v_flex()
             .key_context("Workbench")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_terminal))
+            .on_action(cx.listener(Self::open_folder))
+            .on_action(cx.listener(Self::palette))
             .size_full()
             .bg(cx.theme().background)
             .child(bar)
