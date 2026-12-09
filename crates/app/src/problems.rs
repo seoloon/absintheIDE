@@ -66,6 +66,30 @@ fn diagnostic_text(problems: &[&Problem], root: &Path) -> String {
         .join("\n")
 }
 
+/// « Afficher les corrections »: once the file's editor is there (opened by the caller), its corrections at the cursor.
+fn show_fixes_when_open(path: std::path::PathBuf, window: &mut Window, cx: &mut App) {
+    let wb = crate::workbench::of_window(window, cx);
+    window
+        .spawn(cx, async move |cx| {
+            // shortcut: waits for the editor to be there and its text read (2 s at most), as the Tauri app awaits its view.
+            for _ in 0..40 {
+                cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+                let ready = cx.update(|_, cx| wb.upgrade().and_then(|w| w.read(cx).editor_of(&path)).filter(|e| !e.read(cx).text(cx).is_empty())).ok().flatten();
+                if let Some(e) = ready {
+                    cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+                    cx.update(|window, cx| {
+                        let f = e.focus_handle(cx);
+                        window.focus(&f, cx);
+                        f.dispatch_action(&gpui_kit::component::input::ToggleCodeActions, window, cx);
+                    })
+                    .ok();
+                    return;
+                }
+            }
+        })
+        .detach();
+}
+
 impl ProblemsPanel {
     pub fn new(project: Project, open_file: OpenFile, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut changed = project.diagnostics_changed();
@@ -279,22 +303,46 @@ impl Render for ProblemsPanel {
                 let problem_menu = {
                     let (open, path, one, mine, every) = (self.open_file.clone(), p.path.clone(), (*p).clone(), file_problems.clone(), shown_all.clone());
                     let root = root.clone();
+                    let project = self.project.clone();
                     move |e: &MouseDownEvent, window: &mut Window, cx: &mut App| {
                         let (open, path) = (open.clone(), path.clone());
                         let message = one.message.clone();
                         let located = diagnostic_text(&[&one], &root);
                         let (mine, every) = (diagnostic_text(&mine.iter().collect::<Vec<_>>(), &root), diagnostic_text(&every.iter().collect::<Vec<_>>(), &root));
                         let at = (one.line, one.column);
+                        let (open2, path2) = (open.clone(), path.clone());
+                        let (project, path3, one3, root3) = (project.clone(), path.clone(), one.clone(), root.clone());
                         let items = vec![
                             Entry::item(absinthe_i18n::tr!("problemsPanel.go_to"), move |window, cx| open(path.clone(), Some(at), window, cx)).icon(IconName::ArrowDownToLine),
-                            // shortcut: the fixes (code actions) and the agents arrive at step 3; listed, inert.
-                            Entry::item(absinthe_i18n::tr!("problemsPanel.show_fixes"), |_, _| {}).icon(IconName::Wand).shortcut(crate::keymap::label("quickFix")).disabled(true),
+                            Entry::item(absinthe_i18n::tr!("problemsPanel.show_fixes"), move |window, cx| {
+                                open2(path2.clone(), Some(at), window, cx);
+                                show_fixes_when_open(path2.clone(), window, cx);
+                            })
+                            .icon(IconName::Wand)
+                            .shortcut(crate::keymap::label("quickFix")),
+                            // shortcut: the agents arrive at step 3; listed, inert.
                             Entry::item(absinthe_i18n::tr!("problemsPanel.fix_with_the_agent"), |_, _| {}).icon(IconName::Sparkles).disabled(true),
                             Entry::Separator,
                             Entry::item(absinthe_i18n::tr!("problemsPanel.copy_message"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(message.clone()))).icon(IconName::Copy),
                             Entry::item(absinthe_i18n::tr!("problemsPanel.copy_with_location"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(located.clone()))).icon(IconName::Copy),
-                            // shortcut: « avec la ligne de code » reads the line from the language server in the Tauri app.
-                            Entry::item(absinthe_i18n::tr!("problemsPanel.copy_with_the_code_line"), |_, _| {}).icon(IconName::Copy).disabled(true),
+                            Entry::item(absinthe_i18n::tr!("problemsPanel.copy_with_the_code_line"), move |window, cx| {
+                                // The open editor's text, else the file's.
+                                let open = crate::workbench::of_window(window, cx).upgrade().and_then(|w| w.read(cx).editor_text(&path3, cx));
+                                let reading = project.read_text(path3.clone());
+                                let (one, root) = (one3.clone(), root3.clone());
+                                cx.spawn(async move |cx| {
+                                    let text = match open {
+                                        Some(t) => Some(t),
+                                        None => reading.await,
+                                    };
+                                    let line = text.and_then(|t| t.lines().nth(one.line as usize).map(|l| l.trim().to_string())).unwrap_or_default();
+                                    let copied = format!("{}
+    {line}", diagnostic_text(&[&one], &root));
+                                    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string(copied)));
+                                })
+                                .detach();
+                            })
+                            .icon(IconName::Copy),
                             Entry::Separator,
                             Entry::item(absinthe_i18n::tr!("problemsPanel.copy_the_file_s_problems"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(mine.clone()))).icon(IconName::Copy),
                             Entry::item(absinthe_i18n::tr!("problemsPanel.fix_the_file_s_problems"), |_, _| {}).icon(IconName::Sparkles).disabled(true),

@@ -406,7 +406,8 @@ impl Render for ReplacePreview {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: it brings GPUI's own `test` attribute.
+    use super::{apply_edits, TextEdit};
 
     #[test]
     fn edits_apply_from_the_end_of_each_line() {

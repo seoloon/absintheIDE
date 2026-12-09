@@ -122,6 +122,77 @@ impl gpui_kit::base::input::DefinitionProvider for Servers {
     }
 }
 
+/// The diagnostics touching `range` (LSP positions), sent with a code action request: the corrections are theirs.
+fn touching(list: Vec<Value>, start: lsp_types::Position, end: lsp_types::Position) -> Vec<Value> {
+    let pos = |v: &Value| (v["line"].as_u64().unwrap_or(0) as u32, v["character"].as_u64().unwrap_or(0) as u32);
+    list.into_iter()
+        .filter(|d| {
+            let (s, e) = (pos(&d["range"]["start"]), pos(&d["range"]["end"]));
+            s <= (end.line, end.character) && e >= (start.line, start.character)
+        })
+        .collect()
+}
+
+/// Alt+Entrée (`codeActions.tsx`): the corrections of the servers at the cursor or the selection, in the editor's menu.
+// shortcut: the editor's own menu, not Tauri's light bulb under the diagnostic, and without the registry's quick actions,
+// until the editor draws widgets under a line.
+impl gpui_kit::base::input::CodeActionProvider for Servers {
+    fn id(&self) -> SharedString {
+        "servers".into()
+    }
+
+    fn code_actions(&self, state: Entity<gpui_kit::component::input::EditorState>, range: std::ops::Range<usize>, _: &mut Window, cx: &mut App) -> Task<Result<Vec<lsp_types::CodeAction>>> {
+        let text = state.read(cx).text().clone();
+        let (start, end) = (text.offset_to_position(range.start), text.offset_to_position(range.end));
+        // Every server gets the file's diagnostics touching the range (Tauri sends each server its own).
+        let diagnostics = touching(self.project.diagnostics_of(&self.path), start, end);
+        let extra = json!({ "range": { "start": start, "end": end }, "context": { "diagnostics": diagnostics, "triggerKind": 1 } });
+        let answers = self.ask("textDocument/codeAction", &text, range.start, extra, cx);
+        cx.background_spawn(async move {
+            let mut out: Vec<lsp_types::CodeAction> = Vec::new();
+            for a in answers.await {
+                for v in a.as_array().cloned().unwrap_or_default() {
+                    match serde_json::from_value::<lsp_types::CodeActionOrCommand>(v) {
+                        Ok(lsp_types::CodeActionOrCommand::CodeAction(c)) if c.disabled.is_none() => out.push(c),
+                        Ok(lsp_types::CodeActionOrCommand::Command(c)) => out.push(lsp_types::CodeAction { title: c.title.clone(), command: Some(c), ..Default::default() }),
+                        _ => {}
+                    }
+                }
+            }
+            // The preferred correction first (the one Alt+Entrée applies in Tauri).
+            out.sort_by_key(|c| !c.is_preferred.unwrap_or(false));
+            Ok(out)
+        })
+    }
+
+    fn perform_code_action(&self, state: Entity<gpui_kit::component::input::EditorState>, action: lsp_types::CodeAction, _: bool, window: &mut Window, cx: &mut App) -> Task<Result<()>> {
+        let wb = crate::workbench::of_window(window, cx);
+        let _ = state;
+        // An action without its edit is resolved first (rust-analyzer sends them lazily).
+        // shortcut: asked of every server of the file (the one that made it answers), as Tauri asks its own server.
+        let resolving = match (action.edit.is_none() && action.data.is_some(), self.doc.get()) {
+            (true, Some(doc)) => Some(cx.background_spawn(self.project.ask(doc, "codeAction/resolve", serde_json::to_value(&action).unwrap_or_default()))),
+            _ => None,
+        };
+        let (project, doc) = (self.project.clone(), self.doc.get());
+        window.spawn(cx, async move |cx| {
+            let action = match resolving {
+                Some(r) => r.await.into_iter().find_map(|v| serde_json::from_value::<lsp_types::CodeAction>(v).ok()).unwrap_or(action),
+                None => action,
+            };
+            if let Some(edit) = action.edit.as_ref().and_then(|e| serde_json::to_value(e).ok()) {
+                cx.update(|window, cx| crate::lsp_actions::apply_workspace_edit(&wb, &edit, window, cx))?;
+            }
+            // shortcut: the command runs on the servers, but a `workspace/applyEdit` they send back is refused (the GPUI shell
+            // installs no edit handler yet); most corrections carry their edit.
+            if let (Some(c), Some(doc)) = (action.command, doc) {
+                project.ask(doc, "workspace/executeCommand", json!({ "command": c.command, "arguments": c.arguments.unwrap_or_default() })).await;
+            }
+            Ok(())
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{match_rank, word_before};

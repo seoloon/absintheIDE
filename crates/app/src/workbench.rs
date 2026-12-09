@@ -316,7 +316,7 @@ pub fn init(cx: &mut App) {
 }
 
 pub struct Workbench {
-    project: Project,
+    pub(crate) project: Project,
     area: Entity<DockArea>,
     editors: Editors,
     open_file: OpenFile,
@@ -694,6 +694,7 @@ impl Workbench {
             staged: self.git.as_ref().is_some_and(|g| g.entries.iter().any(|e| !matches!(e.index, absinthe_git::status::Change::None | absinthe_git::status::Change::Untracked))),
             chosen_task: self.chosen_script(cx).is_some(),
             errors: self.counts.0 > 0,
+            servers: !self.project.servers().is_empty(),
         };
         let open_files: Vec<PathBuf> = self.editors.borrow().iter().filter(|(_, (id, _))| self.area.read(cx).panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
         let opening = crate::palette::Opening {
@@ -768,6 +769,21 @@ impl Workbench {
             Act::Save => {
                 if let Some(p) = &active {
                     p.focus_handle(cx).dispatch_action(&crate::editor::Save, window, cx);
+                }
+            }
+            Act::Lsp(what) => {
+                if let Some(p) = &active {
+                    use gpui_kit::component::input::{GoToDefinition, ToggleCodeActions};
+                    let action: Box<dyn gpui_kit::Action> = match what {
+                        "quickFix" => Box::new(ToggleCodeActions),
+                        "rename" => Box::new(crate::editor::RenameSymbol),
+                        "definition" => Box::new(GoToDefinition),
+                        "references" => Box::new(crate::editor::FindReferences),
+                        _ => Box::new(crate::editor::FormatDocument),
+                    };
+                    let f = p.focus_handle(cx);
+                    window.focus(&f, cx);
+                    f.dispatch_action(action.as_ref(), window, cx);
                 }
             }
             Act::ToggleComment => {
@@ -1280,7 +1296,7 @@ impl Workbench {
         add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
     }
 
-    fn open(&mut self, path: PathBuf, at: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open(&mut self, path: PathBuf, at: Option<(u32, u32)>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_at(path, at, false, window, cx);
     }
 

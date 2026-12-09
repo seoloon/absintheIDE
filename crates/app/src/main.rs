@@ -1,5 +1,6 @@
 //! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the home window.
 mod logs;
+mod lsp_actions;
 mod commands;
 mod editor;
 mod explorer;

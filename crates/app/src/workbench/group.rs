@@ -122,19 +122,20 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
             items.push(Entry::item(tr!("keymap.save"), move |window, cx| f.dispatch_action(&crate::editor::Save, window, cx)).icon(IconName::Save).shortcut(crate::keymap::label("save")));
             let f = focus.clone();
             items.push(Entry::item(tr!("keymap.find_replace_in_file"), move |window, cx| f.dispatch_action(&gpui_kit::component::input::Search, window, cx)).icon(IconName::Search).shortcut(crate::keymap::label("find")));
-            // shortcut: the GPUI editor has no language commands yet (fixes, rename, references, format); they arrive with
-            // the editor port (step 2).
             items.push(Entry::Separator);
-            let shift = tr!("keys.shift");
-            for (label, icon_name, keys) in [
-                (tr!("keymap.show_fixes"), IconName::Wand, format!("Alt+{}", tr!("keymap.enter"))),
-                (tr!("keymap.rename_symbol"), IconName::Pencil, "F2".to_string()),
-                (tr!("keymap.go_to_definition"), IconName::Crosshair, "F12".to_string()),
-                (tr!("keymap.find_references"), IconName::Link, format!("{shift}+F12")),
-                (tr!("keymap.format_document"), IconName::TextAlignStart, format!("{shift}+Alt+F")),
-            ] {
-                items.push(Entry::item(label, |_, _| {}).icon(icon_name).shortcut(keys).disabled(true));
-            }
+            use gpui_kit::component::input::{GoToDefinition, ToggleCodeActions};
+            let run = |action: Box<dyn Action>| {
+                let f = focus.clone();
+                move |window: &mut Window, cx: &mut App| {
+                    window.focus(&f, cx);
+                    f.dispatch_action(action.boxed_clone().as_ref(), window, cx);
+                }
+            };
+            items.push(Entry::item(tr!("keymap.show_fixes"), run(Box::new(ToggleCodeActions))).icon(IconName::Wand).shortcut(crate::keymap::label("quickFix")));
+            items.push(Entry::item(tr!("keymap.rename_symbol"), run(Box::new(crate::editor::RenameSymbol))).icon(IconName::Pencil).shortcut(crate::keymap::label("rename")));
+            items.push(Entry::item(tr!("keymap.go_to_definition"), run(Box::new(GoToDefinition))).icon(IconName::Crosshair).shortcut(crate::keymap::label("definition")));
+            items.push(Entry::item(tr!("keymap.find_references"), run(Box::new(crate::editor::FindReferences))).icon(IconName::Link).shortcut(crate::keymap::label("references")));
+            items.push(Entry::item(tr!("keymap.format_document"), run(Box::new(crate::editor::FormatDocument))).icon(IconName::TextAlignStart).shortcut(crate::keymap::label("format")));
             items.push(Entry::Separator);
         }
         items.push(Entry::item(tr!("groupActions.split_down"), split(Placement::Bottom)).icon(IconName::Rows2).disabled(!can_split));

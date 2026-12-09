@@ -16,10 +16,19 @@ use gpui_kit::*;
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
-actions!(editor, [Save, ToggleComment]);
+actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences]);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("ctrl-s", Save, Some("EditorPanel")), KeyBinding::new("cmd-s", Save, Some("EditorPanel"))]);
+    // The language commands (`editorKeys.ts`): F12, Maj+F12, F2, Maj+Alt+F, Alt+Entrée.
+    use gpui_kit::component::input::{GoToDefinition, ToggleCodeActions};
+    cx.bind_keys([
+        KeyBinding::new("f12", GoToDefinition, Some("EditorPanel")),
+        KeyBinding::new("shift-f12", FindReferences, Some("EditorPanel")),
+        KeyBinding::new("f2", RenameSymbol, Some("EditorPanel")),
+        KeyBinding::new("shift-alt-f", FormatDocument, Some("EditorPanel")),
+        KeyBinding::new("alt-enter", ToggleCodeActions, Some("EditorPanel")),
+    ]);
     // `Ctrl+/` at the place of US `/` (`Ctrl+!` in AZERTY), as keymap.ts binds it.
     if let Some(k) = crate::keymap::physical_key("toggleComment") {
         cx.bind_keys([KeyBinding::new(format!("ctrl-{k}").leak(), ToggleComment, Some("EditorPanel"))]);
@@ -88,6 +97,27 @@ pub struct EditorPanel {
     syncing: Option<Task<()>>,
     /// "LF" or "CRLF", as the file is written (the status bar).
     line_ending: &'static str,
+    /// Maj+F12's list under the code (`referencesPanel`), the selected row.
+    references: Option<Vec<RefFile>>,
+    ref_selected: usize,
+    ref_focus: FocusHandle,
+    ref_scroll: ScrollHandle,
+}
+
+/// One file of the references: its name under the folder they share, each place with the text of its line.
+struct RefFile {
+    path: PathBuf,
+    name: String,
+    refs: Vec<(lsp_types::Range, String)>,
+}
+
+/// The identifier around byte `offset` of `text` (what F2 offers to rename).
+fn word_at(text: &str, offset: usize) -> String {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let offset = offset.min(text.len());
+    let start = text[..offset].char_indices().rev().take_while(|(_, c)| is_word(*c)).last().map_or(offset, |(i, _)| i);
+    let end = text[offset..].char_indices().find(|(_, c)| !is_word(*c)).map_or(text.len(), |(i, _)| offset + i);
+    text[start..end].to_string()
 }
 
 /// LSP `Diagnostic[]` as the editor's diagnostics.
@@ -117,7 +147,18 @@ fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, d
         let lsp = s.lsp_mut();
         lsp.completion_provider = Some(servers.clone());
         lsp.hover_provider = Some(servers.clone());
-        lsp.definition_provider = Some(servers);
+        lsp.definition_provider = Some(servers.clone());
+        lsp.code_action_providers = vec![servers.clone()];
+        // A definition in another file opens it there (the editor itself only moves within its own text).
+        let own = servers.path.clone();
+        lsp.show_document = Some(Rc::new(move |params: &lsp_types::ShowDocumentParams, window: &mut Window, cx: &mut App| {
+            let Some(path) = absinthe_lsp::uri::uri_to_path(params.uri.as_str()) else { return false };
+            if path == own || params.external == Some(true) {
+                return false;
+            }
+            let at = params.selection.map(|r| (r.start.line, r.start.character));
+            crate::workbench::of_window(window, cx).update(cx, |w, cx| w.open(path, at, window, cx)).is_ok()
+        }));
     });
 }
 
@@ -177,7 +218,7 @@ impl EditorPanel {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
         attach_servers(&state, &project, path, &shared_doc, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new() };
         this.follow_diagnostics(cx);
         this
     }
@@ -295,7 +336,7 @@ impl EditorPanel {
         .detach();
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
         attach_servers(&state, &project, &path, &shared_doc, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF" };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new() };
         this.follow_diagnostics(cx);
         this
     }
@@ -333,6 +374,207 @@ impl EditorPanel {
         })
     }
 
+    /// A server's edits of this file, applied as the user's own (Ctrl+Z undoes them).
+    pub fn apply_lsp_edits(&mut self, edits: &[lsp_types::TextEdit], window: &mut Window, cx: &mut Context<Self>) {
+        let edits = crate::lsp_actions::from_the_end(edits);
+        self.state.update(cx, |s, cx| s.apply_lsp_edits(&edits, window, cx));
+        self.sync_soon(cx);
+    }
+
+    /// The text the servers must know before a request, and where the cursor is (LSP position).
+    fn ask_params(&mut self, cx: &mut Context<Self>) -> Option<(absinthe_core::document::DocId, serde_json::Value, String, usize)> {
+        self.sync_now(cx);
+        let doc = self.doc?;
+        let s = self.state.read(cx);
+        let (text, offset) = (s.value().to_string(), s.cursor());
+        let at = s.cursor_position();
+        let params = serde_json::json!({ "textDocument": { "uri": absinthe_lsp::uri::path_to_uri(&self.path) }, "position": { "line": at.line, "character": at.character } });
+        Some((doc, params, text, offset))
+    }
+
+    /// Maj+Alt+F: the server's formatting of the whole file, unless the text changed meanwhile.
+    // shortcut: a server's failure is not said (the Tauri editor reports it under the code), until editors have a report line.
+    fn format(&mut self, _: &FormatDocument, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((doc, mut params, text, _)) = self.ask_params(cx) else { return };
+        params["options"] = serde_json::json!({ "tabSize": 2, "insertSpaces": true });
+        params.as_object_mut().map(|p| p.remove("position"));
+        let asked = self.project.ask(doc, "textDocument/formatting", params);
+        cx.spawn_in(window, async move |this, cx| {
+            let edits: Vec<lsp_types::TextEdit> = asked.await.into_iter().find_map(|a| serde_json::from_value(a).ok()).unwrap_or_default();
+            this.update_in(cx, |this, window, cx| {
+                if !edits.is_empty() && this.state.read(cx).value() == text {
+                    this.apply_lsp_edits(&edits, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// F2 (`rename.ts`): the new name asked, the server's edit counted and confirmed, then applied to every file.
+    fn rename(&mut self, _: &RenameSymbol, window: &mut Window, cx: &mut Context<Self>) {
+        use absinthe_i18n::tr;
+        use crate::ui::dialog::{self, Answer, Confirm, Prompt};
+        let Some((doc, params, text, offset)) = self.ask_params(cx) else { return };
+        let current = word_at(&text, offset);
+        if current.is_empty() {
+            return dialog::fail(tr!("rename.no_symbol_to_rename_here"), window, cx);
+        }
+        let asked = dialog::prompt(Prompt { title: tr!("rename.rename").into(), label: Some(tr!("rename.new_name").into()), initial: current.clone(), confirm_label: tr!("rename.rename").into(), ..Default::default() }, window, cx);
+        let (project, wb) = (self.project.clone(), crate::workbench::of_window(window, cx));
+        window
+            .spawn(cx, async move |cx| {
+                let Ok(Some(name)) = asked.await else { return };
+                let name = name.trim().to_string();
+                if name.is_empty() || name == current {
+                    return;
+                }
+                let mut params = params;
+                params["newName"] = serde_json::Value::String(name.clone());
+                let edit = project.ask(doc, "textDocument/rename", params).await.into_iter().find(|a| !a.is_null());
+                let Some(edit) = edit else {
+                    cx.update(|window, cx| dialog::fail(format!("{} : {}", tr!("rename.cannot_rename"), tr!("rename.the_server_has_nothing_to")), window, cx)).ok();
+                    return;
+                };
+                let confirmed = cx.update(|window, cx| {
+                    let body = tr!("rename.files_that_are_not_open", value = crate::lsp_actions::summary(&edit));
+                    dialog::confirm(Confirm { title: tr!("rename.rename_to", current = current.as_str(), name = name.as_str()).into(), body: Some(body), confirm_label: tr!("rename.rename").into(), primary: true, ..Default::default() }, window, cx)
+                });
+                let Ok(confirmed) = confirmed else { return };
+                if confirmed.await == Ok(Answer::Yes) {
+                    cx.update(|window, cx| crate::lsp_actions::apply_workspace_edit(&wb, &edit, window, cx)).ok();
+                }
+            })
+            .detach();
+    }
+
+    /// Maj+F12 (`findReferences`): every reference of the symbol at the cursor, by file, under the code.
+    fn find_references(&mut self, _: &FindReferences, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((doc, mut params, _, _)) = self.ask_params(cx) else { return };
+        params["context"] = serde_json::json!({ "includeDeclaration": true });
+        let asked = self.project.ask(doc, "textDocument/references", params);
+        let (project, wb) = (self.project.clone(), crate::workbench::of_window(window, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let locations: Vec<lsp_types::Location> = asked.await.into_iter().find_map(|a| serde_json::from_value(a).ok()).unwrap_or_default();
+            let mut by_path: Vec<(PathBuf, Vec<lsp_types::Range>)> = Vec::new();
+            for l in locations {
+                let Some(p) = absinthe_lsp::uri::uri_to_path(l.uri.as_str()) else { continue };
+                match by_path.iter_mut().find(|(q, _)| *q == p) {
+                    Some((_, r)) => r.push(l.range),
+                    None => by_path.push((p, vec![l.range])),
+                }
+            }
+            // Names under the folder every file shares (the file name alone when there is one file).
+            let common = by_path.iter().map(|(p, _)| p.parent().map(Path::to_path_buf).unwrap_or_default()).reduce(|a, b| a.ancestors().find(|x| b.starts_with(x)).map(Path::to_path_buf).unwrap_or_default());
+            let mut files = Vec::new();
+            for (path, mut ranges) in by_path {
+                ranges.sort_by_key(|r| (r.start.line, r.start.character));
+                let open = cx.update(|_, cx| wb.upgrade().and_then(|w| w.read(cx).editor_text(&path, cx))).ok().flatten();
+                let text = match open {
+                    Some(t) => t,
+                    None => project.read_text(path.clone()).await.unwrap_or_default(),
+                };
+                let lines: Vec<&str> = text.split('\n').collect();
+                let refs = ranges.into_iter().map(|r| (r, lines.get(r.start.line as usize).map_or(String::new(), |l| l.trim_end_matches('\r').to_string()))).collect();
+                let name = common.as_ref().and_then(|c| path.strip_prefix(c).ok()).map_or_else(|| path.display().to_string(), |p| p.display().to_string());
+                files.push(RefFile { path, name, refs });
+            }
+            this.update_in(cx, |this, window, cx| {
+                this.references = Some(files);
+                this.ref_selected = 0;
+                let h = this.ref_focus.clone();
+                window.focus(&h, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The reference `i` (in the list's order) shown: in this editor, or its file opened there.
+    fn go_reference(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, r)) = self.references.as_ref().and_then(|f| f.iter().flat_map(|f| f.refs.iter().map(move |(r, _)| (f.path.clone(), *r))).nth(i)) else { return };
+        self.ref_selected = i;
+        if path == self.path {
+            self.goto(r.start.line, r.start.character, window, cx);
+            let h = self.state.read(cx).focus_handle(cx);
+            window.focus(&h, cx);
+        } else {
+            crate::workbench::of_window(window, cx).update(cx, |w, cx| w.open(path, Some((r.start.line, r.start.character)), window, cx)).ok();
+        }
+        cx.notify();
+    }
+
+    /// The references' list (`cm-lsp-reference-panel`): mono, 120 px at most, the file names bold, the line numbers
+    /// dimmed, the selected row tinted; arrows, Entrée and Échap.
+    fn references_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let files = self.references.as_ref()?;
+        let theme = cx.theme();
+        let t = crate::style::tokens(cx);
+        let total: usize = files.iter().map(|f| f.refs.len()).sum();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if files.is_empty() {
+            rows.push(div().child(absinthe_i18n::tr!("references.no_reference_found")).into_any_element());
+        }
+        let mut i = 0;
+        for f in files {
+            rows.push(div().font_weight(FontWeight::BOLD).child(f.name.clone()).into_any_element());
+            for (r, text) in &f.refs {
+                let at = |c: u32| crate::lsp_actions::offset_at(text, 0, c);
+                let (s, e) = (at(r.start.character), if r.end.line == r.start.line { at(r.end.character) } else { text.len() });
+                let before: String = text[..s].chars().rev().take(50).collect::<Vec<_>>().into_iter().rev().collect::<String>().trim_start().to_string();
+                let after: String = text[e.max(s)..].chars().take(100).collect();
+                let n = i;
+                rows.push(
+                    h_flex()
+                        .id(("ref", i))
+                        .whitespace_nowrap()
+                        .when(i == self.ref_selected, |s| s.bg(t.accent_muted))
+                        .child(div().opacity(0.7).child(format!("{:>6}", format!("{}: ", r.start.line + 1))))
+                        .child(before)
+                        .child(div().font_weight(FontWeight::BOLD).child(text[s..e.max(s)].to_string()))
+                        .child(after)
+                        .on_click(cx.listener(move |this, _, window, cx| this.go_reference(n, window, cx)))
+                        .into_any_element(),
+                );
+                i += 1;
+            }
+        }
+        Some(
+            div()
+                .id("references")
+                .track_focus(&self.ref_focus)
+                .flex_shrink_0()
+                .max_h(px(120.))
+                .overflow_y_scroll()
+                .track_scroll(&self.ref_scroll)
+                .border_t_1()
+                .border_color(theme.border)
+                .bg(t.surface_raised)
+                .px(px(6.))
+                .py(px(3.))
+                .font_family("JetBrains Mono")
+                .text_size(px(12.5))
+                .text_color(theme.foreground)
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                    match e.keystroke.key.as_str() {
+                        "escape" => {
+                            this.references = None;
+                            let h = this.state.read(cx).focus_handle(cx);
+                            window.focus(&h, cx);
+                        }
+                        "down" if total > 0 => this.ref_selected = (this.ref_selected + 1) % total,
+                        "up" if total > 0 => this.ref_selected = (this.ref_selected + total - 1) % total,
+                        "enter" => this.go_reference(this.ref_selected, window, cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .children(rows),
+        )
+    }
+
     /// The whole text replaced by `text`, one edit the editor can undo (a diff's « Rejeter le bloc »).
     pub fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.state.update(cx, |s, cx| {
@@ -353,6 +595,7 @@ impl Focusable for EditorPanel {
 
 impl Render for EditorPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let references = self.references_panel(cx);
         let theme = cx.theme();
         // `PathCrumbs`: the path under the project root, above the code (32 px, 12 px muted, the file name in text color).
         let rel = self.path.strip_prefix(&self.project.root).unwrap_or(&self.path);
@@ -380,6 +623,9 @@ impl Render for EditorPanel {
             .size_full()
             .on_action(cx.listener(Self::save))
             .on_action(cx.listener(Self::toggle_comment))
+            .on_action(cx.listener(Self::format))
+            .on_action(cx.listener(Self::rename))
+            .on_action(cx.listener(Self::find_references))
             .child(crumbs)
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
             .child(
@@ -391,6 +637,7 @@ impl Render for EditorPanel {
                     .line_height(px(21.))
                     .gutter_style(GutterStyle::default().with_gap(px(27.)).with_line_number_leading(px(41.), px(57.))),
             )
+            .children(references)
     }
 }
 

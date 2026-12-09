@@ -28,6 +28,9 @@ pub struct Ctx {
     pub staged: bool,
     pub chosen_task: bool,
     pub errors: bool,
+    /// Language servers run for the project (`hasServers`).
+    // shortcut: the project's servers, not the active file's, until the palette asks the core which serve this file.
+    pub servers: bool,
 }
 
 /// What a command does, run by the workbench (`Workbench::run_act`).
@@ -63,6 +66,8 @@ pub enum Act {
     Output(Option<&'static str>),
     Deps,
     Docker,
+    /// A language command of the active editor (`lsp.*`): `quickFix`, `rename`, `definition`, `references`, `format`.
+    Lsp(&'static str),
     History,
     RunTask,
     Trust,
@@ -159,9 +164,19 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "view.debug", Some(tr!("builtin.run_and_debug").to_string()), tr!("builtin.view").to_string(), L(I::Bug), None, pending);
     add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, pending);
     add(ctx.cargo, "view.cargo", Some(tr!("builtin.cargo_panel").to_string()), tr!("builtin.view").to_string(), L(I::Hammer), None, pending);
-    // Langage: quickFix and completion in any editor, the others need a server (none attached in the GPUI app's list yet).
-    for (id, icon, shortcut) in [("lsp.quickFix", I::Wand, "quickFix"), ("lsp.completion", I::TextCursorInput, "completion")] {
-        add(editor, id, None, tr!("builtin.language").to_string(), L(icon), Some(shortcut), pending);
+    // Langage: quickFix and completion in any editor, the others need a server.
+    // shortcut: completion and signature help open as the editor's own triggers do (typing), not from the palette.
+    for (id, icon, shortcut, act) in [
+        ("lsp.quickFix", I::Wand, "quickFix", Act::Lsp("quickFix")),
+        ("lsp.completion", I::TextCursorInput, "completion", pending),
+        ("lsp.signature", I::Parentheses, "signature", pending),
+        ("lsp.rename", I::Pencil, "rename", Act::Lsp("rename")),
+        ("lsp.definition", I::Crosshair, "definition", Act::Lsp("definition")),
+        ("lsp.references", I::Link, "references", Act::Lsp("references")),
+        ("lsp.format", I::TextAlignStart, "format", Act::Lsp("format")),
+    ] {
+        let any = matches!(shortcut, "quickFix" | "completion");
+        add(editor && (any || ctx.servers), id, None, tr!("builtin.language").to_string(), L(icon), Some(shortcut), act);
     }
     // Cargo
     add(ctx.cargo, "shortcut.cargoBuild", None, "Cargo".into(), L(I::Hammer), Some("cargoBuild"), pending);

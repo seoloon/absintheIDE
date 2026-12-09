@@ -369,6 +369,13 @@ impl Project {
         all.iter().filter(|((_, u), _)| *u == uri).flat_map(|(_, d)| d.as_array().cloned().unwrap_or_default()).collect()
     }
 
+    /// The version of the open document of `path` (what a server's `WorkspaceEdit` names), `None` when it is not open.
+    pub fn doc_version(&self, path: &Path) -> Option<u64> {
+        let app = self.shell.app.lock().unwrap();
+        let w = app.workspace(self.workspace)?;
+        w.docs.get(w.docs.id_for(path)?).map(|d| d.version())
+    }
+
     /// Searches the project's files for `query` (the open documents' unsaved text instead of their file); results arrive on the
     /// channel as they are found. `cancel` stops it (a newer search replaces this one).
     pub fn search(&self, query: Query, cancel: CancellationToken) -> UnboundedReceiver<SearchEvent> {
