@@ -24,6 +24,24 @@ pub fn get(key: &'static str) -> &'static str {
     CATALOGS[CURRENT.load(Ordering::Relaxed)].get(key).map_or(key, String::as_str)
 }
 
+/// `Intl.PluralRules`' « one » for `count` in the current language (French: 0 and 1; English: 1), as `trn` picks
+/// `<key>_one` or `<key>_other`.
+pub fn is_one(count: u64) -> bool {
+    match LANGUAGES[CURRENT.load(Ordering::Relaxed)].0 {
+        "fr" => count <= 1,
+        _ => count == 1,
+    }
+}
+
+/// `trn("key", count)`: `trn!("key_one", "key_other", count)` (both keys literal, for the key check).
+#[macro_export]
+macro_rules! trn {
+    ($one:literal, $other:literal, $count:expr) => {{
+        let n = $count;
+        if $crate::is_one(n as u64) { $crate::tr!($one, count = n) } else { $crate::tr!($other, count = n) }
+    }};
+}
+
 /// `{name}` replaced by its value, in one pass (a value holding braces is not read again).
 pub fn fill(message: &str, args: &[(&str, String)]) -> String {
     let (mut out, mut rest) = (String::new(), message);

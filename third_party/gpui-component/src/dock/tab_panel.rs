@@ -883,8 +883,9 @@ impl TabGroupRenderer for TabGroupSkin {
 
         match visible.as_slice() {
             [] => Empty.into_any_element(),
-            // A panel that draws its own chrome declines the title bar (Absinthe: in either style).
-            [ix] if PanelHandle::of(&group.panels()[*ix]).is_some_and(|handle| !handle.title_bar(cx)) => Empty.into_any_element(),
+            // Panels that draw their own chrome decline the title bar (Absinthe: in either style). A group of them only
+            // (the side column: explorer, search…) shows none, as dockview's `header.hidden` for the side groups.
+            ixs if ixs.iter().all(|ix| PanelHandle::of(&group.panels()[*ix]).is_some_and(|handle| !handle.title_bar(cx))) => Empty.into_any_element(),
             [ix] if self.shared.panel_style() == PanelStyle::Auto => self.render_title(group, *ix, window, cx),
             _ => self.render_tabs(group, window, cx),
         }

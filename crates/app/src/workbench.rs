@@ -541,6 +541,13 @@ impl Workbench {
         if let Some(panel) = panel {
             panel.update(cx, |p, cx| p.focus_input(window, cx));
         }
+        // « Rechercher » is 300 px wide in jet-01 (the explorer 256): its side column widens, never narrows (dockview
+        // gives 298 of the 300 asked).
+        self.area.update(cx, |a, cx| {
+            if a.dock_size(DockPlacement::Left).is_some_and(|w| w < px(298.)) {
+                a.set_dock_size(DockPlacement::Left, px(298.), window, cx);
+            }
+        });
     }
 
     /// Shows the explorer (the one already open, or a new one in the left dock).
