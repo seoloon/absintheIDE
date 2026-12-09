@@ -623,6 +623,16 @@ impl Project {
         async move { creating.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
+    /// « Remotes… » (`git_remotes`): each remote, its URLs without credentials.
+    pub fn git_remotes(&self) -> impl std::future::Future<Output = Result<Vec<absinthe_git::refs::Remote>, String>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("rs.app.git.this_folder_is_not_in").to_string())?;
+            repo.remotes().await.map_err(describe)
+        });
+        async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
     /// The repository's stashes and worktrees (the Git panel's lists), empty when Git cannot read them.
     pub fn git_lists(&self) -> impl std::future::Future<Output = (Vec<absinthe_git::refs::Stash>, Vec<absinthe_git::refs::Worktree>)> + use<> {
         let repo = self.git_repo();

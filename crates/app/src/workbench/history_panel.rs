@@ -108,7 +108,7 @@ fn full_date(time: i64) -> String {
 }
 
 /// `https://github.com/o/r` → GitHub, else the forge's host.
-fn forge_name(web: &str) -> String {
+pub(super) fn forge_name(web: &str) -> String {
     if web.starts_with("https://github.com/") || web.starts_with("http://github.com/") {
         return "GitHub".into();
     }

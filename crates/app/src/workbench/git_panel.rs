@@ -519,8 +519,10 @@ impl GitPanel {
                     }))
                 }),
                 Entry::item(tr!("gitPanel.branch"), move |window, cx| drop(me3.update(cx, |p, cx| p.new_branch(window, cx)))).icon(IconName::GitBranch),
-                // shortcut: « Remotes… » opens RemotesDialog.tsx, ported with the remaining Git dialogs.
-                Entry::item("Remotes…", |_, _| {}).icon(IconName::Cloud).disabled(true),
+                {
+                    let wb = wb.clone();
+                    Entry::item("Remotes…", move |window, cx| super::remotes::open(wb.clone(), window, cx)).icon(IconName::Cloud)
+                },
                 Entry::Separator,
                 {
                     let wb = wb.clone();
