@@ -149,13 +149,13 @@ mod tests {
         assert_eq!(doc.text, "one\ntwo\n");
         assert!(!project.set_text(doc.id, "one\ntwo\n"), "same text: clean");
         assert!(project.set_text(doc.id, "one\n2\n"), "edited: dirty");
-        assert_eq!(wait(project.save(doc.id)).unwrap().unwrap(), true);
+        assert!(wait(project.save(doc.id)).unwrap().unwrap());
         assert_eq!(std::fs::read(&file).unwrap(), b"\xEF\xBB\xBFone\r\n2\r\n");
         assert!(!project.set_text(doc.id, "one\n2\n"), "saved: clean");
 
         project.set_text(doc.id, "one\n3\n");
         std::fs::write(&file, "changed elsewhere\n").unwrap();
-        assert_eq!(wait(project.save(doc.id)).unwrap().unwrap(), false, "refused: the file changed meanwhile");
+        assert!(!wait(project.save(doc.id)).unwrap().unwrap(), "refused: the file changed meanwhile");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
     }
 }
