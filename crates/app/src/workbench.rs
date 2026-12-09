@@ -18,7 +18,7 @@ use crate::welcome::Welcome;
 use absinthe_git::write::GitOp;
 use crate::problems::{counts, ProblemsPanel};
 use crate::search_panel::SearchPanel;
-use crate::shell::Project;
+use crate::shell::{Project, Started};
 use crate::terminal::TerminalPanel;
 use crate::windows;
 
@@ -368,6 +368,8 @@ pub struct Workbench {
     pub(super) chosen: Option<String>,
     /// The tasks started from this window, the last one last (■ stops it when the chosen one doesn't run).
     started: Vec<String>,
+    /// `.absinthe/run.toml`'s configurations, read again as the run menu opens.
+    pub(super) runs: Vec<absinthe_project::run_config::RunConfig>,
     /// The diff panels opened from this window (one per comparison).
     diffs: Vec<(PanelId, WeakEntity<diff_panel::DiffPanel>)>,
     /// The user chose to close despite unsaved files: the window closes without asking again.
@@ -482,9 +484,26 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
+        this.read_runs(cx);
         this
+    }
+
+    /// `.absinthe/run.toml` read again (the run menu, after « Enregistrer comme configuration… »).
+    pub(super) fn read_runs(&mut self, cx: &mut Context<Self>) {
+        let reading = self.project.run_configs();
+        cx.spawn(async move |this, cx| {
+            let runs = reading.await;
+            this.update(cx, |w, cx| {
+                if w.runs != runs {
+                    w.runs = runs;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn read_git(&mut self, cx: &mut Context<Self>) {
@@ -703,7 +722,7 @@ impl Workbench {
             project_name: self.project.name.clone(),
             shell: self.project.shell().clone(),
             ctx,
-            scripts: if self.restricted { Vec::new() } else { profile.scripts },
+            scripts: if self.restricted { Vec::new() } else { self.tasks(cx) },
             open_files,
             tab,
             text,
@@ -1005,7 +1024,7 @@ impl Workbench {
             return dialog::fail(absinthe_core::trust::restricted_reason(), window, cx);
         }
         let Some(profile) = self.profile.read(cx).clone() else { return };
-        let Some(script) = id.and_then(|id| profile.scripts.iter().find(|s| s.id == id).cloned()).or_else(|| self.chosen_script(cx)) else { return };
+        let Some(script) = id.and_then(|id| self.tasks(cx).into_iter().find(|s| s.id == id)).or_else(|| self.chosen_script(cx)) else { return };
         let asked = self.project.task_running(&script.id).map(|_| {
             let c = Confirm { title: absinthe_i18n::tr!("runWidget.is_already_running", display = script.label.as_str()).into(), body: Some(absinthe_i18n::tr!("runWidget.stop_it_and_run_it").into()), confirm_label: absinthe_i18n::tr!("runWidget.rerun").into(), primary: true, ..Default::default() };
             dialog::confirm(c, window, cx)
@@ -1018,9 +1037,40 @@ impl Workbench {
                         return;
                     }
                 }
-                let started = project.run_task(profile, id.clone()).await;
+                let started = match project.run_task(profile.clone(), id.clone()).await {
+                    // `approve` (RunWidget.tsx): what the configuration runs, before it runs.
+                    Ok(Started::Approve { hash, command }) => {
+                        let Ok(asked) = cx.update(|window, cx| {
+                            use absinthe_i18n::tr;
+                            let lines = chrome::command_lines(&command.command, &command.cwd.display().to_string(), &command.env);
+                            let c = Confirm { title: tr!("runWidget.allow_to_run", name = command.name.as_str()).into(), body: Some(tr!("runWidget.this_configuration_of_absinthe_run").into()), code: Some(lines), note: Some(tr!("runWidget.it_will_be_asked_again").into()), confirm_label: tr!("runWidget.allow_and_run").into(), primary: true, ..Default::default() };
+                            dialog::confirm(c, window, cx)
+                        }) else { return };
+                        if asked.await != Ok(Answer::Yes) {
+                            return;
+                        }
+                        let again = match project.approve_run(&hash) {
+                            Ok(()) => project.run_task(profile, id.clone()).await,
+                            Err(e) => Err(e),
+                        };
+                        if let Ok(Started::Approve { .. }) = again {
+                            // The file changed between the question and the answer: what was allowed is not what it runs now.
+                            let display = script.label.clone();
+                            cx.update(|window, cx| {
+                                use absinthe_i18n::tr;
+                                let c = Confirm { title: tr!("runWidget.has_changed", display = display.as_str()).into(), body: Some(tr!("runWidget.the_configuration_was_changed_during").into()), confirm_label: tr!("runWidget.close").into(), primary: true, ..Default::default() };
+                                drop(dialog::confirm(c, window, cx));
+                            })
+                            .ok();
+                            return;
+                        }
+                        again
+                    }
+                    other => other,
+                };
                 wb.update_in(cx, |w, window, cx| match started {
-                    Ok((term, name)) => {
+                    Ok(Started::Approve { .. }) => {}
+                    Ok(Started::Term(term, name)) => {
                         let panel = TerminalPanel::open_task(&w.project, term, name, cx);
                         add(&w.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
                         w.started.retain(|t| t != &id);

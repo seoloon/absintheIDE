@@ -1770,6 +1770,7 @@
   "rs.app.project.no_known_installation_for": "no known installation for “{id}”",
   "rs.app.project.project_closed": "project closed",
   "rs.app.project.window_without_a_project": "window without a project",
+  "rs.app.run.configurations": "Configurations (.absinthe/run.toml)",
   "rs.app.projects.cannot_rename_or_delete_the": "cannot rename or delete the project root",
   "rs.app.projects.name_refused": "name refused: {name}",
   "rs.app.projects.first_close_the_open_files": "First close the open files of “{name}”.",

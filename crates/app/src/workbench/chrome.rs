@@ -180,7 +180,7 @@ impl Workbench {
                     .child(div().min_w_0().truncate().child(name.clone()))
                     .child(chevron()),
                 true,
-                move |_, cx| this.upgrade().map(|w| w.read(cx).run_items(&this, cx)).unwrap_or_default(),
+                move |_, cx| this.update(cx, |w, cx| { w.read_runs(cx); w.run_items(&this, cx) }).unwrap_or_default(),
             ))
             // shortcut: the insect starts the debugger in the Tauri app; the GPUI app has no debugger yet (step 3), so it only
             // shows. ▶ without a task runs the chosen launch configuration, which comes with it.
@@ -574,9 +574,56 @@ impl Workbench {
 
 impl Workbench {
     /// The chosen script, else the first (`resolveChoice`).
+    /// `runItems`: `.absinthe/run.toml`'s configurations first (`run:<name>`, the user's own), then the detected scripts.
+    /// shortcut: a configuration is carried as a `Script` whose id starts with `run:` (its source is not read), as long as
+    /// nothing else needs to tell them apart.
+    pub(super) fn tasks(&self, cx: &App) -> Vec<absinthe_project::detect::Script> {
+        use absinthe_project::detect::{Script, ScriptSource};
+        let runs = self.runs.iter().map(|r| Script { id: format!("run:{}", r.name), label: r.name.clone(), command: r.command.clone(), cwd: r.cwd.clone().unwrap_or_default(), source: ScriptSource::PackageJson });
+        runs.chain(self.profile.read(cx).iter().flat_map(|p| p.scripts.clone())).collect()
+    }
+
     pub(super) fn chosen_script(&self, cx: &App) -> Option<absinthe_project::detect::Script> {
-        let scripts = &self.profile.read(cx).as_ref()?.scripts;
-        self.chosen.as_ref().and_then(|id| scripts.iter().find(|s| &s.id == id)).or(scripts.first()).cloned()
+        let tasks = self.tasks(cx);
+        self.chosen.as_ref().and_then(|id| tasks.iter().find(|s| &s.id == id)).or(tasks.first()).cloned()
+    }
+
+    /// « Enregistrer comme configuration… » (`saveAs`): a detected script kept in `.absinthe/run.toml` under a name.
+    fn save_as(&mut self, task: absinthe_project::detect::Script, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ui::dialog::{self, Prompt};
+        use absinthe_i18n::tr;
+        let p = Prompt { title: tr!("runWidget.save_as_configuration").into(), body: Some(tr!("runWidget.added_to_absinthe_run_toml").into()), code: Some(command_lines(&task.command, &task.cwd, &Default::default())), label: Some(tr!("runWidget.name").into()), initial: task.label.clone(), confirm_label: tr!("runWidget.save").into(), ..Default::default() };
+        let asked = dialog::prompt(p, window, cx);
+        let project = self.project.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Some(name)) = asked.await else { return };
+            let config = absinthe_project::run_config::RunConfig { name: name.clone(), command: task.command, cwd: (!task.cwd.is_empty()).then_some(task.cwd), env: Default::default(), debug: None };
+            let saved = project.save_run_config(config).await;
+            this.update_in(cx, |w, window, cx| match saved {
+                Ok(()) => {
+                    w.chosen = Some(format!("run:{name}"));
+                    w.read_runs(cx);
+                }
+                Err(e) => dialog::fail(e, window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Modifier les configurations… » (`editFile`): `.absinthe/run.toml` in an editor, created empty if needed.
+    fn edit_run_toml(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = self.project.root.join(".absinthe");
+        let path = dir.join("run.toml");
+        let (making_dir, project) = (self.project.create(&dir, true), self.project.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            making_dir.await;
+            if !path.exists() {
+                project.create(&path, false).await;
+            }
+            this.update_in(cx, |w, window, cx| w.open(path, None, window, cx)).ok();
+        })
+        .detach();
     }
 
     /// The run configuration menu (`DebugToolbar` and `choiceEntries`): the detected scripts (Cargo's in a submenu, those
@@ -584,7 +631,8 @@ impl Workbench {
     fn run_items(&self, this: &WeakEntity<Self>, cx: &App) -> Vec<Entry> {
         use absinthe_i18n::tr;
         use absinthe_project::detect::ScriptSource;
-        let scripts = self.profile.read(cx).as_ref().map(|p| p.scripts.clone()).unwrap_or_default();
+        let all = self.tasks(cx);
+        let (runs, scripts): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|s| s.id.starts_with("run:"));
         let chosen = self.chosen_script(cx).map(|s| s.id);
         let entry = |s: &absinthe_project::detect::Script, label: String| {
             let (this, id) = (this.clone(), s.id.clone());
@@ -601,9 +649,16 @@ impl Workbench {
             if !s.cwd.is_empty() && scripts.iter().any(|o| o.id != s.id && o.label == s.label) { format!("{} · {}", s.label, s.cwd) } else { s.label.clone() }
         };
         let mut items = Vec::new();
+        if !runs.is_empty() {
+            items.push(Entry::label(tr!("rs.app.run.configurations")));
+            items.extend(runs.iter().map(|s| entry(s, s.label.clone())));
+        }
         let others: Vec<_> = scripts.iter().filter(|s| s.source != ScriptSource::Cargo).collect();
         let cargo: Vec<_> = scripts.iter().filter(|s| s.source == ScriptSource::Cargo).collect();
         if !scripts.is_empty() {
+            if !items.is_empty() {
+                items.push(Entry::Separator);
+            }
             items.push(Entry::label(tr!("runWidget.detected_scripts")));
             items.extend(others.iter().filter(|s| s.cwd.is_empty()).map(|s| entry(s, display(s))));
             let mut folders: Vec<&str> = others.iter().map(|s| s.cwd.as_str()).filter(|c| !c.is_empty()).collect();
@@ -627,10 +682,12 @@ impl Workbench {
         let stop = this.clone();
         items.push(Entry::item(tr!("debugToolbar.stop"), move |_, cx| drop(stop.update(cx, |w, cx| w.stop_task(cx)))).icon(IconName::Square).shortcut(keymap::label("stopTask")).disabled(self.stop_target(cx).is_none()));
         items.push(Entry::Separator);
-        if task.is_some() {
-            items.push(Entry::item(tr!("debugToolbar.save_as_configuration"), |_, _| {}).icon(IconName::Save));
+        if let Some(task) = task.filter(|t| !t.id.starts_with("run:")) {
+            let this = this.clone();
+            items.push(Entry::item(tr!("debugToolbar.save_as_configuration"), move |window, cx| drop(this.update(cx, |w, cx| w.save_as(task.clone(), window, cx)))).icon(IconName::Save));
         }
-        items.push(Entry::item(tr!("debugToolbar.edit_configurations"), |_, _| {}).icon(IconName::PenLine));
+        let edit = this.clone();
+        items.push(Entry::item(tr!("debugToolbar.edit_configurations"), move |window, cx| drop(edit.update(cx, |w, cx| w.edit_run_toml(window, cx)))).icon(IconName::PenLine));
         items.push(Entry::item(tr!("debugToolbar.create_a_debug_configuration_2"), |_, _| {}).icon(IconName::FilePlus));
         items.push(Entry::item(tr!("debugToolbar.reload_absinthe_launch_toml"), |_, _| {}).icon(IconName::RefreshCw));
         items
@@ -663,4 +720,13 @@ impl Workbench {
     pub(super) fn git_changes(&self) -> usize {
         self.git.as_ref().map_or(0, |g| g.entries.len())
     }
+}
+
+/// `commandLines`: what a task runs, as shown before it runs (the confirmation of a `run.toml` configuration, saving one).
+pub(super) fn command_lines(command: &str, cwd: &str, env: &std::collections::BTreeMap<String, String>) -> String {
+    use absinthe_i18n::tr;
+    let cwd = if cwd.is_empty() { tr!("runWidget.project_root").to_string() } else { cwd.to_string() };
+    let mut lines = vec![tr!("run.command_line", command = command).to_string(), tr!("run.folder_line2", cwd = cwd.as_str()).to_string()];
+    lines.extend(env.iter().map(|(k, v)| format!("env       {k}={v}")));
+    lines.join("\n")
 }

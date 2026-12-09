@@ -117,6 +117,12 @@ pub struct Shell {
     doc_servers: Mutex<HashMap<(WorkspaceId, DocId), Vec<ServerKey>>>,
 }
 
+/// `TaskOutcome`: the task's terminal and name, or a `run.toml` configuration to show before it runs.
+pub enum Started {
+    Term(TermId, String),
+    Approve { hash: String, command: absinthe_project::tasks::TaskCommand },
+}
+
 /// One open folder: what a project window works on.
 #[derive(Clone)]
 pub struct Project {
@@ -452,26 +458,51 @@ impl Project {
         self.shell.spawn(async move { absinthe_project::detect::detect(fs.as_ref(), &root).await })
     }
 
+    /// `.absinthe/run.toml`'s configurations (`project_profile`'s `runs`), a name written twice listed once.
+    /// shortcut: an unreadable file lists nothing (Tauri's `runError` shows why in « Projet détecté »), until that block shows it.
+    pub fn run_configs(&self) -> impl std::future::Future<Output = Vec<absinthe_project::run_config::RunConfig>> + use<> {
+        let (fs, root) = (self.shell.fs.clone(), self.root.clone());
+        let loading = self.shell.spawn(async move { absinthe_project::run_config::RunConfigs::load(fs.as_ref(), &root).await });
+        async move {
+            let mut runs = loading.await.and_then(Result::ok).map(|r| r.runs).unwrap_or_default();
+            let mut seen = std::collections::HashSet::new();
+            runs.retain(|r| seen.insert(r.name.clone()));
+            runs
+        }
+    }
+
+    /// `task_approve`: the user saw the command of the configuration whose fingerprint is `hash` and allowed it here.
+    pub fn approve_run(&self, hash: &str) -> Result<(), String> {
+        absinthe_project::run_config::approve(&self.shell.store, &self.root, hash)
+    }
+
+    /// `run_config_save` (« Enregistrer comme configuration… »): `config` added to `.absinthe/run.toml`, allowed at once.
+    pub fn save_run_config(&self, config: absinthe_project::run_config::RunConfig) -> impl std::future::Future<Output = Result<(), String>> + use<> {
+        let (shell, root) = (self.shell.clone(), self.root.clone());
+        let saving = self.shell.spawn(async move {
+            absinthe_project::run_config::RunConfigs::save(shell.fs.as_ref(), &root, &config).await?;
+            absinthe_project::run_config::approve(&shell.store, &root, &config.fingerprint())
+        });
+        async move { saving.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
     /// « Exécuter » (`task_run`): the task `id` (a detected script, or `run:<name>`) in a new terminal of the core; one
     /// already running is stopped first (the window asked). A `run.toml` configuration not allowed yet comes back to be shown.
-    /// Answers the terminal and the task's name.
-    pub fn run_task(&self, profile: absinthe_project::detect::ProjectProfile, id: String) -> impl std::future::Future<Output = Result<(TermId, String), String>> + use<> {
+    pub fn run_task(&self, profile: absinthe_project::detect::ProjectProfile, id: String) -> impl std::future::Future<Output = Result<Started, String>> + use<> {
         use absinthe_project::tasks::{prepare, Prepared};
         let (shell, ws, root) = (self.shell.clone(), self.workspace, self.root.clone());
         let running = self.shell.spawn(async move {
             let runs = if id.starts_with("run:") { absinthe_project::run_config::RunConfigs::load(shell.fs.as_ref(), &root).await?.runs } else { Vec::new() };
             let trust = shell.trust.lock().unwrap().clone();
             let cmd = match prepare(&shell.store, &trust, &root, &profile, &runs, &id)? {
-                // shortcut: the run menu lists the detected scripts only (not `.absinthe/run.toml`), so nothing asks to be
-                // allowed yet; show and approve the command (`approve` in RunWidget.tsx) once those configurations are listed.
-                Prepared::Confirm { command, .. } => return Err(absinthe_i18n::tr!("runWidget.allow_to_run", name = command.name.as_str()).into()),
+                Prepared::Confirm { hash, command } => return Ok(Started::Approve { hash, command }),
                 Prepared::Run(c) => c,
             };
             if let Some(term) = shell.tasks.running(ws, &cmd.id) {
                 let _ = shell.terminals.stop(term);
             }
             let term = shell.tasks.run(&shell.terminals, shell.events.clone(), ws, &cmd)?;
-            Ok((term, cmd.name))
+            Ok(Started::Term(term, cmd.name))
         });
         async move { running.await.unwrap_or_else(|| Err("cancelled".into())) }
     }

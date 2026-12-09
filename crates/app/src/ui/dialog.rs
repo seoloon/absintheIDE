@@ -29,6 +29,10 @@ pub enum Answer {
 pub struct Confirm {
     pub title: String,
     pub body: Option<String>,
+    /// Under the body: what will run or be written, in a monospaced block (`<pre>` in the Tauri dialogs).
+    pub code: Option<String>,
+    /// Under the code, muted.
+    pub note: Option<String>,
     pub confirm_label: String,
     pub cancel_label: Option<String>,
     /// `destructive: false` makes the button the accent one (`primary`).
@@ -40,6 +44,10 @@ pub struct Confirm {
 pub struct Prompt {
     pub title: String,
     pub body: Option<String>,
+    /// Under the body: what will run or be written, in a monospaced block (`<pre>` in the Tauri dialogs).
+    pub code: Option<String>,
+    /// Under the code, muted.
+    pub note: Option<String>,
     pub label: Option<String>,
     pub placeholder: Option<String>,
     pub initial: String,
@@ -157,6 +165,15 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
     let body = |text: &Option<String>, mb: f32| {
         text.as_ref().map(|b| div().mb(px(mb)).text_size(px(12.)).line_height(px(19.5)).text_color(theme.muted_foreground).child(b.clone()))
     };
+    // `pre` (RunWidget.tsx): selectable, at most 240 px, mono 12 px, `surface-raised` with a border.
+    let code = |text: &Option<String>| {
+        text.as_ref().map(|c| {
+            div().id("dialog-code").mb(px(8.)).max_h(px(240.)).overflow_y_scroll().rounded(px(6.)).border_1().border_color(theme.border).bg(t.surface_raised).px_3().py_2()
+                .font_family("JetBrains Mono").text_size(px(12.)).line_height(px(18.)).text_color(theme.foreground).whitespace_normal()
+                .children(c.lines().map(|l| div().child(l.to_string())))
+        })
+    };
+    let note = |text: &Option<String>, mb: f32| text.as_ref().map(|n| div().mb(px(mb)).text_size(px(12.)).line_height(px(19.5)).text_color(theme.muted_foreground).child(n.clone()));
     let cancel_label = |own: &Option<String>| own.clone().unwrap_or_else(|| absinthe_i18n::tr!("app.cancel").to_string());
     let buttons = |cancel: String, alt: Option<String>, ok: String, variant: Variant, enabled: bool| {
         h_flex()
@@ -170,7 +187,9 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         Kind::Confirm(o, _) => (
             v_flex()
                 .child(title(&o.title))
-                .children(body(&o.body, 16.))
+                .children(body(&o.body, if o.code.is_some() { 8. } else { 16. }))
+                .children(code(&o.code))
+                .children(note(&o.note, 16.))
                 .child(buttons(cancel_label(&o.cancel_label), o.alt_label.clone(), o.confirm_label.clone(), if o.primary { Variant::Primary } else { Variant::Destructive }, true)),
             o.alt_label.is_some(),
         ),
@@ -179,7 +198,9 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
             (
                 v_flex()
                     .child(title(&o.title))
-                    .children(body(&o.body, 12.))
+                    .children(body(&o.body, if o.code.is_some() { 8. } else { 12. }))
+                    .children(code(&o.code))
+                    .children(note(&o.note, 12.))
                     .child(
                         v_flex()
                             .mb_4()
