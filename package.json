@@ -10,6 +10,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "tauri": "tauri",
     "app:dev": "tauri dev",
+    "dev:gpui": "node scripts/dev-gpui.mjs",
     "app:build": "tauri build",
     "release": "node scripts/release/release.mjs",
     "release:bump": "node scripts/release/bump.mjs",
