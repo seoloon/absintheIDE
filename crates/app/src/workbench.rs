@@ -185,7 +185,7 @@ impl Workbench {
         // The commands, in the order of the list below.
         let labels = [absinthe_i18n::tr!("activityBar.new_terminal"), absinthe_i18n::tr!("home.open_a_folder")];
         window.open_dialog(cx, move |dialog, _, _| {
-            let (this, state, labels) = (this.clone(), state.clone(), labels.clone());
+            let (this, state, labels) = (this.clone(), state.clone(), labels);
             dialog.w(px(560.)).close_button(false).content(move |content, _, _| {
                 let this = this.clone();
                 let items = labels.iter().map(|l| CommandItem::new().label(l.to_string())).collect::<Vec<_>>();
