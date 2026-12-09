@@ -2547,5 +2547,6 @@
   "worktreeList.path": "Path",
   "worktreeList.remove": "Remove",
   "worktreeList.session": "Session “{title}” ({value})",
-  "worktreeList.worktree_folder": "Worktree folder"
+  "worktreeList.worktree_folder": "Worktree folder",
+  "terminal.cannot_start_the_shell": "Cannot start the shell"
 }

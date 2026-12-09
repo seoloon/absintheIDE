@@ -2547,5 +2547,6 @@
   "worktreeList.path": "Chemin",
   "worktreeList.remove": "Supprimer",
   "worktreeList.session": "Session « {title} » ({value})",
-  "worktreeList.worktree_folder": "Dossier du worktree"
+  "worktreeList.worktree_folder": "Dossier du worktree",
+  "terminal.cannot_start_the_shell": "Impossible de démarrer le shell"
 }

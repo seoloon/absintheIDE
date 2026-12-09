@@ -2,6 +2,8 @@
 use std::path::{Path, PathBuf};
 
 use absinthe_core::document::{DocId, DocSnapshot};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent};
 use gpui_kit::*;
@@ -71,8 +73,15 @@ impl EditorPanel {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let opening = project.open_doc(path.clone());
         cx.spawn_in(window, async move |this, cx| {
-            // A file that is gone or no longer text leaves the tab empty; the notification area comes with the status bar.
-            let Some(Ok(snapshot)) = opening.await else { return };
+            let snapshot = match opening.await {
+                Some(Ok(snapshot)) => snapshot,
+                // A file that is gone or no longer text leaves the tab empty, and says why.
+                Some(Err(e)) => {
+                    this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("workbench.cannot_open_the_file")), cx)).ok();
+                    return;
+                }
+                None => return,
+            };
             this.update_in(cx, |this, window, cx| {
                 this.doc = Some(snapshot.id);
                 this.dirty = snapshot.dirty;

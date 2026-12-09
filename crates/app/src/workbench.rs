@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, TitleBar};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _};
 use gpui_kit::*;
 
 use crate::editor::EditorPanel;
@@ -161,11 +162,10 @@ impl Workbench {
     }
 
     fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
-        // A shell that cannot start has no place to be told yet: the notification area comes with the status bar.
         let project = self.project.clone();
         match TerminalPanel::open(&project, cx) {
             Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(280.)), window, cx),
-            Err(e) => eprintln!("terminal: {e}"),
+            Err(e) => window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("terminal.cannot_start_the_shell")), cx),
         }
     }
 
@@ -178,8 +178,14 @@ impl Workbench {
         }
         let opening = self.project.open_doc(path.clone());
         cx.spawn_in(window, async move |this, cx| {
-            // A failure (binary file, unreadable) has no place to be shown yet: the notification area comes with the status bar.
-            let Some(Ok(snapshot)) = opening.await else { return };
+            let snapshot = match opening.await {
+                Some(Ok(snapshot)) => snapshot,
+                Some(Err(e)) => {
+                    this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("workbench.cannot_open_the_file")), cx)).ok();
+                    return;
+                }
+                None => return,
+            };
             this.update_in(cx, |this, window, cx| {
                 let project = this.project.clone();
                 let panel = cx.new(|cx| EditorPanel::new(project, &path, snapshot, window, cx));
