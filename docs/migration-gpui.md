@@ -101,13 +101,19 @@ Seul point à reprendre dans `crates/core` : le protocole des documents parle `@
 CodeMirror) ; `crates/app` l'alimente avec `changeset::diff` (O(n) par modification, noté `shortcut:`), à remplacer par des
 éditions incrémentales quand la frappe sur 100 000 lignes sera mesurée.
 
-**Avancement étape 1** : `crates/app` (binaire `absinthe-gpui`) ouvre un dossier : dock, explorateur (Fs du cœur), éditeur
-avec coloration (Rust, TOML, TypeScript), un onglet par fichier, sauvegarde par le `Document` du cœur (BOM, CRLF conservés,
-refus si le fichier a changé sur disque : testé), interface en français/anglais. Reste : fenêtre sans barre native et barre de
-titre, accueil et projets récents, persistance de la disposition, palette, réglages, confiance de projet, méthode de
-vérification GPUI (7c), thème tiré des jetons `cscl-ui`.
-Méthode de vérification GPUI (7c) écrite *ici*, avant tout panneau. Thème GPUI tiré des jetons `cscl-ui` ; pont i18n pour les clés `area.key` ; fenêtre + barre de titre ; `DockArea`
-avec persistance ; palette de commandes ; réglages ; confiance de projet (`require_trust`) branchée.
+**Avancement étape 1** (fait, vérifié sur la vraie fenêtre ; les captures sont celles de la seule fenêtre de l'app) :
+`crates/app` (binaire `absinthe-gpui`) a : accueil + projets récents (clés `home.*` du catalogue), une fenêtre par dossier,
+barre de titre sans barre native, dock (explorateur sur le `Fs` du cœur, un onglet par fichier), éditeur coloré (Rust, TOML,
+TypeScript) et sauvegarde par le `Document` du cœur (BOM, CRLF conservés, refus si le fichier a changé : testé), terminal
+(PTY du cœur, émulateur `alacritty_terminal`, rendu GPUI, collage assaini : testé), disposition sauvegardée et restaurée par
+projet, notifications d'erreur, palette de commandes (Ctrl+Maj+P, bouton « Commandes »), confiance de projet (bandeau, liste
+`trusted-projects.json` du cœur), thème Absinthe sombre/clair tiré des jetons jet 01, polices Sora et JetBrains Mono embarquées
+(SIL OFL ; la police système de Windows dessinait « ( » et « ) » en « * » et « + » : défaut GPUI/Windows non élucidé, contourné),
+langue et thème lus dans les réglages du cœur. Méthode 7c : `scripts/test/gpui-driver.ps1` (messages à la seule fenêtre de
+l'app, capture par `PrintWindow`, rien ne touche le bureau).
+Écarts connus : la barre d'activités, la barre d'état et les « îlots » de la maquette `jet-01/Main` ne sont pas faits (ils
+viennent avec les panneaux qu'ils servent) ; l'écran Réglages arrive à l'étape 3 ; l'état déplié de l'explorateur n'est pas
+restauré ; la confiance se résout en arrière-plan (un projet de confiance peut montrer le bandeau un instant au démarrage).
 
 **Étape 2 — Cœur d'IDE.** Explorateur de fichiers, éditeur + LSP (diagnostics, complétion, survol), recherche, terminal,
 Problèmes/Sortie. Le client de complétion de la phase 7 (`completion.ts`) est porté ici et rejoué contre le corpus
