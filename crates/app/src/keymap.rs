@@ -96,6 +96,20 @@ pub fn binding(id: &str) -> Option<&'static Binding> {
     BINDINGS.iter().find(|b| b.id == id)
 }
 
+/// Where it acts (`scope` of `keymap.ts`): `window` (the default), `editor`, `terminal` or `sql`.
+pub fn scope(id: &str) -> &'static str {
+    const EDITOR: &[&str] = &[
+        "searchCase", "searchWord", "searchRegex", "commit", "nextChange", "prevChange", "completion", "signature", "definition", "references",
+        "format", "rename", "quickFix", "toggleBreakpoint", "cut", "copy", "paste", "selectAll", "toggleComment",
+    ];
+    match id {
+        "terminalSuggest" => "terminal",
+        "sqlRun" | "sqlRunAll" => "sql",
+        _ if EDITOR.contains(&id) => "editor",
+        _ => "window",
+    }
+}
+
 /// The shortcut's name (« Afficher toutes les commandes »).
 pub fn title(id: &str) -> String {
     binding(id).map(|b| (b.label)()).unwrap_or_default()

@@ -78,6 +78,8 @@ pub struct Shell {
     trust: Arc<Mutex<Trust>>,
     events: Arc<Events>,
     lsp: Lsp,
+    /// Where the language and debug servers live (shipped, updated).
+    pub dirs: Dirs,
     /// The servers of each open document, in priority order.
     doc_servers: Mutex<HashMap<(WorkspaceId, DocId), Vec<ServerKey>>>,
 }
@@ -143,8 +145,8 @@ impl Shell {
         let asked = trust.clone();
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
         let _inside = rt.enter();
-        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs }), Arc::new(NoEdits), trusted);
-        let shell = Arc::new(Self { rt, fs, trust, store, terminals, events, lsp, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()) });
+        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }), Arc::new(NoEdits), trusted);
+        let shell = Arc::new(Self { rt, fs, trust, store, terminals, events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()) });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -175,6 +177,49 @@ impl Shell {
             self.apply_to_servers(&after);
         }
         after
+    }
+
+    /// « Réglages › Modules » (`lsp_modules`): the language servers, the debug adapters, MinGit and the agents' adapters,
+    /// as installed now. Reads the disk.
+    pub fn modules(&self) -> Vec<absinthe_lsp::resolve::Module> {
+        use absinthe_lsp::resolve::{self, Module, Source};
+        let dirs = &self.dirs;
+        let mut all = resolve::modules(self.lsp.registry(), dirs);
+        all.extend(absinthe_dap::launch::modules(dirs));
+        if cfg!(windows) {
+            let dir = dirs.updated.as_ref().map(|d| d.join("git")).filter(|d| d.join("cmd").join("git.exe").is_file());
+            all.push(Module {
+                id: "git".into(),
+                servers: vec!["git".into()],
+                version: dir.as_ref().and_then(|d| Some(std::fs::read_to_string(d.join("version")).ok()?.trim().to_string())),
+                source: if dir.is_some() { Source::Updated } else { Source::Missing },
+                size: dir.as_ref().map_or(0, |d| resolve::dir_size(d)),
+                shipped: false,
+            });
+        }
+        let specs = absinthe_agents::spec::load_specs(absinthe_agents::spec::BUILTIN, None).unwrap_or_default();
+        let mut agents: Vec<(String, String)> = specs
+            .into_iter()
+            .filter_map(|s| match s.launch {
+                absinthe_agents::spec::Launch::Adapter { module, package, .. } => Some((module, package)),
+                _ => None,
+            })
+            .collect();
+        agents.dedup();
+        all.extend(agents.into_iter().map(|(id, package)| {
+            let dir = dirs.updated.as_ref().map(|d| d.join(&id)).filter(|d| d.join("node_modules").join(&package).join("package.json").is_file());
+            let version = dir.as_ref().and_then(|d| {
+                let json: Value = serde_json::from_slice(&std::fs::read(d.join("node_modules").join(&package).join("package.json")).ok()?).ok()?;
+                json["version"].as_str().map(str::to_string)
+            });
+            Module { id, servers: Vec::new(), version, source: if dir.is_some() { Source::Updated } else { Source::Missing }, size: dir.as_ref().map_or(0, |d| resolve::dir_size(d)), shipped: false }
+        }));
+        all
+    }
+
+    /// Every running server (`id@root`) and its state.
+    pub fn server_states(&self) -> Vec<(String, absinthe_core::events::LspState)> {
+        self.events.servers.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 
     /// « Vérifier avec Clippy » is rust-analyzer's check command.

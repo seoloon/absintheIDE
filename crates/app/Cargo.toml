@@ -23,6 +23,9 @@ absinthe-search = { path = "../search" }
 nucleo-matcher = "0.3.1"
 absinthe-project = { path = "../project" }
 absinthe-git = { path = "../git" }
+absinthe-dap = { path = "../dap" }
+absinthe-agents = { path = "../agents" }
+absinthe-plugins = { path = "../plugins" }
 sysinfo = "0.40.5"
 jiff = "0.2.46"
 tokio-util = "0.7.20"

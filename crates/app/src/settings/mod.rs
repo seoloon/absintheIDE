@@ -14,6 +14,9 @@ use crate::shell::Shell;
 use crate::ui::icon;
 
 mod general;
+mod keys;
+mod modules;
+mod plugins;
 
 /// `SettingsTab`, in the order of the tab list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,12 +81,18 @@ pub struct SettingsTabs {
     /// On the home: no « Agents » (they start in a project's terminal).
     home: bool,
     general: Entity<general::General>,
+    keys: Entity<keys::Keys>,
+    modules: Entity<modules::Modules>,
+    plugins: Entity<plugins::Plugins>,
 }
 
 impl SettingsTabs {
     pub fn new(shell: Arc<Shell>, tab: Tab, home: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let general = cx.new(|cx| general::General::new(shell, window, cx));
-        Self { tab, home, general }
+        let general = cx.new(|cx| general::General::new(shell.clone(), window, cx));
+        let keys = cx.new(|cx| keys::Keys::new(shell.clone(), window, cx));
+        let modules = cx.new(|cx| modules::Modules::new(shell.clone(), cx));
+        let plugins = cx.new(|cx| plugins::Plugins::new(shell, window, cx));
+        Self { tab, home, general, keys, modules, plugins }
     }
 
     /// `askSettingsTab`: a command asked for this tab.
@@ -129,6 +138,9 @@ impl Render for SettingsTabs {
             }));
         let content = match shown {
             Tab::General => self.general.clone().into_any_element(),
+            Tab::Keys => self.keys.clone().into_any_element(),
+            Tab::Modules => self.modules.clone().into_any_element(),
+            Tab::Plugins => self.plugins.clone().into_any_element(),
             // shortcut: the other tabs are ported one by one after « Général »; until then they show nothing.
             _ => div().into_any_element(),
         };
