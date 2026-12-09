@@ -422,6 +422,7 @@ List:
 Input:
   Decrement:
     en: Decrement
+    fr: "Diminuer"
     ja: "減らす"
     pt-BR: "Diminuir"
     ru: "Уменьшить"
@@ -430,6 +431,7 @@ Input:
     zh-TW: 減少
   Increment:
     en: Increment
+    fr: "Augmenter"
     ja: "増やす"
     pt-BR: "Aumentar"
     ru: "Увеличить"
@@ -438,6 +440,7 @@ Input:
     zh-TW: 增加
   Replace:
     en: Replace
+    fr: "Remplacer"
     ja: "置換"
     pt-BR: "Substituir"
     ru: "Заменить"
@@ -446,6 +449,7 @@ Input:
     zh-TW: 取代
   Replace All:
     en: Replace All
+    fr: "Tout remplacer"
     ja: "すべて置換"
     pt-BR: "Substituir tudo"
     ru: "Заменить все"
@@ -454,6 +458,7 @@ Input:
     zh-TW: 全部取代
   Clear:
     en: Clear
+    fr: "Effacer"
     ja: "クリア"
     pt-BR: "Limpar"
     ru: "Очистить"
@@ -462,6 +467,7 @@ Input:
     zh-TW: 清除
   Cut:
     en: Cut
+    fr: "Couper"
     ja: "切り取り"
     pt-BR: "Recortar"
     ru: "Вырезать"
@@ -470,6 +476,7 @@ Input:
     zh-TW: 剪下
   Copy:
     en: Copy
+    fr: "Copier"
     ja: "コピー"
     pt-BR: "Copiar"
     ru: "Скопировать"
@@ -478,6 +485,7 @@ Input:
     zh-TW: 複製
   Paste:
     en: Paste
+    fr: "Coller"
     ja: "貼り付け"
     pt-BR: "Colar"
     ru: "Вставить"
@@ -486,6 +494,7 @@ Input:
     zh-TW: 貼上
   Select All:
     en: Select All
+    fr: "Tout sélectionner"
     ja: "すべて選択"
     pt-BR: "Selecionar tudo"
     ru: "Выбрать все"
@@ -494,6 +503,7 @@ Input:
     zh-TW: 全選
   No Guesses Found:
     en: No Guesses Found
+    fr: "Aucune suggestion"
     ja: "候補が見つかりません"
     pt-BR: "Nenhuma sugestão encontrada"
     ru: "Нет вариантов"
@@ -502,6 +512,7 @@ Input:
     zh-TW: 找不到建議
   Learn Spelling:
     en: Learn Spelling
+    fr: "Apprendre l’orthographe"
     ja: "スペルを学習"
     pt-BR: "Aprender ortografia"
     ru: "Запомнить написание"
@@ -510,6 +521,7 @@ Input:
     zh-TW: 學習拼字
   Go to Definition:
     en: Go to Definition
+    fr: "Aller à la définition"
     ja: "定義へ移動"
     pt-BR: "Ir para a definição"
     ru: "Перейти к определению"
@@ -518,6 +530,7 @@ Input:
     zh-TW: 前往定義
   Show Code Actions:
     en: Show Code Actions
+    fr: "Afficher les correctifs"
     ja: "コード アクションの表示"
     pt-BR: "Mostrar ações de código"
     ru: "Показать действия с кодом"
@@ -526,6 +539,7 @@ Input:
     zh-TW: 顯示程式碼動作
   Show Password:
     en: Show password
+    fr: "Afficher le mot de passe"
     ja: "パスワードを表示"
     pt-BR: "Mostrar senha"
     ru: "Показать пароль"
@@ -534,6 +548,7 @@ Input:
     zh-TW: 顯示密碼
   Hide Password:
     en: Hide password
+    fr: "Masquer le mot de passe"
     ja: "パスワードを非表示"
     pt-BR: "Esconder senha"
     ru: "Скрыть пароль"

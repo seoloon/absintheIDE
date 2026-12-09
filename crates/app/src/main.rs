@@ -109,6 +109,8 @@ fn main() {
     let shell = shell::Shell::new(data_dir());
     let settings = shell.store.load_settings();
     absinthe_i18n::set_language(&settings.language);
+    // gpui-component's own words (the editor's search, its menus) follow the app's language.
+    gpui_kit::component::set_locale(absinthe_i18n::language());
     let folder = std::env::args_os().nth(1).map(PathBuf::from);
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);

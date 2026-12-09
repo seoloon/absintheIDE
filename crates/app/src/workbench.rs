@@ -575,6 +575,11 @@ impl Workbench {
                     p.focus_handle(cx).dispatch_action(&crate::editor::Save, window, cx);
                 }
             }
+            Act::Find => {
+                if let Some(p) = &active {
+                    p.focus_handle(cx).dispatch_action(&gpui_kit::component::input::Search, window, cx);
+                }
+            }
             Act::Reveal | Act::Explorer => self.show_explorer(window, cx),
             Act::RevealOs => {
                 if let Some(f) = file {

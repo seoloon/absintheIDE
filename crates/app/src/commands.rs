@@ -35,6 +35,8 @@ pub struct Ctx {
 pub enum Act {
     Palette(&'static str, &'static str),
     Save,
+    /// The active editor's search bar.
+    Find,
     Reveal,
     RevealOs,
     CopyPath,
@@ -97,7 +99,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     let pending = Act::Pending;
     // Fichier et éditeur
     add(file, "shortcut.save", None, tr!("builtin.file").to_string(), L(I::Save), Some("save"), Act::Save);
-    add(file, "shortcut.find", None, tr!("builtin.file").to_string(), L(I::Search), Some("find"), pending);
+    add(file, "shortcut.find", None, tr!("builtin.file").to_string(), L(I::Search), Some("find"), Act::Find);
     add(file, "file.goToLine", None, tr!("builtin.file").to_string(), L(I::ArrowDownToLine), Some("goToLine"), Act::Palette("all", ":"));
     add(true, "file.quickOpen", None, tr!("builtin.file").to_string(), L(I::FileSearch), Some("quickOpen"), Act::Palette("files", ""));
     add(true, "palette.commands", None, "Palette".into(), L(I::Command), Some("commands"), Act::Palette("commands", ""));

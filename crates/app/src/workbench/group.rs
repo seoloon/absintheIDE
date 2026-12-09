@@ -120,8 +120,10 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
         if editor {
             let f = focus.clone();
             items.push(Entry::item(tr!("keymap.save"), move |window, cx| f.dispatch_action(&crate::editor::Save, window, cx)).icon(IconName::Save).shortcut(crate::keymap::label("save")));
-            // shortcut: the GPUI editor has no find bar nor language commands yet; they arrive with the editor port (step 2).
-            items.push(Entry::item(tr!("keymap.find_replace_in_file"), |_, _| {}).icon(IconName::Search).shortcut(crate::keymap::label("find")));
+            let f = focus.clone();
+            items.push(Entry::item(tr!("keymap.find_replace_in_file"), move |window, cx| f.dispatch_action(&gpui_kit::component::input::Search, window, cx)).icon(IconName::Search).shortcut(crate::keymap::label("find")));
+            // shortcut: the GPUI editor has no language commands yet (fixes, rename, references, format); they arrive with
+            // the editor port (step 2).
             items.push(Entry::Separator);
             let shift = tr!("keys.shift");
             for (label, icon_name, keys) in [

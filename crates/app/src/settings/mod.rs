@@ -74,6 +74,7 @@ pub fn update(shell: &Shell, change: impl FnOnce(&mut Settings), cx: &mut App) {
     let after = shell.update_settings(change);
     if before.language != after.language {
         absinthe_i18n::set_language(&after.language);
+        gpui_kit::component::set_locale(absinthe_i18n::language());
     }
     if before.theme != after.theme {
         crate::apply_theme(after.theme, cx);

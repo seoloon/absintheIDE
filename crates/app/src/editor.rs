@@ -90,7 +90,7 @@ fn language_of(path: &Path, size: u64) -> &'static str {
 
 /// The editor as CodeMirror is set up in the Tauri app: no wrapping, no folding arrows, no indent guides.
 fn code_state(language: &'static str, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
-    EditorState::new(window, cx).language(language).soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0))
+    EditorState::new(window, cx).language(language).soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0)).searchable(true)
 }
 
 /// `languageName`: the language's name for the status bar.
