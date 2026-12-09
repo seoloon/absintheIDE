@@ -2,7 +2,6 @@
 //! requested, installed, latest with a dot coloured by how far it is, problems from the audits); filters and search.
 //! Listed when it opens (no network); « Vérifier les mises à jour » asks the registries. Every change is the manager's
 //! own command, shown with the files it touches and confirmed, then typed in a visible terminal.
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use absinthe_i18n::tr;

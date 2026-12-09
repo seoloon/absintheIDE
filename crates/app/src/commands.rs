@@ -58,6 +58,8 @@ pub enum Act {
     Git(&'static str),
     /// « Sortie », on an entry (`selectOutput`) when given.
     Output(Option<&'static str>),
+    Deps,
+    Docker,
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -133,8 +135,8 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "help.logs", Some(tr!("builtin.open_the_logs_folder").to_string()), tr!("builtin.settings").to_string(), L(I::FolderOpen), None, pending);
     add(true, "view.files", Some(tr!("builtin.explorer").to_string()), tr!("builtin.view").to_string(), L(I::Files), None, Act::Explorer);
     add(true, "shortcut.searchPanel", None, tr!("builtin.search").to_string(), L(I::Search), Some("searchPanel"), Act::Search);
-    add(true, "shortcut.depsPanel", None, tr!("builtin.view").to_string(), L(I::Package), Some("depsPanel"), pending);
-    add(true, "shortcut.dockerPanel", None, tr!("builtin.view").to_string(), L(I::Container), Some("dockerPanel"), pending);
+    add(true, "shortcut.depsPanel", None, tr!("builtin.view").to_string(), L(I::Package), Some("depsPanel"), Act::Deps);
+    add(true, "shortcut.dockerPanel", None, tr!("builtin.view").to_string(), L(I::Container), Some("dockerPanel"), Act::Docker);
     add(true, "shortcut.dbPanel", None, tr!("builtin.view").to_string(), L(I::Database), Some("dbPanel"), pending);
     add(true, "db.console", Some(tr!("builtin.databases_new_sql_console").to_string()), tr!("builtin.databases").to_string(), L(I::Database), None, pending);
     add(!ctx.restricted, "deps.check", Some(tr!("builtin.dependencies_check_for_updates").to_string()), tr!("builtin.dependencies").to_string(), L(I::CloudDownload), None, pending);

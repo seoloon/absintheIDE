@@ -1658,6 +1658,7 @@
   "rs.app.diagnostics.unknown": "unknown",
   "rs.app.docker.docker_does_not_answer_on": "Docker does not answer on “{alias}” ({e})",
   "rs.app.docker.docker_is_not_open": "Docker is not open",
+  "rs.app.docker.n_containers": "{count} container(s)",
   "rs.app.docker.name_refused": "name refused: {s}",
   "rs.app.docker.no_compose_file_in_the": "no Compose file in the project",
   "rs.app.docker.no_docker_application_found": "no Docker application found",
