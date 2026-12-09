@@ -13,6 +13,7 @@ use gpui_kit::*;
 use crate::shell::Shell;
 use crate::ui::icon;
 
+mod agents;
 mod general;
 mod keys;
 mod modules;
@@ -84,6 +85,9 @@ pub struct SettingsTabs {
     keys: Entity<keys::Keys>,
     modules: Entity<modules::Modules>,
     plugins: Entity<plugins::Plugins>,
+    /// Made when the tab is first shown: it runs each agent's version command (`agents_detect` on mount).
+    agents: Option<Entity<agents::Agents>>,
+    shell: Arc<Shell>,
 }
 
 impl SettingsTabs {
@@ -91,8 +95,13 @@ impl SettingsTabs {
         let general = cx.new(|cx| general::General::new(shell.clone(), window, cx));
         let keys = cx.new(|cx| keys::Keys::new(shell.clone(), window, cx));
         let modules = cx.new(|cx| modules::Modules::new(shell.clone(), cx));
-        let plugins = cx.new(|cx| plugins::Plugins::new(shell, window, cx));
-        Self { tab, home, general, keys, modules, plugins }
+        let plugins = cx.new(|cx| plugins::Plugins::new(shell.clone(), window, cx));
+        // A tab that changes height (its content read late) makes the panel check its overflow again.
+        cx.observe(&general, |_, _, cx| cx.notify()).detach();
+        cx.observe(&keys, |_, _, cx| cx.notify()).detach();
+        cx.observe(&modules, |_, _, cx| cx.notify()).detach();
+        cx.observe(&plugins, |_, _, cx| cx.notify()).detach();
+        Self { tab, home, general, keys, modules, plugins, agents: None, shell }
     }
 
     /// `askSettingsTab`: a command asked for this tab.
@@ -141,6 +150,17 @@ impl Render for SettingsTabs {
             Tab::Keys => self.keys.clone().into_any_element(),
             Tab::Modules => self.modules.clone().into_any_element(),
             Tab::Plugins => self.plugins.clone().into_any_element(),
+            Tab::Agents => {
+                let shell = self.shell.clone();
+                self.agents
+                    .get_or_insert_with(|| {
+                        let agents = cx.new(|cx| agents::Agents::new(shell, cx));
+                        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
+                        agents
+                    })
+                    .clone()
+                    .into_any_element()
+            }
             // shortcut: the other tabs are ported one by one after « Général »; until then they show nothing.
             _ => div().into_any_element(),
         };
@@ -160,6 +180,7 @@ pub struct SettingsPanel {
 impl SettingsPanel {
     pub fn new(shell: Arc<Shell>, tab: Tab, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tabs = cx.new(|cx| SettingsTabs::new(shell, tab, false, window, cx));
+        cx.observe(&tabs, |_, _, cx| cx.notify()).detach();
         Self { tabs, scroll: ScrollHandle::new(), width: Rc::new(Cell::new(px(1000.))), focus: cx.focus_handle() }
     }
 }
@@ -179,6 +200,18 @@ impl Render for SettingsPanel {
         let wide = width.get() >= px(560.);
         // The webview's scrollbar takes 10 px of the width when the page overflows (GPUI's is drawn over it).
         let overflows = self.scroll.max_offset().y > px(0.);
+        // The overflow is known after layout: a tab whose height crosses the panel's draws again with the right margin.
+        let (scroll, view) = (self.scroll.clone(), cx.entity().downgrade());
+        let recheck = canvas(
+            move |_, _, cx| {
+                if (scroll.max_offset().y > px(0.)) != overflows {
+                    view.update(cx, |_, cx| cx.notify()).ok();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0();
         div()
             .size_full()
             .relative()
@@ -198,6 +231,7 @@ impl Render for SettingsPanel {
                 ),
             )
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll))
+            .child(recheck)
     }
 }
 
