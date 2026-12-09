@@ -92,7 +92,20 @@ deps 507 · docker 504 · terminal 484 · files 343 · markdown 309 · ssh 176.
    WebView paresseuse faisables. Un seul critère raté → no-go ou décision explicite de l'auteur.
 
 **Étape 1 — Socle (si go).** Branche `migration-gpui` depuis `phase7-finition` (voir « Branches »). Nouveau binaire `crates/app` (membre du workspace, `src-tauri` reste livrable pendant la
-migration). Extraire du `src-tauri` la logique encore liée à Tauri vers `crates/core` (une commande à la fois, testée).
+migration). **Décision d'architecture (2026-12-09) : on porte, on n'extrait pas.** `crates/core` est déjà indépendant de Tauri
+(`App`, `Documents`, `Fs`, `Store`, `EventSink`, i18n : toutes les clés `area.key` y sont lisibles par `tr!`). Ce qui est lié à
+Tauri, c'est la couche `src-tauri/src` (`Core`, 250 commandes, ~12 400 lignes, jusqu'à 100 références Tauri par fichier). La refactorer
+pour les deux interfaces risquerait l'app livrable pour du code qui sera supprimé : `crates/app` réimplémente donc
+l'orchestration au fur et à mesure de chaque panneau porté (module `shell`), `src-tauri` reste intact jusqu'à son retrait.
+Seul point à reprendre dans `crates/core` : le protocole des documents parle `@codemirror/collab` (`Update.changes` en JSON
+CodeMirror) ; `crates/app` l'alimente avec `changeset::diff` (O(n) par modification, noté `shortcut:`), à remplacer par des
+éditions incrémentales quand la frappe sur 100 000 lignes sera mesurée.
+
+**Avancement étape 1** : `crates/app` (binaire `absinthe-gpui`) ouvre un dossier : dock, explorateur (Fs du cœur), éditeur
+avec coloration (Rust, TOML, TypeScript), un onglet par fichier, sauvegarde par le `Document` du cœur (BOM, CRLF conservés,
+refus si le fichier a changé sur disque : testé), interface en français/anglais. Reste : fenêtre sans barre native et barre de
+titre, accueil et projets récents, persistance de la disposition, palette, réglages, confiance de projet, méthode de
+vérification GPUI (7c), thème tiré des jetons `cscl-ui`.
 Méthode de vérification GPUI (7c) écrite *ici*, avant tout panneau. Thème GPUI tiré des jetons `cscl-ui` ; pont i18n pour les clés `area.key` ; fenêtre + barre de titre ; `DockArea`
 avec persistance ; palette de commandes ; réglages ; confiance de projet (`require_trust`) branchée.
 
