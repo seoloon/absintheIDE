@@ -1,13 +1,12 @@
 //! A file's editor: the text is the editor's while typing, the core's document owns it for saving (conflicts, line endings).
 use std::path::Path;
-use std::sync::Arc;
 
 use absinthe_core::document::{DocId, DocSnapshot};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent};
 use gpui_kit::*;
 
-use crate::shell::Shell;
+use crate::shell::Project;
 
 actions!(editor, [Save]);
 
@@ -16,7 +15,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 pub struct EditorPanel {
-    shell: Arc<Shell>,
+    project: Project,
     doc: DocId,
     name: SharedString,
     dirty: bool,
@@ -35,14 +34,14 @@ fn language_of(path: &Path) -> &'static str {
 }
 
 impl EditorPanel {
-    pub fn new(shell: Arc<Shell>, path: &Path, snapshot: DocSnapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(project: Project, path: &Path, snapshot: DocSnapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(path);
         let state = cx.new(|cx| EditorState::new(window, cx).language(language));
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
         let doc = snapshot.id;
         let change = cx.subscribe(&state, move |this: &mut Self, state, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
-                let dirty = this.shell.set_text(this.doc, &state.read(cx).value());
+                let dirty = this.project.set_text(this.doc, &state.read(cx).value());
                 if dirty != this.dirty {
                     this.dirty = dirty;
                     cx.notify();
@@ -50,11 +49,11 @@ impl EditorPanel {
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Self { shell, doc, name: name.into(), dirty: snapshot.dirty, state, _change: change }
+        Self { project, doc, name: name.into(), dirty: snapshot.dirty, state, _change: change }
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
-        let save = self.shell.save(self.doc);
+        let save = self.project.save(self.doc);
         cx.spawn(async move |this, cx| {
             if let Some(Ok(true)) = save.await {
                 this.update(cx, |this, cx| {

@@ -7,27 +7,42 @@ use absinthe_core::changeset::diff;
 use absinthe_core::document::{DocId, DocSnapshot, Update};
 use absinthe_core::fs::{DirEntry, Fs, LocalFs};
 use absinthe_core::ids::WorkspaceId;
-use gpui_kit::Global;
+use absinthe_core::persist::{RecentProject, Store};
 
+/// The app's shared state: the core's runtime, files, saved state and open projects.
 pub struct Shell {
     rt: tokio::runtime::Runtime,
     pub fs: Arc<dyn Fs>,
+    pub store: Store,
     app: Mutex<App>,
-    pub workspace: WorkspaceId,
-    pub root: PathBuf,
 }
 
-impl Global for Shell {}
+/// One open folder: what a project window works on.
+#[derive(Clone)]
+pub struct Project {
+    shell: Arc<Shell>,
+    pub workspace: WorkspaceId,
+    pub root: PathBuf,
+    pub name: String,
+}
 
 /// A failure to show, already worded for the user.
 pub type Failure = String;
 
 impl Shell {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf) -> Arc<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
-        let mut app = App::new();
-        let workspace = app.open_workspace(root.clone());
-        Self { rt, fs: Arc::new(LocalFs), app: Mutex::new(app), workspace, root }
+        Arc::new(Self { rt, fs: Arc::new(LocalFs), store: Store::new(data_dir), app: Mutex::new(App::new()) })
+    }
+
+    /// Opens `root` as a project (the same folder twice is the same project) and files it among the recent ones.
+    pub fn open_project(self: &Arc<Self>, root: PathBuf) -> Project {
+        let workspace = self.app.lock().unwrap().open_workspace(root.clone());
+        let name = root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let opened_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        // A failure to remember the project must not stop it from opening.
+        let _ = self.store.push_recent(RecentProject { path: root.display().to_string(), name: name.clone(), opened_at, folder: None });
+        Project { shell: self.clone(), workspace, root, name }
     }
 
     /// Runs `fut` on the core's runtime (its file access is tokio's); awaiting the result works from any executor.
@@ -35,18 +50,24 @@ impl Shell {
         let handle = self.rt.spawn(fut);
         async move { handle.await.ok() }
     }
+}
+
+impl Project {
+    pub fn shell(&self) -> &Arc<Shell> {
+        &self.shell
+    }
 
     pub fn read_dir(&self, dir: &Path) -> impl std::future::Future<Output = Option<std::io::Result<Vec<DirEntry>>>> + use<> {
-        let (fs, dir) = (self.fs.clone(), dir.to_path_buf());
-        self.spawn(async move { fs.read_dir(&dir).await })
+        let (fs, dir) = (self.shell.fs.clone(), dir.to_path_buf());
+        self.shell.spawn(async move { fs.read_dir(&dir).await })
     }
 
     /// Opens (or finds) the project's document for `path`; its text as the core holds it.
-    pub fn open_doc(self: &Arc<Self>, path: PathBuf) -> impl std::future::Future<Output = Option<Result<DocSnapshot, Failure>>> + use<> {
+    pub fn open_doc(&self, path: PathBuf) -> impl std::future::Future<Output = Option<Result<DocSnapshot, Failure>>> + use<> {
         let this = self.clone();
-        self.spawn(async move {
-            let bytes = this.fs.read(&path).await.map_err(|e| e.to_string())?;
-            let mut app = this.app.lock().unwrap();
+        self.shell.spawn(async move {
+            let bytes = this.shell.fs.read(&path).await.map_err(|e| e.to_string())?;
+            let mut app = this.shell.app.lock().unwrap();
             let docs = &mut app.workspace_mut(this.workspace).ok_or("no project")?.docs;
             let shown = path.display().to_string();
             let id = docs.open(path, &bytes).map_err(|_| format!("{} {shown}", absinthe_i18n::tr!("diffPanel.binary_file")))?;
@@ -57,7 +78,7 @@ impl Shell {
     /// The editor's text becomes the core document's, as one change; whether the document differs from disk.
     /// shortcut: a full-text diff per change (O(n)); the editor's own incremental edits replace it when typing latency asks.
     pub fn set_text(&self, doc: DocId, text: &str) -> bool {
-        let mut app = self.app.lock().unwrap();
+        let mut app = self.shell.app.lock().unwrap();
         let Some(d) = app.workspace_mut(self.workspace).and_then(|w| w.docs.get_mut(doc)) else { return false };
         let old = d.rope().to_string();
         if old != text {
@@ -69,21 +90,21 @@ impl Shell {
     }
 
     /// Writes the document to its file, unless the file changed on disk meanwhile. `Ok(false)`: refused (conflict).
-    pub fn save(self: &Arc<Self>, doc: DocId) -> impl std::future::Future<Output = Option<Result<bool, Failure>>> + use<> {
+    pub fn save(&self, doc: DocId) -> impl std::future::Future<Output = Option<Result<bool, Failure>>> + use<> {
         let this = self.clone();
-        self.spawn(async move {
-            let path = this.app.lock().unwrap().workspace(this.workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or("no document")?;
-            let disk = this.fs.read(&path).await.ok();
+        self.shell.spawn(async move {
+            let path = this.shell.app.lock().unwrap().workspace(this.workspace).and_then(|w| w.docs.get(doc)).map(|d| d.path.clone()).ok_or("no document")?;
+            let disk = this.shell.fs.read(&path).await.ok();
             let snapshot = {
-                let mut app = this.app.lock().unwrap();
+                let mut app = this.shell.app.lock().unwrap();
                 let d = app.workspace_mut(this.workspace).and_then(|w| w.docs.get_mut(doc)).ok_or("no document")?;
                 match d.prepare_save(disk.as_deref()) {
                     Ok(s) => s,
                     Err(_) => return Ok(false),
                 }
             };
-            this.fs.write_atomic(&path, &snapshot.bytes).await.map_err(|e| e.to_string())?;
-            let mut app = this.app.lock().unwrap();
+            this.shell.fs.write_atomic(&path, &snapshot.bytes).await.map_err(|e| e.to_string())?;
+            let mut app = this.shell.app.lock().unwrap();
             if let Some(d) = app.workspace_mut(this.workspace).and_then(|w| w.docs.get_mut(doc)) {
                 d.mark_saved(&snapshot);
             }
@@ -105,19 +126,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.txt");
         std::fs::write(&file, b"\xEF\xBB\xBFone\r\ntwo\r\n").unwrap();
-        let shell = Arc::new(Shell::new(dir.path().to_path_buf()));
+        let data = tempfile::tempdir().unwrap();
+        let shell = Shell::new(data.path().to_path_buf());
+        let project = shell.open_project(dir.path().to_path_buf());
+        assert_eq!(shell.store.load_recent().len(), 1, "the project is filed among the recent ones");
 
-        let doc = wait(shell.open_doc(file.clone())).unwrap().unwrap();
+        let doc = wait(project.open_doc(file.clone())).unwrap().unwrap();
         assert_eq!(doc.text, "one\ntwo\n");
-        assert!(!shell.set_text(doc.id, "one\ntwo\n"), "same text: clean");
-        assert!(shell.set_text(doc.id, "one\n2\n"), "edited: dirty");
-        assert_eq!(wait(shell.save(doc.id)).unwrap().unwrap(), true);
+        assert!(!project.set_text(doc.id, "one\ntwo\n"), "same text: clean");
+        assert!(project.set_text(doc.id, "one\n2\n"), "edited: dirty");
+        assert_eq!(wait(project.save(doc.id)).unwrap().unwrap(), true);
         assert_eq!(std::fs::read(&file).unwrap(), b"\xEF\xBB\xBFone\r\n2\r\n");
-        assert!(!shell.set_text(doc.id, "one\n2\n"), "saved: clean");
+        assert!(!project.set_text(doc.id, "one\n2\n"), "saved: clean");
 
-        shell.set_text(doc.id, "one\n3\n");
+        project.set_text(doc.id, "one\n3\n");
         std::fs::write(&file, "changed elsewhere\n").unwrap();
-        assert_eq!(wait(shell.save(doc.id)).unwrap().unwrap(), false, "refused: the file changed meanwhile");
+        assert_eq!(wait(project.save(doc.id)).unwrap().unwrap(), false, "refused: the file changed meanwhile");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
     }
 }

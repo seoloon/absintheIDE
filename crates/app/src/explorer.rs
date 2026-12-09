@@ -1,7 +1,6 @@
 //! The project's file tree (« Explorer »): folders load when opened, a click on a file asks the workbench to open it.
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use absinthe_core::fs::DirEntry;
 use absinthe_core::project::sort_entries;
@@ -9,12 +8,12 @@ use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::*;
 
-use crate::shell::Shell;
+use crate::shell::Project;
 
 pub struct OpenFile(pub PathBuf);
 
 pub struct Explorer {
-    shell: Arc<Shell>,
+    project: Project,
     entries: HashMap<PathBuf, Vec<DirEntry>>,
     open: HashSet<PathBuf>,
     focus: FocusHandle,
@@ -24,15 +23,15 @@ impl EventEmitter<PanelEvent> for Explorer {}
 impl EventEmitter<OpenFile> for Explorer {}
 
 impl Explorer {
-    pub fn new(shell: Arc<Shell>, cx: &mut Context<Self>) -> Self {
-        let mut this = Self { shell, entries: HashMap::new(), open: HashSet::new(), focus: cx.focus_handle() };
-        let root = this.shell.root.clone();
+    pub fn new(project: Project, cx: &mut Context<Self>) -> Self {
+        let mut this = Self { project, entries: HashMap::new(), open: HashSet::new(), focus: cx.focus_handle() };
+        let root = this.project.root.clone();
         this.load(root, cx);
         this
     }
 
     fn load(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        let read = self.shell.read_dir(&dir);
+        let read = self.project.read_dir(&dir);
         cx.spawn(async move |this, cx| {
             if let Some(Ok(mut list)) = read.await {
                 sort_entries(&mut list);
@@ -68,7 +67,7 @@ impl Explorer {
             }
         }
         let mut out = Vec::new();
-        walk(self, &self.shell.root, 0, &mut out);
+        walk(self, &self.project.root, 0, &mut out);
         out
     }
 }

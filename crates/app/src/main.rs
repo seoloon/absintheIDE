@@ -1,23 +1,44 @@
-//! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the current one.
+//! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the home window.
 mod editor;
 mod explorer;
+mod home;
 mod shell;
+mod windows;
 mod workbench;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use gpui_kit::*;
+use gpui_kit::TaskExt as _;
+
+
+fn data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("ABSINTHE_DATA_DIR") {
+        return dir.into();
+    }
+    // shortcut: its own folder until parity with the Tauri app, so the two never read each other's state.
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
+    base.join("com.seoloon.absinthe.gpui")
+}
 
 fn main() {
     absinthe_i18n::set_language("");
-    let root = std::env::args_os().nth(1).map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
-    let shell = Arc::new(shell::Shell::new(root));
+    let shell = shell::Shell::new(data_dir());
+    let folder = std::env::args_os().nth(1).map(PathBuf::from);
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
         editor::bind_keys(cx);
-        let bounds = Bounds::centered(None, size(px(1280.), px(720.)), cx);
-        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
-        gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| workbench::Workbench::new(shell, window, cx))).detach_and_log_err(cx);
+        // Closing the last window quits, except on macOS (the core's rule).
+        if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+        }
+        match folder {
+            Some(root) => windows::open_project(&shell, root, cx).detach_and_log_err(cx),
+            None => windows::open_home(shell, cx),
+        }
     });
 }
