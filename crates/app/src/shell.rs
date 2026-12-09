@@ -11,6 +11,7 @@ use absinthe_core::ids::WindowId;
 use absinthe_core::terminal::Terminals;
 use absinthe_core::ids::WorkspaceId;
 use absinthe_core::persist::{RecentProject, Store};
+use absinthe_core::trust::Trust;
 
 /// The core's events (a terminal's shell marks…) have no listener yet: panels read what they need from the core directly.
 struct IgnoreEvents;
@@ -27,6 +28,7 @@ pub struct Shell {
     pub store: Store,
     pub terminals: Arc<Terminals>,
     app: Mutex<App>,
+    trust: Mutex<Trust>,
 }
 
 /// One open folder: what a project window works on.
@@ -46,7 +48,12 @@ impl Shell {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
         // The shells' integration scripts live beside the settings (as in the Tauri app).
         let terminals = Arc::new(Terminals::new(Arc::new(IgnoreEvents), data_dir.join("shell")));
-        Arc::new(Self { rt, fs: Arc::new(LocalFs), store: Store::new(data_dir), terminals, app: Mutex::new(App::new()) })
+        let store = Store::new(data_dir);
+        let shell = Arc::new(Self { rt, fs: Arc::new(LocalFs), trust: Mutex::new(Trust::load(&store)), store, terminals, app: Mutex::new(App::new()) });
+        // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
+        let resolving = shell.clone();
+        shell.rt.spawn_blocking(move || Trust::resolve_pending(&resolving.trust));
+        shell
     }
 
     /// Opens `root` as a project (the same folder twice is the same project) and files it among the recent ones.
@@ -67,6 +74,25 @@ impl Shell {
 }
 
 impl Project {
+    /// Whether the project may run its own code (language servers, tasks…): `false` is restricted mode.
+    pub fn is_trusted(&self) -> bool {
+        // Reads the disk for this folder only; the answer is asked once per window.
+        self.shell.trust.lock().unwrap().is_trusted(&self.root)
+    }
+
+    /// Trusts the project, or every project in its parent folder; whether the choice was written (it holds for this run either way).
+    pub fn trust(&self, parent: bool) -> bool {
+        let target = if parent { self.root.parent().unwrap_or(&self.root) } else { &self.root };
+        let mut trust = self.shell.trust.lock().unwrap();
+        trust.grant(target);
+        trust.save(&self.shell.store).is_ok()
+    }
+
+    /// The folder "trust the parent" would cover, when there is one.
+    pub fn parent(&self) -> Option<String> {
+        self.root.parent().filter(|p| p.file_name().is_some()).map(|p| p.display().to_string())
+    }
+
     pub fn shell(&self) -> &Arc<Shell> {
         &self.shell
     }

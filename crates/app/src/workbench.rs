@@ -120,6 +120,10 @@ pub struct Workbench {
     editors: Editors,
     /// Keeps the window's shortcuts working before anything inside it is clicked.
     focus: FocusHandle,
+    /// Restricted mode: the project is not trusted yet, and says so above the dock.
+    restricted: bool,
+    /// "Stay in restricted mode" was chosen: the banner is not shown again in this window.
+    dismissed: bool,
     /// The layout write waiting out the burst of changes it follows.
     saving: Option<Task<()>>,
     _layout: Subscription,
@@ -149,7 +153,8 @@ impl Workbench {
         });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { project, area, editors, focus, saving: None, _layout: layout }
+        let restricted = !project.is_trusted();
+        Self { project, area, editors, focus, restricted, dismissed: false, saving: None, _layout: layout }
     }
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
@@ -171,6 +176,32 @@ impl Workbench {
             Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(280.)), window, cx),
             Err(e) => window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("terminal.cannot_start_the_shell")), cx),
         }
+    }
+
+    /// What restricted mode means, with the way out: trust the project (or its parent folder), or stay as is.
+    fn banner(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let trust = |parent: bool| {
+            cx.listener(move |this, _, _, cx| {
+                this.project.trust(parent);
+                this.restricted = false;
+                cx.notify();
+            })
+        };
+        h_flex()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .items_center()
+            .bg(cx.theme().warning.opacity(0.15))
+            .child(div().flex_1().min_w_0().child(absinthe_i18n::tr!("trustBanner.this_project_can_run_code")))
+            .child(h_flex().flex_shrink_0().gap_2().child(Button::new("trust").primary().small().label(absinthe_i18n::tr!("trustBanner.trust")).on_click(trust(false)))
+            .children(self.project.parent().map(|parent| {
+                Button::new("trust-parent").small().label(absinthe_i18n::tr!("trustBanner.trust_the_parent_folder")).tooltip(absinthe_i18n::tr!("trustBanner.all_projects_in", parent = parent)).on_click(trust(true))
+            }))
+            .child(Button::new("stay").ghost().small().label(absinthe_i18n::tr!("trustBanner.stay_in_restricted_mode")).on_click(cx.listener(|this, _, _, cx| {
+                this.dismissed = true;
+                cx.notify();
+            }))))
     }
 
     fn open_folder(&mut self, _: &OpenFolder, window: &mut Window, cx: &mut Context<Self>) {
@@ -258,6 +289,7 @@ impl Render for Workbench {
             .size_full()
             .bg(cx.theme().background)
             .child(bar)
+            .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
             .child(div().flex_1().min_h_0().child(self.area.clone()))
     }
 }
