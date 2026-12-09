@@ -506,7 +506,7 @@ impl Render for Explorer {
                         cx.stop_propagation();
                         this.selected = Some(path.clone());
                         cx.notify();
-                        let items = this.row_menu(&path, is_dir, cx.weak_entity());
+                        let items = this.row_menu(&path, is_dir, cx.weak_entity(), window, cx);
                         crate::ui::menu::show(items, e.position, false, window, cx);
                     }
                 }))
@@ -603,7 +603,7 @@ impl Render for Explorer {
 impl Explorer {
     /// The right click on a row (`FileTree.tsx`): create, compare (a file), copy the path, show it in Windows' explorer,
     /// a terminal, rename and move to the trash.
-    fn row_menu(&self, path: &std::path::Path, is_dir: bool, this: WeakEntity<Self>) -> Vec<Entry> {
+    fn row_menu(&self, path: &std::path::Path, is_dir: bool, this: WeakEntity<Self>, window: &Window, cx: &App) -> Vec<Entry> {
         use absinthe_i18n::tr;
         let root = self.project.root.clone();
         // shortcut: the comparisons open Git's panels (step 3); inert until then.
@@ -618,17 +618,7 @@ impl Explorer {
         ];
         if !is_dir {
             items.push(Entry::Separator);
-            items.push(Entry::submenu(
-                tr!("compare.compare_with"),
-                Some(IconName::GitCompareArrows),
-                vec![
-                    Entry::item("HEAD", |_, _| {}).icon(IconName::GitCommitHorizontal),
-                    Entry::item(tr!("compare.a_branch_or_a_commit"), |_, _| {}).icon(IconName::GitBranch),
-                    Entry::Separator,
-                    Entry::item(tr!("compare.a_file"), |_, _| {}).icon(IconName::FileText),
-                    Entry::item(tr!("compare.the_clipboard"), |_, _| {}).icon(IconName::Clipboard),
-                ],
-            ));
+            items.push(crate::workbench::compare_menu(path.to_path_buf(), window, cx));
             items.push(Entry::item(tr!("compare.file_history"), |_, _| {}).svg("brand/history.svg"));
         }
         items.push(Entry::Separator);

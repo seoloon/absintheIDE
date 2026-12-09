@@ -354,8 +354,9 @@ struct Shown {
 impl Global for Layer {}
 
 const EDGE: f32 = 8.;
-/// `Menu.js` measures the menu while `animate-menu-in` starts it at `scale(0.92)`, and places it by that size.
-const MEASURED: f32 = 0.92;
+/// `Menu.js` measures the menu while `animate-menu-in` starts it at `scale(0.92)` and places it by that size, so a tall
+/// menu near the bottom overflows by 8 %; placed here by its full size, it stays inside the window.
+const MEASURED: f32 = 1.;
 
 /// Opens `items` with its top-left corner at `at` (its top-right with `end`, `align="end"`).
 pub fn show(items: Vec<Entry>, at: Point<Pixels>, end: bool, window: &mut Window, cx: &mut App) {

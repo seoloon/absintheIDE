@@ -85,6 +85,7 @@ impl gpui_kit::AssetSource for Assets {
             "brand/history.svg" => Ok(Some(include_bytes!("../assets/brand/history.svg").as_slice().into())),
             "brand/trash-2.svg" => Ok(Some(include_bytes!("../assets/brand/trash-2.svg").as_slice().into())),
             "brand/bug.svg" => Ok(Some(include_bytes!("../assets/brand/bug.svg").as_slice().into())),
+            "brand/text-select.svg" => Ok(Some(include_bytes!("../assets/brand/text-select.svg").as_slice().into())),
             // Lucide as the Tauri app draws it: a 1.75 stroke (`strokeWidth={1.75}`); `icons-2/` keeps the original 2 (window buttons).
             // `icons-3/`: the heavy stroke of cscl-ui's check (`strokeWidth: 3`).
             _ if path.starts_with("icons-3/") => Ok(gpui_kit::assets::AllAssets
@@ -116,6 +117,7 @@ fn main() {
         gpui_kit::init(cx);
         design(settings.theme, cx);
         editor::bind_keys(cx);
+        workbench::diff_panel::bind_keys(cx);
         palette::bind_keys(cx);
         home::bind_keys(cx);
         ui::menu::bind_keys(cx);

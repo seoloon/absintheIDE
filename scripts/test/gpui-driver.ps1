@@ -46,7 +46,7 @@ function Click($x, $y) {
   [WN]::PostMessage($h, 0x201, [IntPtr]1, (MakeLParam $cx $cy)) | Out-Null; Start-Sleep -Milliseconds 80    # WM_LBUTTONDOWN
   [WN]::PostMessage($h, 0x202, [IntPtr]0, (MakeLParam $cx $cy)) | Out-Null; Start-Sleep -Milliseconds 700   # WM_LBUTTONUP
 }
-$script:vk = @{ ENTER = 0x0D; TAB = 0x09; ESC = 0x1B; BACKSPACE = 0x08; UP = 0x26; DOWN = 0x28; LEFT = 0x25; RIGHT = 0x27; HOME = 0x24; END = 0x23; DELETE = 0x2E }
+$script:vk = @{ ENTER = 0x0D; TAB = 0x09; ESC = 0x1B; BACKSPACE = 0x08; UP = 0x26; DOWN = 0x28; LEFT = 0x25; RIGHT = 0x27; HOME = 0x24; END = 0x23; DELETE = 0x2E; F7 = 0x76; F10 = 0x79 }
 # Text is typed char by char (WM_CHAR); {NAME} is a key press (WM_KEYDOWN/UP).
 function Send([string]$text) {
   $h = Get-UiWindow; if ($h -eq [IntPtr]::Zero) { "SKIPPED keys: the app has no window"; return }

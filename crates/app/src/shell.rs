@@ -496,6 +496,25 @@ impl Project {
         }
     }
 
+    /// `path` (from the repository root) at `rev` (`HEAD`, `INDEX`, `:1`…`:3`, a commit): `None` when it is not there.
+    pub fn git_file_at(&self, rev: String, path: String) -> impl std::future::Future<Output = Result<Option<Vec<u8>>, String>> + use<> {
+        use absinthe_git::refs::Rev;
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await.ok_or_else(|| absinthe_i18n::tr!("gitPanel.git_is_disabled_in_restricted").to_string())?;
+            let rev = match rev.as_str() {
+                "HEAD" => Rev::Head,
+                "INDEX" => Rev::Index,
+                ":1" => Rev::Stage(1),
+                ":2" => Rev::Stage(2),
+                ":3" => Rev::Stage(3),
+                other => Rev::Commit(other.to_string()),
+            };
+            repo.file_at(rev, &path).await.map_err(describe)
+        });
+        async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
+    }
+
     /// The repository's status, its branches (local and remote) and its work tree (the status's paths are relative to it).
     pub fn git_status(&self) -> impl std::future::Future<Output = Option<(absinthe_git::status::Status, Vec<absinthe_git::refs::Branch>, PathBuf)>> + use<> {
         let repo = self.git_repo();

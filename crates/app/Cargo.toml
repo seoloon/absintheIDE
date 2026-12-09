@@ -27,6 +27,8 @@ absinthe-dap = { path = "../dap" }
 absinthe-agents = { path = "../agents" }
 absinthe-plugins = { path = "../plugins" }
 absinthe-docker = { path = "../docker" }
+similar = "3.2.1"
+serde = { version = "1", features = ["derive"] }
 sysinfo = "0.40.5"
 jiff = "0.2.46"
 tokio-util = "0.7.20"

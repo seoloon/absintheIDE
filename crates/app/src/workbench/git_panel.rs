@@ -233,15 +233,28 @@ impl GitPanel {
             .detach();
     }
 
-    /// Double-click and Entrée.
-    // shortcut: the Tauri app opens the file's diff (« Ouvrir le diff »); the diff view comes with the history panel (step 3),
-    // until then the file opens.
-    fn activate(&self, root: &Path, entry: &GitEntry, window: &mut Window, cx: &mut App) {
-        if entry.worktree == Change::Deleted {
+    /// Double-click and Entrée: the diff; a conflict opens its file, where it is resolved.
+    fn activate(&self, root: &Path, entry: &GitEntry, list: List, window: &mut Window, cx: &mut App) {
+        if list == List::Conflicts {
+            let path = root.join(&entry.path);
+            self.wb.update(cx, |w, cx| w.open_path(path, window, cx)).ok();
             return;
         }
-        let path = root.join(&entry.path);
-        self.wb.update(cx, |w, cx| w.open_path(path, window, cx)).ok();
+        Self::diff(&self.wb, root, entry, list, window, cx);
+    }
+
+    /// « Indexés »: HEAD ↔ index (a staged rename: HEAD's side under its old name); a conflict: ours ↔ theirs; the
+    /// others: index ↔ working copy.
+    fn diff(wb: &WeakEntity<super::Workbench>, root: &Path, entry: &GitEntry, list: List, window: &mut Window, cx: &mut App) {
+        use super::diff_panel::DiffSide;
+        let rev = |r: &str| DiffSide::rev(r, &entry.path);
+        let (l, r) = match list {
+            List::Staged => (DiffSide::rev("HEAD", entry.orig_path.as_deref().unwrap_or(&entry.path)), rev("INDEX")),
+            List::Conflicts => (rev(":2"), rev(":3")),
+            _ if entry.worktree == Change::Deleted => (rev("INDEX"), DiffSide::Text { label: tr!("changesList.deleted").into(), text: String::new() }),
+            _ => (rev("INDEX"), DiffSide::Worktree { path: root.join(&entry.path) }),
+        };
+        wb.update(cx, |w, cx| w.open_diff(l, r, window, cx)).ok();
     }
 
     fn row_menu(&self, root: &Path, entry: &GitEntry, list: List) -> Vec<Entry> {
@@ -270,9 +283,11 @@ impl GitPanel {
             items.push(Entry::item(tr!("changesList.move_to_trash"), move |window, cx| drop(me.update(cx, |p, cx| p.trash_untracked(&root, vec![path.clone()], window, cx)))).svg("brand/trash-2.svg").danger());
         }
         items.push(Entry::Separator);
-        // shortcut: the diff view comes with the history panel (step 3): « Ouvrir le diff » / « Comparer les versions » are disabled.
         let (diff_label, diff_icon) = if list == List::Conflicts { (tr!("changesList.compare_versions"), IconName::GitCompareArrows) } else { (tr!("changesList.open_diff"), IconName::FileDiff) };
-        items.push(Entry::item(diff_label, |_, _| {}).icon(diff_icon).disabled(true));
+        {
+            let (wb, root, entry) = (this.clone(), root.to_path_buf(), entry.clone());
+            items.push(Entry::item(diff_label, move |window, cx| Self::diff(&wb, &root, &entry, list, window, cx)).icon(diff_icon));
+        }
         {
             let (wb, abs) = (this.clone(), abs.clone());
             items.push(Entry::item(tr!("changesList.open"), move |window, cx| drop(wb.update(cx, |w, cx| w.open_path(abs.clone(), window, cx)))).icon(IconName::FileText).disabled(gone));
@@ -469,7 +484,7 @@ impl GitPanel {
                 this.selected = Some(key.clone());
                 cx.notify();
                 if e.click_count() == 2 {
-                    this.activate(&root_c, &entry_c, window, cx);
+                    this.activate(&root_c, &entry_c, list, window, cx);
                 }
             }))
             .on_mouse_down(

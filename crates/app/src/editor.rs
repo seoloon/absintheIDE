@@ -126,7 +126,7 @@ fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, d
 const HIGHLIGHT_LIMIT: u64 = 2 * 1024 * 1024;
 
 /// The highlighter's name for a file of `size` bytes, when the build has one for it.
-fn language_of(path: &Path, size: u64) -> &'static str {
+pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
     if size > HIGHLIGHT_LIMIT {
         return "text";
     }
@@ -215,6 +215,11 @@ impl EditorPanel {
     /// Changes not written to the file (typed changes not yet given to the core count).
     pub fn unsaved(&self) -> bool {
         self.dirty || self.syncing.is_some()
+    }
+
+    /// The text as the editor has it (unsaved changes included).
+    pub fn text(&self, cx: &App) -> String {
+        self.state.read(cx).value().to_string()
     }
 
     pub fn name(&self) -> SharedString {
@@ -307,19 +312,34 @@ impl EditorPanel {
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+        self.save_now(cx).detach();
+    }
+
+    /// Saves the text (synced to its document first): whether it went through.
+    pub fn save_now(&mut self, cx: &mut Context<Self>) -> Task<bool> {
         self.sync_now(cx);
-        let Some(doc) = self.doc else { return };
+        let Some(doc) = self.doc else { return Task::ready(false) };
         let save = self.project.save(doc);
         cx.spawn(async move |this, cx| {
-            if let Some(Ok(true)) = save.await {
+            let ok = matches!(save.await, Some(Ok(true)));
+            if ok {
                 this.update(cx, |this, cx| {
                     this.dirty = false;
                     cx.notify();
                 })
                 .ok();
             }
+            ok
         })
-        .detach();
+    }
+
+    /// The whole text replaced by `text`, one edit the editor can undo (a diff's « Rejeter le bloc »).
+    pub fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            let end = s.value().len();
+            s.set_selected_range(0..end, cx);
+            s.replace(text, window, cx);
+        });
     }
 }
 

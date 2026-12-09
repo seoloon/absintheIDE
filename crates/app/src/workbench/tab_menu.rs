@@ -11,10 +11,10 @@ use crate::editor::EditorPanel;
 use crate::ui::menu::{self, Entry};
 
 pub fn install(cx: &mut App) {
-    cx.set_global(TabMenu(Rc::new(|group, ix, at, window, cx| menu::show(items(group, ix, cx), at, false, window, cx))));
+    cx.set_global(TabMenu(Rc::new(|group, ix, at, window, cx| menu::show(items(group, ix, window, cx), at, false, window, cx))));
 }
 
-fn items(group: &TabGroupContext, ix: usize, cx: &App) -> Vec<Entry> {
+fn items(group: &TabGroupContext, ix: usize, window: &Window, cx: &App) -> Vec<Entry> {
     let ids: Vec<_> = group.panels().iter().map(|p| p.panel_id(cx)).collect();
     let Some(panel) = group.panels().get(ix) else { return Vec::new() };
     let id = ids[ix];
@@ -24,18 +24,8 @@ fn items(group: &TabGroupContext, ix: usize, cx: &App) -> Vec<Entry> {
     let mut items = vec![Entry::label(tr!("tab.send_to_window")), Entry::item(tr!("tab.new_window"), |_, _| {}).icon(IconName::SquareArrowOutUpRight)];
     if let Some(path) = path {
         items.push(Entry::Separator);
-        // shortcut: the comparisons and the history open Git's diff and history panels, ported at step 3.
-        items.push(Entry::submenu(
-            tr!("compare.compare_with"),
-            Some(IconName::GitCompareArrows),
-            vec![
-                Entry::item("HEAD", |_, _| {}).icon(IconName::GitCommitHorizontal),
-                Entry::item(tr!("compare.a_branch_or_a_commit"), |_, _| {}).icon(IconName::GitBranch),
-                Entry::Separator,
-                Entry::item(tr!("compare.a_file"), |_, _| {}).icon(IconName::FileText),
-                Entry::item(tr!("compare.the_clipboard"), |_, _| {}).icon(IconName::Clipboard),
-            ],
-        ));
+        items.push(super::compare_menu(path.clone(), window, cx));
+        // shortcut: « Historique du fichier » opens the history panel, ported later in step 3.
         items.push(Entry::item(tr!("compare.file_history"), |_, _| {}).svg("brand/history.svg"));
         let text = path.display().to_string();
         items.push(Entry::item(tr!("tab.copy_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))).icon(IconName::Copy));

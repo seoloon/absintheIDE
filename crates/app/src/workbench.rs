@@ -25,6 +25,7 @@ use crate::windows;
 mod branches;
 mod chrome;
 mod deps_panel;
+pub mod diff_panel;
 mod docker_panel;
 mod git_panel;
 pub mod group;
@@ -262,6 +263,17 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "diff", |ctx, _, cx| {
+        let workbench = cx.global::<Restoring>().workbench.clone();
+        let sides = match ctx.info() {
+            PanelInfo::Panel(v) => serde_json::from_value::<diff_panel::DiffSide>(v["left"].clone()).ok().zip(serde_json::from_value::<diff_panel::DiffSide>(v["right"].clone()).ok()),
+            _ => None,
+        };
+        match sides {
+            Some((l, r)) => handle(cx.new(|cx| diff_panel::DiffPanel::new(workbench, l, r, cx))),
+            None => handle(cx.new(|cx| Notice("?".into(), cx.focus_handle()))),
+        }
+    });
     register_panel(cx, "output", |_, _, cx| {
         let (project, slot) = {
             let r = cx.global::<Restoring>();
@@ -329,6 +341,8 @@ pub struct Workbench {
     pub(super) chosen: Option<String>,
     /// The tasks started from this window, the last one last (■ stops it when the chosen one doesn't run).
     started: Vec<String>,
+    /// The diff panels opened from this window (one per comparison).
+    diffs: Vec<(PanelId, WeakEntity<diff_panel::DiffPanel>)>,
     /// The user chose to close despite unsaved files: the window closes without asking again.
     leaving: bool,
     /// The palette, while open, and the focus it gives back when it closes.
@@ -423,6 +437,8 @@ impl Workbench {
             cx.background_executor().timer(Duration::from_secs(3)).await;
         });
         cx.default_global::<Areas>().0.insert(window.window_handle(), area.downgrade());
+        let me = cx.weak_entity();
+        cx.default_global::<Benches>().0.insert(window.window_handle(), me);
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
         // The window's close button and Alt+F4: unsaved files ask first.
@@ -438,7 +454,7 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -925,6 +941,35 @@ impl Workbench {
         }
     }
 
+    /// The text of `path` as its open editor has it, when one is open in this window.
+    pub(super) fn editor_text(&self, path: &Path, cx: &App) -> Option<String> {
+        self.editor_of(path).map(|e| e.read(cx).text(cx))
+    }
+
+    /// The editor open on `path` in this window.
+    pub(super) fn editor_of(&self, path: &Path) -> Option<Entity<EditorPanel>> {
+        self.editors.borrow().get(path).and_then(|(_, e)| e.upgrade())
+    }
+
+    /// « Ouvrir le diff » (`openDiff`): `left` ↔ `right` in the centre; the same comparison already open is shown.
+    pub(crate) fn open_diff(&mut self, left: diff_panel::DiffSide, right: diff_panel::DiffSide, window: &mut Window, cx: &mut Context<Self>) {
+        self.diffs.retain(|(id, p)| p.upgrade().is_some() && self.area.read(cx).panel(*id).is_some());
+        if let Some((id, _)) = self.diffs.iter().find(|(_, p)| p.upgrade().is_some_and(|p| p.read(cx).sides() == (&left, &right))) {
+            let id = *id;
+            return self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+        }
+        let wb = cx.weak_entity();
+        let panel = cx.new(|cx| diff_panel::DiffPanel::new(wb, left, right, cx));
+        self.diffs.push((PanelId::from(panel.entity_id()), panel.downgrade()));
+        add(&self.area, panel, DockPlacement::Center, None, window, cx);
+    }
+
+    /// `path` (absolute) from the repository root, `/`-separated, when it lies in the repository.
+    pub(crate) fn repo_path(&self, path: &Path) -> Option<String> {
+        let rel = path.strip_prefix(self.git_root.as_ref()?).ok()?;
+        Some(rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+    }
+
     /// A new terminal in `cwd` where `line` is typed (the dependency managers' commands), shown at the bottom.
     fn typed_terminal(&mut self, cwd: &Path, line: String, window: &mut Window, cx: &mut Context<Self>) {
         match TerminalPanel::open_typed(&self.project, cwd, line, cx) {
@@ -1194,6 +1239,59 @@ fn default_layout(area: &Entity<DockArea>, project: &Project, open_file: &OpenFi
 pub struct Areas(pub HashMap<AnyWindowHandle, WeakEntity<DockArea>>);
 
 impl Global for Areas {}
+
+/// Each window's workbench, for menus built outside it (the explorer's, a tab's).
+#[derive(Default)]
+pub struct Benches(pub HashMap<AnyWindowHandle, WeakEntity<Workbench>>);
+
+impl Global for Benches {}
+
+/// « Comparer avec… » (`useCompareWith().menu`) for the file `abs`: HEAD, a branch or a commit, another file, the
+/// clipboard, against its working copy.
+pub fn compare_menu(abs: PathBuf, window: &Window, cx: &App) -> crate::ui::menu::Entry {
+    use crate::ui::menu::Entry;
+    use absinthe_i18n::tr;
+    use diff_panel::DiffSide;
+    let wb = cx.try_global::<Benches>().and_then(|b| b.0.get(&window.window_handle()).cloned()).unwrap_or_else(WeakEntity::new_invalid);
+    let in_repo = wb.upgrade().is_some_and(|w| w.read(cx).git.is_some() && w.read(cx).repo_path(&abs).is_some());
+    let with = |f: fn(&mut Workbench, PathBuf, &mut Window, &mut Context<Workbench>)| {
+        let (wb, abs) = (wb.clone(), abs.clone());
+        move |window: &mut Window, cx: &mut App| drop(wb.update(cx, |w, cx| f(w, abs.clone(), window, cx)))
+    };
+    Entry::submenu(
+        tr!("compare.compare_with"),
+        Some(IconName::GitCompareArrows),
+        vec![
+            Entry::item("HEAD", with(|w, abs, window, cx| {
+                if let Some(path) = w.repo_path(&abs) {
+                    w.open_diff(DiffSide::rev("HEAD", &path), DiffSide::Worktree { path: abs }, window, cx);
+                }
+            }))
+            .icon(IconName::GitCommitHorizontal)
+            .disabled(!in_repo),
+            // shortcut: the Tauri app lists the branches (and takes a typed commit) in a picker; ported with the history.
+            Entry::item(tr!("compare.a_branch_or_a_commit"), |_, _| {}).icon(IconName::GitBranch).disabled(true),
+            Entry::Separator,
+            Entry::item(tr!("compare.a_file"), with(|_, abs, window, cx| {
+                let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+                cx.spawn_in(window, async move |w, cx| {
+                    if let Ok(Ok(Some(mut paths))) = asked.await {
+                        if let Some(other) = paths.pop() {
+                            w.update_in(cx, |w, window, cx| w.open_diff(DiffSide::File { path: other }, DiffSide::Worktree { path: abs }, window, cx)).ok();
+                        }
+                    }
+                })
+                .detach();
+            }))
+            .icon(IconName::FileText),
+            Entry::item(tr!("compare.the_clipboard"), with(|w, abs, window, cx| {
+                let text = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+                w.open_diff(DiffSide::Text { label: tr!("compare.clipboard").into(), text }, DiffSide::Worktree { path: abs }, window, cx);
+            }))
+            .icon(IconName::Clipboard),
+        ],
+    )
+}
 
 pub fn area_of(window: &Window, cx: &App) -> Option<Entity<DockArea>> {
     cx.try_global::<Areas>()?.0.get(&window.window_handle())?.upgrade()
