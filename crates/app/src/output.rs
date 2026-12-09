@@ -31,6 +31,7 @@ pub struct OutputPanel {
     focus: FocusHandle,
     _logs: Task<()>,
     _states: Task<()>,
+    _polling: Task<()>,
 }
 
 impl EventEmitter<PanelEvent> for OutputPanel {}
@@ -61,7 +62,19 @@ impl OutputPanel {
                 }
             }
         });
-        Self { project, chosen: None, text: String::new(), read: None, cleared: 0, scroll: ScrollHandle::new(), at_end: true, focus: cx.focus_handle(), _logs: following, _states: states }
+        // The IDE's log is a file, nothing announces its lines: read again each second while it is the one shown.
+        let polling = cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+            let alive = this.update(cx, |this, cx| {
+                if this.read.as_deref() == Some(IDE_OUTPUT) {
+                    this.reload(cx);
+                }
+            });
+            if alive.is_err() {
+                break;
+            }
+        });
+        Self { project, chosen: None, text: String::new(), read: None, cleared: 0, scroll: ScrollHandle::new(), at_end: true, focus: cx.focus_handle(), _logs: following, _states: states, _polling: polling }
     }
 
     /// `selectOutput`: shows `entry` (« Afficher la sortie » of a server in the status bar).
@@ -81,9 +94,9 @@ impl OutputPanel {
     fn reload(&mut self, cx: &mut Context<Self>) {
         let text = match self.read.as_deref() {
             Some(GIT_OUTPUT) => self.project.git_output(),
-            // shortcut: the agents' stderr and the IDE's log file are not captured by the GPUI app yet (agents come
-            // with step 3, the log file with its logging); they show « Aucune sortie ».
-            Some(AGENTS_OUTPUT | IDE_OUTPUT) | None => String::new(),
+            Some(IDE_OUTPUT) => crate::logs::read(),
+            // shortcut: the agents' stderr is not captured by the GPUI app yet (agents, step 3): « Aucune sortie ».
+            Some(AGENTS_OUTPUT) | None => String::new(),
             Some(key) => self.project.server_log(key),
         };
         self.cleared = self.cleared.min(text.len());

@@ -97,6 +97,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "tracing",
+ "tracing-subscriber",
  "windows-sys 0.59.0",
 ]
 

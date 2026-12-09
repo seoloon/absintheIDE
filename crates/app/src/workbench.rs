@@ -348,6 +348,8 @@ pub struct Workbench {
     restricted: bool,
     /// "Stay in restricted mode" was chosen: the banner is not shown again in this window.
     dismissed: bool,
+    /// The last crash not yet acknowledged (`CrashBanner`): its report's file and text.
+    crash: Option<(String, String)>,
     /// The layout write waiting out the burst of changes it follows.
     saving: Option<Task<()>>,
     _layout: Subscription,
@@ -474,7 +476,7 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this
     }
@@ -576,6 +578,44 @@ impl Workbench {
 
     /// Restricted mode (`TrustBanner.tsx`): what it cuts, and the choice; a strip above the panels, not a dialog.
     /// « Rester en mode restreint » closes it, the status bar's badge stays.
+    /// `CrashBanner`: after a crash, said once with its report; a strip like the trust banner, nothing waits for it.
+    fn crash_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        use crate::ui::{button, icon, Variant};
+        let (file, text) = self.crash.clone()?;
+        let t = crate::style::tokens(cx);
+        Some(
+            h_flex()
+                .mx_3()
+                .mt_2()
+                .flex_wrap()
+                .items_center()
+                .gap_x_3()
+                .gap_y_2()
+                .rounded(cx.theme().radius_lg)
+                .border_1()
+                .border_color(t.accent_2.opacity(0.45))
+                .bg(t.accent_2_muted)
+                .px(px(10.))
+                .py_2()
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .child(icon(IconName::TriangleAlert, 16.).flex_shrink_0().text_color(t.accent_2))
+                .child(div().min_w_0().flex_1().text_color(t.accent_2).child(absinthe_i18n::tr!("crashBanner.absinthe_closed_unexpectedly")))
+                .child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap(px(6.))
+                        .child(button("crash-report", absinthe_i18n::tr!("crashBanner.view_report"), Variant::Secondary, true, cx).on_click(move |_, window, cx| crate::logs::show_report(file.clone(), text.clone(), window, cx)))
+                        .child(button("crash-diagnostics", absinthe_i18n::tr!("crashBanner.create_a_diagnostic_bundle"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| crate::settings::diagnostics::open(this.project.shell().clone(), window, cx))))
+                        .child(button("crash-dismiss", absinthe_i18n::tr!("crashBanner.dismiss"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, _, cx| {
+                            this.crash = None;
+                            crate::logs::dismiss_crash();
+                            cx.notify();
+                        }))),
+                ),
+        )
+    }
+
     fn banner(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         use crate::ui::{button, icon, Side, Tipped as _, Variant};
         let t = crate::style::tokens(cx);
@@ -713,6 +753,8 @@ impl Workbench {
                 }
             }
             Act::Reveal | Act::Explorer => self.show_explorer(window, cx),
+            Act::Diagnostics => crate::settings::diagnostics::open(self.project.shell().clone(), window, cx),
+            Act::Logs => crate::logs::open_folder(cx),
             Act::RevealOs => {
                 if let Some(f) = file {
                     cx.reveal_path(&f);
@@ -1261,6 +1303,7 @@ impl Render for Workbench {
             .line_height(relative(1.5))
             .bg(cx.theme().title_bar)
             .child(bar)
+            .children(self.crash_banner(cx))
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
             .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
             .child(self.status_bar(window, cx))

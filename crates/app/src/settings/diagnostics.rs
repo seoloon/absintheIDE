@@ -58,8 +58,7 @@ impl Diagnostics {
         let inputs = DiagnosticInputs {
             system,
             extra: vec![("settings.json".into(), serde_json::to_string_pretty(&settings).unwrap_or_default()), ("servers.txt".into(), servers), ("modules.txt".into(), modules), ("plugins.txt".into(), plugins)],
-            // shortcut: the GPUI app writes no log files yet; the bundle takes those of `<data>/logs` when there are.
-            logs: shell.store.data_dir().join("logs"),
+            logs: crate::logs::dir().unwrap_or_else(|| shell.store.data_dir().join("logs")),
             home,
             user,
         };

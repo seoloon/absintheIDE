@@ -308,13 +308,15 @@ impl Render for General {
             .items_end()
             .gap_2()
             .child(segmented(cx).children(levels.into_iter().map(|(id, label)| {
-                segment(SharedString::from(format!("log-{id}")), label, s.log_level == id, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.log_level = id.into(), cx)))
+                segment(SharedString::from(format!("log-{id}")), label, s.log_level == id, cx).on_click(cx.listener(move |this, _, _, cx| {
+                    crate::logs::set_level(id);
+                    this.set(|s| s.log_level = id.into(), cx)
+                }))
             })))
-            // shortcut: the GPUI app writes no log files yet: « Ouvrir le dossier » waits for its logging.
             .child(
                 h_flex()
                     .gap(px(6.))
-                    .child(button("logs-folder", absinthe_i18n::tr!("settingsForm.open_folder"), Variant::Secondary, true, cx))
+                    .child(button("logs-folder", absinthe_i18n::tr!("settingsForm.open_folder"), Variant::Secondary, true, cx).on_click(|_, _, cx| crate::logs::open_folder(cx)))
                     .child(button("diagnostics", absinthe_i18n::tr!("settingsForm.diagnostic_bundle"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| super::diagnostics::open(this.shell.clone(), window, cx)))),
             );
 

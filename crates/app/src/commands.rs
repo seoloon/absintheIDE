@@ -69,6 +69,10 @@ pub enum Act {
     Untrust,
     NextTab,
     PrevTab,
+    /// « Créer un paquet de diagnostic ».
+    Diagnostics,
+    /// « Ouvrir le dossier des journaux ».
+    Logs,
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -140,8 +144,8 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "settings.security", Some(tr!("builtin.settings_security").to_string()), tr!("builtin.settings").to_string(), L(I::ShieldCheck), None, Act::Settings(crate::settings::Tab::Security));
     add(true, "shortcut.pluginsPanel", None, tr!("builtin.settings").to_string(), L(I::Package), Some("pluginsPanel"), Act::Settings(crate::settings::Tab::Plugins));
     add(true, "shortcut.help", None, tr!("builtin.settings").to_string(), L(I::CircleQuestionMark), Some("help"), pending);
-    add(true, "help.diagnostics", Some(tr!("builtin.create_a_diagnostic_bundle").to_string()), tr!("builtin.settings").to_string(), L(I::FileSearch), None, pending);
-    add(true, "help.logs", Some(tr!("builtin.open_the_logs_folder").to_string()), tr!("builtin.settings").to_string(), L(I::FolderOpen), None, pending);
+    add(true, "help.diagnostics", Some(tr!("builtin.create_a_diagnostic_bundle").to_string()), tr!("builtin.settings").to_string(), L(I::FileSearch), None, Act::Diagnostics);
+    add(true, "help.logs", Some(tr!("builtin.open_the_logs_folder").to_string()), tr!("builtin.settings").to_string(), L(I::FolderOpen), None, Act::Logs);
     add(true, "view.files", Some(tr!("builtin.explorer").to_string()), tr!("builtin.view").to_string(), L(I::Files), None, Act::Explorer);
     add(true, "shortcut.searchPanel", None, tr!("builtin.search").to_string(), L(I::Search), Some("searchPanel"), Act::Search);
     add(true, "shortcut.depsPanel", None, tr!("builtin.view").to_string(), L(I::Package), Some("depsPanel"), Act::Deps);

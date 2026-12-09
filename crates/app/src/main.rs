@@ -1,4 +1,5 @@
 //! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the home window.
+mod logs;
 mod commands;
 mod editor;
 mod explorer;
@@ -109,6 +110,7 @@ impl gpui_kit::AssetSource for Assets {
 fn main() {
     let shell = shell::Shell::new(data_dir());
     let settings = shell.store.load_settings();
+    logs::init(shell.store.data_dir().join("logs"), &settings.log_level);
     absinthe_i18n::set_language(&settings.language);
     // gpui-component's own words (the editor's search, its menus) follow the app's language.
     gpui_kit::component::set_locale(absinthe_i18n::language());
