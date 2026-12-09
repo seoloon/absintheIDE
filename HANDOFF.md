@@ -111,6 +111,12 @@ Ils écrivent dans `D:\DEV\_build\scratch\out` (hors du dépôt) ; les données 
 
 | Commit | Écran | Écart mesuré |
 |---|---|---|
+| `27b8823` | Panneau Dépendances (`DependenciesPanel.tsx`) : 360 px, sections par gestionnaire, filtres, recherche, « Vérifier les mises à jour » (réseau), menus ; chaque action tapée dans un terminal après confirmation (`TerminalPanel::open_typed`) | visuel vérifié |
+| `2f1f9b9` | Panneau Git (`GitPanel.tsx`, `workbench/git_panel.rs`) : branche, Pull/Push/Stash, message et Commit (Ctrl+Entrée, Amend), listes et menus, Stash, Worktrees, bandeau d'état ; Ctrl+Maj+G | visuel vérifié |
+| `ea8c8b9` | Panneau Sortie (`OutputPanel.tsx`, `output.rs`) : journal des serveurs suivi en direct | visuel vérifié |
+| `be456cc` | Explorateur : créer, renommer en ligne, couleurs Git, ignorés, compteurs d'erreurs, clavier | |
+| `8f9d9d8` `cddfac1` `7b641d4` | Accueil : Cloner, SSH (formulaire), Réglages en modale ; Paquet de diagnostic ; `ui::modal` | |
+| `ab12068` … `ae7bb9d` | Réglages complets (tous les onglets) | 3,6 à 8,3 % selon l'onglet (données différentes) |
 | `65148ff` | Panneau Problèmes (`ProblemsPanel.tsx`) : filtres par gravité avec nombres, champ Filtrer, groupes par fichier, menus clic droit (copier ; agent et correctifs grisés), pastilles d'erreurs et d'avertissements dans l'onglet | 2,8 % (zone du panneau) |
 | `60096b8` | Panneau Rechercher (`SearchPanel.tsx`) : colonne de 298 px sans barre d'onglets, champs, Aa / ab\| / .*, Remplacer replié (inerte), interrupteur des fichiers ignorés, résultats virtualisés, marques, pastilles | 4,3 % vide ; 6,6 % avec résultats (texte) |
 | `75d078b` | Terminal façon xterm (marges, ANSI du thème, curseur), groupe du bas à 244 px, barre d'état suivant le groupe actif, infobulles placées (`ui::Tipped`), raccourcis lus sur le clavier (Ctrl+² en AZERTY) | terminal 2,3 % |
@@ -193,148 +199,44 @@ Absinthe :
   `getComputedStyle`.
 - Texte : `letter-spacing` (`tracking-[0.06em]` des titres en capitales) n'est pas reproduit ; écart accepté jusqu'ici.
 - `tr!` renvoie `&'static str` sans argument, `String` avec arguments.
+- Lire le `Workbench` dans le `new` d'un panneau qu'il crée (ou qu'une disposition restaure) panique (« already being
+  updated ») : différer avec `cx.defer` (voir `git_panel.rs`, `deps_panel.rs`).
+- `Textarea` / `Input` : la taille du texte vient de `Size` (`text_sm`) et la hauteur de ligne est fixée à 1,25 rem ;
+  surcharger avec `.text_size(..)` et `.line_height(..)` sur l'élément lui-même.
+- Pluriels : `absinthe_i18n::trn!("k_one", "k_other", n)` (français : 0 est « one »), jamais `n == 1`.
+- Les panneaux latéraux qui ont besoin du workbench (Git, Dépendances) sont des sous-modules de `workbench` et tiennent un
+  `WeakEntity<Workbench>` ; `Restoring.workbench` le donne aux constructeurs de la disposition restaurée.
+- `shot.ps1` : les clics sont en pixels client, environ 8 px de moins que sur la capture.
 - Les placeholders des `InputState` sont fixés à leur création : un changement de langue à chaud ne les met pas à jour
   (à noter en `shortcut:` le jour où la langue change à chaud).
 
-## 7. Travail en cours : « Réglages » (rien n'est écrit dans le code)
+## 7. Travail en cours
 
-**Ce que fait Tauri :**
-- `ui/src/settings/SettingsPanel.tsx` est un panneau du dock, ouvert au centre comme un éditeur :
-  - un par fenêtre (`PanelKind::Settings`) ;
-  - onglet avec l'icône `Settings2` et le titre « Réglages » ;
-  - ouvert par Ctrl+, ou par le bouton du bas de la barre d'activités (`act-settings` dans `chrome.rs`, aujourd'hui inerte) ;
-  - ouvert aussi par les commandes `shortcut.settings`, `settings.keys`, `settings.security`, `settings.updates` et
-    `shortcut.pluginsPanel` de `commands.rs`, qui choisissent l'onglet (`askSettingsTab`).
-- Sur l'accueil, « Réglages » ouvre les mêmes onglets (`SettingsTabs`) dans une modale (`Home.tsx`), sans l'onglet « Agents ».
-  Voir `home.rs:643`, aujourd'hui inerte.
-
-**Mesures prises sur Tauri** (fenêtre de 1280 px, panneau central x = 371 → 1268) :
-- **Contenu :** `max-w-2xl` (672 px) centré, `px-8` dès que le conteneur fait au moins 560 px (sinon `px-4`), `py-6`.
-  - Le h1 « Réglages » : 18 px, semi-gras, `pb-3`, boîte de 40 px de haut.
-  - Le contenu commence à x = 478 et y = 95.
-- **Onglets (`Tabs.js` de cscl) :**
-  - liste avec bordure basse et écart de 4 px, `mb-5` ;
-  - onglet de 40 px de haut, `px-3`, 14 px de taille, moyen ;
-  - onglet actif : souligné de 2 px en accent, texte normal ; inactif : texte atténué ;
-  - défilement horizontal si l'espace manque (dans la capture, « Mises à jour » est coupé à droite).
-  - Ordre : Général, Raccourcis, Modules, Plugins, Agents, MCP, Sécurité, Mises à jour. Les clés sont `settingsPanel.general`,
-    `.shortcuts`, `.security` et `.updates` ; « Modules », « Plugins », « Agents » et « MCP » sont écrits en dur dans le TSX.
-- **Titres de section h2 :** 11 px, moyen, capitales, `tracking 0.66px`, atténué, `pb-1`, et `pt-6` sauf le premier.
-- **Lignes `Row` :**
-  - `flex-wrap`, `items-center`, écart horizontal de 24 px et vertical de 8 px, `py-3` ;
-  - colonne du libellé : `min-w 220`, `flex-1`, écart de 2 px ; libellé en 13 px, indice en 12 px atténué ;
-  - séparateur `divide-y` (bordure en haut, sauf la première ligne).
-- **`Segmented` (`ui/src/lib/Segmented.tsx`) :**
-  - bordure, surface surélevée, rayon 8, marge intérieure de 3 px, écart de 4 px ;
-  - options de 24 px, `px-2.5`, 12 px moyen, rayon 8 ;
-  - option active : fond de survol, texte normal ; les autres : texte atténué, survol.
-  - Mesure : groupe de 224×32 à (894, 252), première option de 73×24.
-- **`Switch` :**
-  - 44×24, rond, accent quand activé, sinon fond de survol ;
-  - bouton de 20 px blanc avec ombre, décalé de 2 px, glissé de 20 px.
-  - Il existe déjà inline dans `search_panel.rs` : **l'extraire dans `ui/mod.rs`** (`ui::switch(id, on, cx)`) et l'utiliser aux
-    deux endroits.
-- **`TextField` :** `ui::dialog::field` (36 px, rayon 8, bordure accent au focus), `mono` pour le chemin de git, largeurs
-  `w-72` et `w-24`, suffixe « min ».
-- **`Button` :** `ui::button(.., Variant::Secondary, small=true, cx)`.
-
-**Contenu de « Général » (`SettingsForm.tsx`), sections dans l'ordre :**
-
-1. **APPARENCE.**
-   - Langue / Language : Système, English, Français.
-   - Thème : Sombre, Clair, Système, avec un indice.
-   - Taille de l'interface : ×0,5 à ×2, avec une virgule décimale en français.
-2. **ÉDITEUR.**
-   - `ImportExport` : cases à cocher pour Réglages, Raccourcis, Langages, Agents, Serveurs MCP, Dispositions de projet, Liste
-     des plugins, plus les boutons Exporter, Importer et Annuler l'import.
-   - Journal : un `Segmented` Erreurs / Avertissements / Infos / Débogage, plus les boutons « Ouvrir le dossier » et « Archive
-     de diagnostic ».
-   - Indications dans le code : interrupteur.
-   - Vérifier avec Clippy : interrupteur.
-3. **FORMATER À L'ENREGISTREMENT.** Rust, TypeScript et JavaScript, CSS et SCSS, HTML, JSON, TOML, Slint. L'indice dépend du
-   langage : « Prettier du projet… » pour TypeScript, CSS, HTML et JSON, « le serveur de langage… » pour les autres, avec le
-   raccourci de `format`.
-4. **GIT.**
-   - Chemin de git : champ, avec un indice « trouvé : git x.y (source) : programme », via `absinthe_git::locate::find_git`.
-   - Récupérer automatiquement : minutes de 0 à 1440.
-   - Toujours --force-with-lease : interrupteur.
-5. **TERMINAL.**
-   - Shell : `absinthe_core::terminal::launch::shells()`.
-   - Intégration du shell : interrupteur.
-   - Suggestions : interrupteur.
-6. **ANCIENNES DONNÉES.** Seulement si `absinthe_core::migrate::legacy(data_dir)` renvoie quelque chose : bouton Supprimer
-   avec confirmation.
-
-**Écrire les réglages :**
-- `shell.store.load_settings()` et `save_settings(&s)` (`crates/core/src/settings.rs`).
-- Ajouter dans `shell.rs` une méthode `Shell::set_settings(|s| …)` qui charge, modifie et enregistre, puis applique comme
-  `src-tauri/src/settings.rs::set_settings` :
-  - **Langue :** `absinthe_i18n::set_language`, puis `cx.refresh_windows()`.
-  - **Thème :** sortir l'application du thème de `design()` dans `main.rs` vers une fonction appelable, puis rafraîchir.
-  - **Clippy :** `lsp.set_settings("rust-analyzer", json!({"rust-analyzer":{"check":{"command": "clippy"|"check"}}}))`.
-  - **Git :** rouvrir le statut Git.
-- **Import et export :** passer par `absinthe_core::settings_io::{export, preview, apply, undo}` avec
-  `Sources { data, config }`, comme dans `src-tauri/src/settings.rs`. Pour choisir le fichier, utiliser
-  `cx.prompt_for_new_path` et `cx.prompt_for_paths` de GPUI.
-- **Taille de l'interface :** GPUI n'a pas de zoom global simple, car les tailles sont en px. La laisser affichée et l'enregistrer,
-  avec `shortcut:`.
-- **« Archive de diagnostic » :** c'est la modale `DiagnosticsDialog.tsx`, à porter ensuite.
-
-**Onglets suivants, à porter un par un, chacun avec sa capture comparée :**
-- `KeybindingsPanel.tsx` (115 lignes) ;
-- `ModulesPanel.tsx` (137) ;
-- `PluginsPanel.tsx` (203) ;
-- `AgentsSettings.tsx` (119) ;
-- `McpSettings.tsx` (144) ;
-- `SecurityPanel.tsx` (52, les dossiers de confiance) ;
-- `UpdatesPanel.tsx` (105) ;
-- `DiagnosticsDialog.tsx` (59).
-
-**Comparer :** dans Tauri, `node scripts/test/cdp.mjs home click 36 663` ouvre les Réglages (bouton du bas de la barre
-d'activités, à y = 663 pour 720 px de haut). La capture de référence est déjà prise : `D:/DEV/_build/scratch/out/tauri-settings.png`.
-**Attention :** dans cette capture, Tauri a encore le panneau Rechercher et le groupe du bas (Problèmes) ouverts. Fermer
-d'abord le groupe du bas et ouvrir l'explorateur, ou comparer seulement la zone du panneau central.
+Rien d'entamé : chaque panneau terminé est commité. Prochain : Docker (`ui/src/docker/`, backend `src-tauri/src/docker.rs`
+sur `crates/docker`), puis SSH, bases de données, débogage, historique et diff, agents, routes Next.js, Cargo, extensions.
 
 ## 8. Reste à faire (ordre conseillé)
 
-1. **Réglages complets**, panneau et modale de l'accueil (section 7).
-2. **Accueil :**
-   - modale « Cloner un dépôt » (`ui/src/workbench/CloneDialog*.tsx` ou équivalent : `grep -rn "Clone" ui/src --include=*.tsx`) ;
-   - modale SSH ;
-   - bouton Réglages (modale).
-3. **Explorateur :**
-   - renommer et créer en ligne (champ dans l'arbre) ;
-   - couleurs Git des fichiers (`style::tokens().git_*` existe, non utilisé) ;
-   - compteurs d'erreurs par dossier (`errorCounts` de `ui/src/lsp/problems.ts`).
-4. **Notifications et toasts** (cscl-ui `feedback/`), **sortie des serveurs de langage** (`view.output`).
-5. **Panneaux de l'étape 3**, à créer avec leur fonction (`docs/migration-gpui.md`) :
-   - Git (`ui/src/git/`) ;
-   - débogage ;
-   - agents ;
-   - bases de données ;
-   - Docker ;
-   - SSH ;
-   - dépendances ;
-   - routes Next.js ;
-   - Cargo ;
-   - historique ;
-   - extensions.
-
-   Les entrées de la barre d'activités et de la palette existent déjà (inertes).
-6. **Thème clair :** tout recomparer en clair. Les jetons sont dans `absinthe.json` et `style.rs`, mais rien n'a été vérifié en
+1. **Panneaux de l'étape 3 restants**, avec leur fonction (`docs/migration-gpui.md`) : Docker, SSH, bases de données,
+   débogage, historique et diff (le diff débloque « Ouvrir le diff » de Git et « Comparer » des branches et des stash),
+   agents, routes Next.js, Cargo, extensions. Les entrées de la barre d'activités et de la palette existent (inertes).
+2. Sortie : les sorties Git, Agents et Absinthe sont vides (rien n'est capté dans l'app GPUI).
+3. Git : bandeau d'échec typé (« Publier la branche », « Pull puis push »…), annulation d'une écriture, Remotes…,
+   installation de MinGit, Git absent ou trop ancien distingués.
+4. **Thème clair :** tout recomparer en clair. Les jetons sont dans `absinthe.json` et `style.rs`, mais rien n'a été vérifié en
    clair.
-7. **Animations :**
+5. **Animations :**
    - Déjà faites : ouverture des menus (fondu et échelle 0,92), points de l'accueil, rotation du serveur, délai des
      infobulles.
    - Manquent : transitions de survol (environ 150 ms dans Tauri), fondu des dialogues et de la palette, glissement des
      panneaux, interrupteur (200 ms).
-8. **Petits écarts connus :**
+6. **Petits écarts connus :**
    - flèches des barres de défilement Windows ;
    - piste horizontale de l'éditeur qui commence après la gouttière ;
    - mise en évidence des crochets appariés ;
    - libellé d'outil des scripts dans la palette (`toolOf`) ;
    - éléments de la barre d'état pour tâche, env, agents et SSH : Tauri ne les montre que s'ils sont actifs.
-9. **Mettre à jour `docs/migration-gpui.md`** (section « Parité visuelle », avancement) et la mémoire du projet.
+7. **Mettre à jour `docs/migration-gpui.md`** (section « Parité visuelle », avancement) et la mémoire du projet.
 
 ## 9. À signaler à l'auteur au rapport final (ce qu'il doit regarder)
 
@@ -349,3 +251,11 @@ d'abord le groupe du bas et ouvrir l'explorateur, ou comparer seulement la zone 
 - **Liaison de touche :** la liaison Ctrl+² est une chaîne `.leak()` (fuite unique, voulue).
 - **Groupe actif après restauration :** dans une disposition restaurée, le dernier groupe dessiné devient le groupe actif.
 - **Infobulles :** une infobulle GPUI peut rester affichée si on clique juste après le survol. C'est une limite de GPUI.
+- **Corrections propres à GPUI :** ligne Journal, cases à cocher stylées, largeurs des modales (640 pour le Paquet de
+  diagnostic, 520 pour Cloner et SSH, au lieu des 384 px que `max-w-sm` impose dans Tauri), boutons du Paquet de
+  diagnostic que Tauri coupe.
+- **Non testé de bout en bout :** le clonage par le réseau, un commit et un push depuis le panneau Git (seule l'indexation
+  l'a été), une action de dépendance confirmée.
+- **Données lues dans le dossier de données :** `mcp.toml`, `agents.toml`, `keybindings.json` de l'utilisateur.
+- **Absents de l'app GPUI :** le programme de mise à jour et les journaux (« Absinthe est à jour » et la sortie Absinthe
+  sont des `shortcut:`).
