@@ -66,6 +66,8 @@ fn when(opened_at: u64) -> String {
 struct Found {
     profile: ProjectProfile,
     ms: u128,
+    /// Asked only when the project has services (`home_detect`).
+    docker_running: Option<bool>,
 }
 
 pub struct Home {
@@ -155,7 +157,9 @@ impl Home {
             }
             let t = Instant::now();
             let profile = absinthe_project::detect::detect(fs.as_ref(), &root).await;
-            Some(Found { profile, ms: t.elapsed().as_millis() })
+            let ms = t.elapsed().as_millis();
+            let docker_running = if profile.services.is_empty() { None } else { Some(matches!(absinthe_docker::detect::detect(&crate::workbench::docker_env()).await, absinthe_docker::DockerState::Running { .. })) };
+            Some(Found { profile, ms, docker_running })
         });
         self.detecting = Some(cx.spawn(async move |this, cx| {
             let found = reading.await.flatten();
@@ -562,9 +566,9 @@ impl Home {
                             if p.services.is_empty() {
                                 c.child(dash())
                             } else {
-                                // shortcut: « Docker n'est pas démarré » needs the Docker check of the Docker panel (step 3).
                                 c.children(p.services.iter().take(3).map(|s| div().child(match &s.image { Some(i) => format!("{} ({})", s.name, i.split(':').next().unwrap_or(i)), None => s.name.clone() })))
                             }
+                            .when(found.docker_running == Some(false), |c| c.child(div().text_color(t.accent_2).child(tr!("detectionCard.docker_is_not_running"))))
                         })),
                 )
                 .children(p.warnings.first().map(|w| div().text_size(px(12.)).text_color(t.accent_2).child(w.clone())))

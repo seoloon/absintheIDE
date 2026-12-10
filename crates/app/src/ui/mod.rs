@@ -148,9 +148,12 @@ pub trait Tipped: StatefulInteractiveElement + ParentElement + Styled + Sized {
         let trigger = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
         let content: TipContent = std::rc::Rc::new(content);
         let measure = trigger.clone();
-        // The trigger's bounds, as it is drawn (an absolute child the size of it).
-        self.relative()
-            .child(canvas(move |bounds, _, _| measure.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+        // The trigger's bounds, as it is drawn (an absolute child the size of it); an `absolute()` trigger stays one.
+        let mut this = self;
+        if this.style().position.is_none() {
+            this = this.relative();
+        }
+        this.child(canvas(move |bounds, _, _| measure.set(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             .tooltip(move |_, cx| {
                 let (trigger, content) = (trigger.clone(), content.clone());
                 cx.new(|_| PlacedTip { trigger, side, size: Default::default(), content }).into()

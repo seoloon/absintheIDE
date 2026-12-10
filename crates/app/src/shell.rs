@@ -373,8 +373,19 @@ impl Shell {
             return Ok(());
         }
         after.save(&self.store)?;
-        *self.trust.lock().unwrap() = after;
-        // shortcut: the agents' sessions and the projects' Git are not told (Tauri's `announce`); ported with them (step 3).
+        let before = std::mem::replace(&mut *self.trust.lock().unwrap(), after.clone());
+        // The running agents of a project no longer trusted stop (Tauri's `agents::trust_changed`); the windows read
+        // Git again themselves when their project's trust changes.
+        if let Some(agents) = self.agents.get() {
+            let manager = agents.manager();
+            self.rt.spawn(async move {
+                let mut projects: Vec<PathBuf> = manager.list().into_iter().filter(|i| i.pid.is_some()).map(|i| i.project).collect();
+                projects.dedup();
+                for p in projects.into_iter().filter(|p| before.is_trusted(p) && !after.is_trusted(p)) {
+                    manager.stop_project(&p, &absinthe_i18n::tr!("rs.app.agents.the_project_is_no_longer")).await;
+                }
+            });
+        }
         self.lsp.retrust();
         Ok(())
     }

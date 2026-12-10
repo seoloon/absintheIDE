@@ -31,7 +31,7 @@ const APPROVED: &str = "compose-approved";
 /// Lines kept in the log box (`LOG_CAP`).
 const LOG_CAP: usize = 5000;
 
-fn env() -> DetectEnv {
+pub(crate) fn env() -> DetectEnv {
     DetectEnv {
         docker_host: std::env::var("DOCKER_HOST").ok(),
         cli: absinthe_project::detect::which("docker"),

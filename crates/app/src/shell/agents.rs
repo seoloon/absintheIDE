@@ -111,6 +111,11 @@ pub struct Agents {
 }
 
 impl Agents {
+    /// The sessions' manager (a handle: clones share it).
+    pub(super) fn manager(&self) -> SessionManager {
+        self.manager.clone()
+    }
+
     fn send(&self, ev: AgentEvent) {
         self.listeners.lock().unwrap().retain(|l| l.unbounded_send(ev.clone()).is_ok());
     }

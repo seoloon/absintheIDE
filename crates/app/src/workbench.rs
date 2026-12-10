@@ -39,6 +39,7 @@ mod pull_request;
 mod remotes;
 pub use history_panel::bind_keys as history_bind_keys;
 mod docker_panel;
+pub(crate) use docker_panel::env as docker_env;
 mod git_panel;
 pub mod group;
 pub mod tab_menu;

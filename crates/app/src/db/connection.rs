@@ -74,8 +74,7 @@ impl ConnectionDialog {
             let db = if p.engine == Engine::Redis { p.redis_db.map(|n| n.to_string()) } else { p.database.clone() };
             let database = field(db.unwrap_or_default(), None, cx);
             let user = field(p.user.clone().unwrap_or_default(), None, cx);
-            // shortcut: the password stays in memory for the app's session (no keychain in this app yet, see `shell/db.rs`);
-            // the placeholder is the Tauri app's.
+            // The password goes to the system keychain (`shell/db.rs`), never to the profile.
             let ph = if has_secret { tr!("connectionDialog.saved_in_the_keychain_leave") } else { tr!("connectionDialog.saved_in_the_system_keychain") };
             let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(ph));
             cx.observe(&password, |this: &mut Self, p, cx| {
