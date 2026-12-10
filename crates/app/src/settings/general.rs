@@ -60,6 +60,8 @@ pub struct General {
     /// What « Exporter et importer » says under its label.
     status: String,
     chosen: Vec<&'static str>,
+    /// A file to import: what it holds, and the parts checked to take.
+    incoming: Option<(PathBuf, settings_io::Preview, Vec<&'static str>)>,
     _subs: Vec<Subscription>,
 }
 
@@ -92,6 +94,7 @@ impl General {
             legacy,
             status: absinthe_i18n::tr!("importExport.what_is_checked_is_exported").into(),
             chosen: parts().iter().map(|(id, _)| *id).collect(),
+            incoming: None,
             _subs: subs,
         };
         this.locate_git(cx);
@@ -171,6 +174,88 @@ impl General {
             this.update(cx, |this, cx| {
                 this.status = status;
                 cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Importer… »: a file chosen, then what it holds (the parts, the programs it would let the IDE run) shown before
+    /// anything is taken.
+    fn pick(&mut self, cx: &mut Context<Self>) {
+        // shortcut: the system dialog has no « Réglages Absinthe (.json) » filter (GPUI's `PathPromptOptions` has none).
+        let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let preview = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| settings_io::preview(&b).map_err(|e| e.to_string()));
+            this.update(cx, |this, cx| {
+                match preview {
+                    Ok(p) => {
+                        let chosen = parts().iter().map(|(id, _)| *id).filter(|id| p.parts.iter().any(|x| x == id)).collect();
+                        this.incoming = Some((path, p, chosen));
+                    }
+                    Err(e) => this.status = e,
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Prendre »: the checked parts written over the current ones after a confirmation; the plugins are only listed
+    /// (installed by the user). The settings and shortcuts are read again.
+    fn take(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, preview, chosen)) = self.incoming.clone() else { return };
+        let names: Vec<&str> = parts().into_iter().filter(|(id, _)| chosen.contains(id) && *id != "plugins").map(|(_, l)| l).collect();
+        let plugins = if chosen.contains(&"plugins") { preview.plugins.iter().map(|p| format!("{} {}", p.id, p.version)).collect::<Vec<_>>() } else { Vec::new() };
+        let finish = move |this: &mut Self, imported: bool, cx: &mut Context<Self>| {
+            let mut status = Vec::new();
+            if imported {
+                status.push(absinthe_i18n::tr!("importExport.imported_restart_absinthe_to_apply").to_string());
+            }
+            if !plugins.is_empty() {
+                status.push(absinthe_i18n::tr!("importExport.plugins_to_install_yourself", value = plugins.join(", ")).to_string());
+            }
+            this.status = status.join(" ");
+            this.incoming = None;
+            cx.notify();
+        };
+        if names.is_empty() {
+            finish(self, false, cx);
+            return;
+        }
+        let answer = dialog::confirm(
+            Confirm {
+                title: absinthe_i18n::tr!("importExport.import_these_settings").into(),
+                body: Some(absinthe_i18n::tr!("importExport.replaced", value = names.join(", "))),
+                confirm_label: absinthe_i18n::tr!("importExport.import").into(),
+                primary: true,
+                ..Default::default()
+            },
+            window,
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await != Ok(Answer::Yes) {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                let applied = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| settings_io::apply(&this.sources(), &b, &chosen).map_err(|e| e.to_string()));
+                match applied {
+                    Err(e) => {
+                        this.status = e;
+                        cx.notify();
+                    }
+                    Ok(()) => {
+                        // The windows hold the settings in memory: their next change would write the old ones back.
+                        let loaded = this.shell.store.load_settings();
+                        this.set(|s| *s = loaded, cx);
+                        crate::keymap::reload(this.shell.store.data_dir(), cx);
+                        finish(this, true, cx);
+                    }
+                }
             })
             .ok();
         })
@@ -298,10 +383,53 @@ impl Render for General {
                 .flex_wrap()
                 .gap(px(6.))
                 .child(button("export", absinthe_i18n::tr!("importExport.export"), Variant::Secondary, true, cx).when(nothing, |b| b.opacity(0.5)).when(!nothing, |b| b.on_click(cx.listener(|this, _, _, cx| this.export(cx)))))
-                // shortcut: « Importer… » needs its preview (the programs a file would let the IDE run); inert until it is ported.
-                .child(button("import", absinthe_i18n::tr!("importExport.import_2"), Variant::Secondary, true, cx))
+                .child(button("import", absinthe_i18n::tr!("importExport.import_2"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, _, cx| this.pick(cx))))
                 .child(button("undo-import", absinthe_i18n::tr!("importExport.undo_import"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, _, cx| this.undo_import(cx)))),
-        );
+        )
+        .children(self.incoming.as_ref().map(|(_, preview, chosen)| {
+            let border = theme.border;
+            let runs: Vec<String> = preview.runs.iter().filter(|r| chosen.iter().any(|c| *c == r.part)).map(|r| format!("{} : {}", r.part, r.what)).collect();
+            let boxes = h_flex().flex_wrap().gap_x_3().gap_y_1().children(parts().into_iter().filter(|(id, _)| preview.parts.iter().any(|p| p == id)).map(|(id, label)| {
+                let on = chosen.contains(&id);
+                checkbox(SharedString::from(format!("in-{id}")), on, label, cx).on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some((_, _, chosen)) = &mut this.incoming {
+                        if on { chosen.retain(|c| *c != id) } else { chosen.push(id) }
+                    }
+                    cx.notify();
+                }))
+            }));
+            let none = chosen.is_empty();
+            v_flex()
+                .gap_2()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(border)
+                .p_2()
+                .child(div().text_size(px(12.)).line_height(px(16.)).text_color(theme.muted_foreground).child(absinthe_i18n::tr!("importExport.file_contents_check_what_should")))
+                .when(!runs.is_empty(), |s| {
+                    s.child(
+                        v_flex()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(border)
+                            .p_2()
+                            .text_size(px(12.))
+                            .line_height(px(16.))
+                            .child(absinthe_i18n::tr!("importExport.programs_the_ide_will_be"))
+                            .child(v_flex().id("import-runs").mt_1().max_h(px(128.)).overflow_y_scroll().font_family("JetBrains Mono").children(runs)),
+                    )
+                })
+                .child(boxes)
+                .child(
+                    h_flex()
+                        .gap(px(6.))
+                        .child(button("import-take", absinthe_i18n::tr!("importExport.take"), Variant::Primary, true, cx).when(none, |b| b.opacity(0.5)).when(!none, |b| b.on_click(cx.listener(|this, _, window, cx| this.take(window, cx)))))
+                        .child(button("import-cancel", absinthe_i18n::tr!("importExport.cancel"), Variant::Ghost, true, cx).on_click(cx.listener(|this, _, _, cx| {
+                            this.incoming = None;
+                            cx.notify();
+                        }))),
+                )
+        }));
         let levels = [("error", absinthe_i18n::tr!("settingsForm.errors")), ("warn", absinthe_i18n::tr!("settingsForm.warnings")), ("info", "Infos"), ("debug", absinthe_i18n::tr!("settingsForm.debug"))];
         // The Tauri app glues the buttons under the choice; here they sit 8 px below, 6 px apart, on the right.
         let log = v_flex()

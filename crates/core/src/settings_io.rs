@@ -34,14 +34,14 @@ fn part(name: &str) -> Option<&'static str> {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PluginRef {
     pub id: String,
     pub version: String,
     pub origin: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Preview {
     /// The parts the file holds.
     pub parts: Vec<String>,
@@ -50,7 +50,7 @@ pub struct Preview {
     pub runs: Vec<Runs>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Runs {
     pub part: String,
     pub what: String,
