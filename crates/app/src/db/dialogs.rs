@@ -86,9 +86,9 @@ impl Render for HistoryDialog {
             Some(l) if l.is_empty() => list = list.child(div().p_3().text_size(px(12.)).text_color(theme.muted_foreground).child(tr!("historyDialog.no_statement"))),
             Some(l) => {
                 for (i, h) in l.iter().enumerate() {
-                    // shortcut: the date is the UTC time as `YYYY-MM-DD HH:MM:SS` (the Tauri app formats it in the user's
-                    // locale and time zone).
-                    let when = jiff::Timestamp::from_second(h.at).map(|t| t.strftime("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default();
+                    // `toLocaleString(language)`: the local time, as each language writes it.
+                    let format = if absinthe_i18n::language() == "fr" { "%d/%m/%Y %H:%M:%S" } else { "%-m/%-d/%Y, %-I:%M:%S %p" };
+                    let when = jiff::Timestamp::from_second(h.at).map(|t| t.to_zoned(jiff::tz::TimeZone::system()).strftime(format).to_string()).unwrap_or_default();
                     let rows = h.rows.map(|r| tr!("historyDialog.rows", rows = r).to_string()).unwrap_or_default();
                     let (back, copied) = (h.stmt.clone(), h.stmt.clone());
                     let insert = self.insert.clone();
