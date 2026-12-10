@@ -551,9 +551,9 @@ impl DockerPanel {
                 let json = asked.await;
                 cx.update(|window, cx| match json {
                     Ok(j) => {
-                        let body = serde_json::to_string_pretty(&j).unwrap_or_default();
-                        // shortcut: the JSON is the dialog's plain text (the Tauri one is a mono block of half the window's height).
-                        drop(dialog::confirm(Confirm { title: tr!("dockerPanel.inspect", name = name.as_str()).into(), body: Some(body), confirm_label: tr!("dockerPanel.close").into(), primary: true, ..Default::default() }, window, cx));
+                        let code = serde_json::to_string_pretty(&j).unwrap_or_default();
+                        // shortcut: the dialogs' mono block is 240 px high at most (the Tauri one is half the window's height).
+                        drop(dialog::confirm(Confirm { title: tr!("dockerPanel.inspect", name = name.as_str()).into(), code: Some(code), confirm_label: tr!("dockerPanel.close").into(), primary: true, ..Default::default() }, window, cx));
                     }
                     Err(e) => dialog::fail(e, window, cx),
                 })

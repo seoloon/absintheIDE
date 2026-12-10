@@ -73,16 +73,13 @@ impl Workbench {
             if let Some(loss) = loss {
                 let (title, confirm_label) = wording(&op);
                 let shown = loss.files.iter().take(12).cloned().collect::<Vec<_>>();
-                let mut body = loss.description.clone();
-                // shortcut: the Tauri dialog lists the files in a mono, scrolling list; here they are lines of the body.
-                for f in &shown {
-                    body.push('\n');
-                    body.push_str(f);
-                }
+                // The files in a mono, scrolling list, as the Tauri dialog shows them.
+                let mut code = shown.join("\n");
                 if loss.files.len() > shown.len() {
-                    body.push_str(&format!("\n{} {} {}", tr!("confirmLoss.and"), loss.files.len() - shown.len(), tr!("confirmLoss.more")));
+                    code.push_str(&format!("\n{} {} {}", tr!("confirmLoss.and"), loss.files.len() - shown.len(), tr!("confirmLoss.more")));
                 }
-                let Ok(asked) = this.update_in(cx, |_, window, cx| dialog::confirm(Confirm { title, body: Some(body), confirm_label, ..Default::default() }, window, cx)) else { return };
+                let body = Some(loss.description.clone());
+                let Ok(asked) = this.update_in(cx, |_, window, cx| dialog::confirm(Confirm { title, body, code: Some(code), confirm_label, ..Default::default() }, window, cx)) else { return };
                 if asked.await != Ok(Answer::Yes) {
                     return;
                 }

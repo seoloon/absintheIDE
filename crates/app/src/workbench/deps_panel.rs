@@ -258,14 +258,14 @@ impl DepsPanel {
             Action::Remove { name, .. } => tr!("dependenciesPanel.remove", name = name.as_str()),
         };
         let folder = if cmd.cwd.is_empty() { tr!("dependenciesPanel.project_root").to_string() } else { cmd.cwd.clone() };
-        // shortcut: the dialog's body is plain text (the Tauri one shows the line in a mono block).
-        let mut body = format!("{}\n\n{}\n\n{} {} : {}.", tr!("dependenciesPanel.typed_in_folder", folder = folder.as_str()), cmd.line, tr!("dependenciesPanel.files_changed_by"), section.manager.name(), cmd.touches.join(", "));
-        if let Some(note) = &cmd.note {
-            body.push_str(&format!("\n\n{note}"));
+        let body = tr!("dependenciesPanel.typed_in_folder", folder = folder.as_str()).to_string();
+        let mut note = format!("{} {} : {}.", tr!("dependenciesPanel.files_changed_by"), section.manager.name(), cmd.touches.join(", "));
+        if let Some(n) = &cmd.note {
+            note.push_str(&format!("\n\n{n}"));
         }
         let remove = matches!(action, Action::Remove { .. });
         let confirm_label = if remove { tr!("dependenciesPanel.remove_2") } else { tr!("dependenciesPanel.run") };
-        let asked = dialog::confirm(Confirm { title: title.into(), body: Some(body), confirm_label: confirm_label.into(), primary: !remove, ..Default::default() }, window, cx);
+        let asked = dialog::confirm(Confirm { title: title.into(), body: Some(body), code: Some(cmd.line.clone()), note: Some(note), confirm_label: confirm_label.into(), primary: !remove, ..Default::default() }, window, cx);
         let wb = self.wb.clone();
         window
             .spawn(cx, async move |cx| {
