@@ -70,6 +70,8 @@ pub struct TerminalPanel {
     /// A task's name (its tab says it, as `add_titled_panel` does); the shell's otherwise.
     title: Option<String>,
     focus: FocusHandle,
+    /// Moved to another window: its shell goes on there.
+    moved: bool,
     _reader: Task<()>,
 }
 
@@ -131,6 +133,22 @@ impl TerminalPanel {
         })
     }
 
+    /// Leaves this tab without ending its shell, which another window's tab takes (`adopt`): its id and name.
+    pub fn release(&mut self) -> (TermId, Option<String>) {
+        self.moved = true;
+        (self.id, self.title.clone())
+    }
+
+    /// The tab of a shell `release`d by another window.
+    pub fn adopt(project: &Project, id: TermId, title: Option<String>, cx: &mut App) -> Entity<Self> {
+        let terminals = project.shell().terminals.clone();
+        cx.new(|cx| {
+            let mut panel = Self::attach(terminals, id, cx);
+            panel.title = title;
+            panel
+        })
+    }
+
     fn attach(terminals: Arc<Terminals>, id: TermId, cx: &mut Context<Self>) -> Self {
         let term = Term::new(Config { scrolling_history: SCROLLBACK, ..Config::default() }, &Size { cols: 80, lines: 24 }, Proxy { terminals: terminals.clone(), id });
         let (tx, mut rx) = unbounded();
@@ -156,7 +174,7 @@ impl TerminalPanel {
                 }
             }
         });
-        Self { terminals, id, term, processor: Processor::default(), size: (80, 24), title: None, focus: cx.focus_handle(), _reader: reader }
+        Self { terminals, id, term, processor: Processor::default(), size: (80, 24), title: None, focus: cx.focus_handle(), moved: false, _reader: reader }
     }
 
     fn write(&self, bytes: &[u8]) {
@@ -467,7 +485,9 @@ impl Panel for TerminalPanel {
 impl Drop for TerminalPanel {
     fn drop(&mut self) {
         // The panel is closed (or the window): the shell ends with it.
-        self.terminals.kill(self.id);
+        if !self.moved {
+            self.terminals.kill(self.id);
+        }
     }
 }
 

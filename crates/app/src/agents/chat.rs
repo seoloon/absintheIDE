@@ -829,7 +829,6 @@ impl Render for ConversationPanel {
                     .collect()
             }
         };
-        // shortcut: « Détacher » (the conversation in a window of its own) needs the dock's detach, not ported: inert.
         let detach_tip = tr!("conversationPanel.detach_to_a_new_window");
         let heading = match (&current, wide) {
             (Some(s), true) => {
@@ -858,7 +857,7 @@ impl Render for ConversationPanel {
                     .px_4()
                     .py(px(10.))
                     .child(v_flex().flex_1().min_w_0().child(div().truncate().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(v.title(s))).child(div().truncate().text_size(px(12.5)).text_color(theme.muted_foreground).child(format!("{} · {} · {where_}", v.agent_name(&s.agent), project_name(&s.project)))))
-                    .child(button("session-detach", tr!("sessionHeader.detach"), Variant::Secondary, true, cx).child(icon(IconName::SquareArrowOutUpRight, 14.)).flex_row_reverse().opacity(0.5).tip(Side::Bottom, detach_tip, None::<&str>))
+                    .child(button("session-detach", tr!("sessionHeader.detach"), Variant::Secondary, true, cx).child(icon(IconName::SquareArrowOutUpRight, 14.)).flex_row_reverse().tip(Side::Bottom, detach_tip.clone(), None::<&str>).on_click(|_, window, cx| super::detach_conversation(window, cx)))
                     .child(if super::can_resume(s) {
                         button("session-resume", tr!("sessionHeader.resume"), Variant::Secondary, true, cx).child(icon(IconName::Play, 14.)).flex_row_reverse().on_click(move |_, window, cx| super::resume_session(&v1, &s1, window, cx))
                     } else {
@@ -910,7 +909,7 @@ impl Render for ConversationPanel {
                     .pr(px(6.))
                     .child(h_flex().id("agent-tabs").flex_1().min_w_0().overflow_x_scroll().children(tabs))
                     .child(menu::dropdown(icon_button("agents-plus", IconName::Plus, 28., 16., cx).tip(Side::Bottom, tr!("conversationPanel.new_session"), None::<&str>), true, new_items))
-                    .child(icon_button("agents-detach", IconName::SquareArrowOutUpRight, 28., 16., cx).opacity(0.5).tip(Side::Bottom, detach_tip, None::<&str>))
+                    .child(icon_button("agents-detach", IconName::SquareArrowOutUpRight, 28., 16., cx).tip(Side::Bottom, detach_tip, None::<&str>).on_click(|_, window, cx| super::detach_conversation(window, cx)))
             }
         };
         let body = match (&current, &conversation) {

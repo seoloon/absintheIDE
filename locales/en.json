@@ -1836,6 +1836,7 @@
   "rs.app.windows.session_settings": "Session settings",
   "rs.app.windows.settings": "Settings",
   "rs.app.windows.this_panel_belongs_to_another": "this panel belongs to another project",
+  "rs.app.windows.window_n": "Window {n}",
   "rs.app.windows.window_has_no_project": "window {window} has no project",
   "rs.core.environments.environment_name_refused": "environment name refused: {a0}",
   "rs.core.fs.already_exists": "{a0} already exists",

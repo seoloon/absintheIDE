@@ -117,8 +117,17 @@ impl SessionsPanel {
         let (v, s2) = (view.clone(), s.clone());
         vec![
             Entry::item(if mine { tr!("sessionsPanel.open") } else { tr!("sessionsPanel.open_project") }, move |window, cx| open(&v, &s2, window, cx)).icon(IconName::FolderOpen),
-            // shortcut: « Ouvrir dans une nouvelle fenêtre » (a detached conversation) needs the dock's detach, not ported: shown inert.
-            Entry::item(tr!("sessionsPanel.open_in_a_new_window"), |_, _| {}).icon(IconName::SquareArrowOutUpRight).disabled(true),
+            {
+                let (v, s3) = (view.clone(), s.clone());
+                Entry::item(tr!("sessionsPanel.open_in_a_new_window"), move |window, cx| {
+                    open(&v, &s3, window, cx);
+                    // The conversation shown by `open`, then moved out once it is in the dock.
+                    if mine {
+                        window.defer(cx, |window, cx| super::detach_conversation(window, cx));
+                    }
+                })
+                .icon(IconName::SquareArrowOutUpRight)
+            },
             Entry::Separator,
             item(tr!("sessionsPanel.rename"), IconName::Pencil, super::rename_session),
             item(tr!("sessionsPanel.stop"), IconName::Square, super::stop_session).disabled(!super::can_stop(s)),

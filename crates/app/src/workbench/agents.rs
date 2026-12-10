@@ -67,6 +67,13 @@ fn alive<P: 'static>(slot: &Slot<P>, w: &Workbench, cx: &App) -> Option<(PanelId
 impl Workbench {
     /// Shows one of the agents' panels (the one already open, or a new one: sessions on the left, the others on the
     /// right).
+    /// « Détacher » of the conversation: the panel (and its session) in a window of its own.
+    pub(crate) fn detach_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = alive(&self.agent_slots.conversation, self, cx).and_then(|(_, p)| p.upgrade()) {
+            self.detach_view(panel, window, cx);
+        }
+    }
+
     pub(crate) fn show_agents(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
         let s = self.agent_slots.clone();
         let shown = match pane {

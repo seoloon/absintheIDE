@@ -27,6 +27,7 @@ mod cargo;
 mod db;
 mod routes;
 mod preview;
+pub mod detach;
 mod plugins;
 pub(crate) use plugins::{document_event as plugin_document_event, menu as plugin_menu};
 mod branches;
@@ -359,6 +360,10 @@ pub fn init(cx: &mut App) {
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
+        // A terminal moved from another window keeps its shell.
+        if let Some((id, title)) = cx.try_global::<detach::MovingTerm>().and_then(|m| m.0.clone()) {
+            return handle(TerminalPanel::adopt(&project, id, title, cx));
+        }
         match TerminalPanel::open(&project, &project.root, cx) {
             Ok(panel) => handle(panel),
             Err(e) => handle(cx.new(|cx| Notice(e.into(), cx.focus_handle()))),
@@ -440,6 +445,8 @@ pub struct Workbench {
     _palette: Option<Subscription>,
     /// The plugins' link to this window: their panels, their notices.
     plugins: plugins::WindowPlugins,
+    /// Opened for a moved tab: its layout is not the project's to save.
+    moved_window: bool,
 }
 
 /// The windows of each project, in the order they opened: « fenêtre 1/2 », « 2 fenêtres ».
@@ -455,6 +462,12 @@ pub fn windows_of(root: &std::path::Path, cx: &App) -> usize {
 
 impl Workbench {
     pub fn new(project: Project, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with(project, None, window, cx)
+    }
+
+    /// A window opened for a tab moved out of another one (`detach`): that tab alone, and the project's saved layout
+    /// left as the other windows keep it.
+    pub fn with(project: Project, moved: Option<detach::Moved>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // A single panel shows its tab too, as dockview does.
         let (area, skin) = DockSkin::dock_area("main", Some(1), window, cx);
         skin.set_panel_style(gpui_kit::component::dock::PanelStyle::TabBar, cx);
@@ -487,8 +500,8 @@ impl Workbench {
         let plugins = plugins::WindowPlugins::new(&project, window, cx);
         cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), workbench: cx.weak_entity(), profile: profile.clone() });
 
-        let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
-        let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
+        let saved = if moved.is_some() { None } else { project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT) };
+        let restored = moved.is_some() || saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
         if !restored {
             default_layout(&area, &project, &open_file, &profile, &explorer, window, cx);
         }
@@ -556,7 +569,10 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None, plugins };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some() };
+        if let Some(moved) = moved {
+            this.adopt(moved, window, cx);
+        }
         this.read_git(cx);
         this.read_runs(cx);
         // The restored editors are opened documents for the plugins too.
@@ -610,6 +626,10 @@ impl Workbench {
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
     fn save_soon(&mut self, cx: &mut Context<Self>) {
+        // shortcut: a window opened for a moved tab saves no layout (one per project, the Tauri app keeps one per window).
+        if self.moved_window {
+            return;
+        }
         self.saving = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(400)).await;
             this.update(cx, |this, cx| {
@@ -991,6 +1011,11 @@ impl Workbench {
             Act::NextTab => self.cycle_tab(1, window, cx),
             Act::PrevTab => self.cycle_tab(-1, window, cx),
             Act::Help => crate::help::open(window, cx),
+            Act::Detach => {
+                if let (Some(g), Some(id)) = (&group, active_id) {
+                    self.send_to_window(g, id, None, window, cx);
+                }
+            }
             // Workbench.tsx's `preview`: Markdown to the right, or slint-lsp's window (nothing in other tabs).
             Act::Preview => {
                 if let Some(f) = file {
@@ -1011,7 +1036,6 @@ impl Workbench {
                     cx.defer(move |cx| panel.update(cx, |p, cx| p.check(cx)));
                 }
             }
-            Act::Pending => {}
         }
     }
 

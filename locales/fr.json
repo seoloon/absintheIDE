@@ -1836,6 +1836,7 @@
   "rs.app.windows.session_settings": "Réglages de la session",
   "rs.app.windows.settings": "Réglages",
   "rs.app.windows.this_panel_belongs_to_another": "ce panneau appartient à un autre projet",
+  "rs.app.windows.window_n": "Fenêtre {n}",
   "rs.app.windows.window_has_no_project": "la fenêtre {window} n'a pas de projet",
   "rs.core.environments.environment_name_refused": "nom d'environnement refusé : {a0}",
   "rs.core.fs.already_exists": "{a0} existe déjà",

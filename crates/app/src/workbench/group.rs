@@ -83,11 +83,14 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
         }
     }
     let panels: Vec<_> = group.panels().iter().map(|p| (p.panel_id(cx), p.panel_name(cx))).collect();
-    let name = active.panel_name(cx);
     let active_id = active.panel_id(cx);
+    let name = active.panel_name(cx);
     let zoomed = group.is_zoomed();
-    // shortcut: « Détacher » moves a tab to a new window in the Tauri app; GPUI windows don't share panels yet (step 3).
-    let detach = button("detach", IconName::SquareArrowOutUpRight, tr!("groupActions.detach_to_a_new_window").into(), None, false, cx);
+    let detach = {
+        let (wb, g) = (super::of_window(window, cx), group.clone());
+        button("detach", IconName::SquareArrowOutUpRight, tr!("groupActions.detach_to_a_new_window").into(), None, false, cx)
+            .on_click(move |_, window, cx| drop(wb.update(cx, |w, cx| w.send_to_window(&g, active_id, None, window, cx))))
+    };
 
     if panels.iter().any(|(_, n)| BOTTOM.contains(n)) {
         let (label, chevron) = if zoomed { (tr!("groupActions.restore_panel"), IconName::ChevronDown) } else { (tr!("groupActions.maximize_panel"), IconName::ChevronUp) };

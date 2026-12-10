@@ -19,9 +19,16 @@ fn items(group: &TabGroupContext, ix: usize, window: &Window, cx: &App) -> Vec<E
     let Some(panel) = group.panels().get(ix) else { return Vec::new() };
     let id = ids[ix];
     let path = panel.view().downcast::<EditorPanel>().ok().map(|e| e.read(cx).path().to_path_buf());
-    // shortcut: the Tauri app lists the project's other windows here and moves the tab between them; GPUI windows don't
-    // share panels yet (step 3).
-    let mut items = vec![Entry::label(tr!("tab.send_to_window")), Entry::item(tr!("tab.new_window"), |_, _| {}).icon(IconName::SquareArrowOutUpRight)];
+    let wb = super::of_window(window, cx);
+    let send = |to: Option<AnyWindowHandle>| {
+        let (wb, group) = (wb.clone(), group.clone());
+        move |window: &mut Window, cx: &mut App| drop(wb.update(cx, |w, cx| w.send_to_window(&group, id, to, window, cx)))
+    };
+    let mut items = vec![Entry::label(tr!("tab.send_to_window"))];
+    for (handle, n) in super::detach::other_windows(window, cx) {
+        items.push(Entry::item(tr!("rs.app.windows.window_n", n = n), send(Some(handle))).icon(IconName::AppWindow));
+    }
+    items.push(Entry::item(tr!("tab.new_window"), send(None)).icon(IconName::SquareArrowOutUpRight));
     if let Some(path) = path.clone() {
         items.push(Entry::Separator);
         items.push(super::compare_menu(path.clone(), window, cx));

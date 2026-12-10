@@ -32,6 +32,16 @@ pub fn open_project(shell: &Arc<Shell>, root: PathBuf, cx: &mut App) -> Task<Res
     cx.spawn(async move |_| opening.await.map(|_| ()))
 }
 
+/// A new window of `root` showing only the tab `moved` (« Détacher dans une nouvelle fenêtre »).
+pub fn open_moved(shell: &Arc<Shell>, root: PathBuf, moved: crate::workbench::detach::Moved, cx: &mut App) {
+    let project = shell.open_project(root);
+    open_window(options(cx), cx, move |window, cx| {
+        window.set_window_title(&format!("{} — Absinthe", project.name));
+        cx.new(|cx| Workbench::with(project, Some(moved), window, cx))
+    })
+    .detach_and_log_err(cx);
+}
+
 /// Opens `root` and then closes `closing` (the home window it was chosen from), if any.
 pub fn open_then_close(shell: &Arc<Shell>, root: PathBuf, closing: Option<AnyWindowHandle>, cx: &mut App) {
     let opening = open_project(shell, root, cx);

@@ -640,6 +640,12 @@ pub fn send_to_agent(view: &Entity<AgentsView>, prompt: Vec<ContentBlock>, title
 }
 
 /// Shows the window's conversation panel.
+/// The conversation panel of this window in a new window of the project.
+pub fn detach_conversation(window: &mut Window, cx: &mut App) {
+    let wb = crate::workbench::of_window(window, cx);
+    wb.update(cx, |w, cx| w.detach_conversation(window, cx)).ok();
+}
+
 pub fn show_conversation(window: &mut Window, cx: &mut App) {
     let wb = crate::workbench::of_window(window, cx);
     wb.update(cx, |w, cx| w.show_agents(Pane::Conversation, window, cx)).ok();

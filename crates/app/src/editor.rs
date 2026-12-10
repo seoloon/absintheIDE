@@ -396,7 +396,7 @@ impl EditorPanel {
     }
 
     /// The core document is made the editor's text now (before saving); the tab shows whether it differs from the file.
-    fn sync_now(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_now(&mut self, cx: &mut Context<Self>) {
         self.syncing = None;
         let Some(doc) = self.doc else { return };
         let value = self.state.read(cx).value();

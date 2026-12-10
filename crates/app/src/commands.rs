@@ -105,6 +105,8 @@ pub enum Act {
     Plugin(&'static str),
     /// « Ouvrir le panneau … » of a plugin: plugin, panel.
     PluginPanel(&'static str, &'static str),
+    /// « Détacher dans une nouvelle fenêtre ».
+    Detach,
     /// « Aperçu Markdown / Slint ».
     Preview,
     /// « Aide » (F1).
@@ -113,8 +115,6 @@ pub enum Act {
     KeybindingsFile,
     /// « Dépendances : vérifier les mises à jour ».
     DepsCheck,
-    /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
-    Pending,
 }
 
 pub struct Command {
@@ -158,7 +158,6 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
         }
     };
     let (file, editor, tab) = (ctx.file.is_some(), ctx.editor, ctx.has_tab);
-    let pending = Act::Pending;
     // Fichier et éditeur
     add(file, "shortcut.save", None, tr!("builtin.file").to_string(), L(I::Save), Some("save"), Act::Save);
     add(file, "shortcut.find", None, tr!("builtin.file").to_string(), L(I::Search), Some("find"), Act::Find);
@@ -177,7 +176,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "shortcut.prevTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowLeft), Some("prevTab"), Act::PrevTab);
     add(tab, "tab.splitRight", Some(tr!("builtin.split_right").to_string()), tr!("builtin.tabs").to_string(), L(I::Columns2), None, Act::SplitRight);
     add(tab, "tab.splitBelow", Some(tr!("builtin.split_down").to_string()), tr!("builtin.tabs").to_string(), L(I::Rows2), None, Act::SplitBelow);
-    add(tab, "tab.detach", Some(tr!("builtin.detach_to_a_new_window").to_string()), tr!("builtin.tabs").to_string(), L(I::SquareArrowOutUpRight), None, pending);
+    add(tab, "tab.detach", Some(tr!("builtin.detach_to_a_new_window").to_string()), tr!("builtin.tabs").to_string(), L(I::SquareArrowOutUpRight), None, Act::Detach);
     add(ctx.several_tabs, "tab.closeOthers", Some(tr!("builtin.close_other_tabs").to_string()), tr!("builtin.tabs").to_string(), L(I::CopyX), None, Act::CloseOthers);
     add(tab, "tab.closeAll", Some(tr!("builtin.close_all_tabs").to_string()), tr!("builtin.tabs").to_string(), L(I::SquareX), None, Act::CloseAll);
     add(true, "shortcut.openProject", None, tr!("builtin.project").to_string(), L(I::FolderOpen), Some("openProject"), Act::OpenProject);
