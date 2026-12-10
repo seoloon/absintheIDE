@@ -400,15 +400,9 @@ impl Project {
         self.with_manager(true, move |shell, manager| async move {
             let adapter = adapter?;
             let root = canonical(&root);
-            // shortcut: the agents' API keys (`Secrets`, the system's credential store) and the MCP servers' secrets are
-            // not read by the GPUI app yet: an agent signed in by itself works, an API key alone does not.
             let title = title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Nouvelle session".into());
-            let global = std::fs::read_to_string(shell.store.data_dir().join("mcp.toml")).ok();
-            let file = std::fs::read_to_string(root.join(".absinthe").join("mcp.toml")).ok();
-            let trusted = matches!(repo_config::check(&shell.store, &root), repo_config::ConfigTrust::Trusted);
-            let loaded = absinthe_agents::mcp::load(global.as_deref(), file.as_deref(), trusted)?;
-            let (mcp, _) = absinthe_agents::mcp::resolve(&loaded.servers, &|_| None);
-            let opts = SessionOptions { title, unsaved: shell.unsaved(Some(workspace)), env: Vec::new(), mcp, mode: None };
+            let (env, mcp) = launch_values(&shell, adapter.as_ref(), &root).await?;
+            let opts = SessionOptions { title, unsaved: shell.unsaved(Some(workspace)), env, mcp, mode: None };
             Ok(manager.new_session(workspace, &root, adapter, opts).await?.0)
         })
     }
@@ -421,8 +415,12 @@ impl Project {
 
     /// « Reprendre »: a new process loads the session.
     pub fn session_resume(&self, id: String, agent: String) -> impl std::future::Future<Output = Result<(), AgentsError>> + use<> {
-        let adapter = self.adapter(&agent);
-        self.with_manager(true, move |_, manager| async move { Ok(manager.resume(&SessionId(id), adapter?, Vec::new(), Vec::new()).await?) })
+        let (adapter, root) = (self.adapter(&agent), self.root.clone());
+        self.with_manager(true, move |shell, manager| async move {
+            let adapter = adapter?;
+            let (env, mcp) = launch_values(&shell, adapter.as_ref(), &canonical(&root)).await?;
+            Ok(manager.resume(&SessionId(id), adapter, env, mcp).await?)
+        })
     }
 
     pub fn session_cancel(&self, id: String) -> impl std::future::Future<Output = Result<(), AgentsError>> + use<> {
@@ -650,4 +648,31 @@ mod tests {
         assert!(!touches_files(&entry("toolCallUpdate", serde_json::json!({ "status": "in_progress" }))));
         assert!(touches_files(&entry("finished", serde_json::json!("end_turn"))));
     }
+}
+
+/// What an agent's process gets at launch: its API keys found in the credential store (for it only, conception §8), and
+/// its MCP servers (the user's, and the project's once its file is confirmed) with their secrets read now. A server
+/// missing a secret is left out, and the log says so.
+async fn launch_values(shell: &Arc<Shell>, adapter: &dyn AgentAdapter, root: &Path) -> Result<(absinthe_agents::Env, Vec<absinthe_agents::acp::types::McpServer>), String> {
+    let (shell, id, vars, root) = (shell.clone(), adapter.spec().id.clone(), adapter.spec().api_key_env.clone(), root.to_path_buf());
+    // The credential store blocks (Credential Manager, Keychain prompts): never on the async threads.
+    tokio::task::spawn_blocking(move || {
+        let mut env = Vec::new();
+        for var in vars {
+            if let Some(value) = shell.secrets.get(&crate::secrets::api_key_name(&id, &var))? {
+                env.push((var, value));
+            }
+        }
+        let global = std::fs::read_to_string(shell.store.data_dir().join("mcp.toml")).ok();
+        let file = std::fs::read_to_string(root.join(".absinthe").join("mcp.toml")).ok();
+        let trusted = matches!(repo_config::check(&shell.store, &root), repo_config::ConfigTrust::Trusted);
+        let loaded = absinthe_agents::mcp::load(global.as_deref(), file.as_deref(), trusted)?;
+        let (mcp, missing) = absinthe_agents::mcp::resolve(&loaded.servers, &|key| shell.secrets.get(key).ok().flatten());
+        if !missing.is_empty() || !loaded.unconfirmed.is_empty() {
+            tracing::warn!("MCP : serveurs non donnés à la session — secret absent : {missing:?} ; fichier du projet non confirmé : {:?}", loaded.unconfirmed);
+        }
+        Ok((env, mcp))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

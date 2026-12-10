@@ -146,6 +146,8 @@ pub struct Shell {
     ssh: ssh::Ssh,
     /// The plugins' code and contributions (`plugins.rs`).
     plugins: plugins::Plugins,
+    /// The system's credential store: agents' API keys, MCP servers' values, database passwords, plugins' secrets.
+    pub secrets: Arc<crate::secrets::Secrets>,
 }
 
 /// `TaskOutcome`: the task's terminal and name, or a `run.toml` configuration to show before it runs.
@@ -219,7 +221,7 @@ impl Shell {
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default() });
+        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)) });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -1087,4 +1089,12 @@ fn replace_module(updated: &Path, id: &str, new: Option<&Path>) -> std::io::Resu
         std::fs::rename(new, &current)?;
     }
     Ok(())
+}
+
+/// The credential store's service: the GPUI app's own, as its data folder; a run on another folder (`ABSINTHE_DATA_DIR`,
+/// the verification runs) another one, so it never touches the user's entries (preflight F14).
+// shortcut: no service of the Tauri app (`com.seoloon.absinthe`, and the old identifier as `legacy`) until the GPUI app
+// takes over its identifier and data folder.
+fn secrets_service() -> &'static str {
+    if std::env::var_os("ABSINTHE_DATA_DIR").is_some() { "com.seoloon.absinthe.gpui.test" } else { "com.seoloon.absinthe.gpui" }
 }

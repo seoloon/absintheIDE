@@ -87,9 +87,11 @@ dependencies = [
  "absinthe-search",
  "alacritty_terminal",
  "anyhow",
+ "apple-native-keyring-store",
  "futures",
  "gpui-kit",
  "jiff 0.2.46",
+ "keyring-core",
  "lsp-types",
  "nucleo-matcher",
  "reqwest",
@@ -103,6 +105,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "windows-native-keyring-store",
  "windows-sys 0.59.0",
 ]
 

@@ -17,6 +17,7 @@ mod plugins;
 mod problems;
 mod replace;
 mod search_panel;
+mod secrets;
 mod servers;
 mod settings;
 mod shell;
