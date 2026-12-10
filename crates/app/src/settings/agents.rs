@@ -20,6 +20,9 @@ pub struct Agents {
     specs: Vec<AgentSpec>,
     /// Each agent's detection, once read.
     found: Option<Vec<Detection>>,
+    /// « Vérifier les mises à jour »: each agent's latest version (`None`: the check failed), while `checking`.
+    latest: std::collections::HashMap<String, Option<String>>,
+    checking: bool,
 }
 
 impl Agents {
@@ -27,7 +30,7 @@ impl Agents {
         // shortcut: the user's `agents.toml` is read from the GPUI app's data folder (the Tauri app's `<config>`).
         let user = std::fs::read_to_string(shell.store.data_dir().join("agents.toml")).ok();
         let specs = load_specs(BUILTIN, user.as_deref()).unwrap_or_default();
-        let mut this = Self { shell, specs, found: None };
+        let mut this = Self { shell, specs, found: None, latest: Default::default(), checking: false };
         this.read(cx);
         this
     }
@@ -45,6 +48,64 @@ impl Agents {
             let found = detecting.await.unwrap_or_default();
             this.update(cx, |this, cx| {
                 this.found = Some(found);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+/// The latest version of each npm package asked today: the registry is asked once a day at most.
+static LATEST: std::sync::Mutex<Vec<(String, std::time::Instant, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// `agent_latest`: the npm registry's latest version of `package`.
+async fn latest(package: String) -> Result<String, String> {
+    let day = std::time::Duration::from_secs(24 * 3600);
+    if let Some((_, _, v)) = LATEST.lock().unwrap().iter().find(|(p, at, _)| *p == package && at.elapsed() < day) {
+        return Ok(v.clone());
+    }
+    let client = reqwest::Client::builder().user_agent("AbsintheIDE (agent version check)").timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
+    let resp = client.get(format!("https://registry.npmjs.org/{package}/latest")).send().await.map_err(|e| absinthe_i18n::tr!("rs.app.agents.the_npm_registry_is_unreachable", e = e).to_string())?;
+    if !resp.status().is_success() {
+        return Err(absinthe_i18n::tr!("rs.app.agents.the_npm_registry_answered_for", a0 = resp.status().as_u16(), package = package.as_str()).into());
+    }
+    let body: serde_json::Value = serde_json::from_slice(&resp.bytes().await.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let version = body.get("version").and_then(serde_json::Value::as_str).ok_or(absinthe_i18n::tr!("rs.app.agents.unreadable_answer_from_the_npm"))?.to_string();
+    let mut cache = LATEST.lock().unwrap();
+    cache.retain(|(p, ..)| *p != package);
+    cache.push((package, std::time::Instant::now(), version.clone()));
+    Ok(version)
+}
+
+/// Whether `latest` is a newer version than `installed` (`isNewer`: numeric parts; a prerelease suffix is ignored).
+fn is_newer(latest: &str, installed: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> { v.trim_start_matches('v').split(['-', '+']).next().unwrap_or("").split('.').map(|n| n.parse().unwrap_or(0)).collect() };
+    let (a, b) = (parts(latest), parts(installed));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+impl Agents {
+    /// « Vérifier les mises à jour »: the npm registry, on this click only (nothing is asked in the background).
+    fn check(&mut self, cx: &mut Context<Self>) {
+        if self.checking {
+            return;
+        }
+        self.checking = true;
+        cx.notify();
+        let packages: Vec<(String, String)> = self.specs.iter().filter_map(|s| Some((s.id.clone(), s.npm_package.clone()?))).collect();
+        let asking = self.shell.spawn(async move { futures::future::join_all(packages.into_iter().map(|(id, p)| async move { (id, latest(p).await.ok()) })).await });
+        cx.spawn(async move |this, cx| {
+            let found = asking.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.latest = found.into_iter().collect();
+                this.checking = false;
                 cx.notify();
             })
             .ok();
@@ -94,8 +155,12 @@ impl Render for Agents {
             return out;
         }
         let default = current(&self.shell, cx).default_agent.unwrap_or_default();
-        // shortcut: « Vérifier les mises à jour » asks the npm registry (`agent_latest`); inert until an HTTP client is in the app.
-        out = out.child(h_flex().child(small("agents-check", Some(icon(IconName::RefreshCw, 14.)), absinthe_i18n::tr!("agentsSettings.check_for_updates"), cx)));
+        let checking = self.checking;
+        out = out.child(h_flex().child(
+            small("agents-check", Some(icon(IconName::RefreshCw, 14.)), if checking { absinthe_i18n::tr!("agentsSettings.checking") } else { absinthe_i18n::tr!("agentsSettings.check_for_updates") }, cx)
+                .when(checking, |b| b.opacity(0.5))
+                .when(!checking, |b| b.on_click(cx.listener(|this, _, _, cx| this.check(cx)))),
+        ));
         let choices = std::iter::once((String::new(), absinthe_i18n::tr!("agentsSettings.the_first_installed").to_string())).chain(self.specs.iter().map(|s| (s.id.clone(), s.name.clone())));
         out = out.child(
             h_flex()
@@ -180,6 +245,23 @@ impl Render for Agents {
                             Some(v) => format!("{label} · {v}"),
                             None => label.to_string(),
                         }))
+                        .when(matches!(self.latest.get(&spec.id), Some(None)), |s| s.child(div().text_size(px(11.)).text_color(theme.danger).child(absinthe_i18n::tr!("agentsSettings.check_failed"))))
+                        .when_some(version.clone().zip(self.latest.get(&spec.id).cloned().flatten()), |s, (installed, latest)| {
+                            if is_newer(&latest, &installed) {
+                                s.child(
+                                    div()
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(theme.border)
+                                        .px_2()
+                                        .text_size(px(11.))
+                                        .text_color(theme.primary)
+                                        .child(format!("{} {latest} {}", absinthe_i18n::tr!("agentsSettings.version"), absinthe_i18n::tr!("agentsSettings.available"))),
+                                )
+                            } else {
+                                s.child(div().text_size(px(11.)).text_color(muted).child(absinthe_i18n::tr!("agentsSettings.up_to_date")))
+                            }
+                        })
                         .child(div().flex_1())
                         .child(actions),
                 )
@@ -217,4 +299,15 @@ fn run_line(title: String, ide: bool, line: String, window: &mut Window, cx: &mu
             }
         })
         .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn newer_compares_numbers_not_text() {
+        assert!(super::is_newer("1.10.0", "1.9.3"));
+        assert!(super::is_newer("v2.0", "1.99.99"));
+        assert!(!super::is_newer("1.2.0-beta", "1.2.0"));
+        assert!(!super::is_newer("1.2", "1.2.0"));
+    }
 }
