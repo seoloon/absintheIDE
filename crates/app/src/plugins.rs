@@ -115,7 +115,7 @@ pub fn parse_combo(text: &str) -> Result<Combo, String> {
 
 impl Combo {
     /// As `keymap::keys` writes the built-in ones: « Ctrl », « Maj », « Alt », then the key.
-    fn keys(&self) -> Vec<String> {
+    pub fn keys(&self) -> Vec<String> {
         let mut out = Vec::new();
         if self.ctrl {
             out.push("Ctrl".to_string());
@@ -136,6 +136,11 @@ impl Combo {
 
     pub fn label(&self) -> String {
         self.keys().join("+")
+    }
+
+    /// GPUI's name of these keys (« ctrl-shift-k »).
+    pub fn keystroke(&self) -> String {
+        format!("{}{}{}{}", if self.ctrl { "ctrl-" } else { "" }, if self.alt { "alt-" } else { "" }, if self.shift { "shift-" } else { "" }, self.key)
     }
 
     pub fn matches(&self, k: &Keystroke) -> bool {
@@ -183,7 +188,12 @@ pub fn bindings(merged: &Merged, user: &serde_json::Map<String, serde_json::Valu
 /// The user's `keybindings.json` (none when missing or unreadable).
 pub fn user_keybindings(data: &Path) -> serde_json::Map<String, serde_json::Value> {
     // shortcut: the GPUI app keeps `keybindings.json` in its data folder (the Tauri app in `<config>`), as `settings/keys.rs`.
-    std::fs::read(data.join(absinthe_core::settings::KEYBINDINGS)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(data.join(absinthe_core::settings::KEYBINDINGS)).ok().and_then(|b| parse_keybindings(&b).ok()).unwrap_or_default()
+}
+
+/// `keybindings.json`'s text as JSON; a BOM, which Windows editors may write, is let through.
+pub fn parse_keybindings(bytes: &[u8]) -> serde_json::Result<serde_json::Map<String, serde_json::Value>> {
+    serde_json::from_slice(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes))
 }
 
 // ---- Panels ----------------------------------------------------------------------------------------

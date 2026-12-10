@@ -59,7 +59,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent, ShowDb, CargoBuild, Preview]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent, ShowDb, CargoBuild, Preview, CloseTab, NewWindow, ShowProblems, ShowPlugins]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -186,41 +186,13 @@ fn close_guarded(group: &gpui_kit::component::dock::TabGroupContext, ids: Vec<Pa
         .detach();
 }
 
+/// The workbench's own keys besides the shortcuts (`keymap::bind`): Ctrl+Maj+T opens a terminal on every layout.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench"))]);
+}
+
 pub fn init(cx: &mut App) {
     cx.set_global(gpui_kit::component::dock::CloseGuard(Rc::new(close_guarded)));
-    // Backquote needs AltGr on AZERTY: the second binding is the one that works on every layout.
-    cx.bind_keys([KeyBinding::new("ctrl-`", NewTerminal, Some("Workbench")), KeyBinding::new("ctrl-shift-t", NewTerminal, Some("Workbench")),
-        KeyBinding::new("ctrl-k", CommandPalette, Some("Workbench")), KeyBinding::new("ctrl-p", QuickOpen, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-p", ShowCommands, Some("Workbench")), KeyBinding::new("ctrl-g", GoToLine, Some("Workbench")),
-        KeyBinding::new("ctrl-o", OpenFolder, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-f", ShowSearch, Some("Workbench")),
-        KeyBinding::new("ctrl-,", ShowSettings, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-g", ShowGit, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-h", ShowHistory, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-j", ShowDeps, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-o", ShowDocker, Some("Workbench")),
-        KeyBinding::new("shift-f10", RunTask, Some("Workbench")),
-        KeyBinding::new("ctrl-f2", StopTask, Some("Workbench")),
-        // The debugger (`keymap.ts`): F5, Ctrl+F5, Maj+F5, F6, F10, F11, Maj+F11.
-        KeyBinding::new("f5", DebugStart, Some("Workbench")),
-        KeyBinding::new("ctrl-f5", DebugRun, Some("Workbench")),
-        KeyBinding::new("shift-f5", DebugStop, Some("Workbench")),
-        KeyBinding::new("f6", DebugPause, Some("Workbench")),
-        KeyBinding::new("f10", StepOver, Some("Workbench")),
-        KeyBinding::new("f11", StepInto, Some("Workbench")),
-        KeyBinding::new("shift-f11", StepOut, Some("Workbench")),
-        KeyBinding::new("ctrl-tab", NextTab, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-a", ShowAgents, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-d", ShowDb, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-k", AskAgent, Some("Workbench")),
-        KeyBinding::new("ctrl-f9", CargoBuild, Some("Workbench")),
-        KeyBinding::new("ctrl-shift-v", Preview, Some("Workbench")),
-    ]);
-    // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
-    if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
-        cx.bind_keys([KeyBinding::new(format!("ctrl-{k}").leak(), NewTerminal, Some("Workbench"))]);
-    }
     register_panel(cx, "explorer", |_, _, cx| {
         let (project, open_file, slot, profile) = {
             let r = cx.global::<Restoring>();
@@ -1763,6 +1735,10 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::new_terminal))
             .on_action(|_: &crate::help::ShowHelp, window, cx| crate::help::open(window, cx))
             .on_action(cx.listener(|this, _: &Preview, window, cx| this.run_act(crate::commands::Act::Preview, window, cx)))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| this.run_act(crate::commands::Act::CloseTab, window, cx)))
+            .on_action(cx.listener(|this, _: &NewWindow, window, cx| this.run_act(crate::commands::Act::NewWindow, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowProblems, window, cx| this.run_act(crate::commands::Act::Problems, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowPlugins, window, cx| this.run_act(crate::commands::Act::Settings(crate::settings::Tab::Plugins), window, cx)))
             .on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(|this, _: &CommandPalette, window, cx| this.open_palette("all", "", window, cx)))
             .on_action(cx.listener(|this, _: &QuickOpen, window, cx| this.open_palette("files", "", window, cx)))

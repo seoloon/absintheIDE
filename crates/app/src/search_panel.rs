@@ -23,6 +23,11 @@ use crate::ui::{icon, icon_button, Side, Tipped as _};
 const ROW: f32 = 26.;
 const PAD: f32 = 8.;
 
+// Alt+C, Alt+W, Alt+R in the search's fields (`searchCase`, `searchWord`, `searchRegex`; `keymap::bind`).
+actions!(search_panel, [SearchCase, SearchWord, SearchRegex]);
+
+pub fn bind_keys(_: &mut App) {}
+
 pub struct SearchPanel {
     /// Shown in its group (the activity bar's pressed button).
     pub shown: bool,
@@ -544,6 +549,10 @@ impl Render for SearchPanel {
             .tip(Side::Top, absinthe_i18n::tr!("searchPanel.also_search_ignored_files"), None::<&str>)
             .on_click(cx.listener(|this, _, _, cx| this.toggle(|s| &mut s.include_ignored, cx)));
         let fields = v_flex()
+            .key_context("SearchFields")
+            .on_action(cx.listener(|this, _: &SearchCase, _, cx| this.toggle(|s| &mut s.case_sensitive, cx)))
+            .on_action(cx.listener(|this, _: &SearchWord, _, cx| this.toggle(|s| &mut s.whole_word, cx)))
+            .on_action(cx.listener(|this, _: &SearchRegex, _, cx| this.toggle(|s| &mut s.regex, cx)))
             .gap(px(6.))
             .px_3()
             .pb_2()

@@ -23,24 +23,8 @@ actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferen
 const GUTTER_ICONS: f32 = 21. * 0.8;
 
 pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("ctrl-s", Save, Some("EditorPanel")), KeyBinding::new("cmd-s", Save, Some("EditorPanel"))]);
-    // The language commands (`editorKeys.ts`): F12, Maj+F12, F2, Maj+Alt+F, Alt+Entrée.
-    use gpui_kit::component::input::{GoToDefinition, ToggleCodeActions};
-    cx.bind_keys([
-        KeyBinding::new("f12", GoToDefinition, Some("EditorPanel")),
-        KeyBinding::new("shift-f12", FindReferences, Some("EditorPanel")),
-        KeyBinding::new("f2", RenameSymbol, Some("EditorPanel")),
-        KeyBinding::new("shift-alt-f", FormatDocument, Some("EditorPanel")),
-        KeyBinding::new("alt-enter", ToggleCodeActions, Some("EditorPanel")),
-        KeyBinding::new("f9", ToggleBreakpoint, Some("EditorPanel")),
-        // Ctrl+Espace, Ctrl+Maj+Espace (`completion`, `signature`).
-        KeyBinding::new("ctrl-space", gpui_kit::component::input::ShowCompletions, Some("EditorPanel")),
-        KeyBinding::new("ctrl-shift-space", SignatureHelp, Some("EditorPanel")),
-    ]);
-    // `Ctrl+/` at the place of US `/` (`Ctrl+!` in AZERTY), as keymap.ts binds it.
-    if let Some(k) = crate::keymap::physical_key("toggleComment") {
-        cx.bind_keys([KeyBinding::new(format!("ctrl-{k}").leak(), ToggleComment, Some("EditorPanel"))]);
-    }
+    // The editor's shortcuts (save, language, breakpoint, comment) come with the others (`keymap::bind`); macOS's Cmd+S too.
+    cx.bind_keys([KeyBinding::new("cmd-s", Save, Some("EditorPanel"))]);
 }
 
 /// The line comment of the file's language (CodeMirror's `commentTokens.line`); none for a language without one.

@@ -1,4 +1,5 @@
-//! « Raccourcis » (`KeybindingsPanel.tsx`): every shortcut by where it acts, a search, « Tout rétablir » and the file.
+//! « Raccourcis » (`KeybindingsPanel.tsx`): every shortcut by where it acts, a recorder per row, the conflicts in red
+//! with the other command's name, « Rétablir » per row and for all, and the file (`keybindings.json`).
 use std::sync::Arc;
 
 use absinthe_core::settings::KEYBINDINGS;
@@ -13,13 +14,15 @@ use crate::keymap;
 use crate::shell::Shell;
 use crate::ui::dialog::{self, Answer, Confirm};
 use crate::ui::menu::{self, Entry};
-use crate::ui::{button, Variant};
+use crate::ui::{banner, button, Variant};
 
 pub struct Keys {
     shell: Arc<Shell>,
     query: Entity<InputState>,
-    /// The ids `keybindings.json` sets (none when it is missing or unreadable).
-    user: Vec<String>,
+    /// The shortcut whose recorder waits for keys, with the hook that takes them before any binding.
+    recording: Option<(&'static str, Subscription)>,
+    /// A combination pressed that cannot be one, under its shortcut.
+    refused: Option<(&'static str, String)>,
     _typing: Subscription,
 }
 
@@ -31,18 +34,76 @@ impl Keys {
                 cx.notify();
             }
         });
-        let mut this = Self { shell, query, user: Vec::new(), _typing: typing };
-        this.read_user();
-        this
+        Self { shell, query, recording: None, refused: None, _typing: typing }
     }
 
     fn file(&self) -> std::path::PathBuf {
         file(&self.shell)
     }
 
-    fn read_user(&mut self) {
-        let map: serde_json::Map<String, serde_json::Value> = std::fs::read(self.file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        self.user = map.keys().cloned().collect();
+    /// `id` set to `combo` in the file (`None`: its entry removed, `Some("")`: disabled), the others kept (plugins'
+    /// included), then every binding made again.
+    fn write(&mut self, id: &str, combo: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.refused = None;
+        let file = self.file();
+        let mut map: serde_json::Map<String, serde_json::Value> = std::fs::read(&file).ok().and_then(|b| crate::plugins::parse_keybindings(&b).ok()).unwrap_or_default();
+        match combo {
+            None => map.remove(id),
+            Some(c) => map.insert(id.to_string(), c.into()),
+        };
+        let text = serde_json::to_string_pretty(&map).unwrap_or_default() + "\n";
+        if let Err(e) = std::fs::write(&file, text) {
+            dialog::fail(e, window, cx);
+        }
+        keymap::reload(self.shell.store.data_dir(), cx);
+        cx.notify();
+    }
+
+    /// Waits for keys in the recorder of `id`: they are taken before any binding (Ctrl+K would open the palette).
+    fn start(&mut self, id: &'static str, _: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        let hook = cx.intercept_keystrokes(move |e, window, cx| {
+            let k = &e.keystroke;
+            if matches!(k.key.as_str(), "control" | "shift" | "alt" | "platform" | "function") {
+                return;
+            }
+            cx.stop_propagation();
+            let k = k.clone();
+            this.update(cx, |this, cx| this.pressed(id, &k, window, cx)).ok();
+        });
+        self.refused = None;
+        self.recording = Some((id, hook));
+        cx.notify();
+    }
+
+    /// A combination pressed in the recorder (`recordCombo`): Échap alone gives up; else written unless refused.
+    fn pressed(&mut self, id: &'static str, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        self.recording = None;
+        let m = &k.modifiers;
+        if k.key == "escape" && !m.control && !m.alt && !m.shift {
+            cx.notify();
+            return;
+        }
+        let mut text: Vec<String> = Vec::new();
+        if m.control || m.platform {
+            text.push("Ctrl".into());
+        }
+        if m.shift {
+            text.push(absinthe_i18n::tr!("keys.shift").to_string());
+        }
+        if m.alt {
+            text.push("Alt".into());
+        }
+        text.push(k.key.clone());
+        match crate::plugins::parse_combo(&text.join("+")) {
+            Err(e) => {
+                self.refused = Some((id, e));
+                cx.notify();
+            }
+            // Its own default keys: no entry left in the file.
+            Ok(c) if keymap::is_default(id, &c) => self.write(id, None, window, cx),
+            Ok(c) => self.write(id, Some(c.label()), window, cx),
+        }
     }
 
     fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -66,10 +127,11 @@ impl Keys {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
-                match std::fs::write(this.file(), "{}\n") {
-                    Ok(()) => this.user.clear(),
-                    Err(e) => dialog::fail(e, window, cx),
+                this.refused = None;
+                if let Err(e) = std::fs::write(this.file(), "{}\n") {
+                    dialog::fail(e, window, cx);
                 }
+                keymap::reload(this.shell.store.data_dir(), cx);
                 cx.notify();
             })
             .ok();
@@ -96,9 +158,10 @@ pub fn open_file(shell: &Shell, window: &mut Window, cx: &mut App) {
 }
 
 /// `ShortcutRecorder` at rest: 8 px radius, 12 px inside, 12 px muted text (the text color on hover), 112 px at least.
-fn recorder(id: &'static str, keys: String, cx: &App) -> Stateful<Div> {
+fn recorder(id: &'static str, keys: String, recording: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     let fg = theme.foreground;
+    let primary = theme.primary;
     div()
         .id(SharedString::from(format!("rec-{id}")))
         .flex_shrink_0()
@@ -114,6 +177,7 @@ fn recorder(id: &'static str, keys: String, cx: &App) -> Stateful<Div> {
         .line_height(px(16.))
         .text_color(theme.muted_foreground)
         .hover(move |s| s.text_color(fg))
+        .when(recording, |s| s.border_color(primary).text_color(fg))
         .child(keys)
 }
 
@@ -136,7 +200,13 @@ impl Render for Keys {
             .px_3()
             .text_size(px(14.))
             .child(Input::new(&self.query).appearance(false).px_0());
-        let none = self.user.is_empty();
+        let unreadable = keymap::user_unreadable();
+        let none = unreadable || keymap::BINDINGS.iter().all(|b| !keymap::is_user(b.id));
+        let errors = keymap::user_errors();
+        let warning = (!errors.is_empty()).then(|| {
+            let error = errors.join("\n");
+            banner(if unreadable { absinthe_i18n::tr!("keybindingsPanel.fix_the_file_open_keybindings", error = error).to_string() } else { error }, cx).mb_4()
+        });
         let bar = h_flex()
             .flex_wrap()
             .items_center()
@@ -145,6 +215,7 @@ impl Render for Keys {
             .child(field)
             .child(button("keys-reset-all", absinthe_i18n::tr!("keybindingsPanel.reset_all"), Variant::Ghost, true, cx).when(none, |b| b.opacity(0.5)).when(!none, |b| b.on_click(cx.listener(|this, _, window, cx| this.reset_all(window, cx)))))
             .child(button("keys-file", absinthe_i18n::tr!("keybindingsPanel.open_keybindings_json"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| this.open_file(window, cx))));
+        let conflicts = keymap::conflicts();
         let scopes = [("window", absinthe_i18n::tr!("keybindingsPanel.window")), ("editor", absinthe_i18n::tr!("keybindingsPanel.editor_and_fields")), ("terminal", "Terminal")];
         let sections = scopes.into_iter().filter_map(|(scope, title)| {
             let rows: Vec<_> = shown.iter().filter(|b| keymap::scope(b.id) == scope).collect();
@@ -152,25 +223,67 @@ impl Render for Keys {
                 v_flex().child(section(title, false, cx).pt_4()).children(rows.into_iter().enumerate().map(|(n, b)| {
                     let id = b.id;
                     let keys = keymap::label(id);
-                    // shortcut: recording a combination, « Rétablir » and « Désactiver » wait for the GPUI app to read `keybindings.json`
-                    // (its bindings are the defaults); until then they are shown, inert.
+                    let own = keymap::is_user(id) && !unreadable;
+                    let recording = self.recording.as_ref().is_some_and(|(r, _)| *r == id);
+                    let others: Vec<&String> = conflicts.iter().filter(|(c, _)| *c == id).map(|(_, t)| t).collect();
+                    let refused = self.refused.as_ref().filter(|(r, _)| *r == id).map(|(_, m)| m.clone());
+                    let danger = theme.danger;
+                    let text = v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(div().text_size(px(13.)).line_height(px(20.)).child(keymap::title(id)))
+                        .when(!others.is_empty(), |s| {
+                            let (o, c) = (absinthe_i18n::tr!("quote.open"), absinthe_i18n::tr!("quote.close"));
+                            let names = others.iter().map(|n| format!("{o}{n}{c}")).collect::<Vec<_>>().join(", ");
+                            s.child(div().text_size(px(12.)).line_height(px(16.)).text_color(danger).child(format!("{} {names}", absinthe_i18n::tr!("keybindingsPanel.conflicts_with"))))
+                        })
+                        .children(refused.map(|m| div().text_size(px(12.)).line_height(px(16.)).text_color(danger).child(m)));
+                    let shown = if recording {
+                        absinthe_i18n::tr!("keybindingsPanel.press_the_keys").to_string()
+                    } else if keys.is_empty() {
+                        absinthe_i18n::tr!("keybindingsPanel.disabled").to_string()
+                    } else {
+                        keys.clone()
+                    };
+                    let rec = recorder(id, shown, recording, cx).when(!unreadable, |r| {
+                        r.on_click(cx.listener(move |this, _, window, cx| this.start(id, window, cx)))
+                            .when(recording, |r| r.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                this.recording = None;
+                                cx.notify();
+                            })))
+                    });
                     let row = h_flex()
                         .id(SharedString::from(format!("key-{id}")))
                         .items_center()
                         .gap_3()
                         .py_2()
                         .when(n > 0, |s| s.border_t_1().border_color(theme.border))
-                        .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(20.)).child(keymap::title(id)))
-                        .child(recorder(id, if keys.is_empty() { absinthe_i18n::tr!("keybindingsPanel.disabled").into() } else { keys }, cx));
+                        .child(text)
+                        .when(own, |s| {
+                            s.child(button(SharedString::from(format!("key-reset-{id}")), absinthe_i18n::tr!("keybindingsPanel.reset"), Variant::Ghost, true, cx).on_click(cx.listener(move |this, _, window, cx| this.write(id, None, window, cx))))
+                        })
+                        .child(rec);
+                    let this = cx.weak_entity();
+                    let has_keys = !keys.is_empty();
                     menu::context(row, move |_, _| {
+                        let (a, b) = (this.clone(), this.clone());
                         vec![
-                            Entry::item(absinthe_i18n::tr!("keybindingsPanel.reset"), |_, _| {}).icon(IconName::RotateCcw).disabled(true),
-                            Entry::item(absinthe_i18n::tr!("keybindingsPanel.disable"), |_, _| {}).icon(IconName::Ban).disabled(true),
+                            Entry::item(absinthe_i18n::tr!("keybindingsPanel.reset"), move |window, cx| {
+                                a.update(cx, |this, cx| this.write(id, None, window, cx)).ok();
+                            })
+                            .icon(IconName::RotateCcw)
+                            .disabled(!own),
+                            Entry::item(absinthe_i18n::tr!("keybindingsPanel.disable"), move |window, cx| {
+                                b.update(cx, |this, cx| this.write(id, Some(String::new()), window, cx)).ok();
+                            })
+                            .icon(IconName::Ban)
+                            .disabled(unreadable || !has_keys),
                         ]
                     })
                 }))
             })
         });
-        v_flex().child(bar).children(sections)
+        v_flex().children(warning).child(bar).children(sections)
     }
 }

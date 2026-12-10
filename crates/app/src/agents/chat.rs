@@ -857,7 +857,7 @@ impl Render for ConversationPanel {
                     .px_4()
                     .py(px(10.))
                     .child(v_flex().flex_1().min_w_0().child(div().truncate().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(v.title(s))).child(div().truncate().text_size(px(12.5)).text_color(theme.muted_foreground).child(format!("{} · {} · {where_}", v.agent_name(&s.agent), project_name(&s.project)))))
-                    .child(button("session-detach", tr!("sessionHeader.detach"), Variant::Secondary, true, cx).child(icon(IconName::SquareArrowOutUpRight, 14.)).flex_row_reverse().tip(Side::Bottom, detach_tip.clone(), None::<&str>).on_click(|_, window, cx| super::detach_conversation(window, cx)))
+                    .child(button("session-detach", tr!("sessionHeader.detach"), Variant::Secondary, true, cx).child(icon(IconName::SquareArrowOutUpRight, 14.)).flex_row_reverse().tip(Side::Bottom, detach_tip, None::<&str>).on_click(|_, window, cx| super::detach_conversation(window, cx)))
                     .child(if super::can_resume(s) {
                         button("session-resume", tr!("sessionHeader.resume"), Variant::Secondary, true, cx).child(icon(IconName::Play, 14.)).flex_row_reverse().on_click(move |_, window, cx| super::resume_session(&v1, &s1, window, cx))
                     } else {

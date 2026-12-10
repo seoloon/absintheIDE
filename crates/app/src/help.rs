@@ -9,10 +9,6 @@ use crate::ui::{button, modal, Variant};
 
 actions!(help, [ShowHelp]);
 
-pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("f1", ShowHelp, None)]);
-}
-
 const PAGES: [(&str, &str); 10] = [
     ("SUMMARY.md", include_str!("../../../docs/book/src/SUMMARY.md")),
     ("getting-started.md", include_str!("../../../docs/book/src/getting-started.md")),

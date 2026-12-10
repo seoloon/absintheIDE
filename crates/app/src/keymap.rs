@@ -92,6 +92,225 @@ pub const BINDINGS: &[Binding] = &[
     b!("toggleComment", "keymap.comment_line", Physical(0x35, "/"), true, false, false),
 ];
 
+/// The user's `keybindings.json` as read last: each id it names, its keys (`None`: disabled), the entries it could
+/// not use, and whether the file itself could not be read (then never written over: its entries would be lost).
+#[derive(Default)]
+struct User {
+    keys: Vec<(String, Option<crate::plugins::Combo>)>,
+    errors: Vec<String>,
+    unreadable: bool,
+}
+
+static USER: std::sync::RwLock<User> = std::sync::RwLock::new(User { keys: Vec::new(), errors: Vec::new(), unreadable: false });
+
+/// Reads the user's file into the bindings in use (`effectiveBindings`); a plugin's entry (`plugin.…`) is left to them.
+pub fn read_user(data: &std::path::Path) {
+    let mut user = User::default();
+    let map = match std::fs::read(data.join(absinthe_core::settings::KEYBINDINGS)) {
+        Err(_) => serde_json::Map::new(),
+        Ok(b) => match crate::plugins::parse_keybindings(&b) {
+            Ok(m) => m,
+            Err(e) => {
+                user.errors.push(format!("{}: {e}", absinthe_core::settings::KEYBINDINGS));
+                user.unreadable = true;
+                serde_json::Map::new()
+            }
+        },
+    };
+    for (id, v) in map {
+        if id.starts_with("plugin.") {
+            continue;
+        }
+        if binding(&id).is_none() {
+            user.errors.push(absinthe_i18n::tr!("keybindings.no_command_with_this_name", id = id.as_str()).to_string());
+            continue;
+        }
+        match v.as_str().map(str::trim) {
+            Some("") => user.keys.push((id, None)),
+            Some(text) => match crate::plugins::parse_combo(text) {
+                Ok(c) => user.keys.push((id, Some(c))),
+                Err(e) => user.errors.push(format!("{}{id}{} : {e}", absinthe_i18n::tr!("quote.open"), absinthe_i18n::tr!("quote.close"))),
+            },
+            None => user.errors.push(absinthe_i18n::tr!("keybindings.write_the_combination_in_quotes", id = id.as_str()).to_string()),
+        }
+    }
+    *USER.write().unwrap() = user;
+}
+
+/// Whether `keybindings.json` could not be read (not JSON): it is then left as it is.
+pub fn user_unreadable() -> bool {
+    USER.read().unwrap().unreadable
+}
+
+/// Whether `c` is the default keys of `id` (the file then needs no entry for it).
+pub fn is_default(id: &str, c: &crate::plugins::Combo) -> bool {
+    binding(id).is_some_and(|b| default_keystroke(b) == c.keystroke())
+}
+
+/// Each shortcut with the title of another whose keys it shares where both can be pressed (`conflicts`): window
+/// shortcuts come before everything; the editor and a terminal never have the focus together.
+// shortcut: CodeMirror's own keys (`EDITOR_KEYS`) are not checked: the GPUI editor's keys are gpui-component's; list
+// them when its keymap is ported.
+pub fn conflicts() -> Vec<(&'static str, String)> {
+    let all: Vec<(&'static str, String, &'static str)> = BINDINGS.iter().map(|b| (b.id, label(b.id), scope(b.id))).filter(|(_, l, _)| !l.is_empty()).collect();
+    let mut out = Vec::new();
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            if a.1 == b.1 && (a.2 == b.2 || a.2 == "window" || b.2 == "window") {
+                out.push((a.0, title(b.0)));
+                out.push((b.0, title(a.0)));
+            }
+        }
+    }
+    out
+}
+
+/// `keybindings.json` changed: read again, every binding made again, every window drawn with the new keys.
+pub fn reload(data: &std::path::Path, cx: &mut gpui_kit::App) {
+    read_user(data);
+    cx.clear_key_bindings();
+    crate::bind_all(cx);
+    cx.refresh_windows();
+}
+
+/// Reloads the shortcuts when `keybindings.json` is saved (« Ouvrir keybindings.json » edits it outside).
+// shortcut: its date is read every second rather than watched; use the core's watcher if this file ever gets more readers.
+pub fn watch(data: std::path::PathBuf, cx: &mut gpui_kit::App) {
+    let file = data.join(absinthe_core::settings::KEYBINDINGS);
+    let date = move || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    let mut last = date();
+    cx.spawn(async move |cx| loop {
+        cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+        let now = date();
+        if now != last {
+            last = now;
+            cx.update(|cx| reload(&data, cx));
+        }
+    })
+    .detach();
+}
+
+/// The entries of `keybindings.json` that could not be used.
+pub fn user_errors() -> Vec<String> {
+    USER.read().unwrap().errors.clone()
+}
+
+/// Whether `keybindings.json` sets `id`.
+pub fn is_user(id: &str) -> bool {
+    USER.read().unwrap().keys.iter().any(|(i, _)| i == id)
+}
+
+/// The user's keys of `id`: none when the file leaves it, `Some(None)` when it disables it.
+fn user_combo(id: &str) -> Option<Option<crate::plugins::Combo>> {
+    USER.read().unwrap().keys.iter().find(|(i, _)| i == id).map(|(_, c)| c.clone())
+}
+
+/// The actions a shortcut runs and where (a key context), as GPUI binds them.
+fn targets(id: &str) -> Vec<(Box<dyn gpui_kit::Action>, Option<&'static str>)> {
+    use crate::workbench as w;
+    use gpui_kit::component::input as gi;
+    const WB: Option<&str> = Some("Workbench");
+    const ED: Option<&str> = Some("EditorPanel");
+    let one = |a: Box<dyn gpui_kit::Action>, c: Option<&'static str>| vec![(a, c)];
+    match id {
+        "save" => one(Box::new(crate::editor::Save), ED),
+        "find" => one(Box::new(gi::Search), ED),
+        "closeTab" => one(Box::new(w::CloseTab), WB),
+        "nextTab" => one(Box::new(w::NextTab), WB),
+        "prevTab" => one(Box::new(w::PrevTab), WB),
+        "newTerminal" => one(Box::new(w::NewTerminal), WB),
+        "newWindow" => vec![(Box::new(w::NewWindow), WB), (Box::new(crate::home::NewWindow), Some("AbHome"))],
+        "openProject" => vec![(Box::new(w::OpenFolder), WB), (Box::new(crate::home::OpenFolder), Some("AbHome"))],
+        "preview" => one(Box::new(w::Preview), WB),
+        "settings" => vec![(Box::new(w::ShowSettings), WB), (Box::new(crate::home::Settings), Some("AbHome"))],
+        "help" => one(Box::new(crate::help::ShowHelp), None),
+        "pluginsPanel" => one(Box::new(w::ShowPlugins), WB),
+        "problems" => one(Box::new(w::ShowProblems), WB),
+        "cargoBuild" => one(Box::new(w::CargoBuild), WB),
+        "gitPanel" => one(Box::new(w::ShowGit), WB),
+        "gitHistory" => one(Box::new(w::ShowHistory), WB),
+        "searchPanel" => one(Box::new(w::ShowSearch), WB),
+        "depsPanel" => one(Box::new(w::ShowDeps), WB),
+        "dbPanel" => one(Box::new(w::ShowDb), WB),
+        "dockerPanel" => one(Box::new(w::ShowDocker), WB),
+        "palette" => one(Box::new(w::CommandPalette), WB),
+        "quickOpen" => one(Box::new(w::QuickOpen), WB),
+        "commands" => one(Box::new(w::ShowCommands), WB),
+        "goToLine" => one(Box::new(w::GoToLine), WB),
+        "searchCase" => one(Box::new(crate::search_panel::SearchCase), Some("SearchFields")),
+        "searchWord" => one(Box::new(crate::search_panel::SearchWord), Some("SearchFields")),
+        "searchRegex" => one(Box::new(crate::search_panel::SearchRegex), Some("SearchFields")),
+        "nextChange" => one(Box::new(w::diff_panel::NextChange), Some("DiffPanel")),
+        "prevChange" => one(Box::new(w::diff_panel::PrevChange), Some("DiffPanel")),
+        "completion" => one(Box::new(gi::ShowCompletions), ED),
+        "signature" => one(Box::new(crate::editor::SignatureHelp), ED),
+        "definition" => one(Box::new(gi::GoToDefinition), ED),
+        "references" => one(Box::new(crate::editor::FindReferences), ED),
+        "format" => one(Box::new(crate::editor::FormatDocument), ED),
+        "rename" => one(Box::new(crate::editor::RenameSymbol), ED),
+        "quickFix" => one(Box::new(gi::ToggleCodeActions), ED),
+        "sqlRunAll" => one(Box::new(crate::db::RunAll), Some("SqlConsole")),
+        "debugStart" => one(Box::new(w::DebugStart), WB),
+        "debugRun" => one(Box::new(w::DebugRun), WB),
+        "debugStop" => one(Box::new(w::DebugStop), WB),
+        "debugPause" => one(Box::new(w::DebugPause), WB),
+        "stepOver" => one(Box::new(w::StepOver), WB),
+        "stepInto" => one(Box::new(w::StepInto), WB),
+        "stepOut" => one(Box::new(w::StepOut), WB),
+        "toggleBreakpoint" => one(Box::new(crate::editor::ToggleBreakpoint), ED),
+        "runTask" => one(Box::new(w::RunTask), WB),
+        "stopTask" => one(Box::new(w::StopTask), WB),
+        "agentsDashboard" => one(Box::new(w::ShowAgents), WB),
+        "askAgent" => one(Box::new(w::AskAgent), WB),
+        "toggleComment" => one(Box::new(crate::editor::ToggleComment), ED),
+        // shortcut: the editor's own keys (cut, copy, paste, select all, Ctrl+Entrée of the commit message and of a SQL
+        // statement, the terminal's suggestions) stay where gpui-component and the panels bind them: the file does not
+        // move them yet.
+        _ => Vec::new(),
+    }
+}
+
+/// GPUI's name of a binding's default keys (« ctrl-shift-p »).
+fn default_keystroke(b: &Binding) -> String {
+    let key = match b.key {
+        Text(t) => t.to_lowercase(),
+        Word(w) if w() == tr!("keymap.space") => "space".into(),
+        Word(_) => "enter".into(),
+        Physical(_, fallback) => physical_key(b.id).unwrap_or_else(|| fallback.to_string()),
+    };
+    format!("{}{}{}{key}", if b.ctrl { "ctrl-" } else { "" }, if b.alt { "alt-" } else { "" }, if b.shift { "shift-" } else { "" })
+}
+
+/// Binds every shortcut: its default keys, or the user's (`keybindings.json`), the default then taken from it.
+pub fn bind(cx: &mut gpui_kit::App) {
+    use gpui_kit::{KeyBinding, KeyBindingContextPredicate, NoAction};
+    let mut out = Vec::new();
+    let load = |keys: &str, action: Box<dyn gpui_kit::Action>, context: Option<&str>, cx: &gpui_kit::App| {
+        let predicate = context.and_then(|c| KeyBindingContextPredicate::parse(c).ok()).map(std::rc::Rc::new);
+        KeyBinding::load(keys, action, predicate, false, None, cx).ok()
+    };
+    for b in BINDINGS {
+        let targets = targets(b.id);
+        if targets.is_empty() {
+            continue;
+        }
+        let default = default_keystroke(b);
+        let user = user_combo(b.id);
+        for (action, context) in targets {
+            match &user {
+                None => out.extend(load(&default, action, context, cx)),
+                Some(c) => {
+                    out.extend(load(&default, Box::new(NoAction), context, cx));
+                    if let Some(c) = c {
+                        out.extend(load(&c.keystroke(), action, context, cx));
+                    }
+                }
+            }
+        }
+    }
+    cx.bind_keys(out);
+}
+
 pub fn binding(id: &str) -> Option<&'static Binding> {
     BINDINGS.iter().find(|b| b.id == id)
 }
@@ -118,6 +337,14 @@ pub fn title(id: &str) -> String {
 /// Its keys (`comboKeys`): « Ctrl », « Maj », « Alt », then the key.
 pub fn keys(id: &str) -> Vec<String> {
     let Some(b) = binding(id) else { return Vec::new() };
+    if let Some(user) = user_combo(id) {
+        return user.map(|c| c.keys()).unwrap_or_default();
+    }
+    default_keys(b)
+}
+
+/// The default keys of `b`, whatever the user's file says.
+fn default_keys(b: &Binding) -> Vec<String> {
     let mut out = Vec::new();
     if b.ctrl {
         out.push("Ctrl".to_string());
@@ -173,5 +400,16 @@ mod tests {
         assert_eq!(super::label("definition"), "F12");
         assert_eq!(super::label("quickFix"), "Alt+Entrée");
         assert_eq!(super::title("quickOpen"), "Aller au fichier");
+    }
+
+    #[test]
+    fn every_default_is_a_keystroke_gpui_reads() {
+        absinthe_i18n::set_language("fr");
+        for b in super::BINDINGS {
+            let k: &'static str = super::default_keystroke(b).leak();
+            assert!(gpui_kit::Keystroke::parse(&k).is_ok(), "{}: {k}", b.id);
+        }
+        assert_eq!(super::default_keystroke(super::binding("completion").unwrap()), "ctrl-space");
+        assert_eq!(super::default_keystroke(super::binding("quickFix").unwrap()), "alt-enter");
     }
 }

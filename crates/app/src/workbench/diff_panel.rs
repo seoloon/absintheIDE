@@ -24,7 +24,8 @@ actions!(diff, [NextChange, PrevChange]);
 
 /// F7 and Maj+F7 (`nextChange`, `prevChange`) in a diff.
 pub fn bind_keys(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("f7", NextChange, Some("DiffPanel")), KeyBinding::new("shift-f7", PrevChange, Some("DiffPanel"))]);
+    // F7 / Maj+F7 come with the shortcuts (`keymap::bind`).
+    let _ = cx;
 }
 use crate::ui::{icon_button, segment, segmented, Side as TipSide, Tipped as _};
 

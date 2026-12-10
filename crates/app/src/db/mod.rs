@@ -20,7 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 pub use connection::ConnectionDialog;
-pub use console::{bind_keys, SqlConsole};
+pub use console::{bind_keys, RunAll, SqlConsole};
 use dialogs::{CreateTestDb, RedisConsole};
 use model::{badges, expandable, is_table, node_key, target, TreeRow};
 

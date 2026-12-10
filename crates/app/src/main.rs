@@ -153,6 +153,25 @@ impl gpui_kit::AssetSource for Assets {
     }
 }
 
+/// Every key binding: the panels' own keys, then the shortcuts with the user's (`keybindings.json`). Run again when
+/// that file changes (`keymap::reload`).
+pub fn bind_all(cx: &mut gpui_kit::App) {
+    editor::bind_keys(cx);
+    workbench::diff_panel::bind_keys(cx);
+    workbench::history_bind_keys(cx);
+    workbench::bind_keys(cx);
+    palette::bind_keys(cx);
+    home::bind_keys(cx);
+    ui::menu::bind_keys(cx);
+    ui::dialog::bind_keys(cx);
+    ui::modal::bind_keys(cx);
+    ui::picker::bind_keys(cx);
+    explorer::bind_keys(cx);
+    db::bind_keys(cx);
+    search_panel::bind_keys(cx);
+    keymap::bind(cx);
+}
+
 fn main() {
     let shell = shell::Shell::new(data_dir());
     let settings = shell.store.load_settings();
@@ -165,18 +184,9 @@ fn main() {
         gpui_kit::init(cx);
         design(settings.theme, cx);
         apply_plugin_theme(&shell, cx);
-        editor::bind_keys(cx);
-        workbench::diff_panel::bind_keys(cx);
-        workbench::history_bind_keys(cx);
-        palette::bind_keys(cx);
-        home::bind_keys(cx);
-        help::bind_keys(cx);
-        ui::menu::bind_keys(cx);
-        ui::dialog::bind_keys(cx);
-        ui::modal::bind_keys(cx);
-        ui::picker::bind_keys(cx);
-        explorer::bind_keys(cx);
-        db::bind_keys(cx);
+        keymap::read_user(shell.store.data_dir());
+        bind_all(cx);
+        keymap::watch(shell.store.data_dir().to_path_buf(), cx);
         workbench::group::install(cx);
         workbench::tab_menu::install(cx);
         workbench::init(cx);

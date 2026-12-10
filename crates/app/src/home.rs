@@ -28,9 +28,7 @@ actions!(home, [OpenFolder, Settings, NewWindow, Forget]);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("ctrl-o", OpenFolder, Some("AbHome")),
-        KeyBinding::new("ctrl-,", Settings, Some("AbHome")),
-        KeyBinding::new("ctrl-shift-n", NewWindow, Some("AbHome")),
+        // Ctrl+O, Ctrl+, and Ctrl+Maj+N come with the shortcuts (`keymap::bind`).
         KeyBinding::new("delete", Forget, Some("AbHomeList")),
     ]);
 }
