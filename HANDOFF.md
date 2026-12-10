@@ -1,7 +1,7 @@
 # HANDOFF : migration Tauri → GPUI, parité visuelle (étape 1b)
 
-État au 2026-12-09, fin de session. Branche locale `migration-gpui`, dernier commit `65148ff`. **Rien n'est poussé ni fusionné.**
-L'arbre de travail est propre, hormis ce fichier et `scripts/test/gpui-parity/`.
+État au 2026-12-10, fin de journée : étape 3 faite (§7 ter), reste en §8. Branche locale `migration-gpui`. **Rien n'est
+poussé ni fusionné.**
 
 Lire aussi `docs/migration-gpui.md` (le plan : étapes, décisions, mesures) et `CLAUDE.md` (règle des langues).
 
@@ -290,32 +290,62 @@ Tout est commité sur `migration-gpui` (rien de poussé). Ordre chronologique :
   restaurée par `git checkout -- <fichier>` aussitôt (fait pour `crates/core/src/app.rs`, `quote.rs`).
 - rust-analyzer démarre dans l'instance de test (jusqu'à 6 Go) : ajouter des `m:x,y` (attentes) avant de lire des résultats.
 
-## 8. Reste à faire (ordre conseillé, état au 2026-12-10)
+## 7 ter. Fait le 2026-12-10 (deux sessions) : fin de l'étape 3
 
-1. **Langage dans l'éditeur** (le plus visible pour l'auteur) : `group.rs:125` — corrections (code actions), renommer,
-   références, formater, aller à la définition, survol ; `problems.rs:290/296` (corrections listées inertes). Tauri :
-   `ui/src/lsp/*`, `src-tauri/src/lsp.rs`. `Project::ask(doc, method, params)` existe déjà pour les requêtes LSP.
-2. **Menu Exécuter** : lister `.absinthe/run.toml` (`shell.rs:458`), pas seulement les scripts détectés.
-3. **Débogage** (`chrome.rs:185`, `editor.toggleBreakpoint` de la palette) : crate `absinthe-dap` déjà en dépendance ;
-   Tauri `src-tauri/src/debug.rs`, `ui/src/debug/*`.
-4. **Agents** (`chrome.rs:241` disposition « Agents », `git_panel.rs:802` message de commit par agent, `problems.rs:242`,
-   `output.rs` sortie Agents) : crate `absinthe-agents` ; Tauri `ui/src/agents/*`.
-5. **Bases de données** (barre d'activités, `db*` de la palette) : crate `absinthe-db` ; Tauri `ui/src/db/*`.
-6. **SSH** (`home_dialogs.rs:191`, `docker_panel.rs:254`) ; **routes Next.js**, **panneau Cargo** (`cargo*` palette) ;
-   **extensions/plugins** (`settings/plugins.rs:91`, `general.rs:164`).
-7. Palette encore `Act::Pending` (`commands.rs`) : `tab.detach`, `shortcut.preview`, `editor.toggleBreakpoint`,
-   `settings.keybindingsFile`, `help`, `deps.check`, routes, debug*, cargo*, agents*, db*.
-8. Réglages : enregistrement des raccourcis (`settings/keys.rs:147`), Importer… avec aperçu (`general.rs:301`), modules
-   (`settings/modules.rs:107`), MCP (`settings/mcp.rs:55`), mises à jour (`settings/updates.rs:30`), agents
-   (`settings/agents.rs:97/131`), zoom de l'interface (`general.rs:277`).
-9. Git restant : annuler une écriture en cours (`git_panel.rs:560`), Git absent / trop ancien distingué
-   (`git_panel.rs:602`), MinGit.
-10. Divers : terminal « Ouvrir un terminal ici » dans le dossier (`explorer.rs:633`), Détacher un onglet
-    (`group.rs:89`, `tab_menu.rs:22`), sélection dans le diff (`diff_panel.rs:525`) et défilement horizontal
-    (`diff_panel.rs:841`), diff sans éditeur ouvert (`diff_panel.rs:439`).
-11. **Thème clair** à recomparer entièrement ; **animations** manquantes (survol 150 ms, fondu des dialogues et de la
-    palette, interrupteur 200 ms).
-12. Mettre à jour `docs/migration-gpui.md` (avancement) et la mémoire `project-state` / `gpui-migration`.
+Tout est commité sur `migration-gpui`, **rien n'est poussé**. Ordre chronologique :
+
+| Commit | Quoi |
+|---|---|
+| `6dccee9` | Langage dans l'éditeur : définition dans un autre fichier (F12, Ctrl+clic), corrections (Alt+Entrée), renommer (F2), références, formater, survol |
+| `0972480` | Menu Exécuter avec `.absinthe/run.toml` (autorisation, commande affichée), Enregistrer comme configuration |
+| `091ca0f` | Débogage (points d'arrêt, `launch.toml`, DAP js-debug, pile, variables, console, barre dans l'îlot) |
+| `0c28198` | Agents (sessions, conversation, permissions, propositions, règles, disposition Agents, sortie Agents) |
+| `867641c` | Bases de données (explorateur, connexions, console SQL, grille, historique, export, Redis, base de test Docker) |
+| `7d7ea8e` | Menu contextuel de l'éditeur comme Tauri ; menu des points d'arrêt |
+| `3bc6f9f` | SSH, panneau Cargo, routes Next.js |
+| `12cf1bf` | Extensions (Réglages › Plugins, installation, catalogues, thème de plugin, commandes et panneaux déclaratifs) |
+| `91e4c41` | Aide F1 (guide intégré, blocs de code affichés : **le bug Tauri signalé par l'auteur, les blocs de code absents de l'aide F1, n'existe pas ici** ; Tauri non corrigé), aperçus Markdown et Slint, Ouvrir un terminal ici |
+| `0a36a2b` | Complétion (Ctrl+Espace) et aide de signature |
+| `fee1d6c` | Détacher un onglet / l'envoyer vers une autre fenêtre |
+| `7b5b7a4` | Raccourcis de l'utilisateur : `keybindings.json` à chaud, table id → action (`keymap::targets`), enregistreur, conflits, Rétablir / Désactiver |
+| `76cca4a` | Importer des réglages (aperçu, programmes montrés, parties, confirmation) |
+| `9842111` | Modules : Mettre à jour, Installer, Revenir à la version livrée, Désinstaller (`fetch-servers.mjs` livré) |
+| `e5dd893` | Trousseau du système (`crates/app/src/secrets.rs`) ; clés d'API des agents et valeurs MCP au lancement ; Réglages › MCP complet |
+| `033fb9e` | Mots de passe des bases et secrets des extensions dans le trousseau ; **un serveur MCP ne lit que les secrets de son origine** (voir §9) |
+| `eecf566` | Vérifier les mises à jour des agents (registre npm, au clic, une fois par jour) |
+| `94cd248` | Git absent ou trop ancien (vue dédiée, MinGit pour l'IDE ou Git système, confirmés) ; Annuler une écriture Git |
+| `7466ab8` | Animations cscl-ui : entrée des modales, dialogues et palette (200 ms, fondu + 4 px), fond qui s'assombrit, menus 140 ms, interrupteur 200 ms (`ui::{quart, entrance, backdrop_in}`, élément `Knob`) |
+| `354559f` | Diff : défilement latéral (molette latérale ou Maj+molette, numéros fixes) ; un diff restauré n'est plus rouvert en double |
+| `4da26c4` | Agents arrêtés quand leur projet perd la confiance (`Shell::change_trust`, comme `announce` de Tauri) ; « Docker n'est pas démarré » sur l'accueil ; **`tip_with` écrasait `absolute()`** (lignes des projets récents trop hautes) |
+| `a0a2c58` | Worktree d'une session d'agent : badge, « Ouvrir la session de l'agent » |
+| `fe8f7bd` | Bloc à chasse fixe des dialogues pour les fichiers perdus (Git), la commande d'une dépendance, le JSON d'un conteneur |
+| `5befb12` | Date de l'historique SQL à l'heure locale |
+
+Thème clair : recomparé sur l'accueil, les Réglages et la fenêtre de projet (panneau Git) ; identique à Tauri.
+
+**Noms du trousseau** : l'app GPUI écrit sous `com.seoloon.absinthe.gpui`, les essais (avec `ABSINTHE_DATA_DIR`) sous
+`com.seoloon.absinthe.gpui.test`, jamais sous le service de Tauri (`shell.rs`, `shortcut:` : reprendre celui de Tauri à
+la livraison).
+
+**Outils ajoutés** : `shot.ps1` accepte `h:x,y,n` (molette latérale, à droite si n > 0).
+
+## 8. Reste à faire (état au 2026-12-10, fin de journée)
+
+Les ~75 `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des limites notées, pas des entrées
+manquantes. Les plus visibles :
+
+1. **Diff** : les côtés sont dessinés, pas des éditeurs : pas de sélection, copier ni rechercher (`diff_panel.rs`,
+   menu grisé) ; « Rejeter le bloc » sans éditeur ouvert écrit le fichier tout de suite (Tauri garde la modification
+   jusqu'à Ctrl+S). Les deux viennent ensemble si les côtés deviennent des éditeurs.
+2. **Texte non sélectionnable** : sortie, console de débogage, panneau Cargo (« Copier la sélection » grisé).
+3. **Console SQL non colorée** (pas de grammaire SQL dans le surligneur ; ajouter `tree-sitter-sequel`).
+4. **Survol** : pas de transition de 150 ms (GPUI change l'état de survol d'un coup) ; `scale(0.96)` des entrées absent.
+5. **Projets SSH** : ne s'ouvrent pas dans l'app GPUI (`home_dialogs.rs`).
+6. **Étape 4 (livraison)** : programme de mise à jour (`settings/updates.rs`, inerte : il installerait l'app Tauri),
+   zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier de config partagé avec
+   Tauri (`<config>` : `keybindings.json`, `mcp.toml`, `agents.toml` sont lus dans le dossier de données GPUI), service
+   du trousseau, installateurs, remesure de l'ADR 0006, puis réécriture de `docs/book` (mémoire
+   `mdbook-rewrite-after-migration` : seulement quand toute la migration est finie).
 
 ## 9. À signaler à l'auteur au rapport final (ce qu'il doit regarder)
 
@@ -323,8 +353,8 @@ Tout est commité sur `migration-gpui` (rien de poussé). Ordre chronologique :
   décider si on le garde dans le dépôt.
 - **Ses données dans l'instance Tauri de référence :** elle utilise son vrai dossier de données. Pendant les tests, `crates\core`
   a été ouvert et un projet de test non approuvé a été ouvert puis retiré de ses projets récents. Sa disposition a pu changer.
-- **Entrées inertes :** les entrées marquées `shortcut:` (~55) sont visibles mais inertes ou grisées tant que leur fonction n'est
-  pas portée.
+- **Entrées inertes :** il en reste peu (menu du diff : couper/copier/coller/rechercher ; Copier la sélection des sorties ;
+  mises à jour de l'app ; zoom). Les autres `shortcut:` (~75) sont des limites notées.
 - **Flou d'arrière-plan :** absent, GPUI n'a pas de flou d'arrière-plan.
 - **Erreurs de commit :** l'amend de `13b8cbd` (non poussé) et le commit `3f2f09b`, qui retire deux fichiers parasites.
 - **Liaison de touche :** la liaison Ctrl+² est une chaîne `.leak()` (fuite unique, voulue).
@@ -343,4 +373,12 @@ Tout est commité sur `migration-gpui` (rien de poussé). Ordre chronologique :
 - **Tests de la session 2026-12-10 dans le vrai dépôt :** une branche `bad;;name` créée par erreur puis supprimée ;
   `crates/core/src/app.rs` modifié par un remplacement de test puis restauré (`git checkout`). Vérifié propre.
 - **Référence Tauri :** le panneau Historique avait été ouvert dans l'instance Tauri (vraies données de l'auteur) pour
-  comparer ; un clic de fermeture a été envoyé, état non revérifié.
+  comparer ; un clic de fermeture a été envoyé, état non revérifié. Le 2026-12-10 : son aide F1 a été fermée, son thème
+  passé en clair **sans enregistrer** (attribut retiré ensuite), et l'onglet Réglages ouvert puis fermé dans `crates\core`.
+- **Faille Tauri non corrigée dans Tauri :** la résolution des secrets MCP de Tauri donne à un serveur n'importe quel
+  secret `mcp:` (un `.mcp.json` de dépôt peut demander la clé d'un autre projet). Corrigé dans GPUI seulement (`033fb9e`).
+- **Bug Tauri non corrigé dans Tauri :** l'aide F1 n'affiche pas les blocs de code (ex. le manifeste du chapitre 9) ;
+  l'aide GPUI les affiche.
+- **Non testé dans l'app :** une session d'agent dans un worktree (badge et menu), le mot de passe d'une base (pas de
+  serveur de base ici), l'arrêt des agents quand la confiance est retirée, Annuler une écriture Git, l'aperçu d'Importer
+  (dialogue de fichier natif).

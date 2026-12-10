@@ -138,6 +138,11 @@ Problèmes/Sortie. Le client de complétion de la phase 7 (`completion.ts`) est 
 **Étape 3 — Panneaux métier, un par un, du plus utilisé au moins utilisé :** git (le plus gros) → débogage → agents →
 base de données → docker → ssh → dépendances → modules/réglages avancés → plugins (selon décision 2).
 
+**Avancement étape 3** (2026-12-10 : faite) : Git (panneau, diff, historique, PR, remotes, Git absent, MinGit), débogage,
+agents, bases de données, Docker, SSH (hôtes, tunnels ; un projet sur un hôte SSH ne s'ouvre pas encore), dépendances,
+Cargo, routes Next.js, extensions (panneaux déclaratifs), Réglages complets (raccourcis enregistrables, import, modules,
+MCP, trousseau), aide F1, thème clair, animations. Détail par commit et ce qui reste : `HANDOFF.md` §7 ter et §8.
+
 **Étape 4 — Livraison.** Installateurs Windows/macOS + mise à jour signée, remesure complète des budgets de l'ADR 0006
 (Windows et Mac 8 Go), vérification de fidélité écran par écran, doc `docs/book` (captures, raccourcis), ADR 0012,
 retrait de `src-tauri/` et `ui/` seulement quand la parité est atteinte et validée par l'auteur.
