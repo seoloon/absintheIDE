@@ -439,6 +439,11 @@ impl Project {
         rx
     }
 
+    /// The document has a language server.
+    pub fn doc_has_servers(&self, doc: DocId) -> bool {
+        self.shell.doc_servers.lock().unwrap().get(&(self.workspace, doc)).is_some_and(|k| !k.is_empty())
+    }
+
     /// A request to each server of the document, the answers of those that gave one (in priority order).
     pub fn ask(&self, doc: DocId, method: &'static str, params: Value) -> impl std::future::Future<Output = Vec<Value>> + use<> {
         let keys = self.shell.doc_servers.lock().unwrap().get(&(self.workspace, doc)).cloned().unwrap_or_default();

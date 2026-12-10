@@ -654,8 +654,9 @@ impl Explorer {
         }
         let shown = path.to_path_buf();
         items.push(Entry::item(tr!("core.show_in_file_explorer"), move |_, cx| cx.reveal_path(&shown)).icon(IconName::FolderOpen));
-        // shortcut: the terminal starts in the project's root, not in this folder, until `TerminalPanel::open` takes a cwd.
-        items.push(Entry::item(tr!("fileTree.open_a_terminal_here"), |window, cx| window.dispatch_action(Box::new(crate::workbench::NewTerminal), cx)).icon(IconName::SquareTerminal));
+        let wb = crate::workbench::of_window(window, cx);
+        let here = dir.clone();
+        items.push(Entry::item(tr!("fileTree.open_a_terminal_here"), move |window, cx| drop(wb.update(cx, |w, cx| w.terminal_in(&here, window, cx)))).icon(IconName::SquareTerminal));
         if path != root {
             items.push(Entry::Separator);
             let (renamed, by) = (path.to_path_buf(), this.clone());

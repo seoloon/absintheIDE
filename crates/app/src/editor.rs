@@ -17,7 +17,7 @@ use gpui_kit::assets::IconName;
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
-actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint]);
+actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint, SlintPreview]);
 
 /// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base), Tauri's 16 px breakpoints column.
 const GUTTER_ICONS: f32 = 21. * 0.8;
@@ -280,9 +280,26 @@ fn language_name(path: &Path) -> String {
     name.to_string()
 }
 
+pub fn is_slint(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("slint"))
+}
+
+/// « Aperçu Slint » (`preview`) and « Valider (cargo check) » (the Cargo panel), in the editor's and the group's menus.
+pub fn slint_entries(ready: bool, restricted: bool, preview: impl Fn(&mut Window, &mut App) + 'static, window: &Window, cx: &App) -> Vec<crate::ui::menu::Entry> {
+    use crate::ui::menu::Entry;
+    use absinthe_i18n::tr;
+    let wb = crate::workbench::of_window(window, cx);
+    let check = tr!("editorPanel.validate_cargo_check");
+    vec![
+        Entry::item(tr!("editorPanel.slint_preview"), preview).icon(IconName::Eye).shortcut(crate::keymap::label("preview")).disabled(!ready),
+        Entry::item(if restricted { tr!("projectStore.restricted_label", label = check) } else { check.into() }, move |window, cx| drop(wb.update(cx, |w, cx| w.run_cargo("check", window, cx))))
+            .icon(IconName::Wrench)
+            .disabled(restricted),
+    ]
+}
+
 impl EditorPanel {
-    /// The Tauri editor's menu: clipboard, comment, breakpoint, language, Git, paths, reveal.
-    // shortcut: no « Aperçu Slint » / « Valider (cargo check) » section, until those are ported.
+    /// The Tauri editor's menu: clipboard, comment, breakpoint, language, Slint, Git, paths, reveal.
     fn menu_items(&self, window: &Window, cx: &App) -> Vec<crate::ui::menu::Entry> {
         use crate::keymap;
         use crate::ui::menu::Entry;
@@ -319,6 +336,10 @@ impl EditorPanel {
             items.push(lsp("definition", IconName::Crosshair, Box::new(gi::GoToDefinition)));
             items.push(lsp("references", IconName::Link, Box::new(FindReferences)));
             items.push(lsp("format", IconName::TextAlignStart, Box::new(FormatDocument)));
+        }
+        if is_slint(&self.path) {
+            items.push(Entry::Separator);
+            items.extend(slint_entries(self.has_servers(), !self.project.is_trusted(), act(Box::new(SlintPreview)), window, cx));
         }
         items.push(Entry::Separator);
         items.push(crate::workbench::compare_head_entry(self.path.clone(), window, cx));
@@ -597,6 +618,26 @@ impl EditorPanel {
     }
 
     /// Maj+F12 (`findReferences`): every reference of the symbol at the cursor, by file, under the code.
+    /// The document's language server is there (Slint's preview needs it).
+    pub fn has_servers(&self) -> bool {
+        self.doc.or(self.shared_doc.get()).is_some_and(|d| self.project.doc_has_servers(d))
+    }
+
+    /// `showSlintPreview`: slint-lsp opens its preview window on the document.
+    fn slint_preview(&mut self, _: &SlintPreview, window: &mut Window, cx: &mut Context<Self>) {
+        use absinthe_i18n::tr;
+        let Some(doc) = self.doc.or(self.shared_doc.get()).filter(|d| self.project.doc_has_servers(*d)) else {
+            return crate::ui::dialog::fail(tr!("editorPanel.slint_preview_unavailable_no_slint"), window, cx);
+        };
+        let asked = self.project.ask(doc, "workspace/executeCommand", serde_json::json!({ "command": "slint/showPreview", "arguments": [absinthe_lsp::uri::path_to_uri(&self.path), ""] }));
+        cx.spawn_in(window, async move |_, cx| {
+            if asked.await.is_empty() {
+                cx.update(|window, cx| crate::ui::dialog::fail(tr!("extensions.cannot_preview_slint"), window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
     fn find_references(&mut self, _: &FindReferences, window: &mut Window, cx: &mut Context<Self>) {
         let Some((doc, mut params, _, _)) = self.ask_params(cx) else { return };
         params["context"] = serde_json::json!({ "includeDeclaration": true });
@@ -774,6 +815,7 @@ impl Render for EditorPanel {
             .on_action(cx.listener(Self::format))
             .on_action(cx.listener(Self::rename))
             .on_action(cx.listener(Self::find_references))
+            .on_action(cx.listener(Self::slint_preview))
             .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
                 let line = this.state.read(cx).cursor_position().line + 1;
                 crate::debug::toggle(&this.project, &this.path, line);

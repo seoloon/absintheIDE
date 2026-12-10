@@ -23,6 +23,8 @@ struct Open {
     padding: f32,
     /// cscl-ui `CommandPalette`'s modal: 8 % of the window from the top, no × (Escape and the backdrop close it).
     top: bool,
+    /// Its × (the help has its own « Fermer »).
+    cross: bool,
 }
 
 #[derive(Default)]
@@ -34,14 +36,22 @@ impl Global for Stack {}
 pub fn open(view: AnyView, width: f32, padding: f32, window: &mut Window, cx: &mut App) {
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
-    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding, top: false });
+    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding, top: false, cross: true });
+    cx.refresh_windows();
+}
+
+/// `open` without the ×, nor padding: the view draws all of the panel.
+pub fn open_bare(view: AnyView, width: f32, window: &mut Window, cx: &mut App) {
+    let focus = cx.focus_handle();
+    window.focus(&focus, cx);
+    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding: 0., top: false, cross: false });
     cx.refresh_windows();
 }
 
 /// `open` as `CommandPalette` does: near the top, without ×; the view focuses its own field.
 pub fn open_top(view: AnyView, width: f32, window: &mut Window, cx: &mut App) {
     let focus = cx.focus_handle();
-    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding: 0., top: true });
+    cx.default_global::<Stack>().0.push(Open { window: window.window_handle(), view, focus, width, padding: 0., top: true, cross: false });
     cx.refresh_windows();
 }
 
@@ -91,7 +101,7 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .p(px(o.padding))
         .shadow(style::tokens(cx).shadow_float())
         .child(o.view.clone())
-        .when(!o.top, |s| s.child(close_button));
+        .when(o.cross, |s| s.child(close_button));
     let top = o.top.then(|| window.viewport_size().height * 0.08);
     Some(
         deferred(

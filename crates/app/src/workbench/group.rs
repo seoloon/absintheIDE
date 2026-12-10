@@ -115,7 +115,25 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     };
     let g = group.clone();
     let focus = active.focus_handle(cx);
-    let more = move |_: &mut Window, _: &mut App| {
+    let file = active.view().downcast::<crate::editor::EditorPanel>().ok().map(|e| (e.read(cx).path().to_path_buf(), e.read(cx).has_servers()));
+    let path = file.as_ref().map(|f| f.0.clone()).unwrap_or_default();
+    let (rust, slint, slint_ready) = (
+        editor && (path.extension().is_some_and(|e| e == "rs") || path.file_name().is_some_and(|n| n == "Cargo.toml")),
+        editor && crate::editor::is_slint(&path),
+        file.as_ref().is_some_and(|f| f.1),
+    );
+    let wb = super::of_window(window, cx);
+    let restricted = wb.upgrade().is_some_and(|w| w.read(cx).restricted);
+    let slint_preview = {
+        let f = focus.clone();
+        move |window: &mut Window, cx: &mut App| {
+            window.focus(&f, cx);
+            f.dispatch_action(&crate::editor::SlintPreview, window, cx);
+        }
+    };
+    let more_slint = slint_preview.clone();
+    let more_wb = wb.clone();
+    let more = move |window: &mut Window, cx: &mut App| {
         let mut items = Vec::new();
         if editor {
             let f = focus.clone();
@@ -137,6 +155,17 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
             items.push(Entry::item(tr!("keymap.find_references"), run(Box::new(crate::editor::FindReferences))).icon(IconName::Link).shortcut(crate::keymap::label("references")));
             items.push(Entry::item(tr!("keymap.format_document"), run(Box::new(crate::editor::FormatDocument))).icon(IconName::TextAlignStart).shortcut(crate::keymap::label("format")));
             items.push(Entry::Separator);
+            // The project's Cargo build (its panel shows the output); also on « Cargo »'s own bar.
+            if rust {
+                let (wb, title) = (more_wb.clone(), crate::keymap::title("cargoBuild"));
+                let label = if restricted { tr!("projectStore.restricted_label", label = title) } else { title };
+                items.push(Entry::item(label, move |window, cx| drop(wb.update(cx, |w, cx| w.run_cargo("build", window, cx)))).icon(IconName::Hammer).shortcut(crate::keymap::label("cargoBuild")).disabled(restricted));
+                items.push(Entry::Separator);
+            }
+            if slint {
+                items.extend(crate::editor::slint_entries(slint_ready, restricted, more_slint.clone(), window, cx));
+                items.push(Entry::Separator);
+            }
         }
         items.push(Entry::item(tr!("groupActions.split_down"), split(Placement::Bottom)).icon(IconName::Rows2).disabled(!can_split));
         items.push(Entry::Separator);
@@ -151,7 +180,15 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
         items.push(Entry::item(tr!("groupActions.close_all_tabs"), move |window, cx| all.iter().for_each(|id| g2.close(*id, window, cx))).icon(IconName::SquareX));
         items
     };
+    let md = editor && super::preview::is_markdown(&path);
     row
+        .when(md, |r| {
+            let (wb, path) = (wb.clone(), path.clone());
+            r.child(button("preview", IconName::Eye, tr!("groupActions.open_preview").into(), Some(crate::keymap::label("preview")), false, cx).on_click(move |_, window, cx| drop(wb.update(cx, |w, cx| w.open_preview(path.clone(), window, cx)))))
+        })
+        .when(slint, |r| {
+            r.child(button("slint-preview", IconName::Eye, tr!("groupActions.slint_preview").into(), Some(crate::keymap::label("preview")), !slint_ready, cx).when(slint_ready, |b| b.on_click(move |_, window, cx| slint_preview(window, cx))))
+        })
         .child(button("split", IconName::Columns2, tr!("groupActions.split_right").into(), None, !can_split, cx).when(can_split, |b| {
             let right = split(Placement::Right);
             b.on_click(move |_, window, cx| right(window, cx))

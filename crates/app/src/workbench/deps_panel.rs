@@ -210,7 +210,7 @@ impl DepsPanel {
         .detach();
     }
 
-    fn check(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn check(&mut self, cx: &mut Context<Self>) {
         let Some(project) = self.project(cx) else { return };
         let (listing, crates) = (project.deps_list(), self.crates.clone());
         self.checking = Some(cx.spawn(async move |this, cx| {

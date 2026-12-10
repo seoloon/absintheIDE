@@ -745,6 +745,7 @@ impl Render for Home {
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(window, cx)))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| windows::open_home(this.shell.clone(), cx)))
             .on_action(cx.listener(|this, _: &Settings, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))
+            .on_action(|_: &crate::help::ShowHelp, window, cx| crate::help::open(window, cx))
             .relative()
             .size_full()
             .flex()

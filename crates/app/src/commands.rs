@@ -105,6 +105,14 @@ pub enum Act {
     Plugin(&'static str),
     /// « Ouvrir le panneau … » of a plugin: plugin, panel.
     PluginPanel(&'static str, &'static str),
+    /// « Aperçu Markdown / Slint ».
+    Preview,
+    /// « Aide » (F1).
+    Help,
+    /// « Ouvrir keybindings.json ».
+    KeybindingsFile,
+    /// « Dépendances : vérifier les mises à jour ».
+    DepsCheck,
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -157,7 +165,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(file, "file.goToLine", None, tr!("builtin.file").to_string(), L(I::ArrowDownToLine), Some("goToLine"), Act::Palette("all", ":"));
     add(true, "file.quickOpen", None, tr!("builtin.file").to_string(), L(I::FileSearch), Some("quickOpen"), Act::Palette("files", ""));
     add(true, "palette.commands", None, "Palette".into(), L(I::Command), Some("commands"), Act::Palette("commands", ""));
-    add(is_preview(&ctx.file), "shortcut.preview", None, tr!("builtin.file").to_string(), L(I::Eye), Some("preview"), pending);
+    add(is_preview(&ctx.file), "shortcut.preview", None, tr!("builtin.file").to_string(), L(I::Eye), Some("preview"), Act::Preview);
     add(file, "file.reveal", Some(tr!("builtin.reveal_in_the_ide_explorer").to_string()), tr!("builtin.file").to_string(), L(I::ListTree), None, Act::Reveal);
     add(file, "file.revealOs", Some(tr!("builtin.reveal_in_the_system_file").to_string()), tr!("builtin.file").to_string(), L(I::FolderOpen), None, Act::RevealOs);
     add(file, "file.copyPath", Some(tr!("builtin.copy_file_path").to_string()), tr!("builtin.file").to_string(), L(I::Copy), None, Act::CopyPath);
@@ -183,11 +191,11 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "shortcut.newTerminal", None, "Terminal".into(), L(I::SquareTerminal), Some("newTerminal"), Act::NewTerminal);
     add(true, "shortcut.settings", None, tr!("builtin.settings").to_string(), L(I::Settings2), Some("settings"), Act::Settings(crate::settings::Tab::General));
     add(true, "settings.keys", Some(tr!("builtin.settings_shortcuts").to_string()), tr!("builtin.settings").to_string(), L(I::Keyboard), None, Act::Settings(crate::settings::Tab::Keys));
-    add(true, "settings.keybindingsFile", Some(tr!("builtin.open_keybindings_json").to_string()), tr!("builtin.settings").to_string(), L(I::FileBraces), None, pending);
+    add(true, "settings.keybindingsFile", Some(tr!("builtin.open_keybindings_json").to_string()), tr!("builtin.settings").to_string(), L(I::FileBraces), None, Act::KeybindingsFile);
     add(true, "settings.updates", Some(tr!("builtin.check_for_updates").to_string()), tr!("builtin.settings").to_string(), L(I::CircleArrowUp), None, Act::Settings(crate::settings::Tab::Updates));
     add(true, "settings.security", Some(tr!("builtin.settings_security").to_string()), tr!("builtin.settings").to_string(), L(I::ShieldCheck), None, Act::Settings(crate::settings::Tab::Security));
     add(true, "shortcut.pluginsPanel", None, tr!("builtin.settings").to_string(), L(I::Package), Some("pluginsPanel"), Act::Settings(crate::settings::Tab::Plugins));
-    add(true, "shortcut.help", None, tr!("builtin.settings").to_string(), L(I::CircleQuestionMark), Some("help"), pending);
+    add(true, "shortcut.help", None, tr!("builtin.settings").to_string(), L(I::CircleQuestionMark), Some("help"), Act::Help);
     add(true, "help.diagnostics", Some(tr!("builtin.create_a_diagnostic_bundle").to_string()), tr!("builtin.settings").to_string(), L(I::FileSearch), None, Act::Diagnostics);
     add(true, "help.logs", Some(tr!("builtin.open_the_logs_folder").to_string()), tr!("builtin.settings").to_string(), L(I::FolderOpen), None, Act::Logs);
     add(true, "view.files", Some(tr!("builtin.explorer").to_string()), tr!("builtin.view").to_string(), L(I::Files), None, Act::Explorer);
@@ -196,7 +204,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "shortcut.dockerPanel", None, tr!("builtin.view").to_string(), L(I::Container), Some("dockerPanel"), Act::Docker);
     add(true, "shortcut.dbPanel", None, tr!("builtin.view").to_string(), L(I::Database), Some("dbPanel"), Act::Db("toggle"));
     add(true, "db.console", Some(tr!("builtin.databases_new_sql_console").to_string()), tr!("builtin.databases").to_string(), L(I::Database), None, Act::Db("console"));
-    add(!ctx.restricted, "deps.check", Some(tr!("builtin.dependencies_check_for_updates").to_string()), tr!("builtin.dependencies").to_string(), L(I::CloudDownload), None, pending);
+    add(!ctx.restricted, "deps.check", Some(tr!("builtin.dependencies_check_for_updates").to_string()), tr!("builtin.dependencies").to_string(), L(I::CloudDownload), None, Act::DepsCheck);
     add(true, "shortcut.problems", None, tr!("builtin.view").to_string(), L(I::CircleAlert), Some("problems"), Act::Problems);
     add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, Act::Output(None));
     add(true, "view.routes", Some(tr!("builtin.next_js_routes").to_string()), tr!("builtin.view").to_string(), L(I::Route), None, Act::Routes);

@@ -37,8 +37,7 @@ impl Keys {
     }
 
     fn file(&self) -> std::path::PathBuf {
-        // shortcut: the GPUI app keeps `keybindings.json` in its data folder (the Tauri app in `<config>`); move it with the config.
-        self.shell.store.data_dir().join(KEYBINDINGS)
+        file(&self.shell)
     }
 
     fn read_user(&mut self) {
@@ -46,16 +45,8 @@ impl Keys {
         self.user = map.keys().cloned().collect();
     }
 
-    /// « Ouvrir keybindings.json »: the file itself (`{}` when there is none yet), in the system's editor.
     fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let file = self.file();
-        if !file.exists() {
-            if let Err(e) = std::fs::write(&file, "{}\n") {
-                dialog::fail(e, window, cx);
-                return;
-            }
-        }
-        cx.open_with_system(&file);
+        open_file(&self.shell, window, cx);
     }
 
     /// « Tout rétablir », after a confirmation: the file emptied.
@@ -85,6 +76,23 @@ impl Keys {
         })
         .detach();
     }
+}
+
+fn file(shell: &Shell) -> std::path::PathBuf {
+    // shortcut: the GPUI app keeps `keybindings.json` in its data folder (the Tauri app in `<config>`); move it with the config.
+    shell.store.data_dir().join(KEYBINDINGS)
+}
+
+/// « Ouvrir keybindings.json » (here and in the palette): the file itself (`{}` when there is none yet), in the system's editor.
+pub fn open_file(shell: &Shell, window: &mut Window, cx: &mut App) {
+    let file = file(shell);
+    if !file.exists() {
+        if let Err(e) = std::fs::write(&file, "{}\n") {
+            dialog::fail(e, window, cx);
+            return;
+        }
+    }
+    cx.open_with_system(&file);
 }
 
 /// `ShortcutRecorder` at rest: 8 px radius, 12 px inside, 12 px muted text (the text color on hover), 112 px at least.

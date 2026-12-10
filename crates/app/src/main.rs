@@ -7,6 +7,7 @@ mod lsp_actions;
 mod commands;
 mod editor;
 mod explorer;
+mod help;
 mod home;
 mod home_dialogs;
 mod output;
@@ -169,6 +170,7 @@ fn main() {
         workbench::history_bind_keys(cx);
         palette::bind_keys(cx);
         home::bind_keys(cx);
+        help::bind_keys(cx);
         ui::menu::bind_keys(cx);
         ui::dialog::bind_keys(cx);
         ui::modal::bind_keys(cx);

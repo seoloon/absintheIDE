@@ -26,6 +26,7 @@ mod agents;
 mod cargo;
 mod db;
 mod routes;
+mod preview;
 mod plugins;
 pub(crate) use plugins::{document_event as plugin_document_event, menu as plugin_menu};
 mod branches;
@@ -57,7 +58,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent, ShowDb, CargoBuild]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent, ShowDb, CargoBuild, Preview]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -213,6 +214,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-d", ShowDb, Some("Workbench")),
         KeyBinding::new("ctrl-shift-k", AskAgent, Some("Workbench")),
         KeyBinding::new("ctrl-f9", CargoBuild, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-v", Preview, Some("Workbench")),
     ]);
     // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
     if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
@@ -352,11 +354,12 @@ pub fn init(cx: &mut App) {
     db::register(cx);
     cargo::register(cx);
     routes::register(cx);
+    preview::register(cx);
     plugins::register(cx);
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
-        match TerminalPanel::open(&project, cx) {
+        match TerminalPanel::open(&project, &project.root, cx) {
             Ok(panel) => handle(panel),
             Err(e) => handle(cx.new(|cx| Notice(e.into(), cx.focus_handle()))),
         }
@@ -619,8 +622,14 @@ impl Workbench {
     }
 
     fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
+        let root = self.project.root.clone();
+        self.terminal_in(&root, window, cx);
+    }
+
+    /// A new terminal in `dir` (« Ouvrir un terminal ici » of the explorer).
+    pub(crate) fn terminal_in(&mut self, dir: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let project = self.project.clone();
-        match TerminalPanel::open(&project, cx) {
+        match TerminalPanel::open(&project, dir, cx) {
             Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx),
             Err(e) => window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("terminal.cannot_start_the_shell")), cx),
         }
@@ -979,6 +988,27 @@ impl Workbench {
             Act::Untrust => self.revoke_trust(window, cx),
             Act::NextTab => self.cycle_tab(1, window, cx),
             Act::PrevTab => self.cycle_tab(-1, window, cx),
+            Act::Help => crate::help::open(window, cx),
+            // Workbench.tsx's `preview`: Markdown to the right, or slint-lsp's window (nothing in other tabs).
+            Act::Preview => {
+                if let Some(f) = file {
+                    if crate::editor::is_slint(&f) {
+                        if let Some(p) = &active {
+                            p.focus_handle(cx).dispatch_action(&crate::editor::SlintPreview, window, cx);
+                        }
+                    } else {
+                        self.open_preview(f, window, cx);
+                    }
+                }
+            }
+            Act::KeybindingsFile => crate::settings::keys::open_file(self.project.shell(), window, cx),
+            Act::DepsCheck => {
+                self.show_deps(window, cx);
+                if let Some(panel) = self.deps_panel.borrow().as_ref().and_then(|(_, p)| p.upgrade()) {
+                    // After the panel's own first listing (deferred in its `new`).
+                    cx.defer(move |cx| panel.update(cx, |p, cx| p.check(cx)));
+                }
+            }
             Act::Pending => {}
         }
     }
@@ -1705,6 +1735,8 @@ impl Render for Workbench {
             .key_context("Workbench")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::new_terminal))
+            .on_action(|_: &crate::help::ShowHelp, window, cx| crate::help::open(window, cx))
+            .on_action(cx.listener(|this, _: &Preview, window, cx| this.run_act(crate::commands::Act::Preview, window, cx)))
             .on_action(cx.listener(Self::open_folder))
             .on_action(cx.listener(|this, _: &CommandPalette, window, cx| this.open_palette("all", "", window, cx)))
             .on_action(cx.listener(|this, _: &QuickOpen, window, cx| this.open_palette("files", "", window, cx)))

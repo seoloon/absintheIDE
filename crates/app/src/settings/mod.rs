@@ -17,7 +17,7 @@ use crate::ui::icon;
 mod agents;
 pub mod diagnostics;
 mod general;
-mod keys;
+pub mod keys;
 mod mcp;
 mod modules;
 pub use modules::state_label;

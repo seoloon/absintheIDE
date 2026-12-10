@@ -74,10 +74,10 @@ pub struct TerminalPanel {
 }
 
 impl TerminalPanel {
-    /// Starts a shell in the project's folder and shows it.
-    pub fn open(project: &Project, cx: &mut App) -> Result<Entity<Self>, String> {
+    /// Starts a shell in `cwd` (a folder of the project) and shows it.
+    pub fn open(project: &Project, cwd: &std::path::Path, cx: &mut App) -> Result<Entity<Self>, String> {
         let terminals = project.shell().terminals.clone();
-        let id = terminals.spawn(project.workspace, None, true, &project.root, 80, 24)?;
+        let id = terminals.spawn(project.workspace, None, true, cwd, 80, 24)?;
         Ok(cx.new(|cx| Self::attach(terminals, id, cx)))
     }
 
