@@ -27,7 +27,7 @@ use std::collections::HashMap;
 mod debug;
 pub use debug::{project_path, DebugStart, LaunchState};
 mod agents;
-pub use agents::{AgentEvent, AgentsError, Answer};
+pub use agents::{mcp_project_scope, AgentEvent, AgentsError, Answer};
 pub mod db;
 mod cargo;
 mod ssh;

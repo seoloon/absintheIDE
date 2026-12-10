@@ -46,10 +46,6 @@ pub(super) struct Dbs {
     open: tokio::sync::Mutex<HashMap<String, Live>>,
     /// Serialises the read-modify-write of the connections file.
     file: Mutex<()>,
-    /// shortcut: the passwords typed in this app live in memory for the session (never on disk): the system keychain
-    /// (`Secrets` of the Tauri app) is not ported, so a password saved by the Tauri app is not read here. Port
-    /// `src-tauri/src/secrets.rs` with the agents' keys.
-    passwords: Mutex<HashMap<String, String>>,
     reaper: AtomicBool,
     listeners: Mutex<Vec<UnboundedSender<()>>>,
 }
@@ -277,6 +273,18 @@ impl Shell {
         self.db_profiles().await?.into_iter().find(|p| p.id == id).ok_or_else(|| tr!("rs.app.db.unknown_connection").to_string())
     }
 
+    /// The saved password of connection `id` (the credential store, read off the async threads).
+    async fn db_password(&self, id: &str) -> Result<Option<String>, String> {
+        let (store, name) = (self.secrets.clone(), secret_name(id));
+        tokio::task::spawn_blocking(move || store.get(&name)).await.map_err(|e| e.to_string())?
+    }
+
+    /// Saves (or forgets, with `""`) the password of connection `id` in the credential store; its reference for the file.
+    async fn db_set_password(&self, id: &str, password: &str) -> Result<Option<String>, String> {
+        let (store, name, pw) = (self.secrets.clone(), secret_name(id), password.to_string());
+        tokio::task::spawn_blocking(move || if pw.is_empty() { store.delete(&name).map(|()| None) } else { store.set(&name, &pw).map(|()| Some(name)) }).await.map_err(|e| e.to_string())?
+    }
+
     /// The open connection `id`, opened now if it was not.
     async fn db_session(&self, id: &str) -> Result<Opened, String> {
         if let Some(l) = self.db.open.lock().await.get_mut(id) {
@@ -284,7 +292,7 @@ impl Shell {
             return Ok(l.opened.clone());
         }
         let p = self.db_profile(id).await?;
-        let pw = self.db.passwords.lock().unwrap().get(id).cloned();
+        let pw = self.db_password(id).await?;
         let opened = connect(&p, pw.as_deref()).await?;
         self.db.open.lock().await.insert(id.to_string(), Live { opened: opened.clone(), last: Instant::now() });
         self.db_changed();
@@ -315,12 +323,13 @@ impl Shell {
             profile::save(&path, &all)?;
         }
         let mut open = self.db.open.lock().await;
-        let mut passwords = self.db.passwords.lock().unwrap();
         for id in ids {
             open.remove(id);
-            passwords.remove(id);
         }
-        drop((open, passwords));
+        drop(open);
+        for id in ids {
+            self.db_set_password(id, "").await?;
+        }
         self.db_changed();
         Ok(())
     }
@@ -374,9 +383,7 @@ impl Project {
         self.db_task(async move {
             let profiles = shell.db_profiles().await?;
             let connected = shell.db.open.lock().await.keys().cloned().collect();
-            let known = shell.db.passwords.lock().unwrap();
-            let with_secret = profiles.iter().filter(|p| known.contains_key(&p.id)).map(|p| p.id.clone()).collect();
-            drop(known);
+            let with_secret = profiles.iter().filter(|p| p.secret.is_some()).map(|p| p.id.clone()).collect();
             Ok(DbList { profiles, connected, with_secret })
         })
     }
@@ -394,10 +401,8 @@ impl Project {
             if !profile.id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
                 return Err(tr!("rs.app.db.connection_identifier_refused").into());
             }
-            match password {
-                Some(pw) if pw.is_empty() => drop(shell.db.passwords.lock().unwrap().remove(&profile.id)),
-                Some(pw) => drop(shell.db.passwords.lock().unwrap().insert(profile.id.clone(), pw)),
-                None => {}
+            if let Some(pw) = password {
+                profile.secret = shell.db_set_password(&profile.id, &pw).await?;
             }
             let path = shell.db_dir().join("connections.toml");
             {
@@ -426,7 +431,10 @@ impl Project {
     pub fn db_test(&self, profile: Profile, password: Option<String>) -> impl std::future::Future<Output = Result<String, String>> + use<> {
         let shell = self.shell.clone();
         self.db_task(async move {
-            let pw = password.filter(|p| !p.is_empty()).or_else(|| shell.db.passwords.lock().unwrap().get(&profile.id).cloned());
+            let pw = match password.filter(|p| !p.is_empty()) {
+                Some(pw) => Some(pw),
+                None => shell.db_password(&profile.id).await?,
+            };
             let started = Instant::now();
             match connect(&profile, pw.as_deref()).await? {
                 Opened::Sql(s) => {
@@ -657,7 +665,7 @@ impl Project {
         let shell = self.shell.clone();
         self.db_task(async move {
             let p = shell.db_profile(&id).await?;
-            let pw = shell.db.passwords.lock().unwrap().get(&id).cloned();
+            let pw = shell.db_password(&id).await?;
             Ok(connection_url(&p, pw.as_deref()))
         })
     }
@@ -758,7 +766,7 @@ impl Project {
                     Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
                 }
             }
-            shell.db.passwords.lock().unwrap().insert(p.id.clone(), pw);
+            p.secret = shell.db_set_password(&p.id, &pw).await?;
             let path = shell.db_dir().join("connections.toml");
             {
                 let _guard = shell.db.file.lock().map_err(|e| e.to_string())?;
@@ -853,4 +861,9 @@ mod tests {
         (p.host, p.port, p.user, p.database) = (Some("h".into()), Some(5432), Some("u".into()), Some("d".into()));
         assert_eq!(connection_url(&p, Some("p@ss")), "postgresql://u:p%40ss@h:5432/d");
     }
+}
+
+/// The credential store's name of a connection's password (as the Tauri app names it).
+pub fn secret_name(id: &str) -> String {
+    format!("db/{id}")
 }

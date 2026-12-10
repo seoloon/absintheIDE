@@ -78,7 +78,11 @@ impl Mcp {
 
     /// « Ajouter » (`server` `None`) or edit a server, in its form.
     fn edit(&mut self, server: Option<McpServer>, window: &mut Window, cx: &mut Context<Self>) {
-        let (list, scope) = (cx.weak_entity(), if self.project { "project" } else { "user" });
+        let scope = match (&self.root, self.project) {
+            (Some(root), true) => crate::shell::mcp_project_scope(root),
+            _ => "user".into(),
+        };
+        let list = cx.weak_entity();
         let form = cx.new(|cx| McpForm::new(list, server, scope, window, cx));
         modal::open(form.clone().into(), 480., 24., window, cx);
         // After the modal, which takes the focus for itself.
@@ -266,7 +270,8 @@ fn from_lines(text: &str, scope: &str, server: &str, old: Option<&BTreeMap<Strin
 pub struct McpForm {
     list: WeakEntity<Mcp>,
     initial: Option<McpServer>,
-    scope: &'static str,
+    /// `user`, or the project's (`mcp_project_scope`): the secrets' names start with it.
+    scope: String,
     http: bool,
     name: Entity<InputState>,
     command: Entity<InputState>,
@@ -277,7 +282,7 @@ pub struct McpForm {
 }
 
 impl McpForm {
-    fn new(list: WeakEntity<Mcp>, initial: Option<McpServer>, scope: &'static str, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(list: WeakEntity<Mcp>, initial: Option<McpServer>, scope: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let http = matches!(initial.as_ref().map(|s| &s.transport), Some(Transport::Http { .. }));
         let (command, args, url) = match initial.as_ref().map(|s| &s.transport) {
             Some(Transport::Stdio { command, args, .. }) => (command.clone(), args.join(" "), String::new()),
@@ -310,7 +315,7 @@ impl McpForm {
         }
         let name = Self::value(&self.name, cx);
         let old = self.initial.as_ref().map(|s| describe(s).1);
-        let (map, secrets) = from_lines(&self.vars.read(cx).value(), self.scope, &name, old.filter(|_| self.http == matches!(self.initial.as_ref().map(|s| &s.transport), Some(Transport::Http { .. }))));
+        let (map, secrets) = from_lines(&self.vars.read(cx).value(), &self.scope, &name, old.filter(|_| self.http == matches!(self.initial.as_ref().map(|s| &s.transport), Some(Transport::Http { .. }))));
         // shortcut: arguments split on spaces (no quoting), enough for `npx -y package`; a path with a space goes in `command`.
         let transport = if self.http {
             Transport::Http { url: Self::value(&self.url, cx), headers: map }

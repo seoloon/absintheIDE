@@ -310,8 +310,18 @@ impl Host for AppHost {
         self.shell.rt.handle().block_on(read(request))
     }
 
-    // shortcut: no `secret`/`set_secret` (the system keychain is not ported to the GPUI app, see `shell/db.rs`): a plugin
-    // asking gets « keychain unavailable ». Port with `src-tauri/src/secrets.rs`.
+    /// A plugin's secret, under its own service (the plugin's), never another's. Called from a blocking thread.
+    fn secret(&self, service: &str, name: &str) -> Result<Option<String>, String> {
+        crate::secrets::Secrets::system(service, None).get(name)
+    }
+
+    fn set_secret(&self, service: &str, name: &str, value: Option<&str>) -> Result<(), String> {
+        let secrets = crate::secrets::Secrets::system(service, None);
+        match value {
+            Some(v) => secrets.set(name, v),
+            None => secrets.delete(name),
+        }
+    }
 }
 
 impl Shell {

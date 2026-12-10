@@ -667,7 +667,16 @@ async fn launch_values(shell: &Arc<Shell>, adapter: &dyn AgentAdapter, root: &Pa
         let file = std::fs::read_to_string(root.join(".absinthe").join("mcp.toml")).ok();
         let trusted = matches!(repo_config::check(&shell.store, &root), repo_config::ConfigTrust::Trusted);
         let loaded = absinthe_agents::mcp::load(global.as_deref(), file.as_deref(), trusted)?;
-        let (mcp, missing) = absinthe_agents::mcp::resolve(&loaded.servers, &|key| shell.secrets.get(key).ok().flatten());
+        // Each server reads only the secrets of its own list: a repository's file must not hand the user's own servers'
+        // values, another project's or an agent's API key to a program it names.
+        let ours: Vec<String> = file.as_deref().filter(|_| trusted).and_then(|t| absinthe_agents::mcp::parse(t).ok()).unwrap_or_default().into_iter().map(|s| s.name).collect();
+        let (mut mcp, mut missing) = (Vec::new(), Vec::new());
+        for server in &loaded.servers {
+            let prefix = format!("mcp:{}:", if ours.contains(&server.name) { mcp_project_scope(&root) } else { "user".into() });
+            let (given, left) = absinthe_agents::mcp::resolve(std::slice::from_ref(server), &|key| key.starts_with(&prefix).then(|| shell.secrets.get(key).ok().flatten()).flatten());
+            mcp.extend(given);
+            missing.extend(left);
+        }
         if !missing.is_empty() || !loaded.unconfirmed.is_empty() {
             tracing::warn!("MCP : serveurs non donnés à la session — secret absent : {missing:?} ; fichier du projet non confirmé : {:?}", loaded.unconfirmed);
         }
@@ -675,4 +684,23 @@ async fn launch_values(shell: &Arc<Shell>, adapter: &dyn AgentAdapter, root: &Pa
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The scope of a project's MCP secrets (`project:<id>`): the credential names a project's servers may read are its own,
+/// not another project's. The id is the FNV-1a hash of its canonical folder.
+pub fn mcp_project_scope(root: &Path) -> String {
+    let path = canonical(root);
+    let hash = path.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("project:{hash:016x}")
+}
+
+#[cfg(test)]
+mod scope_tests {
+    #[test]
+    fn a_project_scope_is_its_own() {
+        let a = super::mcp_project_scope(std::path::Path::new("C:/a"));
+        assert!(a.starts_with("project:") && a.len() == "project:".len() + 16);
+        assert_ne!(a, super::mcp_project_scope(std::path::Path::new("C:/b")));
+        assert_eq!(a, super::mcp_project_scope(std::path::Path::new("C:/a")));
+    }
 }
