@@ -16,7 +16,8 @@ use gpui_kit::*;
 
 use super::{add, handle, Restoring, Workbench, BOTTOM_HEIGHT};
 use crate::shell::CargoEvent;
-use crate::ui::menu::{self, Entry};
+use crate::ui::log_view::{self, LogView};
+use crate::ui::menu::Entry;
 use crate::ui::{icon, Side, Tipped as _};
 
 type Slot = Rc<RefCell<Option<(PanelId, WeakEntity<CargoPanel>)>>>;
@@ -35,7 +36,7 @@ pub(super) fn register(cx: &mut App) {
     register_panel(cx, "cargo", |_, window, cx| {
         let wb = cx.global::<Restoring>().workbench.clone();
         let project = cx.global::<Restoring>().project.clone();
-        let panel = cx.new(|cx| CargoPanel::new(wb, project, cx));
+        let panel = cx.new(|cx| CargoPanel::new(wb, project, window, cx));
         *slot(window, cx).borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
@@ -50,7 +51,7 @@ impl Workbench {
             return self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
         }
         let (wb, project) = (cx.weak_entity(), self.project.clone());
-        let panel = cx.new(|cx| CargoPanel::new(wb, project, cx));
+        let panel = cx.new(|cx| CargoPanel::new(wb, project, window, cx));
         *s.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
     }
@@ -93,11 +94,9 @@ pub struct CargoPanel {
     run: Option<CargoRun>,
     /// What the view shows, as cargo printed it (its last 256 KiB, as the core keeps).
     output: String,
-    /// `output` as styled text, made again when it changes.
-    styled: Option<(SharedString, Vec<(Range<usize>, HighlightStyle)>)>,
-    scroll: ScrollHandle,
-    /// Follows the end unless the user scrolled up.
-    at_end: bool,
+    log: LogView,
+    /// `output` changed since the log view last showed it.
+    fresh: bool,
     focus: FocusHandle,
     _following: Task<()>,
 }
@@ -105,7 +104,7 @@ pub struct CargoPanel {
 impl EventEmitter<PanelEvent> for CargoPanel {}
 
 impl CargoPanel {
-    fn new(wb: WeakEntity<Workbench>, project: crate::shell::Project, cx: &mut Context<Self>) -> Self {
+    fn new(wb: WeakEntity<Workbench>, project: crate::shell::Project, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (state, mut rx) = project.cargo_follow();
         let (run, output) = state.map_or((None, String::new()), |(r, o)| (Some(r), o));
         let following = cx.spawn(async move |this, cx| {
@@ -121,7 +120,7 @@ impl CargoPanel {
                 }
             }
         });
-        Self { wb, run, output, styled: None, scroll: ScrollHandle::new(), at_end: true, focus: cx.focus_handle(), _following: following }
+        Self { wb, run, output, log: LogView::new(window, cx), fresh: true, focus: cx.focus_handle(), _following: following }
     }
 
     fn apply(&mut self, ev: CargoEvent, cx: &mut Context<Self>) {
@@ -133,16 +132,13 @@ impl CargoPanel {
                 }
                 if self.run.as_ref().is_none_or(|old| old.id != r.id) {
                     self.output.clear();
-                    self.at_end = true;
+                    self.log.follow();
                 }
                 self.run = Some(r);
             }
             CargoEvent::Output(text) => crate::shell::push_cargo_output(&mut self.output, &text),
         }
-        self.styled = None;
-        if self.at_end {
-            self.scroll.scroll_to_bottom();
-        }
+        self.fresh = true;
         cx.notify();
     }
 
@@ -155,7 +151,7 @@ impl CargoPanel {
     }
 
     /// The menu of the output: copy, clear, run again, stop.
-    fn menu(&self, view: WeakEntity<Self>, cx: &App) -> Vec<Entry> {
+    fn menu(&self, selected: String, view: WeakEntity<Self>, cx: &App) -> Vec<Entry> {
         let all = plain(&self.output);
         let (running, blocked) = (self.running(), self.restricted(cx));
         let last = self.run.as_ref().and_then(|r| r.command.split(' ').nth(1).map(str::to_string));
@@ -180,9 +176,7 @@ impl CargoPanel {
             again = again.shortcut(crate::keymap::label("cargoBuild"));
         }
         vec![
-            // shortcut: the output is plain styled text in the GPUI app (no selection yet): « Copier la sélection » stays
-            // disabled until text selection comes to the read-only views.
-            Entry::item(tr!("cargoPanel.copy_selection"), |_, _| {}).icon(IconName::Copy).disabled(true),
+            log_view::copy_selection(tr!("cargoPanel.copy_selection"), selected),
             {
                 let t = all.clone();
                 Entry::item(tr!("cargoPanel.copy_all_output"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(t.clone()))).icon(IconName::Copy).disabled(all.trim().is_empty())
@@ -190,7 +184,7 @@ impl CargoPanel {
             Entry::item(tr!("cargoPanel.clear_view"), move |_, cx| {
                 view.update(cx, |p, cx| {
                     p.output.clear();
-                    p.styled = None;
+                    p.fresh = true;
                     cx.notify();
                 })
                 .ok();
@@ -319,7 +313,7 @@ impl Panel for CargoPanel {
 }
 
 impl Render for CargoPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let (running, blocked) = (self.running(), self.restricted(cx));
@@ -390,37 +384,18 @@ impl Render for CargoPanel {
             .child(tool("cargo-stop", tr!("cargoPanel.stop"), tr!("cargoPanel.stop_the_running_command"), IconName::Square, None, !running, false, call("stop")))
             .child(div().flex_1())
             .children(status);
-        let ansi = crate::terminal::ansi(cx);
-        let output = &self.output;
-        let (text, runs) = self.styled.get_or_insert_with(|| {
-            let (s, r) = styled_text(output, &ansi, muted.opacity(0.7));
-            (s.into(), r)
-        });
-        let body = div()
-            .id("cargo-output")
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .on_scroll(cx.listener(|this, _, _, cx| {
-                let (offset, max) = (this.scroll.offset().y, this.scroll.max_offset().y);
-                this.at_end = max - (-offset) < px(4.);
-                cx.notify();
-            }))
-            .px_4()
-            .pb(px(10.))
-            .font_family("JetBrains Mono")
-            .text_size(px(12.))
-            .line_height(px(19.))
-            .text_color(theme.foreground)
-            .child(StyledText::new(text.clone()).with_highlights(runs.iter().cloned()));
+        if std::mem::take(&mut self.fresh) {
+            let (text, runs) = styled_text(&self.output, &crate::terminal::ansi(cx), muted.opacity(0.7));
+            self.log.set(&text, runs, window, cx);
+        }
         let view = cx.entity().downgrade();
-        let body = menu::context(body, move |_, cx| view.upgrade().map(|v| v.read(cx).menu(view.clone(), cx)).unwrap_or_default());
+        let body = self.log.view(Edges { top: px(0.), right: px(16.), bottom: px(10.), left: px(16.) }, move |selected, _, cx| view.upgrade().map(|v| v.read(cx).menu(selected, view.clone(), cx)).unwrap_or_default());
         v_flex()
             .size_full()
             .bg(theme.background)
             .track_focus(&self.focus)
             .child(bar)
-            .child(div().relative().flex_1().min_h_0().child(body).child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll)))
+            .child(div().flex_1().min_h_0().child(body))
     }
 }
 

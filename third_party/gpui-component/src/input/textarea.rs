@@ -23,6 +23,10 @@ pub struct Textarea {
     bordered: bool,
     disabled: bool,
     readonly: bool,
+    /// Absinthe: see [`Input::paddings`].
+    paddings: Option<gpui::Edges<gpui::Pixels>>,
+    /// Absinthe: see [`Input::no_caret`].
+    no_caret: bool,
     tab_index: isize,
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
@@ -77,6 +81,8 @@ impl Textarea {
             bordered: true,
             disabled: false,
             readonly: false,
+            paddings: None,
+            no_caret: false,
             tab_index: 0,
             role: RoleOverride::default(),
             accessibility_id: None,
@@ -116,6 +122,18 @@ impl Textarea {
     /// made by the user.
     pub fn readonly(mut self, readonly: bool) -> Self {
         self.readonly = readonly;
+        self
+    }
+
+    /// Absinthe: insets the text by `paddings` instead of the size's.
+    pub fn paddings(mut self, paddings: gpui::Edges<gpui::Pixels>) -> Self {
+        self.paddings = Some(paddings);
+        self
+    }
+
+    /// Absinthe: paints no caret.
+    pub fn no_caret(mut self, none: bool) -> Self {
+        self.no_caret = none;
         self
     }
 
@@ -200,6 +218,8 @@ impl Textarea {
             .bordered(self.bordered)
             .disabled(self.disabled)
             .readonly(self.readonly)
+            .when_some(self.paddings, |this, p| this.paddings(p))
+            .no_caret(self.no_caret)
             .tab_index(self.tab_index)
             .role(self.role)
             .with_size(self.size)

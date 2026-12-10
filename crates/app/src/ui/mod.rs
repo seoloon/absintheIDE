@@ -8,6 +8,7 @@ use gpui_kit::*;
 use crate::style;
 
 pub mod dialog;
+pub mod log_view;
 pub mod menu;
 pub mod modal;
 pub mod picker;

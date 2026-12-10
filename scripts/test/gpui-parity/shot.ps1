@@ -6,7 +6,8 @@ Start-Ui $args0 @{ ABSINTHE_DATA_DIR='D:\DEV\_build\scratch\data' }
 Start-Sleep 3
 if ($keys) { Send $keys; Start-Sleep 1 }
 # clicks: "x,y;r:x,y;m:x,y;w:x,y,n;t:text" in client pixels (r: right button, m: move only, then wait for tooltips; w: n wheel
-# notches down at x,y, up when n < 0; h: the same sideways, right when n > 0; t: types text, {ENTER} etc. as Send does; close: WM_CLOSE)
+# notches down at x,y, up when n < 0; h: the same sideways, right when n > 0; t: types text, {ENTER} etc. as Send does; close: WM_CLOSE;
+# d:x1,y1,x2,y2 drags; dc:x,y / tc:x,y double / triple click)
 foreach ($c in ($clicks -split ';' | Where-Object { $_ })) {
   if ($c -eq 'close') { [WN]::PostMessage((Get-UiWindow), 0x10, [IntPtr]0, [IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 900; continue }
   if ($c.StartsWith('t:')) { Send ($c.Substring(2)); Start-Sleep -Milliseconds 700; continue }
@@ -25,6 +26,24 @@ foreach ($c in ($clicks -split ';' | Where-Object { $_ })) {
     $n = [int]$v[2]; $delta = if ($n -lt 0) { 120 } else { -120 }
     for ($i = 0; $i -lt [math]::Abs($n); $i++) { [WN]::PostMessage($h, 0x20A, [IntPtr](($delta -band 0xFFFF) -shl 16), (MakeLParam $pt.X $pt.Y)) | Out-Null; Start-Sleep -Milliseconds 60 }
     Start-Sleep -Milliseconds 500; continue
+  }
+  if ($c.StartsWith('d:')) {
+    # d:x1,y1,x2,y2: left button pressed at x1,y1, moved in 10 steps, released at x2,y2 (a drag selection).
+    $v = ($c.Substring(2)) -split ',' | ForEach-Object { [int]$_ }; $h = Get-UiWindow
+    [WN]::PostMessage($h, 0x200, [IntPtr]0, (MakeLParam $v[0] $v[1])) | Out-Null; Start-Sleep -Milliseconds 150
+    [WN]::PostMessage($h, 0x201, [IntPtr]1, (MakeLParam $v[0] $v[1])) | Out-Null; Start-Sleep -Milliseconds 80
+    for ($i = 1; $i -le 10; $i++) {
+      $x = $v[0] + ($v[2] - $v[0]) * $i / 10; $y = $v[1] + ($v[3] - $v[1]) * $i / 10
+      [WN]::PostMessage($h, 0x200, [IntPtr]1, (MakeLParam ([int]$x) ([int]$y))) | Out-Null; Start-Sleep -Milliseconds 40
+    }
+    [WN]::PostMessage($h, 0x202, [IntPtr]0, (MakeLParam $v[2] $v[3])) | Out-Null; Start-Sleep -Milliseconds 700; continue
+  }
+  if ($c -match '^(dc|tc):') {
+    # dc:x,y / tc:x,y: a double or triple click.
+    $n = if ($c.StartsWith('dc:')) { 2 } else { 3 }; $xy = ($c.Substring(3)) -split ','; $h = Get-UiWindow; $l = MakeLParam ([int]$xy[0]) ([int]$xy[1])
+    [WN]::PostMessage($h, 0x200, [IntPtr]0, $l) | Out-Null; Start-Sleep -Milliseconds 150
+    for ($i = 0; $i -lt $n; $i++) { [WN]::PostMessage($h, 0x201, [IntPtr]1, $l) | Out-Null; Start-Sleep -Milliseconds 30; [WN]::PostMessage($h, 0x202, [IntPtr]0, $l) | Out-Null; Start-Sleep -Milliseconds 60 }
+    Start-Sleep -Milliseconds 700; continue
   }
   $right = $c.StartsWith('r:'); $move = $c.StartsWith('m:'); $xy = ($c -replace '^[rm]:', '') -split ','
   $h = Get-UiWindow; $l = MakeLParam ([int]$xy[0]) ([int]$xy[1])

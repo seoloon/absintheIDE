@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use crate::settings::state_label;
 use crate::shell::Project;
+use crate::ui::log_view::{self, LogView};
 use crate::ui::menu::{self, Entry};
 use crate::ui::{button, icon, Variant};
 
@@ -25,9 +26,9 @@ pub struct OutputPanel {
     read: Option<String>,
     /// Lines cleared by « Effacer l'affichage »: the log's length then (the core keeps it whole).
     cleared: usize,
-    scroll: ScrollHandle,
-    /// Follows the end unless the user scrolled up.
-    at_end: bool,
+    log: LogView,
+    /// The text changed since the log view last showed it.
+    fresh: bool,
     focus: FocusHandle,
     _logs: Task<()>,
     _states: Task<()>,
@@ -37,7 +38,7 @@ pub struct OutputPanel {
 impl EventEmitter<PanelEvent> for OutputPanel {}
 
 impl OutputPanel {
-    pub fn new(project: Project, cx: &mut Context<Self>) -> Self {
+    pub fn new(project: Project, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut logs = project.logs_changed();
         let following = cx.spawn(async move |this, cx| {
             use futures::StreamExt as _;
@@ -75,7 +76,7 @@ impl OutputPanel {
                 break;
             }
         });
-        Self { project, chosen: None, text: String::new(), read: None, cleared: 0, scroll: ScrollHandle::new(), at_end: true, focus: cx.focus_handle(), _logs: following, _states: states, _polling: polling }
+        Self { project, chosen: None, text: String::new(), read: None, cleared: 0, log: LogView::new(window, cx), fresh: true, focus: cx.focus_handle(), _logs: following, _states: states, _polling: polling }
     }
 
     /// `selectOutput`: shows `entry` (« Afficher la sortie » of a server in the status bar).
@@ -103,9 +104,7 @@ impl OutputPanel {
         self.cleared = self.cleared.min(text.len());
         if text != self.text {
             self.text = text;
-            if self.at_end {
-                self.scroll.scroll_to_bottom();
-            }
+            self.fresh = true;
             cx.notify();
         }
     }
@@ -129,19 +128,23 @@ impl Focusable for OutputPanel {
 }
 
 impl Render for OutputPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entries = self.entries();
         let entry = self.chosen.clone().filter(|c| entries.iter().any(|(k, _)| k == c)).or_else(|| entries.first().map(|(k, _)| k.clone()));
         if entry != self.read {
             self.read = entry.clone();
             self.cleared = 0;
-            self.at_end = true;
+            self.log.follow();
+            self.fresh = true;
             self.reload(cx);
         }
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let state = entries.iter().find(|(k, _)| Some(k) == entry.as_ref()).and_then(|(_, s)| s.clone());
         let shown = self.text.get(self.cleared..).unwrap_or_default().to_string();
+        if std::mem::take(&mut self.fresh) {
+            self.log.set(&shown, Vec::new(), window, cx);
+        }
         let trigger = entry.as_ref().map(|e| {
             let all = entries.clone();
             let view = cx.entity().downgrade();
@@ -193,32 +196,15 @@ impl Render for OutputPanel {
                 s.child(button("output-restart", absinthe_i18n::tr!("outputPanel.restart"), Variant::Secondary, true, cx).on_click(move |_, _, _| project.restart_server(&key)))
             });
         let empty = if entry.is_some() { absinthe_i18n::tr!("outputPanel.no_output_yet") } else { absinthe_i18n::tr!("outputPanel.no_language_server_has_started") };
-        let body = div()
-            .id("output-log")
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .on_scroll(cx.listener(|this, _, _, cx| {
-                // Read after the wheel moved the view: at the end (4 px) it follows again.
-                let (offset, max) = (this.scroll.offset().y, this.scroll.max_offset().y);
-                this.at_end = max - (-offset) < px(4.);
-                cx.notify();
-            }))
-            .px_4()
-            .pb(px(10.))
-            .font_family("JetBrains Mono")
-            .text_size(px(12.))
-            .line_height(px(19.))
-            .map(|s| if shown.is_empty() { s.text_color(muted).child(empty) } else { s.text_color(theme.foreground).child(shown.clone()) });
-        let (text, all_text, key) = (shown.clone(), shown, entry.clone());
+        let (none, all_text, key) = (shown.is_empty(), shown.clone(), entry.clone());
         let view = cx.entity().downgrade();
         let server = state.is_some();
-        let body = menu::context(body, move |_, _| {
+        let items = move |selected: String, _: &mut Window, _: &mut App| {
             let mut items = vec![
-                // shortcut: the log is plain text in the GPUI app (no selection yet): « Copier la sélection » stays disabled.
-                Entry::item(absinthe_i18n::tr!("outputPanel.copy_selection"), |_, _| {}).icon(IconName::Copy).disabled(true),
+                log_view::copy_selection(absinthe_i18n::tr!("outputPanel.copy_selection"), selected),
                 {
                     let t = all_text.clone();
-                    Entry::item(absinthe_i18n::tr!("outputPanel.copy_the_whole_log"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(t.clone()))).icon(IconName::Copy).disabled(text.is_empty())
+                    Entry::item(absinthe_i18n::tr!("outputPanel.copy_the_whole_log"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(t.clone()))).icon(IconName::Copy).disabled(none)
                 },
             ];
             if server || matches!(key.as_deref(), Some(GIT_OUTPUT | AGENTS_OUTPUT)) {
@@ -227,11 +213,12 @@ impl Render for OutputPanel {
                     Entry::item(absinthe_i18n::tr!("outputPanel.clear_view"), move |_, cx| {
                         drop(view.update(cx, |p, cx| {
                             p.cleared = p.text.len();
+                            p.fresh = true;
                             cx.notify();
                         }))
                     })
                     .icon(IconName::Eraser)
-                    .disabled(text.is_empty()),
+                    .disabled(none),
                 );
             }
             if server {
@@ -241,13 +228,19 @@ impl Render for OutputPanel {
                 items.push(Entry::item(absinthe_i18n::tr!("outputPanel.restart_server"), move |_, cx| drop(view.update(cx, |p, _| p.project.restart_server(&key)))).icon(IconName::RotateCw));
             }
             items
-        });
+        };
+        let body = if shown.is_empty() {
+            // The menu of an empty log: nothing to select or copy.
+            menu::context(div().id("output-log").size_full().px_4().font_family("JetBrains Mono").text_size(px(12.)).line_height(px(19.)).text_color(muted).child(empty), move |window, cx| items(String::new(), window, cx)).into_any_element()
+        } else {
+            self.log.view(Edges { top: px(0.), right: px(16.), bottom: px(10.), left: px(16.) }, items).into_any_element()
+        };
         v_flex()
             .size_full()
             .bg(theme.background)
             .track_focus(&self.focus)
             .child(header)
-            .child(div().relative().flex_1().min_h_0().child(body.size_full()).child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll)))
+            .child(div().flex_1().min_h_0().child(body))
     }
 }
 

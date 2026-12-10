@@ -21,6 +21,7 @@ use crate::shell::{project_path, DebugStart, LaunchState, Project};
 use crate::style;
 use crate::ui::dialog::{self, Answer, Confirm};
 use crate::ui::{icon, Side, Tipped as _};
+use crate::ui::log_view::{self, LogView};
 use crate::ui::menu::{self, Entry};
 
 /// A DAP stack frame.
@@ -771,7 +772,7 @@ fn relative_len(f: f32) -> DefiniteLength {
 pub struct DebugConsole {
     view: Entity<DebugView>,
     line: Entity<InputState>,
-    scroll: ScrollHandle,
+    log: LogView,
     placeholder: String,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -780,17 +781,8 @@ pub struct DebugConsole {
 impl DebugConsole {
     pub fn new(view: Entity<DebugView>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let line = cx.new(|cx| InputState::new(window, cx));
-        let scroll = ScrollHandle::new();
-        let following = scroll.clone();
         let subs = vec![
-            cx.observe(&view, move |_, _, cx| {
-                // Follows the end, as long as it was there.
-                let (offset, max) = (following.offset().y, following.max_offset().y);
-                if -offset >= max - px(4.) {
-                    following.scroll_to_bottom();
-                }
-                cx.notify();
-            }),
+            cx.observe(&view, |_, _, cx| cx.notify()),
             cx.subscribe_in(&line, window, |this, line, ev: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = ev {
                     let text = line.read(cx).value().trim().to_string();
@@ -802,7 +794,7 @@ impl DebugConsole {
                 }
             }),
         ];
-        Self { view, line, scroll, placeholder: String::new(), focus: cx.focus_handle(), _subs: subs }
+        Self { view, line, log: LogView::new(window, cx), placeholder: String::new(), focus: cx.focus_handle(), _subs: subs }
     }
 }
 
@@ -853,51 +845,49 @@ impl Render for DebugConsole {
             "important" => t.accent_2,
             _ => theme.foreground,
         };
-        let text: String = v.console.iter().map(|(_, o)| o.as_str()).collect();
-        let lines: Vec<AnyElement> = v
-            .console
-            .iter()
-            .flat_map(|(c, o)| {
-                let color = color(c);
-                o.split_inclusive('\n').map(move |l| div().text_color(color).child(l.trim_end_matches(['\n', '\r']).to_string()).into_any_element())
-            })
-            .collect();
+        // The outputs one after the other, as the Tauri `<pre>` puts its spans, coloured by category.
+        let mut text = String::new();
+        let mut colours = Vec::new();
+        for (c, o) in &v.console {
+            let start = text.len();
+            text.push_str(o);
+            let c = color(c);
+            if c != theme.foreground {
+                colours.push((start..text.len(), HighlightStyle { color: Some(c), ..Default::default() }));
+            }
+        }
+        // Set at each render, so that the colours follow the theme; only the text that changed is laid out again.
+        self.log.set(&text, colours, window, cx);
+        let none = text.is_empty();
         let view = self.view.clone();
+        let items = move |selected: String, _: &mut Window, _: &mut App| {
+            let (all, empty) = (text.clone(), text.is_empty());
+            let view = view.clone();
+            vec![
+                log_view::copy_selection(tr!("debugConsole.copy_selection"), selected),
+                Entry::item(tr!("debugConsole.copy_the_whole_console"), move |_, cx| copy(all.clone(), cx)).icon(IconName::Copy).disabled(empty),
+                Entry::item(tr!("debugConsole.clear_console"), move |_, cx| view.update(cx, |v, cx| {
+                    v.console.clear();
+                    cx.notify();
+                }))
+                .icon(IconName::Eraser)
+                .disabled(empty),
+            ]
+        };
         v_flex()
             .size_full()
             .bg(theme.background)
             .track_focus(&self.focus)
             .child(
-                div()
-                    .id("debug-console")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .px_4()
-                    .py(px(10.))
-                    .font_family("JetBrains Mono")
-                    .text_size(px(12.))
-                    .line_height(px(19.))
-                    .text_color(theme.foreground)
-                    .on_mouse_down(MouseButton::Right, move |e, window, cx| {
-                        let (all, empty) = (text.clone(), text.is_empty());
-                        let view = view.clone();
-                        // shortcut: the console's text is not selectable yet (`selectable` in Tauri): « Copier la sélection » shows, disabled.
-                        let items = vec![
-                            Entry::item(tr!("debugConsole.copy_selection"), |_, _| {}).icon(IconName::Copy).disabled(true),
-                            Entry::item(tr!("debugConsole.copy_the_whole_console"), move |_, cx| copy(all.clone(), cx)).icon(IconName::Copy).disabled(empty),
-                            Entry::item(tr!("debugConsole.clear_console"), move |_, cx| view.update(cx, |v, cx| {
-                                v.console.clear();
-                                cx.notify();
-                            }))
-                            .icon(IconName::Eraser)
-                            .disabled(empty),
-                        ];
-                        menu::show(items, e.position, false, window, cx);
-                    })
-                    .when(lines.is_empty(), |s| s.child(div().text_color(theme.muted_foreground).child(tr!("debugConsole.nothing_yet_the_debugged_program"))))
-                    .children(lines),
+                div().flex_1().min_h_0().child(if none {
+                    menu::context(
+                        div().id("debug-console").size_full().px_4().py(px(10.)).font_family("JetBrains Mono").text_size(px(12.)).line_height(px(19.)).text_color(theme.muted_foreground).child(tr!("debugConsole.nothing_yet_the_debugged_program")),
+                        move |window, cx| items(String::new(), window, cx),
+                    )
+                    .into_any_element()
+                } else {
+                    self.log.view(Edges { top: px(10.), right: px(16.), bottom: px(10.), left: px(16.) }, items).into_any_element()
+                }),
             )
             .child(
                 h_flex()

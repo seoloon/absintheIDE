@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, DefiniteLength, Edges, ElementId, Entity, Global, Hsla,
+    AnyElement, App, DefiniteLength, Edges, ElementId, Entity, Global, Hsla, Pixels,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Rems, RenderOnce, Role,
     SharedString, StyleRefinement, Styled, TextAlign, TouchPhase, Window, div, px, relative,
 };
@@ -240,6 +240,10 @@ pub struct Input {
     readonly: bool,
     /// Absinthe: the editor's current line is not painted (a diff paints it itself, under its tinted lines).
     no_active_line: bool,
+    /// Absinthe: the multi-line text's insets, in place of the size's (a log view pads as its panel does).
+    paddings: Option<Edges<Pixels>>,
+    /// Absinthe: no caret is painted (a log reads like a `<pre>`, its text only selected).
+    no_caret: bool,
     bordered: bool,
     focus_bordered: bool,
     tab_index: isize,
@@ -357,6 +361,8 @@ impl Input {
             disabled: false,
             readonly: false,
             no_active_line: false,
+            paddings: None,
+            no_caret: false,
             bordered: true,
             focus_bordered: true,
             tab_index: 0,
@@ -511,6 +517,18 @@ impl Input {
     /// Absinthe: leaves the editor's current line unpainted.
     pub fn no_active_line(mut self, none: bool) -> Self {
         self.no_active_line = none;
+        self
+    }
+
+    /// Absinthe: insets the multi-line text by `paddings` instead of the size's.
+    pub fn paddings(mut self, paddings: Edges<Pixels>) -> Self {
+        self.paddings = Some(paddings);
+        self
+    }
+
+    /// Absinthe: paints no caret.
+    pub fn no_caret(mut self, none: bool) -> Self {
+        self.no_caret = none;
         self
     }
 
@@ -718,7 +736,7 @@ impl RenderOnce for Input {
                 background: cx.theme().editor_background(),
                 border: cx.theme().border,
                 selection: cx.theme().selection,
-                caret: cx.theme().caret,
+                caret: if self.no_caret { gpui::transparent_black() } else { cx.theme().caret },
                 diagnostics: gpui_base::input::DiagnosticColors {
                     error: cx.theme().highlight_theme.style.status.error(cx),
                     warning: cx.theme().highlight_theme.style.status.warning(cx),
@@ -748,7 +766,9 @@ impl RenderOnce for Input {
         );
         let presentation = state.presentation(cx);
         state.set_editor_paddings(
-            if presentation.is_multi_line() {
+            if let Some(paddings) = self.paddings.filter(|_| presentation.is_multi_line()) {
+                paddings
+            } else if presentation.is_multi_line() {
                 let gutter_padding = if presentation.is_code_editor() {
                     self.size.input_px().min(px(6.))
                 } else {
