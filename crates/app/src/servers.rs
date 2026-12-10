@@ -20,6 +20,9 @@ pub struct Servers {
     pub project: Project,
     pub path: PathBuf,
     pub doc: SharedDoc,
+    /// The offset where the signature help was asked (`EditorPanel::signature_help`): the hover request made there
+    /// answers with the signature instead.
+    pub signature: Rc<Cell<Option<usize>>>,
 }
 
 impl Servers {
@@ -96,6 +99,10 @@ impl gpui_kit::base::input::CompletionProvider for Servers {
 
 impl gpui_kit::base::input::HoverProvider for Servers {
     fn hover(&self, text: &Rope, offset: usize, _: &mut Window, cx: &mut App) -> Task<Result<Option<Hover>>> {
+        if self.signature.take() == Some(offset) {
+            let answers = self.ask("textDocument/signatureHelp", text, offset, json!({}), cx);
+            return cx.background_spawn(async move { Ok(answers.await.into_iter().find_map(|a| serde_json::from_value::<lsp_types::SignatureHelp>(a).ok()).and_then(signature_markdown)) });
+        }
         let answers = self.ask("textDocument/hover", text, offset, json!({}), cx);
         cx.background_spawn(async move { Ok(answers.await.into_iter().find_map(|a| serde_json::from_value::<Hover>(a).ok())) })
     }
@@ -120,6 +127,49 @@ impl gpui_kit::base::input::DefinitionProvider for Servers {
             Ok(out)
         })
     }
+}
+
+/// `\`-escapes what Markdown would read as markup.
+fn escape_markdown(s: &str) -> String {
+    s.chars().fold(String::new(), |mut out, c| {
+        if "\\`*_{}[]<>()#+-.!|~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+        out
+    })
+}
+
+/// CodeMirror's signature tooltip as a hover: the active signature with its active parameter in bold, then its
+/// documentation (`n/m` when there are several signatures).
+fn signature_markdown(help: lsp_types::SignatureHelp) -> Option<Hover> {
+    use lsp_types::{Documentation, HoverContents, MarkupContent, MarkupKind, ParameterLabel};
+    let i = help.active_signature.unwrap_or(0) as usize;
+    let sig = help.signatures.get(i).or(help.signatures.first())?;
+    let active = sig.active_parameter.or(help.active_parameter).map(|p| p as usize);
+    let range = active.and_then(|a| sig.parameters.as_ref()?.get(a)).and_then(|p| match &p.label {
+        ParameterLabel::LabelOffsets([a, b]) => {
+            // UTF-16 offsets into the label.
+            let byte = |u: u32| sig.label.char_indices().scan(0u32, |n, (b, c)| { let at = *n; *n += c.len_utf16() as u32; Some((b, at)) }).find(|(_, at)| *at >= u).map_or(sig.label.len(), |(b, _)| b);
+            Some(byte(*a)..byte(*b))
+        }
+        ParameterLabel::Simple(name) => sig.label.find(name.as_str()).map(|s| s..s + name.len()),
+    });
+    let mut md = match range {
+        Some(r) if r.start < r.end => format!("{}**{}**{}", escape_markdown(&sig.label[..r.start]), escape_markdown(&sig.label[r.clone()]), escape_markdown(&sig.label[r.end..])),
+        _ => escape_markdown(&sig.label),
+    };
+    if help.signatures.len() > 1 {
+        md = format!("{md}  \n{}/{}", i + 1, help.signatures.len());
+    }
+    let doc = |d: &Documentation| match d {
+        Documentation::String(s) => s.clone(),
+        Documentation::MarkupContent(m) => m.value.clone(),
+    };
+    if let Some(d) = sig.documentation.as_ref().map(doc).filter(|d| !d.trim().is_empty()) {
+        md = format!("{md}\n\n{d}");
+    }
+    Some(Hover { contents: HoverContents::Markup(MarkupContent { kind: MarkupKind::Markdown, value: md }), range: None })
 }
 
 /// The diagnostics touching `range` (LSP positions), sent with a code action request: the corrections are theirs.
@@ -195,7 +245,18 @@ impl gpui_kit::base::input::CodeActionProvider for Servers {
 
 #[cfg(test)]
 mod tests {
-    use super::{match_rank, word_before};
+    use super::{match_rank, signature_markdown, word_before};
+
+    #[test]
+    fn the_active_parameter_is_bold() {
+        let help: lsp_types::SignatureHelp = serde_json::from_value(serde_json::json!({
+            "signatures": [{ "label": "fn add(a: i32, b: i32)", "parameters": [{ "label": [7, 13] }, { "label": "b: i32" }] }],
+            "activeParameter": 1
+        }))
+        .unwrap();
+        let lsp_types::HoverContents::Markup(m) = signature_markdown(help).unwrap().contents else { panic!() };
+        assert_eq!(m.value, "fn add\\(a: i32, **b: i32**\\)");
+    }
 
     #[test]
     fn the_typed_word_filters_and_ranks_the_items() {

@@ -212,11 +212,10 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, Act::Debug("console"));
     add(ctx.cargo, "view.cargo", Some(tr!("builtin.cargo_panel").to_string()), tr!("builtin.view").to_string(), L(I::Hammer), None, Act::Cargo("panel"));
     // Langage: quickFix and completion in any editor, the others need a server.
-    // shortcut: completion and signature help open as the editor's own triggers do (typing), not from the palette.
     for (id, icon, shortcut, act) in [
         ("lsp.quickFix", I::Wand, "quickFix", Act::Lsp("quickFix")),
-        ("lsp.completion", I::TextCursorInput, "completion", pending),
-        ("lsp.signature", I::Parentheses, "signature", pending),
+        ("lsp.completion", I::TextCursorInput, "completion", Act::Lsp("completion")),
+        ("lsp.signature", I::Parentheses, "signature", Act::Lsp("signature")),
         ("lsp.rename", I::Pencil, "rename", Act::Lsp("rename")),
         ("lsp.definition", I::Crosshair, "definition", Act::Lsp("definition")),
         ("lsp.references", I::Link, "references", Act::Lsp("references")),

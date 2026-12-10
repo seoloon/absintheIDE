@@ -885,6 +885,8 @@ impl Workbench {
                         "rename" => Box::new(crate::editor::RenameSymbol),
                         "definition" => Box::new(GoToDefinition),
                         "references" => Box::new(crate::editor::FindReferences),
+                        "completion" => Box::new(gpui_kit::component::input::ShowCompletions),
+                        "signature" => Box::new(crate::editor::SignatureHelp),
                         _ => Box::new(crate::editor::FormatDocument),
                     };
                     let f = p.focus_handle(cx);

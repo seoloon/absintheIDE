@@ -17,7 +17,7 @@ use gpui_kit::assets::IconName;
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
-actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint, SlintPreview]);
+actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint, SlintPreview, SignatureHelp]);
 
 /// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base), Tauri's 16 px breakpoints column.
 const GUTTER_ICONS: f32 = 21. * 0.8;
@@ -33,6 +33,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("shift-alt-f", FormatDocument, Some("EditorPanel")),
         KeyBinding::new("alt-enter", ToggleCodeActions, Some("EditorPanel")),
         KeyBinding::new("f9", ToggleBreakpoint, Some("EditorPanel")),
+        // Ctrl+Espace, Ctrl+Maj+Espace (`completion`, `signature`).
+        KeyBinding::new("ctrl-space", gpui_kit::component::input::ShowCompletions, Some("EditorPanel")),
+        KeyBinding::new("ctrl-shift-space", SignatureHelp, Some("EditorPanel")),
     ]);
     // `Ctrl+/` at the place of US `/` (`Ctrl+!` in AZERTY), as keymap.ts binds it.
     if let Some(k) = crate::keymap::physical_key("toggleComment") {
@@ -109,6 +112,8 @@ pub struct EditorPanel {
     ref_scroll: ScrollHandle,
     /// The gutter follows the project's debugging (breakpoints, the line where the program stopped).
     _debug: Subscription,
+    /// Where the signature help was asked (`Servers::signature`).
+    signature: Rc<Cell<Option<usize>>>,
 }
 
 /// The gutter's breakpoints and current line (`breakpointsGutter`), redrawn as the project's debugging changes.
@@ -216,8 +221,9 @@ fn diagnostics_from(list: &[serde_json::Value]) -> Vec<Diagnostic> {
 }
 
 /// The editor asks the servers of its file for completion, hover and the definition under the pointer.
-fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, doc: &SharedDoc, cx: &mut Context<EditorPanel>) {
-    let servers = Rc::new(Servers { project: project.clone(), path: path.to_path_buf(), doc: doc.clone() });
+fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, doc: &SharedDoc, cx: &mut Context<EditorPanel>) -> Rc<Cell<Option<usize>>> {
+    let signature = Rc::new(Cell::new(None));
+    let servers = Rc::new(Servers { project: project.clone(), path: path.to_path_buf(), doc: doc.clone(), signature: signature.clone() });
     state.update(cx, |s, _| {
         let lsp = s.lsp_mut();
         lsp.completion_provider = Some(servers.clone());
@@ -235,6 +241,7 @@ fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, d
             crate::workbench::of_window(window, cx).update(cx, |w, cx| w.open(path, at, window, cx)).is_ok()
         }));
     });
+    signature
 }
 
 /// Past this size a file is shown without highlighting: the syntax tree of a 10 MB file took ~350 MB (measured, 100 000 lines).
@@ -365,16 +372,17 @@ impl EditorPanel {
         let language = language_of(path, snapshot.text.len() as u64);
         let state = cx.new(|cx| code_state(language, window, cx));
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
-        let change = cx.subscribe(&state, |this: &mut Self, _, ev: &InputEvent, cx| {
+        let change = cx.subscribe_in(&state, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.sync_soon(cx);
+                this.signature_on_typing(window, cx);
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
-        attach_servers(&state, &project, path, &shared_doc, cx);
+        let signature = attach_servers(&state, &project, path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, path, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature };
         this.follow_diagnostics(cx);
         this
     }
@@ -465,9 +473,10 @@ impl EditorPanel {
     pub fn restore(project: Project, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(&path, std::fs::metadata(&path).map_or(0, |m| m.len()));
         let state = cx.new(|cx| code_state(language, window, cx));
-        let change = cx.subscribe(&state, |this: &mut Self, _, ev: &InputEvent, cx| {
+        let change = cx.subscribe_in(&state, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.sync_soon(cx);
+                this.signature_on_typing(window, cx);
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -496,9 +505,9 @@ impl EditorPanel {
         })
         .detach();
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
-        attach_servers(&state, &project, &path, &shared_doc, cx);
+        let signature = attach_servers(&state, &project, &path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, &path, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature };
         this.follow_diagnostics(cx);
         this
     }
@@ -618,6 +627,28 @@ impl EditorPanel {
     }
 
     /// Maj+F12 (`findReferences`): every reference of the symbol at the cursor, by file, under the code.
+    /// `showSignatureHelp`: the signature of the call around the cursor, in the hover's popover.
+    fn signature_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let offset = self.state.read(cx).cursor();
+        self.signature.set(Some(offset));
+        self.state.update(cx, |s, cx| s.show_hover(window, cx));
+    }
+
+    /// CodeMirror's `signatureHelp` triggers: `(` and `,` typed in a document a server knows open the signature.
+    fn signature_on_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let s = self.state.read(cx);
+        let offset = s.cursor();
+        let typed = offset > 0 && matches!(s.text().slice(offset - 1..offset).to_string().as_str(), "(" | ",");
+        if typed && self.has_servers() {
+            // After the edit's own follow-ups (the closing `)` the editor adds is a second edit, which closes the popover).
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(30)).await;
+                this.update_in(cx, |this, window, cx| this.signature_help(window, cx)).ok();
+            })
+            .detach();
+        }
+    }
+
     /// The document's language server is there (Slint's preview needs it).
     pub fn has_servers(&self) -> bool {
         self.doc.or(self.shared_doc.get()).is_some_and(|d| self.project.doc_has_servers(d))
@@ -816,6 +847,7 @@ impl Render for EditorPanel {
             .on_action(cx.listener(Self::rename))
             .on_action(cx.listener(Self::find_references))
             .on_action(cx.listener(Self::slint_preview))
+            .on_action(cx.listener(|this, _: &SignatureHelp, window, cx| this.signature_help(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
                 let line = this.state.read(cx).cursor_position().line + 1;
                 crate::debug::toggle(&this.project, &this.path, line);
