@@ -237,10 +237,19 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
     if size > HIGHLIGHT_LIMIT {
         return "text";
     }
-    match path.extension().and_then(|e| e.to_str()) {
+    // `languageFor` of the Tauri app (`ui/src/editor/languages.ts`).
+    // shortcut: a plugin's `highlight` mode (legacy CodeMirror modes) is not mapped to a grammar, until one asks.
+    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("rs") => "rust",
         Some("toml") => "toml",
-        Some("ts" | "tsx") => "typescript",
+        Some("ts") => "typescript",
+        Some("tsx") => "tsx",
+        Some("js" | "mjs" | "cjs" | "jsx") => "javascript",
+        Some("json") => "json",
+        Some("css") => "css",
+        Some("html" | "htm") => "html",
+        Some("md" | "markdown") => "markdown",
+        Some("yaml" | "yml") => "yaml",
         _ => "text",
     }
 }

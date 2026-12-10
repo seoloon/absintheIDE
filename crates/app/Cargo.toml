@@ -14,7 +14,7 @@ path = "src/main.rs"
 absinthe-core = { path = "../core" }
 absinthe-i18n = { path = "../i18n" }
 absinthe-lsp = { path = "../lsp" }
-gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-toml", "tree-sitter-typescript"] }
+gpui-kit = { version = "0.13.0", features = ["tree-sitter-rust", "tree-sitter-toml", "tree-sitter-typescript", "tree-sitter-sql", "tree-sitter-javascript", "tree-sitter-tsx", "tree-sitter-css", "tree-sitter-html", "tree-sitter-markdown", "tree-sitter-yaml"] }
 alacritty_terminal = "0.26.0"
 futures = "0.3.34"
 anyhow = "1"

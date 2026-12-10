@@ -115,10 +115,8 @@ impl SqlConsole {
         let project = db.read(cx).project.clone();
         let doc = project.db_console_load(&id);
         let schema = Rc::new(RefCell::new(Schema::new()));
-        // shortcut: no SQL grammar in this app's highlighter (rust, toml, typescript): the text is plain; add
-        // tree-sitter-sequel to gpui-kit's languages when it is missed.
         let text = doc.as_ref().map(|d| d.text.clone()).unwrap_or_default();
-        let editor = cx.new(|cx| EditorState::new(window, cx).language("text").soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0)).searchable(true).default_value(text));
+        let editor = cx.new(|cx| EditorState::new(window, cx).language("sql").soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0)).searchable(true).default_value(text));
         editor.update(cx, |s, _| s.lsp_mut().completion_provider = Some(Rc::new(SqlCompletion { schema: schema.clone() })));
         let subs = vec![
             cx.subscribe(&editor, |this: &mut Self, _, ev: &InputEvent, cx| {

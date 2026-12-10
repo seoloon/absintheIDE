@@ -93,12 +93,17 @@ impl Tokens {
     }
 }
 
-/// A file-type badge of `width` px: mono 10 px semibold, centered. JetBrains Mono has no `⚙`: the webview draws it with
+/// A file-type badge of `width` px: mono 10 px semibold, centered; a longer label (`jsx`) overflows on one line, as
+/// the webview does with an unbreakable word. JetBrains Mono has no `⚙`: the webview draws it with
 /// Segoe UI Symbol (GPUI's fallback was a larger emoji font).
 pub fn badge(label: &'static str, color: Hsla, width: f32) -> gpui_kit::Div {
     use gpui_kit::{div, px, FontWeight, ParentElement as _, Styled as _};
     let font = if label.is_ascii() { "JetBrains Mono" } else { "Segoe UI Symbol" };
-    div().w(px(width)).flex_shrink_0().text_center().font_family(font).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(label)
+    // CSS start-aligns a line too long for its box (JetBrains Mono 10 px: 6 px a character).
+    let wide = label.chars().count() as f32 * 6. > width;
+    let badge = div().w(px(width)).flex_shrink_0().whitespace_nowrap();
+    let badge = if wide { badge.text_left() } else { badge.text_center() };
+    badge.font_family(font).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(label)
 }
 
 /// The badge before a file name (tree, tabs): its short label and color, or none (a plain file icon).
