@@ -1,17 +1,20 @@
-//! « Diff » (`DiffPanel.tsx`, jet-01 Git centre): two versions of a file side by side or unified, the changed lines
-//! tinted (10 %), the changed text inside them stronger; the blocks one after the other (▲ ▼), staged or unstaged one at
-//! a time, the whole file from the header.
-use std::cell::Cell;
+//! « Diff » (`DiffPanel.tsx`, jet-01 Git centre): two versions of a file side by side (`MergeView`) or unified, each
+//! side an editor: the working copy editable and bound to the core document (the same text as the file's editor tab),
+//! the others read-only; the changed lines tinted (10 %), the changed text inside them stronger; the blocks one after
+//! the other (▲ ▼), staged, unstaged or rejected one at a time, the whole file from the header.
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
-use std::rc::Rc;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
+use absinthe_core::document::DocId;
 use absinthe_git::write::GitOp;
 use absinthe_i18n::tr;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::input::{LineDecoration, LineDecorationProvider, RopeExt as _, Spacer, SpacerProvider, TextDecoration, TextDecorationCollection};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
-use gpui_kit::component::highlighter::SyntaxHighlighter;
+use gpui_kit::component::input::{Editor, EditorState, GutterStyle, InputEvent, Position};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -19,6 +22,9 @@ use serde::{Deserialize, Serialize};
 use similar::{Algorithm, DiffOp, TextDiff};
 
 use super::Workbench;
+use crate::editor::EditorPanel;
+use crate::shell::Project;
+use crate::ui::{icon_button, segment, segmented, Side as TipSide, Tipped as _};
 
 actions!(diff, [NextChange, PrevChange]);
 
@@ -27,7 +33,6 @@ pub fn bind_keys(cx: &mut App) {
     // F7 / Maj+F7 come with the shortcuts (`keymap::bind`).
     let _ = cx;
 }
-use crate::ui::{icon_button, segment, segmented, Side as TipSide, Tipped as _};
 
 /// One side of a diff (the core's `DiffSide`). `Rev`: `HEAD`, `INDEX`, `:1` / `:2` / `:3` (a conflict's base, ours,
 /// theirs) or a commit, `path` from the repository root (`/`); `Worktree`: the file as the editor has it; `File`: any file;
@@ -290,122 +295,630 @@ struct Content {
     exists: bool,
 }
 
+/// A side as read: its content and, for a working copy opened as a document, the document and whether it is modified.
+type Read = Option<(Content, Option<(DocId, bool)>)>;
+
+/// The editors of the diff: the left side, the right side, and the unified view (read-only, the right side's lines with
+/// the left side's removed ones between them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pane {
+    A,
+    B,
+    U,
+}
+
+/// What a pane shows besides its text (CodeMirror's `changeMarks` and `.cm-mergeSpacer`): its changed lines, tinted
+/// red (`true`) or green, the blank rows facing the lines only the other side has, and the cursor's line, painted here
+/// so that a changed line keeps its tint under the cursor (the diff theme's rule wins over `.cm-activeLine`).
+#[derive(Default)]
+struct Look {
+    tints: RefCell<Vec<(usize, bool)>>,
+    pads: RefCell<Vec<Spacer>>,
+    active: Cell<Option<usize>>,
+}
+
+impl LineDecorationProvider for Look {
+    fn line_decorations(&self, rows: Range<usize>, cx: &App) -> Vec<LineDecoration> {
+        let tints = self.tints.borrow();
+        let first = tints.partition_point(|(l, _)| *l < rows.start);
+        let (red, green) = (cx.theme().danger.opacity(0.1), cx.theme().primary.opacity(0.1));
+        let mut out: Vec<LineDecoration> = tints[first..].iter().take_while(|(l, _)| *l < rows.end).map(|&(l, r)| LineDecoration::new(l).with_background(if r { red } else { green })).collect();
+        let active = self.active.get().filter(|l| rows.contains(l) && tints.binary_search_by_key(l, |(t, _)| *t).is_err());
+        if let (Some(l), Some(color)) = (active, cx.theme().highlight_theme.style.editor_active_line) {
+            out.push(LineDecoration::new(l).with_background(color));
+        }
+        out
+    }
+}
+
+impl SpacerProvider for Look {
+    fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
+        self.pads.borrow().iter().filter(|s| lines.contains(&s.line())).cloned().collect()
+    }
+}
+
+struct Panes {
+    a: Entity<EditorState>,
+    b: Entity<EditorState>,
+    u: Entity<EditorState>,
+    looks: [Rc<Look>; 3],
+    /// The changed text inside the paired lines of `a` and `b`.
+    marks: [TextDecorationCollection; 2],
+    /// The unified view's line numbers: the right side's, none on a removed line.
+    numbers: Rc<[u32]>,
+    _subs: Vec<Subscription>,
+}
+
+impl Panes {
+    fn get(&self, pane: Pane) -> &Entity<EditorState> {
+        match pane {
+            Pane::A => &self.a,
+            Pane::B => &self.b,
+            Pane::U => &self.u,
+        }
+    }
+}
+
+/// A working copy bound to its core document (`coreCollab` of the Tauri diff): typed text reaches the document, Ctrl+S
+/// writes it.
+struct Bound {
+    doc: DocId,
+    path: PathBuf,
+    dirty: bool,
+    /// The text reaches the document once typing pauses (as `EditorPanel` does).
+    syncing: Option<Task<()>>,
+    /// The file's editor tab, while one is open: it holds the document's text and saves it; both show the same text.
+    editor: Option<(WeakEntity<EditorPanel>, Subscription)>,
+}
+
+impl Bound {
+    fn editor(&self) -> Option<Entity<EditorPanel>> {
+        self.editor.as_ref().and_then(|(e, _)| e.upgrade())
+    }
+}
+
+fn pane_of(side: usize) -> Pane {
+    if side == 0 { Pane::A } else { Pane::B }
+}
+
 pub struct DiffPanel {
     wb: WeakEntity<Workbench>,
+    window: AnyWindowHandle,
     left: DiffSide,
     right: DiffSide,
     mode: Mode,
+    project: Option<Project>,
     contents: Option<(Content, Content)>,
     view: Option<Arc<Computed>>,
-    /// Each side's highlighting (byte range, style) over its whole text.
-    styles: Arc<(Vec<(Range<usize>, HighlightStyle)>, Vec<(Range<usize>, HighlightStyle)>)>,
     error: Option<String>,
-    current: Option<usize>,
-    scroll: UniformListScrollHandle,
+    panes: Option<Panes>,
+    /// The left and right sides when they are working copies opened as documents (editable).
+    bound: [Option<Bound>; 2],
+    /// The pane last focused: the current block is the one under its cursor (`atCursor`).
+    last: Pane,
+    /// The current block as last drawn: the footer is redrawn when the cursor leaves it.
+    shown: Option<usize>,
+    computing: Option<Task<()>>,
     focus: FocusHandle,
     /// The panel's width at the last frame: narrow, the header folds (`@container` of the Tauri app).
     width: Rc<Cell<Pixels>>,
-    /// How far the lines are scrolled sideways (CodeMirror's horizontal scroll), both sides together.
-    hscroll: Pixels,
 }
 
 impl EventEmitter<PanelEvent> for DiffPanel {}
 
-/// The highlighter's language for a file name (the editor's, by extension).
-fn language(name: &str) -> &'static str {
-    crate::editor::language_of(Path::new(name), 0)
+/// The one change turning `old` into `new` (`narrowed`): their common start and end kept, as byte ranges of each.
+fn narrowed(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
+    if old == new {
+        return None;
+    }
+    let mut start = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
+    while !old.is_char_boundary(start) {
+        start -= 1;
+    }
+    let max = old.len().min(new.len()) - start;
+    let mut end = old.bytes().rev().zip(new.bytes().rev()).take(max).take_while(|(a, b)| a == b).count();
+    while !old.is_char_boundary(old.len() - end) {
+        end -= 1;
+    }
+    Some((start..old.len() - end, start..new.len() - end))
+}
+
+/// `text` put in the editor as the one edit `narrowed` gives (Ctrl+Z undoes it), the selection kept where it was.
+fn put(state: &Entity<EditorState>, text: &str, window: &mut Window, cx: &mut App) {
+    state.update(cx, |s, cx| {
+        let old = s.value();
+        let Some((r, n)) = narrowed(&old, text) else { return };
+        let sel = s.selected_range();
+        let moved = |o: usize| if o <= r.start { o } else if o >= r.end { o - r.end + n.end } else { n.end };
+        s.set_selected_range(r.clone(), cx);
+        s.replace(text[n.clone()].to_string(), window, cx);
+        s.set_selected_range(moved(sel.start)..moved(sel.end), cx);
+    });
+}
+
+/// The blank rows a side needs to stay level with the other one, from its line on each row of the side-by-side view:
+/// for each run of rows it has no line on, `(line, rows, above)`, below its line before the run, or above its first
+/// line when the run comes first.
+fn pads(lines: impl Iterator<Item = Option<usize>>) -> Vec<(usize, usize, bool)> {
+    let (mut out, mut last, mut run) = (Vec::new(), None, 0);
+    for line in lines {
+        match line {
+            None => run += 1,
+            Some(l) => {
+                if run > 0 {
+                    out.push(last.map_or((l, run, true), |p| (p, run, false)));
+                    run = 0;
+                }
+                last = Some(l);
+            }
+        }
+    }
+    if run > 0 {
+        out.push(last.map_or((0, run, true), |p| (p, run, false)));
+    }
+    out
 }
 
 impl DiffPanel {
-    pub fn new(wb: WeakEntity<Workbench>, left: DiffSide, right: DiffSide, cx: &mut Context<Self>) -> Self {
+    pub fn new(wb: WeakEntity<Workbench>, left: DiffSide, right: DiffSide, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // The workbench may be making this panel (or restoring it): read it after.
         let me = cx.weak_entity();
         cx.defer(move |cx| drop(me.update(cx, |p, cx| p.load(cx))));
-        Self { wb, left, right, mode: Mode::Split, contents: None, view: None, styles: Default::default(), error: None, current: None, scroll: UniformListScrollHandle::new(), focus: cx.focus_handle(), width: Rc::new(Cell::new(px(1000.))), hscroll: px(0.) }
+        Self {
+            wb,
+            window: window.window_handle(),
+            left,
+            right,
+            mode: Mode::Split,
+            project: None,
+            contents: None,
+            view: None,
+            error: None,
+            panes: None,
+            bound: [None, None],
+            last: Pane::B,
+            shown: None,
+            computing: None,
+            focus: cx.focus_handle(),
+            width: Rc::new(Cell::new(px(1000.))),
+        }
     }
 
     pub fn sides(&self) -> (&DiffSide, &DiffSide) {
         (&self.left, &self.right)
     }
 
-    /// Reads both sides again (a revision that moves: HEAD, the index).
+    /// Reads the sides again (a revision that moves: HEAD, the index); a working copy, once bound, is its document's.
     pub fn load(&mut self, cx: &mut Context<Self>) {
         let Some(wb) = self.wb.upgrade() else { return };
-        let read = |side: &DiffSide, cx: &mut Context<Self>| -> Task<Result<Content, String>> {
-            let w = wb.read(cx);
-            match side.clone() {
+        let project = wb.read(cx).project.clone();
+        self.project = Some(project.clone());
+        let mut reads: Vec<Task<Result<Read, String>>> = Vec::new();
+        for (i, side) in [self.left.clone(), self.right.clone()].into_iter().enumerate() {
+            if self.bound[i].is_some() {
+                reads.push(Task::ready(Ok(None)));
+                continue;
+            }
+            reads.push(match side {
                 DiffSide::Rev { rev, path } => {
-                    let at = w.project.git_file_at(rev, path);
-                    cx.background_spawn(async move { at.await.map(|b| b.map_or_else(|| content(Vec::new(), false), |b| content(b, true))) })
+                    let at = project.git_file_at(rev, path);
+                    cx.background_spawn(async move { at.await.map(|b| Some((b.map_or_else(|| content(Vec::new(), false), |b| content(b, true)), None))) })
                 }
                 DiffSide::Worktree { path } => {
-                    // The editor's text when the file is open in one (unsaved changes included), else the disk's.
-                    match w.editor_text(&path, cx) {
-                        Some(text) => Task::ready(Ok(content(text.into_bytes(), true))),
-                        None => cx.background_spawn(async move { Ok(std::fs::read(&path).map_or_else(|_| content(Vec::new(), false), |b| content(b, true))) }),
+                    // What is typed in the file's editor reaches the document first: both show the same text.
+                    if let Some(editor) = wb.read(cx).editor_of(&path) {
+                        editor.update(cx, |e, cx| e.sync_now(cx));
                     }
+                    let opening = project.open_doc(path.clone());
+                    cx.background_spawn(async move {
+                        Ok(Some(match opening.await {
+                            Some(Ok(s)) => (content(s.text.into_bytes(), true), Some((s.id, s.dirty))),
+                            // Not text, or gone from the disk: shown read-only (`diff_kind`).
+                            _ => (std::fs::read(&path).map_or_else(|_| content(Vec::new(), false), |b| content(b, true)), None),
+                        }))
+                    })
                 }
-                DiffSide::File { path } => cx.background_spawn(async move { std::fs::read(&path).map(|b| content(b, true)).map_err(|e| e.to_string()) }),
-                DiffSide::Text { text, .. } => Task::ready(Ok(content(text.into_bytes(), true))),
-            }
-        };
-        let (l, r) = (read(&self.left.clone(), cx), read(&self.right.clone(), cx));
-        let (ll, rl) = (self.left.name().map(|n| language(&n)).unwrap_or("text"), self.right.name().map(|n| language(&n)).unwrap_or("text"));
+                DiffSide::File { path } => cx.background_spawn(async move { std::fs::read(&path).map(|b| Some((content(b, true), None))).map_err(|e| e.to_string()) }),
+                DiffSide::Text { text, .. } => Task::ready(Ok(Some((content(text.into_bytes(), true), None)))),
+            });
+        }
+        let r = reads.pop().expect("two sides");
+        let l = reads.pop().expect("two sides");
         cx.spawn(async move |this, cx| {
             let (l, r) = (l.await, r.await);
-            let (l, r) = match (l, r) {
-                (Ok(l), Ok(r)) => (l, r),
-                (Err(e), _) | (_, Err(e)) => {
-                    this.update(cx, |this, cx| {
-                        this.error = Some(e);
-                        cx.notify();
-                    })
-                    .ok();
-                    return;
-                }
-            };
-            let binary = l.binary || r.binary;
-            let (lt, rt) = (l.raw.clone(), r.raw.clone());
-            let built = cx.background_spawn(async move { (!binary).then(|| compute(lt, rt)) }).await;
-            this.update(cx, |this, cx| {
-                let theme = cx.theme().highlight_theme.clone();
-                let styles = built.as_ref().map(|v| (highlight(&v.a.text, ll, &theme), highlight(&v.b.text, rl, &theme))).unwrap_or_default();
-                let first = this.view.is_none();
-                this.styles = Arc::new(styles);
-                this.view = built.map(Arc::new);
-                this.contents = Some((l, r));
-                this.error = None;
-                let blocks = this.view.as_ref().map_or(0, |v| v.blocks.len());
-                this.current = if blocks == 0 { None } else { this.current.map(|c| c.min(blocks - 1)).or(Some(0)) };
-                if first {
-                    this.reveal();
-                }
-                cx.notify();
-            })
-            .ok();
+            let Ok(window) = this.read_with(cx, |p, _| p.window) else { return };
+            cx.update_window(window, |_, window, cx| drop(this.update(cx, |p, cx| p.loaded(l, r, window, cx)))).ok();
         })
         .detach();
     }
 
-    fn row_of(&self, block: usize) -> Option<usize> {
-        let b = self.view.as_ref()?.blocks.get(block)?;
-        Some(if self.mode == Mode::Split { b.row } else { b.urow })
+    fn loaded(&mut self, l: Result<Read, String>, r: Result<Read, String>, window: &mut Window, cx: &mut Context<Self>) {
+        let (l, r) = match (l, r) {
+            (Ok(l), Ok(r)) => (l, r),
+            (Err(e), _) | (_, Err(e)) => {
+                self.error = Some(e);
+                return cx.notify();
+            }
+        };
+        self.error = None;
+        let mut kept = self.contents.take().map(|(a, b)| [Some(a), Some(b)]).unwrap_or_default();
+        let mut next = Vec::new();
+        let mut fresh = [None, None];
+        for (i, read) in [l, r].into_iter().enumerate() {
+            match read {
+                Some((c, doc)) => {
+                    if let (Some((id, dirty)), DiffSide::Worktree { path }) = (doc, if i == 0 { &self.left } else { &self.right }) {
+                        self.bound[i] = Some(Bound { doc: id, path: path.clone(), dirty, syncing: None, editor: None });
+                    }
+                    // A bound side is the document's text as is; the others in the editor's line breaks.
+                    fresh[i] = Some(if self.bound[i].is_some() { c.raw.clone() } else { c.raw.replace("\r\n", "\n") });
+                    next.push(c);
+                }
+                None => next.push(kept[i].take().unwrap_or_else(|| content(Vec::new(), false))),
+            }
+        }
+        let right = next.pop().expect("two sides");
+        let left = next.pop().expect("two sides");
+        let binary = left.binary || right.binary;
+        let sizes = [left.raw.len(), right.raw.len()];
+        self.contents = Some((left, right));
+        if binary {
+            self.panes = None;
+            self.view = None;
+            return cx.notify();
+        }
+        match &self.panes {
+            None => {
+                let [a, b] = fresh.map(Option::unwrap_or_default);
+                self.make_panes(a, b, sizes, window, cx);
+            }
+            Some(p) => {
+                for (i, text) in fresh.into_iter().enumerate() {
+                    if let Some(text) = text {
+                        put(p.get(pane_of(i)), &text, window, cx);
+                    }
+                }
+            }
+        }
+        self.recompute(window, cx);
     }
 
-    fn reveal(&self) {
-        if let Some(row) = self.current.and_then(|c| self.row_of(c)) {
-            self.scroll.scroll_to_item(row, ScrollStrategy::Center);
+    fn make_panes(&mut self, a: String, b: String, sizes: [usize; 2], window: &mut Window, cx: &mut Context<Self>) {
+        let lang = |side: &DiffSide, size: usize| side.name().map_or("text", |n| crate::editor::language_of(Path::new(&n), size as u64));
+        let (la, lb) = (lang(&self.left, sizes[0]), lang(&self.right, sizes[1]));
+        let mut editor = |lang: &'static str, text: String, cx: &mut Context<Self>| {
+            let state = cx.new(|cx| crate::editor::code_state(lang, window, cx));
+            state.update(cx, |s, cx| s.set_value(text, window, cx));
+            state
+        };
+        let (a, b, u) = (editor(la, a, cx), editor(lb, b, cx), editor(lb, String::new(), cx));
+        // Each editor opens with its cursor on its first line.
+        let look = || Rc::new(Look { active: Cell::new(Some(0)), ..Default::default() });
+        let looks = [look(), look(), look()];
+        for (state, look) in [&a, &b, &u].into_iter().zip(&looks) {
+            state.update(cx, |s, cx| {
+                s.create_line_decorations_collection(look.clone(), cx);
+                s.set_spacer_provider(Some(look.clone()), cx);
+            });
+        }
+        // Both sides scroll on the right side's bar (`MergeView` has one): the left side keeps its sideways one only.
+        a.update(cx, |s, _| s.set_scrollbar_renderer(Some(Rc::new(|bar, _, _| gpui_kit::component::scroll::Scrollbar::horizontal(&bar).into_any_element()))));
+        let marks = [a.update(cx, |s, cx| s.create_decorations_collection(Vec::new(), cx)), b.update(cx, |s, cx| s.create_decorations_collection(Vec::new(), cx))];
+        let mut subs = Vec::new();
+        for (pane, state) in [(Pane::A, &a), (Pane::B, &b), (Pane::U, &u)] {
+            subs.push(cx.subscribe_in(state, window, move |this: &mut Self, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => this.changed(pane, window, cx),
+                InputEvent::Focus => {
+                    this.last = pane;
+                    this.refresh_current(cx);
+                }
+                _ => {}
+            }));
+            subs.push(cx.observe(state, move |this, _, cx| this.follow(pane, cx)));
+        }
+        self.panes = Some(Panes { a, b, u, looks, marks, numbers: Rc::from(Vec::new()), _subs: subs });
+    }
+
+    /// The blocks again, after either side changed.
+    fn recompute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = &self.panes else { return };
+        let (a, b) = (p.a.read(cx).value().to_string(), p.b.read(cx).value().to_string());
+        self.computing = Some(cx.spawn_in(window, async move |this, cx| {
+            let view = cx.background_spawn(async move { compute(a, b) }).await;
+            this.update_in(cx, |this, window, cx| this.apply(Arc::new(view), window, cx)).ok();
+        }));
+    }
+
+    /// The panes drawn after `view`: tints, changed text, blank rows; the unified view's text.
+    fn apply(&mut self, view: Arc<Computed>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = &self.panes else { return };
+        let theme = cx.theme();
+        let (red, green, spacer) = (theme.danger, theme.primary, theme.foreground.opacity(0.03));
+        let mark = |c: Hsla| HighlightStyle { background_color: Some(c), ..Default::default() };
+        let (mut tints, mut marks): ([Vec<(usize, bool)>; 2], [Vec<TextDecoration>; 2]) = Default::default();
+        for r in view.rows.iter().filter(|r| r.changed) {
+            if let Some(x) = r.a {
+                tints[0].push((x, true));
+                let s = view.a.lines[x].start;
+                marks[0].extend(r.marks.0.iter().map(|m| TextDecoration::new(s + m.start..s + m.end, mark(red.opacity(0.28)))));
+            }
+            if let Some(y) = r.b {
+                tints[1].push((y, false));
+                let s = view.b.lines[y].start;
+                marks[1].extend(r.marks.1.iter().map(|m| TextDecoration::new(s + m.start..s + m.end, mark(green.opacity(0.26)))));
+            }
+        }
+        let spacers = |lines: Vec<(usize, usize, bool)>| -> Vec<Spacer> { lines.into_iter().map(|(l, n, above)| if above { Spacer::above(l, n) } else { Spacer::below(l, n) }.with_background(spacer)).collect() };
+        let pads = [spacers(pads(view.rows.iter().map(|r| r.a))), spacers(pads(view.rows.iter().map(|r| r.b)))];
+        for (i, ((tints, marks), pads)) in tints.into_iter().zip(marks).zip(pads).enumerate() {
+            *p.looks[i].tints.borrow_mut() = tints;
+            *p.looks[i].pads.borrow_mut() = pads;
+            p.marks[i].set(marks, cx);
+            p.get(pane_of(i)).update(cx, |s, cx| s.refresh_spacers(cx));
+        }
+        let first = self.view.is_none();
+        self.view = Some(view);
+        if self.mode == Mode::Unified {
+            self.fill_unified(window, cx);
+        }
+        if first {
+            // Opens on the first block (jet-01: the block bar acts on it).
+            self.reveal(0, 3, window, cx);
+        }
+        self.refresh_current(cx);
+        cx.notify();
+    }
+
+    /// The unified view (`unifiedMergeView`): the right side's lines, the left side's removed ones above the lines that
+    /// replace them.
+    fn fill_unified(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(view), Some(p)) = (self.view.clone(), self.panes.as_mut()) else { return };
+        let (mut text, mut numbers, mut tints) = (String::new(), Vec::with_capacity(view.urows.len()), Vec::new());
+        for (row, u) in view.urows.iter().enumerate() {
+            let (side, line, number, tint) = match *u {
+                URow::Same(i) => (&view.b, i, i + 1, None),
+                URow::Removed(i) => (&view.a, i, 0, Some(true)),
+                URow::Added(i) => (&view.b, i, i + 1, Some(false)),
+            };
+            if row > 0 {
+                text.push('\n');
+            }
+            text.push_str(side.line(line));
+            numbers.push(number as u32);
+            tints.extend(tint.map(|t| (row, t)));
+        }
+        *p.looks[2].tints.borrow_mut() = tints;
+        p.numbers = numbers.into();
+        let u = p.u.clone();
+        put(&u, &text, window, cx);
+        u.update(cx, |_, cx| cx.notify());
+    }
+
+    /// A pane's text changed: the blocks again, and a working copy's text to its document (or to its editor tab).
+    fn changed(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+        let i = match pane {
+            Pane::A => 0,
+            Pane::B => 1,
+            Pane::U => return,
+        };
+        self.recompute(window, cx);
+        let (Some(p), Some(bound)) = (&self.panes, self.bound[i].as_mut()) else { return };
+        let text = p.get(pane).read(cx).value();
+        if let Some(editor) = bound.editor() {
+            let state = editor.read(cx).state().clone();
+            if state.read(cx).value() != text {
+                put(&state, &text, window, cx);
+            }
+            return;
+        }
+        bound.syncing = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
+            this.update(cx, |this, cx| this.sync_now(i, cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    /// The side's text given to its document now; whether it differs from the file.
+    fn sync_now(&mut self, i: usize, cx: &mut Context<Self>) {
+        let (Some(bound), Some(project), Some(p)) = (self.bound[i].as_mut(), &self.project, &self.panes) else { return };
+        bound.syncing = None;
+        bound.dirty = project.set_text(bound.doc, &p.get(pane_of(i)).read(cx).value());
+        cx.notify();
+    }
+
+    /// A working copy follows the file's editor tab while one is open (opened before or after the diff); closed, the
+    /// side holds the document again.
+    fn link_editors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(wb), Some(p)) = (self.wb.upgrade(), &self.panes) else { return };
+        for i in 0..2 {
+            let Some(bound) = self.bound[i].as_mut() else { continue };
+            if bound.editor().is_some() {
+                continue;
+            }
+            let pane = p.get(pane_of(i)).clone();
+            let Some(editor) = wb.read(cx).editor_of(&bound.path) else {
+                if bound.editor.take().is_some() {
+                    if let Some(project) = &self.project {
+                        bound.dirty = project.set_text(bound.doc, &pane.read(cx).value());
+                    }
+                }
+                continue;
+            };
+            let state = editor.read(cx).state().clone();
+            let (ours, theirs) = (pane.read(cx).value(), state.read(cx).value());
+            // Text typed here and not yet in the document goes to the editor; otherwise the editor's text is the latest.
+            if ours != theirs {
+                if bound.syncing.take().is_some() {
+                    put(&state, &ours, window, cx);
+                } else {
+                    put(&pane, &theirs, window, cx);
+                }
+            }
+            let sub = cx.subscribe_in(&state, window, move |this: &mut Self, state, ev: &InputEvent, window, cx| {
+                if !matches!(ev, InputEvent::Change) {
+                    return;
+                }
+                let Some(pane) = this.panes.as_ref().map(|p| p.get(pane_of(i)).clone()) else { return };
+                let text = state.read(cx).value();
+                if pane.read(cx).value() != text {
+                    put(&pane, &text, window, cx);
+                }
+            });
+            bound.editor = Some((editor.downgrade(), sub));
         }
     }
 
-    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
-        let n = self.view.as_ref().map_or(0, |v| v.blocks.len()) as isize;
+    /// Changes of side `i` not written to the file (its editor tab's when one is open).
+    fn side_dirty(&self, i: usize, cx: &App) -> bool {
+        let Some(bound) = &self.bound[i] else { return false };
+        match bound.editor() {
+            Some(editor) => editor.read(cx).unsaved(),
+            None => bound.dirty || bound.syncing.is_some(),
+        }
+    }
+
+    /// The file whose changes only this diff holds (none of its editor tabs is open): closing would lose them.
+    pub fn unsaved_name(&self, cx: &App) -> Option<String> {
+        (0..2).find(|&i| self.bound[i].as_ref().is_some_and(|b| b.editor().is_none()) && self.side_dirty(i, cx)).and_then(|i| self.bound[i].as_ref()).map(|b| base_name(&b.path.to_string_lossy()))
+    }
+
+    /// Writes side `i` to its file (by its editor tab when one is open): whether it went through.
+    fn save(&mut self, i: usize, cx: &mut Context<Self>) -> Task<bool> {
+        if let Some(editor) = self.bound[i].as_ref().and_then(Bound::editor) {
+            return editor.update(cx, |e, cx| e.save_now(cx));
+        }
+        self.sync_now(i, cx);
+        let (Some(bound), Some(project)) = (&self.bound[i], &self.project) else { return Task::ready(true) };
+        let saving = project.save(bound.doc);
+        cx.spawn(async move |this, cx| {
+            let ok = matches!(saving.await, Some(Ok(true)));
+            if ok {
+                this.update(cx, |this, cx| {
+                    if let Some(b) = this.bound[i].as_mut() {
+                        b.dirty = false;
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+            ok
+        })
+    }
+
+    /// Ctrl+S: the modified working copies written.
+    fn save_all(&mut self, _: &crate::editor::Save, _: &mut Window, cx: &mut Context<Self>) {
+        for i in 0..2 {
+            if self.side_dirty(i, cx) {
+                self.save(i, cx).detach();
+            }
+        }
+    }
+
+    /// The pane the blocks are read from: the unified view, or the side last focused.
+    fn pane(&self) -> Pane {
+        match (self.mode, self.last) {
+            (Mode::Unified, _) => Pane::U,
+            (_, Pane::A) => Pane::A,
+            _ => Pane::B,
+        }
+    }
+
+    /// The block's lines in `pane`.
+    fn lines_of(b: &Block, pane: Pane) -> Range<usize> {
+        match pane {
+            Pane::A => b.a.clone(),
+            Pane::B => b.b.clone(),
+            Pane::U => b.urow..b.urow + b.a.len() + b.b.len(),
+        }
+    }
+
+    /// The block under the cursor (`atCursor`).
+    fn current(&self, cx: &App) -> Option<usize> {
+        let (view, p) = (self.view.as_ref()?, self.panes.as_ref()?);
+        let pane = self.pane();
+        let line = p.get(pane).read(cx).cursor_position().line as usize;
+        view.blocks.iter().position(|b| {
+            let r = Self::lines_of(b, pane);
+            r.contains(&line) || (r.is_empty() && r.start == line)
+        })
+    }
+
+    fn refresh_current(&mut self, cx: &mut Context<Self>) {
+        let now = self.current(cx);
+        if now != self.shown {
+            self.shown = now;
+            cx.notify();
+        }
+    }
+
+    /// A pane moved: the current block may have changed, and the other side scrolls with it (`MergeView`).
+    fn follow(&mut self, from: Pane, cx: &mut Context<Self>) {
+        self.refresh_current(cx);
+        let Some(p) = &self.panes else { return };
+        p.looks[from as usize].active.set(Some(p.get(from).read(cx).cursor_position().line as usize));
+        if self.mode != Mode::Split || from == Pane::U {
+            return;
+        }
+        let (src, dst) = if from == Pane::A { (&p.a, &p.b) } else { (&p.b, &p.a) };
+        let (y, other) = (src.read(cx).scroll_y_f64(), dst.read(cx).scroll_y_f64());
+        if (y - other).abs() > 0.5 {
+            dst.update(cx, |d, cx| d.scroll_by_y_f64(y - other, cx));
+        }
+    }
+
+    /// Block `n` shown: the cursor on its first line, the block in the middle (`goToNextChunk`, `scrollIntoView`).
+    fn go(&mut self, n: usize, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(view), Some(p)) = (self.view.clone(), &self.panes) else { return };
+        let Some(b) = view.blocks.get(n) else { return };
+        let pane = self.pane();
+        let state = p.get(pane).clone();
+        let row = if self.mode == Mode::Split { b.row } else { b.urow };
+        state.update(cx, |s, cx| {
+            let at = s.text().position_to_offset(&Position::new(Self::lines_of(b, pane).start as u32, 0));
+            s.set_selected_range(at..at, cx);
+        });
+        // Rows of 21 px under the 4 px top margin; both sides have the same rows.
+        let height = state.read(cx).input_bounds().size.height;
+        let y = (px(4. + row as f32 * 21. + 10.5) - height / 2.).max(px(0.));
+        let scrolled: &[&Entity<EditorState>] = if self.mode == Mode::Split { &[&p.a, &p.b] } else { &[&p.u] };
+        for s in scrolled {
+            s.update(cx, |s, cx| s.set_scroll_y_f64(-f64::from(f32::from(y)), cx));
+        }
+        if focus {
+            window.focus(&state.read(cx).focus_handle(cx), cx);
+        }
+        self.refresh_current(cx);
+    }
+
+    /// `go` once the pane is laid out (its height places the block in the middle), within a few frames.
+    fn reveal(&mut self, n: usize, tries: u8, window: &mut Window, cx: &mut Context<Self>) {
+        cx.on_next_frame(window, move |this, window, cx| {
+            let laid = this.panes.as_ref().is_some_and(|p| p.get(this.pane()).read(cx).input_bounds().size.height > px(0.));
+            if laid || tries == 0 {
+                this.go(n, false, window, cx);
+            } else {
+                this.reveal(n, tries - 1, window, cx);
+            }
+        });
+    }
+
+    fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.view.clone() else { return };
+        let n = view.blocks.len();
         if n == 0 {
             return;
         }
-        self.current = Some(self.current.map_or(0, |c| (c as isize + by).rem_euclid(n) as usize));
-        self.reveal();
-        cx.notify();
+        let next = match self.current(cx) {
+            Some(c) => (c as isize + by).rem_euclid(n as isize) as usize,
+            // From the cursor: the next block after it, or the one before it, around the ends.
+            None => {
+                let pane = self.pane();
+                let line = self.panes.as_ref().map_or(0, |p| p.get(pane).read(cx).cursor_position().line as usize);
+                let starts = view.blocks.iter().map(|b| Self::lines_of(b, pane).start);
+                if by > 0 { starts.clone().position(|s| s > line).unwrap_or(0) } else { starts.clone().rposition(|s| s < line).unwrap_or(n - 1) }
+            }
+        };
+        self.go(next, true, window, cx);
     }
 
     /// The repository path the file actions name.
@@ -422,13 +935,11 @@ impl DiffPanel {
             FileAction::Stage => GitOp::Stage { paths: vec![path] },
             FileAction::Unstage => GitOp::Unstage { paths: vec![path] },
         };
-        // The file as git reads it from the disk: what is typed in its editor first (not staged if that fails).
-        let editor = match (&self.right, &self.wb.upgrade()) {
-            (DiffSide::Worktree { path }, Some(wb)) if action == FileAction::Stage => wb.read(cx).editor_of(path).filter(|e| e.read(cx).unsaved()),
-            _ => None,
-        };
-        let Some(editor) = editor else { return self.run(op, window, cx) };
-        let saved = editor.update(cx, |e, cx| e.save_now(cx));
+        // The file as git reads it from the disk: what is typed here first (not staged if that fails).
+        if action != FileAction::Stage || !self.side_dirty(1, cx) {
+            return self.run(op, window, cx);
+        }
+        let saved = self.save(1, cx);
         cx.spawn_in(window, async move |this, cx| {
             if saved.await {
                 this.update_in(cx, |this, window, cx| this.run(op, window, cx)).ok();
@@ -437,29 +948,19 @@ impl DiffPanel {
         .detach();
     }
 
-    /// « Rejeter le bloc »: the working copy's block replaced by the other side's, in its editor when one is open (an
-    /// edit it can undo), else on the disk.
-    // shortcut: without an open editor the file is written at once, where the Tauri app's diff keeps the edit (and its
-    // undo) until Ctrl+S; give the diff an editable side when that undo is missed.
+    /// « Rejeter le bloc » (`discardHunk`): the working copy's block replaced by the other side's, an edit of the
+    /// document (Ctrl+Z undoes it, Ctrl+S writes it).
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (DiffSide::Worktree { path }, Some(view), Some((l, r)), Some(cur)) = (self.right.clone(), self.view.clone(), self.contents.as_ref(), self.current) else { return };
-        let Some(block) = view.blocks.get(cur) else { return };
-        let text = splice(&r.raw, block.b.clone(), &l.raw, block.a.clone());
-        let Some(wb) = self.wb.upgrade() else { return };
-        if let Some(editor) = wb.read(cx).editor_of(&path) {
-            editor.update(cx, |e, cx| e.set_text(text, window, cx));
-            return self.load(cx);
+        let (Some(view), Some(cur), Some(p)) = (self.view.clone(), self.current(cx), &self.panes) else { return };
+        let (Some(block), Some(_)) = (view.blocks.get(cur), &self.bound[1]) else { return };
+        let b = p.b.clone();
+        // The blocks are being read again after an edit: they would put back a stale text.
+        if b.read(cx).value() != view.b.text.as_str() {
+            return;
         }
-        let written = cx.background_spawn(async move { std::fs::write(&path, text) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = written.await;
-            this.update_in(cx, |this, window, cx| match result {
-                Ok(()) => this.load(cx),
-                Err(e) => crate::ui::dialog::fail(e.to_string(), window, cx),
-            })
-            .ok();
-        })
-        .detach();
+        put(&b, &splice(&view.b.text, block.b.clone(), &view.a.text, block.a.clone()), window, cx);
+        let shown = p.get(self.pane()).read(cx).focus_handle(cx);
+        window.focus(&shown, cx);
     }
 
     fn block(&mut self, action: BlockAction, window: &mut Window, cx: &mut Context<Self>) {
@@ -472,10 +973,10 @@ impl DiffPanel {
     /// « Indexer le bloc » / « Désindexer le bloc »: the index's new content, written only if the index is still what
     /// the diff shows.
     fn block_act(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(action), Some(path), Some(view), Some((l, r)), Some(cur)) = (file_action(&self.left, &self.right), self.repo_path(), self.view.clone(), self.contents.as_ref(), self.current) else { return };
+        let (Some(action), Some(path), Some(view), Some((l, r)), Some(cur)) = (file_action(&self.left, &self.right), self.repo_path(), self.view.clone(), self.contents.as_ref(), self.current(cx)) else { return };
         let Some(block) = view.blocks.get(cur).cloned() else { return };
         let (index, content) = match action {
-            FileAction::Stage => (l.raw.clone(), splice(&l.raw, block.a.clone(), &r.raw, block.b.clone())),
+            FileAction::Stage => (l.raw.clone(), splice(&l.raw, block.a.clone(), &view.b.text, block.b.clone())),
             FileAction::Unstage => (r.raw.clone(), splice(&r.raw, block.b.clone(), &l.raw, block.a.clone())),
         };
         let Some(wb) = self.wb.upgrade() else { return };
@@ -517,30 +1018,50 @@ impl DiffPanel {
         }
     }
 
-    fn menu(&self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Right click in a pane (`onContextMenu`): editing, blocks, the file, the display.
+    fn menu(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::keymap;
         use crate::ui::menu::{self, Entry};
+        use gpui_kit::component::input as gi;
+        let Some(p) = &self.panes else { return };
+        if pane != Pane::U {
+            self.last = pane;
+        }
+        let state = p.get(pane).clone();
+        let focus = state.read(cx).focus_handle(cx);
+        let selected = !state.read(cx).selected_value().is_empty();
+        let editable = match pane {
+            Pane::A => self.bound[0].is_some(),
+            Pane::B => self.bound[1].is_some(),
+            Pane::U => false,
+        };
+        let act = |a: Box<dyn Action>| {
+            let f = focus.clone();
+            move |window: &mut Window, cx: &mut App| {
+                window.focus(&f, cx);
+                f.dispatch_action(a.boxed_clone().as_ref(), window, cx);
+            }
+        };
         let me = cx.weak_entity();
         let call = |f: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             let me = me.clone();
             move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| f(p, window, cx)))
         };
         let none = self.view.as_ref().is_none_or(|v| v.blocks.is_empty());
-        // shortcut: the sides are drawn, not editors: no selection, so cut, copy, paste, select all and find stay
-        // disabled; lift when the sides become editors.
-        let keyed = |label: SharedString, icon: IconName, key: &str| Entry::item(label, |_, _| {}).icon(icon).shortcut(crate::keymap::label(key)).disabled(true);
+        let current = self.current(cx);
         let mut items = vec![
-            keyed(tr!("diffPanel.cut").into(), IconName::Scissors, "cut"),
-            keyed(tr!("diffPanel.copy").into(), IconName::Copy, "copy"),
-            keyed(tr!("diffPanel.paste").into(), IconName::ClipboardPaste, "paste"),
-            Entry::item(tr!("diffPanel.select_all"), |_, _| {}).svg("brand/text-select.svg").shortcut(crate::keymap::label("selectAll")).disabled(true),
-            keyed(tr!("diffPanel.find").into(), IconName::Search, "find"),
+            Entry::item(tr!("diffPanel.cut"), act(Box::new(gi::Cut))).icon(IconName::Scissors).shortcut(keymap::label("cut")).disabled(!editable || !selected),
+            Entry::item(tr!("diffPanel.copy"), act(Box::new(gi::Copy))).icon(IconName::Copy).shortcut(keymap::label("copy")).disabled(!selected),
+            Entry::item(tr!("diffPanel.paste"), act(Box::new(gi::Paste))).icon(IconName::ClipboardPaste).shortcut(keymap::label("paste")).disabled(!editable),
+            Entry::item(tr!("diffPanel.select_all"), act(Box::new(gi::SelectAll))).svg("brand/text-select.svg").shortcut(keymap::label("selectAll")),
+            Entry::item(tr!("diffPanel.find"), act(Box::new(gi::Search))).icon(IconName::Search).shortcut(keymap::label("find")),
             Entry::Separator,
-            Entry::item(tr!("diffPanel.previous_hunk"), call(|p, _, cx| p.step(-1, cx))).icon(IconName::ChevronUp).shortcut(crate::keymap::label("prevChange")).disabled(none),
-            Entry::item(tr!("diffPanel.next_hunk"), call(|p, _, cx| p.step(1, cx))).icon(IconName::ChevronDown).shortcut(crate::keymap::label("nextChange")).disabled(none),
+            Entry::item(tr!("diffPanel.previous_hunk"), call(|p, window, cx| p.step(-1, window, cx))).icon(IconName::ChevronUp).shortcut(keymap::label("prevChange")).disabled(none),
+            Entry::item(tr!("diffPanel.next_hunk"), call(|p, window, cx| p.step(1, window, cx))).icon(IconName::ChevronDown).shortcut(keymap::label("nextChange")).disabled(none),
         ];
         for &a in block_actions(&self.left, &self.right) {
             let me = me.clone();
-            let entry = Entry::item(a.label(), move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.block(a, window, cx)))).disabled(self.current.is_none());
+            let entry = Entry::item(a.label(), move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.block(a, window, cx)))).disabled(current.is_none());
             items.push(match a {
                 BlockAction::Discard => entry.icon(IconName::Undo2).danger(),
                 BlockAction::Stage => entry.icon(IconName::Plus),
@@ -559,17 +1080,61 @@ impl DiffPanel {
         items.push(Entry::Separator);
         let mode = |m: Mode| {
             let me = me.clone();
-            move |_: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.set_mode(m, cx)))
+            move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.set_mode(m, window, cx)))
         };
         items.push(Entry::check(tr!("diffPanel.side_by_side"), self.mode == Mode::Split, mode(Mode::Split)));
         items.push(Entry::check(tr!("diffPanel.unified"), self.mode == Mode::Unified, mode(Mode::Unified)));
-        menu::show(items, at, false, window, cx);
+        menu::show(items, window.mouse_position(), false, window, cx);
     }
 
-    fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+    fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        if mode == self.mode {
+            return;
+        }
+        let current = self.current(cx);
         self.mode = mode;
-        self.reveal();
+        if mode == Mode::Unified {
+            self.fill_unified(window, cx);
+        }
+        // The new view opens on the block the cursor was in.
+        self.reveal(current.unwrap_or(0), 3, window, cx);
         cx.notify();
+    }
+
+    /// The panes (`MergeView` / `unifiedMergeView`): 12 px mono on 21 px rows, the gutter as CodeMirror's numbers
+    /// (12 px before them, 16 after, 44 px at least, the text 6 px further).
+    fn editors(&self, p: &Panes, cx: &mut Context<Self>) -> AnyElement {
+        let gutter = GutterStyle::default().with_gap(px(22.)).with_line_number_leading(px(12.), px(28.));
+        let me = cx.weak_entity();
+        let editor = |pane: Pane, readonly: bool, gutter: GutterStyle| {
+            let me = me.clone();
+            Editor::new(p.get(pane))
+                .context_menu(move |empty, window, cx| {
+                    if let Some(p) = me.upgrade() {
+                        p.update(cx, |p, cx| p.menu(pane, window, cx));
+                    }
+                    empty
+                })
+                .appearance(false)
+                .no_active_line(true)
+                .readonly(readonly)
+                .size_full()
+                .text_size(px(12.))
+                .line_height(px(21.))
+                .gutter_style(gutter)
+        };
+        // `.cm-content`'s 6 px top margin: the editor has 4.
+        let body = div().flex_1().min_h_0().pt(px(2.));
+        match self.mode {
+            Mode::Split => body
+                .flex()
+                .child(div().flex_1().min_w_0().h_full().border_r_1().border_color(cx.theme().border).child(editor(Pane::A, self.bound[0].is_none(), gutter.clone())))
+                .child(div().flex_1().min_w_0().h_full().child(editor(Pane::B, self.bound[1].is_none(), gutter)))
+                .into_any_element(),
+            // shortcut: the unified view is read-only (`unifiedMergeView` edits its new side), editing it would map its rows
+            // back onto the working copy; do it when someone asks to edit there.
+            Mode::Unified => body.child(editor(Pane::U, true, gutter.with_line_numbers(p.numbers.clone()))).into_any_element(),
+        }
     }
 }
 
@@ -581,49 +1146,12 @@ fn content(bytes: Vec<u8>, exists: bool) -> Content {
     Content { raw, binary, size, exists }
 }
 
-/// The text's syntax highlighting, as the editor colours it.
-fn highlight(text: &str, lang: &str, theme: &gpui_kit::component::highlighter::HighlightTheme) -> Vec<(Range<usize>, HighlightStyle)> {
-    if lang == "text" || text.len() > 2 * 1024 * 1024 {
-        return Vec::new();
-    }
-    let mut h = SyntaxHighlighter::new(lang);
-    let rope = gpui_kit::component::input::Rope::from(text);
-    h.update(None, &rope, None);
-    h.styles(&(0..text.len()), theme).into_iter().filter(|(_, s)| *s != HighlightStyle::default()).collect()
-}
-
-/// The highlights of `line` (a byte range of the side's text), shifted to the line's start, with the changed text marked.
-fn line_runs(styles: &[(Range<usize>, HighlightStyle)], line: Range<usize>, marks: &[Range<usize>], mark: Hsla) -> Vec<(Range<usize>, HighlightStyle)> {
-    let first = styles.partition_point(|(r, _)| r.end <= line.start);
-    let mut out: Vec<(Range<usize>, HighlightStyle)> = styles[first..].iter().take_while(|(r, _)| r.start < line.end).map(|(r, s)| (r.start.max(line.start) - line.start..r.end.min(line.end) - line.start, *s)).filter(|(r, _)| !r.is_empty()).collect();
-    if marks.is_empty() {
-        return out;
-    }
-    // Split at the marks' edges, then give the marked pieces their background.
-    let mut cuts: Vec<usize> = marks.iter().flat_map(|m| [m.start, m.end]).collect();
-    cuts.extend(out.iter().flat_map(|(r, _)| [r.start, r.end]));
-    cuts.push(0);
-    cuts.push(line.end - line.start);
-    cuts.sort_unstable();
-    cuts.dedup();
-    out = cuts
-        .windows(2)
-        .map(|w| w[0]..w[1])
-        .filter(|r| !r.is_empty())
-        .map(|r| {
-            let mut s = out.iter().find(|(o, _)| o.start <= r.start && r.end <= o.end).map(|(_, s)| *s).unwrap_or_default();
-            if marks.iter().any(|m| m.start <= r.start && r.end <= m.end) {
-                s.background_color = Some(mark);
-            }
-            (r, s)
-        })
-        .collect();
-    out
-}
-
 impl Focusable for DiffPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match &self.panes {
+            Some(p) => p.get(self.pane()).read(cx).focus_handle(cx),
+            None => self.focus.clone(),
+        }
     }
 }
 
@@ -653,6 +1181,11 @@ impl Panel for DiffPanel {
         };
         h_flex().gap_2().min_w_0().child(crate::ui::icon(IconName::GitCompareArrows, 14.).flex_shrink_0()).child(div().truncate().child(format!("Diff · {name}")))
     }
+
+    /// The working copy's unsaved dot (`Tab.tsx`: the document the tab edits).
+    fn dirty(&self, cx: &App) -> bool {
+        (0..2).any(|i| self.side_dirty(i, cx))
+    }
 }
 
 /// `diffTitle`: « index ↔ copie de travail »; the arrow from a symbol font (JetBrains Mono has none).
@@ -661,7 +1194,8 @@ fn diff_title(l: &DiffSide, r: &DiffSide) -> Div {
 }
 
 impl Render for DiffPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.link_editors(window, cx);
         let theme = cx.theme().clone();
         let t = crate::style::tokens(cx);
         let muted = theme.muted_foreground;
@@ -669,13 +1203,14 @@ impl Render for DiffPanel {
         let kind = crate::style::file_type(&name, &t, muted, theme.primary);
         let binary = self.contents.as_ref().is_some_and(|(l, r)| l.binary || r.binary);
         let blocks = self.view.as_ref().map_or(0, |v| v.blocks.len());
+        let current = self.current(cx);
         let action = file_action(&self.left, &self.right);
         let width = self.width.get();
         let arrow = |id: &'static str, name: IconName, label: &'static str, key: &'static str, by: isize, cx: &mut Context<Self>| {
             icon_button(id, name, 28., 16., cx)
                 .tip(TipSide::Bottom, label, Some(crate::keymap::label(key)))
                 .when(blocks == 0, |b| b.opacity(0.4))
-                .when(blocks > 0, |b| b.on_click(cx.listener(move |this, _, _, cx| this.step(by, cx))))
+                .when(blocks > 0, |b| b.on_click(cx.listener(move |this, _, window, cx| this.step(by, window, cx))))
         };
         let header = h_flex()
             .h_11()
@@ -699,8 +1234,8 @@ impl Render for DiffPanel {
             .when(width >= px(500.), |s| s.child(
                 segmented(cx)
                     .flex_shrink_0()
-                    .child(segment("diff-split", tr!("diffPanel.side_by_side"), self.mode == Mode::Split, cx).on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Split, cx))))
-                    .child(segment("diff-unified", tr!("diffPanel.unified"), self.mode == Mode::Unified, cx).on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Unified, cx)))),
+                    .child(segment("diff-split", tr!("diffPanel.side_by_side"), self.mode == Mode::Split, cx).on_click(cx.listener(|this, _, window, cx| this.set_mode(Mode::Split, window, cx))))
+                    .child(segment("diff-unified", tr!("diffPanel.unified"), self.mode == Mode::Unified, cx).on_click(cx.listener(|this, _, window, cx| this.set_mode(Mode::Unified, window, cx)))),
             ))
             .child(arrow("diff-prev", IconName::ChevronUp, tr!("diffPanel.previous_hunk"), "prevChange", -1, cx))
             .child(arrow("diff-next", IconName::ChevronDown, tr!("diffPanel.next_hunk"), "nextChange", 1, cx))
@@ -731,20 +1266,20 @@ impl Render for DiffPanel {
         } else if let (true, Some((l, r))) = (binary, &self.contents) {
             let kio = |c: &Content| if c.exists { tr!("diffPanel.kib", value = (c.size / 1024).max(1)).to_string() } else { "absent".into() };
             div().flex().flex_1().items_center().justify_center().text_size(px(12.5)).text_color(muted).child(format!("{} {} → {}", tr!("diffPanel.binary_file"), kio(l), kio(r))).into_any_element()
-        } else if let Some(view) = self.view.clone() {
-            self.lines(view, cx)
+        } else if let Some(p) = &self.panes {
+            self.editors(p, cx)
         } else {
             div().flex_1().into_any_element()
         };
 
         let blocks_acts = block_actions(&self.left, &self.right);
         let footer = (!blocks_acts.is_empty() && !binary).then(|| {
-            let label = match self.current {
+            let label = match current {
                 _ if blocks == 0 => tr!("diffPanel.no_difference").to_string(),
                 Some(c) => tr!("diffPanel.hunk_of_2", value = c + 1, length = blocks).to_string(),
                 None => absinthe_i18n::trn!("diffPanel.blocks_pick_one", "diffPanel.blocks_pick_other", blocks).to_string(),
             };
-            let (hover, enabled) = (theme.list_hover, self.current.is_some() && blocks > 0);
+            let (hover, enabled) = (theme.list_hover, current.is_some() && blocks > 0);
             let fg = theme.foreground;
             h_flex()
                 .flex_shrink_0()
@@ -797,8 +1332,9 @@ impl Render for DiffPanel {
             .bg(theme.background)
             .track_focus(&self.focus)
             .key_context("DiffPanel")
-            .on_action(cx.listener(|this, _: &NextChange, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &PrevChange, _, cx| this.step(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextChange, window, cx| this.step(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PrevChange, window, cx| this.step(-1, window, cx)))
+            .on_action(cx.listener(Self::save_all))
             .relative()
             .child({
                 // Folds the header when the width crosses one of its steps.
@@ -817,7 +1353,6 @@ impl Render for DiffPanel {
                 .size_full()
             })
             .text_size(px(13.))
-            .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, window, cx| this.menu(e.position, window, cx)))
             .child(header)
             .when(self.view.as_ref().is_some_and(|v| v.a.lines.len().max(v.b.lines.len()) > 50_000), |s| s.child(div().m_2().child(crate::ui::banner(tr!("diffPanel.large_file_over_5_mib"), cx))))
             .child(body)
@@ -825,98 +1360,10 @@ impl Render for DiffPanel {
     }
 }
 
-impl DiffPanel {
-    /// The lines (`MergeView` / `unifiedMergeView`): 12 px mono on 21 px rows, numbers as the editor's gutter.
-    fn lines(&self, view: Arc<Computed>, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let style = theme.highlight_theme.style.clone();
-        let (num, num_on) = (style.editor_line_number.unwrap_or(theme.muted_foreground), style.editor_active_line_number.unwrap_or(theme.foreground));
-        let active = style.editor_active_line.unwrap_or(theme.list_hover);
-        let (red, green) = (theme.danger, theme.primary);
-        let spacer = theme.foreground.opacity(0.03);
-        let styles = self.styles.clone();
-        let current = self.current.and_then(|c| view.blocks.get(c).cloned());
-        let digits = view.a.lines.len().max(view.b.lines.len()).to_string().len().max(2);
-        let gutter = px((digits as f32 * 7.2 + 28.).max(44.));
-        let mode = self.mode;
-        let count = if mode == Mode::Split { view.rows.len() } else { view.urows.len() };
-        let (fg, border) = (theme.foreground, theme.border);
-        // The wheel's sideways motion, or Shift with the wheel, scrolls the lines sideways, up to the longest one's end
-        // (12 px mono: 7.2 px a character).
-        let longest = view.a.lines.iter().chain(&view.b.lines).map(|r| r.len()).max().unwrap_or(0) as f32;
-        let side = if mode == Mode::Split { self.width.get() / 2. } else { self.width.get() } - gutter;
-        let max = (px(longest * 7.2 + 24.) - side).max(px(0.));
-        // A shorter text, or a wider panel, than when it was scrolled.
-        let hs = self.hscroll.min(max);
-        // One side's cell: number and text, tinted when changed, a spacer when the line is the other side's only.
-        let cell = move |text: &Text, styles: &[(Range<usize>, HighlightStyle)], line: Option<usize>, tint: Option<Hsla>, marks: &[Range<usize>], mark: Hsla, on: bool, numbered: bool| {
-            let row = h_flex().h(px(21.)).flex_1().min_w_0().overflow_hidden();
-            let Some(i) = line else { return row.bg(spacer) };
-            let range = text.lines[i].clone();
-            let runs = line_runs(styles, range.clone(), marks, mark);
-            row.when_some(tint, |s, t| s.bg(t))
-                .when(on && tint.is_none(), |s| s.bg(active))
-                .child(div().w(gutter).flex_shrink_0().pl(px(12.)).pr(px(16.)).text_right().text_color(if on { num_on } else { num }).when(numbered, |s| s.child((i + 1).to_string())))
-                .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(div().ml(-hs).whitespace_nowrap().text_color(fg).child(StyledText::new(text.text[range].to_string()).with_highlights(runs))))
-        };
-        let list = uniform_list("diff-rows", count, move |range: Range<usize>, _, _| {
-            range
-                .map(|ix| {
-                    let in_current = current.as_ref().is_some_and(|b| if mode == Mode::Split { (b.row..b.row + (b.a.len().max(b.b.len())).max(1)).contains(&ix) } else { (b.urow..b.urow + b.a.len() + b.b.len()).contains(&ix) });
-                    match mode {
-                        Mode::Split => {
-                            let r = &view.rows[ix];
-                            let (ta, tb) = (r.changed.then_some(red.opacity(0.1)), r.changed.then_some(green.opacity(0.1)));
-                            h_flex()
-                                .w_full()
-                                .child(cell(&view.a, &styles.0, r.a, ta, &r.marks.0, red.opacity(0.28), in_current, true).border_r_1().border_color(border))
-                                .child(cell(&view.b, &styles.1, r.b, tb, &r.marks.1, green.opacity(0.26), in_current, true))
-                                .into_any_element()
-                        }
-                        Mode::Unified => {
-                            let (text, st, line, tint) = match view.urows[ix] {
-                                URow::Same(i) => (&view.b, &styles.1, i, None),
-                                URow::Removed(i) => (&view.a, &styles.0, i, Some(red.opacity(0.1))),
-                                URow::Added(i) => (&view.b, &styles.1, i, Some(green.opacity(0.1))),
-                            };
-                            // A removed line has no number (CodeMirror's deleted chunk, the right side's gutter).
-                            let numbered = !matches!(view.urows[ix], URow::Removed(_));
-                            cell(text, st, Some(line), tint, &[], red, in_current, numbered).w_full().into_any_element()
-                        }
-                    }
-                })
-                .collect()
-        })
-        .track_scroll(&self.scroll)
-        .flex_1()
-        .font_family("JetBrains Mono")
-        .text_size(px(12.))
-        .pt(px(6.));
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .on_scroll(cx.listener(move |p, e: &ScrollEvent, _, cx| {
-                let d = e.delta.pixel_delta(px(21.));
-                let dx = if e.modifiers.shift && d.x.is_zero() { d.y } else { d.x };
-                if dx.is_zero() {
-                    return;
-                }
-                let next = (p.hscroll - dx).clamp(px(0.), max);
-                if next != p.hscroll {
-                    p.hscroll = next;
-                    cx.notify();
-                }
-            }))
-            .child(list.size_full())
-            .into_any_element()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it brings GPUI's own `test` attribute.
-    use super::{compute, splice, URow};
+    use super::{compute, narrowed, pads, splice, URow};
 
     #[test]
     fn blocks_pair_lines_and_stage_one_block() {
@@ -934,5 +1381,19 @@ mod tests {
         assert_eq!(splice("a\nB\nc\nd\ne\n", 1..2, index, 1..2), index);
         // A last line without a break, staged in front of kept lines, gets one.
         assert_eq!(splice("x\ny\n", 0..0, "z", 0..1), "z\nx\ny\n");
+    }
+
+    #[test]
+    fn sides_are_padded_level_and_edits_narrowed() {
+        // Two lines only the right side has, after the left's line 0; one only the left has, before anything else.
+        assert_eq!(pads([Some(0), None, None, Some(1)].into_iter()), vec![(0, 2, false)]);
+        assert_eq!(pads([None, Some(0), Some(1), None].into_iter()), vec![(0, 1, true), (1, 1, false)]);
+        let v = compute("a\nb\n".into(), "a\nx\ny\nb\n".into());
+        assert_eq!(pads(v.rows.iter().map(|r| r.a)), vec![(0, 2, false)]);
+        assert!(pads(v.rows.iter().map(|r| r.b)).is_empty());
+        assert_eq!(narrowed("abc", "abXc"), Some((2..2, 2..3)));
+        // Never inside a character: « é » and « è » share their first byte.
+        assert_eq!(narrowed("é", "è"), Some((0..2, 0..2)));
+        assert_eq!(narrowed("same", "same"), None);
     }
 }

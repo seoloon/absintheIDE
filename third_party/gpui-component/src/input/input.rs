@@ -238,6 +238,8 @@ pub struct Input {
     mask_toggle: bool,
     disabled: bool,
     readonly: bool,
+    /// Absinthe: the editor's current line is not painted (a diff paints it itself, under its tinted lines).
+    no_active_line: bool,
     bordered: bool,
     focus_bordered: bool,
     tab_index: isize,
@@ -354,6 +356,7 @@ impl Input {
             mask_toggle: false,
             disabled: false,
             readonly: false,
+            no_active_line: false,
             bordered: true,
             focus_bordered: true,
             tab_index: 0,
@@ -502,6 +505,12 @@ impl Input {
     /// made by the user.
     pub fn readonly(mut self, readonly: bool) -> Self {
         self.readonly = readonly;
+        self
+    }
+
+    /// Absinthe: leaves the editor's current line unpainted.
+    pub fn no_active_line(mut self, none: bool) -> Self {
+        self.no_active_line = none;
         self
     }
 
@@ -718,7 +727,7 @@ impl RenderOnce for Input {
                 },
                 highlight_styles: cx.theme().highlight_theme.clone(),
                 editor_invisible: cx.theme().highlight_theme.style.editor_invisible,
-                editor_active_line: cx.theme().highlight_theme.style.editor_active_line,
+                editor_active_line: cx.theme().highlight_theme.style.editor_active_line.filter(|_| !self.no_active_line),
                 editor_gutter_background: cx.theme().highlight_theme.style.editor_gutter_background,
                 fold_icon_renderer: Some(Rc::new(|ix, is_folded| {
                     Button::new(("fold-icon", ix))

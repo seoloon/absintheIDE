@@ -19,6 +19,8 @@ pub struct GutterStyle {
     line_number_font_size: Option<AbsoluteLength>,
     /// Absinthe: space before the numbers and the column's least width (CodeMirror's padded `.cm-gutterElement`).
     line_number_leading: Option<(Pixels, Pixels)>,
+    /// Absinthe: the number shown on each row (0: none), a unified diff's (its removed lines have none).
+    line_numbers: Option<std::rc::Rc<[u32]>>,
 }
 
 impl EditorLineNumberRenderer for GutterStyle {
@@ -86,8 +88,12 @@ impl EditorLineNumberRenderer for GutterStyle {
             self.line_number_color
                 .unwrap_or(cx.theme().muted_foreground)
         };
+        let number = match &self.line_numbers {
+            Some(map) => map.get(number - 1).copied().unwrap_or(0) as usize,
+            None => number,
+        };
         // Base aligns shaped advances, so padding would distort the label width.
-        let label: SharedString = number.to_string().into();
+        let label: SharedString = if number == 0 { SharedString::default() } else { number.to_string().into() };
         // Build only the shaping inputs; cloning TextStyle for every visible
         // line would also copy unrelated layout settings and shared handles.
         let run = TextRun {
@@ -132,6 +138,12 @@ impl GutterStyle {
     /// Absinthe: puts `leading` before the (right-aligned) numbers, the column being `min` wide at least.
     pub fn with_line_number_leading(mut self, leading: Pixels, min: Pixels) -> Self {
         self.line_number_leading = Some((leading, min));
+        self
+    }
+
+    /// Absinthe: shows `numbers[row]` on each row instead of its own number, none where it is 0.
+    pub fn with_line_numbers(mut self, numbers: std::rc::Rc<[u32]>) -> Self {
+        self.line_numbers = Some(numbers);
         self
     }
 
@@ -200,6 +212,7 @@ impl GutterStyle {
             .line_number_font_size
             .or(self.line_number_font_size);
         self.line_number_leading = overrides.line_number_leading.or(self.line_number_leading);
+        self.line_numbers = overrides.line_numbers.or(self.line_numbers.take());
     }
 
     pub(crate) fn resolve_gap(&self, rem_size: Pixels) -> Pixels {

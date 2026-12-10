@@ -213,8 +213,8 @@ fn targets(id: &str) -> Vec<(Box<dyn gpui_kit::Action>, Option<&'static str>)> {
     const ED: Option<&str> = Some("EditorPanel");
     let one = |a: Box<dyn gpui_kit::Action>, c: Option<&'static str>| vec![(a, c)];
     match id {
-        "save" => one(Box::new(crate::editor::Save), ED),
-        "find" => one(Box::new(gi::Search), ED),
+        "save" => vec![(Box::new(crate::editor::Save), ED), (Box::new(crate::editor::Save), Some("DiffPanel"))],
+        "find" => vec![(Box::new(gi::Search), ED), (Box::new(gi::Search), Some("DiffPanel"))],
         "closeTab" => one(Box::new(w::CloseTab), WB),
         "nextTab" => one(Box::new(w::NextTab), WB),
         "prevTab" => one(Box::new(w::PrevTab), WB),

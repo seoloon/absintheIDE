@@ -246,7 +246,7 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
 }
 
 /// The editor as CodeMirror is set up in the Tauri app: no wrapping, no folding arrows, no indent guides.
-fn code_state(language: &'static str, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
+pub(crate) fn code_state(language: &'static str, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
     EditorState::new(window, cx).language(language).soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0)).searchable(true)
 }
 
@@ -418,6 +418,11 @@ impl EditorPanel {
 
     pub fn name(&self) -> SharedString {
         self.name.clone()
+    }
+
+    /// The editor itself (a diff of this file shows the same text).
+    pub(crate) fn state(&self) -> &Entity<EditorState> {
+        &self.state
     }
 
     pub fn path(&self) -> &Path {

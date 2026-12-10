@@ -159,6 +159,10 @@ fn close_risk(panel: &Arc<dyn BasePanelView>, cx: &App) -> Option<crate::ui::dia
         let e = e.read(cx);
         return e.unsaved().then(|| Confirm { title: tr!("closePanel.close_without_saving", name = e.name().as_ref()).into(), body: Some(tr!("closePanel.unsaved_changes_will_be_lost").into()), confirm_label: tr!("closePanel.close_without_saving_2").into(), ..Default::default() });
     }
+    // A diff's working copy whose file has no editor tab open (`kind.edits(doc)` of the last panel).
+    if let Ok(d) = panel.view().downcast::<diff_panel::DiffPanel>() {
+        return d.read(cx).unsaved_name(cx).map(|name| Confirm { title: tr!("closePanel.close_without_saving", name = name.as_str()).into(), body: Some(tr!("closePanel.unsaved_changes_will_be_lost").into()), confirm_label: tr!("closePanel.close_without_saving_2").into(), ..Default::default() });
+    }
     if let Ok(t) = panel.view().downcast::<TerminalPanel>() {
         let t = t.read(cx);
         return t.busy().then(|| Confirm { title: tr!("closePanel.close_terminal", name = t.name().as_str()).into(), body: Some(tr!("closePanel.a_command_is_running_it").into()), confirm_label: tr!("closePanel.stop_and_close").into(), ..Default::default() });
@@ -288,7 +292,7 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
-    register_panel(cx, "diff", |ctx, _, cx| {
+    register_panel(cx, "diff", |ctx, window, cx| {
         let (workbench, diffs) = {
             let r = cx.global::<Restoring>();
             (r.workbench.clone(), r.diffs.clone())
@@ -299,7 +303,7 @@ pub fn init(cx: &mut App) {
         };
         match sides {
             Some((l, r)) => {
-                let panel = cx.new(|cx| diff_panel::DiffPanel::new(workbench, l, r, cx));
+                let panel = cx.new(|cx| diff_panel::DiffPanel::new(workbench, l, r, window, cx));
                 diffs.borrow_mut().push((PanelId::from(panel.entity_id()), panel.downgrade()));
                 handle(panel)
             }
@@ -1483,7 +1487,7 @@ impl Workbench {
             return self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
         }
         let wb = cx.weak_entity();
-        let panel = cx.new(|cx| diff_panel::DiffPanel::new(wb, left, right, cx));
+        let panel = cx.new(|cx| diff_panel::DiffPanel::new(wb, left, right, window, cx));
         self.diffs.borrow_mut().push((PanelId::from(panel.entity_id()), panel.downgrade()));
         add(&self.area, panel, DockPlacement::Center, None, window, cx);
     }
@@ -1589,6 +1593,7 @@ impl Workbench {
     fn unsaved(&self, cx: &App) -> Vec<String> {
         let editors = self.editors.borrow();
         let mut names: Vec<String> = editors.values().filter_map(|(_, e)| e.upgrade()).filter(|e| e.read(cx).unsaved()).map(|e| e.read(cx).name().to_string()).collect();
+        names.extend(self.diffs.borrow().iter().filter_map(|(_, d)| d.upgrade()?.read(cx).unsaved_name(cx)));
         names.sort();
         names
     }
