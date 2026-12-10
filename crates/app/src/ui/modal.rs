@@ -85,6 +85,7 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .hover(move |s| s.bg(hover).text_color(fg))
         .child(icon(IconName::X, 15.))
         .on_click(|_, window, cx| close(window, cx));
+    let entering = o.view.entity_id().as_u64();
     let panel = div()
         .id("modal")
         .key_context("AbModal")
@@ -102,9 +103,10 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .shadow(style::tokens(cx).shadow_float())
         .child(o.view.clone())
         .when(o.cross, |s| s.child(close_button));
+    let panel = crate::ui::entrance(panel, ElementId::NamedInteger("modal-in".into(), entering), 200, 4.);
     let top = o.top.then(|| window.viewport_size().height * 0.08);
     Some(
-        deferred(
+        deferred(crate::ui::backdrop_in(
             div()
                 .id("modal-backdrop")
                 .absolute()
@@ -122,7 +124,8 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, window, cx| close(window, cx))
                 .child(panel),
-        )
+            ElementId::NamedInteger("modal-backdrop-in".into(), entering),
+        ))
         .with_priority(19),
     )
 }

@@ -61,6 +61,8 @@ enum Kind {
 }
 
 struct Pending {
+    /// Its number: each dialog's entrance plays once.
+    serial: u64,
     window: AnyWindowHandle,
     focus: FocusHandle,
     kind: Kind,
@@ -111,7 +113,9 @@ fn push(kind: Kind, window: &mut Window, cx: &mut App) {
     let focus = cx.focus_handle();
     let queue = &mut cx.default_global::<Queue>().0;
     let first = queue.is_empty();
-    queue.push_back(Pending { window: window.window_handle(), focus: focus.clone(), kind });
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    queue.push_back(Pending { serial, window: window.window_handle(), focus: focus.clone(), kind });
     if first {
         focus_first(window, cx);
     }
@@ -229,9 +233,11 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .bg(theme.background)
         .p_4()
         .shadow(t.shadow_float())
+        .relative()
         .child(content);
+    let panel = crate::ui::entrance(panel, ElementId::NamedInteger("dialog-in".into(), p.serial), 200, 4.);
     Some(
-        deferred(
+        deferred(crate::ui::backdrop_in(
             div()
                 .id("dialog-backdrop")
                 .absolute()
@@ -246,7 +252,8 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, window, cx| settle(Answer::No, window, cx))
                 .child(panel),
-        )
+            ElementId::NamedInteger("dialog-backdrop-in".into(), p.serial),
+        ))
         .with_priority(20),
     )
 }

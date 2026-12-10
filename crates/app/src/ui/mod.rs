@@ -250,18 +250,96 @@ pub fn badge_dot(n: usize, color: Hsla, cx: &App) -> Div {
         .child(text)
 }
 
-/// `Switch`: 44 × 24, a 20 px white knob 2 px inside, the accent when on, the hover surface when off.
+/// `--ease-in-out-quart` (cscl-ui `motion.css`): the one curve of the interface's motion.
+pub fn quart(t: f32) -> f32 {
+    if t < 0.5 { 8. * t.powi(4) } else { 1. - (-2. * t + 2.).powi(4) / 2. }
+}
+
+/// `modal-in` / `menu-in`: `el` fades in and comes `rise` px into place (down when negative) over `ms`, once per `id`.
+// shortcut: no `scale(0.96)` of the keyframes (GPUI scales no div), the fade and the move only.
+pub fn entrance<E: Styled + IntoElement + 'static>(el: E, id: impl Into<ElementId>, ms: u64, rise: f32) -> impl IntoElement {
+    el.with_animation(id, Animation::new(std::time::Duration::from_millis(ms)).with_easing(quart), move |el, d| el.opacity(d).top(px(rise * (1. - d))))
+}
+
+/// `overlay-in`: a backdrop's black, 60 %, fading in over 200 ms, once per `id`.
+pub fn backdrop_in<E: Styled + IntoElement + 'static>(el: E, id: impl Into<ElementId>) -> impl IntoElement {
+    el.with_animation(id, Animation::new(std::time::Duration::from_millis(200)).with_easing(quart), |el, d| el.bg(black().opacity(0.6 * d)))
+}
+
+/// `Switch`: 44 × 24, a 20 px white knob 2 px inside, the accent when on, the hover surface when off; both slide and
+/// fade over 200 ms when it changes (`transition-transform duration-200`, `transition-colors`).
 pub fn switch(id: impl Into<ElementId>, on: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
-    div()
-        .id(id)
-        .relative()
-        .h_6()
-        .w(px(44.))
-        .flex_shrink_0()
-        .rounded_full()
-        .bg(if on { theme.primary } else { theme.list_hover })
-        .child(div().absolute().top(px(2.)).left(px(if on { 22. } else { 2. })).size_5().rounded_full().bg(white()).shadow_sm())
+    div().id(id).relative().h_6().w(px(44.)).flex_shrink_0().rounded_full().child(Knob { on, off: theme.list_hover, accent: theme.primary })
+}
+
+/// A switch's inside: its track's color and its knob, moving from where they were when `on` changes (never on the
+/// first frame: a panel opening does not slide its switches).
+struct Knob {
+    on: bool,
+    off: Hsla,
+    accent: Hsla,
+}
+
+/// Where a knob is going, and from where since when (0: off, 1: on).
+#[derive(Clone, Copy)]
+struct KnobState {
+    on: bool,
+    from: f32,
+    since: std::time::Instant,
+}
+
+impl KnobState {
+    fn at(&self) -> (f32, bool) {
+        let t = (self.since.elapsed().as_secs_f32() / 0.2).min(1.);
+        let to = if self.on { 1. } else { 0. };
+        (self.from + (to - self.from) * quart(t), t < 1.)
+    }
+}
+
+impl Element for Knob {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some("knob".into())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(&mut self, id: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, AnyElement) {
+        let on = self.on;
+        let (pos, moving) = window.with_element_state(id.unwrap(), |state: Option<KnobState>, _| {
+            let mut s = state.unwrap_or(KnobState { on, from: if on { 1. } else { 0. }, since: std::time::Instant::now() - std::time::Duration::from_secs(1) });
+            if s.on != on {
+                s = KnobState { on, from: s.at().0, since: std::time::Instant::now() };
+            }
+            (s.at(), s)
+        });
+        if moving {
+            window.request_animation_frame();
+        }
+        let mut inner = div()
+            .absolute()
+            .size_full()
+            .rounded_full()
+            .bg(self.off)
+            .child(div().absolute().size_full().rounded_full().bg(self.accent.opacity(self.accent.a * pos)))
+            .child(div().absolute().top(px(2.)).left(px(2. + 20. * pos)).size_5().rounded_full().bg(white()).shadow_sm())
+            .into_any_element();
+        let layout = inner.request_layout(window, cx);
+        (layout, inner)
+    }
+
+    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, inner: &mut AnyElement, window: &mut Window, cx: &mut App) {
+        inner.prepaint(window, cx);
+    }
+
+    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, inner: &mut AnyElement, _: &mut (), window: &mut Window, cx: &mut App) {
+        inner.paint(window, cx);
+    }
 }
 
 /// `Segmented` (`ui/src/lib/Segmented.tsx`): the tray, 3 px inside, its options 4 px apart.

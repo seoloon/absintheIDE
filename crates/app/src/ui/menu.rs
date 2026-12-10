@@ -442,7 +442,7 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
                 }
             }
         })
-        .child(shown.menu.clone());
+        .child(crate::ui::entrance(div().relative().child(shown.menu.clone()), ElementId::NamedInteger("menu-in".into(), shown.menu.entity_id().as_u64()), 140, -4.));
     let backdrop = div()
         .id("menu-backdrop")
         .absolute()
