@@ -134,12 +134,25 @@ impl Workbench {
                 self.branch_menu(trigger, true, cx)
             }));
 
-        // The run configuration (`DebugToolbar`): its menu, ▶, the insect, ■.
+        // The run configuration (`DebugToolbar`): its menu, ▶, the insect, ■; while a session runs, the stepping buttons.
         let chosen = self.chosen_script(cx);
         let running = chosen.as_ref().is_some_and(|s| self.project.task_running(&s.id).is_some());
-        let stoppable = self.stop_target(cx).is_some();
+        let (session, stopped) = {
+            let v = self.debug.read(cx);
+            (v.current().map(|s| s.name.clone()), v.stopped())
+        };
+        let launch = self.chosen_launch(cx);
+        let stoppable = session.is_some() || self.stop_target(cx).is_some();
         let task = chosen.map(|s| s.label);
-        let name = task.clone().unwrap_or_else(|| absinthe_i18n::tr!("debugToolbar.no_configuration").to_string());
+        let name = session.clone().or(task.clone()).or(launch.clone()).unwrap_or_else(|| {
+            if self.debug.read(cx).launch.error.is_some() { absinthe_i18n::tr!("debugToolbar.unreadable_configuration") } else { absinthe_i18n::tr!("debugToolbar.no_configuration") }.to_string()
+        });
+        let hint = match (&session, stopped) {
+            (Some(_), true) => absinthe_i18n::tr!("debugToolbar.session_stopped"),
+            (Some(_), false) => absinthe_i18n::tr!("debugToolbar.session_running"),
+            _ if running => absinthe_i18n::tr!("debugToolbar.running"),
+            _ => absinthe_i18n::tr!("debugToolbar.run_configuration"),
+        };
         // `iconBtn`: 28 px, dimmed to 40 % and inert when disabled.
         let run_icon = |id: &'static str, path: &'static str, color: Hsla, label: String, shortcut: String, disabled: bool| {
             div()
@@ -159,7 +172,7 @@ impl Workbench {
         let blocked = self.restricted;
         let restricted_label = absinthe_i18n::tr!("projectStore.trust_the_project_to_run").to_string();
         let this = cx.weak_entity();
-        let run = Self::island(cx)
+        let mut run = Self::island(cx)
             .flex_shrink(1.)
             .px(px(6.))
             .gap(px(2.))
@@ -175,27 +188,58 @@ impl Workbench {
                     .rounded(px(8.))
                     .text_size(px(12.5))
                     .hover(|s| s.bg(theme.list_hover))
-                    .tip(Side::Bottom, format!("{name} — {}", if running { absinthe_i18n::tr!("debugToolbar.running") } else { absinthe_i18n::tr!("debugToolbar.run_configuration") }), None::<&str>)
-                    .map(|s| if running { s.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(theme.primary)) } else { s.child(svg().path("brand/run-config.svg").size(px(14.)).flex_shrink_0().text_color(t.syntax_type)) })
+                    .tip(Side::Bottom, format!("{name} — {hint}"), None::<&str>)
+                    .map(|s| {
+                        if session.is_some() || running {
+                            s.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(if stopped { t.accent_2 } else { theme.primary }))
+                        } else {
+                            s.child(svg().path("brand/run-config.svg").size(px(14.)).flex_shrink_0().text_color(t.syntax_type))
+                        }
+                    })
                     .child(div().min_w_0().truncate().child(name.clone()))
                     .child(chevron()),
                 true,
-                move |_, cx| this.update(cx, |w, cx| { w.read_runs(cx); w.run_items(&this, cx) }).unwrap_or_default(),
-            ))
-            // shortcut: the insect starts the debugger in the Tauri app; the GPUI app has no debugger yet (step 3), so it only
-            // shows. ▶ without a task runs the chosen launch configuration, which comes with it.
-            // Restricted mode: shown, inert, dimmed, their tooltip says why (`blocked`).
-            .child(run_icon(
-                "run",
-                "brand/play.svg",
-                if blocked { theme.muted_foreground } else { theme.primary },
-                if blocked { restricted_label.clone() } else { task.as_ref().map_or_else(|| absinthe_i18n::tr!("debugToolbar.run_without_debugging").to_string(), |n| absinthe_i18n::tr!("runWidget.run_named", name = n.as_str()).to_string()) },
-                keymap::label(if task.is_some() { "runTask" } else { "debugRun" }),
-                blocked || task.is_none(),
-            )
-            .when(!blocked && task.is_some(), |b| b.on_click(cx.listener(|this, _, window, cx| this.run_task(None, window, cx)))))
-            .child(run_icon("debug", "brand/bug.svg", theme.muted_foreground, if blocked { restricted_label.clone() } else { absinthe_i18n::tr!("debugToolbar.debug_2").to_string() }, keymap::label("debugStart"), blocked))
-            .child(run_icon("stop", "brand/stop.svg", theme.danger, absinthe_i18n::tr!("debugToolbar.stop").to_string(), keymap::label("stopTask"), !stoppable).when(stoppable, |b| b.on_click(cx.listener(|this, _, _, cx| this.stop_task(cx)))));
+                move |window, cx| this.update(cx, |w, cx| { w.read_runs(cx); w.debug.update(cx, |v, cx| v.refresh(cx)); w.run_items(&this, window, cx) }).unwrap_or_default(),
+            ));
+        // Restricted mode: shown, inert, dimmed, their tooltip says why (`blocked`).
+        if session.is_some() {
+            // Continuer while stopped, Pause while it runs (same place, as in VS Code).
+            run = run
+                .child(if stopped {
+                    run_icon("debug-continue", "icons/play.svg", theme.primary, absinthe_i18n::tr!("debugToolbar.continue").into(), keymap::label("debugStart"), false).on_click(cx.listener(|this, _, window, cx| this.debug_or_continue(false, window, cx)))
+                } else {
+                    run_icon("debug-pause", "icons/pause.svg", theme.primary, absinthe_i18n::tr!("debugToolbar.pause").into(), keymap::label("debugPause"), false).on_click(cx.listener(|this, _, _, cx| this.debug.read(cx).pause()))
+                })
+                .child(run_icon("step-over", "icons/redo-2.svg", theme.muted_foreground, absinthe_i18n::tr!("debugToolbar.step_over").into(), keymap::label("stepOver"), !stopped).when(stopped, |b| b.on_click(cx.listener(|this, _, _, cx| this.debug.read(cx).step("next")))))
+                .child(run_icon("step-into", "icons/arrow-down-to-dot.svg", theme.muted_foreground, absinthe_i18n::tr!("debugToolbar.step_into").into(), keymap::label("stepInto"), !stopped).when(stopped, |b| b.on_click(cx.listener(|this, _, _, cx| this.debug.read(cx).step("stepIn")))))
+                .child(run_icon("step-out", "icons/arrow-up-from-dot.svg", theme.muted_foreground, absinthe_i18n::tr!("debugToolbar.step_out").into(), keymap::label("stepOut"), !stopped).when(stopped, |b| b.on_click(cx.listener(|this, _, _, cx| this.debug.read(cx).step("stepOut")))));
+        } else {
+            let can_run = task.is_some() || launch.is_some();
+            let bug_label = match (&task, self.debug_name(cx)) {
+                (Some(t), None) => absinthe_i18n::tr!("debugToolbar.no_debug_configuration_linked_to", display = t.as_str()).to_string(),
+                _ => absinthe_i18n::tr!("debugToolbar.debug_2").to_string(),
+            };
+            run = run
+                .child(
+                    run_icon(
+                        "run",
+                        "brand/play.svg",
+                        if blocked { theme.muted_foreground } else { theme.primary },
+                        if blocked { restricted_label.clone() } else { task.as_ref().map_or_else(|| absinthe_i18n::tr!("debugToolbar.run_without_debugging").to_string(), |n| absinthe_i18n::tr!("runWidget.run_named", name = n.as_str()).to_string()) },
+                        keymap::label(if task.is_some() { "runTask" } else { "debugRun" }),
+                        blocked || !can_run,
+                    )
+                    .when(!blocked && can_run, |b| {
+                        b.on_click(cx.listener(|this, _, window, cx| if this.chosen_script(cx).is_some() { this.run_task(None, window, cx) } else { this.debug_or_continue(true, window, cx) }))
+                    }),
+                )
+                .child(run_icon("debug", "brand/bug.svg", theme.muted_foreground, if blocked { restricted_label.clone() } else { bug_label }, keymap::label("debugStart"), blocked).when(!blocked, |b| b.on_click(cx.listener(|this, _, window, cx| this.debug_bug(window, cx)))));
+        }
+        let run = run.child(
+            run_icon("stop", "brand/stop.svg", theme.danger, absinthe_i18n::tr!("debugToolbar.stop").to_string(), keymap::label(if session.is_some() { "debugStop" } else { "stopTask" }), !stoppable).when(stoppable, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| if this.debug.read(cx).current().is_some() { this.debug.read(cx).stop_current() } else { this.stop_task(cx) }))
+            }),
+        );
 
         // The palette's visible entry: centred in the free space, which still drags the window.
         let palette = h_flex().flex_1().min_w(px(240.)).justify_center().child(
@@ -325,7 +369,7 @@ impl Workbench {
             .child(tool("act-docker", IconName::Container, "Docker", Some(keymap::label("dockerPanel")), docker).on_click(cx.listener(|this, _, window, cx| this.toggle_docker(window, cx))))
             .child(tool("act-routes", IconName::Route, absinthe_i18n::tr!("activityBar.next_js_routes"), None, false))
             .child(sep())
-            .child(tool("act-debug", IconName::Play, absinthe_i18n::tr!("activityBar.run_and_debug"), None, false))
+            .child(tool("act-debug", IconName::Play, absinthe_i18n::tr!("activityBar.run_and_debug"), None, self.debug_shown(cx)).on_click(cx.listener(|this, _, window, cx| this.toggle_debug(window, cx))))
             .child(tool("act-terminal", IconName::SquareTerminal, absinthe_i18n::tr!("activityBar.new_terminal"), Some(keymap::label("newTerminal")), false).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx))))
             .child(sep())
             .child(tool("act-agents", IconName::Sparkles, "Agents", None, false))
@@ -584,6 +628,9 @@ impl Workbench {
     }
 
     pub(super) fn chosen_script(&self, cx: &App) -> Option<absinthe_project::detect::Script> {
+        if self.chosen.as_deref().is_some_and(|c| c.strip_prefix("launch:").is_some_and(|n| self.debug.read(cx).launch.configurations.iter().any(|x| x.name == n))) {
+            return None;
+        }
         let tasks = self.tasks(cx);
         self.chosen.as_ref().and_then(|id| tasks.iter().find(|s| &s.id == id)).or(tasks.first()).cloned()
     }
@@ -611,10 +658,10 @@ impl Workbench {
         .detach();
     }
 
-    /// « Modifier les configurations… » (`editFile`): `.absinthe/run.toml` in an editor, created empty if needed.
-    fn edit_run_toml(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// « Modifier les configurations… » (`editFile`): `.absinthe/<file>` in an editor, created empty if needed.
+    pub(super) fn edit_absinthe_file(&mut self, file: &str, window: &mut Window, cx: &mut Context<Self>) {
         let dir = self.project.root.join(".absinthe");
-        let path = dir.join("run.toml");
+        let path = dir.join(file);
         let (making_dir, project) = (self.project.create(&dir, true), self.project.clone());
         cx.spawn_in(window, async move |this, cx| {
             making_dir.await;
@@ -628,7 +675,7 @@ impl Workbench {
 
     /// The run configuration menu (`DebugToolbar` and `choiceEntries`): the detected scripts (Cargo's in a submenu, those
     /// of a sub-folder in one per folder), then run, stop and the configuration files.
-    fn run_items(&self, this: &WeakEntity<Self>, cx: &App) -> Vec<Entry> {
+    fn run_items(&self, this: &WeakEntity<Self>, window: &Window, cx: &App) -> Vec<Entry> {
         use absinthe_i18n::tr;
         use absinthe_project::detect::ScriptSource;
         let all = self.tasks(cx);
@@ -671,8 +718,28 @@ impl Workbench {
                 items.push(Entry::submenu("Cargo", Some(IconName::Hammer), cargo.iter().map(|s| entry(s, display(s))).collect()));
             }
         }
+        // `.absinthe/launch.toml`: choosing one makes it the debugger's (and ▶ runs it without the debugger).
+        let launches: Vec<String> = self.debug.read(cx).launch.configurations.iter().map(|c| c.name.clone()).collect();
+        if !launches.is_empty() {
+            if !items.is_empty() {
+                items.push(Entry::Separator);
+            }
+            items.push(Entry::label(tr!("runWidget.debugging_absinthe_launch_toml")));
+            let chosen_launch = self.chosen_launch(cx);
+            for name in launches {
+                let (this, id) = (this.clone(), format!("launch:{name}"));
+                items.push(Entry::check(name.clone(), chosen_launch.as_deref() == Some(name.as_str()), move |_, cx| {
+                    this.update(cx, |w, cx| {
+                        w.chosen = Some(id.clone());
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }
+        }
         items.push(Entry::Separator);
         let task = self.chosen_script(cx);
+        let session = self.debug.read(cx).current().is_some();
         if let Some(task) = &task {
             let label = tr!("debugToolbar.run", display = display(task).as_str());
             let label = if self.restricted { tr!("projectStore.restricted_label", label = label.as_str()).to_string() } else { label.to_string() };
@@ -680,16 +747,27 @@ impl Workbench {
             items.push(Entry::item(label, move |window, cx| drop(this.update(cx, |w, cx| w.run_task(None, window, cx)))).icon(IconName::Play).shortcut(keymap::label("runTask")).disabled(self.restricted));
         }
         let stop = this.clone();
-        items.push(Entry::item(tr!("debugToolbar.stop"), move |_, cx| drop(stop.update(cx, |w, cx| w.stop_task(cx)))).icon(IconName::Square).shortcut(keymap::label("stopTask")).disabled(self.stop_target(cx).is_none()));
+        items.push(
+            Entry::item(tr!("debugToolbar.stop"), move |_, cx| drop(stop.update(cx, |w, cx| if w.debug.read(cx).current().is_some() { w.debug.read(cx).stop_current() } else { w.stop_task(cx) })))
+                .icon(IconName::Square)
+                .shortcut(keymap::label(if session { "debugStop" } else { "stopTask" }))
+                .disabled(!session && self.stop_target(cx).is_none()),
+        );
         items.push(Entry::Separator);
         if let Some(task) = task.filter(|t| !t.id.starts_with("run:")) {
             let this = this.clone();
             items.push(Entry::item(tr!("debugToolbar.save_as_configuration"), move |window, cx| drop(this.update(cx, |w, cx| w.save_as(task.clone(), window, cx)))).icon(IconName::Save));
         }
         let edit = this.clone();
-        items.push(Entry::item(tr!("debugToolbar.edit_configurations"), move |window, cx| drop(edit.update(cx, |w, cx| w.edit_run_toml(window, cx)))).icon(IconName::PenLine));
-        items.push(Entry::item(tr!("debugToolbar.create_a_debug_configuration_2"), |_, _| {}).icon(IconName::FilePlus));
-        items.push(Entry::item(tr!("debugToolbar.reload_absinthe_launch_toml"), |_, _| {}).icon(IconName::RefreshCw));
+        items.push(Entry::item(tr!("debugToolbar.edit_configurations"), move |window, cx| drop(edit.update(cx, |w, cx| w.edit_absinthe_file("run.toml", window, cx)))).icon(IconName::PenLine));
+        let create = this.clone();
+        items.push(Entry::item(tr!("debugToolbar.create_a_debug_configuration_2"), move |window, cx| drop(create.update(cx, |w, cx| w.create_debug(window, cx)))).icon(IconName::FilePlus));
+        if let Some(script) = self.active_node_script(window, cx) {
+            let (debug, name) = (this.clone(), script.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            items.push(Entry::item(tr!("debugToolbar.debug", value = name.as_str()), move |window, cx| drop(debug.update(cx, |w, cx| w.debug_file(script.clone(), false, window, cx)))).icon(IconName::Bug));
+        }
+        let reload = this.clone();
+        items.push(Entry::item(tr!("debugToolbar.reload_absinthe_launch_toml"), move |_, cx| drop(reload.update(cx, |w, cx| w.debug.update(cx, |v, cx| v.refresh(cx))))).icon(IconName::RefreshCw));
         items
     }
 }

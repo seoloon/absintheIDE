@@ -24,6 +24,9 @@ use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use serde_json::Value;
 use std::collections::HashMap;
 
+mod debug;
+pub use debug::{project_path, DebugStart, LaunchState};
+
 /// What the core reports: the servers' diagnostics are kept by file and the panels that show them are told; the rest
 /// (a terminal's shell marks…) is read from the core directly when a panel needs it.
 #[derive(Default)]
@@ -37,6 +40,8 @@ struct Events {
     log_listeners: Mutex<Vec<UnboundedSender<String>>>,
     /// « Sortie › Git » of each workspace: each write's command and git's answer, without passwords.
     git_logs: Mutex<HashMap<WorkspaceId, String>>,
+    /// Told every `debug*` event (the windows' debugging views).
+    debug_listeners: Mutex<Vec<UnboundedSender<CoreEvent>>>,
 }
 
 /// « Sortie › Git » keeps its last 1 MB (`push_capped`).
@@ -80,6 +85,10 @@ impl EventSink for Events {
                     all.insert(server, state);
                 }
             }
+            CoreEvent::DebugStarted { .. } | CoreEvent::DebugStopped { .. } | CoreEvent::DebugContinued { .. } | CoreEvent::DebugOutput { .. } | CoreEvent::DebugVerified { .. } | CoreEvent::DebugBreakpoints { .. } | CoreEvent::DebugTerminated { .. } => {
+                self.debug_listeners.lock().unwrap().retain(|l| l.unbounded_send(ev.clone()).is_ok());
+                return;
+            }
             CoreEvent::LspLog { server, .. } => {
                 self.log_listeners.lock().unwrap().retain(|l| l.unbounded_send(server.clone()).is_ok());
                 return;
@@ -115,6 +124,10 @@ pub struct Shell {
     pub dirs: Dirs,
     /// The servers of each open document, in priority order.
     doc_servers: Mutex<HashMap<(WorkspaceId, DocId), Vec<ServerKey>>>,
+    /// The debugging sessions (`debug.rs`); they outlive the windows.
+    dap: absinthe_dap::Dap,
+    /// Each open project's breakpoints. Lock order: `app`, then this.
+    breakpoints: Mutex<HashMap<WorkspaceId, absinthe_dap::Breakpoints>>,
 }
 
 /// `TaskOutcome`: the task's terminal and name, or a `run.toml` configuration to show before it runs.
@@ -185,7 +198,8 @@ impl Shell {
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }), Arc::new(NoEdits), trusted);
-        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()) });
+        let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
+        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default() });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -867,7 +881,12 @@ impl Project {
         if old != text {
             let changes = diff(&old, text);
             let base = d.version();
+            let before = self.breakpoints_before(&d.path, d.rope());
             let _ = d.push(base, vec![Update { client_id: "gpui".into(), changes }]);
+            if let Some(before) = before {
+                let accepted: Vec<Value> = d.pull(base).unwrap_or_default().into_iter().map(|u| u.changes).collect();
+                self.breakpoints_follow(&d.path.clone(), before, &accepted);
+            }
             // Under the lock that accepted the change: servers get changes in the order the document took them.
             if let Some(keys) = self.shell.doc_servers.lock().unwrap().get(&(self.workspace, doc)) {
                 let changes: Vec<Value> = d.pull(base).unwrap_or_default().into_iter().map(|u| u.changes).collect();

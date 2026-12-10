@@ -16,7 +16,10 @@ use gpui_kit::*;
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
-actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences]);
+actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint]);
+
+/// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base), Tauri's 16 px breakpoints column.
+const GUTTER_ICONS: f32 = 21. * 0.8;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("ctrl-s", Save, Some("EditorPanel")), KeyBinding::new("cmd-s", Save, Some("EditorPanel"))]);
@@ -28,6 +31,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("f2", RenameSymbol, Some("EditorPanel")),
         KeyBinding::new("shift-alt-f", FormatDocument, Some("EditorPanel")),
         KeyBinding::new("alt-enter", ToggleCodeActions, Some("EditorPanel")),
+        KeyBinding::new("f9", ToggleBreakpoint, Some("EditorPanel")),
     ]);
     // `Ctrl+/` at the place of US `/` (`Ctrl+!` in AZERTY), as keymap.ts binds it.
     if let Some(k) = crate::keymap::physical_key("toggleComment") {
@@ -102,6 +106,16 @@ pub struct EditorPanel {
     ref_selected: usize,
     ref_focus: FocusHandle,
     ref_scroll: ScrollHandle,
+    /// The gutter follows the project's debugging (breakpoints, the line where the program stopped).
+    _debug: Subscription,
+}
+
+/// The gutter's breakpoints and current line (`breakpointsGutter`), redrawn as the project's debugging changes.
+fn debug_marks(state: &Entity<EditorState>, project: &Project, path: &Path, cx: &mut Context<EditorPanel>) -> Subscription {
+    let (view, marks) = crate::debug::marks(project, path, cx);
+    state.update(cx, |s, cx| drop(s.create_line_decorations_collection(marks, cx)));
+    let state = state.downgrade();
+    cx.observe(&view, move |_, _, cx| drop(state.update(cx, |_, cx| cx.notify())))
 }
 
 /// One file of the references: its name under the folder they share, each place with the text of its line.
@@ -218,7 +232,8 @@ impl EditorPanel {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
         attach_servers(&state, &project, path, &shared_doc, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new() };
+        let debug = debug_marks(&state, &project, path, cx);
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug };
         this.follow_diagnostics(cx);
         this
     }
@@ -336,7 +351,8 @@ impl EditorPanel {
         .detach();
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
         attach_servers(&state, &project, &path, &shared_doc, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new() };
+        let debug = debug_marks(&state, &project, &path, cx);
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug };
         this.follow_diagnostics(cx);
         this
     }
@@ -626,6 +642,25 @@ impl Render for EditorPanel {
             .on_action(cx.listener(Self::format))
             .on_action(cx.listener(Self::rename))
             .on_action(cx.listener(Self::find_references))
+            .on_action(cx.listener(|this, _: &ToggleBreakpoint, _, cx| {
+                let line = this.state.read(cx).cursor_position().line + 1;
+                crate::debug::toggle(&this.project, &this.path, line);
+            }))
+            // A click in the breakpoints' column (the gutter's outer 17 px) adds or removes the line's breakpoint.
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if e.button != MouseButton::Left {
+                    return;
+                }
+                let s = this.state.read(cx);
+                let left = s.input_bounds().origin.x;
+                if s.line_number_width() > px(0.) && e.position.x >= left && e.position.x < left + px(GUTTER_ICONS) && s.input_bounds().contains(&e.position) {
+                    let (offset, _) = s.index_for_mouse_position(e.position);
+                    let line = gpui_kit::base::input::RopeExt::offset_to_point(s.text(), offset).row + 1;
+                    crate::debug::toggle(&this.project, &this.path, line as u32);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            }))
             .child(crumbs)
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
             .child(
@@ -635,7 +670,7 @@ impl Render for EditorPanel {
                     .min_h_0()
                     .text_size(px(12.5))
                     .line_height(px(21.))
-                    .gutter_style(GutterStyle::default().with_gap(px(27.)).with_line_number_leading(px(41.), px(57.))),
+                    .gutter_style(GutterStyle::default().with_gap(px(27.)).with_line_number_leading(px(41. - GUTTER_ICONS), px(57. - GUTTER_ICONS))),
             )
             .children(references)
     }

@@ -1,5 +1,6 @@
 //! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the home window.
 mod logs;
+mod debug;
 mod lsp_actions;
 mod commands;
 mod editor;
@@ -89,6 +90,10 @@ impl gpui_kit::AssetSource for Assets {
             "brand/trash-2.svg" => Ok(Some(include_bytes!("../assets/brand/trash-2.svg").as_slice().into())),
             "brand/bug.svg" => Ok(Some(include_bytes!("../assets/brand/bug.svg").as_slice().into())),
             "brand/text-select.svg" => Ok(Some(include_bytes!("../assets/brand/text-select.svg").as_slice().into())),
+            "brand/breakpoint.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint.svg").as_slice().into())),
+            "brand/breakpoint-unverified.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint-unverified.svg").as_slice().into())),
+            "brand/breakpoint-condition.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint-condition.svg").as_slice().into())),
+            "brand/debug-here.svg" => Ok(Some(include_bytes!("../assets/brand/debug-here.svg").as_slice().into())),
             // Lucide as the Tauri app draws it: a 1.75 stroke (`strokeWidth={1.75}`); `icons-2/` keeps the original 2 (window buttons).
             // `icons-3/`: the heavy stroke of cscl-ui's check (`strokeWidth: 3`).
             _ if path.starts_with("icons-3/") => Ok(gpui_kit::assets::AllAssets

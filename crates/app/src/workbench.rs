@@ -51,7 +51,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -62,6 +62,9 @@ type DepsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<deps_panel::DepsPanel>)>>
 /// The Docker panel of a window, once there is one.
 type DockerSlot = Rc<RefCell<Option<(PanelId, WeakEntity<docker_panel::DockerPanel>)>>>;
 type HistorySlot = Rc<RefCell<Option<(PanelId, WeakEntity<history_panel::HistoryPanel>)>>>;
+/// « Débogage » and « Console de débogage » of a window, once there are.
+type DebugSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::debug::DebugPanel>)>>>;
+type ConsoleSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::debug::DebugConsole>)>>>;
 
 /// The Git panel of a window, once there is one.
 type GitSlot = Rc<RefCell<Option<(PanelId, WeakEntity<git_panel::GitPanel>)>>>;
@@ -94,6 +97,8 @@ struct Restoring {
     deps: DepsSlot,
     docker: DockerSlot,
     history: HistorySlot,
+    debug: DebugSlot,
+    console: ConsoleSlot,
     workbench: WeakEntity<Workbench>,
     profile: Profile,
 }
@@ -188,6 +193,14 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", ShowDocker, Some("Workbench")),
         KeyBinding::new("shift-f10", RunTask, Some("Workbench")),
         KeyBinding::new("ctrl-f2", StopTask, Some("Workbench")),
+        // The debugger (`keymap.ts`): F5, Ctrl+F5, Maj+F5, F6, F10, F11, Maj+F11.
+        KeyBinding::new("f5", DebugStart, Some("Workbench")),
+        KeyBinding::new("ctrl-f5", DebugRun, Some("Workbench")),
+        KeyBinding::new("shift-f5", DebugStop, Some("Workbench")),
+        KeyBinding::new("f6", DebugPause, Some("Workbench")),
+        KeyBinding::new("f10", StepOver, Some("Workbench")),
+        KeyBinding::new("f11", StepInto, Some("Workbench")),
+        KeyBinding::new("shift-f11", StepOut, Some("Workbench")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workbench")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Workbench")),
     ]);
@@ -305,6 +318,26 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    register_panel(cx, "debug", |_, _, cx| {
+        let (project, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.project.clone(), r.debug.clone())
+        };
+        let view = crate::debug::DebugView::of(&project, cx);
+        let panel = cx.new(|cx| crate::debug::DebugPanel::new(view, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
+    });
+    register_panel(cx, "debugConsole", |_, window, cx| {
+        let (project, slot) = {
+            let r = cx.global::<Restoring>();
+            (r.project.clone(), r.console.clone())
+        };
+        let view = crate::debug::DebugView::of(&project, cx);
+        let panel = cx.new(|cx| crate::debug::DebugConsole::new(view, window, cx));
+        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        handle(panel)
+    });
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -370,6 +403,11 @@ pub struct Workbench {
     started: Vec<String>,
     /// `.absinthe/run.toml`'s configurations, read again as the run menu opens.
     pub(super) runs: Vec<absinthe_project::run_config::RunConfig>,
+    /// The project's debugging (sessions, configurations, the line where it stopped).
+    pub(super) debug: Entity<crate::debug::DebugView>,
+    debug_panel: DebugSlot,
+    debug_console: ConsoleSlot,
+    _debug: Vec<Subscription>,
     /// The diff panels opened from this window (one per comparison).
     diffs: Vec<(PanelId, WeakEntity<diff_panel::DiffPanel>)>,
     /// The user chose to close despite unsaved files: the window closes without asking again.
@@ -421,7 +459,8 @@ impl Workbench {
         let deps_panel = DepsSlot::default();
         let docker_panel = DockerSlot::default();
         let history_panel = HistorySlot::default();
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), workbench: cx.weak_entity(), profile: profile.clone() });
+        let (debug_panel, debug_console) = (DebugSlot::default(), ConsoleSlot::default());
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
         let restored = saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -452,6 +491,11 @@ impl Workbench {
             }
         });
         cx.observe(&profile, |_, _, cx| cx.notify()).detach();
+        let debug = crate::debug::DebugView::of(&project, cx);
+        let debug_subs = vec![
+            cx.observe(&debug, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&debug, window, |w, _, ev: &crate::debug::DebugEvent, window, cx| w.on_debug(ev, window, cx)),
+        ];
         // The status bar's memory, every 3 s as in the Tauri app (`core.appMemory`).
         let polling = cx.spawn(async move |this, cx| loop {
             let memory = cx.background_executor().spawn(async { crate::status::app_memory().ok() }).await;
@@ -484,7 +528,7 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this.read_runs(cx);
         this
@@ -714,6 +758,8 @@ impl Workbench {
             chosen_task: self.chosen_script(cx).is_some(),
             errors: self.counts.0 > 0,
             servers: !self.project.servers().is_empty(),
+            session: self.debug.read(cx).current().is_some(),
+            stopped: self.debug.read(cx).stopped(),
         };
         let open_files: Vec<PathBuf> = self.editors.borrow().iter().filter(|(_, (id, _))| self.area.read(cx).panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
         let opening = crate::palette::Opening {
@@ -870,6 +916,22 @@ impl Workbench {
             Act::Docker => self.show_docker(window, cx),
             Act::History => self.toggle_history(window, cx),
             Act::RunTask => self.run_task(None, window, cx),
+            Act::Debug(what) => match what {
+                "start" => self.debug_bug(window, cx),
+                "run" => self.debug_or_continue(true, window, cx),
+                "stop" => self.debug.read(cx).stop_current(),
+                "pause" => self.debug.read(cx).pause(),
+                "view" => self.show_debug(window, cx),
+                "console" => self.show_debug_console(window, cx),
+                "breakpoint" => {
+                    if let Some(e) = file.as_ref().and_then(|f| self.editor_of(f)) {
+                        let h = e.read(cx).focus_handle(cx);
+                        window.focus(&h, cx);
+                        h.dispatch_action(&crate::editor::ToggleBreakpoint, window, cx);
+                    }
+                }
+                step => self.debug.read(cx).step(step),
+            },
             Act::Trust => self.grant_trust(false, cx),
             Act::Untrust => self.revoke_trust(window, cx),
             Act::NextTab => self.cycle_tab(1, window, cx),
@@ -934,6 +996,187 @@ impl Workbench {
                 add(&self.area, panel, DockPlacement::Center, None, window, cx);
             }
         }
+    }
+
+    /// The project's debugging asks: a stopped frame's file opens here (in the window that started the session, else
+    /// the active one); a session this window started failed.
+    fn on_debug(&mut self, ev: &crate::debug::DebugEvent, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::debug::DebugEvent;
+        let mine = |w: &Option<AnyWindowHandle>, window: &Window| w.map_or(window.is_window_active(), |w| w == window.window_handle());
+        match ev {
+            DebugEvent::Reveal { path, line, window: w } if mine(w, window) => self.open(path.clone(), Some((line.saturating_sub(1), 0)), window, cx),
+            DebugEvent::Failed { error, window: w } if w.is_some_and(|w| w == window.window_handle()) => crate::ui::dialog::fail(error, window, cx),
+            _ => {}
+        }
+    }
+
+    /// Shows « Débogage » (the one already open, or a new one in the side column).
+    pub(crate) fn show_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.debug_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        if let Some((id, _)) = shown {
+            self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            return;
+        }
+        let panel = cx.new(|cx| crate::debug::DebugPanel::new(self.debug.clone(), cx));
+        *self.debug_panel.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        add(&self.area, panel, DockPlacement::Left, None, window, cx);
+    }
+
+    pub(super) fn debug_shown(&self, cx: &App) -> bool {
+        self.debug_panel.borrow().as_ref().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(_, e)| e.upgrade()).is_some_and(|e| e.read(cx).shown)
+    }
+
+    pub(super) fn toggle_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.debug_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        match shown {
+            Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
+            _ => self.show_debug(window, cx),
+        }
+    }
+
+    /// Shows « Console de débogage » (at the bottom, with the terminals).
+    pub(crate) fn show_debug_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.debug_console.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
+        if let Some((id, _)) = shown {
+            self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
+            return;
+        }
+        let panel = cx.new(|cx| crate::debug::DebugConsole::new(self.debug.clone(), window, cx));
+        *self.debug_console.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+        add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
+    }
+
+    /// The launch configuration the debugger starts: the chosen one, or the one the chosen task links to (`debug` of
+    /// `run.toml`).
+    pub(super) fn debug_name(&self, cx: &App) -> Option<String> {
+        if let Some(name) = self.chosen_launch(cx) {
+            return Some(name);
+        }
+        let task = self.chosen_script(cx)?;
+        self.runs.iter().find(|r| format!("run:{}", r.name) == task.id).and_then(|r| r.debug.clone())
+    }
+
+    /// The chosen `.absinthe/launch.toml` configuration (`launch:<name>`), or the first one when there is no task.
+    pub(super) fn chosen_launch(&self, cx: &App) -> Option<String> {
+        let configs = &self.debug.read(cx).launch.configurations;
+        let named = |n: &str| configs.iter().any(|c| c.name == n);
+        match self.chosen.as_deref().and_then(|c| c.strip_prefix("launch:")) {
+            Some(n) if named(n) => Some(n.to_string()),
+            _ if self.tasks(cx).is_empty() => configs.first().map(|c| c.name.clone()),
+            _ => None,
+        }
+    }
+
+    /// `F5` (`debugOrContinue`): continues a stopped program; else starts the chosen configuration (or the open Node script's).
+    pub(crate) fn debug_or_continue(&mut self, no_debug: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ui::dialog::{self, Confirm};
+        let v = self.debug.read(cx);
+        if !no_debug && v.stopped() {
+            return v.step("continue");
+        }
+        if !v.sessions.is_empty() {
+            return;
+        }
+        // Restricted mode: a session started before goes on (above), no new one.
+        if self.restricted {
+            return dialog::fail(absinthe_core::trust::restricted_reason(), window, cx);
+        }
+        if let Some(name) = self.debug_name(cx).or_else(|| self.debug.read(cx).chosen.clone().filter(|_| self.tasks(cx).is_empty())) {
+            self.show_debug_panels(window, cx);
+            return crate::debug::DebugView::start(&self.debug, name, no_debug, window, cx);
+        }
+        if let Some(script) = self.active_node_script(window, cx) {
+            return self.debug_file(script, no_debug, window, cx);
+        }
+        let error = self.debug.read(cx).launch.error.clone();
+        let c = Confirm { title: absinthe_i18n::tr!("debugToolbar.no_debug_configuration").into(), body: Some(error.unwrap_or_else(|| absinthe_i18n::tr!("debugToolbar.open_a_node_script_js").into())), confirm_label: absinthe_i18n::tr!("debugToolbar.close").into(), primary: true, ..Default::default() };
+        drop(dialog::confirm(c, window, cx));
+    }
+
+    /// `show` of DebugToolbar.tsx: the console, then « Débogage », as a session starts.
+    fn show_debug_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_debug_console(window, cx);
+        self.show_debug(window, cx);
+    }
+
+    /// The insect (`bug`): debugs the chosen launch configuration, or the task's; a task without one says how to make one.
+    pub(super) fn debug_bug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ui::dialog::{self, Answer, Confirm};
+        let task = self.chosen_script(cx);
+        if !self.debug.read(cx).sessions.is_empty() || task.is_none() || self.debug_name(cx).is_some() {
+            return self.debug_or_continue(false, window, cx);
+        }
+        let display = task.map(|t| t.label).unwrap_or_default();
+        let c = Confirm { title: absinthe_i18n::tr!("debugToolbar.no_linked_debug_configuration").into(), body: Some(absinthe_i18n::tr!("debugToolbar.names_no_configuration_of_absinthe", display = display.as_str()).into()), confirm_label: absinthe_i18n::tr!("debugToolbar.create_a_debug_configuration").into(), primary: true, ..Default::default() };
+        let asked = dialog::confirm(c, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if asked.await == Ok(Answer::Yes) {
+                this.update_in(cx, |w, window, cx| w.create_debug(window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The active editor's file when js-debug runs it with Node (`nodeScript`).
+    pub(super) fn active_node_script(&self, window: &Window, cx: &App) -> Option<PathBuf> {
+        let active = group::focused(window, cx).and_then(|g| g.active_panel().cloned());
+        let path = active.and_then(|p| p.view().downcast::<EditorPanel>().ok()).map(|e| e.read(cx).path().to_path_buf())?;
+        let ext = path.extension()?.to_string_lossy().to_lowercase();
+        ["js", "mjs", "cjs", "ts", "mts", "cts"].contains(&ext.as_str()).then_some(path)
+    }
+
+    /// « Créer une configuration de débogage » : the open Node script's, else `.absinthe/launch.toml` to write by hand.
+    pub(super) fn create_debug(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.active_node_script(window, cx) {
+            Some(script) => self.debug_file(script, false, window, cx),
+            None => self.edit_absinthe_file("launch.toml", window, cx),
+        }
+    }
+
+    /// « Déboguer <fichier> »: the script's configuration, written to `.absinthe/launch.toml` once the user saw it, then started.
+    pub(super) fn debug_file(&mut self, path: PathBuf, no_debug: bool, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ui::dialog::{self, Answer, Confirm};
+        if self.restricted {
+            return dialog::fail(absinthe_core::trust::restricted_reason(), window, cx);
+        }
+        let (proposing, project, view) = (self.project.debug_propose(&path), self.project.clone(), self.debug.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let p = match proposing.await {
+                Ok(p) => p,
+                Err(e) => {
+                    cx.update(|window, cx| dialog::fail(e, window, cx)).ok();
+                    return;
+                }
+            };
+            if !p.exists {
+                let Ok(asked) = cx.update(|window, cx| {
+                    use absinthe_i18n::tr;
+                    let c = Confirm {
+                        title: if p.creates { tr!("debugToolbar.create_absinthe_launch_toml") } else { tr!("debugToolbar.add_this_configuration_to_absinthe") }.into(),
+                        body: Some(if p.creates { tr!("debugToolbar.this_file_will_be_created") } else { tr!("debugToolbar.these_lines_will_be_added") }.into()),
+                        code: Some(p.text.clone()),
+                        confirm_label: if no_debug { tr!("debugToolbar.write_and_run") } else { tr!("debugToolbar.write_and_debug") }.into(),
+                        primary: true,
+                        ..Default::default()
+                    };
+                    dialog::confirm(c, window, cx)
+                }) else { return };
+                if asked.await != Ok(Answer::Yes) {
+                    return;
+                }
+                if let Err(e) = project.add_launch(p.config.clone()).await {
+                    cx.update(|window, cx| dialog::fail(e, window, cx)).ok();
+                    return;
+                }
+                view.update(cx, |v, cx| v.refresh(cx));
+            }
+            this.update_in(cx, |w, window, cx| {
+                w.show_debug_panels(window, cx);
+                crate::debug::DebugView::start(&w.debug, p.config.name.clone(), no_debug, window, cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Shows « Dépendances » (the one already open, or a new one in the left dock).
@@ -1413,6 +1656,13 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &ShowDocker, window, cx| this.show_docker(window, cx)))
             .on_action(cx.listener(|this, _: &RunTask, window, cx| this.run_task(None, window, cx)))
             .on_action(cx.listener(|this, _: &StopTask, _, cx| this.stop_task(cx)))
+            .on_action(cx.listener(|this, _: &DebugStart, window, cx| this.debug_bug(window, cx)))
+            .on_action(cx.listener(|this, _: &DebugRun, window, cx| this.debug_or_continue(true, window, cx)))
+            .on_action(cx.listener(|this, _: &DebugStop, _, cx| this.debug.read(cx).stop_current()))
+            .on_action(cx.listener(|this, _: &DebugPause, _, cx| this.debug.read(cx).pause()))
+            .on_action(cx.listener(|this, _: &StepOver, _, cx| this.debug.read(cx).step("next")))
+            .on_action(cx.listener(|this, _: &StepInto, _, cx| this.debug.read(cx).step("stepIn")))
+            .on_action(cx.listener(|this, _: &StepOut, _, cx| this.debug.read(cx).step("stepOut")))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
             .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle_tab(-1, window, cx)))
             .size_full()

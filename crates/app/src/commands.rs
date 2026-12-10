@@ -31,6 +31,9 @@ pub struct Ctx {
     /// Language servers run for the project (`hasServers`).
     // shortcut: the project's servers, not the active file's, until the palette asks the core which serve this file.
     pub servers: bool,
+    /// A debugging session runs; it is stopped.
+    pub session: bool,
+    pub stopped: bool,
 }
 
 /// What a command does, run by the workbench (`Workbench::run_act`).
@@ -66,6 +69,9 @@ pub enum Act {
     Output(Option<&'static str>),
     Deps,
     Docker,
+    /// The debugger (`debug.*`, `view.debug*`, `editor.toggleBreakpoint`): `start`, `run`, `stop`, `pause`, `next`,
+    /// `stepIn`, `stepOut`, `view`, `console`, `breakpoint`.
+    Debug(&'static str),
     /// A language command of the active editor (`lsp.*`): `quickFix`, `rename`, `definition`, `references`, `format`.
     Lsp(&'static str),
     History,
@@ -123,7 +129,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(file, "file.revealOs", Some(tr!("builtin.reveal_in_the_system_file").to_string()), tr!("builtin.file").to_string(), L(I::FolderOpen), None, Act::RevealOs);
     add(file, "file.copyPath", Some(tr!("builtin.copy_file_path").to_string()), tr!("builtin.file").to_string(), L(I::Copy), None, Act::CopyPath);
     add(editor, "editor.toggleComment", None, tr!("builtin.editor").to_string(), L(I::MessageSquareCode), Some("toggleComment"), Act::ToggleComment);
-    add(editor, "editor.toggleBreakpoint", None, tr!("builtin.debug").to_string(), L(I::CircleDot), Some("toggleBreakpoint"), pending);
+    add(editor, "editor.toggleBreakpoint", None, tr!("builtin.debug").to_string(), L(I::CircleDot), Some("toggleBreakpoint"), Act::Debug("breakpoint"));
     // Onglets, projet, fenêtres
     add(true, "shortcut.closeTab", None, tr!("builtin.tabs").to_string(), L(I::X), Some("closeTab"), Act::CloseTab);
     add(true, "shortcut.nextTab", None, tr!("builtin.tabs").to_string(), L(I::ArrowRight), Some("nextTab"), Act::NextTab);
@@ -161,8 +167,8 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "shortcut.problems", None, tr!("builtin.view").to_string(), L(I::CircleAlert), Some("problems"), Act::Problems);
     add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, Act::Output(None));
     add(true, "view.routes", Some(tr!("builtin.next_js_routes").to_string()), tr!("builtin.view").to_string(), L(I::Route), None, pending);
-    add(true, "view.debug", Some(tr!("builtin.run_and_debug").to_string()), tr!("builtin.view").to_string(), L(I::Bug), None, pending);
-    add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, pending);
+    add(true, "view.debug", Some(tr!("builtin.run_and_debug").to_string()), tr!("builtin.view").to_string(), L(I::Bug), None, Act::Debug("view"));
+    add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, Act::Debug("console"));
     add(ctx.cargo, "view.cargo", Some(tr!("builtin.cargo_panel").to_string()), tr!("builtin.view").to_string(), L(I::Hammer), None, pending);
     // Langage: quickFix and completion in any editor, the others need a server.
     // shortcut: completion and signature help open as the editor's own triggers do (typing), not from the palette.
@@ -183,9 +189,14 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(ctx.cargo || is_slint(&ctx.file), "cargo.check", Some(tr!("builtin.validate_cargo_check").to_string()), "Cargo".into(), L(I::Wrench), None, pending);
     add(ctx.cargo, "cargo.clippy", Some(tr!("builtin.check_with_clippy").to_string()), "Cargo".into(), L(I::ShieldCheck), None, pending);
     add(ctx.cargo, "cargo.stop", Some(tr!("builtin.stop_cargo").to_string()), "Cargo".into(), L(I::OctagonX), None, pending);
-    // Débogage: no session runs.
-    add(true, "debug.start", None, tr!("builtin.debug").to_string(), L(I::Bug), Some("debugStart"), pending);
-    add(true, "debug.run", None, tr!("builtin.debug").to_string(), L(I::Play), Some("debugRun"), pending);
+    // Débogage
+    add(true, "debug.start", None, tr!("builtin.debug").to_string(), L(I::Bug), Some("debugStart"), Act::Debug("start"));
+    add(!ctx.session, "debug.run", None, tr!("builtin.debug").to_string(), L(I::Play), Some("debugRun"), Act::Debug("run"));
+    add(ctx.session, "debug.stop", None, tr!("builtin.debug").to_string(), L(I::Square), Some("debugStop"), Act::Debug("stop"));
+    add(ctx.session && !ctx.stopped, "debug.pause", None, tr!("builtin.debug").to_string(), L(I::Pause), Some("debugPause"), Act::Debug("pause"));
+    add(ctx.stopped, "debug.stepOver", None, tr!("builtin.debug").to_string(), L(I::Redo2), Some("stepOver"), Act::Debug("next"));
+    add(ctx.stopped, "debug.stepInto", None, tr!("builtin.debug").to_string(), L(I::ArrowDownToDot), Some("stepInto"), Act::Debug("stepIn"));
+    add(ctx.stopped, "debug.stepOut", None, tr!("builtin.debug").to_string(), L(I::ArrowUpFromDot), Some("stepOut"), Act::Debug("stepOut"));
     // Git
     add(true, "shortcut.gitPanel", None, "Git".into(), L(I::GitBranch), Some("gitPanel"), Act::Git("panel"));
     add(true, "git.history", None, "Git".into(), Svg("brand/history.svg"), Some("gitHistory"), Act::History);
