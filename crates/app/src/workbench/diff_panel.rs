@@ -305,6 +305,8 @@ pub struct DiffPanel {
     focus: FocusHandle,
     /// The panel's width at the last frame: narrow, the header folds (`@container` of the Tauri app).
     width: Rc<Cell<Pixels>>,
+    /// How far the lines are scrolled sideways (CodeMirror's horizontal scroll), both sides together.
+    hscroll: Pixels,
 }
 
 impl EventEmitter<PanelEvent> for DiffPanel {}
@@ -319,7 +321,7 @@ impl DiffPanel {
         // The workbench may be making this panel (or restoring it): read it after.
         let me = cx.weak_entity();
         cx.defer(move |cx| drop(me.update(cx, |p, cx| p.load(cx))));
-        Self { wb, left, right, mode: Mode::Split, contents: None, view: None, styles: Default::default(), error: None, current: None, scroll: UniformListScrollHandle::new(), focus: cx.focus_handle(), width: Rc::new(Cell::new(px(1000.))) }
+        Self { wb, left, right, mode: Mode::Split, contents: None, view: None, styles: Default::default(), error: None, current: None, scroll: UniformListScrollHandle::new(), focus: cx.focus_handle(), width: Rc::new(Cell::new(px(1000.))), hscroll: px(0.) }
     }
 
     pub fn sides(&self) -> (&DiffSide, &DiffSide) {
@@ -839,8 +841,13 @@ impl DiffPanel {
         let mode = self.mode;
         let count = if mode == Mode::Split { view.rows.len() } else { view.urows.len() };
         let (fg, border) = (theme.foreground, theme.border);
-        // shortcut: long lines are cut at the side's edge (CodeMirror scrolls them sideways); add a horizontal scroll when
-        // it is missed.
+        // The wheel's sideways motion, or Shift with the wheel, scrolls the lines sideways, up to the longest one's end
+        // (12 px mono: 7.2 px a character).
+        let longest = view.a.lines.iter().chain(&view.b.lines).map(|r| r.len()).max().unwrap_or(0) as f32;
+        let side = if mode == Mode::Split { self.width.get() / 2. } else { self.width.get() } - gutter;
+        let max = (px(longest * 7.2 + 24.) - side).max(px(0.));
+        // A shorter text, or a wider panel, than when it was scrolled.
+        let hs = self.hscroll.min(max);
         // One side's cell: number and text, tinted when changed, a spacer when the line is the other side's only.
         let cell = move |text: &Text, styles: &[(Range<usize>, HighlightStyle)], line: Option<usize>, tint: Option<Hsla>, marks: &[Range<usize>], mark: Hsla, on: bool, numbered: bool| {
             let row = h_flex().h(px(21.)).flex_1().min_w_0().overflow_hidden();
@@ -850,7 +857,7 @@ impl DiffPanel {
             row.when_some(tint, |s, t| s.bg(t))
                 .when(on && tint.is_none(), |s| s.bg(active))
                 .child(div().w(gutter).flex_shrink_0().pl(px(12.)).pr(px(16.)).text_right().text_color(if on { num_on } else { num }).when(numbered, |s| s.child((i + 1).to_string())))
-                .child(div().flex_1().min_w_0().whitespace_nowrap().text_color(fg).child(StyledText::new(text.text[range].to_string()).with_highlights(runs)))
+                .child(div().flex_1().min_w_0().h_full().overflow_hidden().child(div().ml(-hs).whitespace_nowrap().text_color(fg).child(StyledText::new(text.text[range].to_string()).with_highlights(runs))))
         };
         let list = uniform_list("diff-rows", count, move |range: Range<usize>, _, _| {
             range
@@ -885,7 +892,24 @@ impl DiffPanel {
         .font_family("JetBrains Mono")
         .text_size(px(12.))
         .pt(px(6.));
-        div().relative().flex_1().min_h_0().child(list.size_full()).into_any_element()
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .on_scroll(cx.listener(move |p, e: &ScrollEvent, _, cx| {
+                let d = e.delta.pixel_delta(px(21.));
+                let dx = if e.modifiers.shift && d.x.is_zero() { d.y } else { d.x };
+                if dx.is_zero() {
+                    return;
+                }
+                let next = (p.hscroll - dx).clamp(px(0.), max);
+                if next != p.hscroll {
+                    p.hscroll = next;
+                    cx.notify();
+                }
+            }))
+            .child(list.size_full())
+            .into_any_element()
     }
 }
 

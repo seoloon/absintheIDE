@@ -91,6 +91,7 @@ impl Workbench {
             history: self.history_panel.clone(),
             debug: self.debug_panel.clone(),
             console: self.debug_console.clone(),
+            diffs: self.diffs.clone(),
             workbench: cx.weak_entity(),
             profile: self.profile.clone(),
         });
