@@ -12,6 +12,7 @@ use gpui_kit::component::input::{Editor, EditorState, GutterStyle, InputEvent, P
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use gpui_kit::assets::IconName;
 
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
@@ -118,6 +119,66 @@ fn debug_marks(state: &Entity<EditorState>, project: &Project, path: &Path, cx: 
     cx.observe(&view, move |_, _, cx| drop(state.update(cx, |_, cx| cx.notify())))
 }
 
+/// `editCondition`: the expression that makes the breakpoint at `line` stop, asked then applied.
+fn edit_condition(project: Project, path: PathBuf, line: u32, current: Option<String>, window: &mut Window, cx: &mut App) {
+    use absinthe_i18n::tr;
+    let opts = crate::ui::dialog::Prompt {
+        title: if current.is_some() { tr!("editorPanel.breakpoint_condition") } else { tr!("editorPanel.conditional_breakpoint") }.into(),
+        body: Some(tr!("editorPanel.line_the_program_stops_when", line = line).into()),
+        label: Some("Expression".into()),
+        initial: current.unwrap_or_default(),
+        confirm_label: tr!("editorPanel.apply").into(),
+        ..Default::default()
+    };
+    let asked = crate::ui::dialog::prompt(opts, window, cx);
+    cx.spawn(async move |_| {
+        if let Ok(Some(condition)) = asked.await {
+            if condition.trim().is_empty() {
+                return;
+            }
+            let mut list: Vec<absinthe_dap::Breakpoint> = project.breakpoints_of(&path).into_iter().filter(|b| b.line != line).collect();
+            list.push(absinthe_dap::Breakpoint { line, condition: Some(condition) });
+            project.set_breakpoints(&path, list);
+        }
+    })
+    .detach();
+}
+
+/// `breakpointMenu`: right click in the breakpoints' column.
+fn breakpoint_menu(project: &Project, path: &Path, line: u32) -> Vec<crate::ui::menu::Entry> {
+    use crate::ui::menu::Entry;
+    use absinthe_i18n::tr;
+    let bp = project.breakpoints_of(path).into_iter().find(|b| b.line == line);
+    let (p, f) = (project.clone(), path.to_path_buf());
+    let toggle = move |_: &mut Window, _: &mut App| crate::debug::toggle(&p, &f, line);
+    let (p, f, cond) = (project.clone(), path.to_path_buf(), bp.as_ref().and_then(|b| b.condition.clone()));
+    let edit = move |window: &mut Window, cx: &mut App| edit_condition(p.clone(), f.clone(), line, cond.clone(), window, cx);
+    let key = crate::keymap::label("toggleBreakpoint");
+    match bp {
+        Some(bp) => {
+            let mut items = vec![
+                Entry::item(tr!("editorPanel.remove_breakpoint"), toggle).icon(IconName::CircleDot).shortcut(key),
+                Entry::item(tr!("editorPanel.edit_condition"), edit).svg("icons/pen-line.svg"),
+            ];
+            if bp.condition.is_some() {
+                let (p, f) = (project.clone(), path.to_path_buf());
+                items.push(
+                    Entry::item(tr!("editorPanel.remove_condition"), move |_, _| {
+                        let list = p.breakpoints_of(&f).into_iter().map(|b| if b.line == line { absinthe_dap::Breakpoint { line, condition: None } } else { b }).collect();
+                        p.set_breakpoints(&f, list);
+                    })
+                    .svg("icons/circle-minus.svg"),
+                );
+            }
+            items
+        }
+        None => vec![
+            Entry::item(tr!("editorPanel.add_breakpoint"), toggle).icon(IconName::CircleDot).shortcut(key),
+            Entry::item(tr!("editorPanel.add_conditional_breakpoint"), edit).svg("icons/circle-dot-dashed.svg"),
+        ],
+    }
+}
+
 /// One file of the references: its name under the folder they share, each place with the text of its line.
 struct RefFile {
     path: PathBuf,
@@ -220,6 +281,63 @@ fn language_name(path: &Path) -> String {
 }
 
 impl EditorPanel {
+    /// The Tauri editor's menu: clipboard, comment, breakpoint, language, Git, paths, reveal.
+    // shortcut: no « Aperçu Slint » / « Valider (cargo check) » section nor plugins' items, until those are ported.
+    fn menu_items(&self, window: &Window, cx: &App) -> Vec<crate::ui::menu::Entry> {
+        use crate::keymap;
+        use crate::ui::menu::Entry;
+        use absinthe_i18n::tr;
+        use gpui_kit::component::input as gi;
+        let focus = self.state.read(cx).focus_handle(cx);
+        let line = self.state.read(cx).cursor_position().line + 1;
+        let selected = !self.state.read(cx).selected_value().is_empty();
+        let act = |a: Box<dyn Action>| {
+            let f = focus.clone();
+            move |window: &mut Window, cx: &mut App| {
+                window.focus(&f, cx);
+                f.dispatch_action(a.boxed_clone().as_ref(), window, cx);
+            }
+        };
+        let has_bp = self.project.breakpoints_of(&self.path).iter().any(|b| b.line == line);
+        let (project, path) = (self.project.clone(), self.path.clone());
+        let mut items = vec![
+            Entry::item(tr!("editorPanel.cut"), act(Box::new(gi::Cut))).svg("icons/scissors.svg").shortcut(keymap::label("cut")).disabled(!selected),
+            Entry::item(tr!("editorPanel.copy"), act(Box::new(gi::Copy))).icon(IconName::Copy).shortcut(keymap::label("copy")).disabled(!selected),
+            Entry::item(tr!("editorPanel.paste"), act(Box::new(gi::Paste))).svg("icons/clipboard-paste.svg").shortcut(keymap::label("paste")),
+            Entry::item(tr!("editorPanel.select_all"), act(Box::new(gi::SelectAll))).svg("icons/text-cursor-input.svg").shortcut(keymap::label("selectAll")),
+            Entry::item(tr!("editorPanel.comment_line"), act(Box::new(ToggleComment))).icon(IconName::MessageSquareCode).shortcut(keymap::label("toggleComment")),
+            Entry::item(if has_bp { tr!("editorPanel.remove_breakpoint") } else { tr!("editorPanel.add_breakpoint") }, move |_, _| crate::debug::toggle(&project, &path, line as u32))
+                .icon(IconName::CircleDot)
+                .shortcut(keymap::label("toggleBreakpoint")),
+            Entry::Separator,
+        ];
+        // Alt+Entrée: the quick actions also without a language server.
+        let lsp = |id: &'static str, icon: IconName, a: Box<dyn Action>| Entry::item(keymap::title(id), act(a)).icon(icon).shortcut(keymap::label(id));
+        items.push(lsp("quickFix", IconName::Wand, Box::new(gi::ToggleCodeActions)));
+        if !self.project.servers().is_empty() {
+            items.push(lsp("rename", IconName::Pencil, Box::new(RenameSymbol)));
+            items.push(lsp("definition", IconName::Crosshair, Box::new(gi::GoToDefinition)));
+            items.push(lsp("references", IconName::Link, Box::new(FindReferences)));
+            items.push(lsp("format", IconName::TextAlignStart, Box::new(FormatDocument)));
+        }
+        items.push(Entry::Separator);
+        items.push(crate::workbench::compare_head_entry(self.path.clone(), window, cx));
+        items.push(crate::workbench::history_entry(self.path.clone(), window, cx));
+        items.push(Entry::Separator);
+        let rel = self.path.strip_prefix(&self.project.root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| self.path.display().to_string());
+        let copy = |text: String| move |_: &mut Window, cx: &mut App| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        items.push(Entry::item(tr!("editorPanel.copy_path"), copy(self.path.display().to_string())).icon(IconName::Copy));
+        items.push(Entry::item(tr!("editorPanel.copy_relative_path"), copy(rel.clone())).icon(IconName::Copy));
+        items.push(Entry::item(tr!("editorPanel.copy_path_line"), copy(format!("{rel}:{line}"))).icon(IconName::Copy));
+        items.push(Entry::Separator);
+        let (wb, f) = (crate::workbench::of_window(window, cx), self.path.clone());
+        items.push(Entry::item(tr!("editorPanel.reveal_in_the_ide_explorer"), move |window, cx| drop(wb.update(cx, |w, cx| w.reveal_file(f.clone(), window, cx)))).icon(IconName::ListTree));
+        let f = self.path.clone();
+        let reveal = if cfg!(target_os = "macos") { tr!("core.reveal_in_finder") } else { tr!("core.show_in_file_explorer") };
+        items.push(Entry::item(reveal, move |_, cx| cx.reveal_path(&f)).icon(IconName::FolderOpen));
+        items
+    }
+
     pub fn new(project: Project, path: &Path, snapshot: DocSnapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(path, snapshot.text.len() as u64);
         let state = cx.new(|cx| code_state(language, window, cx));
@@ -648,15 +766,19 @@ impl Render for EditorPanel {
             }))
             // A click in the breakpoints' column (the gutter's outer 17 px) adds or removes the line's breakpoint.
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
-                if e.button != MouseButton::Left {
+                if e.button != MouseButton::Left && e.button != MouseButton::Right {
                     return;
                 }
                 let s = this.state.read(cx);
                 let left = s.input_bounds().origin.x;
                 if s.line_number_width() > px(0.) && e.position.x >= left && e.position.x < left + px(GUTTER_ICONS) && s.input_bounds().contains(&e.position) {
                     let (offset, _) = s.index_for_mouse_position(e.position);
-                    let line = gpui_kit::base::input::RopeExt::offset_to_point(s.text(), offset).row + 1;
-                    crate::debug::toggle(&this.project, &this.path, line as u32);
+                    let line = gpui_kit::base::input::RopeExt::offset_to_point(s.text(), offset).row as u32 + 1;
+                    if e.button == MouseButton::Left {
+                        crate::debug::toggle(&this.project, &this.path, line);
+                    } else {
+                        crate::ui::menu::show(breakpoint_menu(&this.project, &this.path, line), e.position, false, window, cx);
+                    }
                     window.prevent_default();
                     cx.stop_propagation();
                 }
@@ -665,6 +787,17 @@ impl Render for EditorPanel {
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
             .child(
                 Editor::new(&self.state)
+                    // The Tauri menu (`EditorPanel.tsx`'s `onContextMenu`), drawn by the app instead of gpui-base's.
+                    .context_menu({
+                        let me = cx.weak_entity();
+                        move |empty, window, cx| {
+                            if let Some(p) = me.upgrade() {
+                                let items = p.read(cx).menu_items(window, cx);
+                                crate::ui::menu::show(items, window.mouse_position(), false, window, cx);
+                            }
+                            empty
+                        }
+                    })
                     .appearance(false)
                     .flex_1()
                     .min_h_0()

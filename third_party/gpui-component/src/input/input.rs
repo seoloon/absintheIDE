@@ -773,7 +773,10 @@ impl RenderOnce for Input {
                         default_context_menu(menu, capabilities)
                     }
                 };
-                menu.show(position, window, cx);
+                // Absinthe: a builder that drew its own menu returns an empty one, which is not shown.
+                if !menu.is_empty() {
+                    menu.show(position, window, cx);
+                }
             }),
             cx,
         );

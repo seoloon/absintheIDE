@@ -1816,6 +1816,20 @@ pub fn history_entry(abs: PathBuf, window: &Window, cx: &App) -> crate::ui::menu
     crate::ui::menu::Entry::item(absinthe_i18n::tr!("compare.file_history"), move |window, cx| drop(wb.update(cx, |w, cx| w.show_history(path.clone(), window, cx)))).svg("brand/history.svg").disabled(!enabled)
 }
 
+/// « Comparer avec HEAD » of the editor's menu: the file at HEAD against its working copy.
+pub fn compare_head_entry(abs: PathBuf, window: &Window, cx: &App) -> crate::ui::menu::Entry {
+    let wb = of_window(window, cx);
+    let path = wb.upgrade().and_then(|w| w.read(cx).git.as_ref().and(w.read(cx).repo_path(&abs)));
+    let enabled = path.is_some();
+    crate::ui::menu::Entry::item(absinthe_i18n::tr!("editorPanel.compare_with_head"), move |window, cx| {
+        if let Some(path) = path.clone() {
+            drop(wb.update(cx, |w, cx| w.open_diff(diff_panel::DiffSide::rev("HEAD", &path), diff_panel::DiffSide::Worktree { path: abs.clone() }, window, cx)));
+        }
+    })
+    .icon(IconName::GitCompareArrows)
+    .disabled(!enabled)
+}
+
 pub fn area_of(window: &Window, cx: &App) -> Option<Entity<DockArea>> {
     cx.try_global::<Areas>()?.0.get(&window.window_handle())?.upgrade()
 }
