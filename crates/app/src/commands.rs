@@ -34,6 +34,10 @@ pub struct Ctx {
     /// A debugging session runs; it is stopped.
     pub session: bool,
     pub stopped: bool,
+    /// The agent session the conversation shows: (it can stop, it can resume).
+    pub agent_session: Option<(bool, bool)>,
+    /// The agents of the table: id, name (« Nouvelle session <agent> »).
+    pub agents: Vec<(String, String)>,
 }
 
 /// What a command does, run by the workbench (`Workbench::run_act`).
@@ -84,6 +88,11 @@ pub enum Act {
     Diagnostics,
     /// « Ouvrir le dossier des journaux ».
     Logs,
+    /// The agents (`agents.*`): `toggle`, `ask`, `fix`, `layout`, `layoutCode`, `rename`, `stop`, `resume`, `continue`,
+    /// `close`.
+    Agents(&'static str),
+    /// « Nouvelle session <agent> »: the agent's place in the table.
+    NewSession(usize),
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -104,6 +113,18 @@ fn is_preview(file: &Option<PathBuf>) -> bool {
 
 fn is_slint(file: &Option<PathBuf>) -> bool {
     file.as_ref().and_then(|f| f.extension()).is_some_and(|e| e.eq_ignore_ascii_case("slint"))
+}
+
+/// A command id made at run time (`agents.new.<agent>`), kept once for the app's life.
+fn intern(id: String) -> &'static str {
+    static IDS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut ids = IDS.lock().unwrap();
+    if let Some(found) = ids.iter().find(|i| **i == id) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(id.into_boxed_str());
+    ids.push(leaked);
+    leaked
 }
 
 /// The commands that apply in `ctx`, in the registry's order.
@@ -209,11 +230,21 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     // Tâches
     add(ctx.chosen_task, "task.run", None, tr!("builtin.tasks").to_string(), L(I::Play), Some("runTask"), Act::RunTask);
     // Agents
-    add(true, "shortcut.agentsDashboard", None, "Agents".into(), L(I::Sparkles), Some("agentsDashboard"), pending);
-    add(true, "shortcut.askAgent", None, "Agents".into(), L(I::MessageSquarePlus), Some("askAgent"), pending);
-    add(!ctx.restricted && ctx.errors, "agents.fixErrors", Some(tr!("builtin.agents_fix_project_errors").to_string()), "Agents".into(), L(I::Sparkles), None, pending);
-    add(true, "agents.layout", Some(tr!("builtin.agents_agents_layout_sessions_conversation").to_string()), "Agents".into(), L(I::LayoutDashboard), None, pending);
-    add(true, "agents.layoutCode", Some(tr!("builtin.agents_code_layout").to_string()), "Agents".into(), L(I::LayoutDashboard), None, Act::ResetLayout);
+    add(true, "shortcut.agentsDashboard", None, "Agents".into(), L(I::Sparkles), Some("agentsDashboard"), Act::Agents("toggle"));
+    add(true, "shortcut.askAgent", None, "Agents".into(), L(I::MessageSquarePlus), Some("askAgent"), Act::Agents("ask"));
+    add(!ctx.restricted && ctx.errors, "agents.fixErrors", Some(tr!("builtin.agents_fix_project_errors").to_string()), "Agents".into(), L(I::Sparkles), None, Act::Agents("fix"));
+    add(true, "agents.layout", Some(tr!("builtin.agents_agents_layout_sessions_conversation").to_string()), "Agents".into(), L(I::LayoutDashboard), None, Act::Agents("layout"));
+    add(true, "agents.layoutCode", Some(tr!("builtin.agents_code_layout").to_string()), "Agents".into(), L(I::LayoutDashboard), None, Act::Agents("layoutCode"));
+    let shown = ctx.agent_session;
+    add(shown.is_some(), "agents.rename", Some(tr!("builtin.agents_rename_session").to_string()), "Agents".into(), L(I::Pencil), None, Act::Agents("rename"));
+    add(shown.is_some_and(|s| s.0), "agents.stop", Some(tr!("builtin.agents_stop_session").to_string()), "Agents".into(), L(I::Square), None, Act::Agents("stop"));
+    add(shown.is_some_and(|s| s.1), "agents.resume", Some(tr!("builtin.agents_resume_session").to_string()), "Agents".into(), L(I::Play), None, Act::Agents("resume"));
+    add(shown.is_some(), "agents.continue", Some(tr!("builtin.agents_new_session_with_this").to_string()), "Agents".into(), L(I::GitFork), None, Act::Agents("continue"));
+    add(shown.is_some(), "agents.close", Some(tr!("builtin.agents_close_session").to_string()), "Agents".into(), L(I::X), None, Act::Agents("close"));
+    // A session runs the project's code: trusted projects only.
+    for (i, (id, name)) in ctx.agents.iter().enumerate() {
+        add(!ctx.restricted, intern(format!("agents.new.{id}")), Some(tr!("builtin.new_session", name = name.as_str())), "Agents".into(), L(I::Sparkles), None, Act::NewSession(i));
+    }
     out
 }
 

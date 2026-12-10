@@ -279,11 +279,19 @@ impl Workbench {
                 Self::row_button("layout", cx)
                     .tip(Side::Bottom, absinthe_i18n::tr!("titleRow.layout_code_the_editors_or"), None::<&str>)
                     .child(icon(IconName::LayoutPanelLeft, 14.).flex_shrink_0())
-                    .child(div().whitespace_nowrap().child(format!("{} Code", absinthe_i18n::tr!("titleRow.layout_2"))))
+                    .child(div().whitespace_nowrap().child(format!("{} {}", absinthe_i18n::tr!("titleRow.layout_2"), if self.agents_layout_on(cx) { "Agents" } else { "Code" })))
                     .child(icon(IconName::ChevronDown, 14.).flex_shrink_0()),
                 true,
-                // shortcut: « Agents » (the sessions column) arrives with the agents panel (step 3); « Code » is the only layout.
-                |_, _| vec![Entry::item("Code", |_, _| {}).icon(IconName::LayoutPanelLeft), Entry::item("Agents", |_, _| {}).icon(IconName::Sparkles)],
+                {
+                    let (a, b) = (cx.weak_entity(), cx.weak_entity());
+                    move |_, _| {
+                        let (a, b) = (a.clone(), b.clone());
+                        vec![
+                            Entry::item("Code", move |window, cx| drop(a.update(cx, |w, cx| w.code_layout(window, cx)))).icon(IconName::LayoutPanelLeft),
+                            Entry::item("Agents", move |window, cx| drop(b.update(cx, |w, cx| w.agents_layout(window, cx)))).icon(IconName::Sparkles),
+                        ]
+                    }
+                },
             ))
             .child(
                 Self::row_button("new-window", cx)
@@ -372,7 +380,13 @@ impl Workbench {
             .child(tool("act-debug", IconName::Play, absinthe_i18n::tr!("activityBar.run_and_debug"), None, self.debug_shown(cx)).on_click(cx.listener(|this, _, window, cx| this.toggle_debug(window, cx))))
             .child(tool("act-terminal", IconName::SquareTerminal, absinthe_i18n::tr!("activityBar.new_terminal"), Some(keymap::label("newTerminal")), false).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx))))
             .child(sep())
-            .child(tool("act-agents", IconName::Sparkles, "Agents", None, false))
+            .child({
+                let (label, n, waiting) = self.agents_badge(cx);
+                let color = if waiting { style::tokens(cx).accent_2 } else { primary };
+                tool("act-agents", IconName::Sparkles, &label, Some(keymap::label("agentsDashboard")), self.agents_shown(cx))
+                    .when(n > 0, |b| b.child(ui::badge_dot(n, color, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_agents(window, cx)))
+            })
             .child(div().flex_1())
             .child(tool("act-settings", IconName::Settings2, absinthe_i18n::tr!("activityBar.settings"), Some(keymap::label("settings")), false).on_click(cx.listener(|this, _, window, cx| this.show_settings(crate::settings::Tab::General, window, cx))))
     }
@@ -532,6 +546,7 @@ impl Workbench {
                     .child(glyph)
                     .child(id)
             }))
+            .children(self.agents_status(cx))
             .child(div().flex_1())
             // The focused editor's cursor, indentation, encoding, line ending and language.
             .children(self.editor_status(window, cx).map(|(line, col, indent, eol, language)| {

@@ -66,7 +66,8 @@ impl OutputPanel {
         let polling = cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
             let alive = this.update(cx, |this, cx| {
-                if this.read.as_deref() == Some(IDE_OUTPUT) {
+                // « Agents » too: the agents' stderr grows without telling this panel.
+                if matches!(this.read.as_deref(), Some(IDE_OUTPUT | AGENTS_OUTPUT)) {
                     this.reload(cx);
                 }
             });
@@ -95,8 +96,8 @@ impl OutputPanel {
         let text = match self.read.as_deref() {
             Some(GIT_OUTPUT) => self.project.git_output(),
             Some(IDE_OUTPUT) => crate::logs::read(),
-            // shortcut: the agents' stderr is not captured by the GPUI app yet (agents, step 3): « Aucune sortie ».
-            Some(AGENTS_OUTPUT) | None => String::new(),
+            Some(AGENTS_OUTPUT) => self.project.agents_log(),
+            None => String::new(),
             Some(key) => self.project.server_log(key),
         };
         self.cleared = self.cleared.min(text.len());

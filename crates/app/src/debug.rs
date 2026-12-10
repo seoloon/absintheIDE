@@ -380,7 +380,8 @@ impl DebugView {
             let threads = project.debug_request(s, "threads", json!({})).await?;
             project.debug_request(s, "pause", json!({ "threadId": threads["threads"][0]["id"].as_i64().unwrap_or(0) })).await
         };
-        self.project.shell().spawn(asking);
+        // Runs on the runtime at once; the answer is not awaited.
+        drop(self.project.shell().spawn(asking));
     }
 
     /// « Continuer », « Pas à pas »…: the stopped session's thread.
@@ -418,10 +419,6 @@ impl DebugView {
         })
         .detach();
         cx.notify();
-    }
-
-    pub fn project(&self) -> &Project {
-        &self.project
     }
 }
 

@@ -1620,6 +1620,7 @@
   "rs.app.agents.unknown_session": "session inconnue : {id}",
   "rs.app.agents.unknown_source": "source inconnue",
   "rs.app.agents.unreadable_answer_from_the_npm": "réponse du registre npm illisible",
+  "rs.app.agents.waiting_for": "{what} en attente",
   "rs.app.app.debugging": "Débogage : {a0}",
   "rs.app.app.home_window_missing_from_the": "fenêtre home absente de la configuration",
   "rs.app.apply.absent_from_the_session_copy": "{path} : absent de la copie de session",

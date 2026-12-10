@@ -128,19 +128,38 @@ impl Render for Agents {
             let install = spec.install.iter().filter(|m| m.os == os).count();
             let updates = if spec.update.is_empty() { &spec.install } else { &spec.update }.iter().filter(|m| m.os == os).count();
             let id = spec.id.clone();
-            // shortcut: « Installer », « Mettre à jour » and « Se connecter » type their line in a visible terminal after a
-            // confirmation (`agent_terminal`); shown, inert, until the agents are ported (step 3).
+            // « Installer », « Mettre à jour », « Se connecter »: the exact line, confirmed, then typed in a visible terminal.
+            let prefix = self.shell.store.data_dir().join("agents").join("npm");
+            let lines = |methods: &[absinthe_agents::spec::InstallMethod]| -> Vec<(String, bool, String)> { methods.iter().filter(|m| m.os == os).map(|m| (method_label(&m.label), m.scope == absinthe_agents::spec::Scope::Ide, m.typed(&prefix))).collect() };
+            let (installs, updates_lines) = (lines(&spec.install), lines(if spec.update.is_empty() { &spec.install } else { &spec.update }));
+            let login = spec.login_command.as_deref().map(absinthe_agents::spec::shell_line);
+            let action = |key: &str, glyph: IconName, label: &'static str, title: String, choices: Vec<(String, bool, String)>, cx: &App| -> AnyElement {
+                let trigger = small(SharedString::from(format!("ag-{key}-{id}")), Some(icon(glyph, 14.)), label, cx);
+                if choices.len() == 1 {
+                    let (_, ide, line) = choices[0].clone();
+                    return trigger.on_click(move |_, window, cx| run_line(title.clone(), ide, line.clone(), window, cx)).into_any_element();
+                }
+                crate::ui::menu::dropdown(trigger, false, move |_, _| {
+                    choices.iter().map(|(l, ide, line)| {
+                        let (title, ide, line) = (title.clone(), *ide, line.clone());
+                        crate::ui::menu::Entry::item(l.clone(), move |window, cx| run_line(title.clone(), ide, line.clone(), window, cx))
+                    }).collect()
+                }).into_any_element()
+            };
+            let name = spec.name.clone();
+            let mut acts: Vec<AnyElement> = Vec::new();
+            if missing && install > 0 {
+                acts.push(action("install", IconName::Download, if install == 1 { absinthe_i18n::tr!("agentsSettings.install_2") } else { absinthe_i18n::tr!("agentsSettings.install_3") }, absinthe_i18n::tr!("agentsSettings.install", value = name.as_str()), installs, cx));
+            }
+            if !missing && updates > 0 {
+                acts.push(action("update", IconName::RefreshCw, if updates == 1 { absinthe_i18n::tr!("agentsSettings.update_2") } else { absinthe_i18n::tr!("agentsSettings.update_3") }, absinthe_i18n::tr!("agentsSettings.update", value = name.as_str()), updates_lines, cx));
+            }
+            if let (true, Some(line)) = (matches!(d, Detection::NeedsAuth { .. }), login) {
+                acts.push(action("login", IconName::LogIn, absinthe_i18n::tr!("agentsSettings.sign_in"), absinthe_i18n::tr!("agentsSettings.sign_in_to", value = name.as_str()), vec![(String::new(), false, line)], cx));
+            }
             let actions = h_flex()
                 .gap_2()
-                .when(missing && install > 0, |s| {
-                    s.child(small(SharedString::from(format!("ag-install-{id}")), Some(icon(IconName::Download, 14.)), if install == 1 { absinthe_i18n::tr!("agentsSettings.install_2") } else { absinthe_i18n::tr!("agentsSettings.install_3") }, cx))
-                })
-                .when(!missing && updates > 0, |s| {
-                    s.child(small(SharedString::from(format!("ag-update-{id}")), Some(icon(IconName::RefreshCw, 14.)), if updates == 1 { absinthe_i18n::tr!("agentsSettings.update_2") } else { absinthe_i18n::tr!("agentsSettings.update_3") }, cx))
-                })
-                .when(matches!(d, Detection::NeedsAuth { .. }) && spec.login_command.is_some(), |s| {
-                    s.child(small(SharedString::from(format!("ag-login-{id}")), Some(icon(IconName::LogIn, 14.)), absinthe_i18n::tr!("agentsSettings.sign_in"), cx))
-                })
+                .children(acts)
                 .child(small(SharedString::from(format!("ag-read-{id}")), None, absinthe_i18n::tr!("agentsSettings.reload"), cx).on_click(cx.listener(|this, _, _, cx| this.read(cx))));
             v_flex()
                 .gap_2()
@@ -168,4 +187,34 @@ impl Render for Agents {
         });
         out.children(cards)
     }
+}
+
+/// The shipped table's labels are French; the user's own are shown as written.
+fn method_label(label: &str) -> String {
+    match label {
+        "Mettre à jour" => absinthe_i18n::tr!("rs.agents.update_label").into(),
+        "Installeur officiel" => absinthe_i18n::tr!("rs.agents.official_installer").into(),
+        "Pour AbsintheIDE" => absinthe_i18n::tr!("rs.agents.for_absinthe").into(),
+        other => other.to_string(),
+    }
+}
+
+/// `line`, shown and confirmed, typed in a new terminal of the window's project (`agent_terminal`).
+fn run_line(title: String, ide: bool, line: String, window: &mut Window, cx: &mut App) {
+    use crate::ui::dialog::{self, Answer, Confirm};
+    let body = if ide { absinthe_i18n::tr!("agentsSettings.this_line_will_be_typed") } else { absinthe_i18n::tr!("agentsSettings.this_line_will_be_typed_2") };
+    let c = Confirm { title, body: Some(body.into()), code: Some(line.clone()), confirm_label: absinthe_i18n::tr!("agentsSettings.type_in_a_terminal").into(), primary: true, ..Default::default() };
+    let asked = dialog::confirm(c, window, cx);
+    let wb = crate::workbench::of_window(window, cx);
+    window
+        .spawn(cx, async move |cx| {
+            if asked.await == Ok(Answer::Yes) {
+                wb.update_in(cx, |w, window, cx| {
+                    let root = w.project.root.clone();
+                    w.typed_terminal(&root, line, window, cx)
+                })
+                .ok();
+            }
+        })
+        .detach();
 }

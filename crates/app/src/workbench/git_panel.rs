@@ -115,6 +115,11 @@ impl GitPanel {
         this
     }
 
+    /// « Utiliser comme message du commit »: an agent's answer in the field (nothing is committed).
+    pub fn set_message(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.message.update(cx, |m, cx| m.set_value(text, window, cx));
+    }
+
     /// Stashes and worktrees, read again when the stash count, the branch or a write changes them.
     fn read_lists(&mut self, cx: &mut Context<Self>) {
         let Some(w) = self.wb.upgrade() else { return };
@@ -798,18 +803,30 @@ impl GitPanel {
                     .text_size(px(12.5))
                     .child(Textarea::new(&self.message).appearance(false).small().text_size(px(12.5)).line_height(px(15.75))),
             )
-            // shortcut: « Rédiger le message avec un agent » asks an agent session, ported with the agents (step 3).
-            .child(
+            // « Rédiger le message avec un agent »: the staged patch goes to a session, its answer comes back here.
+            .child({
+                let fg = theme.foreground;
                 h_flex()
+                    .id("commit-ask-agent")
                     .mt(px(-2.))
                     .gap(px(6.))
                     .items_center()
                     .text_size(px(11.5))
                     .text_color(muted)
-                    .opacity(0.5)
                     .child(icon(IconName::Sparkles, 13.).flex_shrink_0())
-                    .child(tr!("commitBox.write_the_message_with_an")),
-            )
+                    .child(tr!("commitBox.write_the_message_with_an"))
+                    .when(staged == 0, |s| s.opacity(0.5))
+                    .when(staged > 0, |s| {
+                        let wb = self.wb.clone();
+                        s.hover(move |s| s.text_color(fg).underline()).on_click(move |_, window, cx| {
+                            if let Some(w) = wb.upgrade() {
+                                let project = w.read(cx).project.clone();
+                                let view = crate::agents::AgentsView::of(&project, cx);
+                                crate::agents::ask_commit_message(&view, window, cx);
+                            }
+                        })
+                    })
+            })
             .when(subject > SUBJECT, |s| {
                 s.child(div().mt(px(-4.)).text_size(px(11.)).text_color(t.accent_2).child(format!("{} {subject} {}{SUBJECT} {}", tr!("commitBox.first_line"), tr!("commitBox.characters"), tr!("commitBox.advised"))))
             })

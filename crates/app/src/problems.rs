@@ -255,16 +255,23 @@ impl Render for ProblemsPanel {
             let file_problems: Vec<Problem> = problems.iter().map(|p| (*p).clone()).collect();
             let file_menu = {
                 let (open, path, root, mine, every) = (self.open_file.clone(), path.clone(), root.clone(), file_problems.clone(), shown_all.clone());
+                let fix_project = self.project.clone();
                 move |e: &MouseDownEvent, window: &mut Window, cx: &mut App| {
                     let (open, path) = (open.clone(), path.clone());
+                    let fix_list: Vec<(std::path::PathBuf, u32, String)> = mine.iter().map(|p| (p.path.clone(), p.line, p.message.clone())).collect();
+                    let (fix_project, fix_restricted) = (fix_project.clone(), !fix_project.is_trusted());
                     let (mine, every, root) = (diagnostic_text(&mine.iter().collect::<Vec<_>>(), &root), diagnostic_text(&every.iter().collect::<Vec<_>>(), &root), root.clone());
                     let _ = root;
                     let items = vec![
                         Entry::item(absinthe_i18n::tr!("problemsPanel.open"), move |window, cx| open(path.clone(), None, window, cx)).icon(IconName::FileText),
                         Entry::Separator,
                         Entry::item(absinthe_i18n::tr!("problemsPanel.copy_the_file_s_problems"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(mine.clone()))).icon(IconName::Copy),
-                        // shortcut: the agents arrive at step 3; « Corriger … avec l'agent » is listed, inert.
-                        Entry::item(absinthe_i18n::tr!("problemsPanel.fix_the_file_s_problems"), |_, _| {}).icon(IconName::Sparkles).disabled(true),
+                        Entry::item(absinthe_i18n::tr!("problemsPanel.fix_the_file_s_problems"), move |window, cx| {
+                            let view = crate::agents::AgentsView::of(&fix_project, cx);
+                            crate::agents::fix_with_agent(&view, fix_list.clone(), window, cx);
+                        })
+                        .icon(IconName::Sparkles)
+                        .disabled(fix_restricted),
                         Entry::item(absinthe_i18n::tr!("problemsPanel.copy_all_shown_problems"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(every.clone()))).icon(IconName::Copy),
                     ];
                     menu::show(items, e.position, false, window, cx);
@@ -312,6 +319,7 @@ impl Render for ProblemsPanel {
                         let at = (one.line, one.column);
                         let (open2, path2) = (open.clone(), path.clone());
                         let (project, path3, one3, root3) = (project.clone(), path.clone(), one.clone(), root.clone());
+                        let (fix_project, fix_one, fix_trusted) = (project.clone(), one.clone(), project.is_trusted());
                         let items = vec![
                             Entry::item(absinthe_i18n::tr!("problemsPanel.go_to"), move |window, cx| open(path.clone(), Some(at), window, cx)).icon(IconName::ArrowDownToLine),
                             Entry::item(absinthe_i18n::tr!("problemsPanel.show_fixes"), move |window, cx| {
@@ -320,8 +328,12 @@ impl Render for ProblemsPanel {
                             })
                             .icon(IconName::Wand)
                             .shortcut(crate::keymap::label("quickFix")),
-                            // shortcut: the agents arrive at step 3; listed, inert.
-                            Entry::item(absinthe_i18n::tr!("problemsPanel.fix_with_the_agent"), |_, _| {}).icon(IconName::Sparkles).disabled(true),
+                            Entry::item(absinthe_i18n::tr!("problemsPanel.fix_with_the_agent"), move |window, cx| {
+                                let view = crate::agents::AgentsView::of(&fix_project, cx);
+                                crate::agents::fix_with_agent(&view, vec![(fix_one.path.clone(), fix_one.line, fix_one.message.clone())], window, cx);
+                            })
+                            .icon(IconName::Sparkles)
+                            .disabled(!fix_trusted),
                             Entry::Separator,
                             Entry::item(absinthe_i18n::tr!("problemsPanel.copy_message"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(message.clone()))).icon(IconName::Copy),
                             Entry::item(absinthe_i18n::tr!("problemsPanel.copy_with_location"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(located.clone()))).icon(IconName::Copy),

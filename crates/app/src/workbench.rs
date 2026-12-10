@@ -22,6 +22,7 @@ use crate::shell::{Project, Started};
 use crate::terminal::TerminalPanel;
 use crate::windows;
 
+mod agents;
 mod branches;
 mod chrome;
 mod deps_panel;
@@ -51,7 +52,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -203,6 +204,8 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("shift-f11", StepOut, Some("Workbench")),
         KeyBinding::new("ctrl-tab", NextTab, Some("Workbench")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-a", ShowAgents, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-k", AskAgent, Some("Workbench")),
     ]);
     // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
     if let Some(k) = crate::keymap::physical_key("newTerminal").filter(|k| k != "`") {
@@ -338,6 +341,7 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
+    agents::register(cx);
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -408,6 +412,10 @@ pub struct Workbench {
     debug_panel: DebugSlot,
     debug_console: ConsoleSlot,
     _debug: Vec<Subscription>,
+    /// The project's agent sessions, and this window's agents panels.
+    pub(crate) agents: Entity<crate::agents::AgentsView>,
+    agent_slots: agents::AgentSlots,
+    _agents: Vec<Subscription>,
     /// The diff panels opened from this window (one per comparison).
     diffs: Vec<(PanelId, WeakEntity<diff_panel::DiffPanel>)>,
     /// The user chose to close despite unsaved files: the window closes without asking again.
@@ -496,6 +504,9 @@ impl Workbench {
             cx.observe(&debug, |_, _, cx| cx.notify()),
             cx.subscribe_in(&debug, window, |w, _, ev: &crate::debug::DebugEvent, window, cx| w.on_debug(ev, window, cx)),
         ];
+        let agents = crate::agents::AgentsView::of(&project, cx);
+        let agent_slots = agents::slots_of(window, cx);
+        let agents_subs = vec![cx.observe(&agents, |_, _, cx| cx.notify()), cx.subscribe_in(&agents, window, |w, _, ev: &crate::agents::AgentsViewEvent, window, cx| w.on_agents(ev, window, cx))];
         // The status bar's memory, every 3 s as in the Tauri app (`core.appMemory`).
         let polling = cx.spawn(async move |this, cx| loop {
             let memory = cx.background_executor().spawn(async { crate::status::app_memory().ok() }).await;
@@ -528,7 +539,7 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
         this.read_git(cx);
         this.read_runs(cx);
         this
@@ -760,6 +771,8 @@ impl Workbench {
             servers: !self.project.servers().is_empty(),
             session: self.debug.read(cx).current().is_some(),
             stopped: self.debug.read(cx).stopped(),
+            agent_session: self.agents.read(cx).shown().map(|s| (crate::agents::can_stop(s), crate::agents::can_resume(s))),
+            agents: self.agents.read(cx).specs.iter().map(|s| (s.id.clone(), s.name.clone())).collect(),
         };
         let open_files: Vec<PathBuf> = self.editors.borrow().iter().filter(|(_, (id, _))| self.area.read(cx).panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
         let opening = crate::palette::Opening {
@@ -891,6 +904,12 @@ impl Workbench {
             Act::OpenProject => self.open_folder(&OpenFolder, window, cx),
             Act::CloseProject => self.close_window(true, window, cx),
             Act::ResetLayout => self.reset_layout(window, cx),
+            Act::Agents(what) => self.run_agents(what, window, cx),
+            Act::NewSession(i) => {
+                if let Some(id) = self.agents.read(cx).specs.get(i).map(|s| s.id.clone()) {
+                    crate::agents::start_session(&self.agents.clone(), id, None, |_, window, cx| crate::agents::show_conversation(window, cx), window, cx);
+                }
+            }
             Act::Home => windows::open_home(self.project.shell().clone(), cx),
             Act::NewWindow => self.new_window(cx),
             Act::NewTerminal => self.new_terminal(&NewTerminal, window, cx),
@@ -1399,7 +1418,7 @@ impl Workbench {
     }
 
     /// A new terminal in `cwd` where `line` is typed (the dependency managers' commands), shown at the bottom.
-    fn typed_terminal(&mut self, cwd: &Path, line: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn typed_terminal(&mut self, cwd: &Path, line: String, window: &mut Window, cx: &mut Context<Self>) {
         match TerminalPanel::open_typed(&self.project, cwd, line, cx) {
             Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx),
             Err(e) => crate::ui::dialog::fail(e, window, cx),
@@ -1503,16 +1522,23 @@ impl Workbench {
     pub(super) fn close_window(&mut self, home: bool, window: &mut Window, cx: &mut Context<Self>) {
         let dirty = self.unsaved(cx);
         let shell = self.project.shell().clone();
+        // The project's agent sessions in a turn stop with its last window (« Agent : <titre> »).
+        // shortcut: the window's close button without unsaved files leaves them running (no project teardown in the GPUI app yet).
+        let running = if windows_of(&self.project.root, cx) <= 1 { self.project.agents_running() } else { Vec::new() };
+        let stopping = (!running.is_empty()).then(|| self.project.clone());
         let leave = move |window: &mut Window, cx: &mut App| {
+            if let Some(p) = &stopping {
+                drop(p.agents_stop_project());
+            }
             if home {
                 windows::open_home(shell.clone(), cx);
             }
             window.remove_window();
         };
-        if dirty.is_empty() {
+        if dirty.is_empty() && running.is_empty() {
             return leave(window, cx);
         }
-        let body = dirty.iter().map(|d| absinthe_i18n::tr!("openProject.not_saved", d = d.as_str()).to_string()).collect::<Vec<_>>().join("\n");
+        let body = dirty.iter().map(|d| absinthe_i18n::tr!("openProject.not_saved", d = d.as_str()).to_string()).chain(running).collect::<Vec<_>>().join("\n");
         let c = crate::ui::dialog::Confirm { title: absinthe_i18n::tr!("openProject.close_the_project_anyway").into(), body: Some(body), confirm_label: absinthe_i18n::tr!("openProject.close_without_saving").into(), ..Default::default() };
         let asked = crate::ui::dialog::confirm(c, window, cx);
         let wb = cx.weak_entity();
@@ -1665,6 +1691,8 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &StepOut, _, cx| this.debug.read(cx).step("stepOut")))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
             .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle_tab(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowAgents, window, cx| this.toggle_agents(window, cx)))
+            .on_action(cx.listener(|this, _: &AskAgent, window, cx| this.ask_agent(window, cx)))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
             .line_height(relative(1.5))
