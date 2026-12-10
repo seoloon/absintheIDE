@@ -98,8 +98,8 @@ Tauri, c'est la couche `src-tauri/src` (`Core`, 250 commandes, ~12 400 lignes, j
 pour les deux interfaces risquerait l'app livrable pour du code qui sera supprimé : `crates/app` réimplémente donc
 l'orchestration au fur et à mesure de chaque panneau porté (module `shell`), `src-tauri` reste intact jusqu'à son retrait.
 Seul point à reprendre dans `crates/core` : le protocole des documents parle `@codemirror/collab` (`Update.changes` en JSON
-CodeMirror) ; `crates/app` l'alimente avec `changeset::diff` (O(n) par modification, noté `shortcut:`), à remplacer par des
-éditions incrémentales quand la frappe sur 100 000 lignes sera mesurée.
+CodeMirror) ; `crates/app` l'alimente avec `changeset::diff` (O(n) par modification, noté `shortcut:`). Mesuré le 2026-12-10 :
+16 à 18 ms à 9,7 Mo, une fois après chaque pause de frappe ; des éditions incrémentales ne s'imposent pas (voir la mesure plus bas).
 
 **Avancement étape 1** (fait, vérifié sur la vraie fenêtre ; les captures sont celles de la seule fenêtre de l'app) :
 `crates/app` (binaire `absinthe-gpui`) a : accueil + projets récents (clés `home.*` du catalogue), une fenêtre par dossier,
@@ -128,8 +128,14 @@ de l'explorateur.
 141 Mo au repos, 174 Mo avec le fichier et le terminal (mémoire de travail 75 puis 114 Mo). **Piège trouvé** : la coloration
 Rust d'un fichier de 9,7 Mo coûtait ~345 Mo (515 Mo au total) ; au-delà de 2 Mo l'éditeur n'est plus coloré (`HIGHLIGHT_LIMIT`,
 `shortcut:` marqué). Ordre de grandeur face à Tauri (même scénario, instance neuve : 251 Mo à la jauge, 179 Mo de mémoire de
-travail) : environ −30 %, pas ×5. Les ~500 Mo vus par l'auteur restent à expliquer par l'état accumulé de sa session. Latence de
-frappe à 100 000 lignes : **pas encore mesurée** (le critère p95 < 16 ms reste ouvert).
+travail) : environ −30 %, pas ×5. Les ~500 Mo vus par l'auteur restent à expliquer par l'état accumulé de sa session.
+
+**Latence de frappe (mesurée le 2026-12-10, build release, dans l'app : `ABSINTHE_TYPING_PROBE=<fichier>` note l'arrivée de
+chaque touche et la peinture de l'image qui la montre)** : `big.rs` 100 000 lignes / 9,7 Mo (non coloré, au-delà de
+`HIGHLIGHT_LIMIT`), 190 touches à ~40 par seconde : **p50 1,18 ms, p95 1,65 ms**, max 20,8 ms (une seule, la première).
+Fichier Rust coloré de 90 000 lignes / 1,97 Mo : p50 1,29 ms, p95 1,72 ms. **Critère p95 < 16 ms tenu.** Reste : la remise du
+texte au cœur (`sync_now`, 120 ms après la dernière touche, `changeset::diff` en O(n) sur le fil de l'interface) prend
+16 à 18 ms à 9,7 Mo (1,2 ms à 2 Mo) ; une touche qui tombe pendant ce temps attend d'autant (≈ 20 ms au pire, rare).
 
 **Étape 2 — Cœur d'IDE.** Explorateur de fichiers, éditeur + LSP (diagnostics, complétion, survol), recherche, terminal,
 Problèmes/Sortie. Le client de complétion de la phase 7 (`completion.ts`) est porté ici et rejoué contre le corpus

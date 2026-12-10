@@ -73,6 +73,22 @@ fn toggle_comment(text: &str, sel: std::ops::Range<usize>, token: &str) -> (std:
     (start..end, out.join("\n"))
 }
 
+/// `ABSINTHE_TYPING_PROBE=<file>`: the measure of ADR 0006 (typing p95 < 16 ms at 100 000 lines), taken in the app:
+/// `key <ms>` from a key's arrival to the paint of the frame that shows it, `sync <ms>` for each hand-over of the text
+/// to the core (it runs on the UI thread, between keys).
+fn typing_probe() -> Option<&'static Path> {
+    static PROBE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    PROBE.get_or_init(|| std::env::var_os("ABSINTHE_TYPING_PROBE").map(PathBuf::from)).as_deref()
+}
+
+fn probe_write(what: &str, since: std::time::Instant) {
+    use std::io::Write as _;
+    let ms = since.elapsed().as_secs_f64() * 1000.;
+    if let Some(mut f) = typing_probe().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
+        let _ = writeln!(f, "{what} {ms:.3}");
+    }
+}
+
 pub struct EditorPanel {
     project: Project,
     /// `None` while a restored editor waits for its file.
@@ -98,6 +114,8 @@ pub struct EditorPanel {
     _debug: Subscription,
     /// Where the signature help was asked (`Servers::signature`).
     signature: Rc<Cell<Option<usize>>>,
+    /// The arrival of the key not painted yet (`typing_probe`).
+    key_at: Rc<Cell<Option<std::time::Instant>>>,
 }
 
 /// The gutter's breakpoints and current line (`breakpointsGutter`), redrawn as the project's debugging changes.
@@ -375,7 +393,7 @@ impl EditorPanel {
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
         let signature = attach_servers(&state, &project, path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, path, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -392,8 +410,12 @@ impl EditorPanel {
     pub(crate) fn sync_now(&mut self, cx: &mut Context<Self>) {
         self.syncing = None;
         let Some(doc) = self.doc else { return };
+        let started = std::time::Instant::now();
         let value = self.state.read(cx).value();
         let dirty = self.project.set_text(doc, &value);
+        if typing_probe().is_some() {
+            probe_write("sync", started);
+        }
         if dirty != self.dirty {
             self.dirty = dirty;
             cx.notify();
@@ -505,7 +527,7 @@ impl EditorPanel {
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
         let signature = attach_servers(&state, &project, &path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, &path, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -869,6 +891,13 @@ impl Render for EditorPanel {
                     cx.stop_propagation();
                 }
             }))
+            .when(typing_probe().is_some(), |d| {
+                let key_at = self.key_at.clone();
+                d.capture_key_down(cx.listener(move |_, _: &KeyDownEvent, _, cx| {
+                    key_at.set(Some(std::time::Instant::now()));
+                    cx.notify();
+                }))
+            })
             .child(crumbs)
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
             .child(
@@ -892,6 +921,15 @@ impl Render for EditorPanel {
                     .gutter_style(GutterStyle::default().with_gap(px(27.)).with_line_number_leading(px(41. - GUTTER_ICONS), px(57. - GUTTER_ICONS))),
             )
             .children(references)
+            // Painted after the editor: the frame that shows the key is drawn.
+            .when(typing_probe().is_some(), |d| {
+                let key_at = self.key_at.clone();
+                d.child(canvas(|_, _, _| (), move |_, _, _, _| {
+                    if let Some(at) = key_at.take() {
+                        probe_write("key", at);
+                    }
+                }).size_0())
+            })
     }
 }
 
