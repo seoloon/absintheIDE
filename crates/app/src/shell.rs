@@ -257,6 +257,12 @@ impl Shell {
     pub fn modules(&self) -> Vec<absinthe_lsp::resolve::Module> {
         use absinthe_lsp::resolve::{self, Module, Source};
         let dirs = &self.dirs;
+        // The folders set aside by earlier changes, once their servers have let go of them (else next time).
+        for e in dirs.updated.iter().flat_map(std::fs::read_dir).flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with(".ancien-") {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
         let mut all = resolve::modules(self.lsp.registry(), dirs);
         all.extend(absinthe_dap::launch::modules(dirs));
         if cfg!(windows) {
@@ -270,16 +276,7 @@ impl Shell {
                 shipped: false,
             });
         }
-        let specs = absinthe_agents::spec::load_specs(absinthe_agents::spec::BUILTIN, None).unwrap_or_default();
-        let mut agents: Vec<(String, String)> = specs
-            .into_iter()
-            .filter_map(|s| match s.launch {
-                absinthe_agents::spec::Launch::Adapter { module, package, .. } => Some((module, package)),
-                _ => None,
-            })
-            .collect();
-        agents.dedup();
-        all.extend(agents.into_iter().map(|(id, package)| {
+        all.extend(agent_modules().into_iter().map(|(id, package)| {
             let dir = dirs.updated.as_ref().map(|d| d.join(&id)).filter(|d| d.join("node_modules").join(&package).join("package.json").is_file());
             let version = dir.as_ref().and_then(|d| {
                 let json: Value = serde_json::from_slice(&std::fs::read(d.join("node_modules").join(&package).join("package.json")).ok()?).ok()?;
@@ -288,6 +285,65 @@ impl Shell {
             Module { id, servers: Vec::new(), version, source: if dir.is_some() { Source::Updated } else { Source::Missing }, size: dir.as_ref().map_or(0, |d| resolve::dir_size(d)), shipped: false }
         }));
         all
+    }
+
+    /// « Mettre à jour » / « Installer » (`change_module`; the click is the consent): the shipped `fetch-servers.mjs`
+    /// puts module `id` into `<data>/servers/<id>`, then its running servers start again. A module the installer does
+    /// not ship (codelldb, MinGit, an agent's adapter) stays at the version the IDE pins, checked against its SHA-256.
+    /// Blocks: run it off the UI thread.
+    pub fn change_module(&self, id: &str) -> Result<(), String> {
+        use absinthe_i18n::tr;
+        let servers = self.module_servers(id)?;
+        let _one = MODULE_CHANGE.lock().unwrap();
+        let pinned = absinthe_dap::launch::ADAPTERS.iter().any(|a| a.module == id && !a.shipped) || id == "git";
+        let (Some(updated), Some(bundled), Some(node)) = (self.dirs.updated.clone(), self.dirs.bundled.clone(), self.dirs.node()) else {
+            return Err(tr!("rs.app.lsp.the_servers_shipped_with_the").into());
+        };
+        let staging = updated.join(format!(".nouveau-{id}"));
+        std::fs::create_dir_all(&updated).map_err(|e| format!("{} : {e}", updated.display()))?;
+        let package = servers.first().and_then(|s| s.package.clone()).or_else(|| agent_modules().into_iter().find(|(m, _)| m == id).map(|(_, p)| p));
+        let mut script = std::process::Command::new(node);
+        script.arg(bundled.join("fetch-servers.mjs")).arg(if pinned { "install" } else { "update" }).arg(&staging).arg(id).args(package);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut script, 0x0800_0000); // CREATE_NO_WINDOW
+        let out = script.output().map_err(|e| tr!("rs.app.lsp.shipped_node", e = e))?;
+        if !out.status.success() {
+            let _ = std::fs::remove_dir_all(&staging);
+            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let tail: Vec<&str> = text.lines().rev().take(12).collect();
+            return Err(tail.into_iter().rev().collect::<Vec<_>>().join("\n"));
+        }
+        replace_module(&updated, id, Some(&staging)).map_err(|e| format!("{id} : {e}"))?;
+        self.restart_module_servers(&servers);
+        Ok(())
+    }
+
+    /// « Revenir à la version livrée » / « Désinstaller »: the update set aside (deleted later), the servers relaunched.
+    pub fn reset_module(&self, id: &str) -> Result<(), String> {
+        let servers = self.module_servers(id)?;
+        let _one = MODULE_CHANGE.lock().unwrap();
+        let updated = self.dirs.updated.clone().ok_or(absinthe_i18n::tr!("rs.app.lsp.data_folder_not_found"))?;
+        replace_module(&updated, id, None).map_err(|e| format!("{id} : {e}"))?;
+        self.restart_module_servers(&servers);
+        Ok(())
+    }
+
+    /// The servers of module `id` (none for a debug adapter, MinGit or an agent's adapter), or why it is unknown.
+    fn module_servers(&self, id: &str) -> Result<Vec<absinthe_lsp::config::ServerConfig>, String> {
+        let servers: Vec<_> = self.lsp.registry().servers().iter().filter(|s| s.module.as_deref() == Some(id)).cloned().collect();
+        let known = absinthe_dap::launch::ADAPTERS.iter().any(|a| a.module == id) || (cfg!(windows) && id == "git") || agent_modules().iter().any(|(m, _)| m == id);
+        if servers.is_empty() && !known { Err(absinthe_i18n::tr!("rs.app.lsp.unknown_module", module = id)) } else { Ok(servers) }
+    }
+
+    /// Relaunches the running servers of a module that changed: they resolve their command again.
+    fn restart_module_servers(&self, servers: &[absinthe_lsp::config::ServerConfig]) {
+        for (key, _) in self.lsp.servers() {
+            if let Ok(k) = key.parse::<absinthe_lsp::ServerKey>() {
+                if servers.iter().any(|s| s.id == k.server) {
+                    self.lsp.restart(&k);
+                }
+            }
+        }
     }
 
     /// Every running server (`id@root`) and its state.
@@ -1000,4 +1056,35 @@ fn describe(e: absinthe_git::errors::GitError) -> String {
         GitError::Failed { stderr, .. } => stderr,
         GitError::Cancelled => tr!("rs.app.git.cancelled").into(),
     }
+}
+
+/// One module change at a time (two would share the staging folder).
+static MODULE_CHANGE: Mutex<()> = Mutex::new(());
+
+/// The agents' ACP adapters: optional npm modules `(id, package)`, from the shipped agents table.
+fn agent_modules() -> Vec<(String, String)> {
+    let specs = absinthe_agents::spec::load_specs(absinthe_agents::spec::BUILTIN, None).unwrap_or_default();
+    let mut all: Vec<(String, String)> = specs
+        .into_iter()
+        .filter_map(|s| match s.launch {
+            absinthe_agents::spec::Launch::Adapter { module, package, .. } => Some((module, package)),
+            _ => None,
+        })
+        .collect();
+    all.dedup();
+    all
+}
+
+/// Makes `new` (`None`: nothing, back to the shipped version) the module `id` in `updated`. The current folder is
+/// moved aside, not deleted: a running server's files can be renamed but not deleted (Windows).
+fn replace_module(updated: &Path, id: &str, new: Option<&Path>) -> std::io::Result<()> {
+    let current = updated.join(id);
+    if current.exists() {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+        std::fs::rename(&current, updated.join(format!(".ancien-{id}-{stamp}")))?;
+    }
+    if let Some(new) = new {
+        std::fs::rename(new, &current)?;
+    }
+    Ok(())
 }

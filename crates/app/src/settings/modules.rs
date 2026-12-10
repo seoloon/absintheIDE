@@ -12,7 +12,17 @@ use gpui_kit::*;
 use super::section;
 use crate::shell::Shell;
 use crate::ui::menu::{self, Entry};
+use crate::ui::dialog::{self, Answer, Confirm};
 use crate::ui::{button, Variant};
+
+/// What a module change does: its label while it runs, the title of its failure.
+#[derive(Clone, Copy)]
+enum Change {
+    Update,
+    Install,
+    Reset,
+    Uninstall,
+}
 
 /// `stateLabel` of `ServerStatus.tsx`.
 pub fn state_label(s: &LspState) -> String {
@@ -46,11 +56,13 @@ fn megabytes(bytes: u64) -> String {
 pub struct Modules {
     shell: Arc<Shell>,
     modules: Option<Vec<Module>>,
+    /// The module being changed, and what « … en cours » says.
+    busy: Option<(String, &'static str)>,
 }
 
 impl Modules {
     pub fn new(shell: Arc<Shell>, cx: &mut Context<Self>) -> Self {
-        let mut this = Self { shell, modules: None };
+        let mut this = Self { shell, modules: None, busy: None };
         this.refresh(cx);
         this
     }
@@ -64,6 +76,47 @@ impl Modules {
                 cx.notify();
             })
             .ok();
+        })
+        .detach();
+    }
+
+    /// Runs a change of module `id` off the UI thread; a failure is shown with the script's last lines.
+    fn change(&mut self, id: String, change: Change, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
+        let (label, failure) = match change {
+            Change::Update => (absinthe_i18n::tr!("modulesPanel.updating"), absinthe_i18n::tr!("modulesPanel.cannot_update", id = id.as_str()).to_string()),
+            Change::Install => (absinthe_i18n::tr!("modulesPanel.installing"), absinthe_i18n::tr!("modulesPanel.cannot_install", id = id.as_str()).to_string()),
+            Change::Reset => (absinthe_i18n::tr!("modulesPanel.reverting_to_the_shipped_version"), absinthe_i18n::tr!("modulesPanel.cannot_revert_to_the_shipped").to_string()),
+            Change::Uninstall => (absinthe_i18n::tr!("modulesPanel.uninstalling"), absinthe_i18n::tr!("modulesPanel.cannot_uninstall", id = id.as_str()).to_string()),
+        };
+        self.busy = Some((id.clone(), label));
+        cx.notify();
+        let shell = self.shell.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { if matches!(change, Change::Update | Change::Install) { shell.change_module(&id) } else { shell.reset_module(&id) } }).await;
+            this.update_in(cx, |this, window, cx| {
+                this.busy = None;
+                if let Err(e) = done {
+                    let shown = dialog::confirm(Confirm { title: failure, code: Some(e), confirm_label: absinthe_i18n::tr!("modulesPanel.close").into(), primary: true, ..Default::default() }, window, cx);
+                    drop(shown);
+                }
+                this.refresh(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Désinstaller » a module the installer does not ship, after a confirmation: nothing is left of it.
+    fn uninstall(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let body = if id == "git" { absinthe_i18n::tr!("modulesPanel.the_system_git_is_still") } else { absinthe_i18n::tr!("modulesPanel.you_will_have_to_reinstall") };
+        let answer = dialog::confirm(Confirm { title: absinthe_i18n::tr!("modulesPanel.uninstall", id = id.as_str()).into(), body: Some(body.into()), confirm_label: absinthe_i18n::tr!("modulesPanel.uninstall_2").into(), ..Default::default() }, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if answer.await == Ok(Answer::Yes) {
+                this.update_in(cx, |this, window, cx| this.change(id, Change::Uninstall, window, cx)).ok();
+            }
         })
         .detach();
     }
@@ -104,15 +157,34 @@ impl Render for Modules {
             let source = if m.shipped || m.source != Source::Updated { source_label(m.source) } else { absinthe_i18n::tr!("modulesPanel.installed") };
             let size = if m.size > 0 { format!(" · {}", megabytes(m.size)) } else { String::new() };
             let id = m.id.clone();
-            // shortcut: « Mettre à jour », « Installer », « Revenir à la version livrée » and « Désinstaller » run the shipped
-            // `fetch-servers.mjs` (`change_module` of the Tauri app); shown, inert, until it is ported to the shell.
-            let buttons = h_flex()
-                .flex_shrink_0()
-                .gap_2()
-                .when(m.source == Source::Updated, |s| {
-                    s.child(button(SharedString::from(format!("mod-reset-{id}")), if m.shipped { absinthe_i18n::tr!("modulesPanel.revert_to_the_shipped_version") } else { absinthe_i18n::tr!("modulesPanel.uninstall_2") }, Variant::Secondary, true, cx))
+            let busy = self.busy.is_some();
+            let (reset, run) = (if m.shipped { Change::Reset } else { Change::Uninstall }, if missing { Change::Install } else { Change::Update });
+            let act = move |b: Stateful<Div>, id: String, c: Change, cx: &mut Context<Self>| {
+                b.when(busy, |b| b.opacity(0.5)).when(!busy, |b| {
+                    b.on_click(cx.listener(move |this, _, window, cx| match c {
+                        Change::Uninstall => this.uninstall(id.clone(), window, cx),
+                        c => this.change(id.clone(), c, window, cx),
+                    }))
                 })
-                .child(button(SharedString::from(format!("mod-update-{id}")), if missing { absinthe_i18n::tr!("modulesPanel.install") } else { update_label }, Variant::Secondary, true, cx));
+            };
+            let buttons = match &self.busy {
+                Some((b, label)) if *b == id => h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(crate::db::spinner("mod-spin"))
+                    .child(*label),
+                _ => h_flex()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .when(m.source == Source::Updated, |s| {
+                        let b = button(SharedString::from(format!("mod-reset-{id}")), if m.shipped { absinthe_i18n::tr!("modulesPanel.revert_to_the_shipped_version") } else { absinthe_i18n::tr!("modulesPanel.uninstall_2") }, Variant::Secondary, true, cx);
+                        s.child(act(b, id.clone(), reset, cx))
+                    })
+                    .child(act(button(SharedString::from(format!("mod-update-{id}")), if missing { absinthe_i18n::tr!("modulesPanel.install") } else { update_label }, Variant::Secondary, true, cx), id.clone(), run, cx)),
+            };
             let row = h_flex()
                 .id(SharedString::from(format!("mod-{id}")))
                 .flex_wrap()
@@ -141,17 +213,28 @@ impl Render for Modules {
                 .child(buttons);
             let dir = (m.size > 0).then(|| self.module_dir(m)).flatten();
             let (missing, updated, shipped) = (missing, m.source == Source::Updated, m.shipped);
+            let this = cx.weak_entity();
             menu::context(row, move |_, _| {
+                let on = |c: Change| {
+                    let (this, id) = (this.clone(), id.clone());
+                    move |window: &mut Window, cx: &mut App| {
+                        this.update(cx, |this, cx| match c {
+                            Change::Uninstall => this.uninstall(id.clone(), window, cx),
+                            c => this.change(id.clone(), c, window, cx),
+                        })
+                        .ok();
+                    }
+                };
                 let mut items = vec![if missing {
-                    Entry::item(absinthe_i18n::tr!("modulesPanel.install"), |_, _| {}).icon(IconName::PackagePlus).disabled(true)
+                    Entry::item(absinthe_i18n::tr!("modulesPanel.install"), on(Change::Install)).icon(IconName::PackagePlus).disabled(busy)
                 } else {
-                    Entry::item(if shipped { absinthe_i18n::tr!("modulesPanel.update") } else { absinthe_i18n::tr!("modulesPanel.reinstall_the_ide_s_version") }, |_, _| {}).icon(IconName::CircleArrowUp).disabled(true)
+                    Entry::item(if shipped { absinthe_i18n::tr!("modulesPanel.update") } else { absinthe_i18n::tr!("modulesPanel.reinstall_the_ide_s_version") }, on(Change::Update)).icon(IconName::CircleArrowUp).disabled(busy)
                 }];
                 if updated {
                     items.push(if shipped {
-                        Entry::item(absinthe_i18n::tr!("modulesPanel.revert_to_the_shipped_version"), |_, _| {}).icon(IconName::RotateCcw).disabled(true)
+                        Entry::item(absinthe_i18n::tr!("modulesPanel.revert_to_the_shipped_version"), on(Change::Reset)).icon(IconName::RotateCcw).disabled(busy)
                     } else {
-                        Entry::item(absinthe_i18n::tr!("modulesPanel.uninstall_2"), |_, _| {}).icon(IconName::PackageMinus).disabled(true)
+                        Entry::item(absinthe_i18n::tr!("modulesPanel.uninstall_2"), on(Change::Uninstall)).icon(IconName::PackageMinus).disabled(busy)
                     });
                 }
                 if let Some(dir) = dir.clone() {

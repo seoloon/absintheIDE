@@ -35,7 +35,7 @@ fn copy(text: String, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text));
 }
 
-fn spinner(id: &'static str) -> impl IntoElement {
+pub fn spinner(id: &'static str) -> impl IntoElement {
     icon(IconName::LoaderCircle, 14.).with_animation(id, Animation::new(std::time::Duration::from_secs(1)).repeat(), |i, d| i.transform(Transformation::rotate(percentage(d))))
 }
 
