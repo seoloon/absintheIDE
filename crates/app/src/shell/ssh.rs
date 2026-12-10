@@ -124,8 +124,8 @@ impl Shell {
             let defaults: Vec<PathBuf> = ["id_ed25519", "id_ecdsa", "id_rsa"].iter().map(|n| ssh.join(n)).collect();
             let prompter = Arc::new(WindowPrompter { asks, alias: alias.clone() });
             let conn: Arc<Connection> = Connection::open(&cfg, &defaults, prompter).await.map_err(|e| e.to_string())?;
-            // Registered for the tunnels, Docker and databases that go through it.
-            drop(absinthe_remote::host::ssh_host(conn));
+            // Its projects' files and processes go through it, and so do the tunnels, Docker and databases.
+            shell.hosts.register(&alias, absinthe_remote::host::ssh_host(conn));
             shell.ssh.last_error.lock().unwrap().remove(&alias);
             shell.ssh.changed();
             shell.watch_links();
@@ -138,6 +138,7 @@ impl Shell {
     pub fn ssh_disconnect(self: &Arc<Self>, alias: String) -> impl Future<Output = ()> + use<> {
         let shell = self.clone();
         let closing = self.spawn(async move {
+            shell.hosts.remove(&alias);
             if let Some(conn) = absinthe_remote::host::connection(&alias) {
                 conn.close().await;
             }

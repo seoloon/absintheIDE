@@ -79,15 +79,19 @@ impl TerminalPanel {
     /// Starts a shell in `cwd` (a folder of the project) and shows it.
     pub fn open(project: &Project, cwd: &std::path::Path, cx: &mut App) -> Result<Entity<Self>, String> {
         let terminals = project.shell().terminals.clone();
-        let id = terminals.spawn(project.workspace, None, true, cwd, 80, 24)?;
-        Ok(cx.new(|cx| Self::attach(terminals, id, cx)))
+        let (id, title) = project.spawn_shell(cwd)?;
+        Ok(cx.new(|cx| {
+            let mut panel = Self::attach(terminals, id, cx);
+            panel.title = title;
+            panel
+        }))
     }
 
     /// A new terminal in `cwd` where `line` is typed once the shell waits for input (`type_when_ready`): the
     /// dependency managers' and the tools' commands, run where the user sees them.
     pub fn open_typed(project: &Project, cwd: &std::path::Path, line: String, cx: &mut App) -> Result<Entity<Self>, String> {
         let terminals = project.shell().terminals.clone();
-        let id = terminals.spawn(project.workspace, None, true, cwd, 80, 24)?;
+        let (id, title) = project.spawn_shell(cwd)?;
         let typing = terminals.clone();
         // Runs on the shell's runtime whether or not its result is awaited.
         let _ = project.shell().spawn(async move {
@@ -110,7 +114,11 @@ impl TerminalPanel {
             let clear = if cfg!(windows) { "\x1b[1;5H" } else { "\x15" };
             let _ = tokio::task::spawn_blocking(move || typing.write(id, format!("{clear}{line}\r").as_bytes())).await;
         });
-        Ok(cx.new(|cx| Self::attach(terminals, id, cx)))
+        Ok(cx.new(|cx| {
+            let mut panel = Self::attach(terminals, id, cx);
+            panel.title = title;
+            panel
+        }))
     }
 
     /// Its shell runs a command (closing would stop it).

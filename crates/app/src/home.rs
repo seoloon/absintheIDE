@@ -212,8 +212,9 @@ impl Home {
     /// Opens `path` in this window or a new one (« Cette fenêtre / Nouvelle fenêtre »).
     fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         // A remote project: its host is connected first (its questions come as cards).
-        if let Some(alias) = crate::shell::ssh_alias(&path.display().to_string()) {
-            return crate::home_dialogs::connect_remote(self.shell.clone(), alias, window, cx);
+        let closing = (!self.new_window).then(|| window.window_handle());
+        if crate::shell::ssh_alias(&path.display().to_string()).is_some() {
+            return crate::home_dialogs::connect_remote(self.shell.clone(), path.display().to_string(), closing, window, cx);
         }
         if !path.is_dir() {
             let _ = dialog::confirm(
@@ -229,7 +230,6 @@ impl Home {
             );
             return;
         }
-        let closing = (!self.new_window).then(|| window.window_handle());
         windows::open_then_close(&self.shell, path, closing, cx);
     }
 
@@ -629,7 +629,10 @@ impl Render for Home {
                         let home = cx.entity().downgrade();
                         crate::home_dialogs::CloneDialog::open(this.shell.clone(), move |path, window, cx| drop(home.update(cx, |h, cx| h.open(path, window, cx))), window, cx)
                     })))
-                    .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx).on_click(cx.listener(|this, _, window, cx| crate::home_dialogs::SshDialog::open(this.shell.clone(), window, cx))))
+                    .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx).on_click(cx.listener(|this, _, window, cx| {
+                        let home = cx.entity().downgrade();
+                        crate::home_dialogs::SshDialog::open(this.shell.clone(), move |uri, window, cx| drop(home.update(cx, |h, cx| h.open(PathBuf::from(uri), window, cx))), window, cx)
+                    })))
                     .child(Self::action("settings", IconName::Settings, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
             )
             .child(div().flex_1())

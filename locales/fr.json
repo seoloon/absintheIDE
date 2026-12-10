@@ -1808,7 +1808,6 @@
   "rs.app.search.window_without_a_project": "fenêtre sans projet",
   "rs.app.secrets.empty_secret_name": "nom de secret vide",
   "rs.app.secrets.no_system_keychain_is_available": "aucun trousseau du système n'est disponible : le secret n'est pas enregistré.",
-  "rs.app.ssh.remote_projects_not_available": "Connecté à « {alias} ». L’ouverture d’un projet sur un hôte SSH n’est pas encore disponible dans cette version.",
   "rs.app.ssh.the_host_is_not_connected": "l'hôte « {alias} » n'est pas connecté",
   "rs.app.term_complete.project_closed": "projet fermé",
   "rs.app.term_complete.suggestion_refused_control_character_0x": "suggestion refusée : caractère de contrôle 0x{b}",

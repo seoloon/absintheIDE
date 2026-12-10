@@ -175,10 +175,16 @@ impl Explorer {
         }
     }
 
+    /// As its folder's listing says (a remote project's paths are not on this disk).
+    fn is_dir(&self, p: &Path) -> bool {
+        let name = p.file_name().map(|n| n.to_string_lossy());
+        p.parent().and_then(|d| self.entries.get(d)).is_some_and(|list| list.iter().any(|e| e.is_dir && name.as_deref() == Some(e.name.as_str())))
+    }
+
     /// `createTarget`: the selected folder, the selected file's folder, else the root.
     fn target(&self) -> PathBuf {
         match &self.selected {
-            Some(p) if p.is_dir() => p.clone(),
+            Some(p) if self.is_dir(p) => p.clone(),
             Some(p) => p.parent().map_or_else(|| self.project.root.clone(), Path::to_path_buf),
             None => self.project.root.clone(),
         }
@@ -205,6 +211,7 @@ impl Explorer {
                 Some(making) => making.await.map(|r| r.map_err(|e| format!("{} : {e}", target.display()))),
                 None => Some(Err(absinthe_i18n::tr!("rs.app.projects.name_refused", name = name.clone()))),
             };
+            let made = matches!(done, Some(Ok(())));
             this.update_in(cx, |this, window, cx| {
                 if let Some(Err(e)) = done {
                     dialog::fail(e, window, cx);
@@ -212,7 +219,7 @@ impl Explorer {
                 this.open.insert(dir.clone());
                 this.load(dir.clone(), cx);
                 this.read_git(cx);
-                if !folder && target.is_file() {
+                if !folder && (made || target.is_file()) {
                     (this.open_file.clone())(target.clone(), None, window, cx);
                 }
             })

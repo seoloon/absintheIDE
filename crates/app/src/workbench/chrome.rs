@@ -548,8 +548,26 @@ impl Workbench {
                     .child(id)
             }))
             .children(self.agents_status(cx))
-            // shortcut: `SshStatusItem` shows only for a project on an SSH host, and such projects do not open in the GPUI app
-            // yet (their files, terminals, servers and Git go through the core's `Hosts`, not ported); add it with them.
+            // `SshStatusItem`: a project on an SSH host shows its host's link; a click, the hosts (connect, disconnect…).
+            .children(crate::shell::ssh_alias(&self.project.root.display().to_string()).map(|alias| {
+                let h = self.ssh_hosts.iter().find(|h| h.alias == alias);
+                // Tauri's `text-warning` names no colour of its theme: the warning colour it means.
+                let (text, colour) = match h.map_or("offline", |h| h.state) {
+                    "connected" => (alias.clone(), theme.primary),
+                    "reconnecting" => (absinthe_i18n::tr!("sshStatusItem.reconnecting", alias = alias.as_str()), t.accent_2),
+                    _ => (absinthe_i18n::tr!("ssh.offline", alias = alias.as_str()), theme.danger),
+                };
+                let tip = h.and_then(|h| h.message.clone()).unwrap_or_else(|| absinthe_i18n::tr!("sshStatusItem.project_s_ssh_host_manage").to_string());
+                let shell = self.project.shell().clone();
+                item()
+                    .id("status-ssh")
+                    .text_color(colour)
+                    .hover(|s| s.bg(theme.list_hover))
+                    .tip(Side::Top, tip, None::<&str>)
+                    .on_click(move |_, window, cx| crate::ssh::SshHostsDialog::open(shell.clone(), window, cx))
+                    .child(icon(IconName::Server, 13.))
+                    .child(text)
+            }))
             .child(div().flex_1())
             // The focused editor's cursor, indentation, encoding, line ending and language.
             .children(self.editor_status(window, cx).map(|(line, col, indent, eol, language)| {
@@ -587,7 +605,7 @@ impl Workbench {
     fn project_items(&self, this: &WeakEntity<Self>) -> Vec<Entry> {
         use absinthe_i18n::tr;
         let shell = self.project.shell().clone();
-        let root = self.project.root.display().to_string();
+        let root = absinthe_core::host::ProjectUri::from_path(&self.project.root).to_string();
         let others: Vec<_> = shell.store.load_recent().into_iter().filter(|r| r.path != root).collect();
         let mut items = vec![{
             let this = this.clone();
@@ -601,9 +619,9 @@ impl Workbench {
             items.push(Entry::Separator);
             items.push(Entry::label(tr!("titleRow.recent_projects")));
             for r in others.iter().take(8) {
-                let (shell, path) = (shell.clone(), std::path::PathBuf::from(&r.path));
+                let (shell, path) = (shell.clone(), r.path.clone());
                 items.push(
-                    Entry::item(r.name.clone(), move |window, cx| windows::open_then_close(&shell, path.clone(), Some(window.window_handle()), cx))
+                    Entry::item(r.name.clone(), move |window, cx| windows::open_recent(&shell, path.clone(), Some(window.window_handle()), window, cx))
                         .icon(IconName::FolderClock),
                 );
             }

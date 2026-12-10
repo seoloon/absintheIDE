@@ -6,7 +6,8 @@ use absinthe_core::app::App;
 use absinthe_core::changeset::diff;
 use absinthe_core::document::{DocId, DocSnapshot, Update};
 use absinthe_core::events::{CoreEvent, EventSink};
-use absinthe_core::fs::{DirEntry, Fs, LocalFs};
+use absinthe_core::fs::{DirEntry, Fs};
+use absinthe_core::host::{split_virtual, Hosts, ProjectUri, RoutingFs};
 use absinthe_core::ids::{TermId, WindowId};
 use absinthe_core::terminal::Terminals;
 use absinthe_core::ids::WorkspaceId;
@@ -110,6 +111,34 @@ impl EventSink for Events {
 /// A server asking the editor to apply an edit: not supported yet (code actions come with the completion client).
 struct NoEdits;
 
+/// Starts a server where its project is: on this machine, or on the SSH host of a remote project (`lsp.rs` of Tauri).
+struct HostLauncher {
+    local: LocalLauncher,
+}
+
+fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLauncher, String>> {
+    let (alias, _) = split_virtual(cwd)?;
+    Some(absinthe_remote::host::connection(&alias).map(|conn| absinthe_remote::lsp::RemoteLauncher { conn }).ok_or_else(|| absinthe_i18n::tr!("rs.app.lsp.the_host_is_not_connected", alias = alias)))
+}
+
+impl absinthe_lsp::process::Launcher for HostLauncher {
+    fn prepare<'a>(&'a self, cfg: &'a absinthe_lsp::config::ServerConfig, cwd: &'a Path) -> BoxFuture<'a, Result<(String, Vec<String>), absinthe_lsp::process::Missing>> {
+        match remote_launcher(cwd) {
+            None => self.local.prepare(cfg, cwd),
+            Some(Ok(r)) => Box::pin(async move { absinthe_lsp::process::Launcher::prepare(&r, cfg, cwd).await }),
+            Some(Err(e)) => Box::pin(async move { Err((e, None)) }),
+        }
+    }
+
+    fn launch(&self, command: &str, args: &[String], cwd: &Path, env: &std::collections::BTreeMap<String, String>) -> std::io::Result<absinthe_lsp::process::Process> {
+        match remote_launcher(cwd) {
+            None => self.local.launch(command, args, cwd, env),
+            Some(Ok(r)) => r.launch(command, args, cwd, env),
+            Some(Err(e)) => Err(std::io::Error::new(std::io::ErrorKind::NotConnected, e)),
+        }
+    }
+}
+
 impl EditHandler for NoEdits {
     fn apply(&self, _: Value) -> BoxFuture<'static, bool> {
         Box::pin(async { false })
@@ -120,6 +149,8 @@ impl EditHandler for NoEdits {
 pub struct Shell {
     rt: tokio::runtime::Runtime,
     pub fs: Arc<dyn Fs>,
+    /// This machine and the SSH hosts connected so far: `fs` sends each path to its own.
+    hosts: Arc<Hosts>,
     pub store: Store,
     pub terminals: Arc<Terminals>,
     /// The projects' running tasks (▶ of the title row).
@@ -199,7 +230,8 @@ impl Shell {
         let terminals = Arc::new(Terminals::new(events.clone(), data_dir.join("shell")));
         let store = Store::new(data_dir.clone());
         let trust = Arc::new(Mutex::new(Trust::load(&store)));
-        let fs: Arc<dyn Fs> = Arc::new(LocalFs);
+        let hosts = Hosts::new();
+        let fs: Arc<dyn Fs> = Arc::new(RoutingFs(hosts.clone()));
         // The servers the installer ships live beside the executable; without them the ones on PATH are used.
         let bundled = std::env::var_os("ABSINTHE_SERVERS_DIR")
             .map(PathBuf::from)
@@ -219,9 +251,9 @@ impl Shell {
         let asked = trust.clone();
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
         let _inside = rt.enter();
-        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }), Arc::new(NoEdits), trusted);
+        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() } }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)) });
+        let shell = Arc::new(Self { rt, fs, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)) });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -235,8 +267,23 @@ impl Shell {
         let name = root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned());
         let opened_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         // A failure to remember the project must not stop it from opening.
-        let _ = self.store.push_recent(RecentProject { path: root.display().to_string(), name: name.clone(), opened_at, folder: None });
+        // shortcut: no file watcher, local or remote (Tauri's `watch_remote` polls the host): nothing here would take its
+        // changes (explorer, Git, open documents); start `absinthe_remote::watch::spawn` with the local watcher's port.
+        // A remote project is remembered by its address (`ssh://alias/path`), not its core path.
+        let _ = self.store.push_recent(RecentProject { path: ProjectUri::from_path(&root).to_string(), name: name.clone(), opened_at, folder: None });
         Project { shell: self.clone(), workspace, root, name }
+    }
+
+    /// The core's path of the project at `uri` (`ssh://alias/path`): its host must be connected and the folder readable
+    /// there (`open_project` of Tauri).
+    pub fn remote_root(&self, uri: String) -> impl std::future::Future<Output = Result<PathBuf, String>> + use<> {
+        let fs = self.fs.clone();
+        let checking = self.spawn(async move {
+            let root = ProjectUri::parse(&uri)?.to_path()?;
+            fs.read_dir(&root).await.map_err(|e| format!("{uri} : {e}"))?;
+            Ok(root)
+        });
+        async move { checking.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
     /// Changes the settings (`set_settings` of the Tauri app): written, then sent to the servers when they read it. A
@@ -490,6 +537,29 @@ impl Project {
     pub fn search(&self, query: Query, cancel: CancellationToken) -> UnboundedReceiver<SearchEvent> {
         let (tx, rx) = unbounded();
         let (root, workspace, shell) = (self.root.clone(), self.workspace, self.shell.clone());
+        // A remote project is searched on its host (`grep` there), its results at once; unsaved text is not seen.
+        if let Some((alias, posix)) = split_virtual(&root) {
+            self.shell.rt.spawn(async move {
+                let run = async {
+                    let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| absinthe_i18n::tr!("rs.app.search.the_host_is_not_connected", alias = alias.as_str()))?;
+                    if query.pattern.is_empty() { Ok(Default::default()) } else { absinthe_remote::search::search(&conn, &alias, &posix, &query).await }
+                };
+                let end = tokio::select! {
+                    r = run => match r {
+                        Ok((files, summary)) => {
+                            for f in files {
+                                let _ = tx.unbounded_send(SearchEvent::File(f));
+                            }
+                            SearchEvent::Done(summary)
+                        }
+                        Err(e) => SearchEvent::Failed(e),
+                    },
+                    () = cancel.cancelled() => return,
+                };
+                let _ = tx.unbounded_send(end);
+            });
+            return rx;
+        }
         self.shell.rt.spawn_blocking(move || {
             let modified: HashMap<PathBuf, String> = {
                 let app = shell.app.lock().unwrap();
@@ -666,6 +736,11 @@ impl Project {
         async move {
             if !trusted {
                 return None;
+            }
+            // A remote repository's git runs on its own machine (`git` of the remote PATH).
+            if let Some((host, _)) = split_virtual(&root) {
+                let conn = absinthe_remote::host::connection(&host)?;
+                return absinthe_git::Repo::discover(Arc::new(absinthe_remote::git::RemoteGit { host, conn }), &root).await.ok()?;
             }
             let found = absinthe_git::locate::find_git(user.as_deref(), &modules).await.ok()?;
             absinthe_git::Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program }), &root).await.ok()?
@@ -878,6 +953,19 @@ impl Project {
         async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
+    /// A new shell in `cwd` (a folder of the project), and the tab's name when it is not the default shell's: on a
+    /// remote project, the host's login shell (`ssh alias`), as `spawn_shell` of Tauri.
+    pub fn spawn_shell(&self, cwd: &Path) -> Result<(TermId, Option<String>), String> {
+        let terminals = &self.shell.terminals;
+        let Some((alias, posix)) = split_virtual(cwd) else { return Ok((terminals.spawn(self.workspace, None, true, cwd, 80, 24)?, None)) };
+        let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| absinthe_i18n::tr!("rs.app.terminals.the_host_is_not_connected", alias = alias.as_str()))?;
+        let env = terminals.env_of(self.workspace);
+        // shortcut: the window waits for the host to open the channel (one round trip), as Tauri's command does; open the
+        // tab first and attach the shell after if a slow link makes it felt.
+        let pty = self.shell.rt.block_on(async move { absinthe_remote::pty::open(&conn, &posix, &env, 80, 24).await })?;
+        Ok((terminals.spawn_remote(self.workspace, pty, cwd)?, Some(format!("ssh {alias}"))))
+    }
+
     pub fn read_dir(&self, dir: &Path) -> impl std::future::Future<Output = Option<std::io::Result<Vec<DirEntry>>>> + use<> {
         let (fs, dir) = (self.shell.fs.clone(), dir.to_path_buf());
         self.shell.spawn(async move { fs.read_dir(&dir).await })
@@ -1027,6 +1115,20 @@ mod tests {
 
     fn wait<T>(fut: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(fut)
+    }
+
+    #[test]
+    fn a_remote_project_is_remembered_by_its_address_and_never_read_from_this_disk() {
+        let data = tempfile::tempdir().unwrap();
+        let shell = Shell::new(data.path().to_path_buf());
+        let root = ProjectUri::parse("ssh://vps/srv/app").unwrap().to_path().unwrap();
+        let project = shell.open_project(root.clone());
+        assert_eq!(shell.store.load_recent()[0].path, "ssh://vps/srv/app");
+        assert_eq!(project.name, "app");
+        // The host is not connected: its files and shells fail, nothing falls back to this machine.
+        assert_eq!(wait(project.read_dir(&root)).unwrap().unwrap_err().kind(), std::io::ErrorKind::NotConnected);
+        assert!(wait(shell.remote_root("ssh://vps/srv/app".into())).is_err());
+        assert!(project.spawn_shell(&root).is_err());
     }
 
     #[test]

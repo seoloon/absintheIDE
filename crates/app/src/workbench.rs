@@ -386,6 +386,9 @@ pub struct Workbench {
     /// Why there is no repository when Git itself is missing or too old (the Git panel says so and offers to install it).
     pub(crate) git_missing: Option<absinthe_git::locate::GitMissing>,
     git_done: usize,
+    /// The SSH hosts' links (`SshStatusItem`), read again each time one changes; a remote project only.
+    pub(super) ssh_hosts: Vec<crate::shell::HostState>,
+    _ssh: Option<Task<()>>,
     /// The last write that failed and why (`GitBanner`): cleared by the next write or « Fermer ».
     git_failure: Option<(GitOp, absinthe_git::errors::GitError)>,
     /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
@@ -562,7 +565,24 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None };
+        let ssh = crate::shell::ssh_alias(&project.root.display().to_string()).map(|_| {
+            let shell = project.shell().clone();
+            let mut changed = shell.ssh_changed();
+            cx.spawn(async move |this, cx| loop {
+                use futures::StreamExt as _;
+                let hosts = shell.ssh_status().await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        this.ssh_hosts = hosts;
+                        cx.notify();
+                    })
+                    .is_ok();
+                if !alive || changed.next().await.is_none() {
+                    break;
+                }
+            })
+        });
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -594,10 +614,11 @@ impl Workbench {
     fn read_git(&mut self, cx: &mut Context<Self>) {
         let reading = self.project.git_status();
         let shell = self.project.shell().clone();
+        let remote = absinthe_core::host::split_virtual(&self.project.root).is_some();
         cx.spawn(async move |this, cx| {
             let (status, branches, root) = reading.await.map_or((None, Vec::new(), None), |(s, b, r)| (Some(s), b, Some(r)));
-            // No repository: Git itself may be what is missing.
-            let missing = if status.is_none() { shell.locate_git().await.and_then(Result::err) } else { None };
+            // No repository: Git itself may be what is missing (this machine's; a remote project's git is the host's).
+            let missing = if status.is_none() && !remote { shell.locate_git().await.and_then(Result::err) } else { None };
             this.update(cx, |this, cx| {
                 if this.git_missing != missing {
                     this.git_missing = missing;

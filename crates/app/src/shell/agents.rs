@@ -402,7 +402,14 @@ impl Project {
     pub fn session_new(&self, agent: String, title: Option<String>) -> impl std::future::Future<Output = Result<String, AgentsError>> + use<> {
         let adapter = self.adapter(&agent);
         let (workspace, root) = (self.workspace, self.root.clone());
-        self.with_manager(true, move |shell, manager| async move {
+        let remote = absinthe_core::host::split_virtual(&root).is_some();
+        // A remote project says why before the trust gate does (`session_new` of Tauri).
+        self.with_manager(!remote, move |shell, manager| async move {
+            if remote {
+                // shortcut: an agent works in a session copy on this machine, reading and writing through local paths and its
+                // own Node module; running it on the host (worktree there, paths translated in the protocol) is not written.
+                return Err(AgentsError::Message(tr!("rs.app.agents.agent_sessions_are_not_available").into()));
+            }
             let adapter = adapter?;
             let root = canonical(&root);
             let title = title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Nouvelle session".into());

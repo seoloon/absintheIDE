@@ -174,16 +174,18 @@ pub struct SshDialog {
     path: Entity<InputState>,
     busy: bool,
     error: Option<String>,
+    done: Rc<dyn Fn(String, &mut Window, &mut App)>,
 }
 
 impl SshDialog {
-    pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) {
+    /// `done` gets the `ssh://alias/path` address to open, the host connected and the dialog closed.
+    pub fn open(shell: Arc<Shell>, done: impl Fn(String, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) {
         let view = cx.new(|cx| {
             let alias = cx.new(|cx| InputState::new(window, cx).placeholder("vps"));
             let path = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("sshDialog.path_example")));
             cx.observe(&alias, |_, _, cx| cx.notify()).detach();
             cx.observe(&path, |_, _, cx| cx.notify()).detach();
-            SshDialog { hosts: shell.ssh_hosts(), shell, alias, path, busy: false, error: None }
+            SshDialog { hosts: shell.ssh_hosts(), shell, alias, path, busy: false, error: None, done: Rc::new(done) }
         });
         let alias = view.read(cx).alias.clone();
         modal::open(view.into(), WIDTH, 16., window, cx);
@@ -199,19 +201,21 @@ impl SshDialog {
             return;
         }
         let alias = self.alias.read(cx).value().trim().to_string();
+        let path = self.path.read(cx).value().trim().to_string();
+        let uri = format!("ssh://{alias}{}{path}", if path.starts_with('/') { "" } else { "/" });
         (self.busy, self.error) = (true, None);
-        let connecting = self.shell.ssh_connect(alias.clone(), crate::ssh::prompts(window, cx));
-        cx.spawn(async move |this, cx| {
+        let connecting = self.shell.ssh_connect(alias, crate::ssh::prompts(window, cx));
+        cx.spawn_in(window, async move |this, cx| {
             let out = connecting.await;
-            this.update(cx, |this, cx| {
-                this.busy = false;
-                // shortcut: a project on an SSH host does not open in the GPUI app yet (its files, terminals, servers and
-                // Git go through the core's `Hosts`, not ported): the host is connected (its ports, databases), then said so.
-                this.error = Some(match out {
-                    Ok(()) => tr!("rs.app.ssh.remote_projects_not_available", alias = alias.as_str()),
-                    Err(e) => e,
-                });
-                cx.notify();
+            this.update_in(cx, |this, window, cx| match out {
+                Ok(()) => {
+                    modal::close(window, cx);
+                    (this.done)(uri, window, cx);
+                }
+                Err(e) => {
+                    (this.busy, this.error) = (false, Some(e));
+                    cx.notify();
+                }
             })
             .ok();
         })
@@ -219,14 +223,19 @@ impl SshDialog {
     }
 }
 
-/// A recent project on an SSH host: its host connected first (`Home.tsx`'s `open`); see `SshDialog::start`.
-pub fn connect_remote(shell: Arc<Shell>, alias: String, window: &mut Window, cx: &mut App) {
+/// A project on an SSH host (`ssh://alias/path`): its host connected first (its questions come as cards), then the
+/// folder checked there and opened (`Home.tsx`'s `open`); `closing` (the home window) closes once it is.
+pub fn connect_remote(shell: Arc<Shell>, uri: String, closing: Option<AnyWindowHandle>, window: &mut Window, cx: &mut App) {
+    let Some(alias) = crate::shell::ssh_alias(&uri) else { return };
     let connecting = shell.ssh_connect(alias.clone(), crate::ssh::prompts(window, cx));
     window
         .spawn(cx, async move |cx| {
             let (title, body) = match connecting.await {
-                Ok(()) => (tr!("home.cannot_open_the_project").to_string(), tr!("rs.app.ssh.remote_projects_not_available", alias = alias.as_str())),
                 Err(e) => (tr!("home.cannot_connect_to", alias = alias.as_str()), e),
+                Ok(()) => match shell.remote_root(uri).await {
+                    Ok(root) => return drop(cx.update(|_, cx| crate::windows::open_then_close(&shell, root, closing, cx))),
+                    Err(e) => (tr!("home.cannot_open_the_project").to_string(), e),
+                },
             };
             cx.update(|window, cx| drop(dialog::confirm(dialog::Confirm { title: title.into(), body: Some(body), confirm_label: tr!("home.close").into(), primary: true, ..Default::default() }, window, cx))).ok();
         })

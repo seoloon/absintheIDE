@@ -250,9 +250,21 @@ impl Palette {
         let recent = o.shell.store.load_recent();
         // Shown: the file list is walked meanwhile (`palette_files` with nothing to match).
         let root = o.root.clone();
+        let shell = o.shell.clone();
         cx.spawn(async move |this, cx| {
             let walking = root.clone();
-            let index = cx.background_executor().spawn(async move { Arc::new(FilesIndex::build(&walking)) }).await;
+            // A remote project's list is read from its host (`find` there), not walked here.
+            let index = match absinthe_core::host::split_virtual(&root) {
+                Some((alias, posix)) => {
+                    let listing = shell.spawn(async move {
+                        let conn = absinthe_remote::host::connection(&alias)?;
+                        absinthe_remote::search::files(&conn, &posix).await.ok()
+                    });
+                    let Some(list) = listing.await.flatten() else { return };
+                    Arc::new(FilesIndex::from_list(&walking, list))
+                }
+                None => cx.background_executor().spawn(async move { Arc::new(FilesIndex::build(&walking)) }).await,
+            };
             INDEXES.lock().unwrap().get_or_insert_with(HashMap::new).insert(root, index);
             this.update(cx, |this, cx| this.query_files(cx)).ok();
         })
@@ -413,15 +425,16 @@ impl Palette {
             push(title, rows);
         }
         if parsed.sources.contains(&"projects") && (!q.is_empty() || parsed.tab == "projects") {
-            let others: Vec<_> = self.recent.iter().filter(|r| Path::new(&r.path) != self.root).cloned().collect();
+            let here = absinthe_core::host::ProjectUri::from_path(&self.root).to_string();
+            let others: Vec<_> = self.recent.iter().filter(|r| r.path != here).cloned().collect();
             let rows = rank_projects(q, &others)
                 .into_iter()
                 .take(limit("projects"))
                 .map(|r| {
-                    let (shell, path, text) = (self.shell.clone(), PathBuf::from(&r.path), r.path.clone());
-                    let run = self.closing(move |_, window, cx| crate::windows::open_then_close(&shell, path.clone(), Some(window.window_handle()), cx));
-                    let (shell2, path2) = (self.shell.clone(), PathBuf::from(&r.path));
-                    let other = self.closing(move |_, _, cx| crate::windows::open_project(&shell2, path2.clone(), cx).detach());
+                    let (shell, path, text) = (self.shell.clone(), r.path.clone(), r.path.clone());
+                    let run = self.closing(move |_, window, cx| crate::windows::open_recent(&shell, path.clone(), Some(window.window_handle()), window, cx));
+                    let (shell2, path2) = (self.shell.clone(), r.path.clone());
+                    let other = self.closing(move |_, window, cx| crate::windows::open_recent(&shell2, path2.clone(), None, window, cx));
                     let copy = self.closing(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())));
                     let r2 = run.clone();
                     Row {

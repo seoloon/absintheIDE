@@ -1808,7 +1808,6 @@
   "rs.app.search.window_without_a_project": "window without a project",
   "rs.app.secrets.empty_secret_name": "empty secret name",
   "rs.app.secrets.no_system_keychain_is_available": "no system keychain is available: the secret is not saved.",
-  "rs.app.ssh.remote_projects_not_available": "Connected to “{alias}”. Opening a project on an SSH host is not available in this version yet.",
   "rs.app.ssh.the_host_is_not_connected": "the host “{alias}” is not connected",
   "rs.app.term_complete.project_closed": "project closed",
   "rs.app.term_complete.suggestion_refused_control_character_0x": "suggestion refused: control character 0x{b}",

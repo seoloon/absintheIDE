@@ -57,6 +57,14 @@ pub fn open_then_close(shell: &Arc<Shell>, root: PathBuf, closing: Option<AnyWin
     .detach();
 }
 
+/// A recent project (the title row's menu, the palette): one on an SSH host is connected first.
+pub fn open_recent(shell: &Arc<Shell>, path: String, closing: Option<AnyWindowHandle>, window: &mut Window, cx: &mut App) {
+    if crate::shell::ssh_alias(&path).is_some() {
+        return crate::home_dialogs::connect_remote(shell.clone(), path, closing, window, cx);
+    }
+    open_then_close(shell, PathBuf::from(path), closing, cx);
+}
+
 /// Asks for a folder, then opens it as a project in a new window (and closes `closing`, if any).
 pub fn pick_and_open(shell: Arc<Shell>, closing: Option<AnyWindowHandle>, cx: &mut App) {
     let picked = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });

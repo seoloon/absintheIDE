@@ -1,15 +1,20 @@
-param([string]$after = "", [string]$name = "gpui", [string]$folder = 'D:\DEV\AbsintheIDE\crates\core', [string]$exe = 'debug', [string]$keys = '', [string]$clicks = '')
+param([string]$after = "", [string]$name = "gpui", [string]$folder = 'D:\DEV\AbsintheIDE\crates\core', [string]$exe = 'debug', [string]$keys = '', [string]$clicks = '', [string]$data = 'D:\DEV\_build\scratch\data', [string]$userprofile = '')
 $env:ABSINTHE_GPUI_EXE="D:\DEV\_build\absinthe\$exe\absinthe-gpui.exe"; $env:ABSINTHE_GPUI_OUT='D:\DEV\_build\scratch\out'
 . D:\DEV\AbsintheIDE\scripts\test\gpui-driver.ps1
 $args0 = if ($folder -eq 'none') { @() } else { @($folder) }
-Start-Ui $args0 @{ ABSINTHE_DATA_DIR='D:\DEV\_build\scratch\data' }
+# -userprofile: the profile the app reads `~/.ssh` from (USERPROFILE and HOME), a scratch one for SSH tests.
+$envs = @{ ABSINTHE_DATA_DIR=$data }
+if ($userprofile) { $envs.USERPROFILE = $userprofile; $envs.HOME = $userprofile }
+Start-Ui $args0 $envs
 Start-Sleep 3
 if ($keys) { Send $keys; Start-Sleep 1 }
 # clicks: "x,y;r:x,y;m:x,y;w:x,y,n;t:text" in client pixels (r: right button, m: move only, then wait for tooltips; w: n wheel
 # notches down at x,y, up when n < 0; h: the same sideways, right when n > 0; t: types text, {ENTER} etc. as Send does; close: WM_CLOSE;
-# d:x1,y1,x2,y2 drags; dc:x,y / tc:x,y double / triple click)
+# d:x1,y1,x2,y2 drags; dc:x,y / tc:x,y double / triple click; u:text types text as characters (WM_CHAR: capitals and
+# `/` survive, unlike t:))
 foreach ($c in ($clicks -split ';' | Where-Object { $_ })) {
   if ($c -eq 'close') { [WN]::PostMessage((Get-UiWindow), 0x10, [IntPtr]0, [IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 900; continue }
+  if ($c.StartsWith('u:')) { $h = Get-UiWindow; foreach ($ch in $c.Substring(2).ToCharArray()) { [WN]::PostMessage($h, 0x102, [IntPtr][int]$ch, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 25 }; Start-Sleep -Milliseconds 700; continue }
   if ($c.StartsWith('t:')) { Send ($c.Substring(2)); Start-Sleep -Milliseconds 700; continue }
   if ($c.StartsWith('h:')) {
     $v = ($c.Substring(2)) -split ','; $h = Get-UiWindow
