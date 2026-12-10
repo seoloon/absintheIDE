@@ -1224,8 +1224,24 @@ impl GitPanel {
             .collect()
     }
 
-    /// `WorktreeList.tsx`: a dot, the folder's name, « actuel »; open in a new window, add, remove.
+    /// `WorktreeList.tsx`: a dot, the folder's name, « actuel »; open in a new window, add, remove. A worktree an agent
+    /// session works in shows the agent's badge, and its session instead of « Supprimer ».
     fn worktree_rows(&self, root: &Path, cx: &App) -> Vec<AnyElement> {
+        use absinthe_agents::workspace::CopyKind;
+        // (copy, session id, tooltip, badge)
+        let sessions: Vec<(PathBuf, String, String, String)> = self
+            .wb
+            .upgrade()
+            .map(|w| {
+                let agents = w.read(cx).agents.read(cx);
+                agents
+                    .all
+                    .iter()
+                    .filter(|s| matches!(s.copy.kind, CopyKind::Worktree { .. }))
+                    .map(|s| (s.copy.root.clone(), s.id.0.clone(), tr!("worktreeList.session", title = agents.title(s), value = agents.agent_name(&s.agent)), agents.agent_badge(&s.agent)))
+                    .collect()
+            })
+            .unwrap_or_default();
         let theme = cx.theme();
         let t = style::tokens(cx);
         let (hover, muted, primary) = (theme.list_hover, theme.muted_foreground, theme.primary);
@@ -1241,6 +1257,23 @@ impl GitPanel {
                     move |cx: &mut App| drop(wb.update(cx, |w, cx| crate::windows::open_project(w.project.shell(), path.clone(), cx).detach()))
                 };
                 let open_click = open.clone();
+                let session = sessions.iter().find(|s| crate::agents::same_root(&s.0, &w.path)).cloned();
+                let badge = session.clone().map(|(_, _, tip, badge)| {
+                    div()
+                        .id(SharedString::from(format!("git-worktree-agent-{}", w.path.display())))
+                        .flex_shrink_0()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(theme.border)
+                        .px_1()
+                        .font_family("JetBrains Mono")
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(muted)
+                        .tip(Side::Top, tip, None::<&str>)
+                        .child(badge)
+                });
+                let session = session.map(|s| s.1);
                 h_flex()
                     .id(SharedString::from(format!("git-worktree-{}", w.path.display())))
                     .h(px(26.))
@@ -1255,6 +1288,7 @@ impl GitPanel {
                     .tip(Side::Right, w.path.display().to_string(), None::<&str>)
                     .child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(if current { primary } else { t.accent_2 }))
                     .child(div().min_w_0().truncate().child(name))
+                    .children(badge)
                     .map(|s| {
                         if current {
                             s.child(div().text_size(px(11.)).text_color(muted).child(tr!("worktreeList.current")))
@@ -1274,8 +1308,20 @@ impl GitPanel {
                             Entry::item(tr!("worktreeList.open_in_a_new_window"), move |_, cx| open(cx)).icon(IconName::AppWindow).disabled(current),
                             Entry::item(tr!("worktreeList.add_a_worktree_2"), move |window, cx| drop(me.update(cx, |p, cx| p.add_worktree(&root, window, cx)))).icon(IconName::FolderPlus),
                         ];
-                        // shortcut: a worktree an agent session works in shows its session instead (agents, step 3).
-                        if !current {
+                        if let Some(id) = session.clone() {
+                            let wb = wb.clone();
+                            items.push(Entry::Separator);
+                            items.push(
+                                Entry::item(tr!("worktreeList.open_the_agent_session"), move |window, cx| {
+                                    if let Some(w) = wb.upgrade() {
+                                        let agents = w.read(cx).agents.clone();
+                                        agents.update(cx, |a, cx| a.select(Some(id.clone()), cx));
+                                        crate::agents::show_conversation(window, cx);
+                                    }
+                                })
+                                .icon(IconName::Sparkles),
+                            );
+                        } else if !current {
                             items.push(Entry::Separator);
                             items.push(Entry::item(tr!("worktreeList.remove"), runner(&wb, GitOp::WorktreeRemove { path: path.clone(), force: true })).svg("brand/trash-2.svg").danger());
                         }
