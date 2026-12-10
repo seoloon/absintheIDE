@@ -165,46 +165,119 @@ impl Render for CloneDialog {
     }
 }
 
+/// « Se connecter en SSH »: a host of `~/.ssh/config` (or `user@host`), then the folder on it. The host key, the
+/// passphrase and the password are asked in their own card (`ssh::prompts`), never kept.
 pub struct SshDialog {
+    shell: Arc<Shell>,
+    hosts: Vec<String>,
     alias: Entity<InputState>,
     path: Entity<InputState>,
+    busy: bool,
+    error: Option<String>,
 }
 
 impl SshDialog {
-    pub fn open(window: &mut Window, cx: &mut App) {
+    pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) {
         let view = cx.new(|cx| {
             let alias = cx.new(|cx| InputState::new(window, cx).placeholder("vps"));
             let path = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("sshDialog.path_example")));
             cx.observe(&alias, |_, _, cx| cx.notify()).detach();
             cx.observe(&path, |_, _, cx| cx.notify()).detach();
-            SshDialog { alias, path }
+            SshDialog { hosts: shell.ssh_hosts(), shell, alias, path, busy: false, error: None }
         });
         let alias = view.read(cx).alias.clone();
         modal::open(view.into(), WIDTH, 16., window, cx);
         alias.update(cx, |i, cx| i.focus(window, cx));
     }
+
+    fn ready(&self, cx: &App) -> bool {
+        !self.busy && !self.alias.read(cx).value().trim().is_empty() && !self.path.read(cx).value().trim().is_empty()
+    }
+
+    fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ready(cx) {
+            return;
+        }
+        let alias = self.alias.read(cx).value().trim().to_string();
+        (self.busy, self.error) = (true, None);
+        let connecting = self.shell.ssh_connect(alias.clone(), crate::ssh::prompts(window, cx));
+        cx.spawn(async move |this, cx| {
+            let out = connecting.await;
+            this.update(cx, |this, cx| {
+                this.busy = false;
+                // shortcut: a project on an SSH host does not open in the GPUI app yet (its files, terminals, servers and
+                // Git go through the core's `Hosts`, not ported): the host is connected (its ports, databases), then said so.
+                this.error = Some(match out {
+                    Ok(()) => tr!("rs.app.ssh.remote_projects_not_available", alias = alias.as_str()),
+                    Err(e) => e,
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+/// A recent project on an SSH host: its host connected first (`Home.tsx`'s `open`); see `SshDialog::start`.
+pub fn connect_remote(shell: Arc<Shell>, alias: String, window: &mut Window, cx: &mut App) {
+    let connecting = shell.ssh_connect(alias.clone(), crate::ssh::prompts(window, cx));
+    window
+        .spawn(cx, async move |cx| {
+            let (title, body) = match connecting.await {
+                Ok(()) => (tr!("home.cannot_open_the_project").to_string(), tr!("rs.app.ssh.remote_projects_not_available", alias = alias.as_str())),
+                Err(e) => (tr!("home.cannot_connect_to", alias = alias.as_str()), e),
+            };
+            cx.update(|window, cx| drop(dialog::confirm(dialog::Confirm { title: title.into(), body: Some(body), confirm_label: tr!("home.close").into(), primary: true, ..Default::default() }, window, cx))).ok();
+        })
+        .detach();
 }
 
 impl Render for SshDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ready = !self.alias.read(cx).value().trim().is_empty() && !self.path.read(cx).value().trim().is_empty();
-        // shortcut: the hosts of `~/.ssh/config` (the field's suggestions), « Gérer les hôtes » and « Se connecter » wait
-        // for the remote projects (step 3): the form is shown, the connection is not made.
+        let ready = self.ready(cx);
+        let muted = cx.theme().muted_foreground;
+        // The `<datalist>` of `~/.ssh/config`'s hosts: Chromium's arrow at the field's right.
+        let hosts = self.hosts.clone();
+        let target = self.alias.downgrade();
+        let suggestions = (!hosts.is_empty()).then(|| {
+            crate::ui::menu::dropdown(div().id("ssh-hosts-list").flex().items_center().justify_center().size_6().rounded(px(6.)).text_color(muted).child(icon(IconName::ChevronDown, 14.)), true, move |_, _| {
+                hosts
+                    .iter()
+                    .map(|h| {
+                        let (h, target) = (h.clone(), target.clone());
+                        crate::ui::menu::Entry::item(h.clone(), move |window, cx| drop(target.update(cx, |i, cx| i.set_value(h.clone(), window, cx))))
+                    })
+                    .collect()
+            })
+            .flex_shrink_0()
+            .mr(px(-6.))
+        });
+        let host = v_flex()
+            .gap(px(6.))
+            .child(div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).child(tr!("sshDialog.host")))
+            .child(dialog::field(&self.alias, window, cx).font_family("JetBrains Mono").children(suggestions));
         v_flex()
             .p_6()
             .gap_3()
             .child(title(tr!("sshDialog.connect_over_ssh")))
-            .child(labelled(tr!("sshDialog.host"), &self.alias, window, cx))
+            .child(host)
             .child(labelled(tr!("sshDialog.folder_on_the_host_absolute"), &self.path, window, cx))
+            .children(error(&self.error, cx))
             .child(
                 h_flex()
                     .items_center()
                     .gap_2()
                     .pt_1()
-                    .child(button("ssh-hosts", tr!("sshDialog.manage_hosts"), Variant::Secondary, false, cx))
+                    .child(button("ssh-hosts", tr!("sshDialog.manage_hosts"), Variant::Secondary, false, cx).on_click(cx.listener(|this, _, window, cx| crate::ssh::SshHostsDialog::open(this.shell.clone(), window, cx))))
                     .child(div().flex_1())
                     .child(button("ssh-cancel", tr!("sshDialog.cancel"), Variant::Secondary, false, cx).on_click(|_, window, cx| modal::close(window, cx)))
-                    .child(button("ssh-go", tr!("sshDialog.connect"), Variant::Primary, false, cx).when(!ready, |b| b.opacity(0.5))),
+                    .child(
+                        button("ssh-go", tr!("sshDialog.connect"), Variant::Primary, false, cx)
+                            .when(self.busy, |b| b.child(spinner("ssh-spin")).flex_row_reverse())
+                            .when(!ready, |b| b.opacity(0.5))
+                            .when(ready, |b| b.on_click(cx.listener(|this, _, window, cx| this.start(window, cx)))),
+                    ),
             )
     }
 }

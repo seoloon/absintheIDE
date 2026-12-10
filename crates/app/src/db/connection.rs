@@ -285,11 +285,18 @@ impl Render for ConnectionDialog {
                     cx.notify();
                 })));
             }
-            // shortcut: the SSH tunnel is not in this app yet (`shell/db.rs` refuses a connection through one): the
-            // list holds only « direct » and the host the connection already names. List `ssh_hosts` with the SSH port.
+            // The connection's host first, then those of `~/.ssh/config`.
             let mut ssh = vec![Entry::item(tr!("connectionDialog.no_direct_connection"), pick(|this, _| this.p.ssh = None))];
-            if let Some(h) = p.ssh.clone() {
-                ssh.push(Entry::item(h, |_, _| {}));
+            let mut hosts: Vec<String> = p.ssh.clone().into_iter().collect();
+            hosts.extend(self.view.read(cx).project.shell().ssh_hosts().into_iter().filter(|h| Some(h) != p.ssh.as_ref()));
+            for h in hosts {
+                let me = me.clone();
+                ssh.push(Entry::item(h.clone(), move |_, cx| {
+                    drop(me.update(cx, |this, cx| {
+                        this.p.ssh = Some(h.clone());
+                        cx.notify();
+                    }))
+                }));
             }
             let ssh_label = p.ssh.clone().unwrap_or_else(|| tr!("connectionDialog.no_direct_connection").into());
             let mut ssh_box = labelled_select(tr!("connectionDialog.go_through_an_ssh_host"), select("db-conn-ssh", ssh_label, ssh, cx), cx);

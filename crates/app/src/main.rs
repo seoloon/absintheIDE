@@ -18,6 +18,7 @@ mod search_panel;
 mod servers;
 mod settings;
 mod shell;
+mod ssh;
 mod status;
 mod style;
 mod ui;

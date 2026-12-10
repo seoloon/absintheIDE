@@ -208,15 +208,42 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
 }
 
+/// The SSH tunnels of the open connections, closed with them.
+static TUNNELS: std::sync::LazyLock<Mutex<HashMap<String, absinthe_remote::tunnel::Tunnel>>> = std::sync::LazyLock::new(Default::default);
+
+fn default_port(e: Engine) -> u16 {
+    match e {
+        Engine::Postgres => 5432,
+        Engine::Mysql | Engine::Mariadb => 3306,
+        Engine::Redis => 6379,
+        Engine::Sqlite => 0,
+    }
+}
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
 /// Opens a connection (the engine's driver); the caller holds no lock.
 async fn connect(p: &Profile, password: Option<&str>) -> Result<Opened, String> {
-    if p.ssh.is_some() {
-        // shortcut: the SSH tunnel (`absinthe_remote`) is not in this app yet; refused rather than tried directly.
-        return Err(tr!("rs.app.db.ssh_not_available").into());
+    if let Some(alias) = &p.ssh {
+        // Through the SSH host: the database is reached from there, the driver talks to a loopback port.
+        let conn = absinthe_remote::host::connection(alias).ok_or_else(|| tr!("rs.app.db.the_ssh_host_is_not", alias = alias.as_str()))?;
+        let (host, port) = (p.host.clone().unwrap_or_else(|| "127.0.0.1".into()), p.port.unwrap_or_else(|| default_port(p.engine)));
+        let tunnel = absinthe_remote::tunnel::Tunnel::open(conn, absinthe_remote::tunnel::Target::Tcp(host, port)).await.map_err(|e| e.to_string())?;
+        let mut local = p.clone();
+        local.ssh = None;
+        local.host = Some("127.0.0.1".into());
+        local.port = Some(tunnel.port);
+        // shortcut: the drivers verify the certificate against the address they connect to (127.0.0.1 here), so
+        // « vérifier le serveur » cannot hold through a tunnel; refused rather than silently weakened. Add a TLS server
+        // name to the profile when a database needs both.
+        if local.ssl == profile::SslMode::VerifyFull {
+            return Err(tr!("rs.app.db.encrypt_and_verify_the_server").into());
+        }
+        let opened = Box::pin(connect(&local, password)).await?;
+        TUNNELS.lock().unwrap().insert(p.id.clone(), tunnel);
+        return Ok(opened);
     }
     match p.engine {
         Engine::Sqlite => {
@@ -312,6 +339,7 @@ impl Shell {
                     let mut open = shell.db.open.lock().await;
                     let before = open.len();
                     open.retain(|_, l| l.last.elapsed() < IDLE);
+                    TUNNELS.lock().unwrap().retain(|id, _| open.contains_key(id));
                     before != open.len()
                 };
                 if closed {
@@ -383,6 +411,7 @@ impl Project {
             }
             // A changed connection is opened again on the next use.
             shell.db.open.lock().await.remove(&profile.id);
+            TUNNELS.lock().unwrap().remove(&profile.id);
             shell.db_changed();
             Ok(profile)
         })
@@ -430,6 +459,7 @@ impl Project {
         let shell = self.shell.clone();
         self.db_task(async move {
             shell.db.open.lock().await.remove(&id);
+            TUNNELS.lock().unwrap().remove(&id);
             shell.db_changed();
             Ok(())
         })

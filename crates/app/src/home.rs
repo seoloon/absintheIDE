@@ -209,6 +209,10 @@ impl Home {
 
     /// Opens `path` in this window or a new one (« Cette fenêtre / Nouvelle fenêtre »).
     fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // A remote project: its host is connected first (its questions come as cards).
+        if let Some(alias) = crate::shell::ssh_alias(&path.display().to_string()) {
+            return crate::home_dialogs::connect_remote(self.shell.clone(), alias, window, cx);
+        }
         if !path.is_dir() {
             let _ = dialog::confirm(
                 dialog::Confirm {
@@ -401,7 +405,11 @@ impl Home {
                             .min_w_0()
                             .gap(px(2.))
                             .line_height(relative(1.25))
-                            .child(div().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone()))
+                            .map(|s| match crate::shell::ssh_alias(&r.path) {
+                                // « Distant » beside a project on an SSH host.
+                                Some(_) => s.child(h_flex().gap(px(6.)).min_w_0().child(div().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone())).child(div().flex_shrink_0().rounded(px(4.)).border_1().border_color(theme.border).px_1().text_size(px(10.)).text_color(theme.muted_foreground).child(tr!("home.remote").to_uppercase()))),
+                                None => s.child(div().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone())),
+                            })
                             .child(div().truncate().font_family("JetBrains Mono").text_size(px(11.)).text_color(theme.muted_foreground).child(r.path.clone())),
                     )
                     .children(stack.map(|s| {
@@ -619,7 +627,7 @@ impl Render for Home {
                         let home = cx.entity().downgrade();
                         crate::home_dialogs::CloneDialog::open(this.shell.clone(), move |path, window, cx| drop(home.update(cx, |h, cx| h.open(path, window, cx))), window, cx)
                     })))
-                    .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx).on_click(|_, window, cx| crate::home_dialogs::SshDialog::open(window, cx)))
+                    .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx).on_click(cx.listener(|this, _, window, cx| crate::home_dialogs::SshDialog::open(this.shell.clone(), window, cx))))
                     .child(Self::action("settings", IconName::Settings, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
             )
             .child(div().flex_1())

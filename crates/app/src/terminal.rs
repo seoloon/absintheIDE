@@ -246,7 +246,7 @@ struct Look {
 }
 
 /// `xtermTheme`: the named colors from the design tokens, as the Tauri terminal has them.
-fn ansi(cx: &App) -> [Hsla; 16] {
+pub(crate) fn ansi(cx: &App) -> [Hsla; 16] {
     let (theme, t) = (cx.theme(), crate::style::tokens(cx));
     [
         t.surface_raised, theme.danger, t.syntax_string, t.syntax_function, t.syntax_type, t.syntax_keyword, t.syntax_type, theme.muted_foreground,
@@ -267,7 +267,7 @@ fn clean_paste(text: &str) -> String {
 }
 
 /// The xterm palette: the 16 named colors, the 6×6×6 cube, the grays.
-fn indexed(i: u8, ansi: &[Hsla; 16]) -> Hsla {
+pub(crate) fn indexed(i: u8, ansi: &[Hsla; 16]) -> Hsla {
     if let Some(c) = ansi.get(usize::from(i)) {
         return *c;
     }
@@ -289,7 +289,7 @@ fn indexed(i: u8, ansi: &[Hsla; 16]) -> Hsla {
     rgb_to_hsla(rgb)
 }
 
-fn rgb_to_hsla(rgb: u32) -> Hsla {
+pub(crate) fn rgb_to_hsla(rgb: u32) -> Hsla {
     Rgba { r: ((rgb >> 16) & 0xff) as f32 / 255., g: ((rgb >> 8) & 0xff) as f32 / 255., b: (rgb & 0xff) as f32 / 255., a: 1. }.into()
 }
 

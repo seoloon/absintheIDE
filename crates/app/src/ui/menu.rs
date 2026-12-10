@@ -453,5 +453,6 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .on_mouse_down(MouseButton::Left, |_, _, cx| close(cx))
         .on_mouse_down(MouseButton::Right, |_, _, cx| close(cx))
         .child(menu);
-    Some(deferred(backdrop).with_priority(10))
+    // Above the modals (19) and dialogs (20): a menu opens from them too (a select, a field's suggestions).
+    Some(deferred(backdrop).with_priority(30))
 }

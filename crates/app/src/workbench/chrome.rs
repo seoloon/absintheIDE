@@ -321,7 +321,7 @@ impl Workbench {
     /// The 48 px bar (`ActivityBar.tsx`): explorer, search, Git | dependencies, databases, Docker, Next.js routes | run and
     /// debug, new terminal | agents; settings at the bottom. The shown tool's button sits on the accent tint.
     /// `db`: whether the window's « Bases de données » is shown (its slot is the window's).
-    pub(super) fn activity_bar(&self, db: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn activity_bar(&self, db: bool, routes: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
         let accent_muted = style::tokens(cx).accent_muted;
         let tool = |id: &'static str, name: IconName, label: &str, shortcut: Option<String>, active: bool| {
@@ -376,7 +376,7 @@ impl Workbench {
             .child(tool("act-deps", IconName::Package, absinthe_i18n::tr!("activityBar.dependencies"), Some(keymap::label("depsPanel")), deps).on_click(cx.listener(|this, _, window, cx| this.toggle_deps(window, cx))))
             .child(tool("act-db", IconName::Database, absinthe_i18n::tr!("activityBar.databases"), Some(keymap::label("dbPanel")), db).on_click(cx.listener(|this, _, window, cx| this.toggle_db(window, cx))))
             .child(tool("act-docker", IconName::Container, "Docker", Some(keymap::label("dockerPanel")), docker).on_click(cx.listener(|this, _, window, cx| this.toggle_docker(window, cx))))
-            .child(tool("act-routes", IconName::Route, absinthe_i18n::tr!("activityBar.next_js_routes"), None, false))
+            .child(tool("act-routes", IconName::Route, absinthe_i18n::tr!("activityBar.next_js_routes"), None, routes).on_click(cx.listener(|this, _, window, cx| this.toggle_routes(window, cx))))
             .child(sep())
             .child(tool("act-debug", IconName::Play, absinthe_i18n::tr!("activityBar.run_and_debug"), None, self.debug_shown(cx)).on_click(cx.listener(|this, _, window, cx| this.toggle_debug(window, cx))))
             .child(tool("act-terminal", IconName::SquareTerminal, absinthe_i18n::tr!("activityBar.new_terminal"), Some(keymap::label("newTerminal")), false).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx))))
@@ -548,6 +548,8 @@ impl Workbench {
                     .child(id)
             }))
             .children(self.agents_status(cx))
+            // shortcut: `SshStatusItem` shows only for a project on an SSH host, and such projects do not open in the GPUI app
+            // yet (their files, terminals, servers and Git go through the core's `Hosts`, not ported); add it with them.
             .child(div().flex_1())
             // The focused editor's cursor, indentation, encoding, line ending and language.
             .children(self.editor_status(window, cx).map(|(line, col, indent, eol, language)| {

@@ -93,6 +93,10 @@ pub enum Act {
     Agents(&'static str),
     /// `db.*`: « toggle », « console ».
     Db(&'static str),
+    /// Cargo (`cargo.*`, `view.cargo`, `Ctrl+F9`): `panel`, `build`, `check`, `clippy`, `stop`.
+    Cargo(&'static str),
+    /// « Routes Next.js ».
+    Routes,
     /// « Nouvelle session <agent> »: the agent's place in the table.
     NewSession(usize),
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
@@ -189,10 +193,10 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(!ctx.restricted, "deps.check", Some(tr!("builtin.dependencies_check_for_updates").to_string()), tr!("builtin.dependencies").to_string(), L(I::CloudDownload), None, pending);
     add(true, "shortcut.problems", None, tr!("builtin.view").to_string(), L(I::CircleAlert), Some("problems"), Act::Problems);
     add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, Act::Output(None));
-    add(true, "view.routes", Some(tr!("builtin.next_js_routes").to_string()), tr!("builtin.view").to_string(), L(I::Route), None, pending);
+    add(true, "view.routes", Some(tr!("builtin.next_js_routes").to_string()), tr!("builtin.view").to_string(), L(I::Route), None, Act::Routes);
     add(true, "view.debug", Some(tr!("builtin.run_and_debug").to_string()), tr!("builtin.view").to_string(), L(I::Bug), None, Act::Debug("view"));
     add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, Act::Debug("console"));
-    add(ctx.cargo, "view.cargo", Some(tr!("builtin.cargo_panel").to_string()), tr!("builtin.view").to_string(), L(I::Hammer), None, pending);
+    add(ctx.cargo, "view.cargo", Some(tr!("builtin.cargo_panel").to_string()), tr!("builtin.view").to_string(), L(I::Hammer), None, Act::Cargo("panel"));
     // Langage: quickFix and completion in any editor, the others need a server.
     // shortcut: completion and signature help open as the editor's own triggers do (typing), not from the palette.
     for (id, icon, shortcut, act) in [
@@ -208,10 +212,10 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
         add(editor && (any || ctx.servers), id, None, tr!("builtin.language").to_string(), L(icon), Some(shortcut), act);
     }
     // Cargo
-    add(ctx.cargo, "shortcut.cargoBuild", None, "Cargo".into(), L(I::Hammer), Some("cargoBuild"), pending);
-    add(ctx.cargo || is_slint(&ctx.file), "cargo.check", Some(tr!("builtin.validate_cargo_check").to_string()), "Cargo".into(), L(I::Wrench), None, pending);
-    add(ctx.cargo, "cargo.clippy", Some(tr!("builtin.check_with_clippy").to_string()), "Cargo".into(), L(I::ShieldCheck), None, pending);
-    add(ctx.cargo, "cargo.stop", Some(tr!("builtin.stop_cargo").to_string()), "Cargo".into(), L(I::OctagonX), None, pending);
+    add(ctx.cargo, "shortcut.cargoBuild", None, "Cargo".into(), L(I::Hammer), Some("cargoBuild"), Act::Cargo("build"));
+    add(ctx.cargo || is_slint(&ctx.file), "cargo.check", Some(tr!("builtin.validate_cargo_check").to_string()), "Cargo".into(), L(I::Wrench), None, Act::Cargo("check"));
+    add(ctx.cargo, "cargo.clippy", Some(tr!("builtin.check_with_clippy").to_string()), "Cargo".into(), L(I::ShieldCheck), None, Act::Cargo("clippy"));
+    add(ctx.cargo, "cargo.stop", Some(tr!("builtin.stop_cargo").to_string()), "Cargo".into(), L(I::OctagonX), None, Act::Cargo("stop"));
     // Débogage
     add(true, "debug.start", None, tr!("builtin.debug").to_string(), L(I::Bug), Some("debugStart"), Act::Debug("start"));
     add(!ctx.session, "debug.run", None, tr!("builtin.debug").to_string(), L(I::Play), Some("debugRun"), Act::Debug("run"));

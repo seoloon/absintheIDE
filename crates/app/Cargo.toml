@@ -28,6 +28,7 @@ absinthe-agents = { path = "../agents" }
 absinthe-plugins = { path = "../plugins" }
 absinthe-docker = { path = "../docker" }
 absinthe-db = { path = "../db" }
+absinthe-remote = { path = "../remote" }
 similar = "3.2.1"
 serde = { version = "1", features = ["derive"] }
 sysinfo = "0.40.5"

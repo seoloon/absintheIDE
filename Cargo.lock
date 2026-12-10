@@ -83,6 +83,7 @@ dependencies = [
  "absinthe-lsp",
  "absinthe-plugins",
  "absinthe-project",
+ "absinthe-remote",
  "absinthe-search",
  "alacritty_terminal",
  "anyhow",
