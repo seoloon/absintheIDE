@@ -476,12 +476,14 @@ impl DockerPanel {
                         "down" => ComposeAction::Down { volumes: false },
                         _ => ComposeAction::Down { volumes: true },
                     };
-                    if matches!(action, ComposeAction::Up { .. }) && !info.approved {
-                        // What the user saw is what runs: a file changed since is refused.
-                        if hash != info.hash {
+                    // The approval is checked against what runs now: a file changed since the panel read it (approved
+                    // or not) is refused, so its new content is shown before it runs.
+                    let store = &w.project.shell().store;
+                    if matches!(action, ComposeAction::Up { .. }) && !store.is_approved(&root, APPROVED, &hash) {
+                        if info.approved || hash != info.hash {
                             return Err(tr!("rs.app.docker.this_compose_file_has_never").into());
                         }
-                        w.project.shell().store.approve(&root, APPROVED, &hash).map_err(|e| e.to_string())?;
+                        store.approve(&root, APPROVED, &hash).map_err(|e| e.to_string())?;
                     }
                     let name = project_name(&root);
                     plain(&name)?;
@@ -495,7 +497,13 @@ impl DockerPanel {
                         })
                         .ok();
                     }
-                    Ok(Err(e)) => drop(cx.update(|window, cx| dialog::fail(e, window, cx))),
+                    Ok(Err(e)) => {
+                        me.update_in(cx, |p, window, cx| {
+                            p.read_compose(cx);
+                            dialog::fail(e, window, cx);
+                        })
+                        .ok();
+                    }
                     Err(_) => {}
                 }
             })
