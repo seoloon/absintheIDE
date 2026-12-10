@@ -1,0 +1,660 @@
+//! The plugins (`src-tauri/src/plugins.rs`): the store in `<data>/plugins`, their contributions, their WebAssembly run
+//! per window, and what that code asks its window to do (`Action`).
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::SyncSender;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use absinthe_core::ids::WorkspaceId;
+use absinthe_i18n::tr;
+use absinthe_plugins::contributions::{merge, Merged, Problem};
+use absinthe_plugins::host::{append_log, Host, Plugin, PluginError, Runtime, TextEdit};
+use absinthe_plugins::index::{self, Index};
+use absinthe_plugins::manifest::{is_id, CommandDecl, Manifest, API_VERSION};
+use absinthe_plugins::resolve::{resolve, Status};
+use absinthe_plugins::store::{Installed, Plan, Store};
+use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
+use serde::{Deserialize, Serialize};
+
+use super::{Project, Shell};
+
+type Instance = Arc<Mutex<(Plugin, Arc<AppHost>)>>;
+
+/// What a plugin asks its window to do.
+pub enum Action {
+    Notice { plugin: String, message: String },
+    /// `path` relative to the project: an open editor's text changed as the user's own edit.
+    Edit { path: String, edits: Vec<TextEdit> },
+    Panel { plugin: String, panel: String, message: String },
+    /// The user chooses; `answer` gets the index, `None` when the list is closed.
+    Pick { plugin: String, title: String, items: Vec<String>, answer: SyncSender<Option<u32>> },
+    /// A line typed in a new terminal at the project's root.
+    Terminal { line: String },
+}
+
+/// The plugins of the app: shared by the windows.
+#[derive(Default)]
+pub(super) struct Plugins {
+    /// Created at the first call that needs WebAssembly.
+    runtime: OnceLock<Result<Runtime, String>>,
+    /// One instance per plugin and window; cleared by any change to the installed plugins.
+    loaded: Mutex<HashMap<(String, u64), Instance>>,
+    /// Stopped by a failure: not loaded again before « Réactiver » or the next start.
+    failed: Mutex<BTreeMap<String, String>>,
+    windows: Mutex<HashMap<u64, UnboundedSender<Action>>>,
+    next_window: AtomicU64,
+    /// Bumped by each change: the windows read their contributions again.
+    generation: AtomicU64,
+    /// The contributions by project (`None`: active everywhere), as of a generation.
+    merged: Mutex<HashMap<Option<String>, (u64, Arc<Merged>)>>,
+}
+
+/// One installed plugin, as « Réglages › Plugins » lists it (`PluginInfo`).
+pub struct PluginInfo {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub publisher: String,
+    pub description: String,
+    pub enabled: bool,
+    pub enabled_here: bool,
+    pub dev: bool,
+    pub can_roll_back: bool,
+    pub origin: Option<String>,
+    pub revoked: Option<String>,
+    pub failed: Option<String>,
+    pub granted: Vec<String>,
+    pub status: Status,
+}
+
+/// Where a plugin is installed from (`Source`).
+pub enum Source {
+    Path(PathBuf),
+    Git(String),
+    Index { index: String, id: String },
+}
+
+/// What installing would do (`Planned`): the folder or downloaded package, its origin, its plan.
+pub struct Planned {
+    pub source: PathBuf,
+    pub origin: Option<String>,
+    pub plan: Plan,
+}
+
+/// `Change`, as « Réglages › Plugins » asks it.
+pub enum Change {
+    Install { source: PathBuf, accepted: Vec<String>, origin: Option<String> },
+    Enable { id: String, enabled: bool },
+    EnableHere { id: String, enabled: bool },
+    Revoke { id: String, permission: String },
+    Rollback { id: String },
+    Uninstall { id: String },
+    Retry { id: String },
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+pub struct IndexSource {
+    pub url: String,
+    /// The index's minisign public key.
+    pub key: String,
+}
+
+/// A catalogue entry (`Entry` of `plugins_browse`).
+pub struct Entry {
+    pub index: String,
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub publisher: String,
+    pub version: String,
+    pub installed: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Browse {
+    pub entries: Vec<Entry>,
+    pub updates: Vec<(String, index::Update)>,
+    pub errors: Vec<String>,
+}
+
+fn statuses(installed: &[Installed], project: Option<&str>) -> BTreeMap<String, Status> {
+    let manifests: Vec<Manifest> = installed.iter().map(|i| i.manifest.clone()).collect();
+    let disabled = installed.iter().filter(|i| !i.enabled_for(project)).map(|i| i.manifest.id.clone()).collect();
+    resolve(&manifests, &disabled, &API_VERSION)
+}
+
+fn active(installed: Vec<Installed>, project: Option<&str>) -> Vec<Installed> {
+    let status = statuses(&installed, project);
+    installed.into_iter().filter(|i| status.get(&i.manifest.id) == Some(&Status::Active)).collect()
+}
+
+fn merge_active(active: &[Installed]) -> Merged {
+    // With what the user granted, not what is asked: a revoked program starts no server.
+    let effective: Vec<(Manifest, &Path)> = active.iter().map(|i| (i.effective(), i.dir.as_path())).collect();
+    let mut merged = merge(&effective.iter().map(|(m, dir)| (m, *dir)).collect::<Vec<_>>());
+    // Ids the IDE already has: what a plugin declares under them is not used, and Réglages › Plugins says so.
+    let builtin = absinthe_lsp::config::Registry::load(None).0;
+    for file in &merged.languages {
+        for what in builtin.taken(&file.item) {
+            merged.problems.push(Problem { plugin: file.plugin.clone(), message: tr!("rs.app.plugins.already_provided_by_absinthe_ignored", what = what) });
+        }
+    }
+    merged
+}
+
+pub fn store_at(data: &Path) -> Store {
+    Store::new(data.join("plugins"))
+}
+
+/// The `languages.toml` texts of the plugins active everywhere (read when the language registry is created).
+pub fn languages_at(data: &Path) -> Vec<String> {
+    merge_active(&active(store_at(data).list(), None)).languages.into_iter().map(|l| l.item).collect()
+}
+
+fn project_key(root: Option<&Path>) -> Option<String> {
+    root.map(|r| r.display().to_string())
+}
+
+/// `file` as a plugin names it: relative to the project, with `/`. Outside the project: not told.
+fn relative(root: &Path, file: Option<&Path>) -> Option<String> {
+    Some(file?.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))
+}
+
+#[derive(Default, Clone)]
+struct Context {
+    file: Option<String>,
+    selection: Option<String>,
+}
+
+struct AppHost {
+    shell: Arc<Shell>,
+    workspace: WorkspaceId,
+    window: u64,
+    root: PathBuf,
+    trusted: bool,
+    /// The active document and selection of the current call.
+    context: Mutex<Context>,
+}
+
+impl AppHost {
+    fn emit(&self, action: Action) -> bool {
+        self.shell.plugins.windows.lock().unwrap().get(&self.window).is_some_and(|w| w.unbounded_send(action).is_ok())
+    }
+
+    fn document(&self, path: &Path) -> Result<String, String> {
+        let app = self.shell.app.lock().unwrap();
+        let w = app.workspace(self.workspace).ok_or(tr!("rs.app.plugins.window_without_a_project"))?;
+        let doc = w.docs.id_for(path).and_then(|id| w.docs.get(id)).ok_or(tr!("rs.plugins.document_not_open"))?;
+        Ok(doc.rope().to_string())
+    }
+}
+
+/// `argv` as a terminal line: `argv[0]` a bare program name, the rest quoted.
+fn terminal_line(argv: &[String]) -> Result<String, String> {
+    // PowerShell 5.1 does not escape `"` when it passes an argument to a program: it would split it.
+    if cfg!(windows) && argv.iter().skip(1).any(|a| a.contains('"')) {
+        return Err(tr!("rs.app.plugins.an_argument_contains_a_quote").into());
+    }
+    let mut line = argv.first().ok_or(tr!("rs.app.plugins.empty_command"))?.clone();
+    for arg in &argv[1..] {
+        line.push(' ');
+        line.push_str(&absinthe_core::process::shell_quote(arg)?);
+    }
+    Ok(line)
+}
+
+async fn read(request: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>), String> {
+    let mut response = request.send().await.map_err(|e| e.to_string())?;
+    let status = response.status().as_u16();
+    let mut out = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        out.extend_from_slice(&chunk);
+        if out.len() > 50 << 20 {
+            return Err(tr!("rs.app.plugins.answer_too_large").into());
+        }
+    }
+    Ok((status, out))
+}
+
+/// An index or a package: HTTPS (or this machine, to try an index), following the redirects of a download host.
+async fn download(url: String) -> Result<Vec<u8>, String> {
+    let local = url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:");
+    if !(url.starts_with("https://") || local) {
+        return Err(tr!("rs.app.plugins.address_refused_https_expected", url = url));
+    }
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() > 5 || (!local && attempt.url().scheme() != "https") { attempt.error(tr!("rs.app.plugins.redirect_refused")) } else { attempt.follow() }
+    });
+    let client = reqwest::Client::builder().redirect(policy).timeout(Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
+    match read(client.get(&url)).await? {
+        (200, body) => Ok(body),
+        (status, _) => Err(tr!("rs.app.plugins.answer", url = url, status = status)),
+    }
+}
+
+async fn read_index(source: &IndexSource) -> Result<Index, String> {
+    let json = download(source.url.clone()).await?;
+    let signature = download(format!("{}.minisig", source.url)).await?;
+    index::verify(&json, &String::from_utf8_lossy(&signature), &source.key)
+}
+
+impl Host for AppHost {
+    fn project_root(&self) -> Option<PathBuf> {
+        Some(self.root.clone())
+    }
+
+    fn trusted(&self) -> bool {
+        self.trusted
+    }
+
+    fn log(&self, plugin: &str, message: &str) {
+        tracing::info!("plugin {plugin} : {message}");
+    }
+
+    fn notify(&self, plugin: &str, message: &str) {
+        self.emit(Action::Notice { plugin: plugin.into(), message: message.into() });
+    }
+
+    fn document_text(&self, path: &Path) -> Result<String, String> {
+        self.document(path)
+    }
+
+    fn active_document(&self) -> Option<String> {
+        self.context.lock().unwrap().file.clone()
+    }
+
+    fn selection(&self) -> Option<String> {
+        self.context.lock().unwrap().selection.clone()
+    }
+
+    fn apply_edits(&self, path: &str, edits: Vec<TextEdit>) -> Result<(), String> {
+        // Only an open document: the window applies the change as a local, undoable one.
+        self.document(&self.root.join(path))?;
+        self.emit(Action::Edit { path: path.into(), edits });
+        Ok(())
+    }
+
+    fn open_terminal(&self, program: &str, args: &[String]) -> Result<(), String> {
+        let argv: Vec<String> = std::iter::once(program.to_string()).chain(args.iter().cloned()).collect();
+        self.emit(Action::Terminal { line: terminal_line(&argv)? });
+        Ok(())
+    }
+
+    fn pick(&self, plugin: &str, title: &str, items: &[String]) -> Option<u32> {
+        let (answer, wait) = std::sync::mpsc::sync_channel(1);
+        if !self.emit(Action::Pick { plugin: plugin.into(), title: title.into(), items: items.to_vec(), answer }) {
+            return None;
+        }
+        wait.recv_timeout(Duration::from_secs(300)).ok().flatten()
+    }
+
+    fn post_to_panel(&self, plugin: &str, panel: &str, message: &str) {
+        self.emit(Action::Panel { plugin: plugin.into(), panel: panel.into(), message: message.into() });
+    }
+
+    fn fetch(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<Vec<u8>>) -> Result<(u16, Vec<u8>), String> {
+        let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+        // No redirect followed: the host that was checked is the one reached.
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+        let mut request = client.request(method, url);
+        // `Host` would name another site than the one that was allowed.
+        for (name, value) in headers.iter().filter(|(n, _)| !n.eq_ignore_ascii_case("host")) {
+            request = request.header(name, value);
+        }
+        if let Some(body) = body {
+            request = request.body(body);
+        }
+        // Called from a blocking thread of the runtime.
+        self.shell.rt.handle().block_on(read(request))
+    }
+
+    // shortcut: no `secret`/`set_secret` (the system keychain is not ported to the GPUI app, see `shell/db.rs`): a plugin
+    // asking gets « keychain unavailable ». Port with `src-tauri/src/secrets.rs`.
+}
+
+impl Shell {
+    pub fn plugin_store(&self) -> Store {
+        store_at(self.store.data_dir())
+    }
+
+    /// Bumped by each change to the installed plugins.
+    pub fn plugins_generation(&self) -> u64 {
+        self.plugins.generation.load(Ordering::Relaxed)
+    }
+
+    /// Running instances hold the permissions of before; the windows read the contributions again.
+    fn plugins_changed(&self) {
+        self.plugins.loaded.lock().unwrap().clear();
+        self.plugins.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// What the plugins active in `project` (everywhere when `None`) declare; read again after a change.
+    pub fn plugins_merged(&self, project: Option<&Path>) -> Arc<Merged> {
+        let key = project_key(project);
+        let generation = self.plugins_generation();
+        if let Some((g, m)) = self.plugins.merged.lock().unwrap().get(&key)
+            && *g == generation
+        {
+            return m.clone();
+        }
+        let merged = Arc::new(merge_active(&active(self.plugin_store().list(), key.as_deref())));
+        self.plugins.merged.lock().unwrap().insert(key, (generation, merged.clone()));
+        merged
+    }
+
+    /// « Réglages › Plugins » (`plugins_list`); `project` for « Actif dans ce projet ».
+    pub fn plugins_list(&self, project: Option<&Path>) -> Vec<PluginInfo> {
+        let project = project_key(project);
+        let failed = self.plugins.failed.lock().unwrap().clone();
+        let installed = self.plugin_store().list();
+        let status = statuses(&installed, project.as_deref());
+        installed
+            .iter()
+            .map(|i| PluginInfo {
+                id: i.manifest.id.clone(),
+                name: i.manifest.name.clone(),
+                version: i.manifest.version.to_string(),
+                publisher: i.manifest.publisher.clone(),
+                description: i.manifest.description.clone(),
+                enabled: i.enabled,
+                enabled_here: project.as_ref().is_none_or(|p| !i.disabled_in.contains(p)),
+                dev: i.dev,
+                can_roll_back: i.can_roll_back,
+                origin: i.origin.clone(),
+                revoked: i.revoked.clone(),
+                failed: failed.get(&i.manifest.id).cloned(),
+                granted: i.granted().list(),
+                status: status[&i.manifest.id].clone(),
+            })
+            .collect()
+    }
+
+    /// One line per installed plugin, for the diagnostic bundle.
+    pub fn plugins_summary(&self) -> String {
+        self.plugins_list(None).iter().map(|p| format!("{} {} : {:?}{}\n", p.id, p.version, p.status, p.failed.as_ref().map(|f| tr!("rs.app.plugins.stopped", f = f)).unwrap_or_default())).collect()
+    }
+
+    /// The plugin's journal (`plugin_log`).
+    pub fn plugin_log(&self, id: &str) -> Result<String, String> {
+        let store = self.plugin_store();
+        // Only an installed id names a folder.
+        let id = store.list().into_iter().map(|i| i.manifest.id).find(|i| i == id).ok_or(tr!("rs.app.plugins.plugin_not_installed"))?;
+        Ok(std::fs::read_to_string(store.root().join(id).join("data").join("plugin.log")).unwrap_or_default())
+    }
+
+    // shortcut: the GPUI app keeps `plugin-indexes.json` in its data folder (the Tauri app in `<config>`).
+    fn indexes_file(&self) -> PathBuf {
+        self.store.data_dir().join("plugin-indexes.json")
+    }
+
+    pub fn plugin_indexes(&self) -> Result<Vec<IndexSource>, String> {
+        match std::fs::read(self.indexes_file()) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("plugin-indexes.json : {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn set_plugin_indexes(&self, indexes: &[IndexSource]) -> Result<(), String> {
+        std::fs::write(self.indexes_file(), serde_json::to_vec_pretty(indexes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    }
+
+    /// Reads every index (`plugins_browse`): what can be installed or updated. Versions an index withdrew are turned off.
+    pub fn plugins_browse(self: &Arc<Self>) -> impl std::future::Future<Output = Option<Result<Browse, String>>> + use<> {
+        let this = self.clone();
+        self.spawn(async move {
+            let store = this.plugin_store();
+            let mut out = Browse::default();
+            for source in this.plugin_indexes()? {
+                let all = match read_index(&source).await {
+                    Ok(all) => all,
+                    Err(e) => {
+                        out.errors.push(format!("{} : {e}", source.url));
+                        continue;
+                    }
+                };
+                let installed = store.list();
+                for (id, reason) in all.revoked(&installed) {
+                    store.set_revoked(&id, Some(reason))?;
+                    this.plugins_changed();
+                }
+                out.updates.extend(all.updates(&installed).into_iter().map(|u| (source.url.clone(), u)));
+                for p in &all.plugins {
+                    if let Some(best) = p.best(&semver::VersionReq::STAR) {
+                        out.entries.push(Entry {
+                            index: source.url.clone(),
+                            id: p.id.clone(),
+                            name: p.name.clone(),
+                            description: p.description.clone(),
+                            publisher: p.publisher.clone(),
+                            version: best.version.to_string(),
+                            installed: installed.iter().find(|i| i.manifest.id == p.id).map(|i| i.manifest.version.to_string()),
+                        });
+                    }
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    /// Downloads what is needed and says what installing it would do, dependencies first (`plugin_plan`).
+    pub fn plugin_plan(self: &Arc<Self>, source: Source) -> impl std::future::Future<Output = Option<Result<Vec<Planned>, String>>> + use<> {
+        let this = self.clone();
+        self.spawn(async move {
+            let store = this.plugin_store();
+            match source {
+                Source::Path(path) => tokio::task::spawn_blocking(move || Ok(vec![Planned { plan: store.plan(&path)?, source: path, origin: None }])).await.map_err(|e| e.to_string())?,
+                Source::Git(url) => tokio::task::spawn_blocking(move || {
+                    let package = store.download_git(&url)?;
+                    Ok(vec![Planned { plan: store.plan(&package)?, source: package, origin: Some(format!("git:{url}")) }])
+                })
+                .await
+                .map_err(|e| e.to_string())?,
+                Source::Index { index: url, id } => {
+                    let from = this.plugin_indexes()?.into_iter().find(|s| s.url == url).ok_or(tr!("rs.app.plugins.unknown_index"))?;
+                    let all = read_index(&from).await?;
+                    let installed = store.list();
+                    let mut out = Vec::new();
+                    for (id, version) in all.install_order(&id)? {
+                        if installed.iter().any(|i| i.manifest.id == id && i.manifest.version >= version.version) {
+                            continue;
+                        }
+                        // The id comes from the index: only what a manifest accepts becomes a file name.
+                        if !is_id(&id) {
+                            return Err(tr!("rs.app.plugins.invalid_identifier", id = id));
+                        }
+                        let data = download(version.url.clone()).await?;
+                        index::check(&data, &version.sha256)?;
+                        std::fs::create_dir_all(store.root()).map_err(|e| e.to_string())?;
+                        let package = store.download_path();
+                        std::fs::write(&package, data).map_err(|e| e.to_string())?;
+                        let plan = store.plan(&package)?;
+                        if plan.id != id {
+                            return Err(tr!("rs.app.plugins.the_package_is_not_the").into());
+                        }
+                        out.push(Planned { plan, source: package, origin: Some(url.clone()) });
+                    }
+                    Ok(out)
+                }
+            }
+        })
+    }
+
+    /// `plugin_change`: applied off the UI, then every window reads the contributions again.
+    pub fn plugin_change(self: &Arc<Self>, project: Option<&Path>, change: Change) -> impl std::future::Future<Output = Option<Result<(), String>>> + use<> {
+        let (this, project) = (self.clone(), project_key(project));
+        self.spawn(async move {
+            let store = this.plugin_store();
+            this.plugins_changed();
+            if let Change::Retry { id } = &change {
+                this.plugins.failed.lock().unwrap().remove(id);
+            }
+            let changing = this.clone();
+            let done = tokio::task::spawn_blocking(move || match change {
+                Change::Install { source, accepted, origin } => {
+                    let id = store.plan(&source)?.id;
+                    changing.plugins.failed.lock().unwrap().remove(&id);
+                    store.install(&source, &accepted)?;
+                    if source.starts_with(store.root()) && source.extension().is_some_and(|e| e == "absplugin") {
+                        let _ = std::fs::remove_file(&source);
+                    }
+                    store.set_origin(&id, origin)
+                }
+                Change::Enable { id, enabled } => store.set_enabled(&id, enabled),
+                Change::EnableHere { id, enabled } => store.set_enabled_in(&id, project.as_deref().ok_or(tr!("rs.app.plugins.no_project"))?, enabled),
+                Change::Revoke { id, permission } => store.revoke(&id, &permission),
+                Change::Rollback { id } => store.rollback(&id),
+                Change::Uninstall { id } => store.uninstall(&id, true),
+                Change::Retry { .. } => Ok(()),
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            // Again: a call made during the change may have loaded the permissions of before.
+            this.plugins_changed();
+            done
+        })
+    }
+
+    /// Loads (or reuses) `plugin`'s code for `window` and runs `call` on it. Blocking.
+    fn with_plugin<T>(self: &Arc<Self>, project: &Project, window: u64, plugin: &str, trusted: bool, context: Context, call: impl FnOnce(&mut Plugin) -> Result<T, PluginError>) -> Result<T, String> {
+        if let Some(why) = self.plugins.failed.lock().unwrap().get(plugin) {
+            return Err(tr!("rs.app.plugins.the_plugin_is_stopped_re", plugin = plugin, why = why));
+        }
+        let key = (plugin.to_string(), window);
+        let cached = self.plugins.loaded.lock().unwrap().get(&key).cloned();
+        let instance = match cached.filter(|i| i.lock().is_ok_and(|g| g.1.trusted == trusted)) {
+            Some(i) => i,
+            None => {
+                let store = self.plugin_store();
+                let installed = active(store.list(), project_key(Some(&project.root)).as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or(tr!("rs.app.plugins.plugin_inactive_or_absent"))?;
+                let wasm = installed.manifest.wasm.as_ref().ok_or(tr!("rs.app.plugins.this_plugin_has_no_code"))?;
+                let cache = self.store.data_dir().join("plugin-code");
+                // Without its cache (folder not writable), the code is compiled at each start.
+                let runtime = self.plugins.runtime.get_or_init(|| Runtime::cached(&cache).or_else(|_| Runtime::new()).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
+                let host = Arc::new(AppHost { shell: self.clone(), workspace: project.workspace, window, root: project.root.clone(), trusted, context: Mutex::new(context.clone()) });
+                let data = store.root().join(plugin).join("data");
+                let loaded = runtime.load(plugin, &installed.dir.join(wasm), installed.granted(), &data, host.clone()).map_err(|e| e.to_string())?;
+                let instance = Arc::new(Mutex::new((loaded, host)));
+                self.plugins.loaded.lock().unwrap().insert(key.clone(), instance.clone());
+                instance
+            }
+        };
+        let mut guard = instance.lock().map_err(|_| tr!("rs.app.plugins.plugin_stopped"))?;
+        *guard.1.context.lock().unwrap() = context;
+        call(&mut guard.0).map_err(|e| {
+            tracing::warn!("plugin {plugin} : {e}");
+            self.plugins.loaded.lock().unwrap().remove(&key);
+            self.plugins.failed.lock().unwrap().insert(plugin.into(), e.to_string());
+            let message = tr!("rs.app.plugins.the_plugin_stopped", plugin = plugin, e = e);
+            append_log(&self.plugin_store().root().join(plugin).join("data"), &message);
+            guard.1.emit(Action::Notice { plugin: plugin.into(), message: message.clone() });
+            message
+        })
+    }
+}
+
+impl Project {
+    /// A window's link to the plugins: its id, and what their code asks it to do.
+    pub fn plugin_window(&self) -> (u64, UnboundedReceiver<Action>) {
+        let (tx, rx) = unbounded();
+        let plugins = &self.shell.plugins;
+        let id = plugins.next_window.fetch_add(1, Ordering::Relaxed);
+        let mut windows = plugins.windows.lock().unwrap();
+        // A closed window's instances end with it.
+        let gone: Vec<u64> = windows.iter().filter(|(_, w)| w.is_closed()).map(|(id, _)| *id).collect();
+        for g in &gone {
+            windows.remove(g);
+        }
+        plugins.loaded.lock().unwrap().retain(|(_, w), _| !gone.contains(w));
+        windows.insert(id, tx);
+        (id, rx)
+    }
+
+    /// A command handled by the plugin's WebAssembly (`plugin_run_command`): given the active `file` and the selection;
+    /// its answer to show.
+    pub fn plugin_run_command(&self, window: u64, plugin: String, command: String, file: Option<PathBuf>, selection: Option<String>) -> impl std::future::Future<Output = Option<Result<String, String>>> + use<> {
+        let (this, trusted) = (self.clone(), self.is_trusted());
+        let file = relative(&self.root, file.as_deref());
+        self.shell.spawn(async move {
+            let args = serde_json::json!({ "file": file, "selection": selection }).to_string();
+            let shell = this.shell.clone();
+            tokio::task::spawn_blocking(move || shell.with_plugin(&this, window, &plugin, trusted, Context { file, selection }, |p| p.run_command(&command, &args))?)
+                .await
+                .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// A `terminal` command (`plugin_run_terminal`): the line to type, `${file}`, `${projectRoot}` and `${selection}` each
+    /// one argument. A trusted project only.
+    pub fn plugin_terminal_line(&self, plugin: &str, command: &CommandDecl, file: Option<&Path>, selection: Option<&str>) -> Result<String, String> {
+        if !self.is_trusted() {
+            return Err(tr!("rs.plugins.host.untrusted_project").into());
+        }
+        let installed = active(self.shell.plugin_store().list(), project_key(Some(&self.root)).as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or(tr!("rs.app.plugins.plugin_inactive_or_absent"))?;
+        let argv = installed.manifest.contributes.commands.iter().find(|c| c.id == command.id).and_then(|c| c.terminal.clone()).ok_or(tr!("rs.app.plugins.unknown_command"))?;
+        let program = argv.first().ok_or(tr!("rs.app.plugins.empty_command"))?;
+        if !installed.granted().process.contains(program) {
+            return Err(tr!("rs.app.plugins.permission_removed_run", program = program));
+        }
+        let values = [("${projectRoot}", self.root.display().to_string()), ("${file}", file.map(|f| f.display().to_string()).unwrap_or_default()), ("${selection}", selection.unwrap_or_default().to_string())];
+        let argv: Vec<String> = argv.into_iter().map(|a| values.iter().fold(a, |a, (name, value)| a.replace(name, value))).collect();
+        terminal_line(&argv)
+    }
+
+    /// A message to the plugin's code for one of its panels (`plugin_panel_message`): its answer, if any.
+    pub fn plugin_panel_message(&self, window: u64, plugin: String, panel: String, message: String) -> impl std::future::Future<Output = Option<Result<Option<String>, String>>> + use<> {
+        let (this, trusted) = (self.clone(), self.is_trusted());
+        self.shell.spawn(async move {
+            if message.len() > 1 << 20 {
+                return Err(tr!("rs.app.plugins.message_too_large").into());
+            }
+            let shell = this.shell.clone();
+            tokio::task::spawn_blocking(move || {
+                // A panel without code: nobody answers.
+                if !shell.plugin_store().list().iter().any(|i| i.manifest.id == plugin && i.manifest.wasm.is_some()) {
+                    return Ok(None);
+                }
+                shell.with_plugin(&this, window, &plugin, trusted, Context::default(), |p| p.panel_message(&panel, &message))
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        })
+    }
+
+    /// A document was opened or saved (`plugin_event`): told to the plugins whose `activation` asks for it.
+    pub fn plugin_event(&self, window: u64, event: &'static str, file: &Path, language: String) {
+        let Some(file) = relative(&self.root, Some(file)) else { return };
+        let (this, trusted) = (self.clone(), self.is_trusted());
+        self.shell.rt.spawn_blocking(move || {
+            for i in active(this.shell.plugin_store().list(), project_key(Some(&this.root)).as_deref()) {
+                if i.manifest.wants_event(Some(&language), &file) {
+                    let context = Context { file: Some(file.clone()), selection: None };
+                    // A failure is logged and shown by `with_plugin`.
+                    let _ = this.shell.with_plugin(&this, window, &i.manifest.id, trusted, context, |p| p.on_event(event, &file));
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{relative, terminal_line};
+    use std::path::Path;
+
+    #[test]
+    fn a_plugin_is_told_project_relative_paths_only() {
+        let root = Path::new("/p");
+        assert_eq!(relative(root, Some(Path::new("/p/src/a.rs"))).as_deref(), Some("src/a.rs"));
+        assert_eq!(relative(root, Some(Path::new("/other/a.rs"))), None);
+    }
+
+    #[test]
+    fn a_terminal_line_quotes_each_argument() {
+        let line = terminal_line(&["lua".into(), "my file.lua".into()]).unwrap();
+        assert!(line.starts_with("lua ") && line.contains("my file.lua") && line.len() > "lua my file.lua".len(), "{line}");
+        assert!(terminal_line(&[]).is_err());
+    }
+}

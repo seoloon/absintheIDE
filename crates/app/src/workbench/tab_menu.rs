@@ -22,7 +22,7 @@ fn items(group: &TabGroupContext, ix: usize, window: &Window, cx: &App) -> Vec<E
     // shortcut: the Tauri app lists the project's other windows here and moves the tab between them; GPUI windows don't
     // share panels yet (step 3).
     let mut items = vec![Entry::label(tr!("tab.send_to_window")), Entry::item(tr!("tab.new_window"), |_, _| {}).icon(IconName::SquareArrowOutUpRight)];
-    if let Some(path) = path {
+    if let Some(path) = path.clone() {
         items.push(Entry::Separator);
         items.push(super::compare_menu(path.clone(), window, cx));
         items.push(super::history_entry(path.clone(), window, cx));
@@ -41,5 +41,8 @@ fn items(group: &TabGroupContext, ix: usize, window: &Window, cx: &App) -> Vec<E
     items.push(Entry::item(tr!("tab.close_others"), close(others)).icon(IconName::CopyX).disabled(ids.len() < 2));
     items.push(Entry::item(tr!("tab.close_tabs_to_the_right"), close(right.clone())).icon(IconName::ArrowRightToLine).disabled(right.is_empty()));
     items.push(Entry::item(tr!("tab.close_all"), close(ids.clone())).icon(IconName::SquareX));
+    if let Some(path) = &path {
+        items.extend(super::plugin_menu("editor-tab", path, false, None, window, cx));
+    }
     items
 }

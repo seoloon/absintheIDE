@@ -38,6 +38,8 @@ pub struct Ctx {
     pub agent_session: Option<(bool, bool)>,
     /// The agents of the table: id, name (« Nouvelle session <agent> »).
     pub agents: Vec<(String, String)>,
+    /// What the active plugins declare: their commands and panels follow the built-in ones.
+    pub plugins: std::sync::Arc<absinthe_plugins::contributions::Merged>,
 }
 
 /// What a command does, run by the workbench (`Workbench::run_act`).
@@ -99,6 +101,10 @@ pub enum Act {
     Routes,
     /// « Nouvelle session <agent> »: the agent's place in the table.
     NewSession(usize),
+    /// A plugin's command (its id, `<plugin>.<name>`).
+    Plugin(&'static str),
+    /// « Ouvrir le panneau … » of a plugin: plugin, panel.
+    PluginPanel(&'static str, &'static str),
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
     Pending,
 }
@@ -250,6 +256,14 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     // A session runs the project's code: trusted projects only.
     for (i, (id, name)) in ctx.agents.iter().enumerate() {
         add(!ctx.restricted, intern(format!("agents.new.{id}")), Some(tr!("builtin.new_session", name = name.as_str())), "Agents".into(), L(I::Sparkles), None, Act::NewSession(i));
+    }
+    // The plugins' (`PluginHost.tsx`): registered after the built-in ones, under their plugin's id.
+    for c in &ctx.plugins.commands {
+        add(true, intern(format!("plugin.{}", c.item.id)), Some(c.item.title.clone()), c.plugin.clone(), L(I::Package), None, Act::Plugin(intern(c.item.id.clone())));
+    }
+    for p in &ctx.plugins.panels {
+        let title = tr!("pluginHost.open_panel", title = p.item.title.as_str());
+        add(true, intern(format!("plugin-panel.{}.{}", p.plugin, p.item.id)), Some(title), p.plugin.clone(), L(I::Package), None, Act::PluginPanel(intern(p.plugin.clone()), intern(p.item.id.clone())));
     }
     out
 }

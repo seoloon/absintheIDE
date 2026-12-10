@@ -26,6 +26,8 @@ mod agents;
 mod cargo;
 mod db;
 mod routes;
+mod plugins;
+pub(crate) use plugins::{document_event as plugin_document_event, menu as plugin_menu};
 mod branches;
 mod chrome;
 mod deps_panel;
@@ -350,6 +352,7 @@ pub fn init(cx: &mut App) {
     db::register(cx);
     cargo::register(cx);
     routes::register(cx);
+    plugins::register(cx);
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -432,6 +435,8 @@ pub struct Workbench {
     palette: Option<Entity<crate::palette::Palette>>,
     palette_return: Option<FocusHandle>,
     _palette: Option<Subscription>,
+    /// The plugins' link to this window: their panels, their notices.
+    plugins: plugins::WindowPlugins,
 }
 
 /// The windows of each project, in the order they opened: « fenêtre 1/2 », « 2 fenêtres ».
@@ -476,6 +481,7 @@ impl Workbench {
         let docker_panel = DockerSlot::default();
         let history_panel = HistorySlot::default();
         let (debug_panel, debug_console) = (DebugSlot::default(), ConsoleSlot::default());
+        let plugins = plugins::WindowPlugins::new(&project, window, cx);
         cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT);
@@ -547,9 +553,13 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None, plugins };
         this.read_git(cx);
         this.read_runs(cx);
+        // The restored editors are opened documents for the plugins too.
+        for path in this.editors.borrow().keys() {
+            this.plugin_event("document-opened", path);
+        }
         this
     }
 
@@ -781,6 +791,7 @@ impl Workbench {
             stopped: self.debug.read(cx).stopped(),
             agent_session: self.agents.read(cx).shown().map(|s| (crate::agents::can_stop(s), crate::agents::can_resume(s))),
             agents: self.agents.read(cx).specs.iter().map(|s| (s.id.clone(), s.name.clone())).collect(),
+            plugins: self.project.shell().plugins_merged(Some(&self.project.root)),
         };
         let open_files: Vec<PathBuf> = self.editors.borrow().iter().filter(|(_, (id, _))| self.area.read(cx).panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
         let opening = crate::palette::Opening {
@@ -916,6 +927,8 @@ impl Workbench {
             Act::Db(what) => self.run_db(what, window, cx),
             Act::Cargo(what) => self.run_cargo(what, window, cx),
             Act::Routes => self.show_routes(window, cx),
+            Act::Plugin(id) => self.run_plugin(id, window, cx),
+            Act::PluginPanel(plugin, panel) => self.show_plugin_panel(plugin, panel, window, cx),
             Act::NewSession(i) => {
                 if let Some(id) = self.agents.read(cx).specs.get(i).map(|s| s.id.clone()) {
                     crate::agents::start_session(&self.agents.clone(), id, None, |_, window, cx| crate::agents::show_conversation(window, cx), window, cx);
@@ -1671,6 +1684,7 @@ impl Workbench {
                 let panel = cx.new(|cx| EditorPanel::new(project, &path, snapshot, window, cx));
                 this.editors.borrow_mut().insert(path.clone(), (PanelId::from(panel.entity_id()), panel.downgrade()));
                 add(&this.area, panel.clone(), DockPlacement::Center, None, window, cx);
+                this.plugin_event("document-opened", &path);
                 if let Some((line, column)) = at {
                     panel.update(cx, |e, cx| e.goto(line, column, window, cx));
                 }
@@ -1718,6 +1732,11 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &ShowDb, window, cx| this.toggle_db(window, cx)))
             .on_action(cx.listener(|this, _: &CargoBuild, window, cx| this.run_cargo("build", window, cx)))
             .on_action(cx.listener(|this, _: &AskAgent, window, cx| this.ask_agent(window, cx)))
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.plugin_key(e, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
             .line_height(relative(1.5))
@@ -1728,6 +1747,7 @@ impl Render for Workbench {
             .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(self.db_shown(window, cx), self.routes_shown(window, cx), cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
             .child(self.status_bar(window, cx))
             .relative()
+            .children(self.plugin_notices(cx))
             .children(crate::palette::overlay(&self.palette))
             .children(crate::ui::menu::overlay(window, cx))
             .children(crate::ui::modal::overlay(window, cx))

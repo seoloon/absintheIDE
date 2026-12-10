@@ -12,6 +12,7 @@ mod home_dialogs;
 mod output;
 mod keymap;
 mod palette;
+mod plugins;
 mod problems;
 mod replace;
 mod search_panel;
@@ -67,12 +68,46 @@ pub fn apply_theme(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App
         absinthe_core::settings::Theme::Light => false,
         absinthe_core::settings::Theme::System => !matches!(cx.window_appearance(), gpui_kit::WindowAppearance::Light),
     };
-    let Some(config) = set.themes.into_iter().find(|t: &ThemeConfig| t.mode.is_dark() == dark) else { return };
+    let Some(mut config) = set.themes.into_iter().find(|t: &ThemeConfig| t.mode.is_dark() == dark) else { return };
+    // A plugin's theme (`applyPluginTheme`): each cscl-ui color it sets replaces that color wherever the design uses it.
+    let tokens = cx.try_global::<style::PluginTheme>().map(|t| t.0.clone()).unwrap_or_default();
+    if !tokens.is_empty() {
+        let mut colors = serde_json::to_value(&config.colors).unwrap_or_default();
+        if let Some(map) = colors.as_object_mut() {
+            for value in map.values_mut() {
+                let Some(v) = value.as_str().map(str::to_lowercase) else { continue };
+                let found = style::DEFAULTS.iter().find_map(|(name, d, l)| {
+                    let default = if dark { d } else { l };
+                    let alpha = v.strip_prefix(default)?;
+                    tokens.get(*name).filter(|t| style::hex(t).is_some()).map(|t| format!("{t}{alpha}"))
+                });
+                if let Some(f) = found {
+                    *value = f.into();
+                }
+            }
+        }
+        if let Ok(c) = serde_json::from_value(colors) {
+            config.colors = c;
+        }
+    }
     Theme::update(cx, |t| {
         t.apply_config(&std::rc::Rc::new(config));
         // Windows' scrollbars in the webview are always shown (cscl-ui: thin, the border color).
         t.scrollbar_mode = gpui_kit::component::scroll::ScrollbarMode::Always;
     });
+}
+
+/// `applyPluginTheme`: the colors of the theme chosen in « Réglages › Plugins », if its plugin is active, then the theme again.
+pub fn apply_plugin_theme(shell: &shell::Shell, cx: &mut gpui_kit::App) {
+    let settings = settings::current(shell, cx);
+    let merged = shell.plugins_merged(None);
+    let tokens = settings.plugin_theme.and_then(|id| merged.themes.iter().find(|t| t.id == id).map(|t| t.tokens.clone())).unwrap_or_default();
+    if cx.try_global::<style::PluginTheme>().map(|t| &t.0) == Some(&tokens) {
+        return;
+    }
+    cx.set_global(style::PluginTheme(tokens));
+    apply_theme(settings.theme, cx);
+    cx.refresh_windows();
 }
 
 /// The icons of the kit (Lucide, as in the Tauri app) and the brand's sign, split in two shapes so the drop takes the accent.
@@ -128,6 +163,7 @@ fn main() {
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
         design(settings.theme, cx);
+        apply_plugin_theme(&shell, cx);
         editor::bind_keys(cx);
         workbench::diff_panel::bind_keys(cx);
         workbench::history_bind_keys(cx);

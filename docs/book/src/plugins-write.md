@@ -7,7 +7,7 @@ A plugin is a folder with an `absinthe-plugin.toml`. Four working examples are i
 | `night-theme` | a theme, no code |
 | `lua-language` | colouring, snippets, a language server, a terminal command, a menu entry and a shortcut |
 | `word-count` | WebAssembly code reading the current document |
-| `notes-panel` | a panel of its own talking to the plugin's code |
+| `notes-panel` | a panel of its own: a view, the user's input, the code's answer |
 
 ## Manifest
 
@@ -41,7 +41,7 @@ commands = [
 keybindings = [{ command = "yourname.hello.run", key = "F8" }]
 menus = [{ where = "editor", command = "yourname.hello.run", when = "language:lua" }]
 snippets = [{ language = "lua", path = "snippets/lua.json" }]
-panels = [{ id = "main", title = "Hello", entry = "panel/index.html" }]
+panels = [{ id = "main", title = "Hello" }]
 ```
 
 Unknown keys are refused. Command ids start with your plugin id.
@@ -92,22 +92,44 @@ counted). A plugin that exceeds them is stopped until *Re-enable* or the next st
 
 ## Panels
 
-A panel is an HTML page of your plugin, shown in a frame that has no access to the IDE, to the network or to
-other plugins' files (use relative addresses for your own). Include the kit to get the IDE's colours and talk to your code:
+A panel is drawn by the IDE, with its own components and colours, from a view your code describes in JSON. There is
+no page to ship: a panel needs only `id` and `title` (an `entry` is ignored).
 
-```html
-<link rel="stylesheet" href="../_absinthe/kit.css">
-<script src="../_absinthe/kit.js"></script>
+When the user opens the panel (*Open panel …* in the command palette), your code's `on-panel-message` receives
+`{"event":"open","values":{…}}` and answers with the view. Each later event gets an answer too: a view replaces the
+one shown, `none` leaves it as it is. `post-to-panel(panel, view)` replaces the view at any time while the panel is open.
+
+```json
+{"items": [
+  {"type": "heading", "text": "Notes"},
+  {"type": "input", "id": "text", "lines": 8, "placeholder": "Write here…"},
+  {"type": "row", "items": [{"type": "button", "id": "count", "label": "Count", "primary": true}]},
+  {"type": "text", "text": "12 words", "muted": true}
+]}
 ```
 
-(adjust `../` to your page's depth). Scripts must be files: inline scripts are blocked.
-
-| `window.absinthe` | Does |
+| Element | Fields |
 |---|---|
-| `post(text)` | calls `on-panel-message`; resolves with its answer |
-| `onMessage(listener)` | receives what your code sends with `post-to-panel` |
-| `contextMenu(labels, event)` | shows the IDE's menu; resolves with the chosen index |
-| `state.get()` / `state.set(text)` | small state kept by the IDE |
+| `heading` | `text` |
+| `text` | `text`, `muted` (optional) |
+| `code` | `text` (monospaced block) |
+| `input` | `id`, `value`, `placeholder`, `lines` (all but `id` optional; `lines` above 1 makes a multi-line field) |
+| `button` | `id`, `label`, `primary` (optional) |
+| `list` | `id`, `items`: `[{ "id", "label", "detail", "menu": ["label", …] }]` (`detail` and `menu` optional) |
+| `row` | `items`: elements side by side |
+| `separator` | |
+
+| Event | Sent when |
+|---|---|
+| `{"event":"click","id"}` | a button is clicked |
+| `{"event":"select","id","item"}` | a list item is clicked (`id` is the list's) |
+| `{"event":"menu","id","item","index"}` | an entry of an item's `menu` is chosen (right click on the item) |
+| `{"event":"submit","id"}` | Enter is pressed in a single-line input |
+
+Every event also carries `"values"`: the text of each input, by id. The IDE keeps what the user types, per plugin and
+panel, across restarts: an `input` without `value` shows the kept text, one with `value` replaces it. A view that
+cannot be read (unknown element or field, rows nested deeper than 8, more than 2,000 elements) shows one error
+line in the panel and is written to the plugin's journal.
 
 ## Trying and sharing
 

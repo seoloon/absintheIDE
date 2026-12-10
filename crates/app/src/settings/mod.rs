@@ -105,7 +105,7 @@ impl SettingsTabs {
         let general = cx.new(|cx| general::General::new(shell.clone(), window, cx));
         let keys = cx.new(|cx| keys::Keys::new(shell.clone(), window, cx));
         let modules = cx.new(|cx| modules::Modules::new(shell.clone(), cx));
-        let plugins = cx.new(|cx| plugins::Plugins::new(shell.clone(), window, cx));
+        let plugins = cx.new(|cx| plugins::Plugins::new(shell.clone(), root.clone(), window, cx));
         let mcp = cx.new(|_| mcp::Mcp::new(shell.clone(), root));
         let security = cx.new(|_| security::Security::new(shell.clone()));
         let updates = cx.new(|_| updates::Updates::new(shell.clone()));

@@ -92,6 +92,8 @@ dependencies = [
  "jiff 0.2.46",
  "lsp-types",
  "nucleo-matcher",
+ "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "similar 3.2.1",

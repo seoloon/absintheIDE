@@ -22,16 +22,43 @@ pub struct Tokens {
     dark: bool,
 }
 
+/// The colors a plugin's theme sets (`--color-…` → `#rrggbb`), none when no plugin theme is chosen.
+#[derive(Default)]
+pub struct PluginTheme(pub std::collections::BTreeMap<String, String>);
+
+impl gpui_kit::Global for PluginTheme {}
+
+/// The cscl-ui colors a plugin's theme may set, with their dark and light values in `assets/themes/absinthe.json`.
+pub const DEFAULTS: &[(&str, &str, &str)] = &[
+    ("--color-bg", "#000000", "#fafafa"),
+    ("--color-surface", "#0a0a0a", "#ffffff"),
+    ("--color-surface-raised", "#141414", "#f9fafb"),
+    ("--color-surface-hover", "#121212", "#f3f4f6"),
+    ("--color-border", "#1f1f1f", "#e5e7eb"),
+    ("--color-text", "#f5f5f5", "#111111"),
+    ("--color-text-muted", "#8e8e93", "#6b7280"),
+    ("--color-accent", "#b4e061", "#4f7a12"),
+    ("--color-accent-muted", "#252c18", "#e3f1cf"),
+];
+
+/// `#rrggbb` as a color.
+// shortcut: other CSS color forms (`rgb()`, `#rgb`, names) a plugin theme may use are left out; parse them if a theme needs them.
+pub fn hex(text: &str) -> Option<Hsla> {
+    let h = text.strip_prefix('#').filter(|h| h.len() == 6)?;
+    u32::from_str_radix(h, 16).ok().map(|v| rgb(v).into())
+}
+
 pub fn tokens(cx: &App) -> Tokens {
     let dark = cx.theme().mode.is_dark();
     let c = |d: u32, l: u32| -> Hsla { rgb(if dark { d } else { l }).into() };
+    let plugin = |name: &str, or: Hsla| cx.try_global::<PluginTheme>().and_then(|t| t.0.get(name)).and_then(|v| hex(v)).unwrap_or(or);
     Tokens {
-        accent_muted: c(0x252c18, 0xe3f1cf),
+        accent_muted: plugin("--color-accent-muted", c(0x252c18, 0xe3f1cf)),
         git_ignored: c(0xb8977a, 0xa4703f),
         accent_2: c(0xfbbf24, 0xd97706),
         accent_2_muted: c(0x4a3510, 0xfef3c7),
         danger_muted: c(0x3f1d1d, 0xfee2e2),
-        surface_raised: c(0x141414, 0xf9fafb),
+        surface_raised: plugin("--color-surface-raised", c(0x141414, 0xf9fafb)),
         swatch_orange: c(0xfb923c, 0xfb923c),
         syntax_type: c(0x7dd3fc, 0x0369a1),
         syntax_function: c(0xf5d77a, 0xa16207),

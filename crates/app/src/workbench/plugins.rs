@@ -1,0 +1,290 @@
+//! The plugins in the window (`PluginHost.tsx`, `run.ts`): their commands, panels and shortcuts, their entries at the
+//! bottom of the menus, and what their code asks (notices, edits of open editors, choices, terminals).
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Duration;
+
+use absinthe_i18n::tr;
+use absinthe_plugins::manifest::CommandDecl;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::dock::{register_panel, DockPlacement, PanelId, PanelInfo};
+use gpui_kit::component::{v_flex, ActiveTheme as _};
+use gpui_kit::*;
+
+use super::{add, handle, Restoring, Workbench};
+use crate::plugins::PluginPanel;
+use crate::shell::plugins::Action;
+use crate::ui::menu::Entry;
+
+// shortcut: the plugins' snippets and legacy highlight modes (`Merged::snippets`, `highlights`) are not given to the GPUI
+// editor, which has neither snippets nor CodeMirror modes yet; wire them when its completion and highlighting take outside
+// sources.
+type Panels = Rc<RefCell<Vec<WeakEntity<PluginPanel>>>>;
+
+/// Each window's link to the plugins and its open panels (restored ones included).
+#[derive(Default)]
+struct Windows(HashMap<AnyWindowHandle, (u64, Panels)>);
+
+impl Global for Windows {}
+
+/// A window's plugins: its id for their code, its panels, the notices shown.
+pub(super) struct WindowPlugins {
+    id: u64,
+    panels: Panels,
+    notices: Vec<(u64, String, String)>,
+    next: u64,
+    /// The shortcuts as of a plugins generation and a `keybindings.json` time.
+    bindings: Option<((u64, Option<std::time::SystemTime>), Rc<Vec<crate::plugins::Binding>>)>,
+    _actions: Task<()>,
+}
+
+pub(super) fn register(cx: &mut App) {
+    register_panel(cx, "plugin", |ctx, window, cx| {
+        let project = cx.global::<Restoring>().project.clone();
+        let (id, panels) = cx.global::<Windows>().0.get(&window.window_handle()).cloned().unwrap_or_default();
+        let info = match ctx.info() {
+            PanelInfo::Panel(v) => v.clone(),
+            _ => serde_json::Value::Null,
+        };
+        let s = |k: &str| info[k].as_str().unwrap_or_default().to_string();
+        let panel = cx.new(|cx| PluginPanel::new(project, id, s("plugin"), s("panel"), s("title"), window, cx));
+        panels.borrow_mut().push(panel.downgrade());
+        handle(panel)
+    });
+}
+
+impl WindowPlugins {
+    /// Made before the layout loads: its panels find the window's id.
+    pub(super) fn new(project: &crate::shell::Project, window: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let (id, mut actions) = project.plugin_window();
+        let panels = Panels::default();
+        cx.default_global::<Windows>().0.insert(window.window_handle(), (id, panels.clone()));
+        let listening = cx.spawn_in(window, async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(action) = actions.next().await {
+                if this.update_in(cx, |w, window, cx| w.on_plugin_action(action, window, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { id, panels, notices: Vec::new(), next: 0, bindings: None, _actions: listening }
+    }
+}
+
+/// The command `id` (`<plugin>.<name>`) and its plugin, among the active ones.
+fn find(merged: &absinthe_plugins::contributions::Merged, id: &str) -> Option<(String, CommandDecl)> {
+    merged.commands.iter().find(|c| c.item.id == id).map(|c| (c.plugin.clone(), c.item.clone()))
+}
+
+impl Workbench {
+    fn on_plugin_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            Action::Notice { plugin, message } => self.notice(plugin, message, cx),
+            Action::Panel { plugin, panel, message } => {
+                let open: Vec<Entity<PluginPanel>> = self.plugins.panels.borrow().iter().filter_map(|p| p.upgrade()).filter(|p| p.read(cx).plugin == plugin && p.read(cx).panel == panel).collect();
+                for p in open {
+                    p.update(cx, |p, cx| p.show(&message, window, cx));
+                }
+            }
+            Action::Terminal { line } => {
+                let root = self.project.root.clone();
+                self.typed_terminal(&root, line, window, cx);
+            }
+            Action::Pick { plugin, title, items, answer } => {
+                let items = items.into_iter().enumerate().map(|(i, label)| crate::ui::picker::PickItem::new(i.to_string(), label, None)).collect();
+                let asked = crate::ui::picker::pick(format!("{title} · {plugin}"), String::new(), items, None, window, cx);
+                cx.spawn(async move |_, _| {
+                    let chosen = asked.await.ok().flatten().and_then(|k| k.parse().ok());
+                    let _ = answer.send(chosen);
+                })
+                .detach();
+            }
+            Action::Edit { path, edits } => {
+                // Only an open editor: the change is a local one, undone by Ctrl+Z, saved by the user.
+                let file = self.project.root.join(&path);
+                let shown = self.editors.borrow().get(&file).filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(_, e)| e.upgrade());
+                match shown {
+                    Some(editor) => {
+                        let pos = |line, character| lsp_types::Position { line, character };
+                        let edits: Vec<lsp_types::TextEdit> = edits.into_iter().map(|e| lsp_types::TextEdit { range: lsp_types::Range { start: pos(e.start_line, e.start_character), end: pos(e.end_line, e.end_character) }, new_text: e.text }).collect();
+                        editor.update(cx, |e, cx| e.apply_lsp_edits(&edits, window, cx));
+                    }
+                    None => self.notice("Plugin".into(), tr!("pluginHost.open_to_edit_it", path = path), cx),
+                }
+            }
+        }
+    }
+
+    /// A notice at the bottom right for 8 s; the last four are shown.
+    fn notice(&mut self, plugin: String, message: String, cx: &mut Context<Self>) {
+        self.plugins.next += 1;
+        let id = self.plugins.next;
+        let notices = &mut self.plugins.notices;
+        if notices.len() > 3 {
+            notices.remove(0);
+        }
+        notices.push((id, plugin, message));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(8)).await;
+            this.update(cx, |w, cx| {
+                w.plugins.notices.retain(|n| n.0 != id);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The notices (`fixed bottom-10 right-3 w-72`): « plugin · message ».
+    pub(super) fn plugin_notices(&self, cx: &App) -> Option<Div> {
+        if self.plugins.notices.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let raised = crate::style::tokens(cx).surface_raised;
+        let shadow = crate::style::tokens(cx).shadow_float();
+        Some(
+            v_flex().absolute().bottom(px(40.)).right(px(12.)).w(px(288.)).gap_2().children(self.plugins.notices.iter().map(|(_, plugin, message)| {
+                div()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(raised)
+                    .shadow(shadow.clone())
+                    .px_3()
+                    .py_2()
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .child({
+                        let head = format!("{plugin} · ");
+                        let muted = HighlightStyle { color: Some(theme.muted_foreground), ..Default::default() };
+                        StyledText::new(format!("{head}{message}")).with_highlights([(0..head.len(), muted)])
+                    })
+            })),
+        )
+    }
+
+    /// `runPluginCommand`: in a terminal, or by the plugin's code; its answer (or its failure) in a dialog.
+    pub(crate) fn run_plugin_command(&mut self, plugin: String, command: CommandDecl, file: Option<PathBuf>, selection: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let title = command.title.clone();
+        let show = |title: String, text: String, window: &mut Window, cx: &mut App| {
+            use crate::ui::dialog::{confirm, Confirm};
+            drop(confirm(Confirm { title, code: Some(text), confirm_label: tr!("pluginHost.close").into(), primary: true, ..Default::default() }, window, cx));
+        };
+        if command.terminal.is_some() {
+            match self.project.plugin_terminal_line(&plugin, &command, file.as_deref(), selection.as_deref()) {
+                Ok(line) => {
+                    let root = self.project.root.clone();
+                    self.typed_terminal(&root, line, window, cx);
+                }
+                Err(e) => show(title, e, window, cx),
+            }
+            return;
+        }
+        let name = command.id.strip_prefix(&format!("{plugin}.")).unwrap_or(&command.id).to_string();
+        let running = self.project.plugin_run_command(self.plugins.id, plugin, name, file, selection);
+        cx.spawn_in(window, async move |_, cx| {
+            let text = match running.await {
+                Some(Ok(output)) => output,
+                Some(Err(e)) => e,
+                None => return,
+            };
+            if !text.is_empty() {
+                cx.update(|window, cx| show(title, text, window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The active editor's file and selected text, as a command gets them.
+    fn plugin_context(&self, window: &Window, cx: &App) -> (Option<PathBuf>, Option<String>) {
+        // The last editor focused: the palette or a menu has the focus when a command runs.
+        let last = cx.try_global::<super::group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
+        let editor = last.filter(|p| self.area.read(cx).panel(p.panel_id(cx)).is_some()).and_then(|p| p.view().downcast::<crate::editor::EditorPanel>().ok());
+        editor.map(|e| (Some(e.read(cx).path().to_path_buf()), e.read(cx).selection(cx))).unwrap_or_default()
+    }
+
+    /// The palette's or a shortcut's command `id`.
+    pub(super) fn run_plugin(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((plugin, command)) = find(&self.project.shell().plugins_merged(Some(&self.project.root)), id) else { return };
+        let (file, selection) = self.plugin_context(window, cx);
+        self.run_plugin_command(plugin, command, file, selection, window, cx);
+    }
+
+    /// « Ouvrir le panneau … »: the one already open, or a new one in the centre.
+    pub(super) fn show_plugin_panel(&mut self, plugin: &str, panel: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.plugins.panels.borrow().iter().filter_map(|p| p.upgrade()).find(|p| p.read(cx).plugin == plugin && p.read(cx).panel == panel && self.area.read(cx).panel(PanelId::from(p.entity_id())).is_some());
+        if let Some(p) = open {
+            return self.area.update(cx, |a, cx| a.select_panel(PanelId::from(p.entity_id()), window, cx));
+        }
+        let merged = self.project.shell().plugins_merged(Some(&self.project.root));
+        let Some(title) = merged.panels.iter().find(|p| p.plugin == plugin && p.item.id == panel).map(|p| p.item.title.clone()) else { return };
+        let (project, id) = (self.project.clone(), self.plugins.id);
+        let view = cx.new(|cx| PluginPanel::new(project, id, plugin.into(), panel.into(), title, window, cx));
+        self.plugins.panels.borrow_mut().push(view.downgrade());
+        add(&self.area, view, DockPlacement::Center, None, window, cx);
+    }
+
+    /// A plugin's shortcut (`keysMatch` on `keydown`): the built-in ones were matched before, as actions.
+    pub(super) fn plugin_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if e.is_held {
+            return false;
+        }
+        let shell = self.project.shell().clone();
+        let file = shell.store.data_dir().join(absinthe_core::settings::KEYBINDINGS);
+        let key = (shell.plugins_generation(), std::fs::metadata(&file).and_then(|m| m.modified()).ok());
+        let bindings = match &self.plugins.bindings {
+            Some((k, b)) if *k == key => b.clone(),
+            _ => {
+                let merged = shell.plugins_merged(Some(&self.project.root));
+                let b = Rc::new(crate::plugins::bindings(&merged, &crate::plugins::user_keybindings(shell.store.data_dir())).0);
+                self.plugins.bindings = Some((key, b.clone()));
+                b
+            }
+        };
+        let Some(command) = bindings.iter().find(|b| b.combo.matches(&e.keystroke)).map(|b| b.command.clone()) else { return false };
+        self.run_plugin(&command, window, cx);
+        true
+    }
+
+    /// `document-opened` / `document-saved` for the plugins that asked.
+    pub(crate) fn plugin_event(&self, event: &'static str, path: &Path) {
+        self.project.plugin_event(self.plugins.id, event, path, crate::plugins::language_id(path));
+    }
+}
+
+/// The plugins' group at the bottom of a context menu (`pluginMenu`): empty when none. `place` is `editor`,
+/// `editor-tab`, `explorer` or `problems`; `file` the file the menu is about (a folder has no language).
+pub(crate) fn menu(place: &str, file: &Path, folder: bool, selection: Option<String>, window: &Window, cx: &App) -> Vec<Entry> {
+    let wb = super::of_window(window, cx);
+    let Some(w) = wb.upgrade() else { return Vec::new() };
+    let project = &w.read(cx).project;
+    let merged = project.shell().plugins_merged(Some(&project.root));
+    let language = (!folder).then(|| crate::plugins::language_id(file));
+    let found: Vec<(String, CommandDecl)> = merged
+        .menus
+        .iter()
+        .filter(|m| m.item.place == place && m.item.when.as_ref().is_none_or(|when| Some(when.as_str()) == language.as_ref().map(|l| format!("language:{l}")).as_deref()))
+        .flat_map(|m| merged.commands.iter().filter(|c| c.item.id == m.item.command).map(|c| (c.plugin.clone(), c.item.clone())))
+        .collect();
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let mut items = vec![Entry::Separator];
+    for (plugin, command) in found {
+        let (wb, file, selection) = (wb.clone(), file.to_path_buf(), selection.clone());
+        let title = command.title.clone();
+        items.push(Entry::item(title, move |window, cx| drop(wb.update(cx, |w, cx| w.run_plugin_command(plugin.clone(), command.clone(), Some(file.clone()), selection.clone(), window, cx)))).icon(IconName::Package));
+    }
+    items
+}
+
+/// `document-opened` / `document-saved` from a panel of `window`.
+pub(crate) fn document_event(event: &'static str, path: &Path, window: &Window, cx: &App) {
+    if let Some(w) = super::of_window(window, cx).upgrade() {
+        w.read(cx).plugin_event(event, path);
+    }
+}

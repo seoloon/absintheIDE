@@ -42,8 +42,7 @@ impl Diagnostics {
         let settings = shell.store.load_settings();
         let servers = shell.server_states().into_iter().map(|(s, state)| format!("{s} : {}", serde_json::to_string(&state).unwrap_or_default())).collect::<Vec<_>>().join("\n");
         let modules: String = shell.modules().iter().map(|m| format!("{} {} : {:?}\n", m.id, m.version.as_deref().unwrap_or("-"), m.source)).collect();
-        // shortcut: the plugins' state (running, stopped) is not known to the GPUI app yet; their versions only.
-        let plugins: String = absinthe_plugins::store::Store::new(shell.store.data_dir().join("plugins")).list().iter().map(|i| format!("{} {}\n", i.manifest.id, i.manifest.version)).collect();
+        let plugins = shell.plugins_summary();
         let system = absinthe_i18n::tr!(
             "rs.app.diagnostics.absinthe_channel_system_webview_processors",
             version = env!("CARGO_PKG_VERSION"),

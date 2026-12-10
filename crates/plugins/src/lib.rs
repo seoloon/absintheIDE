@@ -6,3 +6,4 @@ pub mod index;
 pub mod manifest;
 pub mod resolve;
 pub mod store;
+pub mod view;

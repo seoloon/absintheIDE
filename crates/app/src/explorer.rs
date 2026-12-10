@@ -667,6 +667,7 @@ impl Explorer {
                 .danger(),
             );
         }
+        items.extend(crate::workbench::plugin_menu("explorer", path, is_dir, None, window, cx));
         items
     }
 }

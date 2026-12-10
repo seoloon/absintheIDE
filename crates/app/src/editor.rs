@@ -282,7 +282,7 @@ fn language_name(path: &Path) -> String {
 
 impl EditorPanel {
     /// The Tauri editor's menu: clipboard, comment, breakpoint, language, Git, paths, reveal.
-    // shortcut: no « Aperçu Slint » / « Valider (cargo check) » section nor plugins' items, until those are ported.
+    // shortcut: no « Aperçu Slint » / « Valider (cargo check) » section, until those are ported.
     fn menu_items(&self, window: &Window, cx: &App) -> Vec<crate::ui::menu::Entry> {
         use crate::keymap;
         use crate::ui::menu::Entry;
@@ -335,6 +335,8 @@ impl EditorPanel {
         let f = self.path.clone();
         let reveal = if cfg!(target_os = "macos") { tr!("core.reveal_in_finder") } else { tr!("core.show_in_file_explorer") };
         items.push(Entry::item(reveal, move |_, cx| cx.reveal_path(&f)).icon(IconName::FolderOpen));
+        let selection = Some(self.state.read(cx).selected_value().to_string()).filter(|s| !s.is_empty());
+        items.extend(crate::workbench::plugin_menu("editor", &self.path, false, selection, window, cx));
         items
     }
 
@@ -389,6 +391,11 @@ impl EditorPanel {
     /// Changes not written to the file (typed changes not yet given to the core count).
     pub fn unsaved(&self) -> bool {
         self.dirty || self.syncing.is_some()
+    }
+
+    /// The selected text, when there is some (what a plugin's command is given).
+    pub fn selection(&self, cx: &App) -> Option<String> {
+        Some(self.state.read(cx).selected_value().to_string()).filter(|s| !s.is_empty())
     }
 
     /// The text as the editor has it (unsaved changes included).
@@ -486,8 +493,15 @@ impl EditorPanel {
         });
     }
 
-    fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
-        self.save_now(cx).detach();
+    fn save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
+        let saving = self.save_now(cx);
+        let path = self.path.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            if saving.await {
+                cx.update(|window, cx| crate::workbench::plugin_document_event("document-saved", &path, window, cx)).ok();
+            }
+        })
+        .detach();
     }
 
     /// Saves the text (synced to its document first): whether it went through.

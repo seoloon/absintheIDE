@@ -320,7 +320,8 @@ impl Render for ProblemsPanel {
                         let (open2, path2) = (open.clone(), path.clone());
                         let (project, path3, one3, root3) = (project.clone(), path.clone(), one.clone(), root.clone());
                         let (fix_project, fix_one, fix_trusted) = (project.clone(), one.clone(), project.is_trusted());
-                        let items = vec![
+                        let plugin_items = crate::workbench::plugin_menu("problems", &path, false, None, window, cx);
+                        let mut items = vec![
                             Entry::item(absinthe_i18n::tr!("problemsPanel.go_to"), move |window, cx| open(path.clone(), Some(at), window, cx)).icon(IconName::ArrowDownToLine),
                             Entry::item(absinthe_i18n::tr!("problemsPanel.show_fixes"), move |window, cx| {
                                 open2(path2.clone(), Some(at), window, cx);
@@ -360,6 +361,7 @@ impl Render for ProblemsPanel {
                             Entry::item(absinthe_i18n::tr!("problemsPanel.fix_the_file_s_problems"), |_, _| {}).icon(IconName::Sparkles).disabled(true),
                             Entry::item(absinthe_i18n::tr!("problemsPanel.copy_all_shown_problems"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(every.clone()))).icon(IconName::Copy),
                         ];
+                        items.extend(plugin_items);
                         menu::show(items, e.position, false, window, cx);
                         cx.stop_propagation();
                     }

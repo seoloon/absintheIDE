@@ -77,3 +77,11 @@ fn incompatible_api_missing_dependency_and_cycle_disable_with_a_reason() {
     assert!(matches!(got["a.onoff"], Status::MissingDependency { .. }));
     let _ = Path::new("");
 }
+
+#[test]
+fn a_panel_needs_no_page() {
+    let m = plugin("a.b", "wasm = \"p.wasm\"\n[contributes]\npanels = [{ id = \"main\", title = \"Main\" }]");
+    assert_eq!(m.contributes.panels[0].entry, None);
+    // A page still named is checked like any file of the plugin.
+    assert!(parse("id=\"a.b\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.0\"\n[contributes]\npanels = [{ id = \"main\", title = \"M\", entry = \"../x.html\" }]").is_err());
+}

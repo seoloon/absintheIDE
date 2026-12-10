@@ -2,9 +2,9 @@ id = "seoloon.notes"
 name = "Notes panel"
 version = "1.0.0"
 publisher = "Seoloon"
-description = "A panel of your own: a page, a message to the WebAssembly part and its answer."
+description = "A panel of your own: a view drawn by the IDE, the events sent to the WebAssembly part, its answers."
 api = "^1.0"
 wasm = "plugin.wasm"
 
 [contributes]
-panels = [{ id = "notes", title = "Notes", entry = "panel/index.html" }]
+panels = [{ id = "notes", title = "Notes" }]

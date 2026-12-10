@@ -31,6 +31,7 @@ pub use agents::{AgentEvent, AgentsError, Answer};
 pub mod db;
 mod cargo;
 mod ssh;
+pub mod plugins;
 pub use ssh::{ssh_alias, HostState, Inspect as SshInspect, SshAsk};
 pub use cargo::{cargo_dir, command_line as cargo_line, push_capped as push_cargo_output, CargoEvent};
 
@@ -143,6 +144,8 @@ pub struct Shell {
     cargo: cargo::CargoJobs,
     /// The SSH hosts' links, errors and forwarded ports (`ssh.rs`).
     ssh: ssh::Ssh,
+    /// The plugins' code and contributions (`plugins.rs`).
+    plugins: plugins::Plugins,
 }
 
 /// `TaskOutcome`: the task's terminal and name, or a `run.toml` configuration to show before it runs.
@@ -208,13 +211,15 @@ impl Shell {
         if let Some(b) = &dirs.bundled {
             registry.set_schemas_dir(&b.join("schemas"));
         }
+        // What the active plugins declare (read once, like the user's file: a change applies at the next start).
+        registry.add_plugins(&plugins::languages_at(&data_dir));
         // Asked at each server launch, off the async threads (`Place::of` reads the disk): a restricted project runs no server.
         let asked = trust.clone();
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default() });
+        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default() });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();

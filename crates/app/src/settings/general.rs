@@ -159,10 +159,10 @@ impl General {
         let name = format!("absinthe-reglages-{}.json", jiff::Zoned::now().date());
         let asked = cx.prompt_for_new_path(&dir, Some(&name));
         let (sources, chosen) = (self.sources(), self.chosen.clone());
+        let plugins: Vec<settings_io::PluginRef> = self.shell.plugin_store().list().into_iter().filter(|i| !i.dev).map(|i| settings_io::PluginRef { id: i.manifest.id, version: i.manifest.version.to_string(), origin: i.origin }).collect();
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(dest))) = asked.await else { return };
-            // shortcut: no plugin list until the plugins are ported (step 3).
-            let out = settings_io::export(&sources, env!("CARGO_PKG_VERSION"), &chosen, None);
+            let out = settings_io::export(&sources, env!("CARGO_PKG_VERSION"), &chosen, serde_json::to_string(&plugins).ok());
             let status = match std::fs::write(&dest, out.to_json()) {
                 Err(e) => format!("{} : {e}", dest.display()),
                 Ok(()) if out.skipped.is_empty() => absinthe_i18n::tr!("importExport.exported").into(),
