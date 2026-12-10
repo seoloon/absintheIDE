@@ -92,7 +92,7 @@ impl Workbench {
                 w.git_running += 1;
                 w.git_failure = None;
                 cx.notify();
-                w.project.git_apply(op)
+                w.project.git_apply(op, w.git_cancel.child_token())
             }) else {
                 return;
             };

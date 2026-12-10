@@ -365,6 +365,10 @@ pub struct Workbench {
     git_root: Option<PathBuf>,
     /// Writes running, and ended since the window opened (the Git panel's lists read again after one).
     git_running: usize,
+    /// Cancels the Git writes under way (« Annuler ») and those started after it until it is replaced.
+    pub(crate) git_cancel: tokio_util::sync::CancellationToken,
+    /// Why there is no repository when Git itself is missing or too old (the Git panel says so and offers to install it).
+    pub(crate) git_missing: Option<absinthe_git::locate::GitMissing>,
     git_done: usize,
     /// The last write that failed and why (`GitBanner`): cleared by the next write or « Fermer ».
     git_failure: Option<(GitOp, absinthe_git::errors::GitError)>,
@@ -541,7 +545,7 @@ impl Workbench {
                 })
                 .unwrap_or(true)
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some() };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs: Vec::new(), leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -572,9 +576,16 @@ impl Workbench {
 
     fn read_git(&mut self, cx: &mut Context<Self>) {
         let reading = self.project.git_status();
+        let shell = self.project.shell().clone();
         cx.spawn(async move |this, cx| {
             let (status, branches, root) = reading.await.map_or((None, Vec::new(), None), |(s, b, r)| (Some(s), b, Some(r)));
+            // No repository: Git itself may be what is missing.
+            let missing = if status.is_none() { shell.locate_git().await.and_then(Result::err) } else { None };
             this.update(cx, |this, cx| {
+                if this.git_missing != missing {
+                    this.git_missing = missing;
+                    cx.notify();
+                }
                 this.branches = branches;
                 if !this.git_ready || this.git_root != root {
                     this.git_ready = true;

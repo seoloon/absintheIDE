@@ -87,6 +87,8 @@ pub struct GitPanel {
     /// What the lists were read for (stash count, branch, writes done): read again when it changes.
     read_for: Option<(u32, Option<String>, usize)>,
     pub shown: bool,
+    /// MinGit is being installed (« Installer Git pour AbsintheIDE »).
+    installing: bool,
     focus: FocusHandle,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
@@ -108,7 +110,7 @@ impl GitPanel {
                 cx.notify();
             }));
         }
-        let this = Self { wb, me: cx.weak_entity(), message, amend: false, forced: false, selected: None, folded: HashSet::new(), stashes: Vec::new(), worktrees: Vec::new(), read_for: None, shown: false, focus: cx.focus_handle(), scroll: ScrollHandle::new(), _subscriptions: subscriptions };
+        let this = Self { wb, me: cx.weak_entity(), message, amend: false, forced: false, selected: None, folded: HashSet::new(), stashes: Vec::new(), worktrees: Vec::new(), read_for: None, shown: false, installing: false, focus: cx.focus_handle(), scroll: ScrollHandle::new(), _subscriptions: subscriptions };
         // The workbench is being updated while it makes the panel (`show_git`, a layout restored): read after.
         let me = cx.weak_entity();
         cx.defer(move |cx| drop(me.update(cx, |this, cx| this.read_lists(cx))));
@@ -561,11 +563,20 @@ impl Render for GitPanel {
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
             .child(div().flex_1().truncate().child("GIT"))
-            // shortcut: a running write cannot be stopped from the GPUI app yet (its cancellation token is not kept): the
-            // indicator shows, « Annuler » does nothing.
             .when(busy, |s| {
+                let wb = this.clone();
+                let hover = cx.theme().list_hover;
+                let fg = cx.theme().foreground;
                 s.child(
                     h_flex()
+                        .id("git-cancel")
+                        .on_click(move |_, _, cx| {
+                            drop(wb.update(cx, |w, _| {
+                                w.git_cancel.cancel();
+                                w.git_cancel = Default::default();
+                            }))
+                        })
+                        .hover(move |s| s.bg(hover).text_color(fg))
                         .h_6()
                         .gap_1()
                         .px(px(6.))
@@ -602,9 +613,9 @@ impl Render for GitPanel {
                 .into_any_element()
         } else if let (Some(status), Some(root)) = (status, root) {
             self.repo_body(status, root, remote, busy, errors, warnings, window, cx)
+        } else if let Some(missing) = wb.read(cx).git_missing.clone() {
+            self.missing_body(missing, cx)
         } else {
-            // shortcut: a missing or too old Git, and a repository Git refuses, show as « not in a repository » (the GPUI
-            // app does not tell them apart yet; MinGit's install comes with the modules).
             let wb = this.clone();
             v_flex()
                 .items_start()
@@ -637,6 +648,100 @@ impl Render for GitPanel {
 }
 
 impl GitPanel {
+    /// `GitMissingView`: Git not installed, or too old; MinGit for the IDE (Windows) or the system's Git, each after a
+    /// confirmation, the system's typed in a visible terminal.
+    fn missing_body(&self, missing: absinthe_git::locate::GitMissing, cx: &mut Context<Self>) -> AnyElement {
+        use absinthe_git::locate::GitMissing;
+        let muted = cx.theme().muted_foreground;
+        let old = match &missing {
+            GitMissing::TooOld { version: (a, b, c), .. } => Some(format!("{a}.{b}.{c}")),
+            GitMissing::NotFound => None,
+        };
+        let installing = self.installing;
+        let for_ide = cx.listener(|this, _, window, cx| {
+            let answer = dialog::confirm(
+                Confirm {
+                    title: tr!("gitPanel.install_git_for_absintheide").into(),
+                    body: Some(tr!("gitPanel.mingit_a_minimal_git_for").into()),
+                    confirm_label: tr!("gitPanel.download_and_install").into(),
+                    primary: true,
+                    ..Default::default()
+                },
+                window,
+                cx,
+            );
+            let wb = this.wb.clone();
+            cx.spawn_in(window, async move |this, cx| {
+                if answer.await != Ok(Answer::Yes) {
+                    return;
+                }
+                let Ok(shell) = this.update(cx, |this, cx| {
+                    this.installing = true;
+                    cx.notify();
+                    wb.upgrade().map(|w| w.read(cx).project.shell().clone())
+                }) else { return };
+                let Some(shell) = shell else { return };
+                let done = cx.background_executor().spawn(async move { shell.change_module("git") }).await;
+                this.update_in(cx, |this, window, cx| {
+                    this.installing = false;
+                    if let Err(e) = done {
+                        dialog::fail(e, window, cx);
+                    }
+                    drop(this.wb.update(cx, |w, cx| w.read_git(cx)));
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        });
+        let for_system = cx.listener(|this, _, window, cx| {
+            let command = if cfg!(target_os = "macos") { "xcode-select --install" } else { "winget install --id Git.Git -e" };
+            let answer = dialog::confirm(
+                Confirm {
+                    title: tr!("gitPanel.install_git_on_the_system").into(),
+                    body: Some(tr!("gitPanel.this_command_is_typed_in").into()),
+                    code: Some(command.into()),
+                    confirm_label: tr!("gitPanel.open_terminal").into(),
+                    primary: true,
+                    ..Default::default()
+                },
+                window,
+                cx,
+            );
+            let wb = this.wb.clone();
+            cx.spawn_in(window, async move |_, cx| {
+                if answer.await == Ok(Answer::Yes) {
+                    wb.update_in(cx, |w, window, cx| {
+                        let root = w.project.root.clone();
+                        w.typed_terminal(&root, command.into(), window, cx);
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        });
+        v_flex()
+            .gap_3()
+            .px(px(14.))
+            .py_3()
+            .text_size(px(12.5))
+            .child(div().font_weight(FontWeight::MEDIUM).child(match &old {
+                Some(v) => tr!("gitPanel.git_is_too_old", value = v.as_str()).to_string(),
+                None => tr!("gitPanel.git_is_not_installed").to_string(),
+            }))
+            .child(div().text_color(muted).child(if old.is_some() { tr!("gitPanel.absintheide_needs_git_2_40") } else { tr!("gitPanel.absintheide_uses_the_git_command") }))
+            .when(!cfg!(target_os = "macos"), |s| {
+                s.child(
+                    button("git-mingit", tr!("gitPanel.install_git_for_absintheide_2"), Variant::Primary, true, cx)
+                        .when(installing, |b| b.opacity(0.5).child(icon(IconName::LoaderCircle, 14.).with_animation("mingit-spin", Animation::new(std::time::Duration::from_secs(1)).repeat(), |i, d| i.transform(Transformation::rotate(percentage(d))))).flex_row_reverse())
+                        .when(!installing, |b| b.on_click(for_ide)),
+                )
+            })
+            .child(button("git-system", tr!("gitPanel.install_git_on_the_system_2"), Variant::Secondary, true, cx).on_click(for_system))
+            .child(div().text_size(px(11.5)).text_color(muted).child(tr!("gitPanel.another_git_settings_git_git")))
+            .into_any_element()
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn repo_body(&mut self, status: absinthe_git::status::Status, root: PathBuf, remote: Option<String>, busy: bool, errors: usize, warnings: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let [conflicts, staged, unstaged, untracked] = groups(&status.entries);

@@ -839,14 +839,14 @@ impl Project {
     }
 
     /// The write, its failure typed (the Git panel's banner says what fixes it) and without a password.
-    pub fn git_apply(&self, op: absinthe_git::write::GitOp) -> impl std::future::Future<Output = Result<String, absinthe_git::errors::GitError>> + use<> {
+    pub fn git_apply(&self, op: absinthe_git::write::GitOp, cancel: CancellationToken) -> impl std::future::Future<Output = Result<String, absinthe_git::errors::GitError>> + use<> {
         use absinthe_git::errors::GitError;
         let repo = self.git_repo();
         let (events, ws) = (self.shell.events.clone(), self.workspace);
         let running = self.shell.spawn(async move {
             let repo = repo.await.ok_or(GitError::NotARepo)?;
             let command = repo.command_line(&op).await.unwrap_or_else(|_| "git".into());
-            let result = repo.apply(op, tokio_util::sync::CancellationToken::new()).await.map_err(GitError::redacted);
+            let result = repo.apply(op, cancel).await.map_err(GitError::redacted);
             let text = match &result {
                 Ok(out) => out.clone(),
                 Err(e) => describe(e.clone()),
