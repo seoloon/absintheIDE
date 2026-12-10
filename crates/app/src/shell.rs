@@ -28,6 +28,7 @@ mod debug;
 pub use debug::{project_path, DebugStart, LaunchState};
 mod agents;
 pub use agents::{AgentEvent, AgentsError, Answer};
+pub mod db;
 
 /// What the core reports: the servers' diagnostics are kept by file and the panels that show them are told; the rest
 /// (a terminal's shell marks…) is read from the core directly when a panel needs it.
@@ -132,6 +133,8 @@ pub struct Shell {
     breakpoints: Mutex<HashMap<WorkspaceId, absinthe_dap::Breakpoints>>,
     /// The agents' sessions (`agents.rs`), started when a window first needs them.
     agents: std::sync::OnceLock<Arc<agents::Agents>>,
+    /// The database connections (`db.rs`), shared by the windows.
+    db: db::Dbs,
 }
 
 /// `TaskOutcome`: the task's terminal and name, or a `run.toml` configuration to show before it runs.
@@ -203,7 +206,7 @@ impl Shell {
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new() });
+        let shell = Arc::new(Self { rt, fs, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default() });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();

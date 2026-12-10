@@ -1,6 +1,7 @@
 //! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the home window.
 mod logs;
 mod agents;
+mod db;
 mod debug;
 mod lsp_actions;
 mod commands;
@@ -136,6 +137,7 @@ fn main() {
         ui::modal::bind_keys(cx);
         ui::picker::bind_keys(cx);
         explorer::bind_keys(cx);
+        db::bind_keys(cx);
         workbench::group::install(cx);
         workbench::tab_menu::install(cx);
         workbench::init(cx);

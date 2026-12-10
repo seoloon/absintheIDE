@@ -23,6 +23,7 @@ use crate::terminal::TerminalPanel;
 use crate::windows;
 
 mod agents;
+mod db;
 mod branches;
 mod chrome;
 mod deps_panel;
@@ -52,7 +53,7 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
-actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent]);
+actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent, ShowDb]);
 
 /// The settings panel of a window, once there is one.
 type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
@@ -205,6 +206,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-tab", NextTab, Some("Workbench")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("Workbench")),
         KeyBinding::new("ctrl-shift-a", ShowAgents, Some("Workbench")),
+        KeyBinding::new("ctrl-shift-d", ShowDb, Some("Workbench")),
         KeyBinding::new("ctrl-shift-k", AskAgent, Some("Workbench")),
     ]);
     // `Ctrl+²` on AZERTY: the key at the place of `` ` `` (keymap.ts binds the place, not the character).
@@ -342,6 +344,7 @@ pub fn init(cx: &mut App) {
         handle(panel)
     });
     agents::register(cx);
+    db::register(cx);
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
     register_panel(cx, "terminal", |_, _, cx| {
         let project = cx.global::<Restoring>().project.clone();
@@ -905,6 +908,7 @@ impl Workbench {
             Act::CloseProject => self.close_window(true, window, cx),
             Act::ResetLayout => self.reset_layout(window, cx),
             Act::Agents(what) => self.run_agents(what, window, cx),
+            Act::Db(what) => self.run_db(what, window, cx),
             Act::NewSession(i) => {
                 if let Some(id) = self.agents.read(cx).specs.get(i).map(|s| s.id.clone()) {
                     crate::agents::start_session(&self.agents.clone(), id, None, |_, window, cx| crate::agents::show_conversation(window, cx), window, cx);
@@ -1526,9 +1530,14 @@ impl Workbench {
         // shortcut: the window's close button without unsaved files leaves them running (no project teardown in the GPUI app yet).
         let running = if windows_of(&self.project.root, cx) <= 1 { self.project.agents_running() } else { Vec::new() };
         let stopping = (!running.is_empty()).then(|| self.project.clone());
+        // Its temporary test databases go with the project's last window (`remove_temporary`).
+        let last = (windows_of(&self.project.root, cx) <= 1).then(|| self.project.clone());
         let leave = move |window: &mut Window, cx: &mut App| {
             if let Some(p) = &stopping {
                 drop(p.agents_stop_project());
+            }
+            if let Some(p) = &last {
+                p.db_remove_temporary();
             }
             if home {
                 windows::open_home(shell.clone(), cx);
@@ -1692,6 +1701,7 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &NextTab, window, cx| this.cycle_tab(1, window, cx)))
             .on_action(cx.listener(|this, _: &PrevTab, window, cx| this.cycle_tab(-1, window, cx)))
             .on_action(cx.listener(|this, _: &ShowAgents, window, cx| this.toggle_agents(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowDb, window, cx| this.toggle_db(window, cx)))
             .on_action(cx.listener(|this, _: &AskAgent, window, cx| this.ask_agent(window, cx)))
             .size_full()
             // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
@@ -1700,7 +1710,7 @@ impl Render for Workbench {
             .child(bar)
             .children(self.crash_banner(cx))
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
-            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
+            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(self.db_shown(window, cx), cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
             .child(self.status_bar(window, cx))
             .relative()
             .children(crate::palette::overlay(&self.palette))

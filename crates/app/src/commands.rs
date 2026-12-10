@@ -91,6 +91,8 @@ pub enum Act {
     /// The agents (`agents.*`): `toggle`, `ask`, `fix`, `layout`, `layoutCode`, `rename`, `stop`, `resume`, `continue`,
     /// `close`.
     Agents(&'static str),
+    /// `db.*`: « toggle », « console ».
+    Db(&'static str),
     /// « Nouvelle session <agent> »: the agent's place in the table.
     NewSession(usize),
     /// Not in the GPUI app yet (its panel or its runtime comes with step 3): the palette closes.
@@ -182,8 +184,8 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "shortcut.searchPanel", None, tr!("builtin.search").to_string(), L(I::Search), Some("searchPanel"), Act::Search);
     add(true, "shortcut.depsPanel", None, tr!("builtin.view").to_string(), L(I::Package), Some("depsPanel"), Act::Deps);
     add(true, "shortcut.dockerPanel", None, tr!("builtin.view").to_string(), L(I::Container), Some("dockerPanel"), Act::Docker);
-    add(true, "shortcut.dbPanel", None, tr!("builtin.view").to_string(), L(I::Database), Some("dbPanel"), pending);
-    add(true, "db.console", Some(tr!("builtin.databases_new_sql_console").to_string()), tr!("builtin.databases").to_string(), L(I::Database), None, pending);
+    add(true, "shortcut.dbPanel", None, tr!("builtin.view").to_string(), L(I::Database), Some("dbPanel"), Act::Db("toggle"));
+    add(true, "db.console", Some(tr!("builtin.databases_new_sql_console").to_string()), tr!("builtin.databases").to_string(), L(I::Database), None, Act::Db("console"));
     add(!ctx.restricted, "deps.check", Some(tr!("builtin.dependencies_check_for_updates").to_string()), tr!("builtin.dependencies").to_string(), L(I::CloudDownload), None, pending);
     add(true, "shortcut.problems", None, tr!("builtin.view").to_string(), L(I::CircleAlert), Some("problems"), Act::Problems);
     add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, Act::Output(None));
