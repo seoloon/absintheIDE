@@ -340,6 +340,11 @@ la livraison).
 | `53396ef` | Projets SSH ouverts dans l'app GPUI : `RoutingFs`, terminaux, recherche (`rg` de l'hôte), palette, Git et serveurs de langage sur l'hôte, récent `ssh://`, `SshStatusItem` et ses états. `shot.ps1` : `-data`, `-userprofile`, `u:`. |
 | `2142785` | **Cœur (vaut aussi pour Tauri)** : un projet sur un hôte SSH peut recevoir la confiance (son chemin sur l'hôte fait foi, casse gardée) ; avant, il restait en mode restreint pour toujours. |
 | `9464586` | Surveillance des fichiers (`shell/watch.rs`) : `notify` en local, sondage de l'hôte en SSH, rafales de 100 ms ; explorateur, Git, éditeurs rechargés ou bandeau de conflit, diff, détection, dépendances, routes. La relecture de Git à l'activation de la fenêtre est retirée (Tauri n'en a pas). `shot.ps1` : `x:<commande>`, `s:<nom>`. |
+| `a208054` | Sessions d'agent en plein tour prévenues des changements faits hors de leur copie (`shell/outside.rs`, une fois par projet depuis `watch.rs`) ; `Terminals::of(projet)` ajouté au cœur. « Ajouter au .gitignore » passe par `fs` : n'écrase plus un fichier non UTF-8, échappe les caractères spéciaux, garde les fins de ligne, suit l'hôte SSH. |
+
+**Banc d'agent de test** (sans compte ni réseau) : `D:\DEV\_build\scratch\outside.ps1` (`-start <dossier>`, `-clicks`, `-send`,
+`-name`, `-stop` ; l'app reste ouverte entre deux appels), données `outside-data` dont l'`agents.toml` déclare un « Faux agent »
+(`fake_acp_agent.exe --scenario outside-scenario.ndjson`, qui garde son tour ouvert).
 
 **Banc SSH de test** (jamais les vrais hôtes, clés, `~/.ssh` ou agent de l'auteur) : `D:\DEV\_build\scratch\ssh-home\`
 (sshd de Git pour Windows sur 127.0.0.1:22422, `sshd/sshd_config`, clés jetables, `.ssh/config` avec l'alias
@@ -351,16 +356,14 @@ répond `D:/x` là où un hôte Linux répond `/d/x`).
 **Non fait, limite de la plateforme :** transition de survol de 150 ms et `scale(0.96)` (GPUI n'a ni transition sur
 `hover` ni transformation des `div`).
 
-## 8. Reste à faire (état au 2026-12-11)
+## 8. Reste à faire (état au 2026-12-12)
 
 Les `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des limites notées. Les plus visibles :
 
-1. **Agents et changements extérieurs** : `agents::outside::project_changed` n'est pas porté (il faut l'enregistrement
-   des écritures du cœur, `RecordingFs` / `Written`, absent de l'app GPUI).
-2. **Vue unifiée du diff** en lecture seule (Tauri en édite le nouveau côté).
-3. **Remise du texte au cœur** (`sync_now`) : 16 à 18 ms à 9,7 Mo sur le fil de l'interface après chaque pause de frappe ;
+1. **Vue unifiée du diff** en lecture seule (Tauri en édite le nouveau côté).
+2. **Remise du texte au cœur** (`sync_now`) : 16 à 18 ms à 9,7 Mo sur le fil de l'interface après chaque pause de frappe ;
    à rendre incrémentale seulement si un fichier plus gros l'exige.
-4. **Étape 4 (livraison), décisions de l'auteur** : programme de mise à jour (`settings/updates.rs`, inerte : il
+3. **Étape 4 (livraison), décisions de l'auteur** : programme de mise à jour (`settings/updates.rs`, inerte : il
    installerait l'app Tauri), zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier
    de config partagé avec Tauri (`keybindings.json`, `mcp.toml`, `agents.toml` lus dans le dossier de données GPUI),
    service du trousseau, installateurs, remesure de la RAM de l'ADR 0006, retrait de `src-tauri` / `ui` après validation,
