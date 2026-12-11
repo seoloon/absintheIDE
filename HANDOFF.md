@@ -329,23 +329,42 @@ la livraison).
 
 **Outils ajoutés** : `shot.ps1` accepte `h:x,y,n` (molette latérale, à droite si n > 0).
 
-## 8. Reste à faire (état au 2026-12-10, fin de journée)
+## 7 quater. Fait le 2026-12-10 (nuit) → 2026-12-11 : les écarts du §8 de la veille
 
-Les ~75 `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des limites notées, pas des entrées
-manquantes. Les plus visibles :
+| Commit | Contenu |
+|---|---|
+| `c37ac66` | Côtés du diff en éditeurs (`EditorState`) : sélection, copier, rechercher ; copie de travail liée au document et à son onglet ; « Rejeter le bloc » annulable jusqu'à Ctrl+S. Fork : `with_line_numbers` (gouttière), `no_active_line`. Vue unifiée en lecture seule (`shortcut:`). |
+| `b755b9d` | Texte sélectionnable dans Sortie, console de débogage, Cargo : `ui/log_view.rs` (`TextareaState` en lecture seule, couleurs en décorations, mises à jour incrémentales). Fork : `paddings`, `no_caret`. `shot.ps1` : `d:` glisser, `dc:` / `tc:` double et triple clic. |
+| `4ed0de7` | Console SQL colorée (`tree-sitter-sql` de gpui-kit) ; l'éditeur colore les langages de `languageFor` de Tauri (JS, JSX, TSX, JSON, CSS, HTML, Markdown, YAML). Badges de trois lettres sur une ligne (débordent à droite, comme la webview). |
+| `e29907b` | Sonde `ABSINTHE_TYPING_PROBE=<fichier>` (touche → peinture de l'image, et `sync_now`). Mesure release : p95 1,65 ms à 100 000 lignes / 9,7 Mo, 1,72 ms sur 90 000 lignes colorées : critère de l'ADR 0006 tenu (détails dans `docs/migration-gpui.md`). |
+| `53396ef` | Projets SSH ouverts dans l'app GPUI : `RoutingFs`, terminaux, recherche (`rg` de l'hôte), palette, Git et serveurs de langage sur l'hôte, récent `ssh://`, `SshStatusItem` et ses états. `shot.ps1` : `-data`, `-userprofile`, `u:`. |
+| `2142785` | **Cœur (vaut aussi pour Tauri)** : un projet sur un hôte SSH peut recevoir la confiance (son chemin sur l'hôte fait foi, casse gardée) ; avant, il restait en mode restreint pour toujours. |
+| `9464586` | Surveillance des fichiers (`shell/watch.rs`) : `notify` en local, sondage de l'hôte en SSH, rafales de 100 ms ; explorateur, Git, éditeurs rechargés ou bandeau de conflit, diff, détection, dépendances, routes. La relecture de Git à l'activation de la fenêtre est retirée (Tauri n'en a pas). `shot.ps1` : `x:<commande>`, `s:<nom>`. |
 
-1. **Diff** : les côtés sont dessinés, pas des éditeurs : pas de sélection, copier ni rechercher (`diff_panel.rs`,
-   menu grisé) ; « Rejeter le bloc » sans éditeur ouvert écrit le fichier tout de suite (Tauri garde la modification
-   jusqu'à Ctrl+S). Les deux viennent ensemble si les côtés deviennent des éditeurs.
-2. **Texte non sélectionnable** : sortie, console de débogage, panneau Cargo (« Copier la sélection » grisé).
-3. **Console SQL non colorée** (pas de grammaire SQL dans le surligneur ; ajouter `tree-sitter-sequel`).
-4. **Survol** : pas de transition de 150 ms (GPUI change l'état de survol d'un coup) ; `scale(0.96)` des entrées absent.
-5. **Projets SSH** : ne s'ouvrent pas dans l'app GPUI (`home_dialogs.rs`).
-6. **Étape 4 (livraison)** : programme de mise à jour (`settings/updates.rs`, inerte : il installerait l'app Tauri),
-   zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier de config partagé avec
-   Tauri (`<config>` : `keybindings.json`, `mcp.toml`, `agents.toml` sont lus dans le dossier de données GPUI), service
-   du trousseau, installateurs, remesure de l'ADR 0006, puis réécriture de `docs/book` (mémoire
-   `mdbook-rewrite-after-migration` : seulement quand toute la migration est finie).
+**Banc SSH de test** (jamais les vrais hôtes, clés, `~/.ssh` ou agent de l'auteur) : `D:\DEV\_build\scratch\ssh-home\`
+(sshd de Git pour Windows sur 127.0.0.1:22422, `sshd/sshd_config`, clés jetables, `.ssh/config` avec l'alias
+`scratchhost`, `IdentityAgent none`). Lancer `/usr/bin/sshd -D -e -f …/sshd/sshd_config` en arrière-plan, l'app avec
+`shot.ps1 -userprofile D:\DEV\_build\scratch\ssh-home -data D:\DEV\_build\scratch\ssh-home\data`, arrêter sshd par son PID
+(`sshd/sshd.pid`). `ssh-home\bin` contient `rg` et `git` en enveloppes qui rendent des chemins POSIX (Git pour Windows
+répond `D:/x` là où un hôte Linux répond `/d/x`).
+
+**Non fait, limite de la plateforme :** transition de survol de 150 ms et `scale(0.96)` (GPUI n'a ni transition sur
+`hover` ni transformation des `div`).
+
+## 8. Reste à faire (état au 2026-12-11)
+
+Les `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des limites notées. Les plus visibles :
+
+1. **Agents et changements extérieurs** : `agents::outside::project_changed` n'est pas porté (il faut l'enregistrement
+   des écritures du cœur, `RecordingFs` / `Written`, absent de l'app GPUI).
+2. **Vue unifiée du diff** en lecture seule (Tauri en édite le nouveau côté).
+3. **Remise du texte au cœur** (`sync_now`) : 16 à 18 ms à 9,7 Mo sur le fil de l'interface après chaque pause de frappe ;
+   à rendre incrémentale seulement si un fichier plus gros l'exige.
+4. **Étape 4 (livraison), décisions de l'auteur** : programme de mise à jour (`settings/updates.rs`, inerte : il
+   installerait l'app Tauri), zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier
+   de config partagé avec Tauri (`keybindings.json`, `mcp.toml`, `agents.toml` lus dans le dossier de données GPUI),
+   service du trousseau, installateurs, remesure de la RAM de l'ADR 0006, retrait de `src-tauri` / `ui` après validation,
+   puis réécriture de `docs/book` (mémoire `mdbook-rewrite-after-migration`).
 
 ## 9. À signaler à l'auteur au rapport final (ce qu'il doit regarder)
 
@@ -353,8 +372,11 @@ manquantes. Les plus visibles :
   décider si on le garde dans le dépôt.
 - **Ses données dans l'instance Tauri de référence :** elle utilise son vrai dossier de données. Pendant les tests, `crates\core`
   a été ouvert et un projet de test non approuvé a été ouvert puis retiré de ses projets récents. Sa disposition a pu changer.
-- **Entrées inertes :** il en reste peu (menu du diff : couper/copier/coller/rechercher ; Copier la sélection des sorties ;
-  mises à jour de l'app ; zoom). Les autres `shortcut:` (~75) sont des limites notées.
+- **Entrées inertes :** mises à jour de l'app et zoom. Les autres `shortcut:` sont des limites notées.
+- **Confiance des projets SSH (cœur, `2142785`) :** corrigée aussi pour Tauri, mais vérifiée dans l'app GPUI seulement
+  (l'instance Tauri utilise les vraies données). Les liens symboliques sur l'hôte ne sont pas résolus (`shortcut:`).
+- **Serveurs de langage sur un hôte SSH :** câblés comme Tauri, pas vus démarrer (pas de rust-analyzer sur l'hôte de test).
+- **Watcher :** la libération à la fermeture d'une fenêtre est couverte par un test, pas vue dans l'app.
 - **Flou d'arrière-plan :** absent, GPUI n'a pas de flou d'arrière-plan.
 - **Erreurs de commit :** l'amend de `13b8cbd` (non poussé) et le commit `3f2f09b`, qui retire deux fichiers parasites.
 - **Liaison de touche :** la liaison Ctrl+² est une chaîne `.leak()` (fuite unique, voulue).
