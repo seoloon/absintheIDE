@@ -27,7 +27,14 @@ pub struct Place {
 impl Place {
     /// Reads the disk (resolves links): call it off async threads, then ask `Trust::covers` (no disk).
     pub fn of(p: &Path) -> Place {
-        Place { logical: text(&crate::project::normalize(p)), canonical: std::fs::canonicalize(p).ok().map(|c| text(&c)) }
+        let logical = text(&crate::project::normalize(p));
+        // A folder on an SSH host (`/@ssh/<host>/…`) is not on this disk: its path is the place.
+        // shortcut: links on the host are not resolved (one more round trip per check), resolve them over SFTP if a
+        // linked folder on a host ever needs telling apart.
+        if crate::host::split_virtual(&crate::project::normalize(p)).is_some() {
+            return Place { canonical: Some(logical.clone()), logical };
+        }
+        Place { logical, canonical: std::fs::canonicalize(p).ok().map(|c| text(&c)) }
     }
 
     /// Its path as written only (no disk): an entry not resolved yet, which covers nothing.
@@ -47,7 +54,8 @@ fn text(p: &Path) -> String {
     while s.len() > 1 && s.ends_with('/') {
         s.pop();
     }
-    if cfg!(windows) { s.to_lowercase() } else { s }
+    // A host's POSIX paths keep their case: `/srv/App` and `/srv/app` are two folders there.
+    if cfg!(windows) && crate::host::split_virtual(p).is_none() { s.to_lowercase() } else { s }
 }
 
 /// `p` canonical (links resolved, no `\\?\`): what `Place::of` compares. `p` itself when it cannot be resolved.
@@ -210,6 +218,20 @@ mod tests {
         trust.save(&store).unwrap();
         assert!(resolved(Trust::load(&store)).is_trusted(&project), "kept");
         assert!(trust.revoke(&project) && !trust.is_trusted(&project));
+    }
+
+    #[test]
+    fn a_folder_on_an_ssh_host_can_be_trusted() {
+        let root = crate::host::virtual_path("vps", "/srv/App").unwrap();
+        let mut trust = Trust::default();
+        assert!(!trust.is_trusted(&root), "restricted until trusted");
+        assert!(trust.grant(&root) && trust.is_trusted(&root) && trust.is_trusted(&root.join("crates")));
+        assert!(!trust.is_trusted(&crate::host::virtual_path("vps", "/srv/app").unwrap()), "the host's paths keep their case");
+        assert!(!trust.is_trusted(&crate::host::virtual_path("other", "/srv/App").unwrap()), "another host");
+        assert!(!trust.is_trusted(&root.join("..").join("..").join("..").join("..")), "`..` cannot leave the host");
+        let loaded = std::sync::Mutex::new(Trust { places: trust.trusted.iter().map(|p| Place::written(p)).collect(), ..trust.clone() });
+        assert!(Trust::resolve_pending(&loaded) && loaded.lock().unwrap().is_trusted(&root), "resolved after a restart");
+        assert!(trust.revoke(&root) && !trust.is_trusted(&root));
     }
 
     #[test]
