@@ -83,6 +83,7 @@ pub struct RemotePty {
 }
 
 struct Term {
+    ws: WorkspaceId,
     writer: Mutex<Box<dyn Write + Send>>,
     resize: Box<dyn Fn(u16, u16) -> Result<(), String> + Send + Sync>,
     child: Mutex<Box<dyn PtyChild>>,
@@ -261,7 +262,7 @@ impl Terminals {
         std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader, observer)).map_err(|e| e.to_string())?;
         let master = Mutex::new(pair.master);
         let resize = Box::new(move |cols, rows| master.lock().unwrap().resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string()));
-        let term = Term { writer: Mutex::new(writer), resize, child: Mutex::new(Box::new(LocalChild(child))), shared, shell, kind, dir: cwd.to_path_buf() };
+        let term = Term { ws, writer: Mutex::new(writer), resize, child: Mutex::new(Box::new(LocalChild(child))), shared, shell, kind, dir: cwd.to_path_buf() };
         self.map.lock().unwrap().insert(id, Arc::new(term));
         Ok(id)
     }
@@ -276,7 +277,7 @@ impl Terminals {
         let for_reader = shared.clone();
         let reader = pty.reader;
         std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader_loop(reader, for_reader, observer)).map_err(|e| e.to_string())?;
-        let term = Term { writer: Mutex::new(pty.writer), resize: pty.resize, child: Mutex::new(pty.child), shared, shell, kind: launch::ShellKind::Other, dir: dir.to_path_buf() };
+        let term = Term { ws, writer: Mutex::new(pty.writer), resize: pty.resize, child: Mutex::new(pty.child), shared, shell, kind: launch::ShellKind::Other, dir: dir.to_path_buf() };
         self.map.lock().unwrap().insert(id, Arc::new(term));
         Ok(id)
     }
@@ -420,6 +421,11 @@ impl Terminals {
         Ok(self.get(id)?.shared.0.lock().unwrap().total)
     }
 
+    /// The terminals of project `ws`, its tasks' among them.
+    pub fn of(&self, ws: WorkspaceId) -> Vec<TermId> {
+        self.map.lock().unwrap().iter().filter(|(_, t)| t.ws == ws).map(|(id, _)| *id).collect()
+    }
+
     /// Those of `ids` whose shell is running a command: closing would stop it (`runs_command`). One process-table
     /// refresh for all of them. Blocking (tens of ms): call from a blocking task.
     pub fn running_children(&self, ids: &[TermId]) -> Vec<TermId> {
@@ -552,6 +558,7 @@ mod tests {
         assert!(String::from_utf8_lossy(&got).contains("absinthe-ok"), "got: {:?}", String::from_utf8_lossy(&got));
         assert!(terms.bytes(id).unwrap() > 0);
         assert!(seen_rx.try_iter().sum::<usize>() > 0, "the observer saw the output");
+        assert_eq!((terms.of(WorkspaceId(1)), terms.of(WorkspaceId(2))), (vec![id], vec![]), "each project its terminals");
         terms.kill(id);
         assert!(terms.bytes(id).is_err(), "killed terminal is forgotten");
     }

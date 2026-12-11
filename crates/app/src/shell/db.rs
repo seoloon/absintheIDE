@@ -699,10 +699,11 @@ impl Project {
     }
 
     pub fn env_apply(&self, file: String, variable: String, value: String) -> impl std::future::Future<Output = Result<(), String>> + use<> {
-        let path = self.env_path(&file);
+        let (path, written) = (self.env_path(&file), self.shell.written.clone());
         self.db_task(blocking(move || {
             let path = path?;
             let edit = absinthe_db::envfile::set(read_env(&path)?.as_deref(), &variable, &value)?;
+            written.record(&path);
             std::fs::write(&path, edit.after).map_err(|e| e.to_string())
         }))
     }

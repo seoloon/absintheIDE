@@ -9,7 +9,7 @@ use std::time::Duration;
 use absinthe_core::document::{DiskChange, DocId, DocSnapshot};
 use absinthe_core::host::split_virtual;
 use absinthe_core::ids::WorkspaceId;
-use absinthe_core::watch::{is_noise, Debouncer, Instant};
+use absinthe_core::watch::{is_git_signal, is_noise, Debouncer, Instant};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use notify::{RecursiveMode, Watcher as _};
 
@@ -156,7 +156,7 @@ impl Project {
 
     /// Groups the paths into bursts and hands each to the project's windows. Ends when the source (and so the sender) goes.
     fn pump(&self, mut rx: tokio::sync::mpsc::UnboundedReceiver<PathBuf>) {
-        let (shell, ws) = (self.shell.clone(), self.workspace);
+        let (shell, ws, root) = (self.shell.clone(), self.workspace, self.root.clone());
         self.shell.rt.spawn(async move {
             let mut d = Debouncer::new(Duration::from_millis(100));
             // One timer for the whole loop: a sleep re-created each pass never fires under a steady stream of events.
@@ -170,6 +170,11 @@ impl Project {
                     },
                     _ = tick.tick() => {
                         if let Some(batch) = d.take_ready(Instant::now()) {
+                            let files: Vec<PathBuf> = batch.iter().filter(|p| !is_git_signal(p)).cloned().collect();
+                            if !files.is_empty() {
+                                let (shell, root) = (shell.clone(), root.clone());
+                                tokio::spawn(async move { shell.changed_outside(ws, &root, &files).await });
+                            }
                             let mut all = shell.watches.all.lock().unwrap();
                             if let Some(w) = all.get_mut(&ws) {
                                 w.windows.retain(|_, tx| tx.unbounded_send(batch.clone()).is_ok());

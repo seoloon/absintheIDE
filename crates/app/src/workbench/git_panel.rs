@@ -316,14 +316,18 @@ impl GitPanel {
             let (wb, root, path) = (this.clone(), root.to_path_buf(), path.clone());
             items.push(
                 Entry::item(tr!("changesList.add_to_gitignore"), move |window, cx| {
-                    // `gitIgnore`: the path, anchored at the repository's root, at the end of its `.gitignore`.
-                    let file = root.join(".gitignore");
-                    let before = std::fs::read_to_string(&file).unwrap_or_default();
-                    let sep = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
-                    match std::fs::write(&file, format!("{before}{sep}/{path}\n")) {
-                        Ok(()) => drop(wb.update(cx, |w, cx| w.read_git(cx))),
-                        Err(e) => dialog::fail(e.to_string(), window, cx),
-                    }
+                    let Ok(project) = wb.update(cx, |w, _| w.project.clone()) else { return };
+                    let (wb, ignoring) = (wb.clone(), project.git_ignore(root.clone(), path.clone()));
+                    window
+                        .spawn(cx, async move |cx| {
+                            let done = ignoring.await;
+                            wb.update_in(cx, |w, window, cx| match done {
+                                Ok(()) => w.read_git(cx),
+                                Err(e) => dialog::fail(e, window, cx),
+                            })
+                            .ok();
+                        })
+                        .detach();
                 })
                 .icon(IconName::EyeOff),
             );

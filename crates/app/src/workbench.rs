@@ -661,8 +661,6 @@ impl Workbench {
         if batch.is_empty() {
             return;
         }
-        // shortcut: an agent's session in a turn is not told of the changes made outside it (Tauri's
-        // `agents::outside::project_changed`, which needs the core's own writes recorded); port it with that record.
         if let Some(explorer) = self.explorer.borrow().as_ref().and_then(|(_, e)| e.upgrade()) {
             explorer.update(cx, |e, cx| e.files_changed(&batch, cx));
         }

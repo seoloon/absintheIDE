@@ -32,6 +32,7 @@ pub use agents::{mcp_project_scope, AgentEvent, AgentsError, Answer};
 pub mod db;
 mod cargo;
 mod ssh;
+mod outside;
 mod watch;
 pub mod plugins;
 pub use watch::{is_dep_file, is_manifest, Watching};
@@ -151,6 +152,8 @@ impl EditHandler for NoEdits {
 pub struct Shell {
     rt: tokio::runtime::Runtime,
     pub fs: Arc<dyn Fs>,
+    /// What `fs` wrote lately (`outside.rs`): the rest, an agent or another program did.
+    written: Arc<outside::Written>,
     /// This machine and the SSH hosts connected so far: `fs` sends each path to its own.
     hosts: Arc<Hosts>,
     pub store: Store,
@@ -183,6 +186,24 @@ pub struct Shell {
     pub secrets: Arc<crate::secrets::Secrets>,
     /// The open projects' file watchers (`watch.rs`).
     watches: watch::Watches,
+}
+
+/// `existing` (a `.gitignore`, any bytes) with `line` appended, in the file's line ending, and nothing else changed.
+fn with_line(existing: &[u8], line: &str) -> Vec<u8> {
+    let eol: &[u8] = if existing.windows(2).any(|w| w == b"\r\n") { b"\r\n" } else { b"\n" };
+    let mut out = existing.to_vec();
+    if !out.is_empty() && !out.ends_with(b"\n") {
+        out.extend_from_slice(eol);
+    }
+    out.extend_from_slice(line.as_bytes());
+    out.extend_from_slice(eol);
+    out
+}
+
+/// `path` as a `.gitignore` line matching only it: anchored at the root, its special characters escaped.
+fn ignore_line(path: &str) -> String {
+    let escaped: String = path.chars().flat_map(|c| if "\\*?[]!#".contains(c) { vec!['\\', c] } else { vec![c] }).collect();
+    format!("/{escaped}")
 }
 
 /// `TaskOutcome`: the task's terminal and name, or a `run.toml` configuration to show before it runs.
@@ -235,7 +256,8 @@ impl Shell {
         let store = Store::new(data_dir.clone());
         let trust = Arc::new(Mutex::new(Trust::load(&store)));
         let hosts = Hosts::new();
-        let fs: Arc<dyn Fs> = Arc::new(RoutingFs(hosts.clone()));
+        let written = Arc::new(outside::Written::default());
+        let fs: Arc<dyn Fs> = Arc::new(outside::RecordingFs { inner: RoutingFs(hosts.clone()), written: written.clone() });
         // The servers the installer ships live beside the executable; without them the ones on PATH are used.
         let bundled = std::env::var_os("ABSINTHE_SERVERS_DIR")
             .map(PathBuf::from)
@@ -257,7 +279,7 @@ impl Shell {
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() } }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)), watches: Default::default() });
+        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)), watches: Default::default() });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -894,6 +916,21 @@ impl Project {
             (repo.stashes().await.unwrap_or_default(), repo.worktrees().await.unwrap_or_default())
         });
         async move { reading.await.unwrap_or_default() }
+    }
+
+    /// « Ajouter au .gitignore » (`git_ignore`): `path` at the end of the `.gitignore` of the repository at `root`.
+    pub fn git_ignore(&self, root: PathBuf, path: String) -> impl std::future::Future<Output = Result<(), String>> + use<> {
+        let fs = self.shell.fs.clone();
+        let running = self.shell.spawn(async move {
+            let file = root.join(".gitignore");
+            let existing = match fs.read(&file).await {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                Err(e) => return Err(format!(".gitignore : {e}")),
+            };
+            fs.write_atomic(&file, &with_line(&existing, &ignore_line(&path))).await.map_err(|e| format!(".gitignore : {e}"))
+        });
+        async move { running.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
     /// « Initialiser un dépôt Git » (`git_init`): `git init` in the project's folder, trusted only.

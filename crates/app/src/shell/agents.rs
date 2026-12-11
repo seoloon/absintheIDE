@@ -569,8 +569,15 @@ impl Project {
             for (file, bytes) in ops {
                 match bytes {
                     Some(bytes) => {
-                        if let Some(dir) = file.parent() {
-                            std::fs::create_dir_all(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
+                        // Through `fs`, one at a time (`apply_files`): recorded as the core's, never said as changed outside.
+                        let mut dirs: Vec<&Path> = file.ancestors().skip(1).take_while(|d| d.starts_with(&root) && *d != root).collect();
+                        dirs.reverse();
+                        for d in dirs {
+                            if let Err(e) = shell.fs.create_dir(d).await
+                                && e.kind() != std::io::ErrorKind::AlreadyExists
+                            {
+                                return Err(format!("{} : {e}", d.display()).into());
+                            }
                         }
                         shell.fs.write_atomic(&file, &bytes).await.map_err(|e| format!("{} : {e}", file.display()))?;
                     }

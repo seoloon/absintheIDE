@@ -88,6 +88,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "apple-native-keyring-store",
+ "async-trait",
  "futures",
  "gpui-kit",
  "jiff 0.2.46",
