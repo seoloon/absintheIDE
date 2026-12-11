@@ -93,6 +93,7 @@ dependencies = [
  "jiff 0.2.46",
  "keyring-core",
  "lsp-types",
+ "notify 8.2.2",
  "nucleo-matcher",
  "reqwest",
  "semver",

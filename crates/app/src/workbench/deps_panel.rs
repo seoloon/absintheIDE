@@ -185,11 +185,15 @@ impl DepsPanel {
     }
 
     /// Lists the dependencies (no network), with what the last check found.
-    // shortcut: listed when the panel opens and on « Actualiser », not yet again when a manifest or a lockfile changes.
     fn load(&mut self, cx: &mut Context<Self>) {
-        let Some(project) = self.project(cx) else { return };
         self.loading = true;
         cx.notify();
+        self.relist(cx);
+    }
+
+    /// Listed again without the loading state: a manifest or a lockfile changed (`deps::on_changes`).
+    pub(super) fn relist(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.project(cx) else { return };
         let listing = project.deps_list();
         cx.spawn(async move |this, cx| {
             let found = listing.await;

@@ -391,11 +391,16 @@ pub struct Workbench {
     _ssh: Option<Task<()>>,
     /// The last write that failed and why (`GitBanner`): cleared by the next write or « Fermer ».
     git_failure: Option<(GitOp, absinthe_git::errors::GitError)>,
-    /// The repository's status (branch, upstream, changes): at the start and each time the window comes back to front.
+    /// The repository's status (branch, upstream, changes): at the start, after each burst of the project's changes
+    /// and each write.
     pub(super) git: Option<absinthe_git::status::Status>,
     /// Its branches, read with it (the branch menu shows them as they were then).
     branches: Vec<absinthe_git::refs::Branch>,
-    _git: Subscription,
+    /// A read under way, and whether another was asked meanwhile (read once more after it, as Tauri's refresher).
+    git_reading: bool,
+    git_stale: bool,
+    /// The project's files watched while the window lives, and the task that takes their changes.
+    _watch: (crate::shell::Watching, Task<()>),
     /// (errors, warnings) of the project, for the status bar.
     counts: (usize, usize),
     _counting: Task<()>,
@@ -471,17 +476,7 @@ impl Workbench {
         skin.set_close_button_visible(true, cx);
         skin.set_split_divider_line_visible(false, cx);
         let profile: Profile = cx.new(|_| None);
-        let detecting = project.detect();
-        let filling = profile.downgrade();
-        cx.spawn(async move |_, cx| {
-            if let Some(found) = detecting.await {
-                filling.update(cx, |p, cx| {
-                    *p = Some(found);
-                    cx.notify();
-                }).ok();
-            }
-        })
-        .detach();
+        detect(&project, &profile, cx);
         let editors = Editors::default();
         let weak = cx.weak_entity();
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
@@ -519,9 +514,13 @@ impl Workbench {
                 }
             }
         });
-        let git = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
-            if window.is_window_active() {
-                this.read_git(cx);
+        let (watching, mut changes) = project.watch();
+        let following = cx.spawn_in(window, async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(batch) = changes.next().await {
+                if this.update_in(cx, |this, window, cx| this.files_changed(batch, window, cx)).is_err() {
+                    break;
+                }
             }
         });
         cx.observe(&profile, |_, _, cx| cx.notify()).detach();
@@ -582,7 +581,7 @@ impl Workbench {
                 }
             })
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), _git: git, counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -612,6 +611,10 @@ impl Workbench {
     }
 
     fn read_git(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.git_reading, true) {
+            self.git_stale = true;
+            return;
+        }
         let reading = self.project.git_status();
         let shell = self.project.shell().clone();
         let remote = absinthe_core::host::split_virtual(&self.project.root).is_some();
@@ -638,6 +641,60 @@ impl Workbench {
                     }
                     this.git = status;
                     cx.notify();
+                }
+                this.git_reading = false;
+                if std::mem::take(&mut this.git_stale) {
+                    this.read_git(cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// A burst of changes of the project's files (`pump` of Tauri's watcher): what shows them reads them again.
+    fn files_changed(&mut self, mut batch: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        use absinthe_core::watch::is_git_signal;
+        // Any change may change the Git status; the git dir's own only that.
+        self.read_git(cx);
+        batch.retain(|p| !is_git_signal(p));
+        if batch.is_empty() {
+            return;
+        }
+        // shortcut: an agent's session in a turn is not told of the changes made outside it (Tauri's
+        // `agents::outside::project_changed`, which needs the core's own writes recorded); port it with that record.
+        if let Some(explorer) = self.explorer.borrow().as_ref().and_then(|(_, e)| e.upgrade()) {
+            explorer.update(cx, |e, cx| e.files_changed(&batch, cx));
+        }
+        if batch.iter().any(|p| crate::shell::is_manifest(p)) {
+            detect(&self.project, &self.profile, cx);
+            self.read_runs(cx);
+        }
+        if batch.iter().any(|p| crate::shell::is_dep_file(p)) {
+            if let Some(deps) = self.deps_panel.borrow().as_ref().and_then(|(_, p)| p.upgrade()) {
+                // It reads the workbench, which is being updated here.
+                cx.defer(move |cx| deps.update(cx, |d, cx| d.relist(cx)));
+            }
+        }
+        self.routes_changed(window, cx);
+        // The open documents: what is typed reaches them first, then they take their files, then the editors show them.
+        let editors: Vec<Entity<EditorPanel>> = batch.iter().filter_map(|p| self.editor_of(p)).collect();
+        let diffs: Vec<Entity<diff_panel::DiffPanel>> = self.diffs.borrow().iter().filter_map(|(_, d)| d.upgrade()).collect();
+        for e in &editors {
+            e.update(cx, |e, cx| e.sync_now(cx));
+        }
+        for d in &diffs {
+            d.update(cx, |d, cx| d.sync_bound(cx));
+        }
+        let reading = self.project.disk_changes(batch.clone());
+        cx.spawn_in(window, async move |_, cx| {
+            reading.await;
+            cx.update(|window, cx| {
+                for e in editors {
+                    e.update(cx, |e, cx| e.from_disk(window, cx));
+                }
+                for d in diffs {
+                    d.update(cx, |d, cx| d.from_disk(&batch, window, cx));
                 }
             })
             .ok();
@@ -1861,6 +1918,22 @@ pub struct Benches(pub HashMap<AnyWindowHandle, WeakEntity<Workbench>>);
 impl Global for Benches {}
 
 /// The workbench of `window` (an invalid handle in a window without one).
+/// Detects the project's profile (« Projet détecté », the run menu), the newer detection replacing the shown one.
+fn detect(project: &Project, profile: &Profile, cx: &mut App) {
+    let (detecting, filling) = (project.detect(), profile.downgrade());
+    cx.spawn(async move |cx| {
+        if let Some(found) = detecting.await {
+            filling
+                .update(cx, |p, cx| {
+                    *p = Some(found);
+                    cx.notify();
+                })
+                .ok();
+        }
+    })
+    .detach();
+}
+
 pub fn of_window(window: &Window, cx: &App) -> WeakEntity<Workbench> {
     cx.try_global::<Benches>().and_then(|b| b.0.get(&window.window_handle()).cloned()).unwrap_or_else(WeakEntity::new_invalid)
 }

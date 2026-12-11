@@ -32,7 +32,9 @@ pub use agents::{mcp_project_scope, AgentEvent, AgentsError, Answer};
 pub mod db;
 mod cargo;
 mod ssh;
+mod watch;
 pub mod plugins;
+pub use watch::{is_dep_file, is_manifest, Watching};
 pub use ssh::{ssh_alias, HostState, Inspect as SshInspect, SshAsk};
 pub use cargo::{cargo_dir, command_line as cargo_line, push_capped as push_cargo_output, CargoEvent};
 
@@ -179,6 +181,8 @@ pub struct Shell {
     plugins: plugins::Plugins,
     /// The system's credential store: agents' API keys, MCP servers' values, database passwords, plugins' secrets.
     pub secrets: Arc<crate::secrets::Secrets>,
+    /// The open projects' file watchers (`watch.rs`).
+    watches: watch::Watches,
 }
 
 /// `TaskOutcome`: the task's terminal and name, or a `run.toml` configuration to show before it runs.
@@ -253,7 +257,7 @@ impl Shell {
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() } }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)) });
+        let shell = Arc::new(Self { rt, fs, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)), watches: Default::default() });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -266,9 +270,7 @@ impl Shell {
         let workspace = self.app.lock().unwrap().open_workspace(root.clone());
         let name = root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned());
         let opened_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        // A failure to remember the project must not stop it from opening.
-        // shortcut: no file watcher, local or remote (Tauri's `watch_remote` polls the host): nothing here would take its
-        // changes (explorer, Git, open documents); start `absinthe_remote::watch::spawn` with the local watcher's port.
+        // A failure to remember the project must not stop it from opening. Its windows watch its files (`Project::watch`).
         // A remote project is remembered by its address (`ssh://alias/path`), not its core path.
         let _ = self.store.push_recent(RecentProject { path: ProjectUri::from_path(&root).to_string(), name: name.clone(), opened_at, folder: None });
         Project { shell: self.clone(), workspace, root, name }
@@ -1065,20 +1067,25 @@ impl Project {
             let base = d.version();
             let before = self.breakpoints_before(&d.path, d.rope());
             let _ = d.push(base, vec![Update { client_id: "gpui".into(), changes }]);
-            if let Some(before) = before {
-                let accepted: Vec<Value> = d.pull(base).unwrap_or_default().into_iter().map(|u| u.changes).collect();
-                self.breakpoints_follow(&d.path.clone(), before, &accepted);
-            }
-            // Under the lock that accepted the change: servers get changes in the order the document took them.
-            if let Some(keys) = self.shell.doc_servers.lock().unwrap().get(&(self.workspace, doc)) {
-                let changes: Vec<Value> = d.pull(base).unwrap_or_default().into_iter().map(|u| u.changes).collect();
-                for k in keys {
-                    self.shell.lsp.change(k, &d.path, d.version(), changes.clone(), d.rope().clone());
-                }
-            }
-            self.shell.lsp.forget_cargo_diagnostics(&d.path);
+            self.followed(doc, d, base, before);
         }
         d.is_dirty()
+    }
+
+    /// The document took changes since version `since` (typed, or its file's): its breakpoints follow, its servers are
+    /// told, Cargo's diagnostics of the older text go. Called under the lock that accepted them: servers get changes in
+    /// the order the document took them.
+    fn followed(&self, doc: DocId, d: &absinthe_core::document::Document, since: u64, before: Option<absinthe_core::changeset::Rope>) {
+        let changes: Vec<Value> = d.pull(since).unwrap_or_default().into_iter().map(|u| u.changes).collect();
+        if let Some(before) = before {
+            self.breakpoints_follow(&d.path, before, &changes);
+        }
+        if let Some(keys) = self.shell.doc_servers.lock().unwrap().get(&(self.workspace, doc)) {
+            for k in keys {
+                self.shell.lsp.change(k, &d.path, d.version(), changes.clone(), d.rope().clone());
+            }
+        }
+        self.shell.lsp.forget_cargo_diagnostics(&d.path);
     }
 
     /// Writes the document to its file, unless the file changed on disk meanwhile. `Ok(false)`: refused (conflict).

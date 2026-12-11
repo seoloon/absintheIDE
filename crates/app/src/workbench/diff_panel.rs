@@ -424,7 +424,7 @@ fn narrowed(old: &str, new: &str) -> Option<(Range<usize>, Range<usize>)> {
 }
 
 /// `text` put in the editor as the one edit `narrowed` gives (Ctrl+Z undoes it), the selection kept where it was.
-fn put(state: &Entity<EditorState>, text: &str, window: &mut Window, cx: &mut App) {
+pub(crate) fn put(state: &Entity<EditorState>, text: &str, window: &mut Window, cx: &mut App) {
     state.update(cx, |s, cx| {
         let old = s.value();
         let Some((r, n)) = narrowed(&old, text) else { return };
@@ -723,6 +723,30 @@ impl DiffPanel {
         let (Some(bound), Some(project), Some(p)) = (self.bound[i].as_mut(), &self.project, &self.panes) else { return };
         bound.syncing = None;
         bound.dirty = project.set_text(bound.doc, &p.get(pane_of(i)).read(cx).value());
+        cx.notify();
+    }
+
+    /// The working copies' typed text given to their documents now (before their files are read again).
+    pub(crate) fn sync_bound(&mut self, cx: &mut Context<Self>) {
+        for i in 0..2 {
+            if self.bound[i].as_ref().is_some_and(|b| b.syncing.is_some()) {
+                self.sync_now(i, cx);
+            }
+        }
+    }
+
+    /// Files changed on disk, their documents told (`Project::disk_changes`): a working copy without its editor tab
+    /// shows the text reloaded there (with one, it follows the tab).
+    pub(crate) fn from_disk(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(p), Some(project)) = (&self.panes, &self.project) else { return };
+        for i in 0..2 {
+            let Some(bound) = self.bound[i].as_mut().filter(|b| b.editor().is_none() && b.syncing.is_none() && paths.contains(&b.path)) else { continue };
+            let Some(snap) = project.doc_snapshot(bound.doc) else { continue };
+            if !snap.dirty && !snap.conflict {
+                put(p.get(pane_of(i)), &snap.text, window, cx);
+            }
+            bound.dirty = snap.dirty;
+        }
         cx.notify();
     }
 

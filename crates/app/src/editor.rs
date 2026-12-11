@@ -97,6 +97,8 @@ pub struct EditorPanel {
     path: PathBuf,
     name: SharedString,
     dirty: bool,
+    /// The file changed on disk while the text had unsaved changes: the banner asks which version to keep.
+    conflict: bool,
     state: Entity<EditorState>,
     _change: Subscription,
     /// Shows the servers' diagnostics of this file as they come.
@@ -393,7 +395,7 @@ impl EditorPanel {
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
         let signature = attach_servers(&state, &project, path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, path, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, conflict: snapshot.conflict, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -515,6 +517,7 @@ impl EditorPanel {
                 this.doc = Some(snapshot.id);
                 this.shared_doc.set(Some(snapshot.id));
                 this.dirty = snapshot.dirty;
+                this.conflict = snapshot.conflict;
                 this.line_ending = snapshot.line_ending;
                 this.state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
                 // Setting the text is not an edit: the document is as the file is.
@@ -527,7 +530,7 @@ impl EditorPanel {
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
         let signature = attach_servers(&state, &project, &path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, &path, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, conflict: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -561,15 +564,62 @@ impl EditorPanel {
         let save = self.project.save(doc);
         cx.spawn(async move |this, cx| {
             let ok = matches!(save.await, Some(Ok(true)));
-            if ok {
-                this.update(cx, |this, cx| {
+            // Refused: the file changed meanwhile, the banner says so.
+            this.update(cx, |this, cx| {
+                if ok {
                     this.dirty = false;
-                    cx.notify();
-                })
-                .ok();
-            }
+                }
+                this.read_conflict(cx);
+                cx.notify();
+            })
+            .ok();
             ok
         })
+    }
+
+    fn read_conflict(&mut self, cx: &mut Context<Self>) {
+        let conflict = self.doc.and_then(|d| self.project.doc_snapshot(d)).is_some_and(|s| s.conflict);
+        if conflict != self.conflict {
+            self.conflict = conflict;
+            cx.notify();
+        }
+    }
+
+    /// Its file changed on disk (the watcher), the core's document already told (`Project::disk_changes`): a text
+    /// reloaded there is shown (one edit, the cursor kept), unless keys typed meanwhile are not in the document yet.
+    pub(crate) fn from_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(snap) = self.doc.and_then(|d| self.project.doc_snapshot(d)) else { return };
+        if !snap.dirty && !snap.conflict && self.syncing.is_none() {
+            crate::workbench::diff_panel::put(&self.state, &snap.text, window, cx);
+            self.dirty = false;
+        }
+        self.line_ending = snap.line_ending;
+        self.conflict = snap.conflict;
+        cx.notify();
+    }
+
+    /// « Garder ma version » / « Recharger depuis le disque ».
+    fn resolve(&mut self, keep_mine: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_now(cx);
+        let Some(doc) = self.doc else { return };
+        let resolving = self.project.resolve_conflict(doc, keep_mine);
+        cx.spawn_in(window, async move |this, cx| {
+            let done = resolving.await;
+            this.update_in(cx, |this, window, cx| {
+                match done {
+                    Err(e) => crate::ui::dialog::fail(e, window, cx),
+                    Ok(()) if keep_mine => {}
+                    Ok(()) => this.from_disk(window, cx),
+                }
+                this.read_conflict(cx);
+                if let Some(s) = this.doc.and_then(|d| this.project.doc_snapshot(d)) {
+                    this.dirty = s.dirty;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// A server's edits of this file, applied as the user's own (Ctrl+Z undoes them).
@@ -897,6 +947,20 @@ impl Render for EditorPanel {
                     key_at.set(Some(std::time::Instant::now()));
                     cx.notify();
                 }))
+            })
+            .when(self.conflict, |s| {
+                use crate::ui::{button, Variant};
+                use absinthe_i18n::tr;
+                s.child(
+                    div().m_2().flex_shrink_0().child(
+                        crate::ui::banner(tr!("editorPanel.the_file_changed_on_disk"), cx).child(
+                            h_flex()
+                                .gap_2()
+                                .child(button("keep-mine", tr!("editorPanel.keep_my_version"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| this.resolve(true, window, cx))))
+                                .child(button("reload-disk", tr!("editorPanel.reload_from_disk"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| this.resolve(false, window, cx)))),
+                        ),
+                    ),
+                )
             })
             .child(crumbs)
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.

@@ -62,6 +62,13 @@ impl Workbench {
         }
     }
 
+    /// The project's files changed: the open panel reads the routes again.
+    pub(super) fn routes_changed(&self, window: &Window, cx: &mut App) {
+        if let Some(p) = self.routes_panel(window, cx).and_then(|(_, p)| p.upgrade()) {
+            p.update(cx, |p, cx| p.files_changed(cx));
+        }
+    }
+
     pub(super) fn routes_shown(&self, window: &Window, cx: &mut App) -> bool {
         self.routes_panel(window, cx).and_then(|(_, p)| p.upgrade()).is_some_and(|p| p.read(cx).shown)
     }
@@ -91,9 +98,15 @@ impl RoutesPanel {
         this
     }
 
+    /// Pages added, renamed or deleted (the watcher): read again once the changes stop for 300 ms.
+    pub(super) fn files_changed(&mut self, cx: &mut Context<Self>) {
+        self._loading = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+            this.update(cx, |this, cx| this.load(cx)).ok();
+        }));
+    }
+
     /// `next_routes`: the apps (folders with a `next.config.*`) and their pages, read off the UI.
-    // shortcut: read when the panel shows and on « Actualiser »; Tauri also reads again after the project's files
-    // change (`fsChanged`), which the GPUI app does not watch yet. Follow the watcher's events when it comes.
     fn load(&mut self, cx: &mut Context<Self>) {
         let root = self.project.root.clone();
         let scanning = self.project.shell().spawn(async move { tokio::task::spawn_blocking(move || absinthe_project::next_routes::scan(&root)).await });

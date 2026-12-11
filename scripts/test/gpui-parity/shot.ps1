@@ -11,8 +11,11 @@ if ($keys) { Send $keys; Start-Sleep 1 }
 # clicks: "x,y;r:x,y;m:x,y;w:x,y,n;t:text" in client pixels (r: right button, m: move only, then wait for tooltips; w: n wheel
 # notches down at x,y, up when n < 0; h: the same sideways, right when n > 0; t: types text, {ENTER} etc. as Send does; close: WM_CLOSE;
 # d:x1,y1,x2,y2 drags; dc:x,y / tc:x,y double / triple click; u:text types text as characters (WM_CHAR: capitals and
-# `/` survive, unlike t:))
+# `/` survive, unlike t:); x:command runs a PowerShell command while the app runs (no `;` in it: put several in a
+# script), then waits 1.5 s; s:name takes a capture now (the last one is still -name's)
 foreach ($c in ($clicks -split ';' | Where-Object { $_ })) {
+  if ($c.StartsWith('x:')) { Invoke-Expression $c.Substring(2) | Out-Null; Start-Sleep -Milliseconds 1500; continue }
+  if ($c.StartsWith('s:')) { Shot $c.Substring(2); continue }
   if ($c -eq 'close') { [WN]::PostMessage((Get-UiWindow), 0x10, [IntPtr]0, [IntPtr]0) | Out-Null; Start-Sleep -Milliseconds 900; continue }
   if ($c.StartsWith('u:')) { $h = Get-UiWindow; foreach ($ch in $c.Substring(2).ToCharArray()) { [WN]::PostMessage($h, 0x102, [IntPtr][int]$ch, [IntPtr]1) | Out-Null; Start-Sleep -Milliseconds 25 }; Start-Sleep -Milliseconds 700; continue }
   if ($c.StartsWith('t:')) { Send ($c.Substring(2)); Start-Sleep -Milliseconds 700; continue }

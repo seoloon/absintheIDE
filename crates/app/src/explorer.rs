@@ -361,6 +361,15 @@ impl Explorer {
         .detach();
     }
 
+    /// Changes made outside (the watcher): the folders already read that hold a changed path are read again; the open
+    /// ones stay open.
+    pub fn files_changed(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let dirs: HashSet<PathBuf> = paths.iter().filter_map(|p| p.parent()).filter(|d| self.entries.contains_key(*d)).map(Path::to_path_buf).collect();
+        for dir in dirs {
+            self.load(dir, cx);
+        }
+    }
+
     fn load(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         let read = self.project.read_dir(&dir);
         cx.spawn(async move |this, cx| {
