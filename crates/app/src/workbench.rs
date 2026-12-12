@@ -443,8 +443,8 @@ pub struct Workbench {
     /// The layout write waiting out the burst of changes it follows.
     saving: Option<Task<()>>,
     _layout: Subscription,
-    /// The app's memory (status bar), polled.
-    memory: Option<crate::status::AppMemory>,
+    /// The app's memory (status bar), polled; shared with its tooltip, which follows it while shown.
+    memory: Rc<RefCell<Option<crate::status::AppMemory>>>,
     _memory: Task<()>,
     /// This window's place among its project's windows (`OpenWindows`).
     place: Rc<()>,
@@ -568,12 +568,26 @@ impl Workbench {
         let agents = crate::agents::AgentsView::of(&project, cx);
         let agent_slots = agents::slots_of(window, cx);
         let agents_subs = vec![cx.observe(&agents, |_, _, cx| cx.notify()), cx.subscribe_in(&agents, window, |w, _, ev: &crate::agents::AgentsViewEvent, window, cx| w.on_agents(ev, window, cx))];
+        // What the shell tells this project's windows (a language server restarted for its memory): a notification.
+        let mut notices = project.notices();
+        cx.spawn_in(window, async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(text) = notices.next().await {
+                let told = this.update_in(cx, |_, window, cx| window.push_notification(Notification::warning(text).title(absinthe_i18n::tr!("rs.app.memory.title")).autohide(false), cx));
+                if told.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         // The status bar's memory, every 3 s.
+        let memory = Rc::new(RefCell::new(None));
+        let shared = memory.clone();
         let polling = cx.spawn(async move |this, cx| loop {
             let memory = cx.background_executor().spawn(async { crate::status::app_memory().ok() }).await;
             let alive = this
-                .update(cx, |this, cx| {
-                    this.memory = memory;
+                .update(cx, |_, cx| {
+                    *shared.borrow_mut() = memory;
                     cx.notify();
                 })
                 .is_ok();
@@ -616,7 +630,7 @@ impl Workbench {
                 }
             })
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -1946,6 +1960,7 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::windows::remember_bounds(window, cx);
         let bar = self.title_row(window, cx);
         v_flex()
             .key_context("Workbench")

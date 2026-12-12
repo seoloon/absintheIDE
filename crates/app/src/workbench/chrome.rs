@@ -614,15 +614,17 @@ impl Workbench {
                     .child(item().child(language))
             }))
             .when(width >= px(1100.), |s| s.child(item().child(icon(IconName::Monitor, 14.)).child(format!("{screen} {} {index}/{count}", absinthe_i18n::tr!("statusBar.window")))))
-            .children(self.memory.as_ref().map(|m| {
-                let parts = m.parts.clone();
+            .children(self.memory.borrow().as_ref().map(|m| {
+                let shared = self.memory.clone();
                 button("status-memory")
-                    // `grid-cols-[auto_auto] gap-x-4`: the names, their sizes on the right; then a muted line.
+                    // One line a part: its name on the left, its size on the right; then a muted line. Read as it is drawn, so
+                    // the tooltip follows the polling while shown.
                     .tip_with(ui::Side::Top, move |_, cx| {
-                        let names = v_flex().children(parts.iter().map(|(name, _)| div().child(name.clone())));
-                        let sizes = v_flex().items_end().children(parts.iter().map(|(_, mb)| div().child(absinthe_i18n::tr!("statusBar.mb", mb = mb).to_string())));
+                        let parts = shared.borrow().as_ref().map(|m| m.parts.clone()).unwrap_or_default();
+                        let row = |name: String, mb: u64| h_flex().w_full().gap_6().justify_between().child(name).child(div().font_family("JetBrains Mono").child(absinthe_i18n::tr!("statusBar.mb", mb = mb).to_string()));
                         v_flex()
-                            .child(h_flex().gap_4().items_start().child(names).child(sizes))
+                            .min_w(px(200.))
+                            .children(parts.into_iter().map(|(name, mb)| row(name, mb)))
                             .child(div().mt_1().text_color(cx.theme().muted_foreground).child(absinthe_i18n::tr!("statusBar.private_memory_of_the_application")))
                             .into_any_element()
                     })

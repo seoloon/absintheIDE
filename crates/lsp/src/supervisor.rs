@@ -106,6 +106,8 @@ struct Handle {
     tx: mpsc::UnboundedSender<Cmd>,
     state: Arc<Mutex<LspState>>,
     log: Arc<Log>,
+    /// The running process's id, when it runs on this machine (its memory is watched).
+    pid: Arc<Mutex<Option<u32>>>,
 }
 
 /// A server's stderr and log messages: the last 256 KiB, and the text not yet sent to the windows.
@@ -525,6 +527,12 @@ impl Lsp {
         answer
     }
 
+    /// The running servers that run on this machine, with their process id (`ShellMemory` measures them).
+    pub fn processes(&self) -> Vec<(ServerKey, u32)> {
+        let servers = self.0.servers.lock().unwrap();
+        servers.iter().filter(|(_, h)| matches!(*h.state.lock().unwrap(), LspState::Running { .. })).filter_map(|(k, h)| Some((k.clone(), (*h.pid.lock().unwrap())?))).collect()
+    }
+
     /// The servers running for a project (their root under `root`).
     pub fn running_under(&self, root: &Path) -> Vec<ServerKey> {
         let servers = self.0.servers.lock().unwrap();
@@ -625,6 +633,7 @@ struct Actor {
     rx: mpsc::UnboundedReceiver<Cmd>,
     state: Arc<Mutex<LspState>>,
     log: Arc<Log>,
+    pid: Arc<Mutex<Option<u32>>>,
     mux: Mux,
     clients: HashSet<WindowId>,
     launch_no: u64,
@@ -661,6 +670,7 @@ impl Actor {
         let log = Arc::new(Log { server: key.to_string(), sink: shared.sink.clone(), text: Mutex::default() });
         // Set by each launch (`launch`), which knows whether the project is trusted.
         let mux = Mux::new(MuxConfig { root: key.root.clone(), init_options: Value::Null, settings: Value::Null });
+        let pid = Arc::new(Mutex::new(None));
         let actor = Actor {
             shared,
             key,
@@ -669,6 +679,7 @@ impl Actor {
             rx,
             state: state.clone(),
             log: log.clone(),
+            pid: pid.clone(),
             mux,
             clients: HashSet::new(),
             launch_no: 0,
@@ -688,7 +699,7 @@ impl Actor {
             core_replies: HashMap::new(),
         };
         tokio::spawn(actor.run());
-        Handle { tx, state, log }
+        Handle { tx, state, log, pid }
     }
 
     fn set_state(&self, s: LspState) {
@@ -884,6 +895,7 @@ impl Actor {
             }
         }));
         self.stdin = Some(p.stdin);
+        *self.pid.lock().unwrap() = p.pid;
         self.guard = Some(p.guard);
         self.init_by = Some(Instant::now() + INIT_LIMIT);
         let routes = self.mux.start();
@@ -906,6 +918,7 @@ impl Actor {
 
     fn kill(&mut self) {
         self.stdin = None;
+        *self.pid.lock().unwrap() = None;
         self.guard = None;
     }
 
@@ -1247,7 +1260,7 @@ mod tests {
                     }
                 }
             });
-            Ok(Process { stdin: Box::new(core_in), stdout: Box::new(core_out), stderr: Box::new(core_err), guard: Box::new(kill_tx) })
+            Ok(Process { stdin: Box::new(core_in), stdout: Box::new(core_out), stderr: Box::new(core_err), guard: Box::new(kill_tx), pid: None })
         }
     }
 

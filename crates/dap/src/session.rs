@@ -350,7 +350,7 @@ impl Actor {
             };
             let stream = connect_tcp(server.port, exited.as_ref()).await.map_err(|e| format!("{e}\n{}", self.stderr.lock().unwrap().trim()))?;
             let (r, w) = stream.into_split();
-            Process { stdin: Box::new(w), stdout: Box::new(r), stderr: Box::new(tokio::io::empty()), guard: Box::new(()) }
+            Process { stdin: Box::new(w), stdout: Box::new(r), stderr: Box::new(tokio::io::empty()), guard: Box::new(()), pid: None }
         };
         let tx = self.tx.clone();
         tokio::spawn(async move {
@@ -765,7 +765,7 @@ mod tests {
                 if running {
                     self.kept.lock().unwrap().push(alive);
                 }
-                return Ok(Process { stdin: Box::new(tokio::io::sink()), stdout: Box::new(out), stderr: Box::new(tokio::io::empty()), guard: Box::new(()) });
+                return Ok(Process { stdin: Box::new(tokio::io::sink()), stdout: Box::new(out), stderr: Box::new(tokio::io::empty()), guard: Box::new(()), pid: None });
             }
             let early = self.early;
             let (core, adapter) = duplex(1 << 20);
@@ -843,7 +843,7 @@ mod tests {
                     }
                 }
             });
-            Ok(Process { stdin: Box::new(core_in), stdout: Box::new(core_out), stderr: Box::new(tokio::io::empty()), guard: Box::new(()) })
+            Ok(Process { stdin: Box::new(core_in), stdout: Box::new(core_out), stderr: Box::new(tokio::io::empty()), guard: Box::new(()), pid: None })
         }
     }
 

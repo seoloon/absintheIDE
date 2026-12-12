@@ -95,7 +95,7 @@ impl Launcher for RemoteLauncher {
         });
         let to_core = tokio::spawn(async move { pump(from_server_r, &mut out_w, host, true).await });
         let guard = Guards(vec![to_server, pipe, to_core]);
-        Ok(Process { stdin: Box::new(core_in), stdout: Box::new(core_out), stderr: Box::new(err_r), guard: Box::new(guard) })
+        Ok(Process { stdin: Box::new(core_in), stdout: Box::new(core_out), stderr: Box::new(err_r), guard: Box::new(guard), pid: None })
     }
 }
 

@@ -64,7 +64,7 @@ impl Exec for SshExec {
             }
             // Dropping both writers ends the streams: « the process is gone ».
         });
-        Ok(Process { stdin: Box::new(stdin), stdout: Box::new(out_r), stderr: Box::new(err_r), guard: Box::new(Guard(pump)) })
+        Ok(Process { stdin: Box::new(stdin), stdout: Box::new(out_r), stderr: Box::new(err_r), guard: Box::new(Guard(pump)), pid: None })
     }
 }
 

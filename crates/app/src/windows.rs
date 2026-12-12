@@ -9,9 +9,22 @@ use crate::home::Home;
 use crate::shell::Shell;
 use crate::workbench::{Benches, Workbench};
 
+/// Where and how the window last active stood (its size and place, maximized or full screen): the next window opened
+/// takes it, rather than the default 1280 × 720.
+struct LastBounds(WindowBounds);
+
+impl Global for LastBounds {}
+
+/// Called as each window draws: the active one is remembered.
+pub fn remember_bounds(window: &Window, cx: &mut App) {
+    if window.is_window_active() {
+        cx.set_global(LastBounds(window.window_bounds()));
+    }
+}
+
 fn options(cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, size(px(1280.), px(720.)), cx);
-    WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), window_min_size: Some(size(px(720.), px(480.))), ..TitleBar::window_options() }
+    let bounds = cx.try_global::<LastBounds>().map_or_else(|| WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(720.)), cx)), |b| b.0);
+    WindowOptions { window_bounds: Some(bounds), window_min_size: Some(size(px(720.), px(480.))), ..TitleBar::window_options() }
 }
 
 fn open<V: Render>(cx: &mut App, build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static) -> Task<Result<(AnyWindowHandle, Entity<V>)>> {

@@ -19,6 +19,13 @@ Click a shortcut and press the keys you want. On Windows, `Ctrl+Alt` is refused:
 many keyboards. Shortcuts written with a character follow your keyboard's layout, so they work on AZERTY, QWERTY and
 QWERTZ.
 
+## Language server memory
+
+*Language server memory* (General) sets how much a language server, with what it started, may hold: past it, Absinthe
+restarts the server, which gives its memory back, and tells you in the project's window. If the server goes over again
+within 30 minutes, it is left running and you are told the ceiling may be too low for this project. A server with no file
+open stops after 10 minutes.
+
 ## Modules
 
 *Update* installs the latest version of a server in your data folder and uses it instead of the shipped one; *Revert to the

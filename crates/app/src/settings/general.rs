@@ -446,6 +446,11 @@ impl Render for General {
                     .child(button("diagnostics", absinthe_i18n::tr!("settingsForm.diagnostic_bundle"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| super::diagnostics::open(this.shell.clone(), window, cx)))),
             );
 
+        // « Mémoire d'un serveur de langage »: past it a server restarts (`shell::memory`).
+        let ceiling = segmented(cx).children([0u32, 2048, 3072, 4096, 6144, 8192].into_iter().map(|mb| {
+            let label = if mb == 0 { absinthe_i18n::tr!("rs.app.memory.no_ceiling").to_string() } else { absinthe_i18n::tr!("rs.app.memory.gb", value = (mb / 1024).to_string()) };
+            segment(SharedString::from(format!("lsp-memory-{mb}")), label, s.lsp_memory_mb == mb, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.lsp_memory_mb = mb, cx)))
+        }));
         let format = crate::keymap::label("format");
         let format_rows = format_languages().into_iter().enumerate().map(|(n, (id, label))| {
             let hint = if ["typescript", "css", "html", "json"].contains(&id) {
@@ -513,6 +518,7 @@ impl Render for General {
                 false,
                 cx,
             ))
+            .child(row(absinthe_i18n::tr!("rs.app.memory.ceiling"), Some(absinthe_i18n::tr!("rs.app.memory.ceiling_hint").into()), ceiling, false, cx))
             .child(section(absinthe_i18n::tr!("settingsForm.format_on_save"), false, cx))
             .children(format_rows)
             .child(section("Git", false, cx))

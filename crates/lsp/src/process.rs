@@ -53,7 +53,9 @@ impl Launcher for LocalLauncher {
         // or is killed; `kill_on_drop` only covers a normal exit.
         let job = absinthe_core::process::hold(&child);
         let missing = || io::Error::other(tr!("rs.pipe_missing"));
+        let pid = child.id();
         Ok(Process {
+            pid,
             stdin: Box::new(child.stdin.take().ok_or_else(missing)?),
             stdout: Box::new(child.stdout.take().ok_or_else(missing)?),
             stderr: Box::new(child.stderr.take().ok_or_else(missing)?),

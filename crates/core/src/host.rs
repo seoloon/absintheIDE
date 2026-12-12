@@ -95,6 +95,8 @@ pub struct Process {
     pub stderr: Box<dyn AsyncRead + Send + Unpin>,
     /// Dropping it kills the process.
     pub guard: Box<dyn Send>,
+    /// Its id on this machine, when it runs here (its memory is measured).
+    pub pid: Option<u32>,
 }
 
 /// Starts a program of the project's machine (a language server, Git, a search, a task).
@@ -116,7 +118,9 @@ impl Exec for LocalExec {
         let mut child = cmd.spawn()?;
         let job = crate::process::hold(&child);
         let missing = || io::Error::other(tr!("rs.pipe_missing"));
+        let pid = child.id();
         Ok(Process {
+            pid,
             stdin: Box::new(child.stdin.take().ok_or_else(missing)?),
             stdout: Box::new(child.stdout.take().ok_or_else(missing)?),
             stderr: Box::new(child.stderr.take().ok_or_else(missing)?),

@@ -35,6 +35,7 @@ mod ssh;
 mod outside;
 pub mod update;
 mod watch;
+mod memory;
 pub mod plugins;
 pub use watch::{is_dep_file, is_manifest, Watching};
 pub use ssh::{ssh_alias, HostState, Inspect as SshInspect, SshAsk};
@@ -55,6 +56,8 @@ struct Events {
     git_logs: Mutex<HashMap<WorkspaceId, String>>,
     /// Told every `debug*` event (the windows' debugging views).
     debug_listeners: Mutex<Vec<UnboundedSender<CoreEvent>>>,
+    /// Told a message for the windows of the project holding a folder (`Shell::tell`).
+    notices: Mutex<Vec<UnboundedSender<(PathBuf, String)>>>,
 }
 
 /// « Sortie › Git » keeps its last 1 MB (`push_capped`).
@@ -290,6 +293,7 @@ impl Shell {
         let (service, legacy) = secrets_service();
         let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default() });
         shell.apply_to_servers(&shell.store.load_settings());
+        memory::start(&shell);
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
         shell.rt.spawn_blocking(move || Trust::resolve_pending(&resolving.trust));
@@ -553,6 +557,15 @@ impl Project {
     /// The folder "trust the parent" would cover, when there is one.
     pub fn parent(&self) -> Option<String> {
         self.root.parent().filter(|p| p.file_name().is_some()).map(|p| p.display().to_string())
+    }
+
+    /// The messages for this project's windows (a language server restarted for its memory…).
+    pub fn notices(&self) -> impl futures::Stream<Item = String> + use<> {
+        use futures::StreamExt as _;
+        let (tx, rx) = unbounded();
+        self.shell.events.notices.lock().unwrap().push(tx);
+        let root = self.root.clone();
+        rx.filter_map(move |(at, text): (PathBuf, String)| std::future::ready(at.starts_with(&root).then_some(text)))
     }
 
     /// A receiver that gets `()` each time some diagnostics changed.

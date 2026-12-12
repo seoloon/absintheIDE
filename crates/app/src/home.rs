@@ -590,6 +590,7 @@ impl Home {
 
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::windows::remember_bounds(window, cx);
         let theme = cx.theme().clone();
         let t = style::tokens(cx);
         let muted = theme.muted_foreground;
