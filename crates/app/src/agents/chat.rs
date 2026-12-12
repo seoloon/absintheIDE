@@ -1015,6 +1015,6 @@ impl Render for ConversationPanel {
                 v_flex().flex_1().items_center().justify_center().gap_3().p_6().child(div().text_size(px(12.5)).text_color(theme.muted_foreground).child(tr!("conversationPanel.no_agent_session_in_this"))).child(v_flex().gap(px(6.)).children(buttons)).into_any_element()
             }
         };
-        v_flex().size_full().relative().bg(theme.background).track_focus(&self.focus).child(measure).child(heading).child(body)
+        v_flex().size_full().relative().bg(theme.background).track_focus(&self.focus).child(measure).child(gpui_kit::component::dock::header_drag(div().id("conversation-heading").flex_shrink_0().child(heading), cx.entity_id(), cx)).child(body)
     }
 }

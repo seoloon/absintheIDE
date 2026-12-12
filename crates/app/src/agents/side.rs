@@ -267,7 +267,7 @@ impl Render for SettingsPanel {
             .size_full()
             .bg(theme.background)
             .track_focus(&self.focus)
-            .child(h_flex().h(px(48.)).flex_shrink_0().items_center().pl_4().pr(px(10.)).child(caps(tr!("sessionSettingsPanel.session_settings"), cx)))
+            .child(gpui_kit::component::dock::header_drag(h_flex().id("settings-heading").h(px(48.)).flex_shrink_0().items_center().pl_4().pr(px(10.)).child(caps(tr!("sessionSettingsPanel.session_settings"), cx)), cx.entity_id(), cx))
             .child(v_flex().id("agent-settings").flex_1().min_h_0().overflow_y_scroll().gap_6().px_4().pb_4().children(mode_row).children(access).child(v_flex().child(h(tr!("sessionSettingsPanel.rules"))).child(rules)).child(servers).children(none))
     }
 }

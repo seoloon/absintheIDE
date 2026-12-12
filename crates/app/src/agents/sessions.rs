@@ -228,7 +228,8 @@ impl Render for SessionsPanel {
             .bg(theme.background)
             .track_focus(&self.focus)
             .child(
-                h_flex()
+                gpui_kit::component::dock::header_drag(h_flex()
+                    .id("sessions-heading")
                     .h(px(48.))
                     .flex_shrink_0()
                     .items_center()
@@ -237,6 +238,8 @@ impl Render for SessionsPanel {
                     .pr(px(10.))
                     .child(caps("Sessions", cx).flex_1())
                     .child(button("agents-new", tr!("sessionsPanel.new"), Variant::Secondary, true, cx).child(icon(IconName::Plus, 14.)).flex_row_reverse().on_click(move |_, window, cx| NewSessionDialog::open(view.clone(), window, cx))),
+                cx.entity_id(),
+                cx),
             )
             .child(h_flex().flex_shrink_0().flex_wrap().gap_1().px_3().pb_2().children(pills))
             .child(v_flex().id("agent-sessions").flex_1().min_h_0().overflow_y_scroll().px_2().pb_2().children(empty).children(rows))

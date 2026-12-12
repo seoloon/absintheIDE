@@ -307,6 +307,8 @@ impl gpui_base::dock::PanelView for PanelHandle {
     fn on_added_to(&self, group: WeakEntity<TabGroup>, window: &mut Window, cx: &mut App) {
         // Kept for `header_drag`: a panel that draws its own header drags from it, and needs its group.
         GROUPS.with(|g| g.borrow_mut().insert(self.0.panel_id(cx), group.clone()));
+        // Drawn again, so its handle names the group it is in now, not the one it left.
+        cx.notify(self.0.view().entity_id());
         self.0.on_added_to(group, window, cx);
     }
 
