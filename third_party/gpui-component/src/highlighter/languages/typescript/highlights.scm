@@ -62,8 +62,8 @@
  ] @constant
  (#match? @constant "^_*[A-Z_][A-Z\\d_]*$"))
 
-((identifier) @variable.builtin
- (#match? @variable.builtin "^(arguments|module|console|window|document)$")
+((identifier) @variable.special
+ (#match? @variable.special "^(arguments|module|console|window|document)$")
  (#is-not? local))
 
 ((identifier) @function.builtin
@@ -73,8 +73,8 @@
 ; Literals
 ;---------
 
-(this) @variable.builtin
-(super) @variable.builtin
+(this) @variable.special
+(super) @variable.special
 
 [
   (true)

@@ -165,6 +165,16 @@
           "property": {
             "color": "#93c5fd"
           },
+          "variable.special": {
+            "color": "#c4a7ff",
+            "font_style": "italic"
+          },
+          "punctuation.special": {
+            "color": "#f9a8d4"
+          },
+          "string.special": {
+            "color": "#a7e08a"
+          },
           "variable": {
             "color": "#f5f5f5"
           },
@@ -351,6 +361,16 @@
           },
           "property": {
             "color": "#1d4ed8"
+          },
+          "variable.special": {
+            "color": "#7c3aed",
+            "font_style": "italic"
+          },
+          "punctuation.special": {
+            "color": "#be185d"
+          },
+          "string.special": {
+            "color": "#3f6212"
           },
           "variable": {
             "color": "#111111"

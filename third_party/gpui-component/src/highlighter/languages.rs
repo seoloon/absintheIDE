@@ -456,7 +456,7 @@ impl Language {
             #[cfg(feature = "tree-sitter-javascript")]
             Self::JavaScript => (
                 tree_sitter_javascript::LANGUAGE,
-                include_str!("languages/javascript/highlights.scm"),
+                concat!(include_str!("languages/javascript/highlights.scm"), "\n", include_str!("languages/typescript/jsx.scm")),
                 include_str!("languages/javascript/injections.scm"),
                 tree_sitter_javascript::LOCALS_QUERY,
             ),
@@ -577,7 +577,8 @@ impl Language {
             #[cfg(feature = "tree-sitter-tsx")]
             Self::Tsx => (
                 tree_sitter_typescript::LANGUAGE_TSX,
-                tree_sitter_typescript::HIGHLIGHTS_QUERY,
+                // The whole TypeScript query (the crate's own only adds the types to JavaScript's) and JSX.
+                concat!(include_str!("languages/typescript/highlights.scm"), "\n", include_str!("languages/typescript/jsx.scm")),
                 "",
                 tree_sitter_typescript::LOCALS_QUERY,
             ),
@@ -754,6 +755,18 @@ mod tests {
                 "{} has no highlights",
                 language.name()
             );
+        }
+    }
+
+    /// TSX and JavaScript carry the JSX rules: a query the grammar does not know fails here, not as a file left plain.
+    #[test]
+    #[cfg(all(feature = "tree-sitter-tsx", feature = "tree-sitter-javascript"))]
+    fn test_jsx_highlights_compile() {
+        for language in [Language::Tsx, Language::JavaScript] {
+            let config = language.config();
+            let grammar = config.language.expect("a grammar");
+            tree_sitter::Query::new(&grammar, &config.highlights)
+                .unwrap_or_else(|err| panic!("{} highlights don't compile: {err}", language.name()));
         }
     }
 
