@@ -26,7 +26,7 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 **Code intelligence out of the box.** Completion, hover, go to definition, rename, quick fixes, inlay hints and formatting through language servers that ship with the app: Rust (rust-analyzer), TypeScript and JavaScript, Next.js, Tailwind CSS, ESLint, Prettier and Slint. Nothing to install first.
 
-**Git you can see.** Stage block by block, review diffs side by side, browse a history graph, manage branches, remotes and worktrees, and follow your pull requests, all without leaving the window.
+**Git you can see.** Stage block by block, resolve merge conflicts in the editor, review diffs side by side, browse a history graph, manage branches, remotes and worktrees, and follow your pull requests, all without leaving the window.
 
 **Run, debug, repeat.** Absinthe detects your project (Cargo, npm, pnpm…) and offers its tasks in one click. Set breakpoints and debug Node.js and native code.
 
@@ -34,7 +34,7 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 **Find anything.** One palette for files, commands, symbols, tasks and projects. Project-wide search and replace with a preview before anything changes.
 
-**AI agents, on your terms.** Run Claude Code, Codex, OpenCode or Gemini CLI side by side, each in its own isolated copy of your project. Compare what an agent proposes with your files, accept or reject each one, and keep full control of what it is allowed to do. Your files are never touched until you say so.
+**AI agents, on your terms.** Run Claude Code, Codex, OpenCode or Gemini CLI side by side, each in its own isolated copy of your project. Compare what an agent proposes with your files, accept or reject each change, and keep full control of what it is allowed to do. Your files are never touched until you say so.
 
 **Containers, databases, remote hosts.** A Docker panel, a database explorer with SQL and Redis consoles, and projects opened over SSH.
 
@@ -48,7 +48,7 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 ## What is coming
 
-Conflict resolution and several cursors in the editor, validated macOS builds, and an official plugin catalogue.
+Several cursors in the editor, validated macOS builds, and an official plugin catalogue.
 
 ## Download
 

@@ -19,11 +19,14 @@ stay out of the copy.
 
 ## Reviewing the changes
 
-The conversation lists the files the agent changed. *View diff* compares each one with yours; *Accept* brings it into your
-project, *Reject* leaves it in the copy. If you changed the same file meanwhile, Absinthe shows the two versions instead
-of overwriting yours.
+The conversation lists the files the agent changed. *Accept* brings a whole file into your project, *Reject* leaves it
+in the copy. If you changed the same file meanwhile, Absinthe shows the two versions instead of overwriting yours.
 
-To keep only a part of a file, accept it, then discard the hunks you do not want in the Git diff.
+*View diff* shows your file next to what the agent still proposes for it, one hunk at a time. For the hunk under the
+cursor, *Accept hunk* puts the agent's text in your file and *Reject hunk* hides it until the agent changes it again;
+both are also in the right-click menu. A hunk you changed too is marked as a conflict: *Keep mine* rejects it, *Take the
+agent's* shows what it will replace and asks first. An accepted hunk is an edit of your file, not written until you
+save; *Undo accept* takes it back as long as that hunk has not changed since.
 
 ## What an agent may do
 

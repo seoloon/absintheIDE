@@ -5,13 +5,11 @@
 Ce que l'ancienne interface (avant le 2026-12-12, commit `05bc51a` et ses parents) faisait et que celle-ci ne fait pas encore.
 Le cœur sait déjà le faire quand c'est indiqué.
 
-- [ ] Éditeur : actions de résolution dans un fichier en conflit (garder le nôtre, le leur, les deux).
 - [ ] Éditeur : indexer ou rejeter un bloc depuis la gouttière (possible dans le diff).
 - [ ] Éditeur : plusieurs curseurs, déplacer ou copier une ligne, prochaine occurrence.
 - [ ] Éditeur : ▶ exécuter, tester, déboguer à côté d'une fonction Rust.
 - [ ] Éditeur : ampoule des corrections, actions rapides dans les manifestes.
 - [ ] Éditeur : le même fichier dans deux groupes (diviser déplace l'onglet).
-- [ ] Agents : accepter ou rejeter bloc par bloc, annuler une acceptation (cœur : `plan_undo`).
 - [ ] Vue unifiée du diff modifiable.
 - [ ] Glisser un onglet vers une autre fenêtre ou sur le bureau (le menu de l'onglet le fait).
 - [ ] Détection du projet : détail de ce qui est détecté, configurations en double signalées.
@@ -51,6 +49,7 @@ Ce qu'aucun test ne couvre (souris, macOS, comptes et serveurs réels).
 - [ ] Deux écrans d'échelles différentes ; fenêtre posée sur un écran débranché ensuite.
 - [ ] Taille minimale (720 × 480) de chaque fenêtre, thèmes clair et sombre, ×0,5 à ×2.
 - [ ] Même fichier dans deux fenêtres, frappes alternées : textes identiques.
+- [ ] Ctrl+Z après « Garder la nôtre / la leur / les deux » et après « Accepter le bloc » (le pilote de test n'envoie pas Ctrl).
 
 ### Comptes et serveurs réels
 
