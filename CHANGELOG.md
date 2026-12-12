@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 0.2.0-beta.2 — 2026-12-12
+
+- ci: retire le workflow ci (build et tests sur les machines de l'auteur) ; la doc reste publiee
+- fix(plugins): le filtre des icones SVG refuse aussi entites, echappements CSS et style
+- docs: guide complet d'ecriture de plugins (reference, recettes, regles pour les IA) et mises a jour du guide
+- fix(plugins): l'adaptateur de debogage d'un plugin est relu a chaque lancement, l'icone SVG d'un plugin est filtree
+- feat(plugins): un plugin ajoute le support complet d'un langage (coloration, grammaire, extraits a tabulations, icone, indentation, debogueur)
+- feat(app): coloration complete du TSX et du JSX (requete TypeScript entiere, balises, composants, attributs), this et gabarits
+- fix(lsp): une ligne imprimee par le serveur avant ses messages n'arrete plus le flux (Tailwind)
+- feat(app): centre de notifications, cloche de la barre d'etat et boite de liste
+- fix(app): drag des panneaux de l'agent (sessions, reglages, conversation) ; la poignee suit le groupe apres un deplacement
+- fix(app): les panneaux lateraux se deplacent de nouveau par leur en-tete (header_drag)
+- feat(app): memoire visee des serveurs de langage, reglee a la source au lieu d'un plafond qui redemarre
+- fix(terminal): TERM=xterm-256color pour le shell, fleches et retour arriere sur mac hors terminal
+- docs: a-faire, rework des plugins
+- chore: Cargo.lock, grammaires bash, Python, Go, diff
+- feat(app): coloration des cles et valeurs (JSON, .env), grammaires shell, Python, Go, diff, icones des licences, fichiers git et .env
+
 ## 0.2.0-beta.1 — 2026-12-12
 
 - feat(app): plafond de memoire des serveurs de langage, fenetres et menu memoire
