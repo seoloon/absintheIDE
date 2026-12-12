@@ -18,6 +18,8 @@ use gpui_kit::*;
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 
+use absinthe_lsp::symbols::Symbol;
+
 use crate::commands::{self, Ctx, Glyph};
 use crate::style;
 use crate::ui::menu::{self, Entry};
@@ -216,11 +218,19 @@ pub struct Palette {
     open_files: Vec<String>,
     scroll: ScrollHandle,
     querying: Option<Task<()>>,
+    project: crate::shell::Project,
+    shown: Option<PathBuf>,
+    /// « @ »: the query asked, its symbols (ranked) and whether they are the active file's (the project gave none).
+    symbols: Option<(String, Vec<Symbol>, bool)>,
+    asking: Option<Task<()>>,
     _input: Subscription,
 }
 
 pub struct Opening {
     pub workbench: WeakEntity<crate::workbench::Workbench>,
+    pub project: crate::shell::Project,
+    /// The file in view, its editor focused or not (the active file's symbols).
+    pub shown: Option<PathBuf>,
     pub root: PathBuf,
     pub project_name: String,
     pub shell: Arc<crate::shell::Shell>,
@@ -241,6 +251,7 @@ impl Palette {
             if matches!(e, InputEvent::Change) {
                 this.active = 0;
                 this.query_files(cx);
+                this.query_symbols(cx);
                 cx.notify();
             }
         });
@@ -284,9 +295,14 @@ impl Palette {
             open_files,
             scroll: ScrollHandle::new(),
             querying: None,
+            project: o.project,
+            shown: o.shown,
+            symbols: None,
+            asking: None,
             _input: sub,
         };
         this.query_files(cx);
+        this.query_symbols(cx);
         this
     }
 
@@ -311,6 +327,52 @@ impl Palette {
             })
             .ok();
         }));
+    }
+
+    /// Symbols (`@`): the project's (`workspace/symbol`), else the active file's; asked once typing pauses, an older
+    /// answer dropped.
+    fn query_symbols(&mut self, cx: &mut Context<Self>) {
+        let parsed = self.parsed(cx);
+        if !parsed.sources.contains(&"symbols") {
+            return;
+        }
+        let (query, project, file) = (parsed.query.clone(), self.project.clone(), self.shown.clone());
+        self.asking = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
+            let list = if query.is_empty() { Vec::new() } else { project.workspace_symbols(query.clone()).await };
+            let (list, local) = match file {
+                Some(file) if list.is_empty() => (project.document_symbols(&file).await, true),
+                _ => (list, false),
+            };
+            // The servers' lists merged, ranked like the rest of the palette (a server's own order means nothing to another's).
+            let ranked = fuzzy(&query, &list, |s| s.name.clone()).into_iter().map(|(s, ..)| s).collect();
+            this.update(cx, |this, cx| {
+                this.symbols = Some((query, ranked, local));
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// A symbol's row: its kind's icon, its name and container, its file and line; a click opens it there.
+    fn symbol_row(&self, s: &Symbol) -> Row {
+        let icon = match s.kind {
+            5 | 10 | 11 | 23 | 26 => IconName::Box,
+            6 | 9 | 12 => IconName::Braces,
+            _ => IconName::Variable,
+        };
+        let (line, character) = (s.range.pointer("/start/line").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32, s.range.pointer("/start/character").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32);
+        let rel = s.path.strip_prefix(&self.root).unwrap_or(&s.path).to_string_lossy().replace('\\', "/");
+        let path = s.path.clone();
+        Row {
+            lead: Lead::Glyph(Glyph::Lucide(icon)),
+            label: s.name.clone(),
+            tail: s.container.clone(),
+            marks: Vec::new(),
+            detail: Some(Detail::Mono(format!("{rel}:{}", line + 1))),
+            run: self.closing(move |w, window, cx| w.open(path.clone(), Some((line, character)), window, cx)),
+            actions: None,
+        }
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -412,6 +474,12 @@ impl Palette {
                 })
                 .collect();
             push(tr!("palette.commands").into(), rows);
+        }
+        if parsed.sources.contains(&"symbols")
+            && let Some((_, list, local)) = &self.symbols
+        {
+            let rows = list.iter().take(limit("symbols")).map(|s| self.symbol_row(s)).collect();
+            push(if *local { tr!("palette.file_symbols") } else { tr!("palette.symbols") }.into(), rows);
         }
         if parsed.sources.contains(&"files") {
             let (title, hits): (String, Vec<Hit>) = if q.is_empty() {
@@ -594,6 +662,7 @@ impl Palette {
         }
         self.input.update(cx, |i, cx| i.focus(window, cx));
         self.query_files(cx);
+        self.query_symbols(cx);
         cx.notify();
     }
 }

@@ -673,6 +673,24 @@ impl Project {
         .map(|a| a.unwrap_or_default())
     }
 
+    /// The palette's « @ »: `workspace/symbol` of every server running for the project, merged (2 s at most each, none
+    /// started for it).
+    pub fn workspace_symbols(&self, query: String) -> impl std::future::Future<Output = Vec<absinthe_lsp::symbols::Symbol>> + use<> {
+        let (shell, root) = (self.shell.clone(), self.root.clone());
+        self.shell.spawn(async move { shell.lsp.workspace_symbols(&root, &query, std::time::Duration::from_secs(2)).await }).map(|s| s.unwrap_or_default())
+    }
+
+    /// An open file's own symbols (`textDocument/documentSymbol`, flattened): « @ » when the project gives none.
+    pub fn document_symbols(&self, path: &Path) -> impl std::future::Future<Output = Vec<absinthe_lsp::symbols::Symbol>> + use<> {
+        let doc = self.shell.app.lock().unwrap().workspace(self.workspace).and_then(|w| w.docs.id_for(path));
+        let asking = doc.map(|d| self.ask(d, "textDocument/documentSymbol", serde_json::json!({ "textDocument": { "uri": absinthe_lsp::uri::path_to_uri(path) } })));
+        let path = path.to_path_buf();
+        async move {
+            let Some(asking) = asking else { return Vec::new() };
+            asking.await.iter().flat_map(|a| absinthe_lsp::symbols::document_symbols(a, &path, "")).collect()
+        }
+    }
+
     /// Every diagnostic of the project's files, errors first, then by file and line.
     pub fn problems(&self) -> Vec<Problem> {
         let all = self.shell.events.diagnostics.lock().unwrap();

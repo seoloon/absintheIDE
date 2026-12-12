@@ -17,7 +17,7 @@
 |---|---|
 | nothing | files, commands, scripts and projects |
 | `>` | commands only (`Ctrl+Shift+P`) |
-| `@` | symbols of the project (functions, types…) |
+| `@` | symbols of the project (functions, types…), else those of the file in view; a click opens it there |
 | `:` | a line of the current file (`Ctrl+G`) |
 
 `Ctrl+P` opens it on files. Right-click a result for what else you can do with it: open to the side, open in a new

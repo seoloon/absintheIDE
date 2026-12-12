@@ -920,6 +920,8 @@ impl Workbench {
         let group = group::focused(window, cx).filter(|g| g.active_panel().is_some_and(|p| p.focus_handle(cx).contains_focused(window, cx)));
         let active = group.as_ref().and_then(|g| g.active_panel().cloned());
         let file = active.as_ref().and_then(|p| p.view().downcast::<EditorPanel>().ok()).map(|e| e.read(cx).path().to_path_buf());
+        // The file shown in the group last used, focused or not (the title row's field takes the focus): « @ »'s own symbols.
+        let shown = group::focused(window, cx).and_then(|g| g.active_panel().cloned()).and_then(|p| p.view().downcast::<EditorPanel>().ok()).map(|e| e.read(cx).path().to_path_buf());
         let profile = self.profile.read(cx).clone().unwrap_or_default();
         let ctx = crate::commands::Ctx {
             editor: file.is_some(),
@@ -942,6 +944,8 @@ impl Workbench {
         let open_files: Vec<PathBuf> = self.editors.borrow().iter().filter(|(_, (id, _))| self.area.read(cx).panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
         let opening = crate::palette::Opening {
             workbench: cx.weak_entity(),
+            project: self.project.clone(),
+            shown: ctx.file.clone().or(shown),
             root: self.project.root.clone(),
             project_name: self.project.name.clone(),
             shell: self.project.shell().clone(),

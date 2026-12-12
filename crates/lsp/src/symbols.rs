@@ -1,5 +1,5 @@
 //! The palette's « @ » (conception phase 3 §5): `workspace/symbol` asked by the core to every server running for a
-//! project, merged.
+//! project, merged; a file's own symbols (`textDocument/documentSymbol`) when the project gives none.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -52,4 +52,44 @@ fn symbol(s: &Value, server: &str, root: &Path) -> Option<Symbol> {
         range: s.pointer("/location/range").cloned().unwrap_or_else(|| json!({ "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } })),
         server: server.to_string(),
     })
+}
+
+/// The symbols of one file, from a `textDocument/documentSymbol` answer: `DocumentSymbol`s (nested, flattened with
+/// their parent as container, at their name's range) or `SymbolInformation`s.
+pub fn document_symbols(answer: &Value, path: &Path, server: &str) -> Vec<Symbol> {
+    fn walk(list: &[Value], container: Option<&str>, path: &Path, server: &str, out: &mut Vec<Symbol>) {
+        for s in list {
+            let Some(name) = s.get("name").and_then(Value::as_str) else { continue };
+            let range = s.get("selectionRange").or_else(|| s.get("range")).or_else(|| s.pointer("/location/range")).cloned().unwrap_or(Value::Null);
+            let container = s.get("containerName").and_then(Value::as_str).filter(|c| !c.is_empty()).or(container);
+            out.push(Symbol { name: name.to_string(), kind: s.get("kind").and_then(Value::as_u64).unwrap_or(0), container: container.map(str::to_string), path: path.to_path_buf(), range, server: server.to_string() });
+            if let Some(children) = s.get("children").and_then(Value::as_array) {
+                walk(children, Some(name), path, server, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(list) = answer.as_array() {
+        walk(list, None, path, server, &mut out);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::document_symbols;
+    use serde_json::json;
+    use std::path::Path;
+
+    #[test]
+    fn a_file_s_symbols_are_flattened_with_their_parent() {
+        let range = |l: u32| json!({ "start": { "line": l, "character": 4 }, "end": { "line": l, "character": 9 } });
+        let nested = json!([{ "name": "Shell", "kind": 23, "range": range(0), "selectionRange": range(1), "children": [{ "name": "spawn", "kind": 6, "range": range(5), "selectionRange": range(6) }] }]);
+        let got = document_symbols(&nested, Path::new("a.rs"), "rust-analyzer");
+        assert_eq!(got.iter().map(|s| (s.name.as_str(), s.container.as_deref(), s.range["start"]["line"].as_u64())).collect::<Vec<_>>(), [("Shell", None, Some(1)), ("spawn", Some("Shell"), Some(6))]);
+        let flat = json!([{ "name": "main", "kind": 12, "containerName": "app", "location": { "uri": "file:///a.rs", "range": range(3) } }]);
+        let got = document_symbols(&flat, Path::new("a.rs"), "x");
+        assert_eq!((got[0].container.as_deref(), got[0].range["start"]["line"].as_u64()), (Some("app"), Some(3)));
+        assert!(document_symbols(&json!(null), Path::new("a.rs"), "x").is_empty());
+    }
 }
