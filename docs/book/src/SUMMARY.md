@@ -12,4 +12,5 @@
 - [Configuration files](files.md)
 - [Using plugins](plugins-use.md)
 - [Writing plugins](plugins-write.md)
+- [Plugin development guide](plugins-guide.md)
 - [Privacy](privacy.md)

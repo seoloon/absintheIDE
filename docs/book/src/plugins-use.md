@@ -19,7 +19,8 @@ Only plugins from a signed index have a verified origin, and a publisher name al
   the **previous version**.
 - A plugin that crashed or ran too long is stopped; *Re-enable* starts it again.
 - A version withdrawn by its index is turned off, with the reason shown.
-- Themes of plugins are chosen at the bottom of the same page. New languages apply at the next start.
+- Themes of plugins are chosen at the bottom of the same page. New languages, with their colours, icons, indentation
+  and snippets, apply at the next start.
 - A plugin's shortcuts are listed under it; move or disable them in `keybindings.json` (`"plugin.<command>"`).
 
 ## What the permissions mean

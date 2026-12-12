@@ -21,8 +21,9 @@ Absinthe. There is nothing to install for:
 - HTML, CSS, SCSS and JSON;
 - Slint.
 
-Many other languages are coloured without a server. You can add a server for them: see *Configuration files*, or install
-a plugin.
+About two hundred other languages are coloured without a server. You can add a server for them: see *Configuration
+files*, or install a plugin, which can also bring a grammar, snippets, a file icon, indentation and a debugger for a
+language (*Plugin development guide*).
 
 *Settings › General › Editor* turns inlay hints on or off and chooses the languages formatted when you save. A project
 that uses Prettier is formatted with it.

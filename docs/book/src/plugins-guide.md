@@ -1,0 +1,786 @@
+# Plugin development guide
+
+The complete reference and a collection of recipes. *Writing plugins* is the short tour; this page is what you keep
+open while you build. It is written to be read by people and by AI assistants: every rule is stated once, every
+field is in a table, and every recipe is a complete, working set of files.
+
+- [Which mechanism do I need?](#which-mechanism-do-i-need)
+- [Anatomy of a plugin](#anatomy-of-a-plugin)
+- [Manifest reference](#manifest-reference)
+- [Permissions](#permissions)
+- [`languages.toml` reference](#languagestoml-reference)
+- [Recipes without code](#recipes-without-code)
+- [Recipes with code (WebAssembly)](#recipes-with-code-webassembly)
+- [Panels](#panels)
+- [Develop, test, debug](#develop-test-debug)
+- [Limits and what is not possible](#limits-and-what-is-not-possible)
+- [Publishing](#publishing)
+- [Rules for AI assistants](#rules-for-ai-assistants)
+
+## Which mechanism do I need?
+
+Start with the lowest row that does the job: no code means nothing to build, nothing to sandbox, nothing to maintain.
+
+| You want to… | Use | Code? |
+|---|---|---|
+| change colours | a theme | no |
+| support a language: colours, comment key, icon, indentation | `[[language]]` | no |
+| completion, hover, diagnostics, go to definition, formatting for it | `[[server]]` (a language server) | no |
+| insert boilerplate from a prefix | snippets | no |
+| run a program on the current file (run, test, lint, build) | a terminal command + menu + shortcut | no |
+| debug a language | `[[debugger]]` (a DAP adapter) | no |
+| read or change the open document, call an API, keep state, react to saving | WebAssembly code | yes |
+| show your own side panel | a panel (declarative view, answered by code) | yes |
+
+## Anatomy of a plugin
+
+```text
+my-plugin/
+├── absinthe-plugin.toml          required: the manifest
+├── languages.toml                optional: languages, servers, debuggers
+├── syntaxes/lua.sublime-syntax   optional: a grammar
+├── icons/lua.svg                 optional: a file icon
+├── snippets/lua.json             optional
+├── themes/night.json             optional
+├── plugin.wasm                   optional: the code
+└── src/ Cargo.toml …             your sources
+```
+
+- Every path in the manifest is relative to the plugin folder and must stay inside it (a link that points out is
+  refused).
+- The `id` is `publisher.name`, lower case letters, digits and `-`. Every command id starts with the plugin id
+  (`yourname.hello.run`).
+- Unknown keys in `absinthe-plugin.toml` are an error: the plugin is not loaded and the reason is in *Settings ›
+  Plugins*. In `languages.toml` an unknown key is ignored, so check spelling.
+- A plugin never replaces what the IDE or the user already has: a language or server `id` that exists is ignored and
+  *Settings › Plugins* says so.
+
+## Manifest reference
+
+```toml
+id = "yourname.hello"
+name = "Hello"
+version = "1.0.0"                # semver
+publisher = "Your name"
+description = "…"                # optional
+license = "MIT"                  # optional
+repository = "https://…"         # optional
+api = "^1.0"                     # the plugin API this plugin was written for
+wasm = "plugin.wasm"             # only with code
+activation = ["language:lua"]    # which documents' events the code receives
+
+[dependencies]                   # optional: other plugins, by id
+"someone.base" = "^1.0"
+
+[permissions]                    # see Permissions
+process = ["lua"]
+network = ["api.example.com"]
+fs = ["project:read"]
+documents = ["read"]
+secrets = true
+
+[contributes]
+languages = "languages.toml"
+themes    = [{ id = "night", label = "Night", kind = "dark", tokens = "themes/night.json" }]
+commands  = [{ id = "yourname.hello.run", title = "Run", terminal = ["lua", "${file}"] },
+             { id = "yourname.hello.say", title = "Say hello", wasm = true }]
+keybindings = [{ command = "yourname.hello.run", key = "F8" }]
+menus     = [{ where = "editor", command = "yourname.hello.run", when = "language:lua" }]
+snippets  = [{ language = "lua", path = "snippets/lua.json" }]
+panels    = [{ id = "main", title = "Hello" }]
+```
+
+| Key | Rule |
+|---|---|
+| `activation` | `startup` (every document), `language:<id>`, `file:*.<ext>`. Commands and panels load the code on demand whatever this says; `activation` is only for `on-event`. |
+| `themes[].kind` | `dark` or `light`. |
+| `commands[]` | `terminal = [program, args…]` **or** `wasm = true`. A terminal command's program must be in `permissions.process`. Every command is listed in the command palette under its `title`. |
+| `commands[].terminal` | `${file}` (active file), `${projectRoot}`, `${selection}`: each replaced inside **one** argument, never split, never run by a shell. |
+| `keybindings[].key` | `Ctrl+Shift+K`, `F8`, `Alt+Left`… A key alone (except `F1`–`F24`) is refused, `Ctrl+Alt` is refused (AltGr types characters on many keyboards), a built-in shortcut always wins. On macOS `Cmd` is its own key; elsewhere it means `Ctrl`. The user can move or disable it in `keybindings.json` (`"plugin.<command id>"`). |
+| `menus[].where` | `editor`, `editor-tab`, `explorer`, `problems`. |
+| `menus[].when` | optional, `language:<id>`. The command appears only for files of that language (never for a folder). |
+| `panels[]` | `id` and `title`. |
+
+## Permissions
+
+Ask for what you use, nothing more. The user sees the list before installing, can withdraw any one later, and a
+plugin whose new version asks for more is asked about again.
+
+| Permission | Written as | Gives |
+|---|---|---|
+| program | `process = ["luacheck"]` | run that program found on the `PATH` (a name, never a path): as a terminal command, with `host.run`, or as a language server or debug adapter. **Not sandboxed**: the program can do what the user can. |
+| network | `network = ["api.example.com"]` | HTTPS requests to that exact host. Redirects are not followed. |
+| files | `fs = ["project:read"]` or `["project:write"]` | read / write files of the project through `host`. Writing under `.git`, `.absinthe`, `.vscode`, `.husky` is refused. |
+| documents | `documents = ["read"]`, `["read", "write"]` | the text of open documents; changing them in the editor (undoable, never saved for you). |
+| secrets | `secrets = true` | your own entries in the system keychain. |
+
+Always allowed: `log`, `notify`, `storage-get` / `storage-set` (your own key-value store), `pick`, `post-to-panel`.
+
+In a project the user has not trusted, programs do not run: no terminal command, no `host.run`, no language server,
+no debug adapter.
+
+## `languages.toml` reference
+
+One file per plugin, declared by `languages = "languages.toml"`, with three kinds of tables.
+
+### `[[language]]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `id` | string, required | the language id. It is what `when = "language:<id>"`, `activation` and a snippets entry's `language` use. |
+| `extensions` | list, required | file extensions without the dot: `["lua"]`. |
+| `name` | string | shown in the status bar. Default: the `id`. |
+| `comment` | string | the line comment token `Ctrl+/` toggles: `"--"`, `"//"`, `"#"`. Without it `Ctrl+/` does nothing for the language. |
+| `highlight` | string | the name of a grammar the IDE has (about 200: `lua`, `php`, `zig`, `kotlin`, `haskell`…). |
+| `grammar` | path | a `.sublime-syntax` file of the plugin. Wins over `highlight`. For a language the IDE does not know. |
+| `icon` | string | the name of one of the IDE's built-in Tabler icons (`file-code`, `brand-python`, `terminal-2`, `json`…). |
+| `icon_file` | path | an `.svg` of the plugin, 64 KB at most. Used when `icon` is not a built-in name. Must be self-contained: an SVG with `<image>`, `href`, `url()` to anything but `#id`, `<style>`, scripts or entities is refused. |
+| `tab_size` | 1 to 16 | width of an indent level. Default 2. |
+| `hard_tabs` | bool | Tab inserts a tab character. Default `false`. |
+| `enabled` | bool | `false` ignores the entry. |
+
+A language `id` the IDE already has is ignored. A file with no usable grammar is shown uncoloured and everything else
+still works.
+
+### `[[server]]`
+
+A language server, talking LSP on stdin / stdout. Completion, hover, go to definition, references, rename,
+diagnostics, quick fixes, inlay hints and **formatting** (`Shift+Alt+F`, and on save if the user chose the language)
+all come from it: you write no other code.
+
+| Key | Meaning |
+|---|---|
+| `id` | unique among all servers. |
+| `command`, `args` | the program and its arguments. `command` **must** be in `permissions.process`. |
+| `languages` | the language ids it serves. With several servers for one language, completions and quick fixes are merged and the rest is asked to the first one able to answer. |
+| `root_markers` | files that mark the root of a project for the server: `".luarc.json"` or `{ file = "Cargo.toml", contains = "[workspace]" }`. The nearest to the open file wins. An empty list means the project root; no marker found means no server. |
+| `workspace_markers` | the highest folder containing one becomes the root instead. |
+| `env` | environment variables of the process. |
+| `init_options`, `settings` | sent as `initializationOptions` and as answers to `workspace/configuration`. `{root}` and `{root_uri}` are replaced by the server's root. |
+| `embedded` | the server knows only parts of a file (`slint! { }` in Rust): asked first for hover and go to definition. |
+
+Ignored for plugins: `install`, `module`, `package`, `restricted`. A plugin cannot make the IDE propose a command to
+run, nor start a program the IDE ships. Tell users in your `description` how to install the server.
+
+### `[[debugger]]`
+
+A debug adapter speaking DAP.
+
+| Key | Meaning |
+|---|---|
+| `type` | the `type` of the configurations that use it in `.absinthe/launch.toml`. It never replaces `lldb`, `node`, `chrome`. |
+| `command`, `args` | the program and its arguments, `command` in `permissions.process`. With `tcp = true`, `{port}` in `args` is the port it must listen on. |
+| `tcp` | `true`: it listens on a local port. `false` (default): it talks on stdin / stdout. |
+| `extensions` | the files whose breakpoints it takes, without the dot. Empty: every file. |
+
+The user writes the launch configuration; the IDE shows its command and asks for approval before the first run, and
+again whenever it changes.
+
+```toml
+# .absinthe/launch.toml, in the user's project
+[[configuration]]
+name = "Debug main.lua"
+type = "lua"
+request = "launch"
+program = "${workspaceFolder}/main.lua"
+```
+
+Everything but `name`, `type` and `request` is passed to your adapter as written; `${workspaceFolder}` is replaced by
+the project root.
+
+### Snippets
+
+A JSON file in VS Code's format, declared in the manifest (`snippets = [{ language, path }]`).
+
+```json
+{
+  "Numeric for": { "prefix": "fori", "body": ["for ${1:i} = ${2:1}, ${3:10} do", "\t$0", "end"], "description": "Numeric for loop" }
+}
+```
+
+They appear in the completion list while the prefix is typed. After inserting: `$1` or `${1:default}` is selected,
+**Tab** goes to the next number, `$0` is where the cursor ends, **Esc** or leaving the field ends the snippet.
+Choices (`${1|a,b|}`) insert the first. Variables (`$TM_FILENAME`) and mirrored stops (the same number twice) are not
+supported: the second occurrence is empty text.
+
+### When these are read
+
+Languages, colours, icons, indentation, snippets and servers are read when the app starts: restart after installing,
+updating or toggling a plugin. Debuggers and permissions are read at each launch.
+
+## Recipes without code
+
+Each recipe is the whole plugin.
+
+### A theme
+
+```toml
+# absinthe-plugin.toml
+id = "yourname.night"
+name = "Night"
+version = "1.0.0"
+publisher = "Your name"
+api = "^1.0"
+
+[contributes]
+themes = [{ id = "night", label = "Night", kind = "dark", tokens = "themes/night.json" }]
+```
+
+```json
+{
+  "--color-bg": "#0b1020",
+  "--color-surface": "#111830",
+  "--color-surface-raised": "#18213f",
+  "--color-surface-hover": "#1f2a4f",
+  "--color-border": "#2a3764",
+  "--color-text": "#e6e9f5",
+  "--color-text-muted": "#8f9ac2",
+  "--color-accent": "#7dd3fc",
+  "--color-accent-muted": "#12314a"
+}
+```
+
+Keys are CSS variables (`--…`). Values are colours only: `#rgb`, `#rrggbb[aa]`, `rgb()`, `hsl()`, `oklch()`. Anything
+that could load or run something (`url(…)`, `expression(…)`, `;`, `}`) is refused. The theme is chosen at the bottom
+of *Settings › Plugins*. `examples/plugins/night-theme` is this plugin.
+
+### A language the IDE colours, with a server, a run command and snippets
+
+This is `examples/plugins/lua-language`.
+
+```toml
+# absinthe-plugin.toml
+id = "yourname.lua"
+name = "Lua"
+version = "1.0.0"
+publisher = "Your name"
+description = "Lua: snippets, lua-language-server, run with F8. Needs `lua` and `lua-language-server` on the PATH."
+api = "^1.0"
+
+[permissions]
+process = ["lua", "lua-language-server"]
+
+[contributes]
+languages = "languages.toml"
+snippets  = [{ language = "lua", path = "snippets/lua.json" }]
+commands  = [{ id = "yourname.lua.run", title = "Lua: run the current file", terminal = ["lua", "${file}"] }]
+keybindings = [{ command = "yourname.lua.run", key = "F8" }]
+menus = [
+  { where = "editor",   command = "yourname.lua.run", when = "language:lua" },
+  { where = "explorer", command = "yourname.lua.run", when = "language:lua" },
+]
+```
+
+```toml
+# languages.toml
+[[language]]
+id = "lua"
+extensions = ["lua"]
+highlight = "lua"
+name = "Lua"
+comment = "--"
+icon = "file-code"
+tab_size = 4
+hard_tabs = true
+
+[[server]]
+id = "lua-language-server"
+command = "lua-language-server"
+languages = ["lua"]
+root_markers = [".luarc.json", ".git"]
+```
+
+### A language the IDE does not know at all (your own grammar)
+
+```toml
+# languages.toml
+[[language]]
+id = "mylang"
+extensions = ["my", "mylang"]
+name = "MyLang"
+grammar = "syntaxes/mylang.sublime-syntax"
+comment = "//"
+icon_file = "icons/mylang.svg"
+```
+
+```yaml
+# syntaxes/mylang.sublime-syntax
+%YAML 1.2
+---
+name: MyLang
+file_extensions: [my, mylang]
+scope: source.mylang
+contexts:
+  main:
+    - match: '//.*$'
+      scope: comment.line.double-slash.mylang
+    - match: '\b(fn|let|if|else|return)\b'
+      scope: keyword.control.mylang
+    - match: '"'
+      scope: punctuation.definition.string.begin.mylang
+      push: string
+    - match: '\b[0-9]+(\.[0-9]+)?\b'
+      scope: constant.numeric.mylang
+  string:
+    - meta_scope: string.quoted.double.mylang
+    - match: '\\.'
+      scope: constant.character.escape.mylang
+    - match: '"'
+      scope: punctuation.definition.string.end.mylang
+      pop: true
+```
+
+A `.sublime-syntax` file is the format of Sublime Text and `bat`; hundreds exist and most work as they are. Scopes are
+mapped onto the theme (`comment`, `string`, `keyword`, `constant`, `storage`, `entity.name`, `variable`…); a scope
+the theme has no colour for stays plain. A grammar that does not parse is skipped: the file stays uncoloured and the
+reason is in the IDE's log.
+
+### A server with options
+
+`command` is a program name looked up on the `PATH`, never a path. Options go in `args`, `env`, `init_options` and
+`settings`:
+
+```toml
+[[server]]
+id = "pyright-plugin"
+command = "pyright-langserver"
+args = ["--stdio"]
+languages = ["mylang"]
+root_markers = ["pyproject.toml", ".git"]
+settings = { python = { analysis = { typeCheckingMode = "basic" } } }
+```
+
+A language id the IDE already serves (`python`) cannot be declared again. A plugin can still declare a *server* with a
+new `id` for such a language: it is added after the existing servers and its completions and quick fixes are merged
+with theirs.
+
+### Linting, building, testing with a command
+
+Anything that runs a program on a file or on the project is a terminal command. The user sees the output in a
+terminal, and it runs only in a trusted project.
+
+```toml
+[permissions]
+process = ["cargo", "luacheck"]
+
+[contributes]
+commands = [
+  { id = "yourname.tools.check", title = "Tools: lint this file", terminal = ["luacheck", "${file}"] },
+  { id = "yourname.tools.test",  title = "Tools: run the tests",   terminal = ["cargo", "test"] },
+]
+menus = [{ where = "editor-tab", command = "yourname.tools.check", when = "language:lua" }]
+```
+
+For several arguments from one value, list them separately: `["tool", "--file", "${file}"]`.
+`["tool", "--file ${file}"]` is **one** argument, with a space in it.
+
+### A debugger
+
+```toml
+# absinthe-plugin.toml
+[permissions]
+process = ["lua-dap"]
+[contributes]
+languages = "languages.toml"
+```
+
+```toml
+# languages.toml
+[[language]]
+id = "lua"
+extensions = ["lua"]
+highlight = "lua"
+
+[[debugger]]
+type = "lua"
+command = "lua-dap"
+args = ["--port", "{port}"]
+tcp = true
+extensions = ["lua"]
+```
+
+Breakpoints set in `.lua` files go to this adapter; a launch configuration with `type = "lua"` starts it.
+
+### A file icon only
+
+```toml
+[[language]]
+id = "env-sample"
+extensions = ["sample"]
+icon = "key"
+```
+
+Built-in names are the files of `crates/app/assets/tabler` in the Absinthe repository, without `.svg`. An unknown name
+is ignored (the plain file icon stays). For anything else, ship an `icon_file`.
+
+## Recipes with code (WebAssembly)
+
+### Set-up
+
+Code is a WebAssembly component for `wasm32-wasip2`, written in any language with component tooling; Rust is the
+reference. Copy `crates/plugins/wit/absinthe-plugin.wit` into your plugin as `wit/absinthe-plugin.wit`.
+
+```toml
+# Cargo.toml
+[package]
+name = "hello"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = "1"
+wit-bindgen = "0.57"
+
+[workspace]
+```
+
+```sh
+rustup target add wasm32-wasip2
+cargo build --release --target wasm32-wasip2
+cp target/wasm32-wasip2/release/hello.wasm plugin.wasm
+```
+
+The interface, which is the whole API:
+
+```wit
+{{#include ../../../crates/plugins/wit/absinthe-plugin.wit}}
+```
+
+What the exports receive:
+
+| Export | When | Arguments | Return |
+|---|---|---|---|
+| `activate` | the code is loaded (1 second) | | `ok`, or an error written to the log |
+| `run-command(id, args)` | a command with `wasm = true` runs | `id` without your plugin id; `args` is JSON `{"file": "src/main.rs", "selection": "…"}`, each `null` when there is none (`file` relative to the project) | the string shown to the user, or an error shown as such |
+| `on-event(kind, path)` | a document your `activation` matches is opened or saved | `kind` is `document-opened` or `document-saved`; `path` relative to the project | nothing |
+| `on-panel-message(panel, message)` | something happens in your panel | JSON event, see Panels | a view (JSON), or `none` to leave the panel as it is |
+
+Every host function that can fail returns `result<_, error>` where the error is `denied(text)` (a permission is
+missing or the project is untrusted) or `failed(text)`. The helper and the skeleton every recipe below fits in
+(this compiles as it is):
+
+```rust
+wit_bindgen::generate!({ world: "plugin", path: "wit" });
+
+use absinthe::plugin::host::{self, Error, Request, TextEdit};
+use serde_json::{json, Value};
+
+fn msg(e: Error) -> String {
+    match e {
+        Error::Denied(m) | Error::Failed(m) => m,
+    }
+}
+
+struct P;
+
+impl Guest for P {
+    fn activate() -> Result<(), String> {
+        host::log("ready");
+        Ok(())
+    }
+
+    fn run_command(id: String, args: String) -> Result<String, String> {
+        let args: Value = serde_json::from_str(&args).map_err(|e| e.to_string())?;
+        match id.as_str() {
+            // "count" => …   (the recipes below)
+            _ => Err(format!("unknown command {id}")),
+        }
+    }
+
+    fn on_event(_kind: String, _path: String) {}
+
+    fn on_panel_message(_panel: String, _message: String) -> Option<String> {
+        None
+    }
+}
+
+export!(P);
+```
+
+### Read the current document
+
+Needs `documents = ["read"]`.
+
+```rust
+"count" => {
+    let file = args["file"].as_str().ok_or("Open a document first.")?;
+    let text = host::document_text(file).map_err(msg)?;
+    Ok(format!("{} words, {} lines", text.split_whitespace().count(), text.lines().count()))
+}
+```
+
+```toml
+[permissions]
+documents = ["read"]
+[contributes]
+commands = [{ id = "yourname.hello.count", title = "Count words", wasm = true }]
+```
+
+`selection` in the arguments is the selected text; `host::selection()` and `host::active_document()` give the same
+when you need them at another moment. `examples/plugins/word-count` is this plugin.
+
+### Change the document in the editor
+
+Needs `documents = ["read", "write"]`. Edits are applied in the editor, can be undone, and are not saved to disk.
+Lines and characters start at 0; give the edits against the text you read.
+
+```rust
+"shout" => {
+    let file = args["file"].as_str().ok_or("Open a document first.")?;
+    let text = host::document_text(file).map_err(msg)?;
+    let last = text.lines().count().saturating_sub(1) as u32;
+    let end = text.lines().last().map_or(0, |l| l.chars().count()) as u32;
+    let edit = TextEdit { start_line: 0, start_character: 0, end_line: last, end_character: end, text: text.to_uppercase() };
+    host::apply_edits(file, &[edit]).map_err(msg)?;
+    Ok("Done".into())
+}
+```
+
+For a small change give small edits (one per line, or per match): the cursor and the undo history stay where the user
+expects.
+
+### Run a program and use its output
+
+Needs `process = ["luacheck"]` and a trusted project. No shell: arguments are passed as given.
+
+```rust
+"lint" => {
+    let file = args["file"].as_str().ok_or("Open a document first.")?;
+    let out = host::run("luacheck", &[file.to_string()], 10_000).map_err(msg)?;
+    Ok(if out.code == Some(0) { "No problem".into() } else { out.stdout })
+}
+```
+
+The last argument is a timeout in milliseconds. To show a program running live to the user, use
+`host::open_terminal`.
+
+### Call an API with a stored token
+
+Needs `network = ["api.example.com"]` and `secrets = true`. HTTPS only, redirects are not followed. Ask for the token
+in a panel input (see Panels), then keep it with `host::secret_set("token", Some(&token))`.
+
+```rust
+"whoami" => {
+    let token = host::secret_get("token").map_err(msg)?.ok_or("No token yet: open the panel.")?;
+    let req = Request { method: "GET".into(), url: "https://api.example.com/me".into(), headers: vec![("Authorization".into(), format!("Bearer {token}"))], body: None };
+    let res = host::fetch(&req).map_err(msg)?;
+    Ok(String::from_utf8_lossy(&res.body).into_owned())
+}
+```
+
+Never put a token in `storage`: it is a plain file. Secrets live in the system keychain, per plugin.
+
+### Let the user choose
+
+```rust
+"choose" => {
+    let items = vec!["One".to_string(), "Two".to_string()];
+    Ok(host::pick("Choose", &items).map_or("Cancelled".into(), |i| items[i as usize].clone()))
+}
+```
+
+`pick` waits until the user chooses or closes the list (`none`); that waiting time does not count against your
+5 seconds.
+
+### React to saving a file
+
+```toml
+activation = ["file:*.lua"]
+```
+
+```rust
+fn on_event(kind: String, path: String) {
+    if kind == "document-saved" {
+        let n: u32 = host::storage_get("saves").and_then(|s| s.parse().ok()).unwrap_or(0) + 1;
+        let _ = host::storage_set("saves", Some(&n.to_string()));
+        host::notify(&format!("{path} saved ({n})"));
+    }
+}
+```
+
+Keep `on-event` fast: it runs for every matching document, with the same 5-second limit. `storage-set` with `none`
+removes the key.
+
+### Read and write project files
+
+Needs `fs = ["project:read"]` (and `"project:write"` to write). Paths are relative to the project and cannot leave it.
+
+```rust
+let names = host::list_dir("src").map_err(msg)?;
+let bytes = host::read_file("Cargo.toml").map_err(msg)?;
+host::write_file("target/report.txt", b"ok").map_err(msg)?;
+```
+
+### Several commands, one menu
+
+```toml
+commands = [
+  { id = "yourname.t.upper", title = "Text: upper case", wasm = true },
+  { id = "yourname.t.lower", title = "Text: lower case", wasm = true },
+]
+menus = [
+  { where = "editor", command = "yourname.t.upper" },
+  { where = "editor", command = "yourname.t.lower" },
+]
+```
+
+### One plugin that needs another
+
+```toml
+[dependencies]
+"someone.base" = "^1.0"
+```
+
+The IDE lists the dependencies when the user installs and installs them in order.
+
+## Panels
+
+A panel is a side panel drawn by the IDE with its own components, from a view your code describes in JSON. There is
+no page to ship: declare `panels = [{ id = "main", title = "Hello" }]` and the code answers.
+
+- When the user opens it (*Open panel …* in the command palette), `on-panel-message` receives
+  `{"event":"open","values":{…}}` and returns the view.
+- Every later event gets an answer: a view replaces the one shown, `none` leaves it as it is.
+- `host::post_to_panel(panel, view)` replaces the view at any time while the panel is open.
+
+| Element | Fields |
+|---|---|
+| `heading` | `text` |
+| `text` | `text`, `muted` (optional) |
+| `code` | `text` (monospaced block) |
+| `input` | `id`, `value`, `placeholder`, `lines` (all but `id` optional; `lines` above 1 is a multi-line field) |
+| `button` | `id`, `label`, `primary` (optional) |
+| `list` | `id`, `items`: `[{ "id", "label", "detail", "menu": ["label", …] }]` (`detail` and `menu` optional) |
+| `row` | `items`: elements side by side |
+| `separator` | |
+
+| Event | Sent when |
+|---|---|
+| `{"event":"open"}` | the panel is opened |
+| `{"event":"click","id"}` | a button is clicked |
+| `{"event":"select","id","item"}` | a list item is clicked (`id` is the list's) |
+| `{"event":"menu","id","item","index"}` | an entry of an item's `menu` is chosen (right click on the item) |
+| `{"event":"submit","id"}` | Enter is pressed in a single-line input |
+
+Every event carries `"values"`: the text of each input, by id. The IDE keeps what the user types, per plugin and
+panel, across restarts: an `input` without `value` shows the kept text, one with `value` replaces it. A view that
+cannot be read (unknown element or field, rows nested more than 8 deep, more than 2,000 elements) shows one error
+line in the panel and is written to the plugin's log.
+
+### A to-do list
+
+```rust
+fn view(todos: &[String]) -> String {
+    let items: Vec<Value> = todos.iter().enumerate().map(|(i, t)| json!({ "id": i.to_string(), "label": t, "menu": ["Done"] })).collect();
+    json!({ "items": [
+        { "type": "heading", "text": "To do" },
+        { "type": "row", "items": [
+            { "type": "input", "id": "new", "value": "", "placeholder": "Add…" },
+            { "type": "button", "id": "add", "label": "Add", "primary": true },
+        ] },
+        { "type": "list", "id": "todos", "items": items },
+    ] }).to_string()
+}
+
+fn load() -> Vec<String> {
+    host::storage_get("todos").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn on_panel_message(_panel: String, message: String) -> Option<String> {
+    let e: Value = serde_json::from_str(&message).ok()?;
+    let mut todos = load();
+    match (e["event"].as_str()?, e["id"].as_str()) {
+        ("open", _) => {}
+        ("click", Some("add")) | ("submit", Some("new")) => {
+            let text = e["values"]["new"].as_str().unwrap_or_default().trim().to_string();
+            if text.is_empty() {
+                return None;
+            }
+            todos.push(text);
+        }
+        ("menu", Some("todos")) => {
+            let i: usize = e["item"].as_str()?.parse().ok()?;
+            if i < todos.len() {
+                todos.remove(i);
+            }
+        }
+        _ => return None,
+    }
+    let _ = host::storage_set("todos", Some(&serde_json::to_string(&todos).ok()?));
+    Some(view(&todos))
+}
+```
+
+`"value": ""` on the input clears it after *Add*. `examples/plugins/notes-panel` is a smaller panel.
+
+## Develop, test, debug
+
+1. Make the folder, then *Settings › Plugins › Load a folder (development)*. A manifest that cannot be read is
+   reported on the same page, with the plugin and the file.
+2. Restart the app after changing `languages.toml`, a grammar, a snippet file or an icon. Code (`plugin.wasm`) and
+   permissions are read again by *Re-enable* or the next launch; debuggers at each launch.
+3. Read the log: *Settings › Plugins › Log*. `host::log` writes there, so do refusals, limits hit and panel errors.
+4. Pack: `cargo run -p absinthe-plugins --bin absinthe-plugin -- pack path/to/plugin` writes a `.absplugin`.
+
+| Symptom | Cause |
+|---|---|
+| the plugin is not listed, or an error names a key | unknown key or invalid value in `absinthe-plugin.toml`; a command id not starting with the plugin id; a path leaving the folder |
+| the language has no colours | `highlight` names a grammar the IDE lacks; the `grammar` file has a YAML error; the extension belongs to a built-in language; you did not restart |
+| the language appears but there are no completions | the server is not on the `PATH`, `command` is not in `permissions.process`, the project is not trusted, no `root_markers` file found |
+| `Ctrl+/` does nothing | no `comment` for the language |
+| a snippet does not appear | `language` in the manifest is not the language `id`; the prefix is typed in another language's file; no restart |
+| the shortcut does nothing | refused (`Ctrl+Alt`, a bare key) or shadowed by a built-in one: it is listed under the plugin in *Settings › Plugins* |
+| the command is missing from a menu | the `when` language does not match; the entry is for a folder |
+| `denied` from a host function | a permission is missing in the manifest, was withdrawn by the user, or the project is not trusted |
+| the plugin stopped by itself | it exceeded 1 s to activate, 5 s of its own computing in a call, 256 MB, or it crashed; *Re-enable* |
+| the debugger does not start | `type` of the configuration differs from the `[[debugger]]` one; `command` not granted; the project is not trusted; the adapter did not open `{port}` |
+
+## Limits and what is not possible
+
+- Code: no direct access to files, network or environment beyond the `host` functions. 256 MB, 1 s to activate, 5 s
+  of computing per call.
+- A plugin cannot replace a built-in or user language, server, theme, shortcut or command.
+- Languages, colours, icons, indentation and snippets are fixed until restart.
+- Grammars are `.sublime-syntax` files, not tree-sitter: a plugin language is coloured, and folds by braces.
+- No server `install` proposal, no variables or mirrors in snippets, no custom editor widgets, no panels other than
+  declarative views.
+- Indentation is per language, not per file.
+- File icons are per extension; a file name without an extension (`Makefile`) cannot be given one.
+
+## Publishing
+
+- **A file**: `absinthe-plugin pack`, share the `.absplugin`.
+- **A Git repository**: tag releases `vX.Y.Z`; the highest tag is installed.
+- **A signed index**: see *Running an index* in *Writing plugins*.
+
+Before publishing: a unique `id`, a `description` saying what must be installed on the machine (programs, servers),
+the smallest permission list that works, a `version` that grew, and a trial on a clean profile.
+
+## Rules for AI assistants
+
+If you are an AI generating a plugin from this page, follow this procedure and these rules.
+
+1. **Pick the mechanism from the first table.** Do not write WebAssembly for something a language entry, a snippet
+   file or a terminal command does.
+2. **Produce the complete set of files**: `absinthe-plugin.toml`, then each file it names. Every path in the manifest
+   must exist.
+3. **Never invent keys.** The manifest refuses unknown keys. The keys that exist are in the tables of this page. Do not
+   use VS Code's `package.json` vocabulary (`contributes.languages[].aliases`, `grammars`, `activationEvents`…).
+4. **Ids**: `id = "publisher.name"` lower case; every command id starts with it; a language `id` is the same
+   everywhere (`languages.toml`, `when = "language:<id>"`, a snippets entry's `language`, `activation`).
+5. **Permissions**: list every program used (a server, a debugger, a terminal command's program, a `host.run`
+   program) in `permissions.process`; add network hosts, `fs`, `documents`, `secrets` only if a host function needs
+   them.
+6. **Do not rely on what is ignored for plugins**: `install`, `module`, `package`, `restricted` in `[[server]]`;
+   `entry` on panels.
+7. **Say in `description`** which programs the user must install, and how.
+8. **Code**: copy the WIT file, use the skeleton above, handle every `result` (`.map_err(msg)?`), return a short
+   string. Do not loop or wait: 5 seconds. Do not store secrets in `storage`.
+9. **Check yourself**: every `terminal` program is in `permissions.process`; every `menus` and `keybindings`
+   `command` is declared in `commands` of the same plugin; no `Ctrl+Alt`; JSON files are valid JSON; theme values
+   are colours; TOML strings are quoted.
+10. **Tell the user what to do**: where to put the folder, *Load a folder (development)*, restart the app for a
+    language, and the shortcut or palette entry to try.

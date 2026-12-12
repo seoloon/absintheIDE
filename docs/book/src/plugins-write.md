@@ -1,6 +1,7 @@
 # Writing plugins
 
-A plugin is a folder with an `absinthe-plugin.toml`. Four working examples are in `examples/plugins/`:
+A plugin is a folder with an `absinthe-plugin.toml`. This page is the short tour; the [Plugin development
+guide](plugins-guide.md) has every field and many complete recipes. Four working examples are in `examples/plugins/`:
 
 | Example | Shows |
 |---|---|
@@ -57,7 +58,7 @@ Unknown keys are refused. Command ids start with your plugin id.
     `grammar` (a `.sublime-syntax` file of the plugin, for a language the editor does not know). A name or a grammar
     the editor cannot use leaves the file uncoloured.
     `icon` (the name of one of the IDE's Tabler icons, e.g. `file-code`) or `icon_file` (an `.svg` of the plugin,
-    64 KB at most) is the file's icon in the tree and the tabs. `tab_size` (1 to 16) and `hard_tabs` set how Tab
+    64 KB at most, self-contained: no `<image>`, `href` or external `url()`) is the file's icon in the tree and the tabs. `tab_size` (1 to 16) and `hard_tabs` set how Tab
     indents; the status bar shows it.
   - `[[debugger]]`: a debug adapter. `type` is the `type` of the configurations of `.absinthe/launch.toml` that use
     it, `command` (listed in `permissions.process`) and `args` start it (`{port}` is the port it listens on when
@@ -70,7 +71,7 @@ Unknown keys are refused. Command ids start with your plugin id.
 - **Snippets**: the VS Code snippet file format (`prefix`, `body`, `description`). They appear in the completion list
   of the language while its prefix is typed. Tab stops work: after inserting, `$1` (or `${1:name}`, selected) is
   active, Tab goes to the next one and `$0` ends it. Variables (`$TM_FILENAME`) and mirrored stops are not supported.
-  A language, its colours, its server and its snippets are read when the app starts.
+  A language, its colours, its server and its snippets are read when the app starts; a debugger is read at each launch.
 - **Terminal commands** run in a visible terminal, in a trusted project. `${file}`, `${projectRoot}` and
   `${selection}` are each passed as one argument.
 - **Menus**: `where` is `editor`, `editor-tab`, `explorer` or `problems`; `when` is optional (`language:<id>`).
