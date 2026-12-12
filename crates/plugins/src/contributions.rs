@@ -186,12 +186,15 @@ fn langs(text: &str, dir: &Path) -> Vec<Lang> {
         .collect()
 }
 
-/// An icon is a small, self-contained drawing: nothing that makes the renderer read a file or a network path
-/// (`<image>`, `href`, `url()` to anything but `#id`), scripts, or entities.
+/// An icon is a small, self-contained drawing of shapes and colours. Nothing that can make the renderer read a file or a
+/// network path is accepted, and since a substring test can be dodged by writing the text another way, whatever
+/// writes text another way is refused too: entities (`&#117;rl(`), CSS escapes and `style`, declarations (`<!`, `<?`),
+/// links (`href`), `<image>`, scripts. `url()` may only point to an `#id` of the file itself.
+// shortcut: a refusing filter, not a parser: a valid icon that uses `style` or entities is refused; upgrade to an XML allowlist if one is wanted.
 fn safe_svg(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
     let urls_local = t.match_indices("url(").all(|(i, _)| t[i + 4..].trim_start_matches(['\'', '"', ' ']).starts_with('#'));
-    text.len() <= 64 * 1024 && t.contains("<svg") && urls_local && !["<image", "feimage", "href", "<!entity", "<!doctype", "<script", "foreignobject", "<style", "@import"].iter().any(|bad| t.contains(bad))
+    text.len() <= 64 * 1024 && t.contains("<svg") && urls_local && !["&", "\\", "<!", "<?", "<image", "feimage", "href", "<script", "foreignobject", "style", "@import"].iter().any(|bad| t.contains(bad))
 }
 
 fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {

@@ -65,10 +65,12 @@ fn a_debugger_needs_its_program_asked_for_and_a_language_brings_its_icon_and_ind
 fn an_icon_file_that_reaches_outside_itself_is_dropped() {
     let manifest = format!("id=\"a.ico\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\n");
     let toml = |f: &str| format!("[[language]]\nid=\"x\"\nextensions=[\"x\"]\nicon_file=\"{f}\"\n");
-    let files: [(&str, &str); 4] = [
+    let files: [(&str, &str); 6] = [
         ("good.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"url(#g)\" d=\"M0 0\"/></svg>"),
         ("img.svg", "<svg><image href=\"\\\\\\\\host\\\\share\\\\a.png\"/></svg>"),
         ("url.svg", "<svg><rect fill=\"url(file:///c:/x)\"/></svg>"),
+        ("esc.svg", "<svg><rect fill=\"u&#114;l(file:///c:/x)\"/></svg>"),
+        ("sty.svg", "<svg><rect style=\"fill:\\75rl(file:///c:/x)\"/></svg>"),
         ("ent.svg", "<!DOCTYPE svg [<!ENTITY e SYSTEM \"file:///c:/x\">]><svg/>"),
     ];
     for (name, svg) in files {
