@@ -1,4 +1,4 @@
-//! « Nouvelle connexion » / « Modifier » (`ConnectionDialog.tsx`): the form, « Coller une URL » and « Tester ».
+//! « Nouvelle connexion » / « Modifier »: the form, « Coller une URL » and « Tester ».
 use absinthe_db::profile::{Engine, Profile, SslMode};
 use absinthe_i18n::tr;
 use gpui_kit::component::input::InputState;

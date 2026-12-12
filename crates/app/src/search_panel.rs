@@ -1,4 +1,4 @@
-//! « Rechercher » (`SearchPanel.tsx`): the side column's search, the pattern and its options, « Remplacer » folded, the
+//! « Rechercher »: the side column's search, the pattern and its options, « Remplacer » folded, the
 //! include / exclude globs, the ignored files; the results by file, each line with its matches marked; a click on a line
 //! opens the file there.
 use std::collections::HashSet;
@@ -620,7 +620,7 @@ impl Render for SearchPanel {
                     })
                     .track_scroll(&self.scroll)
                     .py(px(PAD))
-                    // `inset-x-1.5`: the rows 6 px from the sides; the webview's scrollbar takes 10 px of the width when the
+                    // `inset-x-1.5`: the rows 6 px from the sides; the scrollbar takes 10 px of the width when the
                     // list overflows (GPUI's is drawn over the rows).
                     .pl(px(6.))
                     .pr(px(if overflows { 16. } else { 6. }))

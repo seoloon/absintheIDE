@@ -1,4 +1,4 @@
-//! « Bienvenue »: the centre of a window with no file open (the Tauri app's welcome panel): the sign and how to start.
+//! « Bienvenue »: the centre of a window with no file open: the sign and how to start.
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{v_flex, ActiveTheme as _};
 use gpui_kit::*;

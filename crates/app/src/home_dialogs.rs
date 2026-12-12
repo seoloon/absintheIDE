@@ -1,4 +1,4 @@
-//! The home's dialogs: « Cloner un dépôt » (`CloneDialog.tsx`) and « Se connecter en SSH » (`SshDialog.tsx`).
+//! The home's dialogs: « Cloner un dépôt » and « Se connecter en SSH ».
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -18,7 +18,7 @@ use crate::ui::{button, dialog, icon, modal, Variant};
 
 /// The form's width (`w-[520px] p-6`) inside the Modal's 16 px.
 ///
-/// The Tauri app's `w-[520px]` loses to the Modal's `max-w-sm` (384 px): a layout mistake, so the width asked for here.
+/// The dialogs' width.
 const WIDTH: f32 = 520. + 32.;
 
 /// A `TextField` with its label: 14 px medium, 6 px above the 36 px field; mono text.
@@ -224,7 +224,7 @@ impl SshDialog {
 }
 
 /// A project on an SSH host (`ssh://alias/path`): its host connected first (its questions come as cards), then the
-/// folder checked there and opened (`Home.tsx`'s `open`); `closing` (the home window) closes once it is.
+/// folder checked there and opened; `closing` (the home window) closes once it is.
 pub fn connect_remote(shell: Arc<Shell>, uri: String, closing: Option<AnyWindowHandle>, window: &mut Window, cx: &mut App) {
     let Some(alias) = crate::shell::ssh_alias(&uri) else { return };
     let connecting = shell.ssh_connect(alias.clone(), crate::ssh::prompts(window, cx));
@@ -237,7 +237,7 @@ pub fn connect_remote(shell: Arc<Shell>, uri: String, closing: Option<AnyWindowH
                     Err(e) => (tr!("home.cannot_open_the_project").to_string(), e),
                 },
             };
-            cx.update(|window, cx| drop(dialog::confirm(dialog::Confirm { title: title.into(), body: Some(body), confirm_label: tr!("home.close").into(), primary: true, ..Default::default() }, window, cx))).ok();
+            cx.update(|window, cx| drop(dialog::confirm(dialog::Confirm { title, body: Some(body), confirm_label: tr!("home.close").into(), primary: true, ..Default::default() }, window, cx))).ok();
         })
         .detach();
 }

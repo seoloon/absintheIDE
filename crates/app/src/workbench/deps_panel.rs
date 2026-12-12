@@ -1,4 +1,4 @@
-//! « Dépendances » (`DependenciesPanel.tsx`, side panel): one section per package manager and folder (name, type,
+//! « Dépendances » (side panel): one section per package manager and folder (name, type,
 //! requested, installed, latest with a dot coloured by how far it is, problems from the audits); filters and search.
 //! Listed when it opens (no network); « Vérifier les mises à jour » asks the registries. Every change is the manager's
 //! own command, shown with the files it touches and confirmed, then typed in a visible terminal.
@@ -242,8 +242,8 @@ impl DepsPanel {
     }
 
     /// « Annuler la vérification ».
-    // shortcut: the result is dropped, the registry requests and the audit processes already started run to their end
-    // (the Tauri app aborts its task, killing them).
+    // shortcut: the result is dropped, the registry requests and the audit processes already started run to their end,
+    // until one is long enough to be missed.
     fn cancel(&mut self, cx: &mut Context<Self>) {
         self.checking = None;
         cx.notify();
@@ -269,7 +269,7 @@ impl DepsPanel {
         }
         let remove = matches!(action, Action::Remove { .. });
         let confirm_label = if remove { tr!("dependenciesPanel.remove_2") } else { tr!("dependenciesPanel.run") };
-        let asked = dialog::confirm(Confirm { title: title.into(), body: Some(body), code: Some(cmd.line.clone()), note: Some(note), confirm_label: confirm_label.into(), primary: !remove, ..Default::default() }, window, cx);
+        let asked = dialog::confirm(Confirm { title, body: Some(body), code: Some(cmd.line.clone()), note: Some(note), confirm_label: confirm_label.into(), primary: !remove, ..Default::default() }, window, cx);
         let wb = self.wb.clone();
         window
             .spawn(cx, async move |cx| {
@@ -391,7 +391,7 @@ impl DepsPanel {
         let Some(t) = s.missing.clone() else { return };
         let Some(line) = t.install.clone() else { return };
         let body = format!("{}\n\n{line}\n\n{}", tr!("dependenciesPanel.this_command_will_be_typed_2"), tr!("dependenciesPanel.it_installs_the_tool_on"));
-        let asked = dialog::confirm(Confirm { title: tr!("dependenciesPanel.install", label = t.label.as_str()).into(), body: Some(body), confirm_label: tr!("dependenciesPanel.install_2").into(), primary: true, ..Default::default() }, window, cx);
+        let asked = dialog::confirm(Confirm { title: tr!("dependenciesPanel.install", label = t.label.as_str()), body: Some(body), confirm_label: tr!("dependenciesPanel.install_2").into(), primary: true, ..Default::default() }, window, cx);
         let wb = self.wb.clone();
         window
             .spawn(cx, async move |cx| {
@@ -501,8 +501,8 @@ impl Render for DepsPanel {
                 segmented(cx)
                     .flex_nowrap()
                     .child(filter("deps-all", tr!("dependenciesPanel.all").into(), Filter::All, cx))
-                    .child(filter("deps-updates", tr!("dependenciesPanel.to_update", value = count(n_updates)).into(), Filter::Updates, cx))
-                    .child(filter("deps-issues", tr!("dependenciesPanel.problems", value = count(n_problems)).into(), Filter::Issues, cx)),
+                    .child(filter("deps-updates", tr!("dependenciesPanel.to_update", value = count(n_updates)), Filter::Updates, cx))
+                    .child(filter("deps-issues", tr!("dependenciesPanel.problems", value = count(n_problems)), Filter::Issues, cx)),
             )
             .child(
                 h_flex()

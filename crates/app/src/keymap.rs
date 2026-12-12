@@ -1,10 +1,10 @@
-//! The default shortcuts of the Tauri app (`ui/src/workbench/keymap.ts` `BINDINGS`): their names and how they are
+//! The default shortcuts: their names and how they are
 //! written (« Ctrl+Maj+P »), for tooltips, menus and the palette.
 use absinthe_i18n::tr;
 
 pub const MAC: bool = cfg!(target_os = "macos");
 
-/// Shortcuts on the real Ctrl of macOS too, not Cmd (`ctrl` of `keymap.ts`): Cmd+Space is Spotlight, Cmd+Tab the app switcher.
+/// Shortcuts on the real Ctrl of macOS too, not Cmd: Cmd+Space is Spotlight, Cmd+Tab the app switcher.
 const REAL_CTRL: &[&str] = &["nextTab", "prevTab", "newTerminal", "completion", "signature", "terminalSuggest", "debugRun", "stopTask"];
 
 /// One binding: its id, its name, its key as written, and its modifiers (`ctrl`: Ctrl, or the « mod » key off macOS).
@@ -154,7 +154,7 @@ pub fn is_default(id: &str, c: &crate::plugins::Combo) -> bool {
 
 /// Each shortcut with the title of another whose keys it shares where both can be pressed (`conflicts`): window
 /// shortcuts come before everything; the editor and a terminal never have the focus together.
-// shortcut: CodeMirror's own keys (`EDITOR_KEYS`) are not checked: the GPUI editor's keys are gpui-component's; list
+// shortcut: the editor's own keys are not checked: they are gpui-component's; list
 // them when its keymap is ported.
 pub fn conflicts() -> Vec<(&'static str, String)> {
     let all: Vec<(&'static str, String, &'static str)> = BINDINGS.iter().map(|b| (b.id, label(b.id), scope(b.id))).filter(|(_, l, _)| !l.is_empty()).collect();
@@ -354,7 +354,7 @@ pub fn binding(id: &str) -> Option<&'static Binding> {
     BINDINGS.iter().find(|b| b.id == id)
 }
 
-/// Where it acts (`scope` of `keymap.ts`): `window` (the default), `editor`, `terminal` or `sql`.
+/// Where it acts: `window` (the default), `editor`, `terminal` or `sql`.
 pub fn scope(id: &str) -> &'static str {
     const EDITOR: &[&str] = &[
         "searchCase", "searchWord", "searchRegex", "commit", "nextChange", "prevChange", "completion", "signature", "definition", "references",
@@ -393,7 +393,7 @@ pub fn written(mac: bool, [ctrl, cmd, shift, alt]: [bool; 4], key: String) -> St
     words.into_iter().filter(|(on, _)| *on).map(|(_, w)| w.to_string()).chain([key]).collect::<Vec<_>>().join(if mac { "" } else { "+" })
 }
 
-/// One keycap per key of a label (`Keys.tsx`): on macOS each symbol has its own, the key's name stays whole.
+/// One keycap per key of a label: on macOS each symbol has its own, the key's name stays whole.
 pub fn caps(mac: bool, label: &str) -> Vec<String> {
     if !mac {
         return label.split('+').map(String::from).collect();
@@ -455,7 +455,7 @@ mod tests {
         absinthe_i18n::set_language("fr");
         for b in super::BINDINGS {
             let k: &'static str = super::default_keystroke(b).leak();
-            assert!(gpui_kit::Keystroke::parse(&k).is_ok(), "{}: {k}", b.id);
+            assert!(gpui_kit::Keystroke::parse(k).is_ok(), "{}: {k}", b.id);
         }
         assert_eq!(super::default_keystroke(super::binding("completion").unwrap()), "ctrl-space");
         assert_eq!(super::prefix(super::modifiers(super::binding("commands").unwrap(), true)), "cmd-shift-");

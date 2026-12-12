@@ -1,4 +1,4 @@
-//! « Docker » (`DockerPanel.tsx`, the editors' right column, jet-01 Data): the engine's containers (Compose projects,
+//! « Docker » (the editors' right column, jet-01 Data): the engine's containers (Compose projects,
 //! then the others), images, volumes and networks; the selected container's log; every action in the menus, nothing
 //! removed without naming it. Compose, `exec`, `pull` and the installation are typed in a visible terminal.
 use std::collections::{HashMap, HashSet};
@@ -26,7 +26,7 @@ use crate::ui::dialog::{self, Answer, Confirm};
 use crate::ui::menu::{self, Entry};
 use crate::ui::{button, icon, icon_button, Side, Tipped as _, Variant};
 
-/// Where the project's own Compose approvals are kept (the Tauri app's key: the same projects stay approved).
+/// Where the project's own Compose approvals are kept.
 const APPROVED: &str = "compose-approved";
 /// Lines kept in the log box (`LOG_CAP`).
 const LOG_CAP: usize = 5000;
@@ -92,11 +92,10 @@ fn group_containers(containers: &[Container], defined: Option<(&str, Vec<String>
             None => other.push(c.clone()),
         }
     }
-    if let Some((p, services)) = &defined {
-        if !services.is_empty() {
+    if let Some((p, services)) = &defined
+        && !services.is_empty() {
             projects.entry(p.to_string()).or_default();
         }
-    }
     let make = |project: Option<String>, list: Vec<Container>| {
         let made: HashSet<&str> = list.iter().filter_map(|c| c.compose.as_ref().map(|(_, s)| s.as_str())).collect();
         let missing: Vec<String> = match (&project, &defined) {
@@ -130,7 +129,7 @@ fn subtitle(c: &Container) -> String {
 }
 
 /// ANSI colour and cursor sequences removed from a log line.
-// shortcut: stripped, not rendered (as in the Tauri app), until the log box draws colours.
+// shortcut: stripped, not rendered, until the log box draws colours.
 fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -441,7 +440,7 @@ impl DockerPanel {
             "up" if !info.approved => {
                 let list = info.services.iter().map(|s| format!("{}{}", s.name, s.image.as_ref().map(|i| format!(" · {i}")).unwrap_or_default())).collect::<Vec<_>>().join("\n");
                 let body = format!("{}\n\n{list}\n\n{}", tr!("dockerPanel.this_file_has_never_been"), tr!("dockerPanel.read_the_file_before_continuing"));
-                Some(dialog::confirm(Confirm { title: tr!("dockerPanel.run", file = file.as_str()).into(), body: Some(body), confirm_label: tr!("dockerPanel.run_2").into(), primary: true, ..Default::default() }, window, cx))
+                Some(dialog::confirm(Confirm { title: tr!("dockerPanel.run", file = file.as_str()), body: Some(body), confirm_label: tr!("dockerPanel.run_2").into(), primary: true, ..Default::default() }, window, cx))
             }
             "down" | "downVolumes" => {
                 let volumes = action == "downVolumes";
@@ -457,11 +456,10 @@ impl DockerPanel {
         let (wb, me) = (self.wb.clone(), self.me.clone());
         window
             .spawn(cx, async move |cx| {
-                if let Some(asked) = asked {
-                    if asked.await != Ok(Answer::Yes) {
+                if let Some(asked) = asked
+                    && asked.await != Ok(Answer::Yes) {
                         return;
                     }
-                }
                 let line = wb.update(cx, |w, _| -> Result<String, String> {
                     let root = w.project.root.clone();
                     if !w.project.is_trusted() {
@@ -511,11 +509,11 @@ impl DockerPanel {
     }
 
     /// The container's removal names it; « Supprimer aussi ses volumes anonymes » is the dialog's second button.
-    // shortcut: a second button instead of the Tauri dialog's checkbox, until the dialogs take a checkbox.
+    // shortcut: a second button instead of a checkbox, until the dialogs take a checkbox.
     fn remove(&self, c: &Container, window: &mut Window, cx: &mut App) {
         let body = format!("{} {} ({}{}", tr!("dockerPanel.the_container"), c.name, c.image, tr!("dockerPanel.will_be_removed_its_internal"));
         let asked = dialog::confirm(
-            Confirm { title: tr!("dockerPanel.remove_container", name = c.name.as_str()).into(), body: Some(body), confirm_label: tr!("dockerPanel.remove").into(), alt_label: Some(tr!("dockerPanel.also_remove_its_anonymous_volumes").into()), ..Default::default() },
+            Confirm { title: tr!("dockerPanel.remove_container", name = c.name.as_str()), body: Some(body), confirm_label: tr!("dockerPanel.remove").into(), alt_label: Some(tr!("dockerPanel.also_remove_its_anonymous_volumes").into()), ..Default::default() },
             window,
             cx,
         );
@@ -552,8 +550,8 @@ impl DockerPanel {
                 cx.update(|window, cx| match json {
                     Ok(j) => {
                         let code = serde_json::to_string_pretty(&j).unwrap_or_default();
-                        // shortcut: the dialogs' mono block is 240 px high at most (the Tauri one is half the window's height).
-                        drop(dialog::confirm(Confirm { title: tr!("dockerPanel.inspect", name = name.as_str()).into(), code: Some(code), confirm_label: tr!("dockerPanel.close").into(), primary: true, ..Default::default() }, window, cx));
+                        // shortcut: the dialogs' mono block is 240 px high at most.
+                        drop(dialog::confirm(Confirm { title: tr!("dockerPanel.inspect", name = name.as_str()), code: Some(code), confirm_label: tr!("dockerPanel.close").into(), primary: true, ..Default::default() }, window, cx));
                     }
                     Err(e) => dialog::fail(e, window, cx),
                 })
@@ -608,12 +606,12 @@ impl DockerPanel {
             }
         };
         vec![
-            item(&tr!("dockerPanel.start_the_project_up_d"), Some(IconName::Play), "up"),
-            item(&tr!("dockerPanel.stop"), Some(IconName::Square), "stop"),
-            item(&tr!("dockerPanel.restart"), Some(IconName::RotateCw), "restart"),
+            item(tr!("dockerPanel.start_the_project_up_d"), Some(IconName::Play), "up"),
+            item(tr!("dockerPanel.stop"), Some(IconName::Square), "stop"),
+            item(tr!("dockerPanel.restart"), Some(IconName::RotateCw), "restart"),
             Entry::Separator,
-            item(&tr!("dockerPanel.remove_containers_down"), None, "down").danger(),
-            item(&tr!("dockerPanel.remove_containers_and_volumes_down"), None, "downVolumes").danger(),
+            item(tr!("dockerPanel.remove_containers_down"), None, "down").danger(),
+            item(tr!("dockerPanel.remove_containers_and_volumes_down"), None, "downVolumes").danger(),
         ]
     }
 

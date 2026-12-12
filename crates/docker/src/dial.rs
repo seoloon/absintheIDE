@@ -25,10 +25,6 @@ pub fn register(name: &str, dial: Dial) {
     DIALERS.lock().unwrap().insert(name.to_string(), dial);
 }
 
-pub fn unregister(name: &str) {
-    DIALERS.lock().unwrap().remove(name);
-}
-
 pub(crate) fn find(name: &str) -> Option<Dial> {
     DIALERS.lock().unwrap().get(name).cloned()
 }

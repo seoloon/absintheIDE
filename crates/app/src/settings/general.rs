@@ -1,4 +1,4 @@
-//! « Général » (`SettingsForm.tsx`, `ImportExport.tsx`): appearance, editor, format on save, Git, terminal, old data.
+//! « Général »: appearance, editor, format on save, Git, terminal, old data.
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -151,7 +151,6 @@ impl General {
     }
 
     fn sources(&self) -> Sources {
-        // shortcut: the GPUI app keeps its config (languages.toml, keybindings) in its data folder; split them when it reads `<config>`.
         let data = self.shell.store.data_dir().to_path_buf();
         Sources { config: data.clone(), data }
     }
@@ -295,7 +294,7 @@ impl General {
                     cx.notify();
                 }
                 Err(e) => {
-                    let _ = dialog::confirm(
+                    drop(dialog::confirm(
                         Confirm {
                             title: absinthe_i18n::tr!("settingsForm.cannot_delete").into(),
                             body: Some(e.to_string()),
@@ -305,7 +304,7 @@ impl General {
                         },
                         window,
                         cx,
-                    );
+                    ));
                 }
             })
             .ok();
@@ -430,7 +429,7 @@ impl Render for General {
                 )
         }));
         let levels = [("error", absinthe_i18n::tr!("settingsForm.errors")), ("warn", absinthe_i18n::tr!("settingsForm.warnings")), ("info", "Infos"), ("debug", absinthe_i18n::tr!("settingsForm.debug"))];
-        // The Tauri app glues the buttons under the choice; here they sit 8 px below, 6 px apart, on the right.
+        // The buttons sit 8 px below the choice, 6 px apart, on the right.
         let log = v_flex()
             .items_end()
             .gap_2()

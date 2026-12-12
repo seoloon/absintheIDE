@@ -1,4 +1,4 @@
-//! CodeMirror change sets → LSP incremental changes. Positions are UTF-16 (`@codemirror/lsp-client` and
+//! Change sets → LSP incremental changes. Positions are UTF-16 (the editor and
 //! the LSP default): `line` from the rope, `character` = UTF-16 units from the line start.
 
 use absinthe_core::changeset::{apply_with, ChangeError, Rope};

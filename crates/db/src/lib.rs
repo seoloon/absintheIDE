@@ -1,5 +1,5 @@
 //! AbsintheIDE databases (conception Phase 5 §3): native drivers in text protocol behind one trait, results streamed
-//! with pause and cancel, statements classified before they run. No Tauri dependency.
+//! with pause and cancel, statements classified before they run.
 
 pub mod detect;
 pub mod driver;

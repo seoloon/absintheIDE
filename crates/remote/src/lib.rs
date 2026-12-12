@@ -1,5 +1,5 @@
 //! AbsintheIDE remote development (conception phase 5 §4): the user's OpenSSH configuration read as OpenSSH reads it,
-//! the `known_hosts` check, SSH connections and what runs over them. No Tauri dependency.
+//! the `known_hosts` check, SSH connections and what runs over them.
 
 pub mod config;
 pub mod connection;

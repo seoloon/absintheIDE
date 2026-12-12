@@ -161,7 +161,11 @@ fn read(project: &Path, path: String) -> Option<AgentConfigFile> {
     if let Some(doc) = doc {
         for (k, v) in doc.as_object().into_iter().flatten() {
             keys.push(match v.as_object() {
-                Some(m) if !m.is_empty() => format!("{k} : {}", m.keys().cloned().collect::<Vec<_>>().join(", ")),
+                Some(m) if !m.is_empty() => {
+                    let mut inner: Vec<&str> = m.keys().map(String::as_str).collect();
+                    inner.sort_unstable();
+                    format!("{k} : {}", inner.join(", "))
+                }
                 _ => k.clone(),
             });
         }
@@ -175,6 +179,9 @@ fn read(project: &Path, path: String) -> Option<AgentConfigFile> {
         hooks.extend(allow.map(|a| tr!("rs.agents.repo_config.allowed_without_asking", a = a)));
         list_servers(doc.get("mcpServers").or_else(|| doc.get("mcp")).or_else(|| doc.get("mcp_servers")), &mut servers);
     }
+    // serde_json keeps the file's order when a crate of the app asks for it (`preserve_order`).
+    keys.sort_unstable();
+    servers.sort_unstable();
     Some(AgentConfigFile { path, keys, hooks, servers, hash: fingerprint(&bytes) })
 }
 

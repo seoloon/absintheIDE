@@ -1,6 +1,5 @@
-//! « SESSIONS » (`SessionsPanel.tsx`, jet-01 Agents, left column): every open project's sessions, filtered, by
-//! project (this window's first), each with its state; « Nouvelle »; the agents found on the machine
-//! (`DetectedAgents.tsx`); the memory they use. And « Nouvelle session » (`NewSessionDialog.tsx`).
+//! « SESSIONS » (jet-01 Agents, left column): every open project's sessions, filtered, by
+//! project (this window's first), each with its state; « Nouvelle »; the agents found on the machine; the memory they use. And « Nouvelle session ».
 use absinthe_agents::detect::Detection;
 use absinthe_agents::session::SessionInfo;
 use absinthe_i18n::tr;
@@ -65,7 +64,7 @@ pub(super) fn caps(text: impl Into<SharedString>, cx: &App) -> Div {
     div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(cx.theme().muted_foreground).child(text.into().to_uppercase())
 }
 
-/// The agent's two letters in a box (`AgentBadge.tsx`, 18 px; the rows' 36 px one with `big`).
+/// The agent's two letters in a box (18 px; the rows' 36 px one with `big`).
 pub(super) fn agent_badge(text: String, big: bool, cx: &App) -> Div {
     let theme = cx.theme();
     h_flex()
@@ -123,7 +122,7 @@ impl SessionsPanel {
                     open(&v, &s3, window, cx);
                     // The conversation shown by `open`, then moved out once it is in the dock.
                     if mine {
-                        window.defer(cx, |window, cx| super::detach_conversation(window, cx));
+                        window.defer(cx, super::detach_conversation);
                     }
                 })
                 .icon(IconName::SquareArrowOutUpRight)

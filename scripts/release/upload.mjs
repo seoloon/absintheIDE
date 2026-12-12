@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { changelogSection, currentVersion, fail, gh, REPO, releaseDir, SEMVER } from "./lib.mjs";
+import { changelogSection, currentVersion, fail, gh, loadEnv, REPO, releaseDir, SEMVER } from "./lib.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -13,6 +13,7 @@ export function createArgs(version, notes) {
 }
 
 function main() {
+  loadEnv(); // the same CARGO_TARGET_DIR as build.mjs
   const version = process.argv[2] ?? currentVersion(root);
   if (!version || !SEMVER.test(version)) fail("usage : node scripts/release/upload.mjs <version>");
   const notes = changelogSection(root, version);

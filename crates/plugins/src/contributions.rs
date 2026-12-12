@@ -20,7 +20,7 @@ pub struct Merged {
     pub menus: Vec<Owned<Menu>>,
     pub panels: Vec<Owned<PanelDecl>>,
     pub snippets: Vec<Snippet>,
-    /// Languages colored with one of CodeMirror's legacy modes.
+    /// Languages colored with a legacy mode (its name).
     pub highlights: Vec<Highlight>,
     /// `languages.toml` texts, one per plugin, in merge order.
     pub languages: Vec<Owned<String>>,

@@ -355,7 +355,7 @@ impl Lsp {
     }
 
     /// Posts to the server's task; `start`: launch it first if it is not running.
-    /// Starting needs a tokio runtime (Tauri commands have one).
+    /// Starting needs a tokio runtime.
     fn post(&self, key: &ServerKey, cmd: Cmd, start: bool) -> bool {
         let mut servers = self.0.servers.lock().unwrap();
         if !servers.contains_key(key) {
@@ -393,7 +393,7 @@ impl Lsp {
         self.post(key, Cmd::Close { uri: path_to_uri(path) }, false);
     }
 
-    /// A message from `client`'s `@codemirror/lsp-client`. A request to a stopped server fails at once.
+    /// A message from `client`. A request to a stopped server fails at once.
     pub fn client_message(&self, key: &ServerKey, client: &WindowId, msg: Value) {
         let id = msg.get("method").and(msg.get("id")).cloned();
         if !self.post(key, Cmd::Client { client: client.clone(), msg }, false)

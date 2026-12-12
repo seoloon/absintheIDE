@@ -1,7 +1,0 @@
-{
-  "app": {
-    "windows": [
-      { "label": "home", "create": false, "title": "Absinthe", "width": 1100, "height": 720, "minWidth": 720, "minHeight": 480, "decorations": true, "titleBarStyle": "Overlay", "hiddenTitle": true, "dragDropEnabled": false }
-    ]
-  }
-}

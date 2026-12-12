@@ -1,6 +1,6 @@
-//! « Historique » (`HistoryPanel.tsx`, jet-01 Git right column): the commits of HEAD or of every branch, their graph laid
+//! « Historique » (jet-01 Git right column): the commits of HEAD or of every branch, their graph laid
 //! out by the core page by page, refs, `auteur · date · hash`; a filter; one file's history; a click shows the commit's
-//! details (`CommitDetails.tsx`), the row's menu acts on it. The list is virtual (thousands of commits).
+//! details, the row's menu acts on it. The list is virtual (thousands of commits).
 use std::ops::Range;
 
 use absinthe_git::graph::{EdgeKind, GraphRow};
@@ -86,9 +86,9 @@ fn relative_date(time: i64, now: jiff::Zoned) -> String {
     let months: Vec<&str> = tr!("rs.app.home.months").split(',').collect();
     let month = months.get(at.month() as usize - 1).copied().unwrap_or_default();
     if at.year() == now.year() {
-        tr!("rs.app.home.day_month", day = at.day(), month = month).into()
+        tr!("rs.app.home.day_month", day = at.day(), month = month)
     } else {
-        tr!("rs.app.history.day_month_year", day = at.day(), month = month, year = at.year()).into()
+        tr!("rs.app.history.day_month_year", day = at.day(), month = month, year = at.year())
     }
 }
 
@@ -432,7 +432,7 @@ impl HistoryPanel {
     }
 
     fn create_branch(&self, oid: String, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = Prompt { title: tr!("historyPanel.new_branch_on", value = &oid[..7.min(oid.len())]).into(), label: Some(tr!("historyPanel.name").into()), confirm_label: tr!("historyPanel.create").into(), ..Default::default() };
+        let prompt = Prompt { title: tr!("historyPanel.new_branch_on", value = &oid[..7.min(oid.len())]), label: Some(tr!("historyPanel.name").into()), confirm_label: tr!("historyPanel.create").into(), ..Default::default() };
         let answer = dialog::prompt(prompt, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Some(name)) = answer.await else { return };

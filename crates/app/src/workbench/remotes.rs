@@ -1,4 +1,4 @@
-//! « Remotes… » (`RemotesDialog.tsx`): each remote with its URLs (never a password), Fetch, Renommer, Changer l'URL,
+//! « Remotes… »: each remote with its URLs (never a password), Fetch, Renommer, Changer l'URL,
 //! Supprimer (confirmed, naming what is forgotten); « Ajouter un remote ».
 use absinthe_git::refs::Remote;
 use absinthe_git::write::GitOp;
@@ -83,7 +83,7 @@ fn add(wb: WeakEntity<Workbench>, first: bool, window: &mut Window, cx: &mut App
         .spawn(cx, async move |cx| {
             let Ok(Some(name)) = answer.await else { return };
             cx.update(|window, cx| {
-                let p = Prompt { title: tr!("remotesDialog.url_of", name = name.as_str()).into(), label: Some("URL".into()), confirm_label: tr!("remotesDialog.add").into(), ..Default::default() };
+                let p = Prompt { title: tr!("remotesDialog.url_of", name = name.as_str()), label: Some("URL".into()), confirm_label: tr!("remotesDialog.add").into(), ..Default::default() };
                 ask(wb, p, move |url| Some(GitOp::AddRemote { name, url }), window, cx);
             })
             .ok();
@@ -92,14 +92,14 @@ fn add(wb: WeakEntity<Workbench>, first: bool, window: &mut Window, cx: &mut App
 }
 
 fn rename(wb: WeakEntity<Workbench>, name: String, window: &mut Window, cx: &mut App) {
-    let p = Prompt { title: tr!("remotesDialog.rename_remote", name = name.as_str()).into(), label: Some(tr!("remotesDialog.new_name").into()), initial: name.clone(), confirm_label: tr!("remotesDialog.rename").into(), ..Default::default() };
+    let p = Prompt { title: tr!("remotesDialog.rename_remote", name = name.as_str()), label: Some(tr!("remotesDialog.new_name").into()), initial: name.clone(), confirm_label: tr!("remotesDialog.rename").into(), ..Default::default() };
     ask(wb, p, move |to| (to != name).then_some(GitOp::RenameRemote { from: name, to }), window, cx);
 }
 
 fn set_url(wb: WeakEntity<Workbench>, name: String, fetch_url: &str, window: &mut Window, cx: &mut App) {
     // The URL shown has no credentials (`•••@`): never written back as a user name, nor the old one carried over.
     let shown = fetch_url.replace("://•••@", "://");
-    let p = Prompt { title: tr!("remotesDialog.url_of_2", name = name.as_str()).into(), label: Some("URL".into()), initial: shown.clone(), confirm_label: tr!("remotesDialog.change_url").into(), ..Default::default() };
+    let p = Prompt { title: tr!("remotesDialog.url_of_2", name = name.as_str()), label: Some("URL".into()), initial: shown.clone(), confirm_label: tr!("remotesDialog.change_url").into(), ..Default::default() };
     ask(wb, p, move |url| (url != shown).then_some(GitOp::SetRemoteUrl { name, url }), window, cx);
 }
 

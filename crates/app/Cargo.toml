@@ -1,13 +1,12 @@
 [package]
 name = "absinthe-app"
-description = "AbsintheIDE desktop app, GPUI interface over absinthe-core (replaces the Tauri shell once at parity)"
+description = "AbsintheIDE desktop app: its windows (GPUI) over the core crates"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
 
 [[bin]]
-# Named apart from `absinthe` (src-tauri) until the migration reaches parity (docs/migration-gpui.md).
-name = "absinthe-gpui"
+name = "absinthe"
 path = "src/main.rs"
 
 [dependencies]

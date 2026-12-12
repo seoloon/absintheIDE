@@ -1,4 +1,4 @@
-//! « Détacher dans une nouvelle fenêtre » and « Envoyer vers la fenêtre… » (`detachPanel`, `Tab.tsx`): a tab leaves its
+//! « Détacher dans une nouvelle fenêtre » and « Envoyer vers la fenêtre… » (`detachPanel`): a tab leaves its
 //! window for a new one of the project, or for another of its windows. The tab is rebuilt there from its saved state
 //! (as a restored layout builds it): an editor finds its document in the core (unsaved text included), a terminal keeps
 //! its shell.

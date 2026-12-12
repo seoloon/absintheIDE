@@ -1,4 +1,4 @@
-//! « Réglages » (`ui/src/settings/SettingsPanel.tsx`): a dock panel in a project window, the same tabs in a dialog on the
+//! « Réglages »: a dock panel in a project window, the same tabs in a dialog on the
 //! home (without « Agents »). Changes apply at once to every window.
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -222,7 +222,7 @@ impl Render for SettingsPanel {
         let theme = cx.theme();
         let width = self.width.clone();
         let wide = width.get() >= px(560.);
-        // The webview's scrollbar takes 10 px of the width when the page overflows (GPUI's is drawn over it).
+        // 10 px for the scrollbar when the page overflows (GPUI draws it over the page).
         let overflows = self.scroll.max_offset().y > px(0.);
         // The overflow is known after layout: a tab whose height crosses the panel's draws again with the right margin.
         let (scroll, view) = (self.scroll.clone(), cx.entity().downgrade());
@@ -266,7 +266,7 @@ impl BasePanel for SettingsPanel {
 }
 
 impl Panel for SettingsPanel {
-    /// `Tab.tsx`: the `Settings2` icon, then « Réglages ».
+    /// The `Settings2` icon, then « Réglages ».
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         h_flex().gap_2().child(icon(gpui_kit::assets::IconName::Settings2, 14.).flex_shrink_0()).child(absinthe_i18n::tr!("settingsPanel.settings"))
     }
@@ -306,7 +306,7 @@ pub fn row(label: impl Into<SharedString>, hint: Option<SharedString>, control: 
         .child(div().max_w_full().child(control))
 }
 
-/// « Réglages » of the home (`Home.tsx`): the tabs without « Agents », in a modal 760 px wide at most, 90 % of the
+/// « Réglages » of the home: the tabs without « Agents », in a modal 760 px wide at most, 90 % of the
 /// window high at most, scrolled inside.
 pub struct HomeSettings {
     tabs: Entity<SettingsTabs>,

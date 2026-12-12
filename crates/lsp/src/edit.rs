@@ -46,7 +46,7 @@ fn offset(rope: &Rope, pos: &Value) -> Result<usize, EditError> {
     Ok(rope.char_to_utf16_cu(rope.line_to_char(line)) + character.min(len))
 }
 
-/// LSP `TextEdit`s (UTF-16, all relative to `rope`) → one CodeMirror `ChangeSet` (JSON). Edits are sorted;
+/// LSP `TextEdit`s (UTF-16, all relative to `rope`) → one change set (`absinthe_core::changeset`). Edits are sorted;
 /// inserts at the same place keep their order; overlapping edits are refused.
 pub fn text_edits_to_changeset(rope: &Rope, edits: &[Value]) -> Result<Value, EditError> {
     let mut spans = edits

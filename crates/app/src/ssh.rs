@@ -1,5 +1,5 @@
-//! SSH in the windows: « Hôtes SSH » (`SshHostsDialog.tsx`), the connection's questions (`SshPrompts.tsx`) and the
-//! status bar's host (`SshStatusItem.tsx`).
+//! SSH in the windows: « Hôtes SSH », the connection's questions and the
+//! status bar's host.
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use gpui_kit::*;
 use crate::shell::{HostState, Shell, SshAsk, SshInspect};
 use crate::ui::{button, dialog, icon, modal, Variant};
 
-/// Each window's way to ask its connections' questions (`SshPrompts` of `App.tsx`).
+/// Each window's way to ask its connections' questions.
 #[derive(Default)]
 struct Asking(HashMap<AnyWindowHandle, UnboundedSender<SshAsk>>);
 
@@ -197,7 +197,7 @@ impl SshHostsDialog {
     fn connect(&mut self, alias: String, window: &mut Window, cx: &mut Context<Self>) {
         let asks = prompts(window, cx);
         let connecting = self.shell.ssh_connect(alias.clone(), asks);
-        self.run(alias, async move { connecting.await }, window, cx);
+        self.run(alias, connecting, window, cx);
     }
 
     fn disconnect(&mut self, alias: String, window: &mut Window, cx: &mut Context<Self>) {

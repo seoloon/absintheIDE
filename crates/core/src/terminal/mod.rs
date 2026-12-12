@@ -117,10 +117,6 @@ pub fn default_shell_path() -> PathBuf {
     }
 }
 
-pub fn default_shell() -> CommandBuilder {
-    CommandBuilder::new(default_shell_path())
-}
-
 /// Name shown on a terminal's tab: its shell's program name ("powershell", "bash", "zsh").
 pub fn shell_name(shell: &Path) -> String {
     shell.file_stem().map_or_else(|| shell.to_string_lossy().into_owned(), |s| s.to_string_lossy().into_owned())
@@ -536,7 +532,7 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(secs);
         while std::time::Instant::now() < deadline && !done(got) {
             if let Ok(b) = rx.recv_timeout(Duration::from_millis(200)) {
-                // ConPTY asks for the cursor position (DSR) and waits for the answer, as xterm.js gives it.
+                // ConPTY asks for the cursor position (DSR) and waits for the answer.
                 if b.windows(4).any(|w| w == b"\x1b[6n") {
                     terms.write(id, b"\x1b[1;1R").unwrap();
                 }

@@ -19,7 +19,7 @@ use crate::shell::Project;
 
 actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint, SlintPreview, SignatureHelp]);
 
-/// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base), Tauri's 16 px breakpoints column.
+/// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base): a 16 px breakpoints column.
 const GUTTER_ICONS: f32 = 21. * 0.8;
 
 /// « Afficher dans l'Explorateur », « dans le Finder ».
@@ -32,7 +32,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("cmd-s", Save, Some("EditorPanel"))]);
 }
 
-/// The line comment of the file's language (CodeMirror's `commentTokens.line`); none for a language without one.
+/// The line comment of the file's language; none for a language without one.
 fn line_comment(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "jsonc" | "c" | "h" | "cc" | "cpp" | "hpp" | "cs" | "java" | "kt" | "go" | "swift" | "dart" | "scss" | "less" | "slint" | "php" | "zig" => Some("//"),
@@ -138,7 +138,7 @@ fn edit_condition(project: Project, path: PathBuf, line: u32, current: Option<St
     use absinthe_i18n::tr;
     let opts = crate::ui::dialog::Prompt {
         title: if current.is_some() { tr!("editorPanel.breakpoint_condition") } else { tr!("editorPanel.conditional_breakpoint") }.into(),
-        body: Some(tr!("editorPanel.line_the_program_stops_when", line = line).into()),
+        body: Some(tr!("editorPanel.line_the_program_stops_when", line = line)),
         label: Some("Expression".into()),
         initial: current.unwrap_or_default(),
         confirm_label: tr!("editorPanel.apply").into(),
@@ -262,8 +262,8 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
     if size > HIGHLIGHT_LIMIT {
         return "text";
     }
-    // `languageFor` of the Tauri app (`ui/src/editor/languages.ts`).
-    // shortcut: a plugin's `highlight` mode (legacy CodeMirror modes) is not mapped to a grammar, until one asks.
+    // The grammar of the file's language.
+    // shortcut: a plugin's `highlight` mode (legacy modes) is not mapped to a grammar, until one asks.
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("rs") => "rust",
         Some("toml") => "toml",
@@ -279,7 +279,7 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
     }
 }
 
-/// The editor as CodeMirror is set up in the Tauri app: no wrapping, no folding arrows, no indent guides.
+/// The editor's set-up: no wrapping, no folding arrows, no indent guides.
 pub(crate) fn code_state(language: &'static str, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
     EditorState::new(window, cx).language(language).soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0)).searchable(true)
 }
@@ -324,7 +324,7 @@ pub fn slint_entries(ready: bool, restricted: bool, preview: impl Fn(&mut Window
 }
 
 impl EditorPanel {
-    /// The Tauri editor's menu: clipboard, comment, breakpoint, language, Slint, Git, paths, reveal.
+    /// The editor's menu: clipboard, comment, breakpoint, language, Slint, Git, paths, reveal.
     fn menu_items(&self, window: &Window, cx: &App) -> Vec<crate::ui::menu::Entry> {
         use crate::keymap;
         use crate::ui::menu::Entry;
@@ -348,7 +348,7 @@ impl EditorPanel {
             Entry::item(tr!("editorPanel.paste"), act(Box::new(gi::Paste))).svg("icons/clipboard-paste.svg").shortcut(keymap::label("paste")),
             Entry::item(tr!("editorPanel.select_all"), act(Box::new(gi::SelectAll))).svg("icons/text-cursor-input.svg").shortcut(keymap::label("selectAll")),
             Entry::item(tr!("editorPanel.comment_line"), act(Box::new(ToggleComment))).icon(IconName::MessageSquareCode).shortcut(keymap::label("toggleComment")),
-            Entry::item(if has_bp { tr!("editorPanel.remove_breakpoint") } else { tr!("editorPanel.add_breakpoint") }, move |_, _| crate::debug::toggle(&project, &path, line as u32))
+            Entry::item(if has_bp { tr!("editorPanel.remove_breakpoint") } else { tr!("editorPanel.add_breakpoint") }, move |_, _| crate::debug::toggle(&project, &path, line))
                 .icon(IconName::CircleDot)
                 .shortcut(keymap::label("toggleBreakpoint")),
             Entry::Separator,
@@ -433,7 +433,7 @@ impl EditorPanel {
     /// ending, language.
     pub fn status(&self, cx: &App) -> (u32, u32, String, &'static str, String) {
         let at = self.state.read(cx).cursor_position();
-        // shortcut: the GPUI editor indents with its default (2 spaces), as CodeMirror's default unit does.
+        // shortcut: the editor indents with its default (2 spaces), whatever the file uses.
         let indent = absinthe_i18n::tr!("editorPanel.spaces", length = 2);
         (at.line + 1, at.character + 1, indent, self.line_ending, language_name(&self.path))
     }
@@ -645,7 +645,7 @@ impl EditorPanel {
     }
 
     /// Maj+Alt+F: the server's formatting of the whole file, unless the text changed meanwhile.
-    // shortcut: a server's failure is not said (the Tauri editor reports it under the code), until editors have a report line.
+    // shortcut: a server's failure is not said, until editors have a report line.
     fn format(&mut self, _: &FormatDocument, window: &mut Window, cx: &mut Context<Self>) {
         let Some((doc, mut params, text, _)) = self.ask_params(cx) else { return };
         params["options"] = serde_json::json!({ "tabSize": 2, "insertSpaces": true });
@@ -663,7 +663,7 @@ impl EditorPanel {
         .detach();
     }
 
-    /// F2 (`rename.ts`): the new name asked, the server's edit counted and confirmed, then applied to every file.
+    /// F2: the new name asked, the server's edit counted and confirmed, then applied to every file.
     fn rename(&mut self, _: &RenameSymbol, window: &mut Window, cx: &mut Context<Self>) {
         use absinthe_i18n::tr;
         use crate::ui::dialog::{self, Answer, Confirm, Prompt};
@@ -690,7 +690,7 @@ impl EditorPanel {
                 };
                 let confirmed = cx.update(|window, cx| {
                     let body = tr!("rename.files_that_are_not_open", value = crate::lsp_actions::summary(&edit));
-                    dialog::confirm(Confirm { title: tr!("rename.rename_to", current = current.as_str(), name = name.as_str()).into(), body: Some(body), confirm_label: tr!("rename.rename").into(), primary: true, ..Default::default() }, window, cx)
+                    dialog::confirm(Confirm { title: tr!("rename.rename_to", current = current.as_str(), name = name.as_str()), body: Some(body), confirm_label: tr!("rename.rename").into(), primary: true, ..Default::default() }, window, cx)
                 });
                 let Ok(confirmed) = confirmed else { return };
                 if confirmed.await == Ok(Answer::Yes) {
@@ -708,7 +708,7 @@ impl EditorPanel {
         self.state.update(cx, |s, cx| s.show_hover(window, cx));
     }
 
-    /// CodeMirror's `signatureHelp` triggers: `(` and `,` typed in a document a server knows open the signature.
+    /// What opens the signature: `(` and `,` typed in a document a server knows open the signature.
     fn signature_on_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let s = self.state.read(cx);
         let offset = s.cursor();
@@ -970,7 +970,7 @@ impl Render for EditorPanel {
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
             .child(
                 Editor::new(&self.state)
-                    // The Tauri menu (`EditorPanel.tsx`'s `onContextMenu`), drawn by the app instead of gpui-base's.
+                    // The editor's menu, drawn by the app instead of gpui-base's.
                     .context_menu({
                         let me = cx.weak_entity();
                         move |empty, window, cx| {
@@ -1012,7 +1012,7 @@ impl BasePanel for EditorPanel {
 }
 
 impl Panel for EditorPanel {
-    /// `Tab.tsx`: the file-type badge (18 px, mono 10 px semibold, its color), then the name; the unsaved dot is the
+    /// The file-type badge (18 px, mono 10 px semibold, its color), then the name; the unsaved dot is the
     /// dock's (`dirty`).
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (theme, t) = (cx.theme(), crate::style::tokens(cx));

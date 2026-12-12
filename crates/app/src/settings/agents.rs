@@ -1,4 +1,4 @@
-//! « Agents » (`AgentsSettings.tsx`): what each agent of the table has on this machine, the default agent, and the
+//! « Agents »: what each agent of the table has on this machine, the default agent, and the
 //! lines that install, update or sign in.
 use std::sync::Arc;
 
@@ -27,7 +27,6 @@ pub struct Agents {
 
 impl Agents {
     pub fn new(shell: Arc<Shell>, cx: &mut Context<Self>) -> Self {
-        // shortcut: the user's `agents.toml` is read from the GPUI app's data folder (the Tauri app's `<config>`).
         let user = std::fs::read_to_string(shell.store.data_dir().join("agents.toml")).ok();
         let specs = load_specs(BUILTIN, user.as_deref()).unwrap_or_default();
         let mut this = Self { shell, specs, found: None, latest: Default::default(), checking: false };
@@ -68,7 +67,7 @@ async fn latest(package: String) -> Result<String, String> {
     let client = reqwest::Client::builder().user_agent("AbsintheIDE (agent version check)").timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
     let resp = client.get(format!("https://registry.npmjs.org/{package}/latest")).send().await.map_err(|e| absinthe_i18n::tr!("rs.app.agents.the_npm_registry_is_unreachable", e = e).to_string())?;
     if !resp.status().is_success() {
-        return Err(absinthe_i18n::tr!("rs.app.agents.the_npm_registry_answered_for", a0 = resp.status().as_u16(), package = package.as_str()).into());
+        return Err(absinthe_i18n::tr!("rs.app.agents.the_npm_registry_answered_for", a0 = resp.status().as_u16(), package = package.as_str()));
     }
     let body: serde_json::Value = serde_json::from_slice(&resp.bytes().await.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let version = body.get("version").and_then(serde_json::Value::as_str).ok_or(absinthe_i18n::tr!("rs.app.agents.unreadable_answer_from_the_npm"))?.to_string();

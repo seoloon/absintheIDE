@@ -1,6 +1,6 @@
-//! AI agents in the window (`ui/src/agents/*`, conception phase 4 §3, §9, §10): the project's view of the core's
-//! sessions (`agentsStore.ts`; they outlive the windows), what the panels do to them (`actions.ts`,
-//! `sessionActions.ts`, `fixActions.ts`), and the three panels: « Sessions », the conversation (« Agents ») and
+//! AI agents in the window (conception phase 4 §3, §9, §10): the project's view of the core's
+//! sessions (they outlive the windows), what the panels do to them,
+//! and the three panels: « Sessions », the conversation (« Agents ») and
 //! « Réglages de la session ».
 pub mod conversation;
 mod chat;
@@ -31,8 +31,8 @@ use conversation::{add_entries, history_loaded, Conversation, HISTORY_PAGE};
 /// The title the core gives a session nobody named: shown as the agent's name.
 const UNNAMED: &str = "Nouvelle session";
 
-/// What the composer sends besides its text (`contextChips.ts`): a file, absolute.
-// shortcut: the selection and problems chips of the Tauri composer need the editor's selection and `@` search, not
+/// What the composer sends besides its text: a file, absolute.
+// shortcut: the selection and problems chips of the composer need the editor's selection and `@` search, not
 // ported; files only.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Chip {
@@ -80,7 +80,7 @@ pub enum Pane {
     Settings,
 }
 
-/// The answer's text as the commit message: no code fence around it (`commitMessage.pure.ts`).
+/// The answer's text as the commit message: no code fence around it.
 pub fn clean_message(text: &str) -> String {
     let t = text.trim();
     let inner = t.strip_prefix("```").and_then(|r| r.split_once('\n')).and_then(|(lang, rest)| lang.chars().all(|c| c.is_ascii_lowercase()).then_some(rest)).and_then(|r| r.strip_suffix("```")).and_then(|r| r.strip_suffix('\n'));
@@ -128,7 +128,7 @@ pub fn same_root(a: &Path, b: &Path) -> bool {
     n(a) == n(b)
 }
 
-/// The kind of a tool call (`KIND_LABEL` of ToolBlock.tsx).
+/// The kind of a tool call.
 pub fn kind_label(kind: &str) -> &'static str {
     match kind {
         "read" => tr!("toolBlock.read"),
@@ -167,7 +167,7 @@ pub fn permission_title(agent: &str, p: &PendingPermission) -> String {
     let names: Vec<String> = paths_of(p).iter().map(|x| base_name(Path::new(x))).collect();
     let title = p.tool_call.title.clone().unwrap_or_default();
     let what = if names.is_empty() { title.clone() } else { names.join(", ") };
-    let kind = serde_json::to_value(&p.tool_call.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let kind = serde_json::to_value(p.tool_call.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     match kind.as_str() {
         "execute" => tr!("permissionCard.wants_to_run_a_command", agent = agent),
         "edit" => tr!("permissionCard.wants_to_edit", agent = agent, what = what),
@@ -181,7 +181,7 @@ pub fn permission_title(agent: &str, p: &PendingPermission) -> String {
 
 /// What the card shows under its title: the command (read or not), or the paths.
 pub fn permission_detail(p: &PendingPermission) -> (String, Option<bool>) {
-    let kind = serde_json::to_value(&p.tool_call.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    let kind = serde_json::to_value(p.tool_call.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
     if kind == "execute" {
         let (text, read) = conversation::shown_command(p.tool_call.raw_input.as_ref(), p.tool_call.title.as_deref());
         if !text.is_empty() {
@@ -191,7 +191,7 @@ pub fn permission_detail(p: &PendingPermission) -> (String, Option<bool>) {
     (paths_of(p).join("\n"), None)
 }
 
-/// The kinds of state a row's badge shows (`sessionsFilter.ts` `BadgeTone`).
+/// The kinds of state a row's badge shows.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tone {
     Warn,
@@ -212,7 +212,7 @@ pub fn state_badge(s: &SessionInfo) -> Option<(&'static str, Tone)> {
     })
 }
 
-/// The tab tooltip's state (`STATE_LABEL` of ConversationPanel.tsx).
+/// The tab tooltip's state.
 pub fn state_label(s: &SessionInfo) -> &'static str {
     match s.state {
         SessionState::Starting => tr!("conversationPanel.starting"),
@@ -241,7 +241,7 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-/// The project's view of the core's sessions (`agentsStore.ts`), one per project, shared by its windows.
+/// The project's view of the core's sessions, one per project, shared by its windows.
 pub struct AgentsView {
     pub project: Project,
     /// The project's root as the sessions name it (canonical).
@@ -651,7 +651,7 @@ pub fn show_conversation(window: &mut Window, cx: &mut App) {
     wb.update(cx, |w, cx| w.show_agents(Pane::Conversation, window, cx)).ok();
 }
 
-/// « Rédiger le message avec un agent » (`commitMessage.ts`): the staged patch to a session; its next answer gets « Utiliser
+/// « Rédiger le message avec un agent »: the staged patch to a session; its next answer gets « Utiliser
 /// comme message du commit ».
 pub fn ask_commit_message(view: &Entity<AgentsView>, window: &mut Window, cx: &mut App) {
     let diff = view.read(cx).project.git_staged_diff();
@@ -688,7 +688,7 @@ pub fn ask_commit_message(view: &Entity<AgentsView>, window: &mut Window, cx: &m
         .detach();
 }
 
-/// « Corriger avec l'agent » (`fixActions.ts`): the problems with the code around them, to a session.
+/// « Corriger avec l'agent »: the problems with the code around them, to a session.
 pub fn fix_with_agent(view: &Entity<AgentsView>, problems: Vec<(PathBuf, u32, String)>, window: &mut Window, cx: &mut App) {
     if problems.is_empty() {
         return;
@@ -909,7 +909,7 @@ pub fn status_tag(s: FileStatus) -> Option<&'static str> {
     })
 }
 
-/// « Corriger avec l'agent » (`fixWithAgent.ts`): the problems as text, then ±10 numbered lines around each, per
+/// « Corriger avec l'agent »: the problems as text, then ±10 numbered lines around each, per
 /// file; at most 200 problems and 2 000 lines.
 pub fn fix_prompt(problems: &[(PathBuf, u32, String)], root: &Path, lines_of: &dyn Fn(&Path) -> Vec<String>) -> Vec<ContentBlock> {
     const MAX_PROBLEMS: usize = 200;

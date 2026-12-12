@@ -1,4 +1,4 @@
-//! Databases for the windows (`src-tauri/src/db.rs`, conception phase 5 §3): the saved connections (a file in
+//! Databases for the windows (conception phase 5 §3): the saved connections (a file in
 //! `<données>/db/`, never a password), the open ones (closed after 10 minutes without use), the consoles' text, the
 //! statements run with their results streamed, Redis, the test databases of Docker and the project's `.env`. Nothing
 //! here connects before a window asks.
@@ -60,7 +60,7 @@ pub struct DbList {
     pub with_secret: Vec<String>,
 }
 
-/// What a statement shows while it runs (the `dbQuery` event of the Tauri app).
+/// What a statement shows while it runs.
 pub enum Update {
     Statement { index: usize, sql: String },
     Columns { index: usize, columns: Vec<Column> },
@@ -782,8 +782,8 @@ impl Project {
 
     /// The project closed: its temporary test databases and their connections go (in the background). Docker not
     /// answering leaves them.
-    // shortcut: the leftovers of a crash are not swept at the next start, and quitting otherwise than for an update leaves
-    // them (the Tauri app's `remove_temporary(None)` at quit); call `db_forget_temporary(None)` from a quit hook.
+    // shortcut: the leftovers of a crash are not swept at the next start, until someone has some
+    // (`absinthe_docker::provision::cleanup_candidates` names them).
     pub fn db_remove_temporary(&self) {
         let (shell, hash) = (self.shell.clone(), project_hash(&self.root));
         drop(self.shell.spawn(async move { shell.db_forget_temporary(Some(hash)).await }));
@@ -858,6 +858,11 @@ fn connection_url(p: &Profile, pw: Option<&str>) -> String {
     format!("{scheme}://{auth}{}:{}{db}", p.host.as_deref().unwrap_or("127.0.0.1"), p.port.unwrap_or_default())
 }
 
+/// The credential store's name of a connection's password.
+pub fn secret_name(id: &str) -> String {
+    format!("db/{id}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{connection_url, statement_at};
@@ -872,9 +877,4 @@ mod tests {
         (p.host, p.port, p.user, p.database) = (Some("h".into()), Some(5432), Some("u".into()), Some("d".into()));
         assert_eq!(connection_url(&p, Some("p@ss")), "postgresql://u:p%40ss@h:5432/d");
     }
-}
-
-/// The credential store's name of a connection's password (as the Tauri app names it).
-pub fn secret_name(id: &str) -> String {
-    format!("db/{id}")
 }

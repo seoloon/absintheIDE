@@ -1,4 +1,4 @@
-//! « Aperçu » (`MarkdownPreview.tsx`, `openPreview.ts`): the rendered Markdown of an editor, in a group to its right,
+//! « Aperçu »: the rendered Markdown of an editor, in a group to its right,
 //! following its edits live (even unsaved). Ctrl+Maj+V, the group's eye and the palette.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -131,13 +131,12 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' {
-            if let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+        if b[i] == b'%'
+            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(v);
                 i += 3;
                 continue;
             }
-        }
         out.push(b[i]);
         i += 1;
     }
@@ -163,7 +162,7 @@ impl BasePanel for PreviewPanel {
 }
 
 impl Panel for PreviewPanel {
-    /// `Tab.tsx`: the eye, then « Aperçu de <fichier> ».
+    /// The eye, then « Aperçu de <fichier> ».
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let name = self.path.file_name().map_or_else(|| self.path.display().to_string(), |n| n.to_string_lossy().into_owned());
         h_flex().gap_2().min_w_0().child(icon(IconName::Eye, 14.).flex_shrink_0()).child(div().truncate().child(absinthe_i18n::tr!("rs.app.windows.preview", a0 = name)))

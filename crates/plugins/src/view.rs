@@ -1,4 +1,4 @@
-//! A panel as the GPUI app draws it: the view a plugin answers to `on-panel-message` or sends with `post-to-panel`, and
+//! A panel as the app draws it: the view a plugin answers to `on-panel-message` or sends with `post-to-panel`, and
 //! the events the IDE sends back. Untrusted input: parsed with limits, only these nodes exist.
 
 use absinthe_i18n::tr;

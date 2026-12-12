@@ -1,5 +1,5 @@
-//! The databases' dialogs: « Historique » (`HistoryDialog.tsx`), the Redis command line (`RedisConsole.tsx`), « Créer une
-//! base de test » (`CreateTestDbDialog.tsx`) and the `.env` preview that follows it (`EnvPreview.tsx`).
+//! The databases' dialogs: « Historique », the Redis command line, « Créer une
+//! base de test » and the `.env` preview that follows it.
 use std::rc::Rc;
 
 use absinthe_db::history::Entry as HistoryEntry;

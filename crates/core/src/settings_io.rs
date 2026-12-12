@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::persist::write_atomic_sync;
+use crate::persist::{LAYOUTS, write_atomic_sync};
 use crate::settings::{SETTINGS_VERSION, Settings};
 
 const FORMAT: &str = "absinthe-settings";
@@ -19,8 +19,8 @@ const PLUGINS: &str = "plugins.json";
 
 /// The part a file of an export belongs to; `None` for a name we never write.
 fn part(name: &str) -> Option<&'static str> {
-    // The names are paths: layouts are `layouts/<hexadecimal fingerprint>.json`.
-    if let Some(hash) = name.strip_prefix("layouts/").and_then(|n| n.strip_suffix(".json")) {
+    // The names are paths: layouts are `<LAYOUTS>/<hexadecimal fingerprint>.json`.
+    if let Some(hash) = name.strip_prefix(LAYOUTS).and_then(|n| n.strip_prefix('/')?.strip_suffix(".json")) {
         return (!hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some("layouts");
     }
     match name {
@@ -92,7 +92,7 @@ pub struct Sources {
 
 impl Sources {
     fn path(&self, name: &str) -> PathBuf {
-        if name == SETTINGS || name.starts_with("layouts/") { self.data.join(name) } else { self.config.join(name) }
+        if name == SETTINGS || part(name) == Some("layouts") { self.data.join(name) } else { self.config.join(name) }
     }
 
     fn backup(&self) -> PathBuf {
@@ -141,8 +141,8 @@ impl std::fmt::Display for ImportError {
 pub fn export(sources: &Sources, app: &str, parts: &[&str], plugins: Option<String>) -> Export {
     let mut out = Export { format: FORMAT.into(), version: SETTINGS_VERSION, app: app.into(), files: BTreeMap::new(), skipped: Vec::new() };
     let mut names: Vec<String> = FILES.map(String::from).into();
-    if let Ok(dir) = std::fs::read_dir(sources.data.join("layouts")) {
-        names.extend(dir.flatten().map(|e| format!("layouts/{}", e.file_name().to_string_lossy())));
+    if let Ok(dir) = std::fs::read_dir(sources.data.join(LAYOUTS)) {
+        names.extend(dir.flatten().map(|e| format!("{LAYOUTS}/{}", e.file_name().to_string_lossy())));
     }
     for name in names {
         if part(&name).is_none_or(|p| !parts.contains(&p)) {
@@ -170,7 +170,9 @@ fn parse(file: &[u8]) -> Result<Export, ImportError> {
     if value["version"].as_u64().is_none_or(|v| v > u64::from(SETTINGS_VERSION)) {
         return Err(ImportError::TooNew);
     }
-    let export: Export = serde_json::from_value(value).map_err(|_| ImportError::Corrupt)?;
+    let mut export: Export = serde_json::from_value(value).map_err(|_| ImportError::Corrupt)?;
+    // The layouts of the versions up to 0.1.0-beta.3, which this one cannot read.
+    export.files.retain(|n, _| !n.starts_with("layouts/"));
     if export.files.keys().any(|n| part(n).is_none()) {
         return Err(ImportError::NotASettingsFile);
     }
@@ -178,7 +180,7 @@ fn parse(file: &[u8]) -> Result<Export, ImportError> {
     if bad(SETTINGS, |t| serde_json::from_str::<Settings>(t).is_ok()) || bad(crate::settings::KEYBINDINGS, |t| serde_json::from_str::<crate::settings::Keybindings>(t).is_ok()) {
         return Err(ImportError::Corrupt);
     }
-    if bad(PLUGINS, |t| serde_json::from_str::<Vec<PluginRef>>(t).is_ok()) || export.files.iter().any(|(n, t)| part(n) == Some("layouts") && crate::persist::parse_layout(t.as_bytes()).is_none()) {
+    if bad(PLUGINS, |t| serde_json::from_str::<Vec<PluginRef>>(t).is_ok()) || export.files.iter().any(|(n, t)| part(n) == Some("layouts") && serde_json::from_str::<serde_json::Value>(t).is_err()) {
         return Err(ImportError::Corrupt);
     }
     Ok(export)

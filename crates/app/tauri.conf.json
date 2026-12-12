@@ -1,19 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Absinthe GPUI",
-  "mainBinaryName": "absinthe-gpui",
-  "identifier": "com.seoloon.absinthe.gpui",
+  "productName": "Absinthe",
+  "mainBinaryName": "absinthe",
+  "identifier": "com.seoloon.absinthe",
   "build": {
     "frontendDist": "assets"
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": ["nsis", "app", "dmg"],
     "resources": {
-      "../../src-tauri/resources/servers/": "servers/",
       "../../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md"
     },
-    "icon": ["assets/brand/icon.ico"],
+    "icon": ["assets/brand/icon.icns", "assets/brand/icon.ico"],
     "createUpdaterArtifacts": true,
     "licenseFile": "../../LICENSE",
     "publisher": "Seoloon",
@@ -28,7 +27,16 @@
         "sidebarImage": "../../docs/design/jet-02/bmp/nsis-sidebar.bmp",
         "installerIcon": "assets/brand/icon.ico",
         "uninstallerHeaderImage": "../../docs/design/jet-02/bmp/nsis-header.bmp",
-        "installerHooks": "../../src-tauri/nsis/hooks.nsh"
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "dmg": {
+        "background": "../../docs/design/jet-02/png/dmg-background-dark.png",
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
       }
     }
   },

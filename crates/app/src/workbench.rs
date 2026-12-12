@@ -44,9 +44,8 @@ mod git_panel;
 pub mod group;
 pub mod tab_menu;
 
-const LAYOUT: &str = "gpui-layout";
 
-/// The bottom panels' height (`sync.ts` asks dockview for 248 px and gets 244, less the gaps between groups).
+/// The bottom panels' height (248 px in the design, less the gaps between groups).
 const BOTTOM_HEIGHT: f32 = 246.;
 
 /// « Diviser à droite / en bas », « Ouvrir à côté »: the tab moved to a new group beside `node`. `DockArea::split_at`
@@ -168,15 +167,15 @@ fn close_risk(panel: &Arc<dyn BasePanelView>, cx: &App) -> Option<crate::ui::dia
     use crate::ui::dialog::Confirm;
     if let Ok(e) = panel.view().downcast::<EditorPanel>() {
         let e = e.read(cx);
-        return e.unsaved().then(|| Confirm { title: tr!("closePanel.close_without_saving", name = e.name().as_ref()).into(), body: Some(tr!("closePanel.unsaved_changes_will_be_lost").into()), confirm_label: tr!("closePanel.close_without_saving_2").into(), ..Default::default() });
+        return e.unsaved().then(|| Confirm { title: tr!("closePanel.close_without_saving", name = e.name().as_ref()), body: Some(tr!("closePanel.unsaved_changes_will_be_lost").into()), confirm_label: tr!("closePanel.close_without_saving_2").into(), ..Default::default() });
     }
     // A diff's working copy whose file has no editor tab open (`kind.edits(doc)` of the last panel).
     if let Ok(d) = panel.view().downcast::<diff_panel::DiffPanel>() {
-        return d.read(cx).unsaved_name(cx).map(|name| Confirm { title: tr!("closePanel.close_without_saving", name = name.as_str()).into(), body: Some(tr!("closePanel.unsaved_changes_will_be_lost").into()), confirm_label: tr!("closePanel.close_without_saving_2").into(), ..Default::default() });
+        return d.read(cx).unsaved_name(cx).map(|name| Confirm { title: tr!("closePanel.close_without_saving", name = name.as_str()), body: Some(tr!("closePanel.unsaved_changes_will_be_lost").into()), confirm_label: tr!("closePanel.close_without_saving_2").into(), ..Default::default() });
     }
     if let Ok(t) = panel.view().downcast::<TerminalPanel>() {
         let t = t.read(cx);
-        return t.busy().then(|| Confirm { title: tr!("closePanel.close_terminal", name = t.name().as_str()).into(), body: Some(tr!("closePanel.a_command_is_running_it").into()), confirm_label: tr!("closePanel.stop_and_close").into(), ..Default::default() });
+        return t.busy().then(|| Confirm { title: tr!("closePanel.close_terminal", name = t.name().as_str()), body: Some(tr!("closePanel.a_command_is_running_it").into()), confirm_label: tr!("closePanel.stop_and_close").into(), ..Default::default() });
     }
     None
 }
@@ -407,7 +406,7 @@ pub struct Workbench {
     pub(super) git: Option<absinthe_git::status::Status>,
     /// Its branches, read with it (the branch menu shows them as they were then).
     branches: Vec<absinthe_git::refs::Branch>,
-    /// A read under way, and whether another was asked meanwhile (read once more after it, as Tauri's refresher).
+    /// A read under way, and whether another was asked meanwhile (read once more after it).
     git_reading: bool,
     git_stale: bool,
     /// The project's files watched while the window lives, and the task that takes their changes.
@@ -479,10 +478,10 @@ impl Workbench {
     /// A window opened for a tab moved out of another one (`detach`): that tab alone, and the project's saved layout
     /// left as the other windows keep it.
     pub fn with(project: Project, moved: Option<detach::Moved>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // A single panel shows its tab too, as dockview does.
+        // A single panel shows its tab too.
         let (area, skin) = DockSkin::dock_area("main", Some(1), window, cx);
         skin.set_panel_style(gpui_kit::component::dock::PanelStyle::TabBar, cx);
-        // dockview has neither the collapse buttons nor a line between panels: they sit 8 px apart.
+        // Neither collapse buttons nor a line between panels: they sit 8 px apart.
         skin.set_toggle_button_visible(false, cx);
         skin.set_close_button_visible(true, cx);
         skin.set_split_divider_line_visible(false, cx);
@@ -502,7 +501,7 @@ impl Workbench {
         let plugins = plugins::WindowPlugins::new(&project, window, cx);
         cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), diffs: Rc::clone(&diffs), workbench: cx.weak_entity(), profile: profile.clone() });
 
-        let saved = if moved.is_some() { None } else { project.shell().store.load_project::<DockAreaState>(&project.root, LAYOUT) };
+        let saved = if moved.is_some() { None } else { project.shell().store.load_project::<DockAreaState>(&project.root, absinthe_core::persist::LAYOUTS) };
         let restored = moved.is_some() || saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
         if !restored {
             default_layout(&area, &project, &open_file, &profile, &explorer, window, cx);
@@ -546,7 +545,7 @@ impl Workbench {
         let agents = crate::agents::AgentsView::of(&project, cx);
         let agent_slots = agents::slots_of(window, cx);
         let agents_subs = vec![cx.observe(&agents, |_, _, cx| cx.notify()), cx.subscribe_in(&agents, window, |w, _, ev: &crate::agents::AgentsViewEvent, window, cx| w.on_agents(ev, window, cx))];
-        // The status bar's memory, every 3 s as in the Tauri app (`core.appMemory`).
+        // The status bar's memory, every 3 s.
         let polling = cx.spawn(async move |this, cx| loop {
             let memory = cx.background_executor().spawn(async { crate::status::app_memory().ok() }).await;
             let alive = this
@@ -565,16 +564,15 @@ impl Workbench {
         cx.default_global::<Benches>().0.insert(window.window_handle(), me);
         let place = Rc::new(());
         cx.default_global::<OpenWindows>().0.entry(project.root.clone()).or_default().push(Rc::downgrade(&place));
-        // The window's close button and Alt+F4: unsaved files ask first.
+        // The window's close button and Alt+F4: unsaved files ask first, what the project runs stops.
         let asking = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             asking
                 .update(cx, |w, cx| {
-                    if w.leaving || w.unsaved(cx).is_empty() {
-                        return true;
+                    if !w.leaving {
+                        w.close_window(false, window, cx);
                     }
-                    w.close_window(false, window, cx);
-                    false
+                    w.leaving
                 })
                 .unwrap_or(true)
         });
@@ -666,7 +664,7 @@ impl Workbench {
         .detach();
     }
 
-    /// A burst of changes of the project's files (`pump` of Tauri's watcher): what shows them reads them again.
+    /// A burst of changes of the project's files: what shows them reads them again.
     fn files_changed(&mut self, mut batch: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         use absinthe_core::watch::is_git_signal;
         // Any change may change the Git status; the git dir's own only that.
@@ -682,12 +680,11 @@ impl Workbench {
             detect(&self.project, &self.profile, cx);
             self.read_runs(cx);
         }
-        if batch.iter().any(|p| crate::shell::is_dep_file(p)) {
-            if let Some(deps) = self.deps_panel.borrow().as_ref().and_then(|(_, p)| p.upgrade()) {
+        if batch.iter().any(|p| crate::shell::is_dep_file(p))
+            && let Some(deps) = self.deps_panel.borrow().as_ref().and_then(|(_, p)| p.upgrade()) {
                 // It reads the workbench, which is being updated here.
                 cx.defer(move |cx| deps.update(cx, |d, cx| d.relist(cx)));
             }
-        }
         self.routes_changed(window, cx);
         // The open documents: what is typed reaches them first, then they take their files, then the editors show them.
         let editors: Vec<Entity<EditorPanel>> = batch.iter().filter_map(|p| self.editor_of(p)).collect();
@@ -716,7 +713,7 @@ impl Workbench {
 
     /// Writes the layout once the changes stop for a moment (a drag fires one per frame).
     fn save_soon(&mut self, cx: &mut Context<Self>) {
-        // shortcut: a window opened for a moved tab saves no layout (one per project, the Tauri app keeps one per window).
+        // shortcut: a window opened for a moved tab saves no layout (one per project).
         if self.moved_window {
             return;
         }
@@ -732,7 +729,7 @@ impl Workbench {
         }
         let state = self.area.read(cx).dump(cx);
         // A layout that cannot be written is only lost for the next start: nothing to tell the user now.
-        let _ = self.project.shell().store.save_project(&self.project.root, LAYOUT, &state);
+        let _ = self.project.shell().store.save_project(&self.project.root, absinthe_core::persist::LAYOUTS, &state);
     }
 
     fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
@@ -775,11 +772,10 @@ impl Workbench {
         let wb = cx.weak_entity();
         window
             .spawn(cx, async move |cx| {
-                if let Some(asked) = asked {
-                    if asked.await != Ok(crate::ui::dialog::Answer::Yes) {
+                if let Some(asked) = asked
+                    && asked.await != Ok(crate::ui::dialog::Answer::Yes) {
                         return;
                     }
-                }
                 wb.update_in(cx, |w, window, cx| {
                     if let Err(e) = w.project.shell().change_trust(&root, false) {
                         return crate::ui::dialog::fail(e, window, cx);
@@ -801,7 +797,7 @@ impl Workbench {
         Some(editor.read(cx).status(cx))
     }
 
-    /// Restricted mode (`TrustBanner.tsx`): what it cuts, and the choice; a strip above the panels, not a dialog.
+    /// Restricted mode: what it cuts, and the choice; a strip above the panels, not a dialog.
     /// « Rester en mode restreint » closes it, the status bar's badge stays.
     /// `CrashBanner`: after a crash, said once with its report; a strip like the trust banner, nothing waits for it.
     fn crash_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -1175,8 +1171,7 @@ impl Workbench {
         if let Some(panel) = panel {
             panel.update(cx, |p, cx| p.focus_input(window, cx));
         }
-        // « Rechercher » is 300 px wide in jet-01 (the explorer 256): its side column widens, never narrows (dockview
-        // gives 298 of the 300 asked).
+        // « Rechercher » is 300 px wide in jet-01 (the explorer 256): its side column widens, never narrows.
         self.area.update(cx, |a, cx| {
             if a.dock_size(DockPlacement::Left).is_some_and(|w| w < px(298.)) {
                 a.set_dock_size(DockPlacement::Left, px(298.), window, cx);
@@ -1310,7 +1305,7 @@ impl Workbench {
             return self.debug_or_continue(false, window, cx);
         }
         let display = task.map(|t| t.label).unwrap_or_default();
-        let c = Confirm { title: absinthe_i18n::tr!("debugToolbar.no_linked_debug_configuration").into(), body: Some(absinthe_i18n::tr!("debugToolbar.names_no_configuration_of_absinthe", display = display.as_str()).into()), confirm_label: absinthe_i18n::tr!("debugToolbar.create_a_debug_configuration").into(), primary: true, ..Default::default() };
+        let c = Confirm { title: absinthe_i18n::tr!("debugToolbar.no_linked_debug_configuration").into(), body: Some(absinthe_i18n::tr!("debugToolbar.names_no_configuration_of_absinthe", display = display.as_str())), confirm_label: absinthe_i18n::tr!("debugToolbar.create_a_debug_configuration").into(), primary: true, ..Default::default() };
         let asked = dialog::confirm(c, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if asked.await == Ok(Answer::Yes) {
@@ -1392,7 +1387,7 @@ impl Workbench {
         let wb = cx.weak_entity();
         let panel = cx.new(|cx| deps_panel::DepsPanel::new(wb, window, cx));
         *self.deps_panel.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
-        // 360 px in the Tauri app (its columns need it): the side column widens, never narrows.
+        // 360 px (its columns need it): the side column widens, never narrows.
         add(&self.area, panel, DockPlacement::Left, Some(px(360.)), window, cx);
         self.area.update(cx, |a, cx| {
             if a.dock_size(DockPlacement::Left).is_some_and(|w| w < px(358.)) {
@@ -1413,7 +1408,7 @@ impl Workbench {
         }
     }
 
-    /// Shows « Docker » (the one already open, or a new one in the right dock, 360 px as `sync.ts` places it).
+    /// Shows « Docker » (the one already open, or a new one in the right dock, 360 px).
     fn show_docker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.docker_panel.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
         if let Some((id, _)) = shown {
@@ -1472,24 +1467,23 @@ impl Workbench {
         let Some(profile) = self.profile.read(cx).clone() else { return };
         let Some(script) = id.and_then(|id| self.tasks(cx).into_iter().find(|s| s.id == id)).or_else(|| self.chosen_script(cx)) else { return };
         let asked = self.project.task_running(&script.id).map(|_| {
-            let c = Confirm { title: absinthe_i18n::tr!("runWidget.is_already_running", display = script.label.as_str()).into(), body: Some(absinthe_i18n::tr!("runWidget.stop_it_and_run_it").into()), confirm_label: absinthe_i18n::tr!("runWidget.rerun").into(), primary: true, ..Default::default() };
+            let c = Confirm { title: absinthe_i18n::tr!("runWidget.is_already_running", display = script.label.as_str()), body: Some(absinthe_i18n::tr!("runWidget.stop_it_and_run_it").into()), confirm_label: absinthe_i18n::tr!("runWidget.rerun").into(), primary: true, ..Default::default() };
             dialog::confirm(c, window, cx)
         });
         let (project, wb, id) = (self.project.clone(), cx.weak_entity(), script.id.clone());
         window
             .spawn(cx, async move |cx| {
-                if let Some(asked) = asked {
-                    if asked.await != Ok(Answer::Yes) {
+                if let Some(asked) = asked
+                    && asked.await != Ok(Answer::Yes) {
                         return;
                     }
-                }
                 let started = match project.run_task(profile.clone(), id.clone()).await {
-                    // `approve` (RunWidget.tsx): what the configuration runs, before it runs.
+                    // `approve`: what the configuration runs, before it runs.
                     Ok(Started::Approve { hash, command }) => {
                         let Ok(asked) = cx.update(|window, cx| {
                             use absinthe_i18n::tr;
                             let lines = chrome::command_lines(&command.command, &command.cwd.display().to_string(), &command.env);
-                            let c = Confirm { title: tr!("runWidget.allow_to_run", name = command.name.as_str()).into(), body: Some(tr!("runWidget.this_configuration_of_absinthe_run").into()), code: Some(lines), note: Some(tr!("runWidget.it_will_be_asked_again").into()), confirm_label: tr!("runWidget.allow_and_run").into(), primary: true, ..Default::default() };
+                            let c = Confirm { title: tr!("runWidget.allow_to_run", name = command.name.as_str()), body: Some(tr!("runWidget.this_configuration_of_absinthe_run").into()), code: Some(lines), note: Some(tr!("runWidget.it_will_be_asked_again").into()), confirm_label: tr!("runWidget.allow_and_run").into(), primary: true, ..Default::default() };
                             dialog::confirm(c, window, cx)
                         }) else { return };
                         if asked.await != Ok(Answer::Yes) {
@@ -1504,7 +1498,7 @@ impl Workbench {
                             let display = script.label.clone();
                             cx.update(|window, cx| {
                                 use absinthe_i18n::tr;
-                                let c = Confirm { title: tr!("runWidget.has_changed", display = display.as_str()).into(), body: Some(tr!("runWidget.the_configuration_was_changed_during").into()), confirm_label: tr!("runWidget.close").into(), primary: true, ..Default::default() };
+                                let c = Confirm { title: tr!("runWidget.has_changed", display = display.as_str()), body: Some(tr!("runWidget.the_configuration_was_changed_during").into()), confirm_label: tr!("runWidget.close").into(), primary: true, ..Default::default() };
                                 drop(dialog::confirm(c, window, cx));
                             })
                             .ok();
@@ -1670,7 +1664,7 @@ impl Workbench {
         self.search.borrow().as_ref().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(_, e)| e.upgrade()).is_some_and(|e| e.read(cx).shown)
     }
 
-    /// Activity bar: shows the explorer, or closes it when it is already shown (`toggle` in `Workbench.tsx`).
+    /// Activity bar: shows the explorer, or closes it when it is already shown.
     fn toggle_explorer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let shown = self.explorer.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some());
         match shown {
@@ -1710,13 +1704,12 @@ impl Workbench {
     }
 
     /// Closes the window (back to the home when `home`), asking first when files are unsaved (`confirmLoss`).
-    // shortcut: the Tauri app also names the processes still running in the project's terminals; the window's own
+    // shortcut: the processes still running in the project's terminals are not named; the window's own
     // terminals are not listed here yet (each tab asks when closed).
     pub(super) fn close_window(&mut self, home: bool, window: &mut Window, cx: &mut Context<Self>) {
         let dirty = self.unsaved(cx);
         let shell = self.project.shell().clone();
         // The project's agent sessions in a turn stop with its last window (« Agent : <titre> »).
-        // shortcut: the window's close button without unsaved files leaves them running (no project teardown in the GPUI app yet).
         let mut running = if windows_of(&self.project.root, cx) <= 1 { self.project.agents_running() } else { Vec::new() };
         let stopping = (!running.is_empty()).then(|| self.project.clone());
         // Its Cargo run ends with its last window too (`cargo::stop_project`).
@@ -1769,7 +1762,7 @@ impl Workbench {
         windows::open_project(self.project.shell(), self.project.root.clone(), cx).detach_and_log_err(cx);
     }
 
-    /// The project's menu (`TitleRow.tsx`): open a project, recent projects, close.
+    /// The project's menu: open a project, recent projects, close.
     fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.area.update(cx, |a, cx| {
             for at in [DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
@@ -1913,7 +1906,7 @@ impl Render for Workbench {
                 }
             }))
             .size_full()
-            // The webview's `body` line height (Tailwind preflight): text without its own takes 1.5 em.
+            // The design's line height: text without its own takes 1.5 em.
             .line_height(relative(1.5))
             .bg(cx.theme().title_bar)
             .child(bar)
@@ -2016,11 +2009,10 @@ pub fn compare_menu(abs: PathBuf, window: &Window, cx: &App) -> crate::ui::menu:
             Entry::item(tr!("compare.a_file"), with(|_, abs, window, cx| {
                 let asked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
                 cx.spawn_in(window, async move |w, cx| {
-                    if let Ok(Ok(Some(mut paths))) = asked.await {
-                        if let Some(other) = paths.pop() {
+                    if let Ok(Ok(Some(mut paths))) = asked.await
+                        && let Some(other) = paths.pop() {
                             w.update_in(cx, |w, window, cx| w.open_diff(DiffSide::File { path: other }, DiffSide::Worktree { path: abs }, window, cx)).ok();
                         }
-                    }
                 })
                 .detach();
             }))

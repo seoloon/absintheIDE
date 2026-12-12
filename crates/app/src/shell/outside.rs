@@ -1,4 +1,4 @@
-//! « Modifié hors de la copie de session pendant le tour » (conception §4.7, `agents::outside` of Tauri): a command can
+//! « Modifié hors de la copie de session pendant le tour » (conception §4.7): a command can
 //! write anywhere (no sandbox on Windows), so a change of a project file during a turn that neither the core nor a user
 //! terminal made is said in the session.
 use std::collections::{BTreeSet, HashMap};

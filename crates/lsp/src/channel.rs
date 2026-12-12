@@ -1,4 +1,4 @@
-//! A view talks to one LSP client (`@codemirror/lsp-client` keeps one per view), but a `.tsx` has three
+//! A view talks to one LSP client (one per view), but a `.tsx` has three
 //! servers (vtsls, ESLint, Tailwind). A `Channel` is that client's view of all the servers of a file, in
 //! `languages.toml` order. Pure routing state, like `Mux`: every method returns the messages to deliver.
 //!

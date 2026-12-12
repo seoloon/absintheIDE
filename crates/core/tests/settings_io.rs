@@ -82,8 +82,8 @@ fn only_the_chosen_parts_leave_and_arrive() {
     let (a, b) = (env(), env());
     Store::new(a.sources.data.clone()).save_settings(&Settings::default()).unwrap();
     std::fs::write(a.sources.config.join("keybindings.json"), "{}").unwrap();
-    std::fs::create_dir_all(a.sources.data.join("layouts")).unwrap();
-    std::fs::write(a.sources.data.join("layouts/0a1b.json"), r#"{"version":1,"windows":[]}"#).unwrap();
+    std::fs::create_dir_all(a.sources.data.join("workbench")).unwrap();
+    std::fs::write(a.sources.data.join("workbench/0a1b.json"), r#"{"version":1,"windows":[]}"#).unwrap();
     let list = r#"[{"id":"a.b","version":"1.0.0","origin":null}]"#;
     let file = export(&a.sources, "1.0.0", &["layouts", "plugins", "keybindings"], Some(list.into())).to_json();
     let seen = preview(&file).unwrap();
@@ -91,17 +91,17 @@ fn only_the_chosen_parts_leave_and_arrive() {
     assert_eq!(seen.plugins[0].id, "a.b");
 
     apply(&b.sources, &file, &["layouts", "plugins"]).unwrap();
-    assert!(b.sources.data.join("layouts/0a1b.json").exists());
+    assert!(b.sources.data.join("workbench/0a1b.json").exists());
     assert!(!b.sources.config.join("keybindings.json").exists(), "not chosen");
     assert!(!b.sources.config.join("plugins.json").exists(), "a list to read, never a file to write");
     undo(&b.sources).unwrap();
-    assert!(!b.sources.data.join("layouts/0a1b.json").exists());
+    assert!(!b.sources.data.join("workbench/0a1b.json").exists());
 }
 
 #[test]
 fn a_layout_name_cannot_leave_its_folder() {
     let e = env();
-    let file = br#"{"format":"absinthe-settings","version":1,"files":{"layouts/../../x.json":"{}"}}"#;
+    let file = br#"{"format":"absinthe-settings","version":1,"files":{"workbench/../../x.json":"{}"}}"#;
     assert_eq!(apply(&e.sources, file, &ALL), Err(ImportError::NotASettingsFile));
 }
 

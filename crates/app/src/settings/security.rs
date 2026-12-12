@@ -1,4 +1,4 @@
-//! « Sécurité » (`SecurityPanel.tsx`): the trusted folders. A project in one of them, or under one, runs its code;
+//! « Sécurité »: the trusted folders. A project in one of them, or under one, runs its code;
 //! any other opens in restricted mode.
 use std::path::PathBuf;
 use std::sync::Arc;

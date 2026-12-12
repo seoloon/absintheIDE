@@ -1,5 +1,5 @@
 //! AbsintheIDE language servers (ADR 0007). The core is the only client of each server process and
-//! multiplexes it to every window's `@codemirror/lsp-client`. No Tauri dependency: the UI is reached
+//! multiplexes it to every window's LSP client. The UI is reached
 //! through `absinthe_core::events::EventSink`.
 
 pub mod bundled_update;

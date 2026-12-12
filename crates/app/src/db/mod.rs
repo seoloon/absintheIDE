@@ -1,4 +1,4 @@
-//! Databases in the window (`ui/src/db/*`, conception phase 5 §3): the project's view of the saved connections and
+//! Databases in the window (conception phase 5 §3): the project's view of the saved connections and
 //! their lazy tree, « Bases de données » (the explorer, left column), the SQL consoles (centre) and their dialogs.
 mod connection;
 mod console;
@@ -282,7 +282,7 @@ impl DbExplorer {
     }
 
     fn remove(&mut self, p: Profile, window: &mut Window, cx: &mut Context<Self>) {
-        let asked = dialog::confirm(Confirm { title: tr!("dbExplorer.delete_connection", name = p.name.as_str()).into(), body: Some(tr!("dbExplorer.the_connection_and_its_saved").into()), confirm_label: tr!("dbExplorer.delete").into(), ..Default::default() }, window, cx);
+        let asked = dialog::confirm(Confirm { title: tr!("dbExplorer.delete_connection", name = p.name.as_str()), body: Some(tr!("dbExplorer.the_connection_and_its_saved").into()), confirm_label: tr!("dbExplorer.delete").into(), ..Default::default() }, window, cx);
         let (view, deleting) = (self.view.clone(), self.project(cx));
         cx.spawn(async move |_, cx| {
             if asked.await != Ok(Answer::Yes) {

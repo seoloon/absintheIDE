@@ -1,23 +1,20 @@
-// node --test scripts/release/*.test.mjs (also run by `pnpm -C ui test`)
+// node --test scripts/release/*.test.mjs (also run by `pnpm test`)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addChangelogSection, changelogSection, channelJson, mismatches, newer, readVersions, setVersions } from "./lib.mjs";
-import { refusals } from "./build.mjs";
+import { jobs, refusals } from "./build.mjs";
 import { createArgs } from "./upload.mjs";
 import { channelFiles } from "./publish-channel.mjs";
 
 /** A miniature repository: the files where the version lives. */
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "absinthe-release-"));
-  for (const d of ["src-tauri", "ui", "crates/core", "crates/git"]) mkdirSync(join(root, d), { recursive: true });
+  for (const d of ["crates/core", "crates/git"]) mkdirSync(join(root, d), { recursive: true });
   writeFileSync(join(root, "Cargo.toml"), '[workspace]\nmembers = ["crates/core"]\n\n[workspace.package]\nedition = "2024"\nversion = "0.1.0"\nlicense = "MIT"\n');
-  writeFileSync(join(root, "src-tauri/Cargo.toml"), '[package]\nversion.workspace = true\n[dependencies]\nabsinthe-core = { version = "0.1.0", path = "../crates/core" }\n');
   writeFileSync(join(root, "crates/git/Cargo.toml"), '[package]\nversion.workspace = true\n[dependencies]\nabsinthe-core = { version = "0.1.0", path = "../core" }\nserde = { version = "1", features = [] }\n');
-  writeFileSync(join(root, "src-tauri/tauri.conf.json"), '{\n  "productName": "Absinthe",\n  "version": "0.1.0"\n}\n');
-  writeFileSync(join(root, "ui/package.json"), '{\n  "name": "ui",\n  "version": "0.1.0"\n}\n');
   return root;
 }
 
@@ -32,10 +29,10 @@ test("bump updates every version field and nothing else", () => {
 
 test("check-versions detects a divergent file", () => {
   const root = fixture();
-  writeFileSync(join(root, "ui/package.json"), '{\n  "version": "0.1.1"\n}\n');
+  writeFileSync(join(root, "crates/core/Cargo.toml"), '[dependencies]\nabsinthe-i18n = { version = "0.1.1", path = "../i18n" }\n');
   const bad = mismatches(root);
   assert.equal(bad.length, 1);
-  assert.match(bad[0], /ui\/package\.json/);
+  assert.match(bad[0], /crates\/core\/Cargo\.toml/);
 });
 
 test("changelog: a section is added once and read back", () => {
@@ -56,6 +53,13 @@ test("build refuses a dirty tree, a missing tag, a missing key and divergent ver
   assert.match(refusals({ ...ok, tags: ["v0.1.0"] })[0], /étiquette v0\.2\.0/);
   assert.match(refusals({ ...ok, env: {} }).join(), /TAURI_SIGNING_PRIVATE_KEY absente/);
   assert.equal(refusals({ ...ok, mismatched: ["x"] }).length, 1);
+});
+
+test("build: a release makes every package of its system, a local build this machine's alone", () => {
+  assert.deepEqual(jobs("win32", "x64", true).map((j) => j.platform), ["windows-x86_64-nsis"]);
+  assert.deepEqual(jobs("darwin", "arm64", true).map((j) => j.platform), ["darwin-aarch64", "darwin-x86_64"]);
+  assert.deepEqual(jobs("darwin", "x64", false).map((j) => j.target), ["x86_64-apple-darwin"]);
+  assert.deepEqual(jobs("linux", "x64", true), []);
 });
 
 test("upload: a draft, a pre-release for a beta", () => {

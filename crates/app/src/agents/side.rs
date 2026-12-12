@@ -1,5 +1,5 @@
-//! « RÉGLAGES DE LA SESSION » (`SessionSettingsPanel.tsx`, jet-01 Agents, right column), for the session the
-//! conversation shows: the permission mode, what the session may touch, the rules (`RulesEditor.tsx`) and the MCP
+//! « RÉGLAGES DE LA SESSION » (jet-01 Agents, right column), for the session the
+//! conversation shows: the permission mode, what the session may touch, the rules and the MCP
 //! servers a session gets.
 use absinthe_agents::rules::{Rule, Scope, Verdict};
 use absinthe_agents::workspace::CopyKind;
@@ -17,7 +17,7 @@ use crate::style;
 use crate::ui::menu::{self, Entry};
 use crate::ui::{icon, segment, segmented, Side, Tipped as _};
 
-/// The modes as Réglages names them (`MODE_LABEL` of SessionSettingsPanel.tsx).
+/// The modes as Réglages names them.
 fn mode_label(id: &str, name: &str) -> String {
     match id {
         "default" => tr!("sessionSettingsPanel.ask").into(),

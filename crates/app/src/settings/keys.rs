@@ -1,4 +1,4 @@
-//! « Raccourcis » (`KeybindingsPanel.tsx`): every shortcut by where it acts, a recorder per row, the conflicts in red
+//! « Raccourcis »: every shortcut by where it acts, a recorder per row, the conflicts in red
 //! with the other command's name, « Rétablir » per row and for all, and the file (`keybindings.json`).
 use std::sync::Arc;
 
@@ -144,19 +144,17 @@ impl Keys {
 }
 
 fn file(shell: &Shell) -> std::path::PathBuf {
-    // shortcut: the GPUI app keeps `keybindings.json` in its data folder (the Tauri app in `<config>`); move it with the config.
     shell.store.data_dir().join(KEYBINDINGS)
 }
 
 /// « Ouvrir keybindings.json » (here and in the palette): the file itself (`{}` when there is none yet), in the system's editor.
 pub fn open_file(shell: &Shell, window: &mut Window, cx: &mut App) {
     let file = file(shell);
-    if !file.exists() {
-        if let Err(e) = std::fs::write(&file, "{}\n") {
+    if !file.exists()
+        && let Err(e) = std::fs::write(&file, "{}\n") {
             dialog::fail(e, window, cx);
             return;
         }
-    }
     cx.open_with_system(&file);
 }
 

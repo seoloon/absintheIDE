@@ -1,4 +1,4 @@
-//! « Problèmes » (`ProblemsPanel.tsx`): every diagnostic of the project's files, by file, filtered by severity and text;
+//! « Problèmes »: every diagnostic of the project's files, by file, filtered by severity and text;
 //! a click opens the file at the problem, a right click copies it.
 use std::path::Path;
 
@@ -71,7 +71,7 @@ fn show_fixes_when_open(path: std::path::PathBuf, window: &mut Window, cx: &mut 
     let wb = crate::workbench::of_window(window, cx);
     window
         .spawn(cx, async move |cx| {
-            // shortcut: waits for the editor to be there and its text read (2 s at most), as the Tauri app awaits its view.
+            // shortcut: waits for the editor to be there and its text read (2 s at most).
             for _ in 0..40 {
                 cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
                 let ready = cx.update(|_, cx| wb.upgrade().and_then(|w| w.read(cx).editor_of(&path)).filter(|e| !e.read(cx).text(cx).is_empty())).ok().flatten();
@@ -153,7 +153,7 @@ impl BasePanel for ProblemsPanel {
 }
 
 impl Panel for ProblemsPanel {
-    /// `Tab.tsx`: « Problèmes », then its errors and warnings in pills (`ProblemCounts`), none at zero.
+    /// « Problèmes », then its errors and warnings in pills (`ProblemCounts`), none at zero.
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (errors, warnings) = counts(&self.rows);
         let (theme, t) = (cx.theme(), style::tokens(cx));

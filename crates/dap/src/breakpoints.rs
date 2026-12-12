@@ -14,7 +14,7 @@ pub const STATE: &str = "breakpoints";
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Breakpoint {
-    /// 1-based, like DAP (`linesStartAt1`) and CodeMirror.
+    /// 1-based, like DAP (`linesStartAt1`).
     pub line: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<String>,

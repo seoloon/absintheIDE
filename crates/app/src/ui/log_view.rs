@@ -1,4 +1,4 @@
-//! A read-only log (« Sortie », the debug console, « Cargo »): its text selectable like the Tauri app's `selectable`
+//! A read-only log (« Sortie », the debug console, « Cargo »): its text selectable, as a `selectable`
 //! `<pre>` (drag, double and triple click, Maj+clic, Ctrl+A, Ctrl+C), coloured by spans, wrapped, and following its end
 //! while the view is there.
 use std::ops::Range;
@@ -105,12 +105,11 @@ fn edits(old: &str, new: &str) -> Vec<(Range<usize>, Range<usize>)> {
         while !new.is_char_boundary(probe) {
             probe -= 1;
         }
-        if probe > 0 {
-            if let Some(cut) = old.match_indices(&new[..probe]).map(|(i, _)| i).find(|&i| i > 0 && new.starts_with(&old[i..])) {
+        if probe > 0
+            && let Some(cut) = old.match_indices(&new[..probe]).map(|(i, _)| i).find(|&i| i > 0 && new.starts_with(&old[i..])) {
                 let kept = old.len() - cut;
                 return [(old.len()..old.len(), kept..new.len()), (0..cut, 0..0)].into_iter().filter(|(r, n)| !r.is_empty() || !n.is_empty()).collect();
             }
-        }
     }
     let mut start = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
     while !old.is_char_boundary(start) || !new.is_char_boundary(start) {

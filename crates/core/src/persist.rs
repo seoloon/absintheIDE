@@ -1,5 +1,5 @@
-//! Layouts per project and recent projects, as JSON in the app data dir. A bad file never crashes:
-//! it is set aside as `.bak` and the default layout is used.
+//! What is kept per project and the recent projects, as JSON in the app data dir. A bad file never crashes:
+//! it is set aside as `.bak` and treated as absent.
 //! Blocking I/O: call from a blocking task, never from the UI thread.
 
 use std::io;
@@ -9,7 +9,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const LAYOUT_VERSION: u32 = 1;
+/// The folder of the projects' layouts (`Store::save_project`).
+pub const LAYOUTS: &str = "workbench";
 const MAX_RECENT: usize = 20;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -21,75 +22,6 @@ pub struct RecentProject {
     /// The home screen's folder it was filed under.
     #[serde(default)]
     pub folder: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-pub struct Bounds {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum SavedPanelKind {
-    /// Path relative to the project root.
-    Editor { path: String },
-    Terminal,
-    Files,
-    Welcome,
-    Settings,
-    MarkdownPreview { path: String },
-    Problems,
-    Output,
-    Plugin { plugin: String, panel: String, title: String },
-    Cargo,
-    Routes,
-    Debug,
-    DebugConsole,
-    Git,
-    History,
-    Search,
-    Dependencies,
-    Docker,
-    DbExplorer,
-    /// A SQL console (`console`: its id, its text lives in `<données>/db/consoles/`).
-    SqlConsole { console: String },
-    AgentConversation,
-    AgentSessions,
-    AgentSettings,
-    /// Paths of `worktree` / `file` sides relative to the project root when inside it; no `text` side, no document.
-    Diff { left: crate::registry::DiffSide, right: crate::registry::DiffSide },
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SavedPanel {
-    pub id: String,
-    pub kind: SavedPanelKind,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WindowLayout {
-    pub bounds: Option<Bounds>,
-    pub maximized: bool,
-    /// dockview `toJSON()` of that window.
-    pub dock: serde_json::Value,
-    pub panels: Vec<SavedPanel>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceLayout {
-    pub version: u32,
-    pub windows: Vec<WindowLayout>,
-}
-
-/// Parses a layout file; refuses layouts written by a newer version.
-pub fn parse_layout(bytes: &[u8]) -> Option<WorkspaceLayout> {
-    serde_json::from_slice::<WorkspaceLayout>(bytes).ok().filter(|l| l.version <= LAYOUT_VERSION)
 }
 
 pub struct Store {
@@ -143,10 +75,6 @@ impl Store {
         &self.dir
     }
 
-    pub fn layout_file(&self, root: &Path) -> PathBuf {
-        self.project_file(root, "layouts")
-    }
-
     /// The project's state kept in `folder` (`breakpoints`…); absent or unreadable (set aside): `None`.
     pub fn load_project<T: DeserializeOwned>(&self, root: &Path, folder: &str) -> Option<T> {
         let file = self.project_file(root, folder);
@@ -182,20 +110,6 @@ impl Store {
             self.save_project(root, kind, &all)?;
         }
         Ok(())
-    }
-
-    pub fn load_layout(&self, root: &Path) -> Option<WorkspaceLayout> {
-        let file = self.layout_file(root);
-        let bytes = std::fs::read(&file).ok()?;
-        let parsed = parse_layout(&bytes);
-        if parsed.is_none() {
-            set_aside(&file);
-        }
-        parsed
-    }
-
-    pub fn save_layout(&self, root: &Path, l: &WorkspaceLayout) -> io::Result<()> {
-        write_atomic_sync(&self.layout_file(root), &serde_json::to_vec_pretty(l).map_err(io::Error::other)?)
     }
 
     pub fn settings_file(&self) -> PathBuf {
@@ -258,45 +172,6 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-
-    fn layout() -> WorkspaceLayout {
-        WorkspaceLayout {
-            version: LAYOUT_VERSION,
-            windows: vec![WindowLayout {
-                bounds: Some(Bounds { x: 10.0, y: 20.0, w: 800.0, h: 600.0 }),
-                maximized: false,
-                dock: json!({"grid": {}}),
-                panels: vec![SavedPanel { id: "p1".into(), kind: SavedPanelKind::Editor { path: "src/main.rs".into() } }],
-            }],
-        }
-    }
-
-    #[test]
-    fn layout_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().to_path_buf());
-        store.save_layout(Path::new("C:/proj"), &layout()).unwrap();
-        assert_eq!(store.load_layout(Path::new("C:/proj")), Some(layout()));
-    }
-
-    #[test]
-    fn corrupt_file_falls_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::new(dir.path().to_path_buf());
-        let file = store.layout_file(Path::new("C:/proj"));
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, "{oops").unwrap();
-        assert_eq!(store.load_layout(Path::new("C:/proj")), None);
-        assert!(file.with_extension("json.bak").exists(), "corrupt file kept as .bak");
-    }
-
-    #[test]
-    fn future_version_falls_back() {
-        let mut v = serde_json::to_value(layout()).unwrap();
-        v["version"] = json!(LAYOUT_VERSION + 1);
-        assert_eq!(parse_layout(v.to_string().as_bytes()), None);
-    }
 
     #[test]
     fn forget_recent_removes_only_that_path() {
@@ -353,12 +228,5 @@ mod tests {
         assert!(!store.is_approved(a, DEBUG_APPROVED, "h"), "another kind");
         assert!(!store.is_approved(a, RUN_APPROVED, ""), "no fingerprint, never allowed");
         assert_eq!(store.load_project::<Vec<String>>(a, RUN_APPROVED).unwrap(), ["h"]);
-    }
-
-    #[test]
-    fn layout_key_is_stable_for_same_root() {
-        let store = Store::new(PathBuf::from("/data"));
-        assert_eq!(store.layout_file(Path::new("C:/proj")), store.layout_file(Path::new("C:/proj")));
-        assert_ne!(store.layout_file(Path::new("C:/proj")), store.layout_file(Path::new("C:/other")));
     }
 }

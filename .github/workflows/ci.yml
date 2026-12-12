@@ -11,17 +11,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100
         with: { components: clippy, targets: wasm32-wasip2 }
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -C ui typecheck
-      - run: pnpm -C ui test
-      - run: pnpm -C ui build
+        with: { node-version: 24 }
       - run: cargo test --workspace
-      - run: cargo clippy --workspace -- -D warnings
-      - run: pnpm audit --prod
-      - run: pnpm tauri build --no-bundle
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: node --test scripts/*.test.mjs scripts/release/*.test.mjs
   # Its action runs on Linux only; the targets checked are listed in deny.toml.
   deny:
     runs-on: ubuntu-latest

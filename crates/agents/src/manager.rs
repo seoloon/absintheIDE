@@ -1,6 +1,6 @@
 //! Sessions owned by the core (conception §3): one agent process per session, working in its session copy. No window
 //! owns a session: a permission request waits here, with no time limit, until someone answers it. The IDE's rules
-//! answer what they can before any card (§6). Everything goes out through a `ManagerSink` channel, which `src-tauri`
+//! answer what they can before any card (§6). Everything goes out through a `ManagerSink` channel, which the app
 //! relays to the windows (preflight F1).
 //!
 //! The project's trust (restricted mode) is checked by the caller before `new_session`, `resume` and `prompt`

@@ -1,6 +1,6 @@
 //! AbsintheIDE debugging (conception §9). The core is the only DAP client: sessions are tokio tasks of the core, not
 //! of a window, and reach the windows through `absinthe_core::events::EventSink`. The framing (`Content-Length`) and
-//! the way adapters start (`Launcher`) are `absinthe_lsp`'s. No Tauri dependency.
+//! the way adapters start (`Launcher`) are `absinthe_lsp`'s.
 
 pub mod breakpoints;
 pub mod launch;

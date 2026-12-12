@@ -137,7 +137,7 @@ impl TerminalPanel {
         let (id, title) = project.spawn_shell(cwd)?;
         let typing = project.shell().terminals.clone();
         // Runs on the shell's runtime whether or not its result is awaited.
-        let _ = project.shell().spawn(async move {
+        drop(project.shell().spawn(async move {
             use absinthe_core::terminal::shell::ShellState;
             let start = std::time::Instant::now();
             let (mut seen, mut quiet_since) = (0, start);
@@ -156,7 +156,7 @@ impl TerminalPanel {
             // In the same write: Ctrl+Home deletes the input before the cursor in PowerShell and cmd, Ctrl+U in zsh and bash.
             let clear = if cfg!(windows) { "\x1b[1;5H" } else { "\x15" };
             let _ = tokio::task::spawn_blocking(move || typing.write(id, format!("{clear}{line}\r").as_bytes())).await;
-        });
+        }));
         Ok(cx.new(|cx| {
             let mut panel = Self::attach(project, id, cx);
             panel.title = title;
@@ -281,14 +281,14 @@ struct Look {
     font: Font,
     fg: Hsla,
     bg: Hsla,
-    /// The 16 named colors (`xtermTheme.ts`: the design's colors).
+    /// The 16 named colors (the design's colors).
     ansi: [Hsla; 16],
     cursor: Hsla,
     selection: Hsla,
     focused: bool,
 }
 
-/// `xtermTheme`: the named colors from the design tokens, as the Tauri terminal has them.
+/// `xtermTheme`: the named colors from the design tokens.
 pub(crate) fn ansi(cx: &App) -> [Hsla; 16] {
     let (theme, t) = (cx.theme(), crate::style::tokens(cx));
     [
@@ -432,7 +432,7 @@ impl Render for TerminalPanel {
             .size_full()
             .relative()
             .bg(bg)
-            // `TerminalPanel.tsx`: the grid inside 8 px above and below, 14 px on the left, 8 px on the right.
+            // The grid inside 8 px above and below, 14 px on the left, 8 px on the right.
             .pt_2()
             .pb_2()
             .pl(px(14.))
@@ -568,7 +568,7 @@ impl BasePanel for TerminalPanel {
 
 impl Panel for TerminalPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        gpui_kit::component::h_flex().gap_2().child(crate::ui::icon(gpui_kit::assets::IconName::Terminal, 14.).flex_shrink_0()).child(self.title.clone().unwrap_or_else(|| absinthe_core::terminal::default_shell_name()))
+        gpui_kit::component::h_flex().gap_2().child(crate::ui::icon(gpui_kit::assets::IconName::Terminal, 14.).flex_shrink_0()).child(self.title.clone().unwrap_or_else(absinthe_core::terminal::default_shell_name))
     }
 }
 

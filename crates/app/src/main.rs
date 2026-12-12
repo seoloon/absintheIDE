@@ -1,6 +1,9 @@
-//! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder or file given as argument, else the home window.
+//! AbsintheIDE: its windows, drawn with GPUI over the core crates. Opens the folder or file given as argument, else the home window.
 // No console window behind the installed app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Callbacks, view state and events are written out where they are used.
+#![allow(clippy::type_complexity, clippy::too_many_arguments, clippy::large_enum_variant, clippy::wrong_self_convention)]
+
 mod logs;
 mod agents;
 mod db;
@@ -40,18 +43,28 @@ mod workbench;
 
 use std::path::PathBuf;
 
-
-
 fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("ABSINTHE_DATA_DIR") {
         return dir.into();
     }
-    // shortcut: its own folder until parity with the Tauri app, so the two never read each other's state.
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         home.join(if cfg!(target_os = "macos") { "Library/Application Support" } else { ".local/share" })
     });
-    base.join("com.seoloon.absinthe.gpui")
+    base.join(absinthe_core::migrate::IDENTIFIER)
+}
+
+/// The data of the identifier before `com.seoloon.absinthe`, copied once (never moved), before anything reads the folder.
+/// Not for another folder (`ABSINTHE_DATA_DIR`): a verification run must not see the user's data.
+fn adopt_old_data(data: &std::path::Path) -> Option<String> {
+    if std::env::var_os("ABSINTHE_DATA_DIR").is_some() {
+        return None;
+    }
+    match absinthe_core::migrate::migrate_data_dir(&absinthe_core::migrate::old_dir_of(data), data) {
+        Ok(Some(r)) => Some(format!("données de {} copiées ({} fichiers, {} échecs)", r.from.display(), r.copied, r.failed.len())),
+        Ok(None) => None,
+        Err(e) => Some(format!("migration des données de {} impossible : {e}", data.display())),
+    }
 }
 
 /// The design: its fonts (Sora, JetBrains Mono: SIL OFL, `assets/fonts`) and its colors (`assets/themes`, from the jet 01 tokens), dark
@@ -104,7 +117,7 @@ pub fn apply_theme(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App
     }
     Theme::update(cx, |t| {
         t.apply_config(&std::rc::Rc::new(config));
-        // Windows' scrollbars in the webview are always shown (cscl-ui: thin, the border color).
+        // Always shown, thin, in the border color (the design).
         t.scrollbar_mode = gpui_kit::component::scroll::ScrollbarMode::Always;
     });
 }
@@ -122,7 +135,7 @@ pub fn apply_plugin_theme(shell: &shell::Shell, cx: &mut gpui_kit::App) {
     cx.refresh_windows();
 }
 
-/// The icons of the kit (Lucide, as in the Tauri app) and the brand's sign, split in two shapes so the drop takes the accent.
+/// The icons of the kit (Lucide) and the brand's sign, split in two shapes so the drop takes the accent.
 struct Assets;
 
 impl gpui_kit::AssetSource for Assets {
@@ -144,7 +157,7 @@ impl gpui_kit::AssetSource for Assets {
             "brand/breakpoint-unverified.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint-unverified.svg").as_slice().into())),
             "brand/breakpoint-condition.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint-condition.svg").as_slice().into())),
             "brand/debug-here.svg" => Ok(Some(include_bytes!("../assets/brand/debug-here.svg").as_slice().into())),
-            // Lucide as the Tauri app draws it: a 1.75 stroke (`strokeWidth={1.75}`); `icons-2/` keeps the original 2 (window buttons).
+            // Lucide as the design draws it: a 1.75 stroke; `icons-2/` keeps the original 2 (window buttons).
             // `icons-3/`: the heavy stroke of cscl-ui's check (`strokeWidth: 3`).
             _ if path.starts_with("icons-3/") => Ok(gpui_kit::assets::AllAssets
                 .load(&path.replacen("icons-3/", "icons/", 1))?
@@ -191,6 +204,7 @@ fn main() {
     #[cfg(target_os = "macos")]
     macos::adopt_login_path();
     let data = data_dir();
+    let adopted = adopt_old_data(&data);
     let path = std::env::args_os().nth(1).map(|p| std::path::absolute(&p).unwrap_or_else(|_| p.into()));
     if !instance::claim(&data, path.as_deref()) {
         return;
@@ -198,6 +212,9 @@ fn main() {
     let shell = shell::Shell::new(data);
     let settings = shell.store.load_settings();
     logs::init(shell.store.data_dir().join("logs"), &settings.log_level);
+    if let Some(report) = adopted {
+        tracing::warn!("{report}");
+    }
     absinthe_i18n::set_language(&settings.language);
     // gpui-component's own words (the editor's search, its menus) follow the app's language.
     gpui_kit::component::set_locale(absinthe_i18n::language());
@@ -217,9 +234,18 @@ fn main() {
         updates::start(&shell, cx);
         // Closing the last window quits, except on macOS (the core's rule).
         if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {
-            cx.on_window_closed(|cx, _| {
+            let shell = shell.clone();
+            cx.on_window_closed(move |cx, _| {
                 if cx.windows().is_empty() {
-                    cx.quit();
+                    // The IDE started meanwhile is on its own: this one stops what it ran, then ends.
+                    #[cfg(windows)]
+                    instance::release();
+                    let stopped = shell.stop_all();
+                    cx.spawn(async move |cx| {
+                        stopped.await;
+                        cx.update(|cx| cx.quit());
+                    })
+                    .detach();
                 }
             })
             .detach();

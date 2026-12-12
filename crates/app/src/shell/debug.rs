@@ -1,4 +1,4 @@
-//! Debugging for the window (`src-tauri/src/debug.rs`): the project's breakpoints (kept here, saved with the project's
+//! Debugging for the window: the project's breakpoints (kept here, saved with the project's
 //! state, moved with the text of every change the core accepts), `.absinthe/launch.toml`, and the sessions of
 //! `absinthe_dap::Dap`, which outlive the windows.
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use super::Project;
 /// `debug_start`'s answer: the session, or what the configuration would run, to show and allow first.
 pub enum DebugStart {
     Started(u64),
-    /// `hash`: its fingerprint; `command`: `commandText` of the Tauri dialog, one line per part.
+    /// `hash`: its fingerprint; `command`: as the dialog shows it, one line per part.
     Approve { hash: String, command: String },
 }
 
@@ -54,7 +54,7 @@ fn words(v: &Value) -> Vec<String> {
     }
 }
 
-/// What a configuration runs (`command` of debug.rs, then `commandText` of DebugToolbar.tsx): type, executable, program,
+/// What a configuration runs (`command` of debug.rs): type, executable, program,
 /// folder, environment in clear (a value is what injects code), and every other option as written.
 fn command_text(arguments: &Value) -> String {
     const SHOWN: [&str; 10] = ["name", "type", "request", "runtimeExecutable", "runtimeArgs", "program", "args", "cwd", "env", "noDebug"];
@@ -93,7 +93,7 @@ impl Project {
     }
 
     /// The file's breakpoints changed: running sessions, the windows (gutters) and the saved state learn it.
-    /// shortcut: written at once (the Tauri app waits 0.5 s for a burst of Enter keys), until typing shows the cost.
+    /// shortcut: written at once, even in a burst of Enter keys, until typing shows the cost.
     fn breakpoints_moved(&self, path: &Path, list: &[Breakpoint]) {
         self.shell.dap.set_breakpoints(self.workspace, path, list);
         let all = self.with_breakpoints(|b| b.clone());

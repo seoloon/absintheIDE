@@ -1,6 +1,5 @@
 //! The agents in the window: their three panels (`agentSessions`, `agentConversation`, `agentSettings`), the
-//! « Agents » / « Code » layouts (`layoutPreset.ts`), the activity bar's badge and the status bar's item
-//! (`AgentsStatus.tsx`).
+//! « Agents » / « Code » layouts, the activity bar's badge and the status bar's item.
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -154,7 +153,7 @@ impl Workbench {
             if let (Some(conv), Some(id)) = (conversation, id) {
                 let node = self.area.read(cx).layout(DockPlacement::Right).and_then(|t| t.find_panel_node(conv));
                 if let Some(node) = node {
-                    // 280 px as in `layoutPreset.ts`; the conversation keeps the rest of the column.
+                    // 280 px; the conversation keeps the rest of the column.
                     let target = gpui_kit::component::dock::InsertTarget::Split { node, placement: gpui_kit::component::Placement::Right, size: Some(px(280.)) };
                     self.area.update(cx, |a, cx| a.move_panel(id, target, window, cx));
                 }

@@ -2,7 +2,6 @@
 //! like the local search's. shortcut: no overlay of unsaved documents, one listing at the end (not streamed), `rg`
 //! must be installed on the host (the message says so); add a `grep -rIn` fallback when a host has no ripgrep.
 use absinthe_i18n::tr;
-use std::path::PathBuf;
 
 use absinthe_core::host::virtual_path;
 use absinthe_search::{FileMatches, LineMatch, Query, Summary};
@@ -84,10 +83,6 @@ pub async fn files(conn: &Connection, root: &str) -> Result<Vec<String>, String>
         return Err(tr!("rs.remote.search.ripgrep_rg_is_not_installed_2").into());
     }
     Ok(out.stdout_text().lines().map(|l| l.trim_start_matches("./").to_string()).collect())
-}
-
-pub fn root_path(host: &str, root: &str) -> Option<PathBuf> {
-    virtual_path(host, root).ok()
 }
 
 #[cfg(test)]

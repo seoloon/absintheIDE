@@ -1,4 +1,4 @@
-//! « Cargo » (`src-tauri/src/cargo.rs`): `build`, `check` and `clippy` run through pipes, their JSON messages turned
+//! « Cargo »: `build`, `check` and `clippy` run through pipes, their JSON messages turned
 //! into diagnostics (« Problèmes », source `cargo@<dossier>`, replaced at each run) and their coloured text into the
 //! project's Cargo panels; `test` and `fmt` are typed in a terminal by the window. One run at a time per project.
 use std::collections::HashMap;
@@ -31,7 +31,7 @@ struct Job {
     stop: Option<oneshot::Sender<()>>,
 }
 
-/// What a Cargo panel follows (`cargoRun` / `cargoOutput` of the Tauri app).
+/// What a Cargo panel follows.
 #[derive(Clone)]
 pub enum CargoEvent {
     Run(CargoRun),
@@ -223,7 +223,7 @@ async fn run_piped(shell: std::sync::Arc<Shell>, ws: WorkspaceId, id: u64, dir: 
         Err(e) => return fail(tr!("rs.app.cargo.cargo_could_not_start", e = e)),
     };
     // Windows: a job holding the tree, closed with the app even if it crashes (the compilers would outlive cargo).
-    // shortcut: assigned just after the spawn, as in the Tauri app; a compiler started in between is still reached by
+    // shortcut: assigned just after the spawn; a compiler started in between is still reached by
     // `taskkill /T`. Spawn suspended to close it.
     let job = absinthe_core::process::hold(&child);
     let (Some(out), Some(err)) = (child.stdout.take(), child.stderr.take()) else { return fail("cargo".into()) };

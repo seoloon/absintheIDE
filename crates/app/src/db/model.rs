@@ -1,4 +1,4 @@
-//! The pure part of the databases UI (`dbModel.ts`, `gridModel.ts`, `sqlCompletion.ts`): a connection's badges, the
+//! The pure part of the databases UI: a connection's badges, the
 //! explorer's flat rows, what a result cell shows and copies, the local sort, and the SQL completion from the schema.
 use std::collections::{BTreeMap, HashMap, HashSet};
 

@@ -1,5 +1,5 @@
 // node scripts/release/bump.mjs <version>   e.g. 0.2.0 or 0.2.0-beta.1
-// Writes the version everywhere it lives (Tauri, UI, workspace, path dependencies) and opens its CHANGELOG.md section.
+// Writes the version everywhere it lives (workspace, path dependencies) and opens its CHANGELOG.md section.
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { addChangelogSection, fail, mismatches, SEMVER, setVersions } from "./lib.mjs";

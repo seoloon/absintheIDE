@@ -1,5 +1,5 @@
-//! Updates of the IDE itself (`src-tauri/src/update.rs` and `tauri-plugin-updater`, ported): the same channel files
-//! (`stable.json` / `beta.json`), key and installer switches as the Tauri app. The download is never automatic; a
+//! Updates of the IDE itself : the channel files
+//! (`stable.json` / `beta.json`), the publisher's key and the installer's switches. The download is never automatic; a
 //! package is used only if the publisher signed it, for the version the channel announces.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,14 +20,14 @@ const DEFAULT_BASE: &str = "https://github.com/seoloon/absintheIDE/releases/down
 /// The publisher's minisign key (`plugins.updater.pubkey` of `tauri.conf.json`, decoded).
 const PUBLIC_KEY: &str = "RWR8GSE4C6XNmKvxiMa0u5faoDgXi3aDXcTRaVj3Sq51Hmlf7XK4xAti";
 
-/// This app's entry in a channel file. Not the Tauri app's (`windows-x86_64-nsis`): until the GPUI app replaces it, the
-/// channel carries Tauri installers, which this app must never install.
+/// This platform's entry in a channel file (`scripts/release/build.mjs` writes it). Never renamed: an installed app only
+/// reads its own.
 const PLATFORM: &str = if cfg!(all(windows, target_arch = "x86_64")) {
-    "windows-x86_64-gpui"
+    "windows-x86_64-nsis"
 } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-    "darwin-aarch64-gpui"
+    "darwin-aarch64"
 } else if cfg!(target_os = "macos") {
-    "darwin-x86_64-gpui"
+    "darwin-x86_64"
 } else {
     "unsupported"
 };
@@ -200,7 +200,7 @@ fn unfinished(text: &str, current: &str) -> Option<String> {
 fn nsis_arg(arg: &std::ffi::OsStr) -> std::ffi::OsString {
     use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
     let (quote, backslash) = (u16::from(b'"'), u16::from(b'\\'));
-    let quoted = arg.is_empty() || arg.encode_wide().any(|c| [b' ', b'\t', b'/'].map(u16::from).contains(&c));
+    let quoted = arg.is_empty() || arg.encode_wide().any(|c| " \t/".bytes().any(|b| c == u16::from(b)));
     let mut out = Vec::new();
     if quoted {
         out.push(quote);
@@ -222,7 +222,7 @@ fn nsis_arg(arg: &std::ffi::OsStr) -> std::ffi::OsString {
 }
 
 /// Starts the NSIS installer: a progress bar alone (`/P`), over the installed version (`/UPDATE`), then the new version
-/// with this run's arguments (`/R /ARGS`). What `tauri-plugin-updater` passes.
+/// with this run's arguments (`/R /ARGS`).
 #[cfg(windows)]
 fn start_installer(installer: &Path) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt as _;
@@ -557,7 +557,6 @@ impl Shell {
     }
 
     /// Everything before the exit: what the IDE started is stopped.
-    #[cfg(target_os = "macos")]
     pub fn stop_all(self: &Arc<Self>) -> impl std::future::Future<Output = ()> + use<> {
         let this = self.clone();
         let stopped = self.spawn(async move { this.wind_down().await });
@@ -605,7 +604,7 @@ mod tests {
     use super::{announced, endpoint, forget_packages, keep_package, package, unfinished, verify, Phase, PLATFORM};
     use crate::shell::Shell;
 
-    /// A `.sig` as `tauri signer sign` writes it, in base64, with `version` in its signed comment.
+    /// A `.sig` as the packer writes it (`scripts/release/build.mjs`), in base64, with `version` in its signed comment.
     fn sign(keys: &minisign::KeyPair, bytes: &[u8], version: &str) -> String {
         let comment = format!("timestamp:1700000000\tfile:setup.exe\tversion:{version}");
         let signed = minisign::sign(None, &keys.sk, bytes, Some(&comment), None).unwrap();
@@ -615,7 +614,7 @@ mod tests {
     fn channel(version: &str, url: &str, signature: &str) -> Vec<u8> {
         serde_json::json!({ "version": version, "notes": "## New", "pub_date": "2026-12-12T00:00:00Z", "platforms": {
             PLATFORM: { "url": url, "signature": signature },
-            "windows-x86_64-nsis": { "url": "https://x.test/tauri.exe", "signature": "s" },
+            "linux-x86_64": { "url": "https://x.test/other", "signature": "s" },
         } })
         .to_string()
         .into_bytes()
@@ -633,9 +632,9 @@ mod tests {
         assert_eq!(at("0.1.0").unwrap().unwrap().url, "https://x.test/a.exe");
         assert!(at("0.2.0-beta.1").unwrap().is_some());
         assert!(at("0.2.0-beta.2").unwrap().is_none() && at("0.2.0").unwrap().is_none(), "never a downgrade");
-        // The Tauri app's installer alone: refused, never proposed.
-        let tauri = br#"{"version":"9.0.0","platforms":{"windows-x86_64-nsis":{"url":"https://x.test/t.exe","signature":"s"}}}"#;
-        assert!(announced(tauri, "0.1.0").is_err());
+        // Another platform's package alone: refused, never proposed.
+        let other = br#"{"version":"9.0.0","platforms":{"linux-x86_64":{"url":"https://x.test/t.exe","signature":"s"}}}"#;
+        assert!(announced(other, "0.1.0").is_err());
         assert!(announced(&channel("../../evil", "u", "s"), "0.1.0").is_err(), "the version names a file");
     }
 
@@ -653,8 +652,8 @@ mod tests {
     }
 
     #[test]
-    fn the_key_is_the_one_tauri_conf_json_carries() {
-        let conf: serde_json::Value = serde_json::from_str(include_str!("../../../../src-tauri/tauri.conf.json")).unwrap();
+    fn the_key_is_the_one_the_packer_signs_for() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
         let text = base64::engine::general_purpose::STANDARD.decode(conf["plugins"]["updater"]["pubkey"].as_str().unwrap()).unwrap();
         assert_eq!(String::from_utf8(text).unwrap().lines().nth(1), Some(super::PUBLIC_KEY));
     }

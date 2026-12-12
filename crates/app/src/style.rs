@@ -1,5 +1,5 @@
 //! The design tokens the kit's theme has no slot for (cscl-ui `tokens.css` and `docs/design/jet-01/tokens/absinthe-theme.css`),
-//! dark and light, and the file-type badges of the Tauri app (`ui/src/lib/fileType.ts`).
+//! dark and light, and the file-type badges.
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{rgb, App, BoxShadow, Hsla, point, px};
 
@@ -72,16 +72,6 @@ pub fn tokens(cx: &App) -> Tokens {
 }
 
 impl Tokens {
-    /// `--shadow-card`, under every panel.
-    pub fn shadow_card(&self) -> Vec<BoxShadow> {
-        let (a, b) = if self.dark { (0.4, 0.5) } else { (0.06, 0.08) };
-        let black = |a: f32| Hsla { h: 0., s: 0., l: 0., a };
-        vec![
-            BoxShadow { color: black(a), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false },
-            BoxShadow { color: black(b), offset: point(px(0.), px(4.)), blur_radius: px(12.), spread_radius: px(-4.), inset: false },
-        ]
-    }
-
     /// `--shadow-float`, under the title row's islands and the activity bar.
     pub fn shadow_float(&self) -> Vec<BoxShadow> {
         let (a, b) = if self.dark { (0.55, 0.65) } else { (0.08, 0.12) };
@@ -93,9 +83,8 @@ impl Tokens {
     }
 }
 
-/// A file-type badge of `width` px: mono 10 px semibold, centered; a longer label (`jsx`) overflows on one line, as
-/// the webview does with an unbreakable word. JetBrains Mono has no `⚙`: the webview draws it with
-/// Segoe UI Symbol (GPUI's fallback was a larger emoji font).
+/// A file-type badge of `width` px: mono 10 px semibold, centered; a longer label (`jsx`) overflows on one line.
+/// JetBrains Mono has no `⚙`: drawn with Segoe UI Symbol (GPUI's fallback was a larger emoji font).
 pub fn badge(label: &'static str, color: Hsla, width: f32) -> gpui_kit::Div {
     use gpui_kit::{div, px, FontWeight, ParentElement as _, Styled as _};
     let font = if label.is_ascii() { "JetBrains Mono" } else { "Segoe UI Symbol" };

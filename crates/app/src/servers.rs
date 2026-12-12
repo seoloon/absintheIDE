@@ -140,7 +140,7 @@ fn escape_markdown(s: &str) -> String {
     })
 }
 
-/// CodeMirror's signature tooltip as a hover: the active signature with its active parameter in bold, then its
+/// The signature as a hover: the active signature with its active parameter in bold, then its
 /// documentation (`n/m` when there are several signatures).
 fn signature_markdown(help: lsp_types::SignatureHelp) -> Option<Hover> {
     use lsp_types::{Documentation, HoverContents, MarkupContent, MarkupKind, ParameterLabel};
@@ -183,8 +183,8 @@ fn touching(list: Vec<Value>, start: lsp_types::Position, end: lsp_types::Positi
         .collect()
 }
 
-/// Alt+Entrée (`codeActions.tsx`): the corrections of the servers at the cursor or the selection, in the editor's menu.
-// shortcut: the editor's own menu, not Tauri's light bulb under the diagnostic, and without the registry's quick actions,
+/// Alt+Entrée: the corrections of the servers at the cursor or the selection, in the editor's menu.
+// shortcut: the editor's own menu, no light bulb under the diagnostic, and without the registry's quick actions,
 // until the editor draws widgets under a line.
 impl gpui_kit::base::input::CodeActionProvider for Servers {
     fn id(&self) -> SharedString {
@@ -194,7 +194,7 @@ impl gpui_kit::base::input::CodeActionProvider for Servers {
     fn code_actions(&self, state: Entity<gpui_kit::component::input::EditorState>, range: std::ops::Range<usize>, _: &mut Window, cx: &mut App) -> Task<Result<Vec<lsp_types::CodeAction>>> {
         let text = state.read(cx).text().clone();
         let (start, end) = (text.offset_to_position(range.start), text.offset_to_position(range.end));
-        // Every server gets the file's diagnostics touching the range (Tauri sends each server its own).
+        // Every server gets the file's diagnostics touching the range.
         let diagnostics = touching(self.project.diagnostics_of(&self.path), start, end);
         let extra = json!({ "range": { "start": start, "end": end }, "context": { "diagnostics": diagnostics, "triggerKind": 1 } });
         let answers = self.ask("textDocument/codeAction", &text, range.start, extra, cx);
@@ -209,7 +209,7 @@ impl gpui_kit::base::input::CodeActionProvider for Servers {
                     }
                 }
             }
-            // The preferred correction first (the one Alt+Entrée applies in Tauri).
+            // The preferred correction first.
             out.sort_by_key(|c| !c.is_preferred.unwrap_or(false));
             Ok(out)
         })
@@ -219,7 +219,7 @@ impl gpui_kit::base::input::CodeActionProvider for Servers {
         let wb = crate::workbench::of_window(window, cx);
         let _ = state;
         // An action without its edit is resolved first (rust-analyzer sends them lazily).
-        // shortcut: asked of every server of the file (the one that made it answers), as Tauri asks its own server.
+        // shortcut: asked of every server of the file (the one that made it answers).
         let resolving = match (action.edit.is_none() && action.data.is_some(), self.doc.get()) {
             (true, Some(doc)) => Some(cx.background_spawn(self.project.ask(doc, "codeAction/resolve", serde_json::to_value(&action).unwrap_or_default()))),
             _ => None,
@@ -233,7 +233,7 @@ impl gpui_kit::base::input::CodeActionProvider for Servers {
             if let Some(edit) = action.edit.as_ref().and_then(|e| serde_json::to_value(e).ok()) {
                 cx.update(|window, cx| crate::lsp_actions::apply_workspace_edit(&wb, &edit, window, cx))?;
             }
-            // shortcut: the command runs on the servers, but a `workspace/applyEdit` they send back is refused (the GPUI shell
+            // shortcut: the command runs on the servers, but a `workspace/applyEdit` they send back is refused (the shell
             // installs no edit handler yet); most corrections carry their edit.
             if let (Some(c), Some(doc)) = (action.command, doc) {
                 project.ask(doc, "workspace/executeCommand", json!({ "command": c.command, "arguments": c.arguments.unwrap_or_default() })).await;

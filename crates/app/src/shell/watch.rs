@@ -1,4 +1,4 @@
-//! One file watcher per open project (`watcher.rs` of Tauri): a recursive `notify` watcher for a local folder, the
+//! One file watcher per open project: a recursive `notify` watcher for a local folder, the
 //! host's polling for a remote one; bursts are grouped (100 ms), then given to each window of the project, which reads
 //! again what shows them. The watcher stops with the project's last window.
 use std::collections::HashMap;
@@ -42,10 +42,12 @@ pub(super) struct Watches {
     next: std::sync::atomic::AtomicU64,
 }
 
-/// A window's hold on its project's watcher: dropped with the window, the last one stops it (`unwatch`).
+/// A window's hold on its project: dropped with the window, the last one closes the project (its watcher, its debugging
+/// sessions and language servers stop, its terminals' history goes).
 pub struct Watching {
     shell: Arc<Shell>,
     workspace: WorkspaceId,
+    root: PathBuf,
     id: u64,
 }
 
@@ -56,13 +58,22 @@ impl Drop for Watching {
         w.windows.remove(&self.id);
         if w.windows.is_empty() {
             all.remove(&self.workspace);
-            tracing::debug!("project {:?} no longer watched", self.workspace);
+            drop(all);
+            self.shell.dap.stop_project(self.workspace);
+            self.shell.terminals.forget_history(self.workspace);
+            let (shell, root) = (self.shell.clone(), self.root.clone());
+            // A moment later: the window's documents are closed by then, and a project opened again keeps its servers.
+            drop(self.shell.spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                shell.lsp.stop_under(&root);
+            }));
+            tracing::debug!("project {:?} closed", self.workspace);
         }
     }
 }
 
 /// Files whose change can change the profile (and `.absinthe/run.toml`, whose configurations the windows list): the
-/// list of Tauri's `project::is_manifest`.
+/// list of what `absinthe_project` reads.
 pub fn is_manifest(p: &Path) -> bool {
     const NAMES: [&str; 23] = [
         "Cargo.toml", "rust-toolchain", "rust-toolchain.toml", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "package-lock.json",
@@ -73,7 +84,7 @@ pub fn is_manifest(p: &Path) -> bool {
     NAMES.contains(&name) || name.starts_with("docker-compose.") || name == ".env"
 }
 
-/// Files whose change can change the listed dependencies (`deps::is_dep_file` of Tauri).
+/// Files whose change can change the listed dependencies.
 pub fn is_dep_file(p: &Path) -> bool {
     is_manifest(p) || p.file_name().is_some_and(|n| n == "Cargo.lock")
 }
@@ -94,14 +105,14 @@ impl Project {
         if fresh && split_virtual(&self.root).is_none() {
             self.watch_git_dir();
         }
-        (Watching { shell: self.shell.clone(), workspace: self.workspace, id }, rx)
+        (Watching { shell: self.shell.clone(), workspace: self.workspace, root: self.root.clone(), id }, rx)
     }
 
     fn start_watching(&self) -> Option<Source> {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
         let _inside = self.shell.rt.enter();
         let source = match split_virtual(&self.root) {
-            // A remote project: its host is listed every few seconds (only while it is connected, as Tauri does).
+            // A remote project: its host is listed every few seconds (only while it is connected).
             Some((alias, posix)) => {
                 let conn = absinthe_remote::host::connection(&alias)?;
                 Source::Remote(absinthe_remote::watch::spawn(conn, alias, posix, move |paths| {
@@ -137,7 +148,7 @@ impl Project {
     }
 
     /// The repository's git dir when the project's watcher does not see it (the project is a folder of the repository,
-    /// or a linked worktree): watched too, its status changes only (`watch_git_dir` of Tauri).
+    /// or a linked worktree): watched too, its status changes only.
     fn watch_git_dir(&self) {
         let (repo, shell, ws, root) = (self.git_repo(), self.shell.clone(), self.workspace, self.root.clone());
         drop(self.shell.spawn(async move {
@@ -146,11 +157,10 @@ impl Project {
                 return;
             }
             // The common dir holds the refs, and a linked worktree's git dir (`worktrees/<name>`).
-            if let Some(Watch { source: Some(Source::Local(w)), .. }) = shell.watches.all.lock().unwrap().get_mut(&ws) {
-                if let Err(e) = w.watch(&repo.common_dir, RecursiveMode::Recursive) {
+            if let Some(Watch { source: Some(Source::Local(w)), .. }) = shell.watches.all.lock().unwrap().get_mut(&ws)
+                && let Err(e) = w.watch(&repo.common_dir, RecursiveMode::Recursive) {
                     tracing::warn!("cannot watch {}: {e}", repo.common_dir.display());
                 }
-            }
         }));
     }
 
@@ -186,7 +196,7 @@ impl Project {
         });
     }
 
-    /// The open documents of `paths` take their file again (`documents::on_disk_changes` of Tauri): a clean one is
+    /// The open documents of `paths` take their file again: a clean one is
     /// reloaded, a modified one is marked in conflict; a deleted file keeps its document (it can be saved again).
     pub fn disk_changes(&self, paths: Vec<PathBuf>) -> impl std::future::Future<Output = ()> + use<> {
         let this = self.clone();

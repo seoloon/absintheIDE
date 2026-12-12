@@ -3,7 +3,7 @@
 //! scenario's latency (first answer with the expected items, then the median of warm requests) and fails on any
 //! missing item. Ignored by default (needs the shipped servers, made by `scripts/fetch-servers.mjs`). Run:
 //! `cargo test -p absinthe-lsp --test completion -- --ignored --nocapture`
-//! (`ABSINTHE_SERVERS=<folder>`: another servers folder than `src-tauri/resources/servers/<platform>`).
+//! (`ABSINTHE_SERVERS=<folder>`: another servers folder than `crates/app/resources/servers/<platform>`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -120,7 +120,7 @@ fn copy(from: &Path, to: &Path, marks: &mut HashMap<PathBuf, Value>) {
 }
 
 fn servers_dir() -> PathBuf {
-    std::env::var_os("ABSINTHE_SERVERS").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/servers").join(PLATFORM))
+    std::env::var_os("ABSINTHE_SERVERS").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/resources/servers").join(PLATFORM))
 }
 
 /// The temp dir without Windows' `\\?\` prefix, as the file dialog gives project roots.

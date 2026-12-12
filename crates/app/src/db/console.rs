@@ -1,5 +1,5 @@
-//! A SQL console (`SqlConsole.tsx`, jet-01 Data, centre): the editor with completion from the schema, « Exécuter »
-//! (the statement under the cursor, or the selection), the results below as a windowed grid (`ResultGrid.tsx`) with
+//! A SQL console (jet-01 Data, centre): the editor with completion from the schema, « Exécuter »
+//! (the statement under the cursor, or the selection), the results below as a windowed grid with
 //! paging, history and export. The core runs the statements and holds the connection; this panel only shows.
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -330,7 +330,7 @@ impl SqlConsole {
             let Ok(Ok(Some(path))) = asked.await else { return };
             let written = project.db_export(conn, sql, format, path.clone()).await;
             this.update_in(cx, |_, window, cx| match written {
-                Ok(n) => drop(dialog::confirm(Confirm { title: tr!("sqlConsole.export_finished").into(), body: Some(tr!("sqlConsole.rows_written_to", n = n, path = path.display().to_string()).into()), confirm_label: tr!("sqlConsole.close").into(), primary: true, ..Default::default() }, window, cx)),
+                Ok(n) => drop(dialog::confirm(Confirm { title: tr!("sqlConsole.export_finished").into(), body: Some(tr!("sqlConsole.rows_written_to", n = n, path = path.display().to_string())), confirm_label: tr!("sqlConsole.close").into(), primary: true, ..Default::default() }, window, cx)),
                 Err(e) => dialog::fail(e, window, cx),
             })
             .ok();
@@ -529,7 +529,7 @@ impl SqlConsole {
 }
 
 /// `confirmBody`: each statement in a fixed font, why it needs a confirmation, the connection and the « production » mark.
-// shortcut: the reasons are one muted note under the statements (the Tauri box puts each one, red, under its statement).
+// shortcut: the reasons are one muted note under the statements, until the box puts each one under its statement.
 fn confirm_of(list: &[ConfirmStmt]) -> Confirm {
     let mut body = tr!("confirmStatement.connection_named", name = list.first().map_or("", |s| s.connection.as_str())).to_string();
     if list.iter().any(|s| s.production) {

@@ -1,4 +1,4 @@
-//! The palette (`ui/src/palette/Palette.tsx`, `items.tsx`, `sources.ts`): one field over the project's scripts, the
+//! The palette: one field over the project's scripts, the
 //! commands, the files and the recent projects, in tabs; `>` commands, `@` symbols, `#` agents, `:` a line. ↑ ↓ move,
 //! Entrée runs, Tab (or a right click) opens the row's actions, Échap closes.
 use std::collections::HashMap;
@@ -120,7 +120,7 @@ fn fuzzy<T: Clone>(query: &str, items: &[T], text: impl Fn(&T) -> String) -> Vec
             Some((i.clone(), score, at))
         })
         .collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|x| std::cmp::Reverse(x.1));
     out
 }
 
@@ -459,7 +459,7 @@ impl Palette {
             push(tr!("palette.recent_projects").into(), rows);
         }
         if parsed.sources.contains(&"line") {
-            // shortcut: the GPUI editor reports no line count yet, so `:N` goes to N as typed (clamped by the editor).
+            // shortcut: the editor reports no line count yet, so `:N` goes to N as typed (clamped by the editor).
             let line = parsed.line.flatten();
             let label = match (self.ctx.editor, line) {
                 (false, _) => tr!("items.no_active_editor").to_string(),

@@ -1,4 +1,4 @@
-//! Debugging in the window (`ui/src/debug/*`, conception §9): the project's view of the core's sessions (they outlive
+//! Debugging in the window (conception §9): the project's view of the core's sessions (they outlive
 //! the windows), the editors' gutter (breakpoints, the line where the program stopped), « Débogage » (call stack and
 //! variables) and « Console de débogage ».
 use std::collections::HashMap;
@@ -83,7 +83,7 @@ pub enum DebugEvent {
     Failed { error: String, window: Option<AnyWindowHandle> },
 }
 
-/// The project's debugging as its windows show it (`session.ts`): mirrored from the core, which owns the sessions.
+/// The project's debugging as its windows show it: mirrored from the core, which owns the sessions.
 pub struct DebugView {
     project: Project,
     pub launch: LaunchState,
@@ -312,7 +312,7 @@ impl DebugView {
     }
 
     /// Starts configuration `name` (`no_debug`: « Lancer »); the console starts afresh. A configuration not allowed yet
-    /// in this project shows what it runs first (`start` of DebugToolbar.tsx).
+    /// in this project shows what it runs first.
     pub fn start(this: &Entity<Self>, name: String, no_debug: bool, window: &mut Window, cx: &mut App) {
         if this.read(cx).starting {
             return;
@@ -329,7 +329,7 @@ impl DebugView {
                 if let Ok(DebugStart::Approve { hash, command }) = &started {
                     let asked = cx.update(|window, cx| {
                         let c = Confirm {
-                            title: tr!("debugToolbar.allow_to_run", name = name.as_str()).into(),
+                            title: tr!("debugToolbar.allow_to_run", name = name.as_str()),
                             body: Some(tr!("debugToolbar.this_configuration_of_absinthe_launch").into()),
                             code: Some(command.clone()),
                             note: Some(tr!("debugToolbar.it_will_be_asked_again").into()),
@@ -423,7 +423,7 @@ impl DebugView {
     }
 }
 
-/// The editor's gutter (`Breakpoints.ts`): the file's breakpoints (filled, hollow when no session took it, a diamond
+/// The editor's gutter: the file's breakpoints (filled, hollow when no session took it, a diamond
 /// with a condition) and the arrow of the line where the program stopped, over a tinted row.
 pub struct Marks {
     pub view: WeakEntity<DebugView>,
@@ -467,7 +467,7 @@ impl LineDecorationProvider for Marks {
 
 const HEADING_H: f32 = 36.;
 
-/// The 36 px uppercase heading of « Débogage » (`heading` of DebugConsole.tsx).
+/// The 36 px uppercase heading of « Débogage ».
 fn heading(cx: &App) -> Div {
     h_flex().h(px(HEADING_H)).flex_shrink_0().items_center().px(px(14.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(cx.theme().muted_foreground)
 }
@@ -845,7 +845,7 @@ impl Render for DebugConsole {
             "important" => t.accent_2,
             _ => theme.foreground,
         };
-        // The outputs one after the other, as the Tauri `<pre>` puts its spans, coloured by category.
+        // The outputs one after the other, coloured by category.
         let mut text = String::new();
         let mut colours = Vec::new();
         for (c, o) in &v.console {

@@ -1,4 +1,4 @@
-//! A session's conversation as the panel shows it (`ui/src/agents/conversation.ts`), made of the core's journal entries
+//! A session's conversation as the panel shows it, made of the core's journal entries
 //! (`absinthe_agents::session::Entry` as JSON, each with its `seq`): message chunks merged into blocks, tool calls
 //! updated in place by their id, the current plan, mode and commands. Only the last `MAX_BLOCKS` blocks stay. Pure.
 use absinthe_i18n::tr;

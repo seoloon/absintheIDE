@@ -1,4 +1,4 @@
-//! The command registry of the Tauri app (`ui/src/commands/builtin.ts`), in its order: titles, categories, icons,
+//! The command registry, in the order of the palette: titles, categories, icons,
 //! shortcuts and when each applies. What a command does is an `Act` the workbench runs.
 use std::path::PathBuf;
 
@@ -118,6 +118,7 @@ pub enum Act {
 }
 
 pub struct Command {
+    #[expect(dead_code, reason = "names the command where the list is built")]
     pub id: &'static str,
     pub title: String,
     pub category: String,
@@ -263,7 +264,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     for (i, (id, name)) in ctx.agents.iter().enumerate() {
         add(!ctx.restricted, intern(format!("agents.new.{id}")), Some(tr!("builtin.new_session", name = name.as_str())), "Agents".into(), L(I::Sparkles), None, Act::NewSession(i));
     }
-    // The plugins' (`PluginHost.tsx`): registered after the built-in ones, under their plugin's id.
+    // The plugins': registered after the built-in ones, under their plugin's id.
     for c in &ctx.plugins.commands {
         add(true, intern(format!("plugin.{}", c.item.id)), Some(c.item.title.clone()), c.plugin.clone(), L(I::Package), None, Act::Plugin(intern(c.item.id.clone())));
     }
@@ -279,7 +280,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn without_a_file_the_list_starts_as_the_tauri_app_s() {
+    fn without_a_file_the_list_starts_with_the_general_commands() {
         absinthe_i18n::set_language("fr");
         let list = registered(&Ctx::default());
         let titles: Vec<_> = list.iter().take(3).map(|c| c.title.as_str()).collect();

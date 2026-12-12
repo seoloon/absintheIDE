@@ -232,7 +232,7 @@ impl AcpClient {
             .stderr(Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| AgentError::Spawn(tr!("rs.agents.client.does_not_start", a0 = launch.program.display(), e = e)))?;
         // Windows: the agent (and the Node, shells and tools it starts) also ends if the IDE crashes or is killed;
-        // `kill_on_drop` alone does not work on Tauri's runtime (docs/handoff.md).
+        // `kill_on_drop` alone does not work once the runtime is shutting down.
         let job = absinthe_core::process::hold(&child);
         let pid = child.id();
         let missing = || AgentError::Spawn(tr!("rs.pipe_missing").into());

@@ -1,4 +1,4 @@
-//! `usePicker` (`ui/src/git/compare.tsx`) on cscl-ui's `CommandPalette`: a list to choose from (files of a commit,
+//! `usePicker` on cscl-ui's `CommandPalette`: a list to choose from (files of a commit,
 //! branches), filtered as one types; `free` makes an entry of what is typed (a commit hash). Answers the chosen key,
 //! `None` when dismissed.
 use futures::channel::oneshot;

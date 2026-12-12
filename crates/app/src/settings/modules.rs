@@ -1,4 +1,4 @@
-//! « Modules » (`ModulesPanel.tsx`): the language and debug servers shipped with the IDE, their version, where they
+//! « Modules »: the language and debug servers shipped with the IDE, their version, where they
 //! come from, their size and their running servers.
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ enum Change {
     Uninstall,
 }
 
-/// `stateLabel` of `ServerStatus.tsx`.
+/// A server's state, in words.
 pub fn state_label(s: &LspState) -> String {
     match s {
         LspState::Starting => absinthe_i18n::tr!("serverStatus.starting").into(),
@@ -112,7 +112,7 @@ impl Modules {
     /// « Désinstaller » a module the installer does not ship, after a confirmation: nothing is left of it.
     fn uninstall(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let body = if id == "git" { absinthe_i18n::tr!("modulesPanel.the_system_git_is_still") } else { absinthe_i18n::tr!("modulesPanel.you_will_have_to_reinstall") };
-        let answer = dialog::confirm(Confirm { title: absinthe_i18n::tr!("modulesPanel.uninstall", id = id.as_str()).into(), body: Some(body.into()), confirm_label: absinthe_i18n::tr!("modulesPanel.uninstall_2").into(), ..Default::default() }, window, cx);
+        let answer = dialog::confirm(Confirm { title: absinthe_i18n::tr!("modulesPanel.uninstall", id = id.as_str()), body: Some(body.into()), confirm_label: absinthe_i18n::tr!("modulesPanel.uninstall_2").into(), ..Default::default() }, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(Answer::Yes) {
                 this.update_in(cx, |this, window, cx| this.change(id, Change::Uninstall, window, cx)).ok();

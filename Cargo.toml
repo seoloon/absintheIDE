@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/agents", "crates/app", "crates/core", "crates/dap", "crates/db", "crates/docker", "crates/git", "crates/i18n", "crates/lsp", "crates/plugins", "crates/project", "crates/remote", "crates/search", "src-tauri"]
+members = ["crates/agents", "crates/app", "crates/core", "crates/dap", "crates/db", "crates/docker", "crates/git", "crates/i18n", "crates/lsp", "crates/plugins", "crates/project", "crates/remote", "crates/search"]
 
 [workspace.package]
 edition = "2024"
@@ -14,6 +14,6 @@ opt-level = 3
 panic = "abort"
 strip = true
 
-# gpui-component with the dock skin of the design (floating, rounded panels, 36 px tabs): docs/migration-gpui.md, "Parité visuelle".
+# gpui-component with the dock skin of the design (floating, rounded panels, 36 px tabs): docs/adr/0012.
 [patch.crates-io]
 gpui-component = { path = "third_party/gpui-component" }

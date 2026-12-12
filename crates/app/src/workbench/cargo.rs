@@ -1,4 +1,4 @@
-//! « Cargo » (`CargoPanel.tsx`, bottom panel): the project's build, check or clippy as cargo prints it (colours kept),
+//! « Cargo » (bottom panel): the project's build, check or clippy as cargo prints it (colours kept),
 //! its tool bar and its result; `Ctrl+F9` and the palette's `cargo.*`. Diagnostics go to « Problèmes »; tests and
 //! formatting run in a terminal.
 use std::cell::RefCell;
@@ -64,11 +64,10 @@ impl Workbench {
             "panel" => self.show_cargo(window, cx),
             command => {
                 self.show_cargo(window, cx);
-                if let Err(e) = self.project.cargo_run(command) {
-                    if e != tr!("rs.app.cargo.a_cargo_command_is_already") {
+                if let Err(e) = self.project.cargo_run(command)
+                    && e != tr!("rs.app.cargo.a_cargo_command_is_already") {
                         crate::ui::dialog::fail(e, window, cx);
                     }
-                }
             }
         }
     }
@@ -320,7 +319,7 @@ impl Render for CargoPanel {
         let restricted_label = tr!("projectStore.trust_the_project_to_run").to_string();
         let (hover, fg) = (theme.list_hover, theme.foreground);
         // `blocked`: restricted mode, shown inert, its tooltip says why; `disabled`: not now (40 %, no hover).
-        // shortcut: the labels always show (Tauri hides them under 34 rem, a container query); hide them by the
+        // shortcut: the labels always show; hide them by the
         // panel's width when a narrow bottom group needs it.
         let tool = |id: &'static str, label: &str, tip: &str, name: IconName, shortcut: Option<String>, disabled: bool, blocked: bool, run: Box<dyn Fn(&mut Window, &mut App)>| {
             h_flex()

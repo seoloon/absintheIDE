@@ -1,6 +1,6 @@
-//! The window without a project (`Home.tsx`, design jet-01 « Accueil »): the brand and its actions on the left, the
+//! The window without a project (design jet-01 « Accueil »): the brand and its actions on the left, the
 //! recent projects (in folders) and what was detected in the selected one on the right, over a dotted background whose
-//! light spot wanders (`WanderingDots.tsx`).
+//! light spot wanders.
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -81,7 +81,7 @@ pub struct Home {
     detecting: Option<Task<()>>,
     new_window: bool,
     /// Folders closed by a click on their row.
-    /// shortcut: kept for the session; the Tauri app keeps them in its webview storage. Persist with the home's settings.
+    /// shortcut: kept for the session. Persist with the home's settings.
     closed: Vec<String>,
     dots: Entity<Dots>,
     list_focus: FocusHandle,
@@ -217,7 +217,7 @@ impl Home {
             return crate::home_dialogs::connect_remote(self.shell.clone(), path.display().to_string(), closing, window, cx);
         }
         if !path.is_dir() {
-            let _ = dialog::confirm(
+            drop(dialog::confirm(
                 dialog::Confirm {
                     title: tr!("home.cannot_open_the_project").into(),
                     body: Some(tr!("rs.app.projects.the_folder_no_longer_exists").into()),
@@ -227,7 +227,7 @@ impl Home {
                 },
                 window,
                 cx,
-            );
+            ));
             return;
         }
         windows::open_then_close(&self.shell, path, closing, cx);
@@ -369,7 +369,7 @@ impl Home {
                     .gap_3()
                     .rounded(px(10.))
                     .px_3()
-                    // 10 px less the border standing in for Tauri's outline (which takes no room).
+                    // 10 px less the border (the design's outline takes no room).
                     .py(px(9.))
                     .text_size(px(13.))
                     .border_1()
@@ -783,7 +783,7 @@ impl Render for Home {
                         .w_full()
                         .max_w(px(1040.))
                         .max_h_full()
-                        // One above the other in a short window, the projects are below: the card scrolls (Tauri cuts them).
+                        // One above the other in a short window, the projects are below: the card scrolls.
                         .map(|s| if narrow { s.h_full().flex_col().overflow_y_scroll() } else { s.min_h(px(600.).min(window.viewport_size().height - px(80.))).overflow_hidden() })
                         .rounded(px(14.))
                         .border_1()

@@ -1,5 +1,5 @@
-//! « Pull request » (`PullRequestCard.tsx`, bottom of « Historique »): the current branch's pull request read by the
-//! user's `gh`, its state and checks; « Créer une pull request » (`CreatePrDialog.tsx`); without gh « Ouvrir dans le
+//! « Pull request » (bottom of « Historique »): the current branch's pull request read by the
+//! user's `gh`, its state and checks; « Créer une pull request »; without gh « Ouvrir dans le
 //! navigateur » and « Installer GitHub CLI »; gh not logged in: « Se connecter ».
 use absinthe_git::forge::{PrLookup, PullRequest, GH_INSTALL, GH_LOGIN};
 use absinthe_i18n::tr;

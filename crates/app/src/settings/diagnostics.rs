@@ -1,4 +1,4 @@
-//! `DiagnosticsDialog.tsx`: every file of the bundle, readable and removable, before anything is written. Nothing is
+//! Every file of the bundle, readable and removable, before anything is written. Nothing is
 //! sent.
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -30,8 +30,6 @@ pub struct Diagnostics {
 /// Opens the dialog in this window (« Paquet de diagnostic » of « Réglages › Journal », the crash banner).
 pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| Diagnostics::new(shell, window, cx));
-    // The Tauri app's `w-[min(640px,92vw)]` loses to the Modal's `max-w-sm` (384 px, the buttons cut at the bottom): a
-    // layout mistake, so the width asked for here.
     modal::open(view.into(), 640., 20., window, cx);
 }
 
@@ -44,12 +42,11 @@ impl Diagnostics {
         let modules: String = shell.modules().iter().map(|m| format!("{} {} : {:?}\n", m.id, m.version.as_deref().unwrap_or("-"), m.source)).collect();
         let plugins = shell.plugins_summary();
         let system = absinthe_i18n::tr!(
-            "rs.app.diagnostics.absinthe_channel_system_webview_processors",
+            "rs.app.diagnostics.absinthe_channel_system_processors",
             version = env!("CARGO_PKG_VERSION"),
             a0 = format!("{:?}", settings.update_channel),
             a1 = std::env::consts::OS,
             a2 = std::env::consts::ARCH,
-            webview = "GPUI",
             a3 = std::thread::available_parallelism().map_or(0, |n| n.get())
         );
         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
@@ -118,17 +115,6 @@ fn date(days: u64) -> String {
     let mp = (5 * doy + 2) / 153;
     let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
     format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn dates() {
-        use super::date;
-        assert_eq!(date(0), "1970-01-01");
-        assert_eq!(date(11_016), "2000-02-29");
-        assert_eq!(date(20_796), "2026-12-09");
-    }
 }
 
 fn preview(text: &str) -> String {
@@ -211,5 +197,16 @@ impl Render for Diagnostics {
                 ),
         ))
         .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dates() {
+        use super::date;
+        assert_eq!(date(0), "1970-01-01");
+        assert_eq!(date(11_016), "2000-02-29");
+        assert_eq!(date(20_796), "2026-12-09");
     }
 }

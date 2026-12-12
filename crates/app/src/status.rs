@@ -1,4 +1,4 @@
-//! What the status bar shows of the app: its memory (`src-tauri/src/status.rs`, ported).
+//! What the status bar shows of the app: its memory.
 use absinthe_i18n::tr;
 
 /// Private memory of one process (Windows): summing working sets would count shared DLL pages once per process.
@@ -33,7 +33,7 @@ pub struct AppMemory {
     pub parts: Vec<(String, u64)>,
 }
 
-/// The group a direct child of the IDE, and everything it started, is counted in: « Interface » (WebView2),
+/// The group a direct child of the IDE, and everything it started, is counted in:
 /// « Terminaux » (shells), else its program's name (`rust-analyzer`, `cargo`) or, for Node, its script's (`vtsls`).
 fn group_of(name: &str, cmd: &[std::ffi::OsString]) -> String {
     let stem = |s: &str| {
@@ -41,7 +41,6 @@ fn group_of(name: &str, cmd: &[std::ffi::OsString]) -> String {
         file.strip_suffix(".exe").or_else(|| file.strip_suffix(".js")).or_else(|| file.strip_suffix(".cjs")).or_else(|| file.strip_suffix(".mjs")).unwrap_or(file).to_string()
     };
     match stem(name).to_lowercase().as_str() {
-        "msedgewebview2" => tr!("rs.status.interface").into(),
         "powershell" | "pwsh" | "cmd" | "bash" | "sh" | "zsh" | "fish" | "nu" | "wsl" | "conhost" | "openconsole" => tr!("rs.status.terminals").into(),
         "node" => match cmd.get(1).map(|s| stem(&s.to_string_lossy())) {
             Some(s) if s == "dapDebugServer" => "js-debug".into(),

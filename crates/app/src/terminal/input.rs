@@ -200,7 +200,7 @@ impl TerminalPanel {
         let me = cx.weak_entity();
         let run = |f: fn(&mut Self, &mut Context<Self>)| {
             let me = me.clone();
-            move |_: &mut Window, cx: &mut App| drop(me.update(cx, |this, cx| f(this, cx)))
+            move |_: &mut Window, cx: &mut App| drop(me.update(cx, f))
         };
         let shell = self.project.shell().clone();
         let toggle = move |_: &mut Window, cx: &mut App| crate::settings::update(&shell, |s| s.terminal_suggestions = !enabled, cx);

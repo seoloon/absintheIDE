@@ -1,4 +1,4 @@
-// node scripts/release/check-versions.mjs — fails when the version differs between Tauri, the UI and the Cargo manifests.
+// node scripts/release/check-versions.mjs — fails when the version differs between the Cargo manifests.
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { fail, mismatches } from "./lib.mjs";

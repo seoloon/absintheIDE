@@ -1,4 +1,4 @@
-//! The plugins in the window (`PluginHost.tsx`, `run.ts`): their commands, panels and shortcuts, their entries at the
+//! The plugins in the window: their commands, panels and shortcuts, their entries at the
 //! bottom of the menus, and what their code asks (notices, edits of open editors, choices, terminals).
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -18,8 +18,8 @@ use crate::plugins::PluginPanel;
 use crate::shell::plugins::Action;
 use crate::ui::menu::Entry;
 
-// shortcut: the plugins' snippets and legacy highlight modes (`Merged::snippets`, `highlights`) are not given to the GPUI
-// editor, which has neither snippets nor CodeMirror modes yet; wire them when its completion and highlighting take outside
+// shortcut: the plugins' snippets and legacy highlight modes (`Merged::snippets`, `highlights`) are not given to the
+// editor, which takes neither yet; wire them when its completion and highlighting take outside
 // sources.
 type Panels = Rc<RefCell<Vec<WeakEntity<PluginPanel>>>>;
 

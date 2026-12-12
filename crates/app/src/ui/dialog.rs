@@ -29,7 +29,7 @@ pub enum Answer {
 pub struct Confirm {
     pub title: String,
     pub body: Option<String>,
-    /// Under the body: what will run or be written, in a monospaced block (`<pre>` in the Tauri dialogs).
+    /// Under the body: what will run or be written, in a monospaced block.
     pub code: Option<String>,
     /// Under the code, muted.
     pub note: Option<String>,
@@ -44,7 +44,7 @@ pub struct Confirm {
 pub struct Prompt {
     pub title: String,
     pub body: Option<String>,
-    /// Under the body: what will run or be written, in a monospaced block (`<pre>` in the Tauri dialogs).
+    /// Under the body: what will run or be written, in a monospaced block.
     pub code: Option<String>,
     /// Under the code, muted.
     pub note: Option<String>,
@@ -81,7 +81,7 @@ pub fn confirm(opts: Confirm, window: &mut Window, cx: &mut App) -> oneshot::Rec
 
 /// `useFail`: what went wrong, in a dialog to close (« Opération impossible »).
 pub fn fail(error: impl std::fmt::Display, window: &mut Window, cx: &mut App) {
-    let _ = confirm(
+    drop(confirm(
         Confirm {
             title: absinthe_i18n::tr!("clipboard.operation_failed").to_string(),
             body: Some(error.to_string()),
@@ -91,7 +91,7 @@ pub fn fail(error: impl std::fmt::Display, window: &mut Window, cx: &mut App) {
         },
         window,
         cx,
-    );
+    ));
 }
 
 /// Resolves to the trimmed text, `None` when cancelled or empty.
@@ -169,7 +169,7 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
     let body = |text: &Option<String>, mb: f32| {
         text.as_ref().map(|b| div().mb(px(mb)).text_size(px(12.)).line_height(px(19.5)).text_color(theme.muted_foreground).child(b.clone()))
     };
-    // `pre` (RunWidget.tsx): selectable, at most 240 px, mono 12 px, `surface-raised` with a border.
+    // `pre`: selectable, at most 240 px, mono 12 px, `surface-raised` with a border.
     let code = |text: &Option<String>| {
         text.as_ref().map(|c| {
             div().id("dialog-code").mb(px(8.)).max_h(px(240.)).overflow_y_scroll().rounded(px(6.)).border_1().border_color(theme.border).bg(t.surface_raised).px_3().py_2()

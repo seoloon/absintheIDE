@@ -1,9 +1,9 @@
 // Language servers shipped with the IDE (conception §7). No dependency: it also runs from the app's resources.
 //
 //   node scripts/fetch-servers.mjs [--dev]
-//     Build (beforeDevCommand / beforeBuildCommand): downloads Node and the native servers of servers/manifest.toml,
+//     Build (scripts/dev.mjs, scripts/release/build.mjs): downloads Node and the native servers of servers/manifest.toml,
 //     checks their SHA-256, installs servers/package-lock.json with that Node's npm (`npm ci`), all into
-//     src-tauri/resources/servers/<platform>/ (ignored by git), and writes THIRD_PARTY_LICENSES.md. Returns at once
+//     crates/app/resources/servers/<platform>/ (ignored by git), and writes THIRD_PARTY_LICENSES.md. Returns at once
 //     when nothing changed. --dev: a failure only warns (servers then come from PATH) and the dev loop goes on.
 //
 //   <shipped node> fetch-servers.mjs update <dest> <module> [<npm package>]
@@ -47,16 +47,15 @@ export function parseManifest(text) {
   return out;
 }
 
-/** The platform built for: Tauri's target when it runs the script, else this machine. */
-function platform() {
-  const os = { windows: "windows", win32: "windows", darwin: "macos" }[process.env.TAURI_ENV_PLATFORM ?? process.platform] ?? process.platform;
-  const arch = { x86_64: "x64", x64: "x64", aarch64: "arm64", arm64: "arm64" }[process.env.TAURI_ENV_ARCH ?? process.arch] ?? process.arch;
-  return `${os}-${arch}`;
+/** The platform built for: the one `build.mjs` packs (ABSINTHE_PLATFORM), else this machine. */
+export function platform() {
+  const os = { win32: "windows", darwin: "macos" }[process.platform] ?? process.platform;
+  return process.env.ABSINTHE_PLATFORM ?? `${os}-${process.arch}`;
 }
 
 const say = (text) => console.log(`[serveurs] ${text}`);
 const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
-/** Rewriting an unchanged file would make Cargo rebuild the app (Tauri watches its resources). */
+/** Rewriting an unchanged file would copy it again into every package. */
 function writeIfChanged(file, text) {
   if (read(file) !== text) writeFileSync(file, text);
 }
@@ -196,7 +195,7 @@ async function build() {
   const root = dirname(dirname(SCRIPT));
   const plat = platform();
   if (!PLATFORMS.includes(plat)) throw new Error(`pas de serveurs livrés pour ${plat}`);
-  const out = join(root, "src-tauri", "resources", "servers", plat);
+  const out = join(root, "crates", "app", "resources", "servers", plat);
   const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
   // The npm modules' files (agents' adapters), installed on demand from the app's resources.
   const agentFiles = readdirSync(join(root, "servers", "agents")).flatMap((id) => ["package.json", "package-lock.json"].map((f) => [join("agents", id, f), readFileSync(join(root, "servers", "agents", id, f), "utf8")]));

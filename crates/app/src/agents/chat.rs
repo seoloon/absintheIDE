@@ -1,7 +1,6 @@
-//! « Agents » (`ConversationPanel.tsx`, jet-01 Main, right column): the project's sessions as tabs (narrow) or the
-//! session's header (wide), the conversation (`MessageList.tsx`, `ToolBlock.tsx`), the proposals card
-//! (`ChangesCard.tsx`), the permission cards (`PermissionCard.tsx`), the plan column (`PlanColumn.tsx`, wide) and the
-//! composer (`Composer.tsx`).
+//! « Agents » (jet-01 Main, right column): the project's sessions as tabs (narrow) or the
+//! session's header (wide), the conversation, the proposals card, the permission cards, the plan column (wide) and the
+//! composer.
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

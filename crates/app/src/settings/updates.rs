@@ -1,4 +1,4 @@
-//! « Mises à jour » (`UpdatesPanel.tsx`): version, channel, automatic check, release notes, and the three steps (check,
+//! « Mises à jour »: version, channel, automatic check, release notes, and the three steps (check,
 //! download, install). Nothing is downloaded without a click.
 use std::sync::Arc;
 

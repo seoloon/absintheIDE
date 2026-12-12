@@ -272,7 +272,7 @@ impl Explorer {
         out
     }
 
-    /// The tree's keys (`onKeyDown` of `FileTree.tsx`), on the selected row (the root when none is shown).
+    /// The tree's keys, on the selected row (the root when none is shown).
     fn key(&mut self, key: Key, window: &mut Window, cx: &mut Context<Self>) {
         if self.renaming.is_some() {
             return;
@@ -642,7 +642,7 @@ impl Render for Explorer {
 }
 
 impl Explorer {
-    /// The right click on a row (`FileTree.tsx`): create, compare (a file), copy the path, show it in Windows' explorer,
+    /// The right click on a row: create, compare (a file), copy the path, show it in Windows' explorer,
     /// a terminal, rename and move to the trash.
     fn row_menu(&self, path: &std::path::Path, is_dir: bool, this: WeakEntity<Self>, window: &Window, cx: &App) -> Vec<Entry> {
         use absinthe_i18n::tr;
@@ -689,7 +689,7 @@ impl Explorer {
     }
 }
 
-/// The chips of « Projet détecté » (`chips` in `ui/src/project/runConfigs.ts`): each technology, then the root's package
+/// The chips of « Projet détecté »: each technology, then the root's package
 /// managers other than Cargo.
 fn chips(profile: Option<&ProjectProfile>, t: &style::Tokens, theme: &gpui_kit::component::Theme) -> Vec<(String, Hsla)> {
     let Some(profile) = profile else { return Vec::new() };
@@ -740,7 +740,7 @@ impl Panel for Explorer {
         absinthe_i18n::tr!("fileTree.explorer")
     }
 
-    /// The explorer draws its own heading (`FileTree.tsx`), the dock draws none.
+    /// The explorer draws its own heading, the dock draws none.
     fn title_bar(&self, _: &App) -> bool {
         false
     }

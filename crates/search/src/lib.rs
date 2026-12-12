@@ -1,6 +1,6 @@
 //! Searching the project (conception phase 3 §4): ripgrep's engine — `ignore` walks the local disk in parallel
 //! (`.gitignore`, `.ignore`, hidden files left out), `grep-searcher` reads each file (binary files skipped at their
-//! first NUL byte) — with the open documents' text searched instead of the disk. No Tauri dependency.
+//! first NUL byte) — with the open documents' text searched instead of the disk.
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;

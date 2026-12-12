@@ -1,4 +1,4 @@
-//! The branch menu (`BranchPicker.tsx`) of the title row and the status bar: local and remote branches (`feat/…` in
+//! The branch menu of the title row and the status bar: local and remote branches (`feat/…` in
 //! submenus), each with Basculer, Fusionner, Rebaser, Renommer, Supprimer; « Nouvelle branche… ». Writes go through
 //! `run_op` (`useRunOp`): confirmed first when they lose something, their failure in a dialog.
 use absinthe_git::refs::Branch;
@@ -73,7 +73,7 @@ impl Workbench {
             if let Some(loss) = loss {
                 let (title, confirm_label) = wording(&op);
                 let shown = loss.files.iter().take(12).cloned().collect::<Vec<_>>();
-                // The files in a mono, scrolling list, as the Tauri dialog shows them.
+                // The files in a mono, scrolling list.
                 let mut code = shown.join("\n");
                 if loss.files.len() > shown.len() {
                     code.push_str(&format!("\n{} {} {}", tr!("confirmLoss.and"), loss.files.len() - shown.len(), tr!("confirmLoss.more")));

@@ -1,4 +1,4 @@
-//! « Sortie » (`OutputPanel.tsx`): a language server's log, chosen in the header, followed as it grows, and
+//! « Sortie »: a language server's log, chosen in the header, followed as it grows, and
 //! « Redémarrer ». Git's, the agents' and the IDE's own outputs are listed too.
 use absinthe_core::events::LspState;
 use gpui_kit::assets::IconName;
@@ -92,7 +92,7 @@ impl OutputPanel {
         out
     }
 
-    /// A server's log, read again (only a server's: the other outputs are not kept by the GPUI app yet).
+    /// A server's log, read again (only a server's: the other outputs are not kept yet).
     fn reload(&mut self, cx: &mut Context<Self>) {
         let text = match self.read.as_deref() {
             Some(GIT_OUTPUT) => self.project.git_output(),

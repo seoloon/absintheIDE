@@ -1,5 +1,5 @@
-//! Authoritative text documents, synchronized with every editor view through the
-//! `@codemirror/collab` protocol: views push updates on a version, the core accepts them only on
+//! Authoritative text documents, synchronized with every editor view:
+//! views push updates on a version, the core accepts them only on
 //! the current version, views pull what they missed and rebase locally.
 
 use std::collections::HashMap;
@@ -24,7 +24,7 @@ pub enum LineEnding {
     CrLf,
 }
 
-/// One `@codemirror/collab` update, as the views send and receive it.
+/// One update, as the views send and receive it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Update {
     #[serde(rename = "clientID")]

@@ -1,4 +1,4 @@
-//! The cscl-ui primitives the Tauri app is built from (`@coresys/cscl-ui`, `ui/src/lib`), drawn with GPUI: same sizes, radii,
+//! The primitives of the interface (the design system's: cscl-ui), drawn with GPUI: same sizes, radii,
 //! colors and states, so a screen ported from a TSX file reads one for one.
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, ActiveTheme as _, Icon};
@@ -13,7 +13,7 @@ pub mod menu;
 pub mod modal;
 pub mod picker;
 
-/// A Lucide icon at `size` px (the Tauri app's `size={…} strokeWidth={1.75}`).
+/// A Lucide icon at `size` px (stroke 1.75).
 pub fn icon(name: IconName, size: f32) -> Icon {
     Icon::new(name).size(px(size))
 }
@@ -45,7 +45,7 @@ pub fn keys(label: &str, cx: &App) -> Div {
     h_flex().flex_shrink_0().gap(px(3.)).children(crate::keymap::caps(crate::keymap::MAC, label).into_iter().map(|k| kbd(k, cx)))
 }
 
-/// Where a tooltip goes from its trigger (`Tooltip.tsx`: `side`, 6 px away, flipped when there is no room).
+/// Where a tooltip goes from its trigger (`side`, 6 px away, flipped when there is no room).
 #[derive(Clone, Copy, PartialEq)]
 pub enum Side {
     Top,
@@ -55,7 +55,7 @@ pub enum Side {
 
 type TipContent = std::rc::Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
-/// The tooltip of the Tauri app, placed beside its trigger (GPUI puts one at the mouse): its size is measured on the first
+/// The tooltip, placed beside its trigger (GPUI puts one at the mouse): its size is measured on the first
 /// frame, drawn hidden, then it is placed.
 struct PlacedTip {
     trigger: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -188,7 +188,6 @@ pub enum Variant {
     Secondary,
     Ghost,
     Destructive,
-    Warning,
 }
 
 /// `Button`: `sm` is 32 px high, 12 px inside, 12 px text; `md` 36 px, 16 px inside, 14 px text. Medium weight, 8 px radius.
@@ -217,10 +216,6 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         Variant::Destructive => {
             let d = theme.danger;
             base.border_1().border_color(d.opacity(0.4)).bg(d.opacity(0.1)).text_color(d).hover(move |s| s.bg(d.opacity(0.2)))
-        }
-        Variant::Warning => {
-            let w = t.accent_2;
-            base.border_1().border_color(w.opacity(0.4)).bg(t.accent_2_muted).text_color(w).hover(move |s| s.bg(w.opacity(0.2)))
         }
     }
 }
@@ -346,7 +341,7 @@ impl Element for Knob {
     }
 }
 
-/// `Segmented` (`ui/src/lib/Segmented.tsx`): the tray, 3 px inside, its options 4 px apart.
+/// `Segmented`: the tray, 3 px inside, its options 4 px apart.
 pub fn segmented(cx: &App) -> Div {
     let theme = cx.theme();
     h_flex().flex_wrap().gap_1().rounded(px(8.)).border_1().border_color(theme.border).bg(style::tokens(cx).surface_raised).p(px(3.))

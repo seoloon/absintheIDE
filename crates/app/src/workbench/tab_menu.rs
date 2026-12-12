@@ -1,4 +1,4 @@
-//! The right click on a tab (`Tab.tsx`): send it to a window, the file's comparisons, history and path, then close it,
+//! The right click on a tab: send it to a window, the file's comparisons, history and path, then close it,
 //! the others, those on its right, or all.
 use std::rc::Rc;
 

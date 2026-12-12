@@ -1,4 +1,4 @@
-//! « Aide » (`HelpDialog.tsx`): the user guide built into the app (the pages of `docs/book`), readable offline. F1, the
+//! « Aide »: the user guide built into the app (the pages of `docs/book`), readable offline. F1, the
 //! palette, in a project window and on the home screen.
 use gpui_kit::base::text::{TextView, TextViewStyle};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};

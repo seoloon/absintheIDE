@@ -119,7 +119,7 @@ pub struct SnippetDecl {
 pub struct PanelDecl {
     pub id: String,
     pub title: String,
-    /// The HTML page of the Tauri app, inside the plugin; the GPUI app draws the declarative view instead (`view.rs`).
+    /// Not read any more: panels are declarative views (`view.rs`), an old plugin's HTML page is never shown.
     #[serde(default)]
     pub entry: Option<String>,
 }

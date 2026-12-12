@@ -1,4 +1,4 @@
-//! « Remplacer tout » / « Remplacer dans ce fichier » (`ReplacePreview.tsx`): each match as it is now and as it will
+//! « Remplacer tout » / « Remplacer dans ce fichier »: each match as it is now and as it will
 //! be (`plan_replace`, groups `$1` expanded), a box per match and per file; « Remplacer » applies the chosen ones. Open
 //! editors take theirs as a change (Ctrl+Z there), left unsaved; the other files are written.
 use std::collections::HashSet;
@@ -32,7 +32,7 @@ pub fn apply_edits(text: &str, edits: &[TextEdit]) -> String {
     let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
     let mut sorted: Vec<&TextEdit> = edits.iter().collect();
     // From the end of each line: the columns before stay true.
-    sorted.sort_by(|a, b| (b.line, b.start).cmp(&(a.line, a.start)));
+    sorted.sort_by_key(|m| std::cmp::Reverse((m.line, m.start)));
     for e in sorted {
         let Some(line) = lines.get_mut(e.line as usize) else { continue };
         let (s, end) = (byte_at(line, e.start as usize), byte_at(line, e.end as usize));
@@ -181,7 +181,7 @@ impl ReplacePreview {
                 }
             }
             for (path, text) in closed {
-                // shortcut: the document stays open in the core after the write (Tauri releases it); harmless, freed with the project.
+                // shortcut: the document stays open in the core after the write; harmless, freed with the project.
                 let written = match project.open_doc(PathBuf::from(&path)).await {
                     Some(Ok(snapshot)) => {
                         project.set_text(snapshot.id, &text);

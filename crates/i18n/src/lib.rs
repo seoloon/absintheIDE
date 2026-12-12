@@ -1,4 +1,4 @@
-//! The core's side of `locales/*.json` (the UI's side is `ui/src/lib/i18n.ts`). A new language: its file, and a line
+//! The messages of `locales/*.json`. A new language: its file, and a line
 //! in `LANGUAGES`. French until told otherwise (what the tests read).
 
 use std::collections::HashMap;
@@ -130,7 +130,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut missing = Vec::new();
         walk(&root.join("crates"), &mut missing);
-        walk(&root.join("src-tauri/src"), &mut missing);
+
         assert!(missing.is_empty(), "{missing:#?}");
     }
 

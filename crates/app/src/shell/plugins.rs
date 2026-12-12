@@ -1,4 +1,4 @@
-//! The plugins (`src-tauri/src/plugins.rs`): the store in `<data>/plugins`, their contributions, their WebAssembly run
+//! The plugins: the store in `<data>/plugins`, their contributions, their WebAssembly run
 //! per window, and what that code asks its window to do (`Action`).
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -394,7 +394,6 @@ impl Shell {
         Ok(std::fs::read_to_string(store.root().join(id).join("data").join("plugin.log")).unwrap_or_default())
     }
 
-    // shortcut: the GPUI app keeps `plugin-indexes.json` in its data folder (the Tauri app in `<config>`).
     fn indexes_file(&self) -> PathBuf {
         self.store.data_dir().join("plugin-indexes.json")
     }

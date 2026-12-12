@@ -1,4 +1,4 @@
-//! The right side of every tab bar (`GroupActions.tsx`). Bottom panels: new terminal, detach, maximize. Others: split,
+//! The right side of every tab bar. Bottom panels: new terminal, detach, maximize. Others: split,
 //! detach, and « ⋯ » (the editor's commands, split down, close the other tabs or all of them).
 use std::rc::Rc;
 
@@ -12,7 +12,7 @@ use gpui_kit::*;
 use crate::ui::menu::{self, Entry};
 use crate::ui::{icon, Side, Tipped as _};
 
-/// The panels of the bottom group (`groups.ts` BOTTOM).
+/// The panels of the bottom group.
 const BOTTOM: [&str; 5] = ["terminal", "problems", "cargo", "output", "debugConsole"];
 
 pub fn install(cx: &mut App) {
@@ -25,8 +25,8 @@ pub struct Focused(pub std::collections::HashMap<AnyWindowHandle, TabGroupContex
 
 impl Global for Focused {}
 
-/// Each window's active group's active tab (dockview's): set when a group is focused or a tab becomes active in it. The
-/// status bar shows the editor's status only while it is this tab (`EditorPanel.tsx`: `onDidActiveChange`).
+/// Each window's active group's active tab: set when a group is focused or a tab becomes active in it. The
+/// status bar shows the editor's status only while it is this tab (`onDidActiveChange`).
 #[derive(Default)]
 pub struct LastEditor(pub std::collections::HashMap<AnyWindowHandle, std::sync::Arc<dyn gpui_kit::component::dock::BasePanelView>>);
 
@@ -67,13 +67,12 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     if active.focus_handle(cx).contains_focused(window, cx) {
         cx.default_global::<Focused>().0.insert(window.window_handle(), group.clone());
     }
-    // dockview's active group: the one focused, or where a tab was just opened or selected (a new group's first tab
+    // The active group: the one focused, or where a tab was just opened or selected (a new group's first tab
     // counts as one).
     let key = (window.window_handle(), group.node());
     let id = active.panel_id(cx);
     let before = cx.default_global::<Shown>().0.insert(key, id);
-    // shortcut: a restored layout's groups are all new: the last drawn is taken as the active one (dockview restores
-    // the saved one); keep the saved active group if it matters.
+    // shortcut: a restored layout's groups are all new: the last drawn is taken as the active one; keep the saved active group if it matters.
     let became = before != Some(id);
     if became || active.focus_handle(cx).contains_focused(window, cx) {
         let old = cx.default_global::<LastEditor>().0.insert(window.window_handle(), active.clone());
@@ -107,8 +106,8 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     let editor = name == "editor";
     let can_split = editor || panels.len() > 1;
     let node = group.node();
-    // shortcut: the Tauri app splits an editor into a twin of the same document; here the tab itself moves (as it does for
-    // other panels) until the GPUI editor shares its buffer between views (editor port).
+    // shortcut: splitting moves the editor's tab (as it does for other panels) instead of showing the document twice, until
+    // the editor shares its buffer between views.
     let split = move |placement: Placement| {
         move |window: &mut Window, cx: &mut App| {
             if let Some(area) = super::area_of(window, cx) {

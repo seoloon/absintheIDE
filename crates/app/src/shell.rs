@@ -46,7 +46,7 @@ pub use cargo::{cargo_dir, command_line as cargo_line, push_capped as push_cargo
 struct Events {
     /// `(server, file URI)` to the latest LSP `Diagnostic[]` (an empty one clears).
     diagnostics: Mutex<HashMap<(String, String), Value>>,
-    /// Each running server's state (`id@root`); a stopped one leaves (`ServerStatus.tsx`).
+    /// Each running server's state (`id@root`); a stopped one leaves.
     servers: Mutex<std::collections::BTreeMap<String, absinthe_core::events::LspState>>,
     listeners: Mutex<Vec<UnboundedSender<()>>>,
     /// Told the key of each server whose log grew (`lspLog`), « Git » when a project's Git output did.
@@ -115,7 +115,7 @@ impl EventSink for Events {
 /// A server asking the editor to apply an edit: not supported yet (code actions come with the completion client).
 struct NoEdits;
 
-/// Starts a server where its project is: on this machine, or on the SSH host of a remote project (`lsp.rs` of Tauri).
+/// Starts a server where its project is: on this machine, or on the SSH host of a remote project.
 struct HostLauncher {
     local: LocalLauncher,
 }
@@ -253,7 +253,7 @@ pub type Failure = String;
 impl Shell {
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
-        // The shells' integration scripts live beside the settings (as in the Tauri app).
+        // The shells' integration scripts live beside the settings.
         let events = Arc::new(Events::default());
         let terminals = Arc::new(Terminals::new(events.clone(), data_dir.join("shell")));
         let store = Store::new(data_dir.clone());
@@ -271,6 +271,10 @@ impl Shell {
         let (mut registry, _) = Registry::load(std::fs::read_to_string(data_dir.join("languages.toml")).ok().as_deref());
         if let Some(updated) = &dirs.updated {
             registry.set_servers_dir(updated);
+            // Before any server starts: an old update must not hide the newer server this version ships.
+            for module in absinthe_lsp::resolve::retire_outdated(&registry, &dirs) {
+                tracing::info!("module {module} : la version livrée avec l'IDE reprend la place de la mise à jour");
+            }
         }
         if let Some(b) = &dirs.bundled {
             registry.set_schemas_dir(&b.join("schemas"));
@@ -283,7 +287,8 @@ impl Shell {
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() } }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)), watches: Default::default(), updates: Default::default() });
+        let (service, legacy) = secrets_service();
+        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default() });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
@@ -303,7 +308,7 @@ impl Shell {
     }
 
     /// The core's path of the project at `uri` (`ssh://alias/path`): its host must be connected and the folder readable
-    /// there (`open_project` of Tauri).
+    /// there.
     pub fn remote_root(&self, uri: String) -> impl std::future::Future<Output = Result<PathBuf, String>> + use<> {
         let fs = self.fs.clone();
         let checking = self.spawn(async move {
@@ -314,7 +319,7 @@ impl Shell {
         async move { checking.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
-    /// Changes the settings (`set_settings` of the Tauri app): written, then sent to the servers when they read it. A
+    /// Changes the settings: written, then sent to the servers when they read it. A
     /// file that cannot be written keeps the change for this run only.
     pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Settings {
         let before = self.store.load_settings();
@@ -457,11 +462,10 @@ impl Shell {
     /// Relaunches the running servers of a module that changed: they resolve their command again.
     fn restart_module_servers(&self, servers: &[absinthe_lsp::config::ServerConfig]) {
         for (key, _) in self.lsp.servers() {
-            if let Ok(k) = key.parse::<absinthe_lsp::ServerKey>() {
-                if servers.iter().any(|s| s.id == k.server) {
+            if let Ok(k) = key.parse::<absinthe_lsp::ServerKey>()
+                && servers.iter().any(|s| s.id == k.server) {
                     self.lsp.restart(&k);
                 }
-            }
         }
     }
 
@@ -491,7 +495,7 @@ impl Shell {
         }
         after.save(&self.store)?;
         let before = std::mem::replace(&mut *self.trust.lock().unwrap(), after.clone());
-        // The running agents of a project no longer trusted stop (Tauri's `agents::trust_changed`); the windows read
+        // The running agents of a project no longer trusted stop; the windows read
         // Git again themselves when their project's trust changes.
         if let Some(agents) = self.agents.get() {
             let manager = agents.manager();
@@ -499,7 +503,7 @@ impl Shell {
                 let mut projects: Vec<PathBuf> = manager.list().into_iter().filter(|i| i.pid.is_some()).map(|i| i.project).collect();
                 projects.dedup();
                 for p in projects.into_iter().filter(|p| before.is_trusted(p) && !after.is_trusted(p)) {
-                    manager.stop_project(&p, &absinthe_i18n::tr!("rs.app.agents.the_project_is_no_longer")).await;
+                    manager.stop_project(&p, absinthe_i18n::tr!("rs.app.agents.the_project_is_no_longer")).await;
                 }
             });
         }
@@ -707,7 +711,7 @@ impl Project {
     }
 
     /// `.absinthe/run.toml`'s configurations (`project_profile`'s `runs`), a name written twice listed once.
-    /// shortcut: an unreadable file lists nothing (Tauri's `runError` shows why in « Projet détecté »), until that block shows it.
+    /// shortcut: an unreadable file lists nothing, until that block shows it.
     pub fn run_configs(&self) -> impl std::future::Future<Output = Vec<absinthe_project::run_config::RunConfig>> + use<> {
         let (fs, root) = (self.shell.fs.clone(), self.root.clone());
         let loading = self.shell.spawn(async move { absinthe_project::run_config::RunConfigs::load(fs.as_ref(), &root).await });
@@ -796,7 +800,7 @@ impl Project {
         None
     }
 
-    /// The repository's status (`git status`), as the Tauri app reads it: none in restricted mode (a repository's config
+    /// The repository's status (`git status`): none in restricted mode (a repository's config
     /// can name programs), without git or outside a repository.
     /// The project's repository, through the user's Git (`git_path`) or the shipped one; none in restricted mode.
     fn git_repo(&self) -> impl std::future::Future<Output = Option<absinthe_git::Repo>> + Send + use<> {
@@ -1055,13 +1059,13 @@ impl Project {
     }
 
     /// A new shell in `cwd` (a folder of the project), and the tab's name when it is not the default shell's: on a
-    /// remote project, the host's login shell (`ssh alias`), as `spawn_shell` of Tauri.
+    /// remote project, the host's login shell (`ssh alias`).
     pub fn spawn_shell(&self, cwd: &Path) -> Result<(TermId, Option<String>), String> {
         let terminals = &self.shell.terminals;
         let Some((alias, posix)) = split_virtual(cwd) else { return Ok((terminals.spawn(self.workspace, None, true, cwd, 80, 24)?, None)) };
         let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| absinthe_i18n::tr!("rs.app.terminals.the_host_is_not_connected", alias = alias.as_str()))?;
         let env = terminals.env_of(self.workspace);
-        // shortcut: the window waits for the host to open the channel (one round trip), as Tauri's command does; open the
+        // shortcut: the window waits for the host to open the channel (one round trip); open the
         // tab first and attach the shell after if a slow link makes it felt.
         let pty = self.shell.rt.block_on(async move { absinthe_remote::pty::open(&conn, &posix, &env, 80, 24).await })?;
         Ok((terminals.spawn_remote(self.workspace, pty, cwd)?, Some(format!("ssh {alias}"))))
@@ -1215,54 +1219,7 @@ impl Project {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn wait<T>(fut: impl std::future::Future<Output = T>) -> T {
-        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(fut)
-    }
-
-    #[test]
-    fn a_remote_project_is_remembered_by_its_address_and_never_read_from_this_disk() {
-        let data = tempfile::tempdir().unwrap();
-        let shell = Shell::new(data.path().to_path_buf());
-        let root = ProjectUri::parse("ssh://vps/srv/app").unwrap().to_path().unwrap();
-        let project = shell.open_project(root.clone());
-        assert_eq!(shell.store.load_recent()[0].path, "ssh://vps/srv/app");
-        assert_eq!(project.name, "app");
-        // The host is not connected: its files and shells fail, nothing falls back to this machine.
-        assert_eq!(wait(project.read_dir(&root)).unwrap().unwrap_err().kind(), std::io::ErrorKind::NotConnected);
-        assert!(wait(shell.remote_root("ssh://vps/srv/app".into())).is_err());
-        assert!(project.spawn_shell(&root).is_err());
-    }
-
-    #[test]
-    fn an_edit_is_saved_keeping_bom_and_line_endings_and_a_changed_file_is_not_overwritten() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.txt");
-        std::fs::write(&file, b"\xEF\xBB\xBFone\r\ntwo\r\n").unwrap();
-        let data = tempfile::tempdir().unwrap();
-        let shell = Shell::new(data.path().to_path_buf());
-        let project = shell.open_project(dir.path().to_path_buf());
-        assert_eq!(shell.store.load_recent().len(), 1, "the project is filed among the recent ones");
-
-        let doc = wait(project.open_doc(file.clone())).unwrap().unwrap();
-        assert_eq!(doc.text, "one\ntwo\n");
-        assert!(!project.set_text(doc.id, "one\ntwo\n"), "same text: clean");
-        assert!(project.set_text(doc.id, "one\n2\n"), "edited: dirty");
-        assert!(wait(project.save(doc.id)).unwrap().unwrap());
-        assert_eq!(std::fs::read(&file).unwrap(), b"\xEF\xBB\xBFone\r\n2\r\n");
-        assert!(!project.set_text(doc.id, "one\n2\n"), "saved: clean");
-
-        project.set_text(doc.id, "one\n3\n");
-        std::fs::write(&file, "changed elsewhere\n").unwrap();
-        assert!(!wait(project.save(doc.id)).unwrap().unwrap(), "refused: the file changed meanwhile");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
-    }
-}
-
-/// A Git failure as the user reads it (`describe` of the Tauri app), without any password a URL in it holds.
+/// A Git failure as the user reads it, without any password a URL in it holds.
 fn describe(e: absinthe_git::errors::GitError) -> String {
     use absinthe_git::errors::GitError;
     use absinthe_i18n::tr;
@@ -1310,10 +1267,56 @@ fn replace_module(updated: &Path, id: &str, new: Option<&Path>) -> std::io::Resu
     Ok(())
 }
 
-/// The credential store's service: the GPUI app's own, as its data folder; a run on another folder (`ABSINTHE_DATA_DIR`,
-/// the verification runs) another one, so it never touches the user's entries (preflight F14).
-// shortcut: no service of the Tauri app (`com.seoloon.absinthe`, and the old identifier as `legacy`) until the GPUI app
-// takes over its identifier and data folder.
-fn secrets_service() -> &'static str {
-    if std::env::var_os("ABSINTHE_DATA_DIR").is_some() { "com.seoloon.absinthe.gpui.test" } else { "com.seoloon.absinthe.gpui" }
+/// The credential store's service, and the one before it (read when the first has no such secret). A run on another folder
+/// (`ABSINTHE_DATA_DIR`, the verification runs) has its own, so it never touches the user's entries (preflight F14).
+fn secrets_service() -> (&'static str, Option<&'static str>) {
+    use absinthe_core::migrate::{IDENTIFIER, OLD_IDENTIFIER};
+    if std::env::var_os("ABSINTHE_DATA_DIR").is_some() { ("com.seoloon.absinthe.test", None) } else { (IDENTIFIER, Some(OLD_IDENTIFIER)) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait<T>(fut: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(fut)
+    }
+
+    #[test]
+    fn a_remote_project_is_remembered_by_its_address_and_never_read_from_this_disk() {
+        let data = tempfile::tempdir().unwrap();
+        let shell = Shell::new(data.path().to_path_buf());
+        let root = ProjectUri::parse("ssh://vps/srv/app").unwrap().to_path().unwrap();
+        let project = shell.open_project(root.clone());
+        assert_eq!(shell.store.load_recent()[0].path, "ssh://vps/srv/app");
+        assert_eq!(project.name, "app");
+        // The host is not connected: its files and shells fail, nothing falls back to this machine.
+        assert_eq!(wait(project.read_dir(&root)).unwrap().unwrap_err().kind(), std::io::ErrorKind::NotConnected);
+        assert!(wait(shell.remote_root("ssh://vps/srv/app".into())).is_err());
+        assert!(project.spawn_shell(&root).is_err());
+    }
+
+    #[test]
+    fn an_edit_is_saved_keeping_bom_and_line_endings_and_a_changed_file_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, b"\xEF\xBB\xBFone\r\ntwo\r\n").unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let shell = Shell::new(data.path().to_path_buf());
+        let project = shell.open_project(dir.path().to_path_buf());
+        assert_eq!(shell.store.load_recent().len(), 1, "the project is filed among the recent ones");
+
+        let doc = wait(project.open_doc(file.clone())).unwrap().unwrap();
+        assert_eq!(doc.text, "one\ntwo\n");
+        assert!(!project.set_text(doc.id, "one\ntwo\n"), "same text: clean");
+        assert!(project.set_text(doc.id, "one\n2\n"), "edited: dirty");
+        assert!(wait(project.save(doc.id)).unwrap().unwrap());
+        assert_eq!(std::fs::read(&file).unwrap(), b"\xEF\xBB\xBFone\r\n2\r\n");
+        assert!(!project.set_text(doc.id, "one\n2\n"), "saved: clean");
+
+        project.set_text(doc.id, "one\n3\n");
+        std::fs::write(&file, "changed elsewhere\n").unwrap();
+        assert!(!wait(project.save(doc.id)).unwrap().unwrap(), "refused: the file changed meanwhile");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
+    }
 }

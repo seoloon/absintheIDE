@@ -1,4 +1,4 @@
-//! SSH hosts (`src-tauri/src/ssh.rs`): the hosts of `~/.ssh/config`, connecting (the host-key, passphrase and password
+//! SSH hosts: the hosts of `~/.ssh/config`, connecting (the host-key, passphrase and password
 //! questions go to the window that asked, its answer comes back once and is never kept), the links watched and
 //! reconnected, a host's processes and ports, and its ports forwarded to this machine.
 use std::collections::HashMap;

@@ -4,7 +4,7 @@
 //! as is; the same text on both sides is nothing. Pure functions: the caller reads the three texts.
 //!
 //! Line endings are compared normalized; proposed text is given with the user's line endings. Accept plans are whole
-//! lines of the user's text, so `src-tauri` can turn them into a version-pinned `WorkspaceEdit` with positions
+//! lines of the user's text, so the app can turn them into a version-pinned `WorkspaceEdit` with positions
 //! `{ line, character: 0 }` (preflight F12).
 
 use absinthe_i18n::tr;

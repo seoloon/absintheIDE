@@ -1,5 +1,5 @@
-//! The window's frame around the dock, as the Tauri app draws it: the title row (`TitleRow.tsx`, `DebugToolbar.tsx`), the
-//! activity bar (`ActivityBar.tsx`) and the status bar (`StatusBar.tsx`).
+//! The window's frame around the dock: the title row, the
+//! activity bar and the status bar.
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -10,8 +10,6 @@ use crate::ui::menu::{self, Entry};
 use crate::ui::{self, icon, Side, Tipped as _};
 use crate::welcome::mark;
 use crate::{keymap, style, windows};
-
-/// The Tauri app's shortcut labels (`keymap.ts`, Windows and Linux).
 
 impl Workbench {
     /// Minimise, maximise, close (cscl-ui `WindowControls`: 44 px wide, Lucide at stroke 2), in their island.
@@ -116,7 +114,7 @@ impl Workbench {
         let t = style::tokens(cx);
         let shell = self.project.shell().clone();
         let chevron = || icon(IconName::ChevronDown, 14.).flex_shrink_0().text_color(theme.muted_foreground);
-        // Narrow, the row folds (the `max-[…px]:` of `TitleRow.tsx`).
+        // Narrow, the row folds.
         let width = window.viewport_size().width;
 
         // Sign, project, branch.
@@ -353,7 +351,7 @@ impl Workbench {
             .child(controls)
     }
 
-    /// The 48 px bar (`ActivityBar.tsx`): explorer, search, Git | dependencies, databases, Docker, Next.js routes | run and
+    /// The 48 px bar: explorer, search, Git | dependencies, databases, Docker, Next.js routes | run and
     /// debug, new terminal | agents; settings at the bottom. The shown tool's button sits on the accent tint.
     /// `db`: whether the window's « Bases de données » is shown (its slot is the window's).
     pub(super) fn activity_bar(&self, db: bool, routes: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -428,7 +426,7 @@ impl Workbench {
             .child(tool("act-settings", IconName::Settings2, absinthe_i18n::tr!("activityBar.settings"), Some(keymap::label("settings")), false).on_click(cx.listener(|this, _, window, cx| this.show_settings(crate::settings::Tab::General, window, cx))))
     }
 
-    /// The status bar (`StatusBar.tsx`): 32 px, 12 px from the sides, items of 24 px, 11.5 px text in the muted color.
+    /// The status bar: 32 px, 12 px from the sides, items of 24 px, 11.5 px text in the muted color.
     pub(super) fn status_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (errors, warnings) = self.counts;
         let theme = cx.theme().clone();
@@ -544,7 +542,7 @@ impl Workbench {
                     .child(icon(IconName::TriangleAlert, 14.).text_color(t.accent_2))
                     .child(warnings.to_string()),
             )
-            // Each language server of the project (`ServerStatus.tsx`): its state, its menu (restart).
+            // Each language server of the project: its state, its menu (restart).
             .children(self.project.servers().into_iter().map(|(key, state)| {
                 use absinthe_core::events::LspState as S;
                 let id = key.split_once('@').map_or(key.as_str(), |(id, _)| id).to_string();
@@ -588,7 +586,6 @@ impl Workbench {
             // `SshStatusItem`: a project on an SSH host shows its host's link; a click, the hosts (connect, disconnect…).
             .children(crate::shell::ssh_alias(&self.project.root.display().to_string()).map(|alias| {
                 let h = self.ssh_hosts.iter().find(|h| h.alias == alias);
-                // Tauri's `text-warning` names no colour of its theme: the warning colour it means.
                 let (text, colour) = match h.map_or("offline", |h| h.state) {
                     "connected" => (alias.clone(), theme.primary),
                     "reconnecting" => (absinthe_i18n::tr!("sshStatusItem.reconnecting", alias = alias.as_str()), t.accent_2),
@@ -673,7 +670,7 @@ impl Workbench {
         )
     }
 
-    /// The project menu (`TitleRow.tsx`): open a folder, the recent projects (and a submenu to forget them), reset the
+    /// The project menu: open a folder, the recent projects (and a submenu to forget them), reset the
     /// layout, close the project.
     fn project_items(&self, this: &WeakEntity<Self>) -> Vec<Entry> {
         use absinthe_i18n::tr;

@@ -191,7 +191,7 @@ impl Menu {
         }));
     }
 
-    fn rows(&self, items: &[Entry], selected: Option<usize>, sub: bool, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn rows(&self, items: &[Entry], selected: Option<usize>, sub: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let has_check = items.iter().any(|e| matches!(e, Entry::Check { .. }));
         items
@@ -242,7 +242,7 @@ impl Menu {
                     Entry::Submenu { icon: i, label, items } => {
                         let open = self.open == Some(ix);
                         let panel = open.then(|| {
-                            let rows = self.rows(items, self.sub_selected, true, window, cx);
+                            let rows = self.rows(items, self.sub_selected, true, cx);
                             Self::panel(cx).absolute().top(px(-5.)).left_full().ml_1().min_w(px(180.)).children(rows)
                         });
                         div()
@@ -283,9 +283,9 @@ impl Menu {
 }
 
 impl Render for Menu {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items = self.items.clone();
-        let rows = self.rows(&items, self.selected, false, window, cx);
+        let rows = self.rows(&items, self.selected, false, cx);
         Self::panel(cx)
             .id("menu")
             .key_context("AbMenu")
@@ -337,7 +337,7 @@ impl Render for Menu {
     }
 }
 
-/// The open menu (one at a time, as in the Tauri app), drawn by the window it was opened in.
+/// The open menu (one at a time), drawn by the window it was opened in.
 #[derive(Default)]
 struct Layer(Option<Shown>);
 
@@ -445,12 +445,11 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         })
         .when(measured.is_none(), |d| d.invisible())
         .on_children_prepainted(move |b, window, _| {
-            if let Some(b) = b.first() {
-                if size.get() != Some(b.size) {
+            if let Some(b) = b.first()
+                && size.get() != Some(b.size) {
                     size.set(Some(b.size));
                     window.refresh();
                 }
-            }
         })
         .child(crate::ui::entrance(div().relative().child(shown.menu.clone()), ElementId::NamedInteger("menu-in".into(), shown.menu.entity_id().as_u64()), 140, -4.));
     let backdrop = div()

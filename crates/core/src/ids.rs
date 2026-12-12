@@ -15,7 +15,6 @@ macro_rules! id {
 }
 
 id!(WindowId, String);
-id!(PanelId, String);
 id!(WorkspaceId, u64);
 id!(DocId, u64);
 id!(TermId, u32);
@@ -26,11 +25,6 @@ impl Copy for DocId {}
 impl Copy for TermId {}
 
 impl From<&str> for WindowId {
-    fn from(s: &str) -> Self {
-        Self(s.to_string())
-    }
-}
-impl From<&str> for PanelId {
     fn from(s: &str) -> Self {
         Self(s.to_string())
     }

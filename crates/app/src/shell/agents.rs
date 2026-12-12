@@ -1,4 +1,4 @@
-//! AI agents for the windows (`src-tauri/src/agents.rs`): the crate's `SessionManager`, made when a window first needs
+//! AI agents for the windows: the crate's `SessionManager`, made when a window first needs
 //! it; its events relayed to the windows' views in 50 ms batches; each session's proposals compared again after its
 //! copy changes; « Sortie › Agents ». Sessions outlive the windows. Every launch runs the project's code: it needs the
 //! project's trust (preflight F2).
@@ -34,7 +34,7 @@ const CHANGES_DELAY: Duration = Duration::from_millis(300);
 /// « Sortie › Agents » keeps this much.
 const LOG_CAP: usize = 256 * 1024;
 
-/// What the windows' views learn of the sessions (the Tauri app's `agentSession*`, `agentChanges`, `agentLog`).
+/// What the windows' views learn of the sessions.
 #[derive(Clone, Debug)]
 pub enum AgentEvent {
     /// Journal entries as JSON, with their `seq` (and `part` for a message chunk).
@@ -134,7 +134,7 @@ impl Agents {
     }
 }
 
-/// The agents table: the shipped one, then `<data>/agents.toml` (shortcut: the GPUI app's data folder is its `<config>`).
+/// The agents table: the shipped one, then `<data>/agents.toml`.
 pub fn specs(data_dir: &Path) -> Vec<AgentSpec> {
     let user = std::fs::read_to_string(data_dir.join("agents.toml")).ok();
     load_specs(BUILTIN, user.as_deref()).unwrap_or_default()
@@ -403,7 +403,7 @@ impl Project {
         let adapter = self.adapter(&agent);
         let (workspace, root) = (self.workspace, self.root.clone());
         let remote = absinthe_core::host::split_virtual(&root).is_some();
-        // A remote project says why before the trust gate does (`session_new` of Tauri).
+        // A remote project says why before the trust gate does.
         self.with_manager(!remote, move |shell, manager| async move {
             if remote {
                 // shortcut: an agent works in a session copy on this machine, reading and writing through local paths and its
@@ -495,7 +495,7 @@ impl Project {
         repo_config::approve(&self.shell.store, &canonical(&self.root), &files).map_err(|e| e.to_string())
     }
 
-    /// The IDE's rules: shipped, global (`<data>`, shortcut: the GPUI app's `<config>`) and the project's.
+    /// The IDE's rules: shipped, global (`<data>`) and the project's.
     pub fn agent_rules(&self) -> (Vec<Rule>, Vec<Rule>, Vec<Rule>) {
         (rules::shipped(), rules::load_global(self.shell.store.data_dir()), rules::load_project(&self.shell.store, &canonical(&self.root)))
     }

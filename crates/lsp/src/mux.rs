@@ -1,4 +1,4 @@
-//! The core is the only client of a language server; every window's `@codemirror/lsp-client` talks to it
+//! The core is the only client of a language server; every window's LSP client talks to it
 //! through the core (ADR 0007). `Mux` is the pure routing state of one server process: no I/O, every
 //! method returns the messages to deliver.
 //!
@@ -106,14 +106,14 @@ fn links_to_locations(result: &mut Value) {
     }
 }
 
-/// What the core supports: `@codemirror/lsp-client`'s capabilities plus what the core itself handles.
+/// What the core supports: an LSP client's capabilities plus what the core itself handles.
 fn client_capabilities() -> Value {
     json!({
         "general": { "positionEncodings": ["utf-16"], "markdown": { "parser": "marked" } },
         "textDocument": {
             "synchronization": { "didSave": true, "dynamicRegistration": false },
             "completion": {
-                // Resolved by the editor on selection and insertion (ui/src/lsp/completion.ts): servers send lighter lists.
+                // Resolved by the editor on selection and insertion: servers send lighter lists.
                 "completionItem": {
                     "snippetSupport": true,
                     "documentationFormat": ["markdown", "plaintext"],
@@ -142,7 +142,7 @@ fn client_capabilities() -> Value {
                 "dataSupport": true
             },
             "inlayHint": {},
-            // Colouring of `.slint` (ui/src/lsp/semanticTokens.ts): whole file, relative positions. Declared to every
+            // Colouring of `.slint`: whole file, relative positions. Declared to every
             // server on purpose (one capability set for all); only `.slint` editors ask, nothing else changes.
             "semanticTokens": {
                 "requests": { "full": true },

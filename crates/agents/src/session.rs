@@ -82,7 +82,7 @@ pub struct SessionInfo {
     pub plan_progress: Option<(usize, usize)>,
     pub pending_permissions: Vec<PendingPermission>,
     pub files_to_review: usize,
-    /// Filled by `src-tauri` from the process tree of `pid` (preflight F35).
+    /// Filled by the app from the process tree of `pid` (preflight F35).
     pub memory_bytes: u64,
     /// Milliseconds since the epoch.
     pub created: u64,
@@ -99,6 +99,7 @@ pub struct SessionInfo {
 /// What the conversation shows and the journal keeps, in order.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)] // read from and written to the journal one by one
 pub enum Entry {
     Event { event: SessionEvent },
     /// The user's message.

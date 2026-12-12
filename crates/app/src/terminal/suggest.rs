@@ -147,7 +147,7 @@ impl TerminalPanel {
         let project = self.project.clone();
         if line.trim_start().starts_with("docker") {
             // Runs on the shell's runtime whether or not its result is awaited.
-            let _ = project.shell().spawn(term_complete::follow_docker());
+            drop(project.shell().spawn(term_complete::follow_docker()));
         }
         self.read_names(cx);
         let (known, history) = (self.suggest.known.clone(), self.terminals.history(project.workspace));

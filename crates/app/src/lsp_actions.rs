@@ -1,6 +1,6 @@
-//! A server's `WorkspaceEdit` (`applyEdit.ts`: renaming, a correction): applied to every file it names, whole or not
+//! A server's `WorkspaceEdit` (renaming, a correction): applied to every file it names, whole or not
 //! at all. The open editors take theirs as a change Ctrl+Z undoes, left unsaved; the other files are written. Plus
-//! « 3 modifications dans 2 fichiers » (`editSummary.ts`).
+//! « 3 modifications dans 2 fichiers ».
 use std::path::{Path, PathBuf};
 
 use absinthe_i18n::{tr, trn};
@@ -127,7 +127,7 @@ pub fn apply_workspace_edit(wb: &WeakEntity<Workbench>, edit: &Value, window: &m
         .detach();
 }
 
-// shortcut: the document stays open in the core after the write (Tauri releases it); harmless, freed with the project.
+// shortcut: the document stays open in the core after the write; harmless, freed with the project.
 async fn write_closed(project: &crate::shell::Project, path: &Path, lists: &[Vec<TextEdit>]) -> Result<(), String> {
     let snapshot = project.open_doc(path.to_path_buf()).await.ok_or("cancelled")??;
     let text = lists.iter().fold(snapshot.text.clone(), |t, edits| apply_text_edits(&t, edits));

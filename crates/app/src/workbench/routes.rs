@@ -1,4 +1,4 @@
-//! « Routes » (`RoutesPanel.tsx`, left column): the pages of the project's Next.js apps (`app/**/page.tsx`,
+//! « Routes » (left column): the pages of the project's Next.js apps (`app/**/page.tsx`,
 //! `pages/**`), by URL; a click opens the page's file. The activity bar's button and the palette's `view.routes`.
 use std::cell::RefCell;
 use std::collections::HashMap;

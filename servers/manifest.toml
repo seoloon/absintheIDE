@@ -1,6 +1,6 @@
 # Programmes livrés avec l'IDE (conception §7) : Node, qui lance les serveurs npm de servers/package.json, et les
 # serveurs natifs. scripts/fetch-servers.mjs les télécharge au build, vérifie leur SHA-256 et les installe dans
-# src-tauri/resources/servers/<plateforme>/ ; « Mettre à jour » (Réglages › Modules) prend la dernière publication
+# crates/app/resources/servers/<plateforme>/ ; « Mettre à jour » (Réglages › Modules) prend la dernière publication
 # de `repo` sur GitHub, sous le même nom de fichier que `url`.
 #
 # Format (lu par un analyseur minimal) : [programme] puis [programme.<plateforme>], une valeur par ligne, chaîne

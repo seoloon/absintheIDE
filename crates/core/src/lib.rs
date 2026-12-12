@@ -1,5 +1,5 @@
-//! AbsintheIDE core. Owns all state (projects, windows, panels, documents, terminals);
-//! windows only display it. Never depends on Tauri: it talks to the UI through traits.
+//! AbsintheIDE core. Owns the state of the projects, documents and terminals; the windows only display it.
+//! Never depends on the interface: it talks to it through traits.
 
 pub mod app;
 pub mod changeset;
@@ -8,7 +8,6 @@ pub mod document;
 pub mod environments;
 pub mod events;
 pub mod fs;
-pub mod geometry;
 pub mod host;
 pub mod ids;
 pub mod logging;
@@ -17,7 +16,6 @@ pub mod persist;
 pub mod process;
 pub mod project;
 pub mod quote;
-pub mod registry;
 pub mod settings;
 pub mod settings_io;
 pub mod terminal;

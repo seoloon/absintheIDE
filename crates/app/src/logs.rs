@@ -1,4 +1,4 @@
-//! The IDE's logs and crash reports (conception phase 6 §7, `src-tauri/src/logs.rs`): `<data>/logs`, rotated, 7 files
+//! The IDE's logs and crash reports (conception phase 6 §7): `<data>/logs`, rotated, 7 files
 //! and 50 MB at most; a panic leaves `crash-<date>.txt` for the next launch. Nothing is ever sent anywhere.
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};

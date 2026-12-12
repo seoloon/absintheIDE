@@ -1,4 +1,4 @@
-//! « Plugins » (`PluginsPanel.tsx`): the installed plugins and what they may do, the catalogues of signed indexes, updates.
+//! « Plugins »: the installed plugins and what they may do, the catalogues of signed indexes, updates.
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -373,7 +373,7 @@ impl Plugins {
             )
             .child(note(tr!("pluginsPanel.added_languages_take_effect_at"), cx))
             .when(self.list.is_empty(), |s| s.child(note(tr!("pluginsPanel.no_plugin_installed"), cx)))
-            // Always there, empty too (the Tauri list's `divide-y` takes its gap).
+            // Always there, empty too.
             .child(v_flex().children(rows))
             .when(!themes.is_empty(), |s| {
                 let shell = self.shell.clone();

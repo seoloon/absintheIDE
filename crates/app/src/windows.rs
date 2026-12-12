@@ -66,7 +66,7 @@ pub fn open_asked(shell: &Arc<Shell>, path: Option<PathBuf>, cx: &mut App) {
 }
 
 /// A folder is a project; a file opens in the project that holds it, else its folder becomes the project. One already
-/// open is shown (`open_path` of Tauri).
+/// open is shown.
 fn open_path(shell: &Arc<Shell>, path: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
     let shell = shell.clone();
     // Off the interface: the path may be on a network share.

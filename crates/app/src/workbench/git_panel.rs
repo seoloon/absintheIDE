@@ -1,4 +1,4 @@
-//! « Git » (`GitPanel.tsx`, jet-01 Git, left column): branch and remote, Pull · Push · Stash, the commit message, the
+//! « Git » (jet-01 Git, left column): branch and remote, Pull · Push · Stash, the commit message, the
 //! changes, stashes and worktrees. The status is the workbench's (read at the start, when the window comes back and after
 //! each write); the writes go through `run_op` (confirmed when they lose something).
 use std::collections::HashSet;
@@ -201,7 +201,7 @@ impl GitPanel {
             [one] => tr!("changesList.move_to_the_trash", value = one.as_str()),
             _ => tr!("changesList.move_untracked_files_to_the", length = paths.len()),
         };
-        let asked = dialog::confirm(Confirm { title: title.into(), body: Some(tr!("changesList.this_file_is_not_tracked").into()), confirm_label: tr!("changesList.move_to_trash").into(), ..Default::default() }, window, cx);
+        let asked = dialog::confirm(Confirm { title, body: Some(tr!("changesList.this_file_is_not_tracked").into()), confirm_label: tr!("changesList.move_to_trash").into(), ..Default::default() }, window, cx);
         let (wb, root) = (self.wb.clone(), root.to_path_buf());
         window
             .spawn(cx, async move |cx| {
@@ -374,7 +374,7 @@ fn count(n: usize, cx: &App) -> Div {
     div().flex().h_4().items_center().rounded_full().border_1().border_color(theme.border).px(px(6.)).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground).child(n.to_string())
 }
 
-/// `small` of `GitPanel.tsx`: 28 px, 8 px radius, bordered, raised.
+/// A small button: 28 px, 8 px radius, bordered, raised.
 fn small(id: impl Into<ElementId>, disabled: bool, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     let hover = theme.list_hover;
@@ -818,7 +818,7 @@ impl GitPanel {
     fn branch_button(&self, status: &absinthe_git::status::Status, remote: Option<String>, cx: &App) -> Div {
         let muted = cx.theme().muted_foreground;
         let wb = self.wb.clone();
-        let name = status.branch.clone().unwrap_or_else(|| tr!("gitPanel.detached_head", value = status.oid.as_deref().map_or("?", |o| &o[..7.min(o.len())])).into());
+        let name = status.branch.clone().unwrap_or_else(|| tr!("gitPanel.detached_head", value = status.oid.as_deref().map_or("?", |o| &o[..7.min(o.len())])));
         menu::dropdown(
             small("git-branch", false, cx)
                 .flex_1()
@@ -862,7 +862,7 @@ impl GitPanel {
             .child(op_button("git-stash", GitOp::StashPush { message: None, include_untracked: false, paths: Vec::new() }).tip(Side::Top, tr!("gitPanel.stash_changes"), None::<&str>).child("Stash"))
     }
 
-    /// `CommitBox.tsx`: « Message du commit » (`Ctrl+Entrée` commits), « Commit (n fichiers) » (« Amend » in its menu),
+    /// « Message du commit » (`Ctrl+Entrée` commits), « Commit (n fichiers) » (« Amend » in its menu),
     /// « Commit et push ».
     fn commit_box(&self, staged: usize, busy: bool, errors: usize, warnings: usize, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
@@ -1020,7 +1020,7 @@ impl GitPanel {
             )
     }
 
-    /// `GitBanner.tsx`: the repository's state (merge, rebase n/m, cherry-pick): Continuer / Abandonner / Passer.
+    /// The repository's state (merge, rebase n/m, cherry-pick): Continuer / Abandonner / Passer.
     /// `GitBanner`'s second banner: the last write that failed, in a line (git's own words stay in « Sortie › Git »),
     /// with what fixes it; conflicts are the state banner's.
     fn failure_banner(&self, state_shown: bool, cx: &App) -> Option<Div> {
@@ -1131,7 +1131,7 @@ impl GitPanel {
         let base: String = match &status.state {
             RepoState::Clean => return None,
             RepoState::Merging => tr!("gitBanner.merge_in_progress").into(),
-            RepoState::Rebasing { step, total } => tr!("gitBanner.rebase_in_progress", value = if *total > 0 { format!(" ({step}/{total})") } else { String::new() }).into(),
+            RepoState::Rebasing { step, total } => tr!("gitBanner.rebase_in_progress", value = if *total > 0 { format!(" ({step}/{total})") } else { String::new() }),
             RepoState::CherryPicking => tr!("gitBanner.cherry_pick_in_progress").into(),
             RepoState::Reverting => tr!("gitBanner.revert_in_progress").into(),
             RepoState::Bisecting => tr!("gitBanner.bisect_in_progress").into(),
@@ -1169,7 +1169,7 @@ impl GitPanel {
         )
     }
 
-    /// `StashList.tsx`: `stash@{0}` then its message; appliquer, extraire, supprimer (confirmed).
+    /// `stash@{0}` then its message; appliquer, extraire, supprimer (confirmed).
     fn stash_rows(&self, cx: &App) -> Vec<AnyElement> {
         let theme = cx.theme();
         let (hover, muted) = (theme.list_hover, theme.muted_foreground);
@@ -1228,7 +1228,7 @@ impl GitPanel {
             .collect()
     }
 
-    /// `WorktreeList.tsx`: a dot, the folder's name, « actuel »; open in a new window, add, remove. A worktree an agent
+    /// A dot, the folder's name, « actuel »; open in a new window, add, remove. A worktree an agent
     /// session works in shows the agent's badge, and its session instead of « Supprimer ».
     fn worktree_rows(&self, root: &Path, cx: &App) -> Vec<AnyElement> {
         use absinthe_agents::workspace::CopyKind;

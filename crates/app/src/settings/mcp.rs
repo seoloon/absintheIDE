@@ -1,4 +1,4 @@
-//! « MCP » (`McpSettings.tsx`): the servers every agent session gets, the user's and the project's.
+//! « MCP »: the servers every agent session gets, the user's and the project's.
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -39,7 +39,6 @@ impl Mcp {
     fn path(&self) -> PathBuf {
         match (&self.root, self.project) {
             (Some(root), true) => root.join(".absinthe").join("mcp.toml"),
-            // shortcut: the user's `mcp.toml` is read from the GPUI app's data folder (the Tauri app's `<config>`).
             _ => self.shell.store.data_dir().join("mcp.toml"),
         }
     }
@@ -94,7 +93,7 @@ impl Mcp {
     fn remove(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let answer = dialog::confirm(
             Confirm {
-                title: absinthe_i18n::tr!("mcpSettings.remove_server", name = name.as_str()).into(),
+                title: absinthe_i18n::tr!("mcpSettings.remove_server", name = name.as_str()),
                 body: Some(absinthe_i18n::tr!("mcpSettings.sessions_started_afterwards_will_no").into()),
                 confirm_label: absinthe_i18n::tr!("mcpSettings.remove").into(),
                 ..Default::default()
@@ -207,7 +206,7 @@ fn save(path: &std::path::Path, servers: &[McpServer], secrets: &HashMap<String,
     let text = mcp::render(servers);
     mcp::parse(&text)?;
     if let Some(name) = secrets.keys().find(|n| !n.starts_with("mcp:")) {
-        return Err(absinthe_i18n::tr!("rs.app.agents.secret_name_refused", name = name.as_str()).into());
+        return Err(absinthe_i18n::tr!("rs.app.agents.secret_name_refused", name = name.as_str()));
     }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

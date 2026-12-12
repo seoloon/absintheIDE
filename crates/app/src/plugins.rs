@@ -1,4 +1,4 @@
-//! What the windows show of the plugins (`ui/src/plugins/*`): permissions as the user reads them, the plugins' shortcuts,
+//! What the windows show of the plugins: permissions as the user reads them, the plugins' shortcuts,
 //! a file's language for `when = "language:<id>"`, and the plugins' panels, drawn from the view their code answers
 //! (`absinthe_plugins::view`) with the app's own components.
 use std::collections::{BTreeMap, HashMap};
@@ -82,7 +82,7 @@ const NAMED: &[&[&str]] = &[
 ];
 
 /// `"Ctrl+Maj+K"` → its keys, or why it cannot be one (`parseCombo`).
-// shortcut: no physical key (`[Code]`) as `keybindings.ts` accepts; add it if a plugin needs a key that takes AltGr.
+// shortcut: no physical key (`[Code]`) ; add it if a plugin needs a key that takes AltGr.
 pub fn parse_combo(text: &str) -> Result<Combo, String> {
     let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
     let main = parts.pop().unwrap_or_default();
@@ -166,7 +166,7 @@ pub struct Binding {
 
 /// The plugins' shortcuts that can be used (`pluginBindings`): a built-in one always wins, then the first plugin; the
 /// user's `keybindings.json` (`"plugin.<command>"`) moves or disables one.
-// shortcut: CodeMirror's own keys (`editorKeyName`) are not checked: the GPUI editor's keys come with its keymap port.
+// shortcut: the editor's own keys are not checked, as in `keymap.rs`.
 pub fn bindings(merged: &Merged, user: &serde_json::Map<String, serde_json::Value>) -> (Vec<Binding>, Vec<String>) {
     let builtin: Vec<(String, String)> = crate::keymap::BINDINGS.iter().map(|b| (crate::keymap::label(b.id), crate::keymap::title(b.id))).collect();
     let (mut out, mut problems) = (Vec::<Binding>::new(), Vec::new());
@@ -195,7 +195,6 @@ pub fn bindings(merged: &Merged, user: &serde_json::Map<String, serde_json::Valu
 
 /// The user's `keybindings.json` (none when missing or unreadable).
 pub fn user_keybindings(data: &Path) -> serde_json::Map<String, serde_json::Value> {
-    // shortcut: the GPUI app keeps `keybindings.json` in its data folder (the Tauri app in `<config>`), as `settings/keys.rs`.
     std::fs::read(data.join(absinthe_core::settings::KEYBINDINGS)).ok().and_then(|b| parse_keybindings(&b).ok()).unwrap_or_default()
 }
 
@@ -447,7 +446,7 @@ impl Panel for PluginPanel {
 impl Render for PluginPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        // The panel of a plugin turned off or removed says so (`PluginPanel.tsx`).
+        // The panel of a plugin turned off or removed says so.
         let declared = self.project.shell().plugins_merged(Some(&self.project.root)).panels.iter().any(|p| p.plugin == self.plugin && p.item.id == self.panel);
         if declared && !self.declared {
             self.error = None;

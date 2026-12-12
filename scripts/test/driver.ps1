@@ -1,7 +1,7 @@
-# Phase 7c: driver for the GPUI app (replaces the CDP method of the Tauri app, docs/migration-gpui.md).
-# Usage: . scripts\test\gpui-driver.ps1; Start-Ui @('<folder>') @{ ABSINTHE_DATA_DIR = '<scratch>' }; Click 296 17; Send 'text{ENTER}'; Shot 'name'; Stop-Ui
-# Driver for the GPUI app. Everything goes to the app's OWN window handle: clicks and keys are posted as window
-# messages, the capture is the window's own rendering (PrintWindow). Nothing touches the desktop or other windows.
+# Drives the app on Windows, to see a change working. Everything goes to the app's OWN window handle: clicks and keys are
+# posted as window messages, the capture is the window's own rendering (PrintWindow). Nothing touches the desktop or other
+# windows. Set ABSINTHE_DATA_DIR to a scratch folder: without it the app uses your real settings.
+# Usage: . scripts\test\driver.ps1; Start-Ui @('<folder>') @{ ABSINTHE_DATA_DIR = '<scratch>' }; Click 296 17; Send 'text{ENTER}'; Shot 'name'; Stop-Ui
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public struct RECT { public int L,T,R,B; }
@@ -18,10 +18,10 @@ public class WN {
 }
 "@
 Add-Type -AssemblyName System.Drawing
-# Set ABSINTHE_GPUI_EXE to the built `absinthe-gpui.exe` and ABSINTHE_GPUI_OUT to a folder for captures (never inside the repo).
-$script:exe = $env:ABSINTHE_GPUI_EXE
-$script:out = $env:ABSINTHE_GPUI_OUT
-if (-not $script:exe -or -not $script:out) { throw 'set ABSINTHE_GPUI_EXE and ABSINTHE_GPUI_OUT' }
+# Set ABSINTHE_EXE to the built `absinthe.exe` and ABSINTHE_SHOTS to a folder for captures (never inside the repo).
+$script:exe = $env:ABSINTHE_EXE
+$script:out = $env:ABSINTHE_SHOTS
+if (-not $script:exe -or -not $script:out) { throw 'set ABSINTHE_EXE and ABSINTHE_SHOTS' }
 New-Item -ItemType Directory -Force $script:out | Out-Null
 function Start-Ui([string[]]$ArgList = @(), [hashtable]$Env = @{}) {
   foreach ($k in $Env.Keys) { Set-Item "env:$k" $Env[$k] }

@@ -1,5 +1,5 @@
 //! AbsintheIDE Docker (conception Phase 5 §2): the engine API through `bollard` for state, events, logs, statistics
-//! and `exec`; the user's `docker` command for Compose. No Tauri dependency.
+//! and `exec`; the user's `docker` command for Compose.
 
 pub mod completion;
 pub mod compose;

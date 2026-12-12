@@ -2,7 +2,7 @@
 //! every agent, the session copy the agent works in (`workspace`) and what it proposes (`proposals`); the sessions the
 //! core owns (`manager`, `session`, `journal`), the IDE's permission rules (`rules`) and the repository's agent
 //! configuration to confirm (`repo_config`). Events go out through channels (`SessionSink`, `manager::ManagerSink`),
-//! never the core's `EventSink`: `src-tauri` batches them for the windows (preflight F1). No Tauri dependency.
+//! never the core's `EventSink`: the app batches them for the windows (preflight F1).
 
 use absinthe_i18n::tr;
 pub mod acp;

@@ -1,4 +1,4 @@
-//! « Taille de l'interface » (`setZoom` of the Tauri app): GPUI has no zoom of a window, but it redraws everything, text,
+//! « Taille de l'interface »: GPUI has no zoom of a window, but it redraws everything, text,
 //! mouse and input method included, for the screen density Windows announces (`WM_DPICHANGED`). The zoom is that density,
 //! multiplied on its way to the window.
 // shortcut: Windows only; macOS gives the density itself, a zoom there needs a change in GPUI (`general.rs` hides the setting).

@@ -1,4 +1,4 @@
-//! « Diff » (`DiffPanel.tsx`, jet-01 Git centre): two versions of a file side by side (`MergeView`) or unified, each
+//! « Diff » (jet-01 Git centre): two versions of a file side by side (`MergeView`) or unified, each
 //! side an editor: the working copy editable and bound to the core document (the same text as the file's editor tab),
 //! the others read-only; the changed lines tinted (10 %), the changed text inside them stronger; the blocks one after
 //! the other (▲ ▼), staged, unstaged or rejected one at a time, the whole file from the header.
@@ -239,7 +239,7 @@ fn compute(left: String, right: String) -> Computed {
             DiffOp::Insert { old_index, new_index, new_len } => (old_index, 0, new_index, new_len),
             DiffOp::Replace { old_index, old_len, new_index, new_len } => (old_index, old_len, new_index, new_len),
         };
-        // Two blocks that touch are one (CodeMirror's chunks).
+        // Two blocks that touch are one.
         let joined = blocks.last().is_some_and(|k: &Block| k.a.end == oi && k.b.end == ni && rows.len() > k.row && rows.last().is_some_and(|r: &Row| r.changed));
         if !joined {
             blocks.push(Block { a: oi..oi, b: ni..ni, row: rows.len(), urow: urows.len() });
@@ -272,11 +272,10 @@ fn splice(base: &str, replace: Range<usize>, other: &str, from: Range<usize>) ->
     let start = replace.start.min(end);
     let mut taken: Vec<String> = theirs.get(from.start.min(theirs.len())..from.end.min(theirs.len())).unwrap_or_default().to_vec();
     // A block ending the file without a final line break, put before kept lines: give it the base's line break.
-    if end < out.len() {
-        if let Some(last) = taken.last_mut().filter(|l| !l.ends_with('\n')) {
+    if end < out.len()
+        && let Some(last) = taken.last_mut().filter(|l| !l.ends_with('\n')) {
             last.push_str(if base.contains("\r\n") { "\r\n" } else { "\n" });
         }
-    }
     out.splice(start..end, taken);
     out.concat()
 }
@@ -307,7 +306,7 @@ enum Pane {
     U,
 }
 
-/// What a pane shows besides its text (CodeMirror's `changeMarks` and `.cm-mergeSpacer`): its changed lines, tinted
+/// What a pane shows besides its text: its changed lines, tinted
 /// red (`true`) or green, the blank rows facing the lines only the other side has, and the cursor's line, painted here
 /// so that a changed line keeps its tint under the cursor (the diff theme's rule wins over `.cm-activeLine`).
 #[derive(Default)]
@@ -359,7 +358,7 @@ impl Panes {
     }
 }
 
-/// A working copy bound to its core document (`coreCollab` of the Tauri diff): typed text reaches the document, Ctrl+S
+/// A working copy bound to its core document: typed text reaches the document, Ctrl+S
 /// writes it.
 struct Bound {
     doc: DocId,
@@ -400,7 +399,7 @@ pub struct DiffPanel {
     shown: Option<usize>,
     computing: Option<Task<()>>,
     focus: FocusHandle,
-    /// The panel's width at the last frame: narrow, the header folds (`@container` of the Tauri app).
+    /// The panel's width at the last frame: narrow, the header folds.
     width: Rc<Cell<Pixels>>,
 }
 
@@ -739,8 +738,8 @@ impl DiffPanel {
     /// shows the text reloaded there (with one, it follows the tab).
     pub(crate) fn from_disk(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let (Some(p), Some(project)) = (&self.panes, &self.project) else { return };
-        for i in 0..2 {
-            let Some(bound) = self.bound[i].as_mut().filter(|b| b.editor().is_none() && b.syncing.is_none() && paths.contains(&b.path)) else { continue };
+        for (i, bound) in self.bound.iter_mut().enumerate() {
+            let Some(bound) = bound.as_mut().filter(|b| b.editor().is_none() && b.syncing.is_none() && paths.contains(&b.path)) else { continue };
             let Some(snap) = project.doc_snapshot(bound.doc) else { continue };
             if !snap.dirty && !snap.conflict {
                 put(p.get(pane_of(i)), &snap.text, window, cx);
@@ -761,11 +760,10 @@ impl DiffPanel {
             }
             let pane = p.get(pane_of(i)).clone();
             let Some(editor) = wb.read(cx).editor_of(&bound.path) else {
-                if bound.editor.take().is_some() {
-                    if let Some(project) = &self.project {
+                if bound.editor.take().is_some()
+                    && let Some(project) = &self.project {
                         bound.dirty = project.set_text(bound.doc, &pane.read(cx).value());
                     }
-                }
                 continue;
             };
             let state = editor.read(cx).state().clone();
@@ -1125,7 +1123,7 @@ impl DiffPanel {
         cx.notify();
     }
 
-    /// The panes (`MergeView` / `unifiedMergeView`): 12 px mono on 21 px rows, the gutter as CodeMirror's numbers
+    /// The panes: 12 px mono on 21 px rows, the line numbers
     /// (12 px before them, 16 after, 44 px at least, the text 6 px further).
     fn editors(&self, p: &Panes, cx: &mut Context<Self>) -> AnyElement {
         let gutter = GutterStyle::default().with_gap(px(22.)).with_line_number_leading(px(12.), px(28.));
@@ -1206,7 +1204,7 @@ impl Panel for DiffPanel {
         h_flex().gap_2().min_w_0().child(crate::ui::icon(IconName::GitCompareArrows, 14.).flex_shrink_0()).child(div().truncate().child(format!("Diff · {name}")))
     }
 
-    /// The working copy's unsaved dot (`Tab.tsx`: the document the tab edits).
+    /// The working copy's unsaved dot (the document the tab edits).
     fn dirty(&self, cx: &App) -> bool {
         (0..2).any(|i| self.side_dirty(i, cx))
     }
@@ -1390,6 +1388,7 @@ mod tests {
     use super::{compute, narrowed, pads, splice, URow};
 
     #[test]
+    #[allow(clippy::single_range_in_vec_init)]
     fn blocks_pair_lines_and_stage_one_block() {
         let index = "a\nb\nc\nd\ne\n";
         let work = "a\nB\nc\nd\ne\nf\n";
@@ -1397,7 +1396,7 @@ mod tests {
         assert_eq!((v.added, v.removed, v.blocks.len()), (2, 1, 2));
         let first = &v.rows[v.blocks[0].row];
         assert_eq!((first.a, first.b, first.changed), (Some(1), Some(1), true));
-        assert_eq!(first.marks, (vec![0..1], vec![0..1]));
+        assert_eq!(first.marks, ([0..1].to_vec(), [0..1].to_vec()));
         assert_eq!(v.urows[1..3], [URow::Removed(1), URow::Added(1)]);
         // Staging the first block only: the index gets « B », not « f ».
         assert_eq!(splice(index, v.blocks[0].a.clone(), work, v.blocks[0].b.clone()), "a\nB\nc\nd\ne\n");

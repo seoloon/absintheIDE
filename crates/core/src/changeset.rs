@@ -1,4 +1,4 @@
-//! Applies CodeMirror `ChangeSet.toJSON()` to a rope. Format: a list of sections; a number `n` keeps
+//! Applies a change set to a rope. Format: a list of sections; a number `n` keeps
 //! `n` units, `[n, l1, l2, …]` replaces `n` units by the lines `l1\nl2…`. Positions are UTF-16 code
 //! units (JavaScript strings), converted with ropey's UTF-16 helpers.
 

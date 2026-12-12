@@ -1,5 +1,5 @@
 //! AbsintheIDE Git (conception §2): drives the user's `git` command and parses its porcelain output; no library
-//! (hooks, signing, credential managers and filters stay git's). No Tauri dependency.
+//! (hooks, signing, credential managers and filters stay git's).
 
 pub mod clone;
 pub mod errors;
