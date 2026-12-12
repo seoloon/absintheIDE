@@ -103,6 +103,7 @@ type Editors = Rc<RefCell<HashMap<PathBuf, (PanelId, WeakEntity<EditorPanel>)>>>
 /// What the panel builders need to recreate a window's panels: they are registered once for the app, and read the window being
 /// restored from here (set just before the layout loads).
 type Diffs = Rc<RefCell<Vec<(PanelId, WeakEntity<diff_panel::DiffPanel>)>>>;
+type Media = Rc<RefCell<Vec<(PanelId, WeakEntity<crate::media::MediaPanel>)>>>;
 
 struct Restoring {
     project: Project,
@@ -122,6 +123,8 @@ struct Restoring {
     console: ConsoleSlot,
     /// The window's diffs, restored ones included: opening one again shows it.
     diffs: Diffs,
+    /// Its pictures and videos, the same way.
+    media: Media,
     workbench: WeakEntity<Workbench>,
     profile: Profile,
 }
@@ -320,6 +323,21 @@ pub fn init(cx: &mut App) {
             None => handle(cx.new(|cx| Notice("?".into(), cx.focus_handle()))),
         }
     });
+    register_panel(cx, "media", |ctx, _, cx| {
+        let media = cx.global::<Restoring>().media.clone();
+        let path = match ctx.info() {
+            PanelInfo::Panel(v) => v.get("path").and_then(|p| p.as_str()).map(PathBuf::from),
+            _ => None,
+        };
+        match path.and_then(|p| crate::media::kind(&p).map(|k| (p, k))) {
+            Some((path, kind)) => {
+                let panel = cx.new(|cx| crate::media::MediaPanel::new(path, kind, cx));
+                media.borrow_mut().push((PanelId::from(panel.entity_id()), panel.downgrade()));
+                handle(panel)
+            }
+            None => handle(cx.new(|cx| Notice("?".into(), cx.focus_handle()))),
+        }
+    });
     register_panel(cx, "output", |_, window, cx| {
         let (project, slot) = {
             let r = cx.global::<Restoring>();
@@ -447,6 +465,8 @@ pub struct Workbench {
     _agents: Vec<Subscription>,
     /// The diff panels opened from this window (one per comparison).
     diffs: Diffs,
+    /// The pictures and videos opened in this window (one per file).
+    media: Media,
     /// The user chose to close despite unsaved files: the window closes without asking again.
     leaving: bool,
     /// The palette, while open, and the focus it gives back when it closes.
@@ -497,9 +517,10 @@ impl Workbench {
         let docker_panel = DockerSlot::default();
         let history_panel = HistorySlot::default();
         let diffs = Diffs::default();
+        let media = Media::default();
         let (debug_panel, debug_console) = (DebugSlot::default(), ConsoleSlot::default());
         let plugins = plugins::WindowPlugins::new(&project, window, cx);
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), diffs: Rc::clone(&diffs), workbench: cx.weak_entity(), profile: profile.clone() });
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), diffs: Rc::clone(&diffs), media: Rc::clone(&media), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = if moved.is_some() { None } else { project.shell().store.load_project::<DockAreaState>(&project.root, absinthe_core::persist::LAYOUTS) };
         let restored = moved.is_some() || saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
@@ -593,7 +614,7 @@ impl Workbench {
                 }
             })
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -1590,6 +1611,22 @@ impl Workbench {
         add(&self.area, panel, DockPlacement::Center, None, window, cx);
     }
 
+    /// A picture or a video (`media`) in the centre; the same file already open is shown.
+    // shortcut: « Ouvrir à côté » opens a picture as a tab of the current group; `split_beside` follows editors only.
+    fn open_media(&mut self, path: PathBuf, kind: crate::media::Kind, window: &mut Window, cx: &mut Context<Self>) {
+        let area = self.area.read(cx);
+        self.media.borrow_mut().retain(|(id, p)| p.upgrade().is_some() && area.panel(*id).is_some());
+        let open = self.media.borrow().iter().find(|(_, p)| p.upgrade().is_some_and(|p| p.read(cx).path() == path)).map(|(id, _)| *id);
+        match open {
+            Some(id) => self.area.update(cx, |a, cx| a.select_panel(id, window, cx)),
+            None => {
+                let panel = cx.new(|cx| crate::media::MediaPanel::new(path.clone(), kind, cx));
+                self.media.borrow_mut().push((PanelId::from(panel.entity_id()), panel.downgrade()));
+                add(&self.area, panel, DockPlacement::Center, None, window, cx);
+            }
+        }
+    }
+
     /// `path` (absolute) from the repository root, `/`-separated, when it lies in the repository.
     pub(crate) fn repo_path(&self, path: &Path) -> Option<String> {
         let rel = path.strip_prefix(self.git_root.as_ref()?).ok()?;
@@ -1830,6 +1867,9 @@ impl Workbench {
                 self.split_beside(path, window, cx);
             }
             return;
+        }
+        if let Some(kind) = crate::media::kind(&path) {
+            return self.open_media(path, kind, window, cx);
         }
         let opening = self.project.open_doc(path.clone());
         cx.spawn_in(window, async move |this, cx| {

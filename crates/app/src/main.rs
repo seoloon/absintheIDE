@@ -13,6 +13,7 @@ mod commands;
 mod conflicts;
 mod editor;
 mod icons;
+mod media;
 mod explorer;
 mod help;
 mod home;
