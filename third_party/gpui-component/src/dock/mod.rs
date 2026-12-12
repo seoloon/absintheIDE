@@ -56,7 +56,7 @@ pub use gpui_base::dock::{
     TabGroupEvent, TabGroupRenderer, register_panel,
 };
 pub use panel::*;
-pub use tab_panel::DragPanelPreview;
+pub use tab_panel::{header_drag, DragPanelPreview};
 
 actions!(dock, [ToggleZoom, ClosePanel]);
 

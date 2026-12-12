@@ -577,6 +577,7 @@ impl Render for HistoryPanel {
             icon_button("history-close", IconName::X, 28., 14., cx).tip(Side::Bottom, tr!("historyPanel.close_history"), Some(keymap::label("gitHistory"))).on_click(move |_, window, cx| drop(wb.update(cx, |w, cx| w.toggle_history(window, cx))))
         };
         let heading = h_flex()
+            .id("history-heading")
             .h_9()
             .flex_shrink_0()
             .items_center()
@@ -627,7 +628,7 @@ impl Render for HistoryPanel {
             self.body(status.as_ref().and_then(|s| s.oid.clone()), window, cx).into_any_element()
         };
 
-        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(heading).child(body)
+        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx)).child(body)
     }
 }
 

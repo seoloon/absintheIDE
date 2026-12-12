@@ -732,9 +732,12 @@ impl Render for DebugPanel {
             .bg(theme.background)
             .track_focus(&self.focus)
             .child(
-                heading(cx)
+                gpui_kit::component::dock::header_drag(heading(cx)
+                    .id("stack-heading")
                     .child(div().flex_1().truncate().child(tr!("debugConsole.call_stack").to_uppercase()))
                     .when(has_session, |s| s.child(div().child(if stopped { tr!("debugConsole.stopped") } else { tr!("debugConsole.running") }))),
+                cx.entity_id(),
+                cx),
             )
             .child(
                 v_flex()

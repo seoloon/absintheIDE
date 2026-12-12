@@ -575,6 +575,7 @@ impl Render for GitPanel {
         let this = self.wb.clone();
 
         let heading = h_flex()
+            .id("git-heading")
             .h_9()
             .flex_shrink_0()
             .items_center()
@@ -665,7 +666,7 @@ impl Render for GitPanel {
                 }))
                 .into_any_element()
         };
-        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(heading).child(body).into_any_element()
+        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx)).child(body).into_any_element()
     }
 }
 

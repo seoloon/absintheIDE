@@ -27,6 +27,11 @@ use rust_i18n::t;
 
 use crate::{button::Button, menu::PopupMenu};
 
+thread_local! {
+    /// The group each panel sits in (`header_drag`).
+    pub(crate) static GROUPS: std::cell::RefCell<std::collections::HashMap<PanelId, WeakEntity<TabGroup>>> = Default::default();
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelStyle {
     /// Display the TabBar when there are multiple tabs, otherwise display the simple title.
@@ -300,6 +305,8 @@ impl gpui_base::dock::PanelView for PanelHandle {
     }
 
     fn on_added_to(&self, group: WeakEntity<TabGroup>, window: &mut Window, cx: &mut App) {
+        // Kept for `header_drag`: a panel that draws its own header drags from it, and needs its group.
+        GROUPS.with(|g| g.borrow_mut().insert(self.0.panel_id(cx), group.clone()));
         self.0.on_added_to(group, window, cx);
     }
 

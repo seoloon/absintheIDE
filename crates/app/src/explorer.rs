@@ -596,7 +596,8 @@ impl Render for Explorer {
             .on_action(cx.listener(|this, _: &Rename, window, cx| this.key(Key::Rename, window, cx)))
             .on_action(cx.listener(|this, _: &Trash, window, cx| this.key(Key::Trash, window, cx)))
             .child(
-                h_flex()
+                gpui_kit::component::dock::header_drag(h_flex()
+                    .id("explorer-heading")
                     .h_9()
                     .flex_shrink_0()
                     .items_center()
@@ -610,6 +611,8 @@ impl Render for Explorer {
                         this.open.retain(|p| *p == this.project.root);
                         cx.notify();
                     }))),
+                cx.entity_id(),
+                cx),
             )
             .child(v_flex().id("explorer").flex_1().min_h_0().px_2().pb_2().overflow_y_scroll().track_scroll(&self.scroll).children(rows))
             .when(!chips.is_empty(), |s| s.child(self.detected(chips, cx)))

@@ -199,6 +199,22 @@ fn tab_drag(group: &TabGroupContext, ix: usize, cx: &App) -> Option<DragPanel> {
         .flatten()
 }
 
+/// Makes `header` (the own header of a panel that declines the title bar) the handle to drag the panel `panel` (its entity)
+/// by, as a tab would be: the whole dock layout stays free. Nothing happens for a panel not in a group yet.
+pub fn header_drag<E: gpui::StatefulInteractiveElement>(header: E, panel: gpui::EntityId, cx: &App) -> E {
+    let id = PanelId::from(panel);
+    let Some(group) = super::panel::GROUPS.with(|g| g.borrow().get(&id).cloned()).and_then(|g| g.upgrade()) else { return header };
+    let group = group.read(cx);
+    let Some(view) = group.panels().iter().find(|p| p.panel_id(cx) == id).cloned() else { return header };
+    let drag = DragPanel::new(id, group.node());
+    header.on_drag(drag, move |drag, offset, _, cx| {
+        cx.stop_propagation();
+        drag.set_drag_offset(offset);
+        drag.set_preview_size(DRAG_PREVIEW_SIZE);
+        cx.new(|_| DragPanelPreview { panel: view.clone() })
+    })
+}
+
 /// The left-most, top-most tab group in a container — where a left dock's
 /// collapse affordance goes. Mirrors the old `StackPanel::left_top_tab_panel`.
 fn left_top_group(node: &PaneNode) -> Option<NodeId> {

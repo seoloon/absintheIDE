@@ -462,6 +462,7 @@ impl Render for SearchPanel {
                 .child(text)
         };
         let heading = h_flex()
+            .id("search-heading")
             .h_9()
             .flex_shrink_0()
             .items_center()
@@ -595,7 +596,7 @@ impl Render for SearchPanel {
         v_flex()
             .size_full()
             .bg(theme.background)
-            .child(heading)
+            .child(gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx))
             .child(fields)
             .when_some(if let State::Failed(e) = &self.state { Some(e.clone()) } else { None }, |s, e| {
                 s.child(div().px(px(14.)).pb_2().font_family("JetBrains Mono").text_size(px(11.5)).text_color(theme.danger).child(e))

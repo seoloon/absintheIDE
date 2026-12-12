@@ -449,6 +449,7 @@ impl Render for DepsPanel {
         };
 
         let heading = h_flex()
+            .id("deps-heading")
             .h_9()
             .flex_shrink_0()
             .items_center()
@@ -725,7 +726,7 @@ impl Render for DepsPanel {
             .min_h_0()
             .child(v_flex().id("deps-list").size_full().overflow_y_scroll().track_scroll(&self.scroll).px_2().pb_2().on_mouse_down(MouseButton::Right, list_menu).children(body))
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll));
-        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(heading).child(tools).child(list)
+        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx)).child(tools).child(list)
     }
 }
 

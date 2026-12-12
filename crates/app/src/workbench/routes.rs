@@ -204,6 +204,7 @@ impl Render for RoutesPanel {
         let t = crate::style::tokens(cx);
         let muted = theme.muted_foreground;
         let heading = h_flex()
+            .id("routes-heading")
             .h_9()
             .flex_shrink_0()
             .items_center()
@@ -272,6 +273,6 @@ impl Render for RoutesPanel {
             let items = this.panel_items(cx);
             menu::show(items, e.position, false, window, cx);
         }));
-        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(heading).child(list)
+        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx)).child(list)
     }
 }

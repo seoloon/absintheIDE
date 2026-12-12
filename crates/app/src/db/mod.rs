@@ -630,6 +630,7 @@ impl Render for DbExplorer {
         let theme = cx.theme().clone();
         let t = style::tokens(cx);
         let heading = h_flex()
+            .id("db-heading")
             .h_9()
             .flex_shrink_0()
             .items_center()
@@ -779,7 +780,7 @@ impl Render for DbExplorer {
             .size_full()
             .bg(theme.background)
             .track_focus(&self.focus)
-            .child(heading)
+            .child(gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx))
             .child(tree)
             .when_some(structure, |s, st| s.child(self.structure(&st, cx)))
             .child(footer)

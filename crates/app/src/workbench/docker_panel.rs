@@ -713,6 +713,7 @@ impl Render for DockerPanel {
             None => ("…".into(), muted, theme.border, None),
         };
         let heading = h_flex()
+            .id("docker-heading")
             .h_9()
             .flex_shrink_0()
             .items_center()
@@ -1032,7 +1033,7 @@ impl Render for DockerPanel {
                 )
         });
 
-        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(heading).children(tabs).children(body).children(scrolled).children(logs)
+        v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx)).children(tabs).children(body).children(scrolled).children(logs)
     }
 }
 
