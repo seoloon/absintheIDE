@@ -13,6 +13,7 @@ const RENAMED: &[(&str, &str)] = &[
     ("arrow-up-from-dot", "arrow-up-from-arc"),
     ("book-open", "book"),
     ("case-sensitive", "letter-case"),
+    ("check-check", "checks"),
     ("chevrons-down-up", "fold"),
     ("chevrons-up-down", "selector"),
     ("circle-alert", "alert-circle"),

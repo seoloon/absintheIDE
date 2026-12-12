@@ -1218,7 +1218,7 @@ impl DiffPanel {
     fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some((session, rel)), Some(h)) = (self.session(), self.hunk(cx).cloned()) else { return };
         if !h.conflict {
-            return self.accept_hunk(session, rel, h.id, false, window, cx);
+            return self.accept_hunk(session, rel, Some(h.id), false, window, cx);
         }
         use crate::ui::dialog::{self, Answer, Confirm};
         let mine: String = h.user_text.chars().take(400).collect();
@@ -1232,19 +1232,20 @@ impl DiffPanel {
         let asked = dialog::confirm(c, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if asked.await == Ok(Answer::Yes) {
-                this.update_in(cx, |this, window, cx| this.accept_hunk(session, rel, h.id, true, window, cx)).ok();
+                this.update_in(cx, |this, window, cx| this.accept_hunk(session, rel, Some(h.id), true, window, cx)).ok();
             }
         })
         .detach();
     }
 
-    /// The core's plan for block `id` applied to the left side: an edit of the document (Ctrl+Z undoes it, so does
-    /// « Annuler l'acceptation » while the block reads the same). Nothing is changed if the text moved since.
-    fn accept_hunk(&mut self, session: String, rel: String, id: HunkId, take: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// The core's plan for block `id` (`None`: every block but the conflicts, « Tout accepter ») applied to the left side:
+    /// an edit of the document (Ctrl+Z undoes it, so does « Annuler l'acceptation » while the text reads the same).
+    /// Nothing is changed if the text moved since.
+    fn accept_hunk(&mut self, session: String, rel: String, id: Option<HunkId>, take: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(project) = self.project.clone() else { return };
         // The core plans on the document's text: what was typed reaches it first.
         self.sync_left(cx);
-        let accepting = project.proposal_accept(session.clone(), rel.clone(), Some(vec![id]), take);
+        let accepting = project.proposal_accept(session.clone(), rel.clone(), id.map(|id| vec![id]), take);
         let at = self.current(cx);
         cx.spawn_in(window, async move |this, cx| {
             let plan = match accepting.await {
@@ -1274,8 +1275,26 @@ impl DiffPanel {
     /// « Rejeter le bloc » (« Garder la mienne » for a conflict): nothing changes for the user; the block comes back only
     /// if the agent changes it again.
     fn reject(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some((session, rel)), Some(h), Some(project)) = (self.session(), self.hunk(cx), &self.project) else { return };
-        let rejecting = project.proposals_reject(session, vec![rel], Some(vec![h.id.clone()]));
+        let Some(h) = self.hunk(cx).map(|h| h.id.clone()) else { return };
+        self.reject_ids(Some(vec![h]), window, cx);
+    }
+
+    /// « Tout accepter »: every block of the file but the conflicts (each one is reviewed alone).
+    fn accept_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((session, rel)) = self.session() {
+            self.accept_hunk(session, rel, None, false, window, cx);
+        }
+    }
+
+    /// « Tout rejeter »: every block of the file, conflicts included; the user's file does not change.
+    fn reject_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reject_ids(None, window, cx);
+    }
+
+    /// These blocks of the file (`None`: all) rejected, then the proposal read again.
+    fn reject_ids(&mut self, ids: Option<Vec<HunkId>>, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some((session, rel)), Some(project)) = (self.session(), &self.project) else { return };
+        let rejecting = project.proposals_reject(session, vec![rel], ids);
         self.then_go = self.current(cx);
         cx.spawn_in(window, async move |this, cx| {
             let done = rejecting.await;
@@ -1435,6 +1454,8 @@ impl DiffPanel {
         }
         if self.session().is_some() {
             items.push(Entry::item(tr!("diffPanel.undo_accept"), call(Self::undo_accept)).icon(IconName::Undo2).disabled(self.accepted.is_none()));
+            items.push(Entry::item(tr!("diffPanel.accept_all"), call(Self::accept_all)).icon(IconName::CheckCheck).disabled(none));
+            items.push(Entry::item(tr!("diffPanel.reject_all"), call(Self::reject_all)).svg("brand/trash-2.svg").danger().disabled(none));
         }
         if let Some(action) = file_action(&self.left, &self.right) {
             let (file, icon) = match action {
@@ -1631,7 +1652,12 @@ impl Render for DiffPanel {
                     .hover(move |s| s.bg(hover))
                     .child(label)
                     .on_click(cx.listener(|this, _, window, cx| this.file_act(window, cx)))
-            }));
+            }))
+            // An agent's diff: the whole file at once (narrower, from the right-click menu).
+            .when(self.session().is_some() && blocks > 0 && width >= px(640.), |s| {
+                s.child(button("diff-reject-all", tr!("diffPanel.reject_all"), Variant::Ghost, true, cx).h_7().px(px(10.)).on_click(cx.listener(|this, _, window, cx| this.reject_all(window, cx))))
+                    .child(button("diff-accept-all", tr!("diffPanel.accept_all"), Variant::Secondary, true, cx).h_7().px(px(10.)).on_click(cx.listener(|this, _, window, cx| this.accept_all(window, cx))))
+            });
 
         let body: AnyElement = if let Some(e) = &self.error {
             div().px_4().py_2().text_size(px(12.)).text_color(theme.danger).child(e.clone()).into_any_element()
@@ -1718,7 +1744,7 @@ impl Render for DiffPanel {
             .child({
                 // Folds the header when the width crosses one of its steps.
                 let (cell, view) = (self.width.clone(), cx.entity().downgrade());
-                let step = |w: Pixels| [420., 500., 560.].iter().filter(|&&s| w >= px(s)).count();
+                let step = |w: Pixels| [420., 500., 560., 640.].iter().filter(|&&s| w >= px(s)).count();
                 canvas(
                     move |b, _, cx| {
                         let before = cell.replace(b.size.width);

@@ -26,7 +26,8 @@ in the copy. If you changed the same file meanwhile, Absinthe shows the two vers
 cursor, *Accept hunk* puts the agent's text in your file and *Reject hunk* hides it until the agent changes it again;
 both are also in the right-click menu. A hunk you changed too is marked as a conflict: *Keep mine* rejects it, *Take the
 agent's* shows what it will replace and asks first. An accepted hunk is an edit of your file, not written until you
-save; *Undo accept* takes it back as long as that hunk has not changed since.
+save; *Undo accept* takes it back as long as that hunk has not changed since. *Accept all* (every hunk but the conflicts) and *Reject
+all* act on the whole file, from the header when the diff is wide enough, and from the right-click menu.
 
 ## What an agent may do
 
