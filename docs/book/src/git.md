@@ -15,7 +15,8 @@ last commit, and *Write the message with an agent* asks one of your agents for a
 
 Open a diff from the Git panel, the history or a file's menu (*Compare with…*). Side by side or unified, `F7` goes to the
 next hunk and `Shift+F7` to the previous one. Each hunk can be staged, unstaged or discarded on its own. When one side is
-your file, you can edit it right there in the side by side view.
+your file, you can edit it right there in the side by side view. Side by side, long stretches of unchanged lines are
+folded on both sides, three lines kept around each hunk; click *⋯ N unchanged lines* to show them.
 
 A file can be compared with the last commit, a branch, a commit, the clipboard or another file.
 

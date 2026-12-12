@@ -26,6 +26,7 @@ pub struct Editor {
     disabled: bool,
     readonly: bool,
     no_active_line: bool,
+    no_fold_icons: bool,
     tab_index: isize,
     role: RoleOverride,
     aria_label: Option<SharedString>,
@@ -51,6 +52,7 @@ impl Editor {
             disabled: false,
             readonly: false,
             no_active_line: false,
+            no_fold_icons: false,
             tab_index: 0,
             role: RoleOverride::default(),
             aria_label: None,
@@ -100,6 +102,12 @@ impl Editor {
     /// Absinthe: leaves the current line unpainted (a diff paints it itself, under its tinted lines).
     pub fn no_active_line(mut self, none: bool) -> Self {
         self.no_active_line = none;
+        self
+    }
+
+    /// Absinthe: no fold arrow in the gutter.
+    pub fn no_fold_icons(mut self, none: bool) -> Self {
+        self.no_fold_icons = none;
         self
     }
 
@@ -183,6 +191,7 @@ impl RenderOnce for Editor {
             .disabled(self.disabled)
             .readonly(self.readonly)
             .no_active_line(self.no_active_line)
+            .no_fold_icons(self.no_fold_icons)
             .tab_index(self.tab_index)
             .role(self.role)
             .when_some(self.height, |this, height| this.h(height))

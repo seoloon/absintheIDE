@@ -4,6 +4,7 @@
 //! the other (▲ ▼), staged, unstaged or rejected one at a time, the whole file from the header. An agent's proposal is
 //! reviewed here too: each block accepted or rejected, the last acceptance undone.
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -14,7 +15,7 @@ use absinthe_core::document::DocId;
 use absinthe_git::write::GitOp;
 use absinthe_i18n::tr;
 use gpui_kit::assets::IconName;
-use gpui_kit::base::input::{LineDecoration, LineDecorationProvider, RopeExt as _, Spacer, SpacerProvider, TextDecoration, TextDecorationCollection};
+use gpui_kit::base::input::{FoldRange, LineDecoration, LineDecorationProvider, RopeExt as _, Spacer, SpacerProvider, TextDecoration, TextDecorationCollection};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::component::input::{Editor, EditorState, GutterStyle, InputEvent, Position};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
@@ -333,6 +334,75 @@ enum Pane {
 /// What a pane shows besides its text: its changed lines, tinted
 /// red (`true`) or green, the blank rows facing the lines only the other side has, and the cursor's line, painted here
 /// so that a changed line keeps its tint under the cursor (the diff theme's rule wins over `.cm-activeLine`).
+/// Lines kept on each side of a block when the unchanged lines between blocks are folded.
+const CONTEXT: usize = 3;
+
+/// A fold of unchanged lines (`collapseUnchanged`): on each side, the line it hangs on and the line it ends on (both
+/// stay shown, the lines between are hidden).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fold {
+    a: (usize, usize),
+    b: (usize, usize),
+}
+
+impl Fold {
+    fn hidden(&self) -> usize {
+        self.a.1 - self.a.0 - 1
+    }
+
+    fn side(&self, i: usize) -> (usize, usize) {
+        if i == 0 { self.a } else { self.b }
+    }
+}
+
+/// The folds of a side-by-side view: each run of rows both sides share, keeping `CONTEXT` lines at each end, when it
+/// hides at least 3 lines.
+fn unchanged_folds(rows: &[Row]) -> Vec<Fold> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        let same = |r: &Row| !r.changed && r.a.is_some() && r.b.is_some();
+        if !same(&rows[i]) {
+            i += 1;
+            continue;
+        }
+        let first = i;
+        while i < rows.len() && same(&rows[i]) {
+            i += 1;
+        }
+        let (start, end) = (&rows[first], &rows[i - 1]);
+        let (a0, b0, a1, b1) = (start.a.unwrap_or(0), start.b.unwrap_or(0), end.a.unwrap_or(0), end.b.unwrap_or(0));
+        if a1 + 1 >= a0 + 2 * CONTEXT + 3 {
+            out.push(Fold { a: (a0 + CONTEXT - 1, a1 + 1 - CONTEXT), b: (b0 + CONTEXT - 1, b1 + 1 - CONTEXT) });
+        }
+    }
+    out
+}
+
+/// « ⋯ N lignes inchangées » after a folded line: a click opens it on both sides.
+#[derive(IntoElement)]
+struct FoldMark {
+    hidden: usize,
+    open: Rc<dyn Fn(&mut App)>,
+}
+
+impl RenderOnce for FoldMark {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let open = self.open;
+        div()
+            .ml_3()
+            .px_2()
+            .rounded(px(6.))
+            .bg(theme.foreground.opacity(0.06))
+            .hover(|s| s.bg(theme.list_hover))
+            .text_size(px(11.5))
+            .text_color(theme.muted_foreground)
+            .child(format!("⋯ {}", absinthe_i18n::trn!("diffPanel.unchanged_lines_one", "diffPanel.unchanged_lines_other", self.hidden)))
+            .on_mouse_down(MouseButton::Left, move |_, _, cx| open(cx))
+    }
+}
+
 #[derive(Default)]
 struct Look {
     tints: RefCell<Vec<(usize, bool)>>,
@@ -432,6 +502,9 @@ pub struct DiffPanel {
     review: Option<FileProposal>,
     /// The last block accepted here, while « Annuler l'acceptation » can put back what it replaced (`plan_undo`).
     accepted: Option<ApplyPlan>,
+    /// The unchanged lines folded on both sides (`unchanged_folds`), and those the user opened (by the right side's line).
+    folds: Rc<RefCell<Vec<Fold>>>,
+    opened: HashSet<usize>,
     /// A block accepted or rejected: the block shown next, once the blocks are read again (the next one takes its place).
     then_go: Option<usize>,
 }
@@ -516,6 +589,8 @@ impl DiffPanel {
             review: None,
             accepted: None,
             then_go: None,
+            folds: Rc::default(),
+            opened: HashSet::new(),
         }
     }
 
@@ -651,6 +726,20 @@ impl DiffPanel {
                 s.set_spacer_provider(Some(look.clone()), cx);
             });
         }
+        // The unchanged lines fold on both sides at once (the unified view keeps them).
+        // shortcut: the unified view is not folded; fold it when its rows map back to the sides' folds.
+        for (i, state) in [&a, &b].into_iter().enumerate() {
+            let (folds, me) = (self.folds.clone(), cx.weak_entity());
+            let mark: gpui_kit::base::input::FoldPlaceholderRenderer = Rc::new(move |line| {
+                let hidden = folds.borrow().iter().find(|f| f.side(i).0 == line).map_or(0, Fold::hidden);
+                let me = me.clone();
+                FoldMark { hidden, open: Rc::new(move |cx| drop(me.update(cx, |p, cx| p.open_fold(i, line, cx)))) }.into_any_element()
+            });
+            state.update(cx, |s, cx| {
+                s.set_folding(true, window, cx);
+                s.set_fold_placeholder_renderer(Some(mark), cx);
+            });
+        }
         // Both sides scroll on the right side's bar (`MergeView` has one): the left side keeps its sideways one only.
         a.update(cx, |s, _| s.set_scrollbar_renderer(Some(Rc::new(|bar, _, _| gpui_kit::component::scroll::Scrollbar::horizontal(&bar).into_any_element()))));
         let marks = [a.update(cx, |s, cx| s.create_decorations_collection(Vec::new(), cx)), b.update(cx, |s, cx| s.create_decorations_collection(Vec::new(), cx))];
@@ -714,6 +803,8 @@ impl DiffPanel {
             p.marks[i].set(marks, cx);
             p.get(pane_of(i)).update(cx, |s, cx| s.refresh_spacers(cx));
         }
+        *self.folds.borrow_mut() = unchanged_folds(&view.rows);
+        self.keep_folds(cx);
         let first = self.view.is_none();
         self.view = Some(view);
         if self.mode == Mode::Unified {
@@ -960,7 +1051,9 @@ impl DiffPanel {
         let Some(b) = view.blocks.get(n) else { return };
         let pane = self.pane();
         let state = p.get(pane).clone();
-        let row = if self.mode == Mode::Split { b.row } else { b.urow };
+        // Split, the folds above the block take their hidden rows away.
+        let hidden: usize = if self.mode == Mode::Split { self.folds.borrow().iter().filter(|f| f.a.1 <= b.a.start && !self.opened.contains(&f.b.0)).map(Fold::hidden).sum() } else { 0 };
+        let row = if self.mode == Mode::Split { b.row - hidden } else { b.urow };
         state.update(cx, |s, cx| {
             let at = s.text().position_to_offset(&Position::new(Self::lines_of(b, pane).start as u32, 0));
             s.set_selected_range(at..at, cx);
@@ -988,6 +1081,39 @@ impl DiffPanel {
                 this.reveal(n, tries - 1, window, cx);
             }
         });
+    }
+
+    /// The folds put back on both sides when the editors' own (their syntax's, read after each change) replaced them; the
+    /// ones the user opened stay open.
+    fn keep_folds(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = &self.panes else { return };
+        let folds = self.folds.borrow();
+        for (i, pane) in [Pane::A, Pane::B].into_iter().enumerate() {
+            let ranges: Vec<FoldRange> = folds.iter().map(|f| FoldRange::new(f.side(i).0, f.side(i).1)).collect();
+            if p.get(pane).read(cx).fold_candidates() == ranges.as_slice() {
+                continue;
+            }
+            let closed: Vec<usize> = folds.iter().filter(|f| !self.opened.contains(&f.b.0)).map(|f| f.side(i).0).collect();
+            p.get(pane).update(cx, |s, cx| {
+                s.apply_highlighter_fold_candidates(ranges, cx);
+                for line in closed {
+                    s.set_folded(line, true, cx);
+                }
+            });
+        }
+    }
+
+    /// « ⋯ N lignes inchangées » clicked on side `i`: that fold opens on both sides (and stays open as the blocks are read
+    /// again).
+    fn open_fold(&mut self, i: usize, line: usize, cx: &mut Context<Self>) {
+        let Some(fold) = self.folds.borrow().iter().find(|f| f.side(i).0 == line).copied() else { return };
+        self.opened.insert(fold.b.0);
+        if let Some(p) = &self.panes {
+            for (j, pane) in [Pane::A, Pane::B].into_iter().enumerate() {
+                p.get(pane).update(cx, |s, cx| _ = s.set_folded(fold.side(j).0, false, cx));
+            }
+        }
+        cx.notify();
     }
 
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
@@ -1347,6 +1473,8 @@ impl DiffPanel {
     /// (12 px before them, 16 after, 44 px at least, the text 6 px further).
     fn editors(&self, p: &Panes, cx: &mut Context<Self>) -> AnyElement {
         let gutter = GutterStyle::default().with_gap(px(22.)).with_line_number_leading(px(12.), px(28.));
+        // The sides fold (their fold column takes 18 px): the gap after the numbers gives them back.
+        let folding = GutterStyle::default().with_gap(px(4.)).with_line_number_leading(px(12.), px(28.));
         let me = cx.weak_entity();
         let editor = |pane: Pane, readonly: bool, gutter: GutterStyle| {
             let me = me.clone();
@@ -1359,6 +1487,7 @@ impl DiffPanel {
                 })
                 .appearance(false)
                 .no_active_line(true)
+                .no_fold_icons(true)
                 .readonly(readonly)
                 .size_full()
                 .text_size(px(12.))
@@ -1370,8 +1499,8 @@ impl DiffPanel {
         match self.mode {
             Mode::Split => body
                 .flex()
-                .child(div().flex_1().min_w_0().h_full().border_r_1().border_color(cx.theme().border).child(editor(Pane::A, self.bound[0].is_none(), gutter.clone())))
-                .child(div().flex_1().min_w_0().h_full().child(editor(Pane::B, self.bound[1].is_none(), gutter)))
+                .child(div().flex_1().min_w_0().h_full().border_r_1().border_color(cx.theme().border).child(editor(Pane::A, self.bound[0].is_none(), folding.clone())))
+                .child(div().flex_1().min_w_0().h_full().child(editor(Pane::B, self.bound[1].is_none(), folding)))
                 .into_any_element(),
             // shortcut: the unified view is read-only (`unifiedMergeView` edits its new side), editing it would map its rows
             // back onto the working copy; do it when someone asks to edit there.
@@ -1438,6 +1567,7 @@ fn diff_title(l: &DiffSide, r: &DiffSide) -> Div {
 impl Render for DiffPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.link_editors(window, cx);
+        self.keep_folds(cx);
         let theme = cx.theme().clone();
         let t = crate::style::tokens(cx);
         let muted = theme.muted_foreground;
@@ -1612,8 +1742,20 @@ impl Render for DiffPanel {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it brings GPUI's own `test` attribute.
-    use super::{compute, hunk_at, narrowed, pads, splice, URow};
+    use super::{compute, hunk_at, narrowed, pads, splice, unchanged_folds, URow};
     use absinthe_agents::proposals::{Hunk, HunkId};
+
+    #[test]
+    fn long_unchanged_runs_fold_with_their_context() {
+        let a: String = (0..30).map(|i| format!("l{i}\n")).collect();
+        // Line 20 changed, one line added after line 2.
+        let b = a.replace("l20\n", "L20\n").replace("l2\n", "l2\nnew\n");
+        let v = compute(a, b);
+        let folds = unchanged_folds(&v.rows);
+        // Before the first block (0..=2): too short. Between the blocks (3..=19, 4..=20 on the right): 3..=5 and 17..=19
+        // stay. After the last (21..=30, the empty line after the last break included): 21..=23 and 28..=30 stay.
+        assert_eq!(folds.iter().map(|f| (f.a, f.b, f.hidden())).collect::<Vec<_>>(), [((5, 17), (6, 18), 11), ((23, 28), (24, 29), 4)]);
+    }
 
     #[test]
     fn a_diff_block_finds_the_core_block_it_shows() {

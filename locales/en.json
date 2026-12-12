@@ -579,6 +579,8 @@
   "diffPanel.nothing_left_to_review": "Nothing left to review",
   "diffPanel.reject_hunk": "Reject hunk",
   "diffPanel.take_the_agent_s": "Take the agent’s",
+  "diffPanel.unchanged_lines_one": "{count} unchanged line",
+  "diffPanel.unchanged_lines_other": "{count} unchanged lines",
   "diffPanel.undo_accept": "Undo accept",
   "diffPanel.find": "Find",
   "diffPanel.hunk_of_2": "Hunk {value} of {length}",

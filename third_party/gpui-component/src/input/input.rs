@@ -240,6 +240,7 @@ pub struct Input {
     readonly: bool,
     /// Absinthe: the editor's current line is not painted (a diff paints it itself, under its tinted lines).
     no_active_line: bool,
+    no_fold_icons: bool,
     /// Absinthe: the multi-line text's insets, in place of the size's (a log view pads as its panel does).
     paddings: Option<Edges<Pixels>>,
     /// Absinthe: no caret is painted (a log reads like a `<pre>`, its text only selected).
@@ -361,6 +362,7 @@ impl Input {
             disabled: false,
             readonly: false,
             no_active_line: false,
+            no_fold_icons: false,
             paddings: None,
             no_caret: false,
             bordered: true,
@@ -517,6 +519,12 @@ impl Input {
     /// Absinthe: leaves the editor's current line unpainted.
     pub fn no_active_line(mut self, none: bool) -> Self {
         self.no_active_line = none;
+        self
+    }
+
+    /// Absinthe: draws no fold arrow in the gutter (the folds are made by the app, which unfolds them itself).
+    pub fn no_fold_icons(mut self, none: bool) -> Self {
+        self.no_fold_icons = none;
         self
     }
 
@@ -747,7 +755,7 @@ impl RenderOnce for Input {
                 editor_invisible: cx.theme().highlight_theme.style.editor_invisible,
                 editor_active_line: cx.theme().highlight_theme.style.editor_active_line.filter(|_| !self.no_active_line),
                 editor_gutter_background: cx.theme().highlight_theme.style.editor_gutter_background,
-                fold_icon_renderer: Some(Rc::new(|ix, is_folded| {
+                fold_icon_renderer: Some(if self.no_fold_icons { Rc::new(|_, _| gpui::Empty.into_any_element()) } else { Rc::new(|ix, is_folded| {
                     Button::new(("fold-icon", ix))
                         .ghost()
                         .icon(if is_folded {
@@ -760,7 +768,7 @@ impl RenderOnce for Input {
                         .size(px(14.))
                         .selected(is_folded)
                         .into_any_element()
-                })),
+                }) }),
             },
             cx,
         );
