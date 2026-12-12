@@ -60,6 +60,17 @@ fn add<P: Panel>(area: &Entity<DockArea>, panel: Entity<P>, at: DockPlacement, s
     area.update(cx, |a, cx| a.add_panel_view(Arc::new(PanelHandle::new(panel)), at, size, window, cx));
 }
 
+/// A side whose last panel left gives its room back to the others.
+fn drop_empty_docks(area: &Entity<DockArea>, window: &mut Window, cx: &mut App) {
+    area.update(cx, |a, cx| {
+        for at in [DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
+            if a.has_dock(at) && a.is_empty(at, cx) {
+                a.remove_dock(at, window, cx);
+            }
+        }
+    });
+}
+
 actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent, ShowDb, CargoBuild, Preview, CloseTab, NewWindow, ShowProblems, ShowPlugins]);
 
 /// The settings panel of a window, once there is one.
@@ -497,11 +508,14 @@ impl Workbench {
             default_layout(&area, &project, &open_file, &profile, &explorer, window, cx);
         }
 
-        let layout = cx.subscribe(&area, |this: &mut Self, _, ev: &DockEvent, cx| {
+        let layout = cx.subscribe_in(&area, window, |this: &mut Self, area, ev: &DockEvent, window, cx| {
             if matches!(ev, DockEvent::LayoutChanged) {
+                drop_empty_docks(area, window, cx);
                 this.save_soon(cx);
             }
         });
+        // One saved before its last panel left.
+        drop_empty_docks(&area, window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let restricted = !project.is_trusted();
