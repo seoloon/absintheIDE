@@ -179,7 +179,7 @@ pub fn bind_all(cx: &mut gpui_kit::App) {
 fn main() {
     let data = data_dir();
     let path = std::env::args_os().nth(1).map(|p| std::path::absolute(&p).unwrap_or_else(|_| p.into()));
-    if instance::hand_over(&data, path.as_deref()) {
+    if !instance::claim(&data, path.as_deref()) {
         return;
     }
     let shell = shell::Shell::new(data);
@@ -208,7 +208,7 @@ fn main() {
             })
             .detach();
         }
-        instance::listen(&shell, path.clone(), cx);
+        instance::listen(&shell, cx);
         windows::open_asked(&shell, path, cx);
     });
 }
