@@ -128,7 +128,7 @@
             "color": "#fdba74"
           },
           "boolean": {
-            "color": "#fdba74"
+            "color": "#fb7185"
           },
           "constant": {
             "color": "#fdba74"
@@ -163,7 +163,7 @@
             "color": "#a1a1a6"
           },
           "property": {
-            "color": "#e5e5e5"
+            "color": "#93c5fd"
           },
           "variable": {
             "color": "#f5f5f5"
@@ -315,7 +315,7 @@
             "color": "#c2410c"
           },
           "boolean": {
-            "color": "#c2410c"
+            "color": "#e11d48"
           },
           "constant": {
             "color": "#c2410c"
@@ -350,7 +350,7 @@
             "color": "#6b7280"
           },
           "property": {
-            "color": "#1f2937"
+            "color": "#1d4ed8"
           },
           "variable": {
             "color": "#111111"

@@ -278,13 +278,22 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
     }
     // The grammar of the file's language.
     // shortcut: a plugin's `highlight` mode (legacy modes) is not mapped to a grammar, until one asks.
+    // A `.env` has no extension, or is one; the shell's grammar colors the `KEY=value` lines, and the ignore files' patterns.
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if name.starts_with(".env") || matches!(name.as_str(), ".gitignore" | ".gitattributes" | ".dockerignore" | "dockerfile") {
+        return "bash";
+    }
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("env" | "sh" | "bash" | "zsh") => "bash",
+        Some("py") => "python",
+        Some("go") => "go",
+        Some("diff" | "patch") => "diff",
         Some("rs") => "rust",
         Some("toml") => "toml",
         Some("ts") => "typescript",
         Some("tsx") => "tsx",
         Some("js" | "mjs" | "cjs" | "jsx") => "javascript",
-        Some("json") => "json",
+        Some("json" | "jsonc") => "json",
         Some("css") => "css",
         Some("html" | "htm") => "html",
         Some("md" | "markdown") => "markdown",
@@ -314,6 +323,11 @@ fn language_name(path: &Path) -> String {
         "yaml" | "yml" => "YAML",
         "toml" => "TOML",
         "slint" => "Slint",
+        "sh" | "bash" | "zsh" => "Shell",
+        "py" => "Python",
+        "go" => "Go",
+        "env" => "Env",
+        "diff" | "patch" => "Diff",
         _ => return absinthe_i18n::tr!("languages.plain_text").to_string(),
     };
     name.to_string()

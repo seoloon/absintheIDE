@@ -93,8 +93,18 @@ pub fn badge(icon: &'static str, color: Hsla, width: f32) -> gpui_kit::Div {
 /// The icon before a file name (tree, tabs), a Tabler one (`tabler/<icon>.svg`, for `badge`), and its tint; `None`: the
 /// plain file icon.
 pub fn file_type(name: &str, t: &Tokens, muted: Hsla, accent: Hsla) -> Option<(&'static str, Hsla)> {
-    let ext = name.rsplit_once('.')?.1.to_lowercase();
-    Some(match ext.as_str() {
+    let lower = name.to_lowercase();
+    // By name first: these have no extension, or the dot comes first.
+    match lower.as_str() {
+        "license" | "licence" | "copying" | "unlicense" | "notice" => return Some(("tabler/license.svg", t.syntax_function)),
+        ".gitignore" | ".gitattributes" | ".gitmodules" | ".gitkeep" | ".mailmap" => return Some(("tabler/brand-git.svg", t.syntax_number)),
+        "dockerfile" | ".dockerignore" => return Some(("tabler/brand-docker.svg", t.syntax_type)),
+        n if n.starts_with("license.") || n.starts_with("licence.") => return Some(("tabler/license.svg", t.syntax_function)),
+        n if n == ".env" || n.starts_with(".env.") || n.ends_with(".env") => return Some(("tabler/key.svg", t.syntax_function)),
+        _ => {}
+    }
+    let ext = lower.rsplit_once('.')?.1;
+    Some(match ext {
         "rs" => ("tabler/file-type-rs.svg", t.swatch_orange),
         "ts" | "mts" | "cts" => ("tabler/file-type-ts.svg", t.syntax_type),
         "tsx" => ("tabler/file-type-tsx.svg", t.syntax_type),
