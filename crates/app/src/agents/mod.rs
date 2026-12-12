@@ -849,7 +849,9 @@ pub fn accept_files(view: &Entity<AgentsView>, session: String, files: Vec<FileS
             let mut problems: Vec<String> = files.iter().filter(|f| f.conflicts > 0).map(|f| absinthe_i18n::fill(&trn!("actions.conflicts_to_review_one", "actions.conflicts_to_review_other", f.conflicts), &[("path", f.path.clone())])).collect();
             for f in &files {
                 match project.proposal_accept(session.clone(), f.path.clone(), None, false).await {
-                    Ok(Some((expect, text))) => {
+                    Ok(Some(plan)) => {
+                        let text = plan.apply(&plan.expect);
+                        let expect = plan.expect;
                         let path = root.join(&f.path);
                         let editor = cx.update(|_, cx| wb.upgrade().and_then(|w| w.read(cx).editor_of(&path))).ok().flatten();
                         if let Some(e) = editor {
@@ -895,7 +897,7 @@ pub fn accept_files(view: &Entity<AgentsView>, session: String, files: Vec<FileS
 
 /// « Rejeter »: nothing changes for the user; these blocks come back only if the agent changes them again.
 pub fn reject_files(view: &Entity<AgentsView>, session: String, files: Vec<FileSummary>, window: &mut Window, cx: &mut App) {
-    report(view.read(cx).project.proposals_reject(session, files.into_iter().map(|f| f.path).collect()), window, cx);
+    report(view.read(cx).project.proposals_reject(session, files.into_iter().map(|f| f.path).collect(), None), window, cx);
 }
 
 /// The status tag of a file of the changes card (« Nouveau », « Supprimé »…).

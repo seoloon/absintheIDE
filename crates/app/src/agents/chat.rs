@@ -261,9 +261,10 @@ impl ConversationPanel {
     }
 }
 
-/// « Voir le diff »: the user's file (left) against the session's copy (right).
+/// « Voir le diff »: the user's file (left) against what the session proposes (right), reviewed block by block.
 pub(super) fn show_diff(s: &SessionInfo, root: &Path, path: &str, window: &mut Window, cx: &mut App) {
-    let (left, right) = (DiffSide::Worktree { path: root.join(path) }, DiffSide::File { path: s.copy.root.join(path) });
+    let right = DiffSide::Agent { session: s.id.0.clone(), rel: path.to_string(), path: s.copy.root.join(path) };
+    let left = DiffSide::Worktree { path: root.join(path) };
     let wb = crate::workbench::of_window(window, cx);
     wb.update(cx, |w, cx| w.open_diff(left, right, window, cx)).ok();
 }

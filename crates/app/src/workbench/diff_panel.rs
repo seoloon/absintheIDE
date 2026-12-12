@@ -1,13 +1,15 @@
 //! « Diff » (jet-01 Git centre): two versions of a file side by side (`MergeView`) or unified, each
 //! side an editor: the working copy editable and bound to the core document (the same text as the file's editor tab),
 //! the others read-only; the changed lines tinted (10 %), the changed text inside them stronger; the blocks one after
-//! the other (▲ ▼), staged, unstaged or rejected one at a time, the whole file from the header.
+//! the other (▲ ▼), staged, unstaged or rejected one at a time, the whole file from the header. An agent's proposal is
+//! reviewed here too: each block accepted or rejected, the last acceptance undone.
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use absinthe_agents::proposals::{plan_take_agent, plan_undo, ApplyPlan, FileProposal, Hunk, HunkId};
 use absinthe_core::document::DocId;
 use absinthe_git::write::GitOp;
 use absinthe_i18n::tr;
@@ -23,8 +25,8 @@ use similar::{Algorithm, DiffOp, TextDiff};
 
 use super::Workbench;
 use crate::editor::EditorPanel;
-use crate::shell::Project;
-use crate::ui::{icon_button, segment, segmented, Side as TipSide, Tipped as _};
+use crate::shell::{AgentsError, Project};
+use crate::ui::{button, icon_button, segment, segmented, Side as TipSide, Tipped as _, Variant};
 
 actions!(diff, [NextChange, PrevChange]);
 
@@ -36,7 +38,9 @@ pub fn bind_keys(cx: &mut App) {
 
 /// One side of a diff (the core's `DiffSide`). `Rev`: `HEAD`, `INDEX`, `:1` / `:2` / `:3` (a conflict's base, ours,
 /// theirs) or a commit, `path` from the repository root (`/`); `Worktree`: the file as the editor has it; `File`: any file;
-/// `Text`: given text (the clipboard).
+/// `Text`: given text (the clipboard); `Agent`: what session `session` proposes for `rel` (`/` from the project root),
+/// the user's text with the blocks left to review applied (`path`: the file in the session's copy, shown for a whole-file
+/// proposal).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum DiffSide {
@@ -44,6 +48,7 @@ pub enum DiffSide {
     Worktree { path: PathBuf },
     File { path: PathBuf },
     Text { label: String, text: String },
+    Agent { session: String, rel: String, path: PathBuf },
 }
 
 impl DiffSide {
@@ -64,7 +69,7 @@ impl DiffSide {
                 r => r.into(),
             },
             Self::Worktree { .. } => tr!("diffSides.working_tree").into(),
-            Self::File { path } => base_name(&path.to_string_lossy()),
+            Self::File { path } | Self::Agent { path, .. } => base_name(&path.to_string_lossy()),
             Self::Text { label, .. } => label.clone(),
         }
     }
@@ -72,7 +77,7 @@ impl DiffSide {
     fn name(&self) -> Option<String> {
         match self {
             Self::Rev { path, .. } => Some(base_name(path)),
-            Self::Worktree { path } | Self::File { path } => Some(base_name(&path.to_string_lossy())),
+            Self::Worktree { path } | Self::File { path } | Self::Agent { path, .. } => Some(base_name(&path.to_string_lossy())),
             Self::Text { .. } => None,
         }
     }
@@ -97,10 +102,12 @@ enum BlockAction {
     Discard,
     Stage,
     Unstage,
+    Accept,
+    Reject,
 }
 
 /// `diffActions`: index ↔ working copy stages (the file, or a block) and discards a block; HEAD ↔ index unstages; any
-/// version ↔ the working copy discards a block.
+/// version ↔ the working copy discards a block; the working copy ↔ an agent's proposal accepts or rejects one.
 fn file_action(l: &DiffSide, r: &DiffSide) -> Option<FileAction> {
     if l.is_rev("INDEX") && matches!(r, DiffSide::Worktree { .. }) {
         Some(FileAction::Stage)
@@ -115,20 +122,37 @@ fn block_actions(l: &DiffSide, r: &DiffSide) -> &'static [BlockAction] {
     match file_action(l, r) {
         Some(FileAction::Stage) => &[BlockAction::Discard, BlockAction::Stage],
         Some(FileAction::Unstage) => &[BlockAction::Unstage],
+        None if matches!((l, r), (DiffSide::Worktree { .. }, DiffSide::Agent { .. })) => &[BlockAction::Reject, BlockAction::Accept],
         None if !matches!(l, DiffSide::Text { .. }) && matches!(r, DiffSide::Worktree { .. }) => &[BlockAction::Discard],
         None => &[],
     }
 }
 
 impl BlockAction {
-    fn label(self) -> SharedString {
+    /// `conflict`: the user changed the agent's block too.
+    fn label(self, conflict: bool) -> SharedString {
         match self {
             Self::Discard => tr!("diffPanel.discard_hunk"),
             Self::Stage => tr!("diffPanel.stage_hunk"),
             Self::Unstage => tr!("diffPanel.unstage_hunk"),
+            Self::Accept if conflict => tr!("diffPanel.take_the_agent_s"),
+            Self::Accept => tr!("diffPanel.accept_hunk"),
+            Self::Reject if conflict => tr!("diffPanel.keep_mine"),
+            Self::Reject => tr!("diffPanel.reject_hunk"),
         }
         .into()
     }
+
+    /// Left of the footer, without a frame: what drops a change.
+    fn quiet(self) -> bool {
+        matches!(self, Self::Discard | Self::Reject)
+    }
+}
+
+/// The core's block a diff block shows (`hunkAt`): the user's lines `a`, an exact match first, else the block they
+/// overlap or touch (an insertion has no lines of its own).
+fn hunk_at<'a>(hunks: &'a [Hunk], a: &Range<usize>) -> Option<&'a Hunk> {
+    hunks.iter().find(|h| h.user_range == *a).or_else(|| hunks.iter().find(|h| h.user_range.start <= a.end && a.start <= h.user_range.end))
 }
 
 /// What a row of the side-by-side view shows: a line of each side (0-based), or one of them and a spacer.
@@ -401,6 +425,15 @@ pub struct DiffPanel {
     focus: FocusHandle,
     /// The panel's width at the last frame: narrow, the header folds.
     width: Rc<Cell<Pixels>>,
+    /// An agent's diff: the session's proposal for the file, as last read (`None`: nothing left to review).
+    // shortcut: read again when the diff loads (opened, a block accepted or rejected, the file changed on disk), not as
+    // the user types here or the agent writes more; follow the document and `AgentEvent::Changes` if that confuses.
+    // Acting on a stale block is safe: the core plans by id on the text now and refuses a conflict.
+    review: Option<FileProposal>,
+    /// The last block accepted here, while « Annuler l'acceptation » can put back what it replaced (`plan_undo`).
+    accepted: Option<ApplyPlan>,
+    /// A block accepted or rejected: the block shown next, once the blocks are read again (the next one takes its place).
+    then_go: Option<usize>,
 }
 
 impl EventEmitter<PanelEvent> for DiffPanel {}
@@ -480,6 +513,9 @@ impl DiffPanel {
             computing: None,
             focus: cx.focus_handle(),
             width: Rc::new(Cell::new(px(1000.))),
+            review: None,
+            accepted: None,
+            then_go: None,
         }
     }
 
@@ -517,16 +553,27 @@ impl DiffPanel {
                         }))
                     })
                 }
-                DiffSide::File { path } => cx.background_spawn(async move { std::fs::read(&path).map(|b| Some((content(b, true), None))).map_err(|e| e.to_string()) }),
+                DiffSide::File { path } | DiffSide::Agent { path, .. } => cx.background_spawn(async move { std::fs::read(&path).map(|b| Some((content(b, true), None))).map_err(|e| e.to_string()) }),
                 DiffSide::Text { text, .. } => Task::ready(Ok(Some((content(text.into_bytes(), true), None)))),
             });
         }
         let r = reads.pop().expect("two sides");
         let l = reads.pop().expect("two sides");
+        let review = self.session().map(|(session, rel)| project.proposal_file(session, rel));
         cx.spawn(async move |this, cx| {
             let (l, r) = (l.await, r.await);
+            let review = match review {
+                Some(r) => r.await.ok().flatten(),
+                None => None,
+            };
             let Ok(window) = this.read_with(cx, |p, _| p.window) else { return };
-            cx.update_window(window, |_, window, cx| drop(this.update(cx, |p, cx| p.loaded(l, r, window, cx)))).ok();
+            cx.update_window(window, |_, window, cx| {
+                drop(this.update(cx, |p, cx| {
+                    p.review = review;
+                    p.loaded(l, r, window, cx);
+                }))
+            })
+            .ok();
         })
         .detach();
     }
@@ -556,8 +603,12 @@ impl DiffPanel {
                 None => next.push(kept[i].take().unwrap_or_else(|| content(Vec::new(), false))),
             }
         }
-        let right = next.pop().expect("two sides");
+        let mut right = next.pop().expect("two sides");
         let left = next.pop().expect("two sides");
+        if let Some(text) = self.proposed(&left, cx) {
+            fresh[1] = Some(text.clone());
+            right = content(text.into_bytes(), true);
+        }
         let binary = left.binary || right.binary;
         let sizes = [left.raw.len(), right.raw.len()];
         self.contents = Some((left, right));
@@ -622,9 +673,17 @@ impl DiffPanel {
     fn recompute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = &self.panes else { return };
         let (a, b) = (p.a.read(cx).value().to_string(), p.b.read(cx).value().to_string());
+        let accepted = self.accepted.clone();
         self.computing = Some(cx.spawn_in(window, async move |this, cx| {
-            let view = cx.background_spawn(async move { compute(a, b) }).await;
-            this.update_in(cx, |this, window, cx| this.apply(Arc::new(view), window, cx)).ok();
+            let (gone, view) = cx.background_spawn(async move { (accepted.filter(|p| plan_undo(p, &a).is_none()), compute(a, b)) }).await;
+            this.update_in(cx, |this, window, cx| {
+                // The accepted block changed since: nothing to undo (unless another was accepted meanwhile).
+                if gone.is_some() && this.accepted == gone {
+                    this.accepted = None;
+                }
+                this.apply(Arc::new(view), window, cx)
+            })
+            .ok();
         }));
     }
 
@@ -660,9 +719,12 @@ impl DiffPanel {
         if self.mode == Mode::Unified {
             self.fill_unified(window, cx);
         }
+        let blocks = self.view.as_ref().map_or(0, |v| v.blocks.len());
         if first {
             // Opens on the first block (jet-01: the block bar acts on it).
             self.reveal(0, 3, window, cx);
+        } else if let Some(n) = self.then_go.take().filter(|_| blocks > 0) {
+            self.go(n.min(blocks - 1), false, window, cx);
         }
         self.refresh_current(cx);
         cx.notify();
@@ -745,6 +807,10 @@ impl DiffPanel {
                 put(p.get(pane_of(i)), &snap.text, window, cx);
             }
             bound.dirty = snap.dirty;
+        }
+        // An agent's proposal is compared to the user's file: read again (a block may now be a conflict), its card too.
+        if let Some((session, _)) = self.session().filter(|_| self.bound[0].as_ref().is_some_and(|b| paths.contains(&b.path))) {
+            self.reviewed(session, cx);
         }
         cx.notify();
     }
@@ -989,7 +1055,156 @@ impl DiffPanel {
         match action {
             BlockAction::Discard => self.discard(window, cx),
             BlockAction::Stage | BlockAction::Unstage => self.block_act(window, cx),
+            BlockAction::Accept => self.accept(window, cx),
+            BlockAction::Reject => self.reject(window, cx),
         }
+    }
+
+    /// An agent's diff: its session and the file's path from the project root.
+    fn session(&self) -> Option<(String, String)> {
+        match &self.right {
+            DiffSide::Agent { session, rel, .. } => Some((session.clone(), rel.clone())),
+            _ => None,
+        }
+    }
+
+    /// An agent's right side: the user's text with every block left to review applied, or the left side's text when
+    /// none is left. `None`: not an agent's diff, or a whole file (the copy's file is shown).
+    fn proposed(&self, left: &Content, cx: &App) -> Option<String> {
+        self.session()?;
+        match &self.review {
+            None => Some(self.panes.as_ref().map_or_else(|| left.raw.clone(), |p| p.a.read(cx).value().to_string())),
+            Some(p @ FileProposal::Text { hunks, user, .. }) => {
+                let ids: Vec<HunkId> = hunks.iter().map(|h| h.id.clone()).collect();
+                plan_take_agent(p, &ids).ok().map(|plan| plan.apply(user))
+            }
+            Some(_) => None,
+        }
+    }
+
+    /// The core's block under the cursor, in an agent's diff.
+    fn hunk(&self, cx: &App) -> Option<&Hunk> {
+        let Some(FileProposal::Text { hunks, .. }) = &self.review else { return None };
+        hunk_at(hunks, &self.view.as_ref()?.blocks.get(self.current(cx)?)?.a)
+    }
+
+    /// « Accepter le bloc », or for a conflict « Prendre celle de l'agent » once the user saw what it replaces.
+    fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some((session, rel)), Some(h)) = (self.session(), self.hunk(cx).cloned()) else { return };
+        if !h.conflict {
+            return self.accept_hunk(session, rel, h.id, false, window, cx);
+        }
+        use crate::ui::dialog::{self, Answer, Confirm};
+        let mine: String = h.user_text.chars().take(400).collect();
+        let c = Confirm {
+            title: tr!("reviewActions.take_the_agent_s_version").into(),
+            body: Some(tr!("reviewActions.you_changed_this_region_since").into()),
+            code: Some(if mine.is_empty() { tr!("reviewActions.nothing").into() } else { mine }),
+            confirm_label: tr!("diffPanel.take_the_agent_s").into(),
+            ..Default::default()
+        };
+        let asked = dialog::confirm(c, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if asked.await == Ok(Answer::Yes) {
+                this.update_in(cx, |this, window, cx| this.accept_hunk(session, rel, h.id, true, window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// The core's plan for block `id` applied to the left side: an edit of the document (Ctrl+Z undoes it, so does
+    /// « Annuler l'acceptation » while the block reads the same). Nothing is changed if the text moved since.
+    fn accept_hunk(&mut self, session: String, rel: String, id: HunkId, take: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else { return };
+        // The core plans on the document's text: what was typed reaches it first.
+        self.sync_left(cx);
+        let accepting = project.proposal_accept(session.clone(), rel.clone(), Some(vec![id]), take);
+        let at = self.current(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let plan = match accepting.await {
+                Ok(Some(plan)) => plan,
+                Ok(None) | Err(AgentsError::AgentConfig(_)) => return,
+                // Refused (the user changed the block since: a conflict now): said, and the proposal read again.
+                Err(AgentsError::Message(e)) => {
+                    return drop(this.update_in(cx, |this, window, cx| {
+                        this.load(cx);
+                        crate::ui::dialog::fail(e, window, cx)
+                    }));
+                }
+            };
+            this.update_in(cx, |this, window, cx| {
+                if !this.put_left(&plan.expect, &plan.apply(&plan.expect), window, cx) {
+                    return crate::ui::dialog::fail(tr!("actions.changed_meanwhile_not_modified", u = rel.as_str()), window, cx);
+                }
+                this.accepted = Some(plan);
+                this.then_go = at;
+                this.reviewed(session, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Rejeter le bloc » (« Garder la mienne » for a conflict): nothing changes for the user; the block comes back only
+    /// if the agent changes it again.
+    fn reject(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some((session, rel)), Some(h), Some(project)) = (self.session(), self.hunk(cx), &self.project) else { return };
+        let rejecting = project.proposals_reject(session, vec![rel], Some(vec![h.id.clone()]));
+        self.then_go = self.current(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let done = rejecting.await;
+            this.update_in(cx, |this, window, cx| match done {
+                Err(AgentsError::Message(e)) => crate::ui::dialog::fail(e, window, cx),
+                _ => this.load(cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// « Annuler l'acceptation »: the text the last acceptance replaced put back, while that block reads the same.
+    // shortcut: only the last acceptance is kept, and moving it (lines typed above) ends it; keep a list that follows
+    // the edits (the old interface's margin marks) if undoing older ones is asked for.
+    fn undo_accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(plan), Some(p), Some((session, _))) = (self.accepted.take(), &self.panes, self.session()) else { return };
+        let now = p.a.read(cx).value().to_string();
+        if let Some(undo) = plan_undo(&plan, &now)
+            && self.put_left(&now, &undo.apply(&now), window, cx)
+        {
+            self.reviewed(session, cx);
+        }
+        cx.notify();
+    }
+
+    /// What is typed on the left side given to its document (and the file's editor tab) now.
+    fn sync_left(&mut self, cx: &mut Context<Self>) {
+        match self.bound[0].as_ref().and_then(Bound::editor) {
+            Some(editor) => editor.update(cx, |e, cx| e.sync_now(cx)),
+            None => self.sync_bound(cx),
+        }
+    }
+
+    /// The left side's text `expect` replaced by `text`, one edit, and given to its document now (the proposals are read
+    /// on it). `false`: the left side no longer reads `expect`.
+    fn put_left(&mut self, expect: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let (Some(p), Some(bound), Some(project)) = (&self.panes, &self.bound[0], &self.project) else { return false };
+        if p.a.read(cx).value() != expect {
+            return false;
+        }
+        put(&p.a, text, window, cx);
+        project.set_text(bound.doc, text);
+        true
+    }
+
+    /// A block accepted or put back: the session's changes said again (its card), then the sides read again.
+    fn reviewed(&mut self, session: String, cx: &mut Context<Self>) {
+        let Some(project) = &self.project else { return };
+        let listing = project.proposals_list(session);
+        cx.spawn(async move |this, cx| {
+            drop(listing.await);
+            this.update(cx, |this, cx| this.load(cx)).ok();
+        })
+        .detach();
     }
 
     /// « Indexer le bloc » / « Désindexer le bloc »: the index's new content, written only if the index is still what
@@ -1030,7 +1245,7 @@ impl DiffPanel {
 
     fn open_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = [&self.right, &self.left].into_iter().find_map(|s| match s {
-            DiffSide::Worktree { path } | DiffSide::File { path } => Some(path.clone()),
+            DiffSide::Worktree { path } | DiffSide::File { path } | DiffSide::Agent { path, .. } => Some(path.clone()),
             _ => None,
         });
         let Some(wb) = self.wb.upgrade() else { return };
@@ -1070,7 +1285,9 @@ impl DiffPanel {
             move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| f(p, window, cx)))
         };
         let none = self.view.as_ref().is_none_or(|v| v.blocks.is_empty());
-        let current = self.current(cx);
+        // In an agent's diff, a block that is not the agent's (the user's own change) has no action.
+        let current = self.current(cx).filter(|_| self.session().is_none() || self.hunk(cx).is_some());
+        let conflict = self.hunk(cx).is_some_and(|h| h.conflict);
         let mut items = vec![
             Entry::item(tr!("diffPanel.cut"), act(Box::new(gi::Cut))).icon(IconName::Scissors).shortcut(keymap::label("cut")).disabled(!editable || !selected),
             Entry::item(tr!("diffPanel.copy"), act(Box::new(gi::Copy))).icon(IconName::Copy).shortcut(keymap::label("copy")).disabled(!selected),
@@ -1083,12 +1300,15 @@ impl DiffPanel {
         ];
         for &a in block_actions(&self.left, &self.right) {
             let me = me.clone();
-            let entry = Entry::item(a.label(), move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.block(a, window, cx)))).disabled(current.is_none());
+            let entry = Entry::item(a.label(conflict), move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.block(a, window, cx)))).disabled(current.is_none());
             items.push(match a {
-                BlockAction::Discard => entry.icon(IconName::Undo2).danger(),
-                BlockAction::Stage => entry.icon(IconName::Plus),
+                BlockAction::Discard | BlockAction::Reject => entry.icon(IconName::Undo2).danger(),
+                BlockAction::Stage | BlockAction::Accept => entry.icon(IconName::Plus),
                 BlockAction::Unstage => entry.icon(IconName::Minus),
             });
+        }
+        if self.session().is_some() {
+            items.push(Entry::item(tr!("diffPanel.undo_accept"), call(Self::undo_accept)).icon(IconName::Undo2).disabled(self.accepted.is_none()));
         }
         if let Some(action) = file_action(&self.left, &self.right) {
             let (file, icon) = match action {
@@ -1295,13 +1515,18 @@ impl Render for DiffPanel {
         };
 
         let blocks_acts = block_actions(&self.left, &self.right);
+        let agent = self.session().is_some();
+        let conflict = self.hunk(cx).is_some_and(|h| h.conflict);
         let footer = (!blocks_acts.is_empty() && !binary).then(|| {
             let label = match current {
+                _ if blocks == 0 && agent => tr!("diffPanel.nothing_left_to_review").to_string(),
                 _ if blocks == 0 => tr!("diffPanel.no_difference").to_string(),
+                Some(c) if agent => tr!("diffPanel.hunk_of", value = c + 1, length = blocks, value2 = if conflict { tr!("diffPanel.conflict_mark") } else { "" }).to_string(),
                 Some(c) => tr!("diffPanel.hunk_of_2", value = c + 1, length = blocks).to_string(),
                 None => absinthe_i18n::trn!("diffPanel.blocks_pick_one", "diffPanel.blocks_pick_other", blocks).to_string(),
             };
-            let (hover, enabled) = (theme.list_hover, current.is_some() && blocks > 0);
+            // In an agent's diff, a block that is not the agent's (the user's own change) has no action.
+            let (hover, enabled) = (theme.list_hover, current.is_some() && blocks > 0 && (!agent || self.hunk(cx).is_some()));
             let fg = theme.foreground;
             h_flex()
                 .flex_shrink_0()
@@ -1313,27 +1538,29 @@ impl Render for DiffPanel {
                 .py_2()
                 .text_size(px(12.))
                 .text_color(muted)
-                .child(label)
-                .child(div().flex_1())
-                .when(blocks_acts.contains(&BlockAction::Discard), |s| {
-                    s.child(
-                        div()
-                            .id("diff-discard")
-                            .flex()
-                            .h_7()
-                            .items_center()
-                            .rounded(px(8.))
-                            .px(px(10.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .when(!enabled, |s| s.opacity(0.5))
-                            .when(enabled, |s| s.hover(move |s| s.bg(hover).text_color(fg)).on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))))
-                            .child(BlockAction::Discard.label()),
-                    )
-                })
-                .children(blocks_acts.iter().copied().find(|a| *a != BlockAction::Discard).map(|primary| {
+                // Narrow, the label gives way to the buttons.
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .when(agent && self.accepted.is_some(), |s| s.child(button("diff-undo-accept", tr!("diffPanel.undo_accept"), Variant::Ghost, true, cx).h_7().px(px(10.)).on_click(cx.listener(|this, _, window, cx| this.undo_accept(window, cx)))))
+                // Nothing left to review: no block buttons.
+                .children(blocks_acts.iter().copied().find(|a| a.quiet() && (blocks > 0 || !agent)).map(|quiet| {
+                    div()
+                        .id("diff-discard")
+                        .flex()
+                        .flex_shrink_0()
+                        .h_7()
+                        .items_center()
+                        .rounded(px(8.))
+                        .px(px(10.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(!enabled, |s| s.opacity(0.5))
+                        .when(enabled, |s| s.hover(move |s| s.bg(hover).text_color(fg)).on_click(cx.listener(move |this, _, window, cx| this.block(quiet, window, cx))))
+                        .child(quiet.label(conflict))
+                }))
+                .children(blocks_acts.iter().copied().find(|a| !a.quiet() && (blocks > 0 || !agent)).map(|primary| {
                     div()
                         .id("diff-block")
                         .flex()
+                        .flex_shrink_0()
                         .h_7()
                         .items_center()
                         .rounded(px(8.))
@@ -1344,8 +1571,8 @@ impl Render for DiffPanel {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(theme.foreground)
                         .when(!enabled, |s| s.opacity(0.5))
-                        .when(enabled, |s| s.hover(move |s| s.bg(hover)).on_click(cx.listener(|this, _, window, cx| this.block_act(window, cx))))
-                        .child(primary.label())
+                        .when(enabled, |s| s.hover(move |s| s.bg(hover)).on_click(cx.listener(move |this, _, window, cx| this.block(primary, window, cx))))
+                        .child(primary.label(conflict))
                 }))
         });
 
@@ -1385,7 +1612,24 @@ impl Render for DiffPanel {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it brings GPUI's own `test` attribute.
-    use super::{compute, narrowed, pads, splice, URow};
+    use super::{compute, hunk_at, narrowed, pads, splice, URow};
+    use absinthe_agents::proposals::{Hunk, HunkId};
+
+    #[test]
+    fn a_diff_block_finds_the_core_block_it_shows() {
+        let hunk = |id: &str, lines: std::ops::Range<usize>| Hunk { id: HunkId(id.into()), base_range: lines.clone(), user_range: lines, user_text: String::new(), agent_text: String::new(), conflict: false };
+        let hunks = [hunk("a", 2..4), hunk("b", 6..6), hunk("c", 6..8)];
+        let at = |a: std::ops::Range<usize>| hunk_at(&hunks, &a).map(|h| h.id.0.as_str());
+        assert_eq!(at(2..4), Some("a"));
+        // The diff split the block: each part is still it.
+        assert_eq!(at(3..4), Some("a"));
+        // An exact match wins over a block it touches.
+        assert_eq!(at(6..8), Some("c"));
+        // An insertion is the block it touches.
+        assert_eq!(at(4..4), Some("a"));
+        // The user's own change, away from the agent's blocks.
+        assert_eq!(at(10..11), None);
+    }
 
     #[test]
     #[allow(clippy::single_range_in_vec_init)]

@@ -12,7 +12,7 @@ use std::time::Duration;
 use absinthe_agents::acp::types::ContentBlock;
 use absinthe_agents::detect::Detection;
 use absinthe_agents::manager::{Choice, ManagerConfig, ManagerEvent, SessionError, SessionManager, SessionOptions};
-use absinthe_agents::proposals::{file_proposal, file_proposals, plan_accept, plan_take_agent, proposal_id, summary, FileProposal, FileSummary, FileTexts, HunkId};
+use absinthe_agents::proposals::{file_proposal, file_proposals, plan_accept, plan_take_agent, proposal_id, summary, ApplyPlan, FileProposal, FileSummary, FileTexts, HunkId};
 use absinthe_agents::repo_config::{self, AgentConfigFile};
 use absinthe_agents::rules::{self, Rule};
 use absinthe_agents::session::{SessionId, SessionInfo};
@@ -531,9 +531,10 @@ impl Project {
     }
 
     /// « Accepter » the blocks `ids` of `path` (`None`: every block but conflicts; `take`: conflicts too, « Prendre
-    /// celle de l'agent »). A text file: its new text, computed on `user` (what the window shows), for the window to put
-    /// in its editor or the core's document. A whole file (created, deleted, renamed, binary): written or trashed now.
-    pub fn proposal_accept(&self, id: String, path: String, ids: Option<Vec<HunkId>>, take: bool) -> impl std::future::Future<Output = Result<Option<(String, String)>, AgentsError>> + use<> {
+    /// celle de l'agent »). A text file: its plan, computed on `user` (what the window shows), for the window to apply
+    /// in its editor or the core's document, and to undo (`plan_undo`). A whole file (created, deleted, renamed,
+    /// binary): written or trashed now.
+    pub fn proposal_accept(&self, id: String, path: String, ids: Option<Vec<HunkId>>, take: bool) -> impl std::future::Future<Output = Result<Option<ApplyPlan>, AgentsError>> + use<> {
         self.with_manager(false, move |shell, _| async move {
             let sid = SessionId(id);
             let (info, found, sides) = shell.proposals_of(&sid, None).await?;
@@ -557,7 +558,7 @@ impl Project {
                     let base = sides.iter().find(|(q, ..)| q == path).map(|(_, b, a)| (b.clone(), a.clone())).unwrap_or_default();
                     let proposal = file_proposal(path, base.0.as_deref(), base.1.as_deref(), Some(user.as_bytes()), &shell.agents().rejected(&sid)).ok_or_else(|| tr!("rs.app.apply.nothing_left_to_accept_read", path = path))?;
                     let plan = if take { plan_take_agent(&proposal, &ids) } else { plan_accept(&proposal, &ids) }.map_err(|e| format!("{path} : {e}"))?;
-                    return Ok(Some((plan.expect.clone(), plan.apply(&plan.expect))));
+                    return Ok(Some(plan));
                 }
                 FileProposal::Created { path, .. } => vec![write(path)?],
                 FileProposal::Deleted { path, .. } => vec![(root.join(path), None)],
@@ -591,7 +592,7 @@ impl Project {
 
     /// « Rejeter »: nothing changes for the user; these blocks (every block of `paths` when `ids` is `None`) stay hidden
     /// until the agent changes them again.
-    pub fn proposals_reject(&self, id: String, paths: Vec<String>) -> impl std::future::Future<Output = Result<(), AgentsError>> + use<> {
+    pub fn proposals_reject(&self, id: String, paths: Vec<String>, ids: Option<Vec<HunkId>>) -> impl std::future::Future<Output = Result<(), AgentsError>> + use<> {
         self.with_manager(false, move |shell, _| async move {
             let sid = SessionId(id);
             let (_, found, _) = shell.proposals_of(&sid, None).await?;
@@ -602,6 +603,7 @@ impl Project {
                     FileProposal::Text { hunks, .. } => hunks.iter().map(|h| h.id.clone()).collect(),
                     p => proposal_id(p).cloned().into_iter().collect::<Vec<_>>(),
                 })
+                .filter(|h| ids.as_ref().is_none_or(|ids| ids.contains(h)))
                 .collect();
             let agents = shell.agents();
             agents.rejected(&sid);
