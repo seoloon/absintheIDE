@@ -1,6 +1,7 @@
 //! cscl-ui `Menu`: one engine for right-click menus and « ⋯ » dropdowns. Icons, section labels, checkboxes, disabled and
-//! danger items, one level of submenus (opened on hover after a grace delay), the shortcut as a keycap; ↑/↓ move, → opens a
-//! submenu, ← and Escape close it, Enter runs. Closes on Escape, a click outside, or once an item ran.
+//! danger items, submenus at any depth (opened on hover, after a grace delay when another is open), the shortcut as a
+//! keycap; ↑/↓ move, → opens a submenu, ← and Escape close it, Enter runs. Closes on Escape, a click outside, or once an
+//! item ran.
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -106,13 +107,13 @@ const SUBMENU_GRACE: Duration = Duration::from_millis(300);
 pub struct Menu {
     items: Vec<Entry>,
     focus: FocusHandle,
-    /// The row the keyboard is on (none until ↑/↓: the menu takes the focus, not its first item).
-    selected: Option<usize>,
-    /// The open submenu, and the row the keyboard is on inside it.
-    open: Option<usize>,
-    sub_selected: Option<usize>,
-    /// A submenu change waiting out the grace delay.
-    pending: Option<Task<()>>,
+    /// The open submenus, from the menu down: each one's row in the list above it.
+    open: Vec<usize>,
+    /// The row the keyboard is on at each depth (`open.len() + 1` of them; none until ↑/↓: the menu takes the focus,
+    /// not its first item). The keyboard moves in the deepest list that has one.
+    sel: Vec<Option<usize>>,
+    /// A submenu change waiting out the grace delay: the submenus it opens.
+    pending: Option<(Vec<usize>, Task<()>)>,
 }
 
 impl EventEmitter<DismissEvent> for Menu {}
@@ -123,11 +124,19 @@ impl Focusable for Menu {
     }
 }
 
+/// The list shown at the end of `path` (rows of submenus, from `items`).
+fn list_at<'a>(items: &'a [Entry], path: &[usize]) -> &'a [Entry] {
+    path.iter().fold(items, |list, &i| match list.get(i) {
+        Some(Entry::Submenu { items, .. }) => items,
+        _ => list,
+    })
+}
+
 impl Menu {
     pub fn new(items: Vec<Entry>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Self { items, focus, selected: None, open: None, sub_selected: None, pending: None }
+        Self { items, focus, open: Vec::new(), sel: vec![None], pending: None }
     }
 
     fn dismiss(&mut self, cx: &mut Context<Self>) {
@@ -143,62 +152,95 @@ impl Menu {
         run(window, cx);
     }
 
-    /// The list the keyboard moves in: the open submenu's when the keyboard entered it.
+    /// These submenus open; the keyboard rows of the lists that stay are kept.
+    fn set_open(&mut self, path: Vec<usize>, cx: &mut Context<Self>) {
+        let same = self.open.iter().zip(&path).take_while(|(a, b)| a == b).count();
+        self.sel.truncate(same + 1);
+        self.sel.resize(path.len() + 1, None);
+        self.open = path;
+        self.pending = None;
+        cx.notify();
+    }
+
+    /// The depth the keyboard is at: the deepest list with a row chosen.
+    fn depth(&self) -> usize {
+        self.sel.iter().rposition(Option::is_some).unwrap_or(0)
+    }
+
+    /// ↑/↓ in the keyboard's list; a submenu opened below it closes.
     fn step(&mut self, down: bool, cx: &mut Context<Self>) {
-        let (list, at) = match (self.open, self.sub_selected) {
-            (Some(i), Some(_)) => match &self.items[i] {
-                Entry::Submenu { items, .. } => (items.clone(), &mut self.sub_selected),
-                _ => return,
-            },
-            _ => (self.items.clone(), &mut self.selected),
-        };
+        let d = self.depth();
+        if self.open.len() > d {
+            self.set_open(self.open[..d].to_vec(), cx);
+        }
+        let list = list_at(&self.items, &self.open[..d]);
         let enabled: Vec<usize> = list.iter().enumerate().filter(|(_, e)| e.enabled()).map(|(i, _)| i).collect();
         if enabled.is_empty() {
             return;
         }
-        let pos = at.and_then(|a| enabled.iter().position(|i| *i == a));
+        let pos = self.sel[d].and_then(|a| enabled.iter().position(|i| *i == a));
         let next = match (pos, down) {
             (None, true) => 0,
             (None, false) => enabled.len() - 1,
             (Some(p), true) => (p + 1) % enabled.len(),
             (Some(p), false) => (p + enabled.len() - 1) % enabled.len(),
         };
-        *at = Some(enabled[next]);
+        self.sel[d] = Some(enabled[next]);
         cx.notify();
     }
 
-    fn hover(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let submenu = matches!(self.items[ix], Entry::Submenu { .. });
-        let target = submenu.then_some(ix);
+    /// → (or Enter on a submenu): the keyboard's submenu opens, on its first row.
+    fn enter(&mut self, cx: &mut Context<Self>) {
+        let d = self.depth();
+        let Some(i) = self.sel[d].filter(|&i| matches!(list_at(&self.items, &self.open[..d]).get(i), Some(Entry::Submenu { .. }))) else { return };
+        let mut path = self.open[..d].to_vec();
+        path.push(i);
+        let first = list_at(&self.items, &path).iter().position(Entry::enabled);
+        self.set_open(path, cx);
+        self.sel[d + 1] = first;
+    }
+
+    /// ← (or Escape in a submenu): the keyboard's submenu closes. `false`: the keyboard was in the menu itself.
+    fn leave(&mut self, cx: &mut Context<Self>) -> bool {
+        let d = self.depth();
+        self.set_open(self.open[..d.saturating_sub(1)].to_vec(), cx);
+        d > 0
+    }
+
+    /// The pointer on row `ix` of the list at `depth`: its submenu opens, and the one open beside it closes; after a
+    /// grace delay when one is open (a diagonal move toward it crosses a sibling).
+    fn hover(&mut self, depth: usize, ix: usize, cx: &mut Context<Self>) {
+        let mut target = self.open[..depth.min(self.open.len())].to_vec();
+        if matches!(list_at(&self.items, &target).get(ix), Some(Entry::Submenu { .. })) {
+            target.push(ix);
+        }
         if self.open == target {
             self.pending = None;
             return;
         }
-        if self.open.is_none() {
-            self.open = target;
-            self.sub_selected = None;
-            cx.notify();
-            return;
+        if self.open.len() <= depth {
+            return self.set_open(target, cx);
         }
-        self.pending = Some(cx.spawn(async move |this, cx| {
+        let later = target.clone();
+        self.pending = Some((target, cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SUBMENU_GRACE).await;
-            this.update(cx, |this, cx| {
-                this.open = target;
-                this.sub_selected = None;
-                cx.notify();
-            })
-            .ok();
-        }));
+            this.update(cx, |this, cx| this.set_open(later, cx)).ok();
+        })));
     }
 
-    fn rows(&self, items: &[Entry], selected: Option<usize>, sub: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// The rows of the list at `depth`, the open submenu's panel beside its row.
+    fn rows(&self, items: &[Entry], depth: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let has_check = items.iter().any(|e| matches!(e, Entry::Check { .. }));
+        let selected = self.sel.get(depth).copied().flatten();
+        let id = |kind: &str, ix: usize| ElementId::NamedInteger(format!("{kind}-{depth}").into(), ix as u64);
         items
             .iter()
             .enumerate()
             .map(|(ix, entry)| {
-                let row = |id: ElementId, disabled: bool, danger: bool, on: bool| {
+                let hovered = cx.listener(move |this, on: &bool, _, cx| if *on { this.hover(depth, ix, cx) });
+                let theme = &theme;
+                let row = move |id: ElementId, disabled: bool, danger: bool, on: bool| {
                     let (hover, danger_bg) = (theme.list_hover, theme.danger.opacity(0.1));
                     h_flex()
                         .id(id)
@@ -214,51 +256,60 @@ impl Menu {
                         .when(disabled, |s| s.opacity(0.5))
                         .when(on && !disabled, |s| s.bg(hover))
                         .when(!disabled, |s| s.hover(move |s| s.bg(if danger { danger_bg } else { hover })))
+                        .on_hover(hovered)
                 };
                 match entry {
                     Entry::Separator => div().my_1().h(px(1.)).bg(theme.border).into_any_element(),
                     Entry::Label(text) => div().px_3().pb_1().pt(px(6.)).text_size(px(12.)).line_height(px(16.)).text_color(theme.muted_foreground).child(text.clone()).into_any_element(),
                     Entry::Item { icon: i, svg: path, label, shortcut, disabled, danger, .. } => {
                         let entry = entry.clone();
-                        row(ElementId::NamedInteger(if sub { "sub".into() } else { "item".into() }, ix as u64), *disabled, *danger, selected == Some(ix))
+                        row(id("item", ix), *disabled, *danger, selected == Some(ix))
                             .when(has_check, |s| s.child(div().w_3().flex_shrink_0()))
                             .when_some(*i, |s, i| s.child(icon(i, 14.).flex_shrink_0().text_color(if *danger { theme.danger } else { theme.muted_foreground })))
                             .when_some(*path, |s, p| s.child(svg().path(p).size(px(14.)).flex_shrink_0().text_color(if *danger { theme.danger } else { theme.muted_foreground })))
                             .child(div().min_w_0().truncate().when(shortcut.is_some(), |s| s.flex_1()).child(label.clone()))
                             .when_some(shortcut.clone(), |s, k| s.child(div().ml_4().flex_shrink_0().child(kbd(k, cx))))
-                            .when(!sub, |s| s.on_hover(cx.listener(move |this, on: &bool, _, cx| if *on { this.hover(ix, cx) })))
                             .on_click(cx.listener(move |this, _, window, cx| this.run(&entry, window, cx)))
                             .into_any_element()
                     }
                     Entry::Check { label, checked, disabled, .. } => {
                         let entry = entry.clone();
-                        row(ElementId::NamedInteger(if sub { "sub".into() } else { "item".into() }, ix as u64), *disabled, false, selected == Some(ix))
+                        row(id("item", ix), *disabled, false, selected == Some(ix))
                             .child(div().w_3().flex_shrink_0().text_color(theme.primary).when(*checked, |s| s.child(icon(IconName::Check, 12.))))
                             .child(div().min_w_0().truncate().child(label.clone()))
-                            .when(!sub, |s| s.on_hover(cx.listener(move |this, on: &bool, _, cx| if *on { this.hover(ix, cx) })))
                             .on_click(cx.listener(move |this, _, window, cx| this.run(&entry, window, cx)))
                             .into_any_element()
                     }
                     Entry::Submenu { icon: i, label, items } => {
-                        let open = self.open == Some(ix);
+                        let open = self.open.get(depth) == Some(&ix);
+                        let path: Vec<usize> = self.open[..depth.min(self.open.len())].iter().copied().chain([ix]).collect();
+                        let kept = path.clone();
                         let panel = open.then(|| {
-                            let rows = self.rows(items, self.sub_selected, true, cx);
-                            Self::panel(cx).absolute().top(px(-5.)).left_full().ml_1().min_w(px(180.)).children(rows)
+                            let rows = self.rows(items, depth + 1, cx);
+                            Self::panel(cx)
+                                .id(id("panel", ix))
+                                .absolute()
+                                .top(px(-5.))
+                                .left_full()
+                                .ml_1()
+                                .min_w(px(180.))
+                                // The pointer reached it: it stays (a sibling crossed on the way asked to close it).
+                                .on_hover(cx.listener(move |this, on: &bool, _, _| {
+                                    if *on && this.pending.as_ref().is_some_and(|(target, _)| !target.starts_with(&kept)) {
+                                        this.pending = None;
+                                    }
+                                }))
+                                .children(rows)
                         });
                         div()
                             .relative()
                             .child(
-                                row(ElementId::NamedInteger("submenu".into(), ix as u64), false, false, open || selected == Some(ix))
+                                row(id("submenu", ix), false, false, open || selected == Some(ix))
                                     .when(has_check, |s| s.child(div().w_3().flex_shrink_0()))
                                     .when_some(*i, |s, i| s.child(icon(i, 14.).flex_shrink_0().text_color(theme.muted_foreground)))
                                     .child(div().flex_1().min_w_0().truncate().child(label.clone()))
                                     .child(icon(IconName::ChevronRight, 12.).flex_shrink_0().text_color(theme.muted_foreground))
-                                    .on_hover(cx.listener(move |this, on: &bool, _, cx| if *on { this.hover(ix, cx) }))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.pending = None;
-                                        this.open = Some(ix);
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(move |this, _, _, cx| this.set_open(path.clone(), cx))),
                             )
                             .children(panel)
                             .into_any_element()
@@ -285,7 +336,7 @@ impl Menu {
 impl Render for Menu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let items = self.items.clone();
-        let rows = self.rows(&items, self.selected, false, cx);
+        let rows = self.rows(&items, 0, cx);
         Self::panel(cx)
             .id("menu")
             .key_context("AbMenu")
@@ -295,40 +346,17 @@ impl Render for Menu {
             .on_action(cx.listener(|this, _: &Up, _, cx| this.step(false, cx)))
             .on_action(cx.listener(|this, _: &Down, _, cx| this.step(true, cx)))
             .on_action(cx.listener(|this, _: &Cancel, _, cx| {
-                if this.sub_selected.is_some() {
-                    this.sub_selected = None;
-                    this.open = None;
-                    cx.notify();
-                } else {
+                if !this.leave(cx) {
                     this.dismiss(cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &CloseSub, _, cx| {
-                this.sub_selected = None;
-                this.open = None;
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &OpenSub, _, cx| {
-                if let Some(i) = this.selected.filter(|i| matches!(this.items[*i], Entry::Submenu { .. })) {
-                    this.open = Some(i);
-                    this.sub_selected = None;
-                    this.step(true, cx);
-                }
-            }))
+            .on_action(cx.listener(|this, _: &CloseSub, _, cx| _ = this.leave(cx)))
+            .on_action(cx.listener(|this, _: &OpenSub, _, cx| this.enter(cx)))
             .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                let entry = match (this.open, this.sub_selected, this.selected) {
-                    (Some(i), Some(j), _) => match &this.items[i] {
-                        Entry::Submenu { items, .. } => items.get(j).cloned(),
-                        _ => None,
-                    },
-                    (_, _, Some(i)) => this.items.get(i).cloned(),
-                    _ => None,
-                };
+                let d = this.depth();
+                let entry = this.sel[d].and_then(|i| list_at(&this.items, &this.open[..d]).get(i).cloned());
                 match entry {
-                    Some(Entry::Submenu { .. }) => {
-                        this.open = this.selected;
-                        this.step(true, cx);
-                    }
+                    Some(Entry::Submenu { .. }) => this.enter(cx),
                     Some(e) => this.run(&e, window, cx),
                     None => {}
                 }
@@ -464,4 +492,20 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .child(menu);
     // Above the modals (19) and dialogs (20): a menu opens from them too (a select, a field's suggestions).
     Some(deferred(backdrop).with_priority(30))
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: it brings GPUI's own `test` attribute.
+    use super::{list_at, Entry};
+
+    #[test]
+    fn a_path_of_open_submenus_leads_to_the_list_shown() {
+        let leaf = |l: &str| Entry::item(l.to_string(), |_, _| {});
+        let items = vec![leaf("a"), Entry::submenu("origin/", None, vec![Entry::submenu("main", None, vec![leaf("switch"), leaf("delete")]), leaf("dev")])];
+        let labels = |l: &[Entry]| l.iter().map(|e| match e { Entry::Item { label, .. } | Entry::Submenu { label, .. } => label.to_string(), _ => String::new() }).collect::<Vec<_>>();
+        assert_eq!(labels(list_at(&items, &[])), ["a", "origin/"]);
+        assert_eq!(labels(list_at(&items, &[1])), ["main", "dev"]);
+        assert_eq!(labels(list_at(&items, &[1, 0])), ["switch", "delete"]);
+    }
 }
