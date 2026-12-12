@@ -1,17 +1,39 @@
 # Getting started
 
-Absinthe is a desktop IDE published by Seoloon, for Windows and macOS. The interface is in English and French.
+Absinthe is a desktop IDE for Windows and macOS, published by Seoloon. It is a native application: it has no browser
+inside and needs nothing else to run.
 
 ## Installing
 
-Run the installer. Absinthe is not code-signed yet:
+Take the installer from the *Releases* page of the project on GitHub and run it. Absinthe is not signed by Microsoft or
+Apple yet, so your system warns you the first time:
 
-- **Windows**: SmartScreen may warn you. Choose *More info*, then *Run anyway*.
-- **macOS**: Gatekeeper may block the first launch. Right-click the app, then *Open*.
+- **Windows**: SmartScreen may stop the installer. Choose *More info*, then *Run anyway*. It installs for your account
+  only and asks for no administrator rights.
+- **macOS**: drag Absinthe to *Applications*. Gatekeeper may block the first launch: right-click the app, then *Open*.
 
-## First steps
+Git is used for everything about repositories. If it is missing, the Git panel offers to install it.
 
-- Open a folder from the home screen, or clone a repository.
-- `Ctrl+K` opens the command palette: every action is there. `F1` opens this guide.
-- A project you have not trusted yet opens in restricted mode: nothing from the project is run.
-- Shortcuts can be changed in *Settings*. The interface speaks English or French: *Settings › General › Language*.
+## Your first project
+
+1. On the home screen, choose *Open a folder*, *Clone a repository* or *Connect over SSH*. Your recent projects are
+   listed there too, and you can group them in folders.
+2. If you have never opened this folder, Absinthe opens it in **restricted mode**: nothing from the project runs. Read
+   it, then choose *Trust* in the banner when you are ready.
+3. Press `Ctrl+K` (`⌘K` on macOS) and type what you want: a file, a command, a script, another project.
+
+`F1` opens this guide, even without a network.
+
+## Restricted mode
+
+Opening a folder can be enough to run its code: language servers load its settings, build scripts run, Git calls its
+hooks. A project you have not trusted therefore opens without language servers that run project code, Git, tasks,
+debugging, dependencies or agents. You can still read, search and edit it.
+
+*Trust* allows this project. *Trust the parent folder* allows every project in it. The list of trusted folders is in
+*Settings › Security*, where you can take them back.
+
+## Language and theme
+
+The interface is in English and French, light and dark: *Settings › General*. On Windows, *Interface size* enlarges or
+shrinks the whole IDE, from half to twice its size.

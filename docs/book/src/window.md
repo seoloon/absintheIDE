@@ -1,0 +1,43 @@
+# The window
+
+## Finding your way
+
+- The **title bar** holds the project, the branch, the search box, the run button and the layout switch. You can drag the
+  window by any empty part of it.
+- The **bar on the left** opens the panels: Explorer, Search, Git, Dependencies, Databases, Docker, Next.js routes, Run and
+  debug, a new terminal, Agents and the settings.
+- The **status bar** shows the branch with the commits to push and pull, the state of the language servers, the problems,
+  the memory used and, when there is one, the update ready to install.
+
+## The palette
+
+`Ctrl+K` searches everything at once. Its first character narrows it:
+
+| Type | To find |
+|---|---|
+| nothing | files, commands, scripts and projects |
+| `>` | commands only (`Ctrl+Shift+P`) |
+| `@` | symbols of the project (functions, types…) |
+| `:` | a line of the current file (`Ctrl+G`) |
+
+`Ctrl+P` opens it on files. Right-click a result for what else you can do with it: open to the side, open in a new
+window, copy its path, open a terminal in its folder.
+
+Every command of the IDE is in the palette, with its shortcut beside it.
+
+## Arranging panels
+
+Every panel is a tab, and nothing is locked in place:
+
+- drag a tab to another group, or to the edge of one to split it;
+- right-click it and choose *Detach to a new window*, or *Send to window…* when another one is open;
+- *Maximize panel* hides the others, *Restore panel* brings them back.
+
+Each project keeps its layout. *Reset layout*, in the palette, goes back to the default one. The **Code** and **Agents**
+layouts, in the title bar, switch between your editors and the agents' conversations.
+
+## Windows
+
+`Ctrl+Shift+N` opens another window on the same project: what you type in one shows in the other at once. When you open
+a different project, choose between this window and a new one.
+Closing a window with unsaved files or a running command asks first.

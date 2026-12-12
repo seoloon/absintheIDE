@@ -1,6 +1,6 @@
 //! The palette's file list (conception phase 3 §5): every file of the project, walked with the search's rules
 //! (`walk_builder`: the palette and « Rechercher » agree on which files exist), kept up to date from the watcher's
-//! changes, matched by `nucleo-matcher` in the core (100 000 paths do not cross the IPC at each keystroke).
+//! changes, matched by `nucleo-matcher` off the main thread.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

@@ -2145,7 +2145,7 @@
   "variablesPanel.loading": "Chargement…",
   "variablesPanel.variables_show_when_the_program": "Les variables s’affichent quand le programme est arrêté.",
   "workbench.cannot_open_the_file": "Impossible d'ouvrir le fichier",
-  "workbench.open_a_file_from_the": "Ouvrez un fichier depuis l’arborescence. Glissez un onglet vers une autre fenêtre ou sur le bureau pour le détacher ; clic droit sur un onglet pour l’envoyer vers une autre fenêtre.",
+  "workbench.open_a_file_from_the": "Ouvrez un fichier depuis l’arborescence. Glissez un onglet pour disposer les panneaux ; un clic droit dessus lui donne sa propre fenêtre.",
   "workbench.quit_absinthe_anyway": "Quitter Absinthe quand même ?",
   "worktreeList.a_new_branch_checked_out": "Une nouvelle branche, extraite dans un dossier à côté du dépôt.",
   "worktreeList.add": "Ajouter",

@@ -7,7 +7,8 @@ les fichiers de l'updater.
 
 - Clé privée et phrase secrète : `D:\DEV\_release-keys\absinthe-updater.key` et `.password` (hors dépôt). **À copier dans le
   gestionnaire de mots de passe et en sauvegarde hors ligne** : sans elle, aucune installation existante ne peut plus se
-  mettre à jour (réinstallation manuelle). La clé publique est dans `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`).
+  mettre à jour (réinstallation manuelle). La clé publique est dans `crates/app/tauri.conf.json` (`plugins.updater.pubkey`) et `crates/app/src/shell/update.rs` (un test vérifie que
+  c'est la même).
 - Sur chaque machine de build : copier `.env.example` en `.env` à la racine (ignoré par Git) et y mettre
   `TAURI_SIGNING_PRIVATE_KEY` (contenu du fichier `.key`, ou son chemin) et `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
   Les scripts `release:*` le lisent seuls ; une vraie variable d'environnement prime.
@@ -40,26 +41,20 @@ dans `<données>/updates/` : il survit à une fermeture (reproposé à la vérif
 au lancement suivant, « La mise à jour vers X n'a pas abouti » + « Relancer l'installation ».
 
 URL du canal : `https://github.com/seoloon/absintheIDE/releases/download/updates/{stable,beta}.json`, remplaçable par
-`ABSINTHE_UPDATE_BASE_URL` (variable d'environnement au lancement, ou au build). Les versions de développement
-(`tauri dev`) ne vérifient pas, sauf si cette variable est définie.
+`ABSINTHE_UPDATE_BASE_URL` (variable d'environnement au lancement). Un build de debug ne vérifie pas, sauf si cette variable est définie ; il
+accepte aussi `ABSINTHE_UPDATE_PUBKEY` à la place de la clé publique, pour un essai avec une clé jetable.
 
-## App GPUI (branche `migration-gpui`)
+## Essayer un installateur
 
-`pnpm build:gpui` fabrique l'installateur Windows **non signé**, à essayer sur sa machine :
-`<target>/release/bundle/nsis/Absinthe GPUI_<version>_x64-setup.exe`. Il s'installe **à côté** d'Absinthe, sous le nom
-« Absinthe GPUI », avec son propre dossier de données (`%APPDATA%\com.seoloon.absinthe.gpui`). Le CLI Tauri ne sert qu'à
-empaqueter (`crates/app/tauri.conf.json`) : l'app n'utilise pas Tauri.
+`pnpm build` fabrique l'installateur de cette machine, **non signé** et sans lire la clé : sous Windows
+`<target>/release/bundle/nsis/Absinthe_<version>_x64-setup.exe`, sous macOS `<target>/<architecture>/release/bundle/dmg/`.
+Il remplace l'Absinthe installée.
 
-Pour la publier avec une version : `node scripts/release/gpui.mjs --release` entre `release:build` et `release:publish`
-(mêmes refus que `release:build`, signature, fragment `latest-windows-x86_64-gpui.json`), puis
-`node scripts/release/upload.mjs <version>`. Sans ce passage, rien ne change dans la publication.
+L'empaqueteur est le CLI de Tauri (`crates/app/tauri.conf.json`, lancé depuis `crates/app`) ; l'application n'utilise pas
+Tauri. Chaque paquet n'emporte que les serveurs de sa plateforme.
 
-Même canal, même clé, mêmes règles de signature (version signée exigée), mais l'app GPUI ne lit que sa propre entrée de
-plateforme, `windows-x86_64-gpui` : elle n'installe jamais l'app Tauri. Tant qu'aucune version ne la contient, elle répond
-que la dernière version n'est pas publiée pour cette plateforme. `ABSINTHE_UPDATE_PUBKEY` remplace la clé publique, en
-build de debug seulement.
+## Passage depuis 0.1.0-beta.3
 
-À la bascule, pour que les installations Tauri passent à l'app GPUI : dans `crates/app/tauri.conf.json`, `productName`
-« Absinthe » et l'identifiant `com.seoloon.absinthe` (l'installateur remplace alors `absinthe.exe`), et publier ce même
-installateur aussi sous l'entrée `windows-x86_64-nsis`. Le dossier de données et le trousseau de l'app doivent changer en
-même temps (`data_dir`, `secrets_service`).
+La beta.3 était la dernière version faite avec Tauri. L'identifiant, le dossier de données, le trousseau, le canal, la clé et
+les entrées de plateforme (`windows-x86_64-nsis`, `darwin-aarch64`, `darwin-x86_64`) n'ont pas changé : elle passe à la
+suivante par la mise à jour habituelle. À essayer avant la première publication (`docs/a-faire.md`).

@@ -5,7 +5,7 @@ A plugin is a folder with an `absinthe-plugin.toml`. Four working examples are i
 | Example | Shows |
 |---|---|
 | `night-theme` | a theme, no code |
-| `lua-language` | colouring, snippets, a language server, a terminal command, a menu entry and a shortcut |
+| `lua-language` | a language, its server, a terminal command, a menu entry and a shortcut |
 | `word-count` | WebAssembly code reading the current document |
 | `notes-panel` | a panel of its own: a view, the user's input, the code's answer |
 
@@ -53,10 +53,9 @@ Unknown keys are refused. Command ids start with your plugin id.
 - **Languages**: `[[language]]` (`id`, `extensions`, optional `highlight`) and `[[server]]` (`id`, `command`,
   `languages`, `root_markers`). `command` must be listed in `permissions.process`. A plugin cannot replace a built-in
   or user entry.
-  `highlight` names one of the bundled colouring modes: `clojure`, `cmake`, `crystal`, `d`, `diff`, `dockerfile`,
-  `erlang`, `fortran`, `go`, `groovy`, `haskell`, `julia`, `lua`, `nginx`, `pascal`, `perl`, `powershell`,
-  `properties`, `protobuf`, `python`, `r`, `ruby`, `shell`, `swift`.
-- **Snippets**: the VS Code snippet file format (`prefix`, `body`, `description`), offered with completions.
+  `highlight` is checked but not used yet: a file is coloured when the editor knows its extension.
+- **Snippets**: the VS Code snippet file format (`prefix`, `body`, `description`). They are read and checked, but the
+  editor does not offer them yet.
 - **Terminal commands** run in a visible terminal, in a trusted project. `${file}`, `${projectRoot}` and
   `${selection}` are each passed as one argument.
 - **Menus**: `where` is `editor`, `editor-tab`, `explorer` or `problems`; `when` is optional (`language:<id>`).
@@ -129,12 +128,11 @@ one shown, `none` leaves it as it is. `post-to-panel(panel, view)` replaces the 
 Every event also carries `"values"`: the text of each input, by id. The IDE keeps what the user types, per plugin and
 panel, across restarts: an `input` without `value` shows the kept text, one with `value` replaces it. A view that
 cannot be read (unknown element or field, rows nested deeper than 8, more than 2,000 elements) shows one error
-line in the panel and is written to the plugin's journal.
+line in the panel and is written to the plugin's log.
 
 ## Trying and sharing
 
-What your code logs, what it was refused and why it stopped are in its journal: *Settings › Plugins › Journal*
-(*Settings › Plugins*).
+What your code logs, what it was refused and why it stopped are in its log: *Settings › Plugins › Log*.
 
 Load your folder with *Load a folder (development)*. To share it, from the Absinthe repository:
 

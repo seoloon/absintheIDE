@@ -3,6 +3,10 @@
 Date : 2026-12-02 · Canvas source : https://claude.ai/artifact/NegGynQeXog335XBCf5mXq (pages « Interface » et « Identité de marque »)
 Références : `docs/cahier-des-charges.md`, cscl-ui v2.1.0.
 
+> Écrit pour l'interface web d'origine. Les maquettes, mesures, couleurs et textes font toujours foi ; les composants nommés
+> ici (cscl-ui, dockview, CodeMirror, xterm.js) ont été redessinés avec GPUI (ADR 0012) : voir `crates/app/src/ui` et
+> `crates/app/src/style.rs`.
+
 Ce dossier est la référence visuelle d'AbsintheIDE pour Claude Code. Toutes les maquettes sont en anglais, la langue de l'interface. Il décrit **à quoi l'interface doit ressembler**, pas comment elle est codée : les maquettes sont statiques et leur contenu (fichiers, commits, sessions, chiffres) est fictif.
 
 ## Comment s'en servir
@@ -72,7 +76,7 @@ Phase 1 (projets récents, ouvrir dans cette fenêtre ou une nouvelle) et phase 
 
 | Fichier | Usage |
 |---|---|
-| `assets/app-icon/app-icon-1024.png` | Source des icônes Tauri : `pnpm tauri icon docs/design/jet-01/assets/app-icon/app-icon-1024.png` |
+| `assets/app-icon/app-icon-1024.png` | Source des icônes de l'application (`crates/app/assets/brand/icon.ico` et `.icns`) |
 | `assets/app-icon/app-icon.svg`, `app-icon-light.svg` | Icône vectorielle sombre / claire |
 | `assets/app-icon/app-icon-small.svg`, `favicon.svg` | Petites tailles (version pleine) |
 | `assets/logo/mark-currentcolor.svg` | Signe en `currentColor` avec goutte `var(--color-accent)`, à intégrer dans l'UI (barre de titre, accueil) |

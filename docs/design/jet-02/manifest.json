@@ -83,6 +83,5 @@
       "default": false
     }
   ],
-  "preview": "preview/overview.png",
-  "tauri_config": "tauri.bundle.json"
+  "preview": "preview/overview.png"
 }

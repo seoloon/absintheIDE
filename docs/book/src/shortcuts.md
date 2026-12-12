@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-The names are those of the interface in English. Change them in *Settings › Shortcuts* or `keybindings.json`.
+The default shortcuts, under their names in the interface. Change them in *Settings › Shortcuts*.
 
 ## Everywhere
 

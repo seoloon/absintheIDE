@@ -2145,7 +2145,7 @@
   "variablesPanel.loading": "Loading…",
   "variablesPanel.variables_show_when_the_program": "Variables show when the program is stopped.",
   "workbench.cannot_open_the_file": "Cannot open the file",
-  "workbench.open_a_file_from_the": "Open a file from the tree. Drag a tab to another window or to the desktop to detach it; right-click a tab to send it to another window.",
+  "workbench.open_a_file_from_the": "Open a file from the tree. Drag a tab to arrange the panels; right-click it to give it a window of its own.",
   "workbench.quit_absinthe_anyway": "Quit Absinthe anyway?",
   "worktreeList.a_new_branch_checked_out": "A new branch, checked out in a folder next to the repository.",
   "worktreeList.add": "Add",

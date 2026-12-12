@@ -1,9 +1,15 @@
 # Privacy
 
-Absinthe has no telemetry and sends no crash report.
+Absinthe has no telemetry, no account, and sends no crash report.
 
-The only request it makes on its own is the **update check** (GitHub, and the plugin indexes you added), which you can turn off.
+On its own it makes one kind of request: the **update check**, once a day, to GitHub and to the plugin indexes you added.
+You can turn it off in *Settings › Updates*. If you set *Fetch automatically* for Git, it also fetches your repositories.
 
-Other network traffic follows from something you use: installing a language module, Git remotes, the Dependencies
-panel (package registries), AI agents and their providers, Docker, databases, SSH, and plugins you gave a network
-permission to. Language servers and agents are separate programs with their own behaviour.
+Everything else on the network follows from something you use: installing a module or an agent, Git remotes, the check of
+the *Dependencies* panel, AI agents and their providers, Docker, databases, SSH, and the plugins you gave a network
+permission to. Language servers and agents are separate programs, with their own behaviour.
+
+Passwords, MCP secrets and the secrets of plugins are kept in your system's keychain. The address of a test database you
+create can be written to a `.env` file, if you say so.
+
+Your settings, the history of agents and the logs stay in Absinthe's data folder. Delete it to erase them.

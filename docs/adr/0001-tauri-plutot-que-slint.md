@@ -1,6 +1,7 @@
 # 0001 — Tauri plutôt que Slint pour l'interface
 
-- **Statut :** accepté (auteur, 2026-12-02) ; budgets Windows tenus, en attente des mesures macOS (ADR 0006).
+- **Remplacé par l'ADR 0012 (2026-12-12).**
+- **Statut d'origine :** accepté (auteur, 2026-12-02) ; budgets Windows tenus, en attente des mesures macOS (ADR 0006).
 - **Contexte :** le cahier des charges laissait le choix entre Slint et Tauri. Le design system imposé, cscl-ui, est en React + Tailwind v4 (avec une entrée `@coresys/cscl-ui/tauri`). L'IDE a besoin d'un éditeur de code, d'un terminal, de diffs et de rendu Markdown.
 - **Options :**
   - **Slint** : plus léger, mais rien de prêt (éditeur, terminal, diff), cscl-ui à réécrire entièrement (0 % de réutilisation, double maintenance).

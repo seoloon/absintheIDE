@@ -10,11 +10,7 @@ passe par les fonctions `host`, qui vérifient les permissions acceptées par l'
 ## Conséquences
 - Isolation forte pour le code WASM ; **aucune** pour les programmes lancés (`process`, serveurs de langage).
 - wasmtime alourdit le binaire ; le moteur n'est créé qu'à la première commande WASM.
-- Les panneaux sont des pages dans une iframe `sandbox="allow-scripts"` (origine opaque), servies par
-  `absinthe-plugin://` avec une CSP sans réseau. Vérifié dans l'application sous Windows : aucune commande Tauri ne
-  répond depuis le cadre, la page parente est inaccessible et la CSP de la fenêtre (`frame-src`) bloque toute
-  navigation vers l'extérieur (test `the_window_lets_a_frame_go_nowhere_but_the_plugin_scheme`). Tauri injecte tout
-  de même un fragment de ses scripts dans le cadre : la barrière est la CSP et la clé d'appel, pas leur absence.
-  Non vérifié sous macOS ; WebRTC n'est pas couvert par la CSP.
+- Un panneau est une vue décrite en JSON par le code du plugin et dessinée par l'IDE, sans page web (ADR 0012 ; avant :
+  une page dans une iframe isolée). Un plugin n'affiche donc que les composants prévus.
 - Catalogue : index statique signé (minisign), que l'utilisateur ajoute ; il n'y a pas d'index officiel tant que le
   dépôt et sa clé n'existent pas.

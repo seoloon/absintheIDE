@@ -18,9 +18,9 @@ Complète le [jet 01](../jet-01/README.md) (même identité, textes en anglais).
 - `html/` : la source vectorielle de chaque image, ouvrable dans un navigateur pour lire les valeurs exactes.
 - `source/` : planches du canvas et générateur (`installers.py`, avec `marks.py` pour le logo).
 
-## Brancher dans Tauri
+## Où elles sont branchées
 
-`tauri.bundle.json` contient le bloc à fusionner dans `src-tauri/tauri.conf.json` (chemins relatifs à `src-tauri/`). On peut aussi copier les fichiers dans `src-tauri/installer/` et adapter les chemins. Les icônes `.exe`/`.msi` (`nsis.installerIcon`, `uninstallerIcon`) viennent de `pnpm tauri icon` sur `../jet-01/assets/app-icon/app-icon-1024.png`.
+Les images sont branchées dans `crates/app/tauri.conf.json` (`bundle.windows.nsis`, `bundle.macOS.dmg`), l'icône de l'installateur est `crates/app/assets/brand/icon.ico`.
 
 ## Choix à faire : fond du DMG
 

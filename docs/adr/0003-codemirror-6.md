@@ -1,6 +1,7 @@
 # 0003 — CodeMirror 6 comme éditeur
 
-- **Statut :** accepté (prototype).
+- **Remplacé par l'ADR 0012 (2026-12-12).**
+- **Statut d'origine :** accepté (prototype).
 - **Contexte :** besoin d'un éditeur de code rapide sur gros fichiers, thémable avec cscl-ui, avec un client LSP et une synchronisation multi-vues.
 - **Options :** CodeMirror 6 ; Monaco (lourd, pensé pour VS Code ; la compatibilité VS Code n'est pas un objectif) ; éditeur maison (hors de question).
 - **Décision :** CodeMirror 6.

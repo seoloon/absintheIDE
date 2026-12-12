@@ -9,14 +9,18 @@ use crate::ui::{button, modal, Variant};
 
 actions!(help, [ShowHelp]);
 
-const PAGES: [(&str, &str); 10] = [
+const PAGES: [(&str, &str); 14] = [
     ("SUMMARY.md", include_str!("../../../docs/book/src/SUMMARY.md")),
     ("getting-started.md", include_str!("../../../docs/book/src/getting-started.md")),
+    ("window.md", include_str!("../../../docs/book/src/window.md")),
     ("editor.md", include_str!("../../../docs/book/src/editor.md")),
-    ("git-run.md", include_str!("../../../docs/book/src/git-run.md")),
+    ("git.md", include_str!("../../../docs/book/src/git.md")),
+    ("run.md", include_str!("../../../docs/book/src/run.md")),
+    ("agents.md", include_str!("../../../docs/book/src/agents.md")),
     ("tools.md", include_str!("../../../docs/book/src/tools.md")),
     ("shortcuts.md", include_str!("../../../docs/book/src/shortcuts.md")),
     ("settings.md", include_str!("../../../docs/book/src/settings.md")),
+    ("files.md", include_str!("../../../docs/book/src/files.md")),
     ("privacy.md", include_str!("../../../docs/book/src/privacy.md")),
     ("plugins-use.md", include_str!("../../../docs/book/src/plugins-use.md")),
     ("plugins-write.md", include_str!("../../../docs/book/src/plugins-write.md")),

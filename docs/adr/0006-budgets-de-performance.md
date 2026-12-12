@@ -18,3 +18,4 @@
   (processeur à 17–58 %, 46–58 % juste avant le 5ᵉ passage) : verdict « non tenu » **provisoire**, à confirmer par une
   remesure sur machine au repos (Phase 7, fluidité). Les autres budgets de cet ADR n'ont pas été remesurés ; aucun
   budget n'a changé.
+- **Interface GPUI (2026-12-10, Windows)** : frappe p95 1,65 ms à 100 000 lignes. Mémoire et détail : ADR 0012.

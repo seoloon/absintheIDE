@@ -1,14 +1,51 @@
-# Editor and projects
+# Editor and search
 
-- Open a folder (`Ctrl+O`) or a single file with *Open with Absinthe* in the file manager: it opens in the project
-  that holds it, or its folder becomes the project.
-- Every panel can be moved, split or pulled out into its own window; each project keeps its layout.
-- `Ctrl+K` searches files, commands, symbols, tasks and projects. `Ctrl+P` goes to a file, `Ctrl+G` to a line.
-- `Ctrl+Shift+F` searches and replaces across the project, with a preview before anything changes.
-- Completion, hover, definition, rename, quick fixes and formatting come from the language servers shipped with the
-  app; *Settings › Modules* updates them, and *Problems* (`Ctrl+Shift+M`) lists what they report.
+## Opening files
 
-## Restricted mode
+Open a file from the Explorer, with `Ctrl+P`, or from your system's file manager with *Open with Absinthe*: the file opens
+in the project that holds it, or its folder becomes the project.
 
-A project you have not trusted opens restricted: no language server, task, build script, Git hook or plugin program
-from it runs until you choose *Faire confiance*.
+In the Explorer, right-click to create, rename or move to the trash, copy a path or open a terminal there.
+
+If a file changes on disk while you have unsaved changes, the editor says so and lets you choose: reload it, or keep your
+version.
+
+## Help while you type
+
+Completion, documentation on hover, *Go to definition* (`F12`), *Find references* (`Shift+F12`), *Rename symbol* (`F2`),
+*Show fixes* (`Alt+Enter`), *Format document* (`Shift+Alt+F`) and inlay hints come from language servers that ship with
+Absinthe. There is nothing to install for:
+
+- Rust (rust-analyzer), with `Cargo.toml` and other TOML files;
+- TypeScript and JavaScript, with ESLint and Tailwind CSS when the project uses them;
+- HTML, CSS, SCSS and JSON;
+- Slint.
+
+Many other languages are coloured without a server. You can add a server for them: see *Configuration files*, or install
+a plugin.
+
+*Settings › General › Editor* turns inlay hints on or off and chooses the languages formatted when you save. A project
+that uses Prettier is formatted with it.
+
+## Problems
+
+*Problems* (`Ctrl+Shift+M`) lists the errors and warnings of the project. Right-click one to copy it, see its fixes, or
+give it to an agent.
+
+If a language server seems stuck, click its state in the status bar to restart it or read its output.
+
+## Searching the project
+
+`Ctrl+Shift+F` searches every file of the project, the text you have not saved included. Match case (`Alt+C`), whole word
+(`Alt+W`) and regular expressions (`Alt+R`) are beside the field; two more fields keep or leave out files
+(`*.ts, src/**`). Files ignored by Git are left out unless you ask for them.
+
+*Replace all…* always shows a preview first: untick what you want to leave alone, then confirm. Files that changed since
+the search are left aside, never overwritten.
+
+In a single file, `Ctrl+F` finds and replaces.
+
+## Previews
+
+`Ctrl+Shift+V` opens the preview of a Markdown file beside it; it follows what you type. On a `.slint` file it opens the
+Slint preview window.

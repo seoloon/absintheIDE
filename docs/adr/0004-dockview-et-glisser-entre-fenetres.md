@@ -1,6 +1,7 @@
 # 0004 — dockview et glisser-déposer entre fenêtres
 
-- **Statut :** proposé — logique validée ; **vrai glisser système à confirmer à la souris** sur Windows et macOS (procédure `docs/perf/PROCEDURE-macos.md`).
+- **Remplacé par l'ADR 0012 (2026-12-12).**
+- **Statut d'origine :** proposé — logique validée ; **vrai glisser système à confirmer à la souris** sur Windows et macOS (procédure `docs/perf/PROCEDURE-macos.md`).
 - **Contexte :** docking à la Premiere Pro, avec glisser-déposer d'un panneau entre deux fenêtres natives (souhait de l'auteur, approche A ; repli B : détacher + « Envoyer vers la fenêtre… »).
 - **Décision :** dockview v8 (paquet React : **`dockview-react`**, MIT), stratégie de glisser HTML5. Entre fenêtres : la source pose un type MIME `application/x-absinthe-panel` et prévient le cœur ; la cible accepte le glisser « externe » (`onUnhandledDragOver` → `accept()`), ce qui affiche **l'aperçu de dépôt natif de dockview** ; `onDidDrop` donne groupe + position au cœur, qui déplace le panneau. Lâcher hors de toute fenêtre : le cœur compare la position du curseur aux bornes des fenêtres et crée une fenêtre sous le curseur. Toutes les fenêtres ont `drag_drop_enabled(false)`.
 - **Preuves :** dans une fenêtre, le glisser fonctionne (WebView2). Entre fenêtres, le glisser a été intercepté dans la source et rejoué dans la cible via le protocole de débogage : aperçu affiché, dépôt au centre et sur un bord corrects. Le repli B (menu « Envoyer vers la fenêtre… ») fonctionne et sera livré dans tous les cas.
