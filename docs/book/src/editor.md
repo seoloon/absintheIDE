@@ -47,7 +47,7 @@ In a single file, `Ctrl+F` finds and replaces.
 
 ## Previews
 
-`Ctrl+Shift+V` opens the preview of a Markdown file beside it; it follows what you type. On a `.slint` file it opens the
+`Ctrl+Shift+V` opens the preview of a Markdown or SVG file beside it; it follows what you type, unsaved changes included. On a `.slint` file it opens the
 Slint preview window.
 
 A picture opens in a viewer instead of the editor: PNG, JPEG, GIF, WebP, BMP, ICO, ICNS and the other common formats, shown

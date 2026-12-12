@@ -182,7 +182,7 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
         items.push(Entry::item(tr!("groupActions.close_all_tabs"), move |window, cx| all.iter().for_each(|id| g2.close(*id, window, cx))).icon(IconName::SquareX));
         items
     };
-    let md = editor && super::preview::is_markdown(&path);
+    let md = editor && super::preview::is_previewable(&path);
     row
         .when(md, |r| {
             let (wb, path) = (wb.clone(), path.clone());

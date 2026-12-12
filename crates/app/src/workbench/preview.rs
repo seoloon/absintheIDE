@@ -1,7 +1,8 @@
-//! « Aperçu »: the rendered Markdown of an editor, in a group to its right,
-//! following its edits live (even unsaved). Ctrl+Maj+V, the group's eye and the palette.
+//! « Aperçu »: the rendered Markdown, or the drawn SVG, of an editor, in a group to its right, following its edits live
+//! (even unsaved). Ctrl+Maj+V, the group's eye and the palette.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::text::{TextView, TextViewStyle};
@@ -15,6 +16,15 @@ use crate::ui::icon;
 
 pub fn is_markdown(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+}
+
+fn is_svg(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
+/// What « Aperçu » shows: Markdown rendered, an SVG drawn.
+pub fn is_previewable(path: &Path) -> bool {
+    is_markdown(path) || is_svg(path)
 }
 
 /// Each window's previews, by document.
@@ -39,7 +49,7 @@ pub(super) fn register(cx: &mut App) {
 impl Workbench {
     /// `openPreview`: the preview of `editor`'s document to its right, or the existing one focused.
     pub(crate) fn open_preview(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if !is_markdown(&path) {
+        if !is_previewable(&path) {
             return;
         }
         let handle = window.window_handle();
@@ -73,6 +83,8 @@ pub struct PreviewPanel {
     wb: WeakEntity<Workbench>,
     path: PathBuf,
     text: SharedString,
+    /// An SVG's picture of `text`, made again when the text changes.
+    picture: Option<Arc<Image>>,
     focus: FocusHandle,
     scroll: ScrollHandle,
     /// The editor whose text is shown, once it is there (a restored layout may draw the preview first).
@@ -83,7 +95,16 @@ impl PreviewPanel {
     fn new(wb: WeakEntity<Workbench>, path: PathBuf, cx: &mut Context<Self>) -> Self {
         // Without an open editor, the file as saved.
         let text = std::fs::read_to_string(&path).unwrap_or_default().into();
-        Self { wb, path, text, focus: cx.focus_handle(), scroll: ScrollHandle::new(), watching: None }
+        let mut this = Self { wb, path, text, picture: None, focus: cx.focus_handle(), scroll: ScrollHandle::new(), watching: None };
+        this.draw();
+        this
+    }
+
+    /// An SVG's picture from the text now (an invalid one draws nothing: the fallback says so).
+    fn draw(&mut self) {
+        if is_svg(&self.path) {
+            self.picture = Some(Arc::new(Image::from_bytes(ImageFormat::Svg, self.text.as_bytes().to_vec())));
+        }
     }
 
     fn watch(&mut self, cx: &mut Context<Self>) {
@@ -92,10 +113,12 @@ impl PreviewPanel {
         }
         let Some(editor) = self.wb.upgrade().and_then(|w| w.read(cx).editor_of(&self.path)) else { return };
         self.text = editor.read(cx).text(cx).into();
+        self.draw();
         let sub = cx.observe(&editor, |this, editor, cx| {
             let text = editor.read(cx).text(cx);
             if *this.text != *text {
                 this.text = text.into();
+                this.draw();
                 cx.notify();
             }
         });
@@ -172,6 +195,21 @@ impl Panel for PreviewPanel {
 impl Render for PreviewPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.watch(cx);
+        if let Some(picture) = &self.picture {
+            let muted = cx.theme().muted_foreground;
+            return div()
+                .flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .bg(cx.theme().background)
+                .track_focus(&self.focus)
+                .child(img(picture.clone()).size_full().object_fit(ObjectFit::Contain).with_fallback(move || {
+                    div().text_size(px(13.)).text_color(muted).child(absinthe_i18n::tr!("rs.app.media.cannot_show")).into_any_element()
+                }))
+                .into_any_element();
+        }
         let (wb, dir) = (self.wb.clone(), self.path.parent().map(Path::to_path_buf).unwrap_or_default());
         let theme = cx.theme().clone();
         let t = crate::style::tokens(cx);
@@ -212,6 +250,7 @@ impl Render for PreviewPanel {
             .track_focus(&self.focus)
             .child(v_flex().id("preview").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(div().mx_auto().w_full().max_w(px(760.)).px_8().py_6().child(doc)))
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll))
+            .into_any_element()
     }
 }
 

@@ -129,7 +129,7 @@ pub struct Command {
 }
 
 fn is_preview(file: &Option<PathBuf>) -> bool {
-    file.as_ref().and_then(|f| f.extension()).is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown") || e.eq_ignore_ascii_case("slint"))
+    file.as_ref().and_then(|f| f.extension()).is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown") || e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("slint"))
 }
 
 fn is_slint(file: &Option<PathBuf>) -> bool {
