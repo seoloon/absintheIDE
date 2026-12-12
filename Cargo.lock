@@ -90,6 +90,8 @@ dependencies = [
  "apple-native-keyring-store",
  "async-trait",
  "base64 0.23.1",
+ "dunce",
+ "embed-resource",
  "futures",
  "gpui-kit",
  "jiff 0.2.46",

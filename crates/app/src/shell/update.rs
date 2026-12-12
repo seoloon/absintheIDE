@@ -451,6 +451,7 @@ impl Shell {
         if let Err(e) = start_installer(&installer) {
             // The servers are stopped: start again rather than leave a half-alive IDE (« Relancer l'installation » is offered).
             tracing::warn!("installation de la mise à jour : {e}");
+            crate::instance::release();
             let again = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).args(std::env::args_os().skip(1)).spawn());
             if let Err(e) = again {
                 tracing::warn!("relance : {e}");

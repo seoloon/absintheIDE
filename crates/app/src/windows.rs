@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::home::Home;
 use crate::shell::Shell;
-use crate::workbench::Workbench;
+use crate::workbench::{Benches, Workbench};
 
 fn options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, size(px(1280.), px(720.)), cx);
@@ -15,21 +15,99 @@ fn options(cx: &App) -> WindowOptions {
 }
 
 pub fn open_home(shell: Arc<Shell>, cx: &mut App) {
-    open_window(options(cx), cx, move |window, cx| {
+    home(shell, cx).detach_and_log_err(cx);
+}
+
+fn home(shell: Arc<Shell>, cx: &mut App) -> Task<Result<AnyWindowHandle>> {
+    let opening = open_window(options(cx), cx, move |window, cx| {
         window.set_window_title("Absinthe");
         cx.new(|cx| Home::new(shell, window, cx))
+    });
+    cx.spawn(async move |_| opening.await.map(|(window, _)| window))
+}
+
+/// What the system asks for, at the start or from a later launch (`instance.rs`): a path to open, or just the IDE.
+pub fn open_asked(shell: &Arc<Shell>, path: Option<PathBuf>, cx: &mut App) {
+    let opening = path.map(|p| open_path(shell, p, cx));
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let failed = match opening {
+            Some(opening) => match opening.await {
+                Ok(()) => return,
+                Err(e) => Some(e),
+            },
+            None => None,
+        };
+        let window = match cx.update(|cx| cx.active_window().or_else(|| cx.windows().first().copied())) {
+            Some(window) => window,
+            None => match cx.update(|cx| home(shell, cx)).await {
+                Ok(window) => window,
+                Err(e) => return tracing::error!("fenêtre d'accueil : {e}"),
+            },
+        };
+        window
+            .update(cx, |_, window, cx| {
+                window.activate_window();
+                if let Some(e) = failed {
+                    crate::ui::dialog::fail(e, window, cx);
+                }
+            })
+            .ok();
     })
-    .detach_and_log_err(cx);
+    .detach();
+}
+
+/// A folder is a project; a file opens in the project that holds it, else its folder becomes the project. One already
+/// open is shown (`open_path` of Tauri).
+fn open_path(shell: &Arc<Shell>, path: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
+    let shell = shell.clone();
+    // Off the interface: the path may be on a network share.
+    let real = cx.background_spawn(async move {
+        let real = dunce::canonicalize(&path).map_err(|e| format!("{} : {e}", path.display()))?;
+        let file = !real.is_dir();
+        Ok::<_, String>((real, file))
+    });
+    cx.spawn(async move |cx| {
+        let (path, file) = real.await?;
+        let holder = cx.update(|cx| {
+            let shown = |dir: &std::path::Path| {
+                let benches = cx.try_global::<Benches>()?;
+                benches.0.iter().find(|(_, w)| w.upgrade().is_some_and(|w| w.read(cx).project.root == dir)).map(|(h, _)| *h)
+            };
+            path.ancestors().skip(file as usize).take(if file { usize::MAX } else { 1 }).find_map(shown)
+        });
+        let window = match holder {
+            Some(window) => window,
+            None => {
+                let root = if file { folder_of(&path)? } else { path.clone() };
+                cx.update(|cx| open_project(&shell, root, cx)).await.map_err(|e| e.to_string())?
+            }
+        };
+        window
+            .update(cx, |_, window, cx| {
+                window.activate_window();
+                if file && let Some(bench) = cx.try_global::<Benches>().and_then(|b| b.0.get(&window.window_handle())?.upgrade()) {
+                    bench.update(cx, |w, cx| w.open(path, None, window, cx));
+                }
+            })
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// The folder that becomes the project of a file opened outside any.
+fn folder_of(file: &std::path::Path) -> Result<PathBuf, String> {
+    let whole = || absinthe_i18n::tr!("rs.app.projects.is_at_the_root_of", a0 = file.display());
+    file.parent().filter(|p| p.parent().is_some()).map(PathBuf::from).ok_or_else(whole)
 }
 
 /// Opens the project's window; the task ends once the window exists (closing another one before would quit the app).
-pub fn open_project(shell: &Arc<Shell>, root: PathBuf, cx: &mut App) -> Task<Result<()>> {
+pub fn open_project(shell: &Arc<Shell>, root: PathBuf, cx: &mut App) -> Task<Result<AnyWindowHandle>> {
     let project = shell.open_project(root);
     let opening = open_window(options(cx), cx, move |window, cx| {
         window.set_window_title(&format!("{} — Absinthe", project.name));
         cx.new(|cx| Workbench::new(project, window, cx))
     });
-    cx.spawn(async move |_| opening.await.map(|_| ()))
+    cx.spawn(async move |_| opening.await.map(|(window, _)| window))
 }
 
 /// A new window of `root` showing only the tab `moved` (« Détacher dans une nouvelle fenêtre »).
@@ -76,4 +154,17 @@ pub fn pick_and_open(shell: Arc<Shell>, closing: Option<AnyWindowHandle>, cx: &m
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_of;
+    use std::path::Path;
+
+    #[test]
+    fn a_whole_drive_never_becomes_a_project() {
+        let root = Path::new(if cfg!(windows) { "C:\\" } else { "/" });
+        assert!(folder_of(&root.join("a.txt")).is_err());
+        assert_eq!(folder_of(&root.join("p").join("a.txt")).unwrap(), root.join("p"));
+    }
 }

@@ -1,4 +1,6 @@
-//! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder given as argument, else the home window.
+//! AbsintheIDE, GPUI interface (docs/migration-gpui.md). Opens the folder or file given as argument, else the home window.
+// No console window behind the installed app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod logs;
 mod agents;
 mod db;
@@ -10,6 +12,7 @@ mod explorer;
 mod help;
 mod home;
 mod home_dialogs;
+mod instance;
 mod output;
 mod keymap;
 mod palette;
@@ -33,7 +36,6 @@ mod workbench;
 
 use std::path::PathBuf;
 
-use gpui_kit::TaskExt as _;
 
 
 fn data_dir() -> PathBuf {
@@ -175,13 +177,17 @@ pub fn bind_all(cx: &mut gpui_kit::App) {
 }
 
 fn main() {
-    let shell = shell::Shell::new(data_dir());
+    let data = data_dir();
+    let path = std::env::args_os().nth(1).map(|p| std::path::absolute(&p).unwrap_or_else(|_| p.into()));
+    if instance::hand_over(&data, path.as_deref()) {
+        return;
+    }
+    let shell = shell::Shell::new(data);
     let settings = shell.store.load_settings();
     logs::init(shell.store.data_dir().join("logs"), &settings.log_level);
     absinthe_i18n::set_language(&settings.language);
     // gpui-component's own words (the editor's search, its menus) follow the app's language.
     gpui_kit::component::set_locale(absinthe_i18n::language());
-    let folder = std::env::args_os().nth(1).map(PathBuf::from);
     gpui_kit::application().with_assets(Assets).run(move |cx| {
         gpui_kit::init(cx);
         design(settings.theme, cx);
@@ -202,9 +208,7 @@ fn main() {
             })
             .detach();
         }
-        match folder {
-            Some(root) => windows::open_project(&shell, root, cx).detach_and_log_err(cx),
-            None => windows::open_home(shell, cx),
-        }
+        instance::listen(&shell, path.clone(), cx);
+        windows::open_asked(&shell, path, cx);
     });
 }

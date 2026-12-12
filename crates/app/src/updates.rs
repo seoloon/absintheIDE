@@ -15,6 +15,19 @@ use crate::workbench::{Benches, Workbench};
 /// the channel is asked once a day (the only automatic network access, never during the first minute).
 pub fn start(shell: &Arc<Shell>, cx: &mut App) {
     let at_start = shell.update_setup();
+    // The modules, against those this version ships: told in the first project window.
+    let modules = shell.clone();
+    let checked = shell.spawn(async move { tokio::task::spawn_blocking(move || modules.check_modules_after_update()).await.unwrap_or_default() });
+    cx.spawn(async move |cx| {
+        let Some(notes) = checked.await.filter(|n| !n.is_empty()) else { return };
+        loop {
+            cx.background_executor().timer(Duration::from_secs(4)).await;
+            if let Some(w) = cx.update(|cx| benches(cx).into_iter().next()) {
+                return w.update(cx, |w, cx| notes.into_iter().for_each(|n| w.notice("Modules".into(), n, cx)));
+            }
+        }
+    })
+    .detach();
     let mut changed = shell.update_changed();
     cx.spawn(async move |cx| {
         while changed.next().await.is_some() {

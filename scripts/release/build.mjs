@@ -24,8 +24,8 @@ export function refusals({ mismatched, dirty, tags, version, env }) {
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const targetDir = process.env.CARGO_TARGET_DIR ?? join(root, "target");
 
-function main() {
-  const version = readVersions(root)["src-tauri/tauri.conf.json"];
+/** Stops when `version` must not be built here (`refusals`). */
+export function refuse(version) {
   const problems = refusals({
     mismatched: mismatches(root),
     dirty: git(root, "status", "--porcelain", "--untracked-files=no") !== "",
@@ -34,6 +34,11 @@ function main() {
     env: process.env,
   });
   if (problems.length) fail(`Build refusé :\n- ${problems.join("\n- ")}`);
+}
+
+function main() {
+  const version = readVersions(root)["src-tauri/tauri.conf.json"];
+  refuse(version);
 
   const out = releaseDir(root, version);
   mkdirSync(out, { recursive: true });

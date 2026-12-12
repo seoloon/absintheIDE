@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Absinthe GPUI",
+  "mainBinaryName": "absinthe-gpui",
+  "identifier": "com.seoloon.absinthe.gpui",
+  "build": {
+    "frontendDist": "assets"
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "resources": {
+      "../../src-tauri/resources/servers/": "servers/",
+      "../../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md"
+    },
+    "icon": ["assets/brand/icon.ico"],
+    "createUpdaterArtifacts": true,
+    "licenseFile": "../../LICENSE",
+    "publisher": "Seoloon",
+    "copyright": "© 2026 Seoloon",
+    "category": "DeveloperTool",
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "French"],
+        "headerImage": "../../docs/design/jet-02/bmp/nsis-header.bmp",
+        "sidebarImage": "../../docs/design/jet-02/bmp/nsis-sidebar.bmp",
+        "installerIcon": "assets/brand/icon.ico",
+        "uninstallerHeaderImage": "../../docs/design/jet-02/bmp/nsis-header.bmp",
+        "installerHooks": "../../src-tauri/nsis/hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk4Q0RBNTBCMzgyMTE5N0MKUldSOEdTRTRDNlhObUt2eGlNYTB1NWZhb0RnWGkzYURYY1RSYVZqM1NxNTFIbWxmN1hLNHhBdGkK"
+    }
+  }
+}

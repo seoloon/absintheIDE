@@ -363,6 +363,48 @@ impl Shell {
         all
     }
 
+    /// Once per version of the IDE (`check_modules_after_update`): an updated module now older than the shipped one is
+    /// set aside, and an optional one older than the pinned version is mentioned (downloading it stays the user's
+    /// click). What to tell the user, if anything. Reads the disk.
+    pub fn check_modules_after_update(&self) -> Vec<String> {
+        use absinthe_lsp::bundled_update::{older, pinned_version};
+        use absinthe_lsp::resolve::{self, Source};
+        let version = env!("CARGO_PKG_VERSION");
+        let Some(updated) = self.dirs.updated.clone().filter(|d| d.is_dir()) else { return Vec::new() };
+        let marker = updated.join(".checked-version");
+        if std::fs::read_to_string(&marker).is_ok_and(|v| v == version) {
+            return Vec::new();
+        }
+        let only = Dirs { updated: None, bundled: self.dirs.bundled.clone() };
+        let shipped: Vec<_> = resolve::modules(self.lsp.registry(), &only).into_iter().chain(absinthe_dap::launch::modules(&only)).filter(|m| m.source == Source::Bundled).collect();
+        let manifest = only.bundled.as_ref().and_then(|b| std::fs::read_to_string(b.join("manifest.toml")).ok()).unwrap_or_default();
+        let (mut notes, mut failed) = (Vec::new(), false);
+        for m in self.modules().into_iter().filter(|m| m.source == Source::Updated) {
+            let Some(mine) = &m.version else { continue };
+            let note = match shipped.iter().find(|s| s.id == m.id).and_then(|s| s.version.clone()) {
+                Some(new) if older(mine, &new) => match replace_module(&updated, &m.id, None) {
+                    Ok(()) => absinthe_i18n::tr!("rs.app.lsp.replaced_by_version_shipped_with", a0 = m.id, mine = mine, new = new),
+                    Err(e) => {
+                        failed = true;
+                        absinthe_i18n::tr!("rs.app.lsp.is_older_than_the_shipped", a0 = m.id, mine = mine, new = new, e = e)
+                    }
+                },
+                Some(_) => continue,
+                None => match pinned_version(&manifest, &m.id) {
+                    Some(new) if older(mine, &new) => absinthe_i18n::tr!("rs.app.lsp.is_available_installed_settings_modules", a0 = m.id, new = new, mine = mine),
+                    _ => continue,
+                },
+            };
+            tracing::info!("module : {note}");
+            notes.push(note);
+        }
+        // A module that could not be moved is tried again at the next start.
+        if !failed {
+            let _ = std::fs::write(marker, version);
+        }
+        notes
+    }
+
     /// « Mettre à jour » / « Installer » (`change_module`; the click is the consent): the shipped `fetch-servers.mjs`
     /// puts module `id` into `<data>/servers/<id>`, then its running servers start again. A module the installer does
     /// not ship (codelldb, MinGit, an agent's adapter) stays at the version the IDE pins, checked against its SHA-256.
@@ -946,7 +988,7 @@ impl Project {
                 return Err(absinthe_i18n::tr!("gitPanel.git_is_disabled_in_restricted").to_string());
             }
             let found = absinthe_git::locate::find_git(user.as_deref(), &modules).await.map_err(|_| absinthe_i18n::tr!("rs.app.git.git_is_not_installed").to_string())?;
-            let out = tokio::process::Command::new(&found.program).args(["init", "-q"]).current_dir(&root).output().await.map_err(|e| e.to_string())?;
+            let out = absinthe_core::process::command(&found.program).args(["init", "-q"]).current_dir(&root).output().await.map_err(|e| e.to_string())?;
             if out.status.success() {
                 return Ok(());
             }
