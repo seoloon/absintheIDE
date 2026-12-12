@@ -26,6 +26,8 @@ pub fn watch(root: &Path) -> notify::Result<(CopyWatch, UnboundedReceiver<Vec<St
     watcher.watch(root, RecursiveMode::Recursive)?;
     let (out, batches) = unbounded_channel();
     let root = root.to_path_buf();
+    // macOS reports resolved paths (`/private/var/…` for `/var/…`): either form of the root is stripped.
+    let real = root.canonicalize().unwrap_or_else(|_| root.clone());
     // Ends when the watcher (so its sender) is dropped, or the receiver.
     tokio::spawn(async move {
         let mut d = Debouncer::new(Duration::from_millis(300));
@@ -40,7 +42,7 @@ pub fn watch(root: &Path) -> notify::Result<(CopyWatch, UnboundedReceiver<Vec<St
                 },
                 _ = tick.tick() => {
                     let Some(batch) = d.take_ready(Instant::now()) else { continue };
-                    let files: Vec<String> = batch.iter().filter_map(|p| p.strip_prefix(&root).ok()).filter(|p| !p.as_os_str().is_empty() && !is_noise(p)).map(slash).collect();
+                    let files: Vec<String> = batch.iter().filter_map(|p| p.strip_prefix(&root).or_else(|_| p.strip_prefix(&real)).ok()).filter(|p| !p.as_os_str().is_empty() && !is_noise(p)).map(slash).collect();
                     if !files.is_empty() && out.send(files).is_err() {
                         break;
                     }
