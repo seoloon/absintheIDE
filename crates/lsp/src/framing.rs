@@ -10,6 +10,9 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWr
 /// Larger messages are refused: a misbehaving process must not make the core allocate without bound.
 pub const MAX_MESSAGE: usize = 64 << 20;
 
+/// Lines without a colon skipped before a message's headers.
+const STRAY: usize = 16;
+
 fn invalid(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.into())
 }
@@ -19,6 +22,7 @@ pub async fn read_message<R: AsyncBufRead + Unpin>(r: &mut R) -> io::Result<Opti
     let mut length = None;
     let mut line = String::new();
     let mut first = true;
+    let mut stray = 0;
     loop {
         line.clear();
         // Header lines are short; a stream of non-LSP text (a crashing proxy) is cut by the length check.
@@ -31,7 +35,15 @@ pub async fn read_message<R: AsyncBufRead + Unpin>(r: &mut R) -> io::Result<Opti
         if header.is_empty() {
             break;
         }
-        let (name, value) = header.split_once(':').ok_or_else(|| invalid(tr!("rs.lsp.framing.invalid_header", header = format!("{:?}", header))))?;
+        let Some((name, value)) = header.split_once(':') else {
+            // A line the server printed on stdout before a message (Tailwind's « Listening for messages... »): skipped.
+            // shortcut: dropped without a trace, and at most `STRAY` of them in a row; log them if a server needs diagnosing.
+            if length.is_none() && stray < STRAY {
+                stray += 1;
+                continue;
+            }
+            return Err(invalid(tr!("rs.lsp.framing.invalid_header", header = format!("{:?}", header))));
+        };
         if name.trim().eq_ignore_ascii_case("content-length") {
             length = Some(value.trim().parse::<usize>().map_err(|_| invalid(tr!("rs.lsp.framing.invalid_length", header = format!("{:?}", header))))?);
         }
@@ -106,6 +118,14 @@ mod tests {
         // What rustup's proxy prints when the rust-analyzer component is missing.
         let raw = b"error: Unknown binary 'rust-analyzer.exe' in official toolchain\r\n\r\n";
         assert_eq!(read_all(raw).await[0].as_ref().unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[tokio::test]
+    async fn a_line_printed_before_a_message_is_skipped() {
+        let raw = b"Listening for messages...\r\nContent-Length: 2\r\n\r\n{}";
+        assert_eq!(read_all(raw).await[0].as_ref().unwrap(), &Some(json!({})));
+        let endless = "no colon here\n".repeat(40);
+        assert!(read_all(endless.as_bytes()).await[0].is_err(), "not forever");
     }
 
     #[tokio::test]
