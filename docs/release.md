@@ -42,3 +42,13 @@ au lancement suivant, « La mise à jour vers X n'a pas abouti » + « Relancer 
 URL du canal : `https://github.com/seoloon/absintheIDE/releases/download/updates/{stable,beta}.json`, remplaçable par
 `ABSINTHE_UPDATE_BASE_URL` (variable d'environnement au lancement, ou au build). Les versions de développement
 (`tauri dev`) ne vérifient pas, sauf si cette variable est définie.
+
+## App GPUI (branche `migration-gpui`)
+
+Même canal, même clé, mêmes règles de signature (version signée exigée), mais l'app GPUI ne lit que sa propre entrée de
+plateforme : `windows-x86_64-gpui`. Tant que `channelJson` (`scripts/release/lib.mjs`) ne l'écrit pas, elle répond
+qu'aucune version n'est publiée pour cette plateforme, et n'installe donc jamais l'app Tauri.
+
+À la bascule, publier l'installateur GPUI sous **les deux** entrées : `windows-x86_64-nsis`, pour que les installations
+Tauri passent à l'app GPUI, et `windows-x86_64-gpui`. Il doit accepter `/P /UPDATE /R /ARGS <arguments>` comme celui de
+Tauri. `ABSINTHE_UPDATE_PUBKEY` remplace la clé publique, en build de debug seulement.

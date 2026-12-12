@@ -341,6 +341,12 @@ la livraison).
 | `2142785` | **Cœur (vaut aussi pour Tauri)** : un projet sur un hôte SSH peut recevoir la confiance (son chemin sur l'hôte fait foi, casse gardée) ; avant, il restait en mode restreint pour toujours. |
 | `9464586` | Surveillance des fichiers (`shell/watch.rs`) : `notify` en local, sondage de l'hôte en SSH, rafales de 100 ms ; explorateur, Git, éditeurs rechargés ou bandeau de conflit, diff, détection, dépendances, routes. La relecture de Git à l'activation de la fenêtre est retirée (Tauri n'en a pas). `shot.ps1` : `x:<commande>`, `s:<nom>`. |
 | `a208054` | Sessions d'agent en plein tour prévenues des changements faits hors de leur copie (`shell/outside.rs`, une fois par projet depuis `watch.rs`) ; `Terminals::of(projet)` ajouté au cœur. « Ajouter au .gitignore » passe par `fs` : n'écrase plus un fichier non UTF-8, échappe les caractères spéciaux, garde les fins de ligne, suit l'hôte SSH. |
+| `303f3b1` | Programme de mise à jour (`shell/update.rs`, `updates.rs`, `settings/updates.rs`, barre d'état) : même canal, même clé publique et mêmes arguments d'installateur que Tauri, mais une entrée de plateforme propre, `windows-x86_64-gpui`. Essayé avec un serveur local, une clé jetable et un faux installateur ; `verify` essayé sur la vraie `beta.3` signée. |
+| `1820c5d` | Un côté de la fenêtre dont le dernier panneau est fermé rend sa place (`drop_empty_docks`). |
+
+**Banc de mise à jour** (jamais le vrai canal ni la vraie clé) : `D:\DEV\_build\scratch\upd\` : `server.py` (127.0.0.1:22480),
+`fake_setup.exe` (note ses arguments dans `ran.txt`), clé jetable `test.key`, `app.ps1` (= `outside.ps1` avec
+`ABSINTHE_UPDATE_BASE_URL` et `ABSINTHE_UPDATE_PUBKEY`, cette dernière lue en debug seulement).
 
 **Banc d'agent de test** (sans compte ni réseau) : `D:\DEV\_build\scratch\outside.ps1` (`-start <dossier>`, `-clicks`, `-send`,
 `-name`, `-stop` ; l'app reste ouverte entre deux appels), données `outside-data` dont l'`agents.toml` déclare un « Faux agent »
@@ -363,8 +369,9 @@ Les `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des lim
 1. **Vue unifiée du diff** en lecture seule (Tauri en édite le nouveau côté).
 2. **Remise du texte au cœur** (`sync_now`) : 16 à 18 ms à 9,7 Mo sur le fil de l'interface après chaque pause de frappe ;
    à rendre incrémentale seulement si un fichier plus gros l'exige.
-3. **Étape 4 (livraison), décisions de l'auteur** : programme de mise à jour (`settings/updates.rs`, inerte : il
-   installerait l'app Tauri), zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier
+3. **Étape 4 (livraison), décisions de l'auteur** : installateur GPUI (NSIS : doit accepter `/P /UPDATE /R /ARGS`
+   et reprendre `src-tauri/nsis/hooks.nsh`) et scripts de publication (entrées `windows-x86_64-gpui` **et**
+   `windows-x86_64-nsis`, voir `docs/release.md`), mise à jour sur macOS, zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier
    de config partagé avec Tauri (`keybindings.json`, `mcp.toml`, `agents.toml` lus dans le dossier de données GPUI),
    service du trousseau, installateurs, remesure de la RAM de l'ADR 0006, retrait de `src-tauri` / `ui` après validation,
    puis réécriture de `docs/book` (mémoire `mdbook-rewrite-after-migration`).
@@ -375,7 +382,7 @@ Les `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des lim
   décider si on le garde dans le dépôt.
 - **Ses données dans l'instance Tauri de référence :** elle utilise son vrai dossier de données. Pendant les tests, `crates\core`
   a été ouvert et un projet de test non approuvé a été ouvert puis retiré de ses projets récents. Sa disposition a pu changer.
-- **Entrées inertes :** mises à jour de l'app et zoom. Les autres `shortcut:` sont des limites notées.
+- **Entrée inerte :** zoom. Les autres `shortcut:` sont des limites notées.
 - **Confiance des projets SSH (cœur, `2142785`) :** corrigée aussi pour Tauri, mais vérifiée dans l'app GPUI seulement
   (l'instance Tauri utilise les vraies données). Les liens symboliques sur l'hôte ne sont pas résolus (`shortcut:`).
 - **Serveurs de langage sur un hôte SSH :** câblés comme Tauri, pas vus démarrer (pas de rust-analyzer sur l'hôte de test).
@@ -391,8 +398,9 @@ Les `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des lim
 - **Non testé de bout en bout :** le clonage par le réseau, un commit et un push depuis le panneau Git (seule l'indexation
   l'a été), une action de dépendance confirmée.
 - **Données lues dans le dossier de données :** `mcp.toml`, `agents.toml`, `keybindings.json` de l'utilisateur.
-- **Absent de l'app GPUI :** le programme de mise à jour (« Absinthe est à jour » est un `shortcut:`). Les journaux sont
-  portés depuis `7764163` (`<data GPUI>/logs`).
+- **Mise à jour :** jamais essayée avec un vrai installateur GPUI, qui n'existe pas encore. Les bases de test temporaires
+  ne sont retirées qu'à la fermeture du projet ou à une mise à jour, pas à une fermeture simple de l'app (`shortcut:`).
+- **Journaux :** portés depuis `7764163` (`<data GPUI>/logs`).
 - **Dock :** `DockArea::split_at` (gpui-base, crate externe) duplique l'onglet ; contourné dans l'app (`split_tab`). À
   signaler en amont si on garde gpui-base.
 - **Tests de la session 2026-12-10 dans le vrai dépôt :** une branche `bad;;name` créée par erreur puis supprimée ;
