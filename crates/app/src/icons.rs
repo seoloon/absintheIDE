@@ -21,6 +21,8 @@ const RENAMED: &[(&str, &str)] = &[
     ("circle-question-mark", "help-circle"),
     ("clipboard-paste", "clipboard"),
     ("close", "x"),
+    // The Docker panel's (the only container drawn).
+    ("container", "brand-docker"),
     ("delete", "backspace"),
     ("ellipsis", "dots"),
     ("film", "movie"),
