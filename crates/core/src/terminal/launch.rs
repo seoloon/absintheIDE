@@ -60,6 +60,16 @@ pub fn allow_local_scripts(cmd: &mut CommandBuilder) {
     }
 }
 
+/// The terminal the shell is told it runs in: xterm's, which is what the emulator speaks. An app started from the Finder or
+/// the Dock has no `TERM` (or `dumb`): zsh then turns its line editor off (arrows do nothing, Backspace types a space).
+/// Always set: a `TERM` inherited from the launching terminal (`tmux`, `screen`…) would be wrong here. The project's own
+/// environment is applied after, and can still change it.
+pub fn identify_terminal(cmd: &mut CommandBuilder) {
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd.env("TERM_PROGRAM", "Absinthe");
+}
+
 /// `shell` started in the terminal; with `integration`, reading its script from `dir` (see `install`).
 pub fn shell_command(shell: &Path, kind: ShellKind, integration: bool, dir: &Path) -> CommandBuilder {
     let mut cmd = CommandBuilder::new(shell);
@@ -135,6 +145,15 @@ fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shell_always_knows_its_terminal() {
+        let mut cmd = CommandBuilder::new("/bin/zsh");
+        cmd.env("TERM", "dumb");
+        identify_terminal(&mut cmd);
+        assert_eq!(cmd.get_env("TERM").and_then(|v| v.to_str()), Some("xterm-256color"));
+        assert_eq!(cmd.get_env("COLORTERM").and_then(|v| v.to_str()), Some("truecolor"));
+    }
 
     fn argv(cmd: &CommandBuilder) -> Vec<String> {
         cmd.get_argv().iter().map(|a| a.to_string_lossy().into_owned()).collect()
