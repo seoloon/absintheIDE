@@ -1,5 +1,193 @@
 # Journal des modifications
 
+## 0.2.0-beta.1 — 2026-12-12
+
+- feat(app): plafond de memoire des serveurs de langage, fenetres et menu memoire
+- fix(app): icone Docker, la baleine de Tabler (brand-docker)
+- fix(app): plus de trait entre le dock et le centre, les coins restent arrondis
+- feat(app): apercu des SVG, mis a jour en direct
+- feat(app): palette, symboles du projet et du fichier (@)
+- feat(app): Tout accepter, Tout rejeter dans le diff d'une proposition
+- feat(app): diff cote a cote, les lignes inchangees se replient
+- feat(app): taches en cours dans la barre d'etat, avec leur adresse
+- docs(a-faire): fonctions de l'ancienne interface encore absentes de GPUI
+- feat(app): Projet detecte se deplie dans l'explorateur
+- feat(app): images ouvertes dans une visionneuse (ICO, ICNS compris), videos
+- feat(app): icones Tabler a la place de Lucide, une icone par type de fichier
+- fix(app): sous-menus imbriques (branches distantes), un sous-menu reste ouvert sous le pointeur
+- docs: conflits dans l'editeur et relecture bloc par bloc des agents
+- feat(app): propositions des agents relues bloc par bloc dans le diff
+- test(core): tests Windows avec un dossier temporaire en nom court 8.3
+- feat(app): conflits de fusion resolus dans l'editeur
+- fix(deps): p521 0.14.1 (RUSTSEC-2026-0662), surveillance des copies sous macOS
+- chore: derniers restes de l'ancienne interface (mesure de rust-analyzer liee a src-tauri, commentaires)
+- docs: guide reecrit pour l'app GPUI, documents remis a jour
+- feat!: GPUI devient l'application, Tauri et l'ancienne interface sont retires
+- feat(app): terminal : selection et copie, souris pour les programmes qui la lisent, menu contextuel, suggestions (espace, tiret, Ctrl+Espace), accents composes, touches du shell gardees (Tab, Ctrl+W, Ctrl+K...) ; un menu ferme rend le focus
+- fix(app): macOS : mise a jour avec mot de passe, root deballe sa propre copie de l'archive apres en avoir verifie l'empreinte
+- feat(app): macOS : barre de menus et Quitter qui demande avant de perdre quelque chose, PATH du shell de connexion, Ouvrir avec et clic sur le Dock, feux du systeme dans leur ilot, raccourcis sur Cmd, mise a jour posee a la place du paquet avec retour en arriere
+- feat(app): taille de l'interface appliquee (x0,5 a x2) sur Windows, par la densite d'ecran annoncee a GPUI ; barre de titre, barre d'etat, accueil et barre d'outils replies dans une fenetre etroite comme dans Tauri
+- docs: HANDOFF, release.md et migration-gpui.md a jour (installateur de l'app GPUI, publication, bascule, banc d'essai)
+- fix(app): le paquet et l'installateur d'une mise a jour sont effaces au premier demarrage de la nouvelle version
+- fix(app): instance unique : verrou et nom de tube aleatoire dans le dossier de donnees (un autre compte du PC ne peut plus se faire passer pour l'IDE), reception confirmee avant de se fermer
+- feat(app): installateur Windows de l'app GPUI (`pnpm build:gpui`, installe a cote d'Absinthe) ; icone et version de l'executable, pas de console, une seule instance par dossier de donnees, ouverture d'un dossier ou d'un fichier depuis Windows, modules reverifies apres une mise a jour
+- docs: HANDOFF et release.md a jour (programme de mise a jour de l'app GPUI, entree de plateforme propre, bascule, banc de test)
+- fix(app): un cote de la fenetre dont le dernier panneau est ferme rend sa place (colonne vide gardee, meme au lancement suivant)
+- feat(app): programme de mise a jour (meme canal, meme cle et memes arguments d'installateur que Tauri, entree de plateforme propre a l'app GPUI) : recherche quotidienne, notes, telechargement verifie, redemarrage avec confirmation, « Au prochain demarrage », installation inachevee signalee ; annonce dans la barre d'etat
+- docs: HANDOFF a jour (agents prevenus des changements exterieurs, banc d'agent de test, reste a faire)
+- feat(app): les sessions d'agent en plein tour sont prevenues des changements faits hors de leur copie (ecritures du coeur enregistrees, terminal occupe exclu) ; « Ajouter au .gitignore » ne peut plus ecraser un fichier non UTF-8, echappe les caracteres speciaux et suit l'hote SSH
+- docs: HANDOFF a jour (session du 2026-12-10 au 2026-12-11 : diff en editeurs, journaux selectionnables, coloration, frappe mesuree, projets SSH et leur confiance, surveillance des fichiers ; banc SSH de test ; reste a faire)
+- feat(app): surveillance des fichiers du projet (notify en local, sondage de l'hote SSH, rafales de 100 ms) : explorateur, statut Git, editeurs recharges ou en conflit avec bandeau, diff, detection, dependances et routes suivent les changements faits hors de l'IDE
+- fix(core): un projet sur un hote SSH peut recevoir la confiance (son chemin sur l'hote fait foi, casse gardee) ; Git et les serveurs de langage y demarrent
+- feat(app): projets sur un hote SSH ouverts dans l'app GPUI (fichiers via RoutingFs, terminaux, recherche, palette, Git et serveurs de langage sur l'hote, recent ssh://, SshStatusItem et ses etats)
+- perf(app): sonde de latence de frappe (ABSINTHE_TYPING_PROBE) ; mesure a 100 000 lignes : p95 1,65 ms, critere de l'ADR 0006 tenu
+- feat(app): coloration SQL de la console et des langages de Tauri (JavaScript, JSX, TSX, JSON, CSS, HTML, Markdown, YAML) ; badges de trois lettres sur une ligne comme dans la webview
+- feat(app): texte selectionnable dans la sortie, la console de debogage et le panneau Cargo (vue de journal en lecture seule, couleurs gardees, suit la fin, Copier la selection)
+- feat(app): cotes du diff en editeurs (selection, copier, rechercher, copie de travail editable liee au document et a son onglet, rejeter le bloc annulable jusqu'a Ctrl+S)
+- docs: HANDOFF a jour (fin de l'etape 3, commits du 2026-12-10, reste a faire, points a signaler) ; avancement de l'etape 3 dans le plan
+- feat(app): date de l'historique SQL a l'heure locale, ecrite comme le fait chaque langue
+- feat(app): fichiers perdus d'une operation Git, commande d'une dependance et JSON d'un conteneur dans le bloc a chasse fixe des dialogues
+- feat(app): worktree d'une session d'agent (badge de l'agent avec sa bulle, Ouvrir la session de l'agent a la place de Supprimer)
+- feat(app): agents d'un projet arretes quand il n'est plus de confiance ; Docker n'est pas demarre sous les services de l'accueil ; boutons places en absolu avec une bulle qui ne prennent plus de place (lignes des projets recents)
+- feat(app): diff qui defile de cote (molette laterale ou Maj+molette, numeros fixes) ; un diff restaure par la disposition est retrouve au lieu d'etre ouvert une seconde fois
+- feat(app): animations de cscl-ui (entree des fenetres modales, dialogues et palette 200 ms, fond qui s'assombrit, menus 140 ms, interrupteur qui glisse 200 ms seulement quand il change ; courbe ease-in-out-quart)
+- feat(app): Git absent ou trop ancien (vue dediee, installer MinGit pour l'IDE ou Git sur le systeme dans un terminal visible, chacun confirme) ; Annuler une ecriture Git en cours
+- feat(app): Verifier les mises a jour des agents (registre npm au clic seulement, une fois par jour au plus, A jour / Version x disponible / Echec)
+- feat(app): mots de passe des bases et secrets des extensions dans le trousseau ; un serveur MCP ne lit que les secrets de sa liste (ceux du projet nommes par projet : un depot ne peut plus donner la cle d'un agent ou d'un autre projet a un programme)
+- feat(app): trousseau du systeme (secrets.rs porte, service propre a l'app GPUI et un autre pour les essais) ; cles d'API des agents et valeurs des serveurs MCP donnees au lancement et a la reprise ; Reglages > MCP : ajouter, modifier, retirer (secrets supprimes avec), importer depuis Claude Code ou Codex avec les commandes montrees
+- feat(app): modules (Mettre a jour, Installer, Revenir a la version livree, Desinstaller avec confirmation, dans la ligne et son menu ; fetch-servers.mjs livre, serveurs relances, erreur avec la fin du script, anciens dossiers supprimes ensuite)
+- feat(app): Importer des reglages (apercu du fichier, programmes qu'il ferait lancer, parties a prendre, confirmation, reglages et raccourcis relus, extensions listees a installer)
+- feat(app): raccourcis de l'utilisateur (keybindings.json lu et applique a chaud, une table id -> action pour tous les raccourcis, enregistreur dans Reglages > Raccourcis avec refus, conflits en rouge, Retablir et Desactiver, erreurs du fichier en bandeau, fichier relu quand il est enregistre ailleurs, BOM accepte ; Alt+C/W/R dans la recherche, Ctrl+W, Ctrl+Maj+N, Ctrl+Maj+M et Ctrl+Maj+X lies)
+- feat(app): detacher un onglet dans une nouvelle fenetre ou l'envoyer vers une autre fenetre du projet (bouton du groupe, menu de l'onglet, palette) : reconstruit depuis son etat, document du coeur garde, terminal garde son shell ; Detacher la conversation et Ouvrir une session dans une nouvelle fenetre (agents) ; plus aucune commande inerte dans la palette
+- feat(app): completion (Ctrl+Espace, palette) et aide de signature (Ctrl+Maj+Espace, palette, a la saisie de ( et ,) dans l'infobulle de l'editeur, parametre actif en gras
+- feat(app): aide F1 (guide integre, sommaire, pages docs/book avec code et tableaux), apercu Markdown a droite qui suit l'editeur (Ctrl+Maj+V, oeil du groupe, palette), apercu Slint et Valider (cargo check) dans les menus de l'editeur et du groupe, Construire pour Rust, Ouvrir un terminal ici dans le dossier, keybindings.json et Verifier les mises a jour depuis la palette
+- feat(app): extensions (reglages Plugins comme Tauri, installation fichier/dossier/Git avec confirmation, journal, reactiver, version precedente, desinstaller, catalogues, theme de plugin ; commandes et panneaux dans la palette, raccourcis, entrees des menus editeur/onglet/explorateur/problemes, notifications, modifications des editeurs ouverts, listes de choix ; panneaux declaratifs avec valeurs gardees ; exemple notes-panel et guide mis a jour)
+- feat(app): ssh, panneau Cargo et routes Next.js (hotes SSH, questions de connexion, ports et processus, tunnel SSH des bases, panneau Cargo avec diagnostics, Ctrl+F9 et palette, panneau Routes, menus au-dessus des modales)
+- feat(app): menu contextuel de l'editeur comme Tauri (presse-papiers, commenter, point d'arret, langage, comparer avec HEAD, historique, chemins, afficher) ; menu des points d'arret dans la marge (condition ajoutee, modifiee, retiree) ; un constructeur de menu vide n'affiche plus le menu natif (fork gpui-component)
+- feat(app): bases de donnees (explorateur, connexions, console SQL avec completion, grille paginee et triable, confirmation des ecritures, historique, export, navigateur et console Redis, base de test Docker, apercu .env)
+- feat(app): agents (sessions, conversation, permissions, propositions, reglages et regles, disposition Agents, statut, palette, corriger avec l'agent, message de commit, sortie Agents, installer et connecter les agents)
+- fix(app): Docker, compose up verifie l'autorisation sur le fichier tel qu'il est au lancement (un fichier modifie depuis la lecture du panneau est refuse puis relu)
+- feat(app): debogage (points d'arret dans la marge F9/clic, .absinthe/launch.toml propose puis ecrit, sessions DAP js-debug, pile d'appels et variables, console de debogage avec evaluation, barre de debogage dans l'ilot, F5/Ctrl+F5/Maj+F5/F6/F10/F11/Maj+F11, palette debug.*)
+- feat(app): menu Executer avec .absinthe/run.toml (configurations en tete, autorisation avec la commande affichee, configuration modifiee pendant la question), Enregistrer comme configuration, Modifier les configurations ; bloc de code et note dans les dialogues ; palette avec les configurations
+- feat(app): langage dans l'editeur : aller a la definition dans un autre fichier (F12, Ctrl+clic), corrections (Alt+Entree, resolues puis appliquees), renommer (F2, apercu du nombre de modifications), references sous le code (Maj+F12), formater (Maj+Alt+F) ; WorkspaceEdit applique aux editeurs ouverts et aux fichiers fermes (lsp_actions.rs) ; menu du groupe, palette (lsp.*) et Problemes (Afficher les corrections, Copier avec la ligne de code) ; tests de replace.rs reparees
+- docs: HANDOFF a jour (diff, historique, PR, remotes, bandeau Git, journaux, reveler, diviser, remplacer ; methode, pieges, reste a faire)
+- feat(app): Remplacer tout / Remplacer dans ce fichier avec apercu (cases par occurrence et par fichier, editeurs ouverts modifies sans enregistrer, fichiers fermes ecrits) ; menus des resultats de recherche (ouvrir, copier, exclure ce fichier / dossier)
+- fix(app): diviser deplace l'onglet au lieu de le dupliquer (split_at de la dock l'inserait sans le retirer) ; Ouvrir a cote de la palette ouvre le fichier dans un groupe a droite
+- feat(app): reveler un fichier dans l'explorateur (dossiers ouverts, fichier selectionne et deroule) depuis la palette, Git, l'historique et la commande ; Comparer avec le fichier actif de la palette
+- feat(app): journaux de l'IDE (fichiers tournants, niveau des Reglages, rapport de plantage), Sortie > Absinthe, bandeau apres un plantage (voir le rapport, paquet de diagnostic, ignorer), Ouvrir le dossier, palette : dossier des journaux et paquet de diagnostic
+- feat(app): Sortie > Git (commande et reponse de git a chaque ecriture, sans mot de passe, 1 Mo garde)
+- feat(app): bandeau d'echec Git (message en une ligne, reessayer dans un terminal, fusionner / rebaser, publier la branche, pull puis push, sortie Git, fermer) au lieu d'un dialogue
+- feat(app): dialogue Remotes (URL sans identifiants, Fetch, renommer, changer l'URL, copier, ouvrir sur la forge, supprimer, ajouter) depuis le menu du panneau Git
+- feat(app): carte Pull request sous l'historique (gh : etat et verifications, creer une pull request avec la commande montree, installer gh / se connecter dans un terminal visible, ouvrir dans le navigateur)
+- feat(app): Comparer d'un stash et Comparer avec la copie de travail d'une branche (fichiers listes, celui choisi en diff)
+- feat(app): panneau Historique (graphe page par page, filtre, toutes les branches, historique d'un fichier, detail du commit et ses fichiers, menu du commit : copier, checkout, branche, cherry-pick, revert, reset, comparer avec la copie de travail, ouvrir sur la forge) ouvert par Ctrl+Maj+H, le panneau Git, la palette, l'explorateur et les onglets
+- feat(app): selecteur (usePicker, look de CommandPalette) et Comparer avec > Une branche ou un commit (branches listees, un hash saisi)
+- feat(app): panneau Diff (cote a cote / unifie, blocs, F7 / Maj+F7, indexer / desindexer / rejeter le bloc, indexer le fichier apres enregistrement) ouvert depuis Git (double-clic, Ouvrir le diff, Comparer les versions) et Comparer avec (HEAD, un fichier, le presse-papiers) de l'explorateur et des onglets ; un menu haut reste dans la fenetre
+- docs: HANDOFF a jour (Docker, taches, Ctrl+F, commenter, fermeture protegee, confiance)
+- feat(app): Faire confiance au projet et Retirer la confiance depuis la palette (les dossiers parents qui le couvrent sont nommes avant ; la fenetre repasse en mode restreint)
+- feat(app): rien ne se perd a la fermeture (closePanelSafely, confirmLoss) : un onglet modifie ou un terminal occupe demande avant de fermer (croix, clic milieu, menus, Fermer les autres / tout) ; la fenetre et Fermer le projet nomment les fichiers non enregistres ; crochet CloseGuard dans le dock vendu ; shot.ps1 sait taper (t:) et fermer (close)
+- feat(app): commenter / decommenter les lignes (Ctrl+/ a la place du / americain, Ctrl+! en AZERTY, palette) comme toggleLineComment ; onglet suivant et precedent (Ctrl+Tab, Ctrl+Maj+Tab, palette)
+- feat(app): Rechercher / remplacer dans le fichier (Ctrl+F, menu du groupe, palette) avec la barre de recherche de l'editeur ; libelles internes de gpui-component en francais (Remplacer, Couper, Copier...) selon la langue de l'app
+- feat(app): executer les taches comme RunWidget.tsx (le bouton lecture, Maj+F10, le menu et la palette lancent le script choisi dans un terminal a son nom ; deja lancee, demande de relancer ; le carre et Ctrl+F2 l'arretent ; point vert pendant qu'elle tourne)
+- feat(app): panneau Docker comme DockerPanel.tsx (etat du moteur, Demarrer Docker Desktop, onglets conteneurs, images, volumes, reseaux, groupes Compose, journaux suivis, stats, menus, Compose et exec tapes dans un terminal) ; barre d'activites, Ctrl+Maj+O et palette y menent ; Ctrl+Maj+J et la palette menent aux Dependances
+- docs: HANDOFF, panneau Docker en cours (ecrit, a brancher et compiler) et etapes pour le finir
+- docs: HANDOFF a jour (Reglages, accueil, explorateur, Sortie, Git, Dependances faits ; pieges GPUI ; reste a faire)
+- feat(app): panneau Dependances comme DependenciesPanel.tsx (sections par gestionnaire, filtres, recherche, verification des mises a jour, menus Mettre a jour, Supprimer, Ajouter, commandes tapees dans un terminal apres confirmation)
+- feat(app): panneau Git comme GitPanel.tsx (branche, Pull, Push, Stash, message et Commit, Amend, listes Indexes, Modifies, Non suivis et Conflits avec leurs menus, Stash, Worktrees, bandeau d'etat) ; barre d'activites, Ctrl+Maj+G et palette y menent
+- feat(app): panneau Sortie comme OutputPanel.tsx (journal du serveur suivi en direct, choix de la sortie, etat, Redemarrer, menu Copier et Effacer) ; barre d'etat et palette y menent
+- feat(app): explorateur comme FileTree.tsx : creer (boutons et menu), renommer en ligne, corbeille, couleurs Git et fichiers ignores, compteurs d'erreurs, clavier (fleches, Debut, Fin, Entree, F2, Suppr)
+- feat(app): accueil, boites Cloner un depot (CloneDialog.tsx, git clone avec progression et annulation) et Se connecter en SSH (SshDialog.tsx, formulaire) ; Paquet de diagnostic a 640 px
+- feat(app): accueil, Reglages dans une modale comme Home.tsx (onglets sans Agents, Ctrl+, et bouton)
+- feat(app): boite Paquet de diagnostic comme DiagnosticsDialog.tsx (fichiers a cocher, apercu, description, zip enregistre, ticket), ui::modal comme AppModal (fond, croix, Echap)
+- feat(app): Reglages, onglets MCP (McpSettings.tsx, listes des miens et du projet), Securite (SecurityPanel.tsx, dossiers de confiance ajoutes et retires) et Mises a jour (UpdatesPanel.tsx, canal et recherche automatique), ui::banner comme InlineBanner
+- feat(app): Reglages, onglet Agents comme AgentsSettings.tsx (detection, agent par defaut, cartes) ; le panneau suit la hauteur de ses onglets
+- feat(app): Reglages, onglets Raccourcis (KeybindingsPanel.tsx), Modules (ModulesPanel.tsx) et Plugins (PluginsPanel.tsx) : recherche, keybindings.json, modules avec version, source, taille et serveurs, plugins installes et index
+- feat(app): Reglages comme SettingsPanel.tsx, onglet General comme SettingsForm.tsx (apparence, editeur, formatage, Git, terminal, anciennes donnees), ui::switch, ui::segmented, ui::checkbox de cscl-ui, theme et langue appliques a chaud, Ctrl+, et commandes de la palette
+- docs: HANDOFF de la migration GPUI (consignes, outils de parite, etat, reglages en cours, reste a faire), outils de comparaison dans scripts/test/gpui-parity
+- feat(app): panneau Problemes comme ProblemsPanel.tsx (filtres par gravite avec nombres, champ Filtrer, problemes par fichier avec badge, origine et position, menus de copie), pastilles d'erreurs et d'avertissements dans l'onglet
+- feat(app): panneau Rechercher comme SearchPanel.tsx (colonne laterale sans onglets, champs, options, fichiers ignores, resultats par fichier avec badges et correspondances marquees, liste virtuelle), pluriels comme trn
+- feat(app): terminal comme xterm (marges, couleurs du theme, curseur), groupe du bas a 244 px, barre d'etat suivant le groupe actif, infobulles placees a cote de leur declencheur, raccourcis tires du clavier (Ctrl+² en AZERTY)
+- feat(app): editeur comme CodeMirror (chemin au-dessus du code, gouttiere, lignes de 21 px, pas de retour a la ligne, ligne active, couleurs TOML), badge du type de fichier et point non enregistre dans l'onglet, barres de defilement fines toujours visibles
+- feat(app): serveurs de langage dans la barre d'etat (etat, redemarrer), menu des problemes
+- feat(app): barre d'etat de l'editeur (ligne, colonne, indentation, encodage, fin de ligne, langage), menu du mode restreint, pull et push
+- chore: retire deux fichiers vides ajoutes par erreur
+- feat(app): bandeau de confiance comme TrustBanner.tsx, execution et debogage grises en mode restreint, onglets au gabarit de dockview
+- feat(app): accueil comme Home.tsx (marque, actions, projets recents en dossiers, carte de detection, fond a points errants), boutons de fenetre partages
+- feat(app): menu des branches (BranchPicker.tsx) dans la ligne de titre et la barre d'etat, operations Git avec confirmation des pertes
+- feat(app): palette comme Palette.tsx (onglets, scripts, commandes, fichiers, projets, :ligne, actions), registre des commandes et raccourcis de keymap.ts
+- feat(app): dialogues cscl-ui (confirmer, saisir, echec) et corbeille de l'explorateur
+- feat(app): menus du clic droit (onglet, explorateur), clic milieu ferme l'onglet, fond selectionne accent-muted
+- feat(app): menus de la ligne de titre (projet, execution, disposition), statut Git (pastille, branche, avance/retard), hauteur de ligne 1,5
+- feat(app): actions de groupe (GroupActions.tsx) et menus deroulants places comme Menu.js
+- feat(app): onglets comme dockview (12,5 px, croix au survol, point non enregistre), moteur de menus cscl-ui
+- feat(app): barre d'etat comme Tauri (mode restreint, erreurs, avertissements)
+- feat(app): ligne de titre en ilots (signe, projet, palette, boutons de fenetre) et panneaux flottants (gpui-component copie dans third_party)
+- feat(app): barre d'activites (explorateur, recherche, terminal) avec icones Lucide, comme la maquette jet-01
+- chore: pnpm dev:gpui lance l'app GPUI en release (serveurs livres, sans LTO)
+- docs: parite visuelle exacte avec Tauri (exigence), methode et ordre
+- perf(app): le texte de l'editeur va au coeur apres 120 ms sans frappe
+- fix(app): pas de coloration au-dela de 2 Mo (515 Mo -> 174 Mo sur 100 000 lignes) et mesures dans le plan
+- feat(app): recherche dans le projet (ripgrep du coeur), Ctrl+Maj+F
+- feat(app): completion, survol et definition par les serveurs de langage
+- feat(app): panneau Problemes et barre d'etat (erreurs, avertissements)
+- feat(app): serveurs de langage (superviseur du coeur) et diagnostics dans l'editeur
+- docs: avancement de l'etape 1 de la migration GPUI
+- feat(app): theme Absinthe sombre et clair (jet 01), langue et theme des reglages du coeur
+- feat(app): confiance de projet (bandeau, mode restreint) et polices Sora / JetBrains Mono
+- style(app): clippy sur la palette
+- feat(app): palette de commandes (bouton Commandes, Ctrl+Maj+P) et Ctrl+O
+- feat(app): les erreurs d'ouverture et de terminal s'affichent en notification
+- feat(app): la disposition du projet est sauvegardee et restauree
+- style(app): clippy sur les tests
+- test(app): le test du collage compile (le test de GPUI masquait celui de std)
+- fix(app): le collage du terminal ne peut plus fermer le collage entre crochets
+- feat(app): terminal (PTY du coeur, emulateur alacritty, rendu GPUI) et pilote de verification
+- feat(app): accueil, projets recents, barre de titre, une fenetre par dossier
+- docs(migration): on porte la glue Tauri au lieu de l'extraire, avancement de l'etape 1
+- feat(app): socle GPUI, explorateur et editeur branches sur le coeur
+- docs(migration): mesures de l'etape 0, une instance neuve respecte l'ADR 0006
+- docs: plan de migration Tauri vers GPUI, avec refactor de la phase 7
+- spike(gpui): dock + editeur de code GPUI pour comparer la RAM a Tauri
+- docs: handoff, main pousse
+- docs: handoff, phase 7 arretee apres la tache 2
+- docs(licences): taplo lit aussi le schema nomme par le .taplo.toml d'un projet de confiance
+- fix(lsp): l'environnement d'un serveur arrive jusqu'a son processus, dans l'app comme par SSH
+- docs(dette): revue de la tache 2 reprise (schemas, plages, imports tardifs, mineurs), verifications manuelles a jour
+- docs(licences): texte Apache-2.0 des schemas SchemaStore, et ce que les serveurs lisent vraiment
+- fix(lsp): schemas vraiment hors ligne, jamais lus sur un partage reseau
+- fix(editeur): la documentation de l'element choisi n'est plus coupee par la liste de completion
+- fix(editeur): imports tardifs gardes au bon texte, plages reelles des serveurs, snippets litteraux
+- fix(lsp): le message d'un serveur muet a l'initialisation ne repete plus son titre
+- docs(dette): points de completion de la phase 2 corriges (schemas, plages, ESLint, tsdk), trois mineurs de la phase 4 fermes
+- test(lsp): corpus de scenarios de completion rejoue contre les serveurs livres, latence mesuree
+- feat(editeur): completion LSP complete (plage par element, imports a la resolution, documentation, snippets)
+- fix(lsp): un serveur muet a l'initialisation est arrete apres 60 s, et chaque echec montre la fin de sa sortie d'erreur
+- fix(lsp): le TypeScript d'un paquet de monorepo (ui/, packages/web/) est trouve meme ouvert depuis un fichier de la racine
+- fix(lsp): serveurs CSS et HTML avec leur section de reglages (chaque verification echouait sur `null`)
+- feat(serveurs): schemas JSON/TOML livres hors ligne, bibliotheques DOM du <script> HTML
+- fix(lsp): diagnostics tires un a la fois par fichier, le dernier texte redemande a la reponse
+- perf(lsp): la liste de completion fusionnee n'est plus copiee (Tailwind, 19 000 elements : 370 -> 100 ms)
+- docs(dette): revues de la phase 4 reprises point par point, creation en ligne renvoyee a la tache 3, raccourci de resolve.rs, commits de la reprise
+- test(agents): un chemin absolu ne passe pas la garde de la copie (proposals_file, revue phase 4 T5 M2)
+- fix(agents): la synchro ne lit jamais au travers d'un lien un fichier garde de la copie
+- fix(agents): fichier entier recalcule juste avant l'ecriture, rejets simultanes gardes, sortie Agents plafonnee par lot, confiance annoncee sans attendre l'arret des agents (revue phase 4 T5)
+- fix(agents): un retour chariot isole ne decale plus les blocs acceptes ni ne rend CRLF les lignes inserees (revue phase 4 T3 M1)
+- fix(ui): l'ampoule referme la liste deja ouverte au lieu d'appliquer la correction surlignee
+- fix(ui): Option+lettre sur macOS lue par la lettre de la disposition (keyCode), pas par la position QWERTY (AZERTY)
+- docs(dette): commits des corrections dans le registre
+- docs(code): confinement lexical voulu, commentaire perime retire (dette shortcut:)
+- fix(build): bibliotheque de l'app en rlib seulement (staticlib de 810 Mo par build), verrou memoire tolerant (dette phases 2 et 3)
+- fix(ui): apercu Markdown selectionnable, Option+lettre sur macOS, moins de rendus au redimensionnement, tests sans bruit (dette phases 2 et 3)
+- fix(agents): un lien n'est jamais lu au travers dans la copie de session, gardes sans casse sur macOS (dette phase 4)
+- fix(git): diff par lignes jusqu'a ~63k lignes communes, compte de commits illisible = erreur (dette phases 3 et 4)
+- fix(debug): les points d'arret suivent un fichier ou dossier renomme (dette phase 2)
+- fix(lsp): completion et signature dans la palette, action non prise en charge signalee, modification dans l'editeur qui la demande, ampoule qui ouvre la liste (dette phase 2)
+- fix(lsp): pas de didChange quand on garde sa version, showMessage aussi dans Sortie (dette phase 2)
+- docs(dette): registre de la dette reportee, decision par point (phase 7 tache 4)
+- docs: handoff, phase 7 en pause
+- docs(guide): interface en anglais et en français, libellés anglais dans le guide (phase 7 tâche 4)
+- docs(marque): Seoloon seul editeur, plus de « CoreSys » dans la documentation (phase 7 tache 1b)
+
 ## 0.1.0-beta.3 — 2026-12-08
 
 - fix(projet): « Dans cette fenetre » ne ferme plus l'application
