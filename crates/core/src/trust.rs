@@ -265,13 +265,15 @@ mod tests {
     #[test]
     fn links_need_both_paths_trusted() {
         let (dir, _) = store();
-        let (dev, repo, other) = (dir.path().join("dev"), dir.path().join("repo"), dir.path().join("other"));
+        // Its long name: a temporary folder named in 8.3 (`RUNNER~1` on CI) is written short and resolved long.
+        let root = canonical(dir.path());
+        let (dev, repo, other) = (root.join("dev"), root.join("repo"), root.join("other"));
         for d in [&dev, &repo, &other] {
             std::fs::create_dir_all(d.join("crate")).unwrap();
         }
         let mut trust = Trust::default();
         trust.grant(&dev);
-        let (borrowed, lent, alias) = (repo.join("link"), dev.join("out"), dir.path().join("alias"));
+        let (borrowed, lent, alias) = (repo.join("link"), dev.join("out"), root.join("alias"));
         let linked = link(&dev.join("crate"), &borrowed) && link(&other, &lent) && link(&dev, &alias);
         // Junctions need no privilege on Windows: the check always runs there.
         assert!(linked || !windows(), "junctions could not be made");

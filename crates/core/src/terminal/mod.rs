@@ -582,7 +582,7 @@ mod tests {
         let text = String::from_utf8_lossy(&got).into_owned();
         let (a, b) = (text.find("\x1b]633;A\x07").unwrap(), text.find("\x1b]633;B;5eed\x07").unwrap());
         assert!(text[a..b].contains("PS ") && text[a..b].contains('>'), "prompt between A and B: {:?}", &text[a..b]);
-        assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap()), Some(dir.path().canonicalize().unwrap()));
+        assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap_or_else(|e| panic!("{p:?}: {e}"))), Some(dir.path().canonicalize().unwrap()));
 
         let before = got.len();
         // An accepted suggestion is typed only while the shell waits for input.
@@ -629,7 +629,7 @@ mod tests {
         let mut got = Vec::new();
         read_until(&terms, id, &rx, &mut got, 30, |_| terms.shell_state(id) == Ok(ShellState::Input));
         assert_eq!(terms.shell_state(id), Ok(ShellState::Input), "output: {:?}", String::from_utf8_lossy(&got));
-        assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap()), Some(dir.path().canonicalize().unwrap()), "Git Bash's /c/… folder as C:/…");
+        assert_eq!(terms.cwd(id).unwrap().map(|p| p.canonicalize().unwrap_or_else(|e| panic!("{p:?}: {e}"))), Some(dir.path().canonicalize().unwrap()), "Git Bash's /c/… folder as C:/…");
 
         let before = got.len();
         terms.write(id, b"echo 'a;b' | cat\r").unwrap();
