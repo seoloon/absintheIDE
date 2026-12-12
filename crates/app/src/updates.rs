@@ -111,9 +111,34 @@ fn risk(shell: &Arc<Shell>, cx: &mut App) -> impl std::future::Future<Output = V
 async fn leave(shell: &Arc<Shell>, cx: &mut AsyncApp) -> Result<(), String> {
     cx.update(|cx| benches(cx).iter().for_each(|w| w.read(cx).save_layout(cx)));
     if shell.update_install().await? {
-        cx.update(|cx| cx.quit());
+        cx.update(|cx| if cfg!(target_os = "macos") { cx.restart() } else { cx.quit() });
     }
     Ok(())
+}
+
+/// « Quitter » (macOS): asks in the window in front when quitting would lose something, then leaves nothing running.
+#[cfg(target_os = "macos")]
+pub fn quit(shell: Arc<Shell>, cx: &mut App) {
+    let risk = risk(&shell, cx);
+    cx.spawn(async move |cx| {
+        let risk = risk.await;
+        let ask_in = cx.update(|cx| cx.active_window().or_else(|| cx.windows().first().copied()));
+        if let (false, Some(w)) = (risk.is_empty(), ask_in) {
+            let c = Confirm { title: tr!("workbench.quit_absinthe_anyway").into(), body: Some(risk.join("\n")), confirm_label: tr!("rs.menu.quit", name = "Absinthe").into(), ..Default::default() };
+            let asked = w.update(cx, |_, window, cx| {
+                window.activate_window();
+                confirm(c, window, cx)
+            });
+            let Ok(asked) = asked else { return };
+            if asked.await != Ok(Answer::Yes) {
+                return;
+            }
+        }
+        cx.update(|cx| benches(cx).iter().for_each(|w| w.read(cx).save_layout(cx)));
+        shell.stop_all().await;
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
 }
 
 /// « Redémarrer pour mettre à jour » (`useInstallUpdate`): asks first when closing would lose something.

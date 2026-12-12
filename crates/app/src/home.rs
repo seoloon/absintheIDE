@@ -321,7 +321,7 @@ impl Home {
             .hover(move |s| s.bg(hover))
             .child(icon(name, 16.).flex_shrink_0().text_color(if accent { theme.primary } else { theme.muted_foreground }))
             .child(div().flex_1().child(label))
-            .children(keys.map(|k| h_flex().gap(px(3.)).child(kbd("Ctrl", cx)).child(kbd(k, cx))))
+            .children(keys.map(|k| h_flex().gap(px(3.)).child(kbd(if crate::keymap::MAC { "⌘" } else { "Ctrl" }, cx)).child(kbd(k, cx))))
     }
 
     fn row(&self, r: &RecentProject, cx: &mut Context<Self>) -> AnyElement {
@@ -770,7 +770,7 @@ impl Render for Home {
                     .items_center()
                     .px_3()
                     .pt(px(10.))
-                    .window_control_area(WindowControlArea::Drag)
+                    .map(Workbench::drags_window)
                     .child(div().flex_1())
                     .child(Workbench::window_controls(window, cx)),
             )

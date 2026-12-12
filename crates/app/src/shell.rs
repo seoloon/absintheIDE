@@ -261,10 +261,11 @@ impl Shell {
         let hosts = Hosts::new();
         let written = Arc::new(outside::Written::default());
         let fs: Arc<dyn Fs> = Arc::new(outside::RecordingFs { inner: RoutingFs(hosts.clone()), written: written.clone() });
-        // The servers the installer ships live beside the executable; without them the ones on PATH are used.
+        // The servers the installer ships live beside the executable (a macOS bundle's are in `Contents/Resources`);
+        // without them the ones on PATH are used.
         let bundled = std::env::var_os("ABSINTHE_SERVERS_DIR")
             .map(PathBuf::from)
-            .or_else(|| std::env::current_exe().ok()?.parent().map(|d| d.join("servers").join(PLATFORM)))
+            .or_else(|| std::env::current_exe().ok()?.parent().map(|d| d.join(if cfg!(target_os = "macos") { "../Resources/servers" } else { "servers" }).join(PLATFORM)))
             .filter(|d| d.exists());
         let dirs = Dirs { updated: Some(data_dir.join("servers")), bundled };
         let (mut registry, _) = Registry::load(std::fs::read_to_string(data_dir.join("languages.toml")).ok().as_deref());

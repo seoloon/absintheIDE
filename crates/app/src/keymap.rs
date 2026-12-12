@@ -2,6 +2,11 @@
 //! written (« Ctrl+Maj+P »), for tooltips, menus and the palette.
 use absinthe_i18n::tr;
 
+pub const MAC: bool = cfg!(target_os = "macos");
+
+/// Shortcuts on the real Ctrl of macOS too, not Cmd (`ctrl` of `keymap.ts`): Cmd+Space is Spotlight, Cmd+Tab the app switcher.
+const REAL_CTRL: &[&str] = &["nextTab", "prevTab", "newTerminal", "completion", "signature", "terminalSuggest", "debugRun", "stopTask"];
+
 /// One binding: its id, its name, its key as written, and its modifiers (`ctrl`: Ctrl, or the « mod » key off macOS).
 pub struct Binding {
     pub id: &'static str,
@@ -278,7 +283,18 @@ fn default_keystroke(b: &Binding) -> String {
         Word(_) => "enter".into(),
         Physical(_, fallback) => physical_key(b.id).unwrap_or_else(|| fallback.to_string()),
     };
-    format!("{}{}{}{key}", if b.ctrl { "ctrl-" } else { "" }, if b.alt { "alt-" } else { "" }, if b.shift { "shift-" } else { "" })
+    format!("{}{key}", prefix(modifiers(b, MAC)))
+}
+
+/// Ctrl, Cmd, Maj, Alt of a binding's default keys.
+fn modifiers(b: &Binding, mac: bool) -> [bool; 4] {
+    let cmd = b.ctrl && mac && !REAL_CTRL.contains(&b.id);
+    [b.ctrl && !cmd, cmd, b.shift, b.alt]
+}
+
+/// GPUI's name of these modifiers (Ctrl, Cmd, Maj, Alt).
+pub fn prefix([ctrl, cmd, shift, alt]: [bool; 4]) -> String {
+    [(ctrl, "ctrl-"), (cmd, "cmd-"), (alt, "alt-"), (shift, "shift-")].into_iter().filter(|(on, _)| *on).map(|(_, p)| p).collect()
 }
 
 /// Binds every shortcut: its default keys, or the user's (`keybindings.json`), the default then taken from it.
@@ -334,38 +350,34 @@ pub fn title(id: &str) -> String {
     binding(id).map(|b| (b.label)()).unwrap_or_default()
 }
 
-/// Its keys (`comboKeys`): « Ctrl », « Maj », « Alt », then the key.
-pub fn keys(id: &str) -> Vec<String> {
-    let Some(b) = binding(id) else { return Vec::new() };
+/// Its keys in use (`comboLabel`): « Ctrl+Maj+P », « ⇧⌘P » on macOS; empty when disabled.
+pub fn label(id: &str) -> String {
+    let Some(b) = binding(id) else { return String::new() };
     if let Some(user) = user_combo(id) {
-        return user.map(|c| c.keys()).unwrap_or_default();
+        return user.map(|c| c.label()).unwrap_or_default();
     }
-    default_keys(b)
-}
-
-/// The default keys of `b`, whatever the user's file says.
-fn default_keys(b: &Binding) -> Vec<String> {
-    let mut out = Vec::new();
-    if b.ctrl {
-        out.push("Ctrl".to_string());
-    }
-    if b.shift {
-        out.push(tr!("keys.shift").to_string());
-    }
-    if b.alt {
-        out.push("Alt".to_string());
-    }
-    out.push(match b.key {
+    let key = match b.key {
         Text(t) => t.to_string(),
         Word(w) => w(),
         Physical(scan, fallback) => layout_char(scan).unwrap_or_else(|| fallback.to_string()),
-    });
-    out
+    };
+    written(MAC, modifiers(b, MAC), key)
 }
 
-/// « Ctrl+Maj+P » (`comboLabel`).
-pub fn label(id: &str) -> String {
-    keys(id).join("+")
+/// These modifiers (Ctrl, Cmd, Maj, Alt) and this key as the user reads them.
+pub fn written(mac: bool, [ctrl, cmd, shift, alt]: [bool; 4], key: String) -> String {
+    let words = if mac { [(ctrl, "⌃"), (alt, "⌥"), (shift, "⇧"), (cmd, "⌘")] } else { [(ctrl || cmd, "Ctrl"), (shift, tr!("keys.shift")), (alt, "Alt"), (false, "")] };
+    words.into_iter().filter(|(on, _)| *on).map(|(_, w)| w.to_string()).chain([key]).collect::<Vec<_>>().join(if mac { "" } else { "+" })
+}
+
+/// One keycap per key of a label (`Keys.tsx`): on macOS each symbol has its own, the key's name stays whole.
+pub fn caps(mac: bool, label: &str) -> Vec<String> {
+    if !mac {
+        return label.split('+').map(String::from).collect();
+    }
+    let key = label.trim_start_matches(['⌃', '⌥', '⇧', '⌘']);
+    let symbols = label[..label.len() - key.len()].chars().map(String::from);
+    symbols.chain((!key.is_empty()).then(|| key.to_string())).collect()
 }
 
 /// The character the user's keyboard layout gives the key at a physical place (its scan code: `navigator.keyboard.getLayoutMap`
@@ -386,6 +398,8 @@ pub fn physical_key(id: &str) -> Option<String> {
     }
 }
 
+// shortcut: on macOS the QWERTY character stands for the place (« ` » is not left of 1 on an AZERTY Mac): ask the layout
+// (`UCKeyTranslate`) if a user there needs « Nouveau terminal » without `keybindings.json`.
 #[cfg(not(windows))]
 fn layout_char(_: u32) -> Option<String> {
     None
@@ -400,6 +414,10 @@ mod tests {
         assert_eq!(super::label("definition"), "F12");
         assert_eq!(super::label("quickFix"), "Alt+Entrée");
         assert_eq!(super::title("quickOpen"), "Aller au fichier");
+        assert_eq!(super::caps(false, "Ctrl+Maj+P"), ["Ctrl", "Maj", "P"]);
+        let mac = super::written(true, [false, true, true, false], "Entrée".into());
+        assert_eq!(mac, "⇧⌘Entrée");
+        assert_eq!(super::caps(true, &mac), ["⇧", "⌘", "Entrée"]);
     }
 
     #[test]
@@ -410,6 +428,8 @@ mod tests {
             assert!(gpui_kit::Keystroke::parse(&k).is_ok(), "{}: {k}", b.id);
         }
         assert_eq!(super::default_keystroke(super::binding("completion").unwrap()), "ctrl-space");
+        assert_eq!(super::prefix(super::modifiers(super::binding("commands").unwrap(), true)), "cmd-shift-");
+        assert_eq!(super::prefix(super::modifiers(super::binding("completion").unwrap(), true)), "ctrl-");
         assert_eq!(super::default_keystroke(super::binding("quickFix").unwrap()), "alt-enter");
     }
 }

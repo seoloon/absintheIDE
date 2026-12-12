@@ -42,7 +42,7 @@ pub fn kbd(key: impl Into<SharedString>, cx: &App) -> Div {
 
 /// A shortcut's label as keycaps, 3 px apart (`Keys`): « Ctrl+K » → `Ctrl` `K`.
 pub fn keys(label: &str, cx: &App) -> Div {
-    h_flex().flex_shrink_0().gap(px(3.)).children(label.split('+').map(|k| kbd(k.to_string(), cx)))
+    h_flex().flex_shrink_0().gap(px(3.)).children(crate::keymap::caps(crate::keymap::MAC, label).into_iter().map(|k| kbd(k, cx)))
 }
 
 /// Where a tooltip goes from its trigger (`Tooltip.tsx`: `side`, 6 px away, flipped when there is no room).

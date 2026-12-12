@@ -35,7 +35,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", Up, Some("HistoryList")),
         KeyBinding::new("down", Down, Some("HistoryList")),
         KeyBinding::new("escape", Unselect, Some("HistoryList")),
-        KeyBinding::new("ctrl-c", CopyHash, Some("HistoryList")),
+        KeyBinding::new(if crate::keymap::MAC { "cmd-c" } else { "ctrl-c" }, CopyHash, Some("HistoryList")),
     ]);
 }
 

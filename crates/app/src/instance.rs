@@ -4,9 +4,10 @@
 //! `<data>/instance.lock` is held by the running one, which answers on a pipe whose random name it writes in
 //! `<data>/instance`. Both are in the user's own folder: another account of the computer can neither learn the name
 //! before the pipe exists nor, as the lock is checked first, be answered by a pipe left for a dead IDE.
-// shortcut: Windows only. macOS runs an app bundle once by itself; the paths it sends (Apple events) come with its package.
-#![cfg_attr(not(windows), allow(dead_code))]
-use std::path::{Path, PathBuf};
+// Windows only: macOS runs an app bundle once by itself and sends it what to open (`macos::opened`).
+use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 
 use gpui_kit::App;
 
@@ -19,9 +20,6 @@ pub use pipe::{claim, release};
 pub fn claim(_: &Path, _: Option<&Path>) -> bool {
     true
 }
-
-#[cfg(not(windows))]
-pub fn release() {}
 
 #[cfg(not(windows))]
 pub fn listen(_: &std::sync::Arc<Shell>, _: &mut App) {}

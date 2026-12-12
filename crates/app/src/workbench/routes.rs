@@ -160,7 +160,7 @@ impl RoutesPanel {
                 let file = file.clone();
                 Entry::item(tr!("routesPanel.reveal_in_the_ide_explorer"), move |window, cx| drop(wb.update(cx, |w, cx| w.reveal_file(file.clone(), window, cx)))).icon(IconName::ListTree)
             },
-            Entry::item(tr!("core.show_in_file_explorer"), move |_, cx| cx.reveal_path(&file)).icon(IconName::FolderOpen),
+            Entry::item(crate::editor::reveal_label(), move |_, cx| cx.reveal_path(&file)).icon(IconName::FolderOpen),
             Entry::Separator,
         ];
         items.extend(self.panel_items(cx));

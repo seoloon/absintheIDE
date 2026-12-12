@@ -22,6 +22,11 @@ actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferen
 /// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base), Tauri's 16 px breakpoints column.
 const GUTTER_ICONS: f32 = 21. * 0.8;
 
+/// « Afficher dans l'Explorateur », « dans le Finder ».
+pub fn reveal_label() -> &'static str {
+    if cfg!(target_os = "macos") { absinthe_i18n::tr!("core.reveal_in_finder") } else { absinthe_i18n::tr!("core.show_in_file_explorer") }
+}
+
 pub fn bind_keys(cx: &mut App) {
     // The editor's shortcuts (save, language, breakpoint, comment) come with the others (`keymap::bind`); macOS's Cmd+S too.
     cx.bind_keys([KeyBinding::new("cmd-s", Save, Some("EditorPanel"))]);
@@ -374,8 +379,7 @@ impl EditorPanel {
         let (wb, f) = (crate::workbench::of_window(window, cx), self.path.clone());
         items.push(Entry::item(tr!("editorPanel.reveal_in_the_ide_explorer"), move |window, cx| drop(wb.update(cx, |w, cx| w.reveal_file(f.clone(), window, cx)))).icon(IconName::ListTree));
         let f = self.path.clone();
-        let reveal = if cfg!(target_os = "macos") { tr!("core.reveal_in_finder") } else { tr!("core.show_in_file_explorer") };
-        items.push(Entry::item(reveal, move |_, cx| cx.reveal_path(&f)).icon(IconName::FolderOpen));
+        items.push(Entry::item(reveal_label(), move |_, cx| cx.reveal_path(&f)).icon(IconName::FolderOpen));
         let selection = Some(self.state.read(cx).selected_value().to_string()).filter(|s| !s.is_empty());
         items.extend(crate::workbench::plugin_menu("editor", &self.path, false, selection, window, cx));
         items

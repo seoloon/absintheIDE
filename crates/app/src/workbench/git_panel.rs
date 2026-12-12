@@ -310,7 +310,7 @@ impl GitPanel {
         }
         {
             let abs = abs.clone();
-            items.push(Entry::item(tr!("core.show_in_file_explorer"), move |_, cx| cx.reveal_path(&abs)).icon(IconName::FolderOpen).disabled(gone));
+            items.push(Entry::item(crate::editor::reveal_label(), move |_, cx| cx.reveal_path(&abs)).icon(IconName::FolderOpen).disabled(gone));
         }
         if list == List::Untracked {
             let (wb, root, path) = (this.clone(), root.to_path_buf(), path.clone());

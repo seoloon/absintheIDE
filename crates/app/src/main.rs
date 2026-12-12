@@ -17,6 +17,8 @@ mod output;
 mod keymap;
 mod palette;
 mod plugins;
+#[cfg(target_os = "macos")]
+mod macos;
 mod problems;
 mod replace;
 mod search_panel;
@@ -44,7 +46,10 @@ fn data_dir() -> PathBuf {
         return dir.into();
     }
     // shortcut: its own folder until parity with the Tauri app, so the two never read each other's state.
-    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        home.join(if cfg!(target_os = "macos") { "Library/Application Support" } else { ".local/share" })
+    });
     base.join("com.seoloon.absinthe.gpui")
 }
 
@@ -175,9 +180,15 @@ pub fn bind_all(cx: &mut gpui_kit::App) {
     db::bind_keys(cx);
     search_panel::bind_keys(cx);
     keymap::bind(cx);
+    // Last: the menus show the keys in use.
+    #[cfg(target_os = "macos")]
+    macos::menus(cx);
 }
 
 fn main() {
+    // First: changing the environment is only sound while there is no other thread.
+    #[cfg(target_os = "macos")]
+    macos::adopt_login_path();
     let data = data_dir();
     let path = std::env::args_os().nth(1).map(|p| std::path::absolute(&p).unwrap_or_else(|_| p.into()));
     if !instance::claim(&data, path.as_deref()) {
@@ -189,7 +200,10 @@ fn main() {
     absinthe_i18n::set_language(&settings.language);
     // gpui-component's own words (the editor's search, its menus) follow the app's language.
     gpui_kit::component::set_locale(absinthe_i18n::language());
-    gpui_kit::application().with_assets(Assets).run(move |cx| {
+    let app = gpui_kit::application().with_assets(Assets);
+    #[cfg(target_os = "macos")]
+    let mut opened = macos::opened(&app, &shell);
+    app.run(move |cx| {
         gpui_kit::init(cx);
         design(settings.theme, cx);
         apply_plugin_theme(&shell, cx);
@@ -212,6 +226,25 @@ fn main() {
         #[cfg(windows)]
         zoom::set(settings.ui_scale, cx);
         instance::listen(&shell, cx);
+        #[cfg(target_os = "macos")]
+        {
+            use futures::StreamExt as _;
+            macos::install(&shell, cx);
+            // Started by « Ouvrir avec »: its files are already here, in place of the home.
+            let asked: Vec<PathBuf> = std::iter::from_fn(|| opened.try_recv().ok()).collect();
+            let started = !asked.is_empty();
+            asked.into_iter().for_each(|p| windows::open_asked(&shell, Some(p), cx));
+            let later = shell.clone();
+            cx.spawn(async move |cx| {
+                while let Some(p) = opened.next().await {
+                    cx.update(|cx| windows::open_asked(&later, Some(p), cx));
+                }
+            })
+            .detach();
+            if started {
+                return;
+            }
+        }
         windows::open_asked(&shell, path, cx);
     });
 }

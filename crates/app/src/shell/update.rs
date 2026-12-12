@@ -235,11 +235,69 @@ fn start_installer(installer: &Path) -> std::io::Result<()> {
     c.spawn().map(drop)
 }
 
-// shortcut: no installation on macOS (the `.app` archive to unpack over the bundle): add it with the macOS bundle of
-// the GPUI app; until then no channel file has a `darwin-…-gpui` entry, so nothing is ever ready there.
-#[cfg(not(windows))]
-fn start_installer(_: &Path) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
+/// The `.app` this runs from.
+#[cfg(target_os = "macos")]
+fn bundle() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    exe.ancestors().find(|d| d.extension().is_some_and(|x| x == "app")).map(PathBuf::from).ok_or_else(|| std::io::ErrorKind::Unsupported.into())
+}
+
+/// The app of `archive` (an `.app.tar.gz`), unpacked in `to`.
+#[cfg(any(target_os = "macos", test))]
+fn unpack(archive: &[u8], to: &Path) -> std::io::Result<PathBuf> {
+    let new = to.join("new");
+    tar::Archive::new(flate2::read::GzDecoder::new(archive)).unpack(&new)?;
+    let app = std::fs::read_dir(&new)?.flatten().map(|e| e.path()).find(|p| p.join("Contents").join("MacOS").is_dir());
+    app.ok_or_else(|| std::io::ErrorKind::InvalidData.into())
+}
+
+/// Puts the app of `archive` in the place of `bundle`, which comes back if that fails. Beside it: each move is then a
+/// rename, on the same disk.
+#[cfg(any(target_os = "macos", test))]
+fn replace_bundle(archive: &[u8], bundle: &Path) -> std::io::Result<()> {
+    let work = tempfile::Builder::new().prefix(".absinthe-update").tempdir_in(bundle.parent().unwrap_or(bundle))?;
+    let (new, old) = (unpack(archive, work.path())?, work.path().join("old"));
+    std::fs::rename(bundle, &old)?;
+    if let Err(e) = std::fs::rename(&new, bundle) {
+        if std::fs::rename(&old, bundle).is_err() {
+            // The old app is all there is left: never deleted with the folder.
+            tracing::error!("ancienne version restée dans {}", work.keep().display());
+        }
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// As `replace_bundle`, where only an administrator may write: macOS asks for the password.
+#[cfg(target_os = "macos")]
+fn replace_bundle_as_admin(archive: &[u8], bundle: &Path) -> std::io::Result<()> {
+    let work = tempfile::Builder::new().prefix("absinthe-update").tempdir()?;
+    let new = unpack(archive, work.path())?;
+    // The paths are arguments, never part of the script.
+    const SCRIPT: &str = r#"on run argv
+set {new, app, old} to {quoted form of item 1 of argv, quoted form of item 2 of argv, quoted form of item 3 of argv}
+do shell script "mv -f " & app & " " & old & " && { mv -f " & new & " " & app & " || { mv -f " & old & " " & app & "; exit 1; }; } && rm -rf " & old with administrator privileges
+end run"#;
+    let out = std::process::Command::new("/usr/bin/osascript").args(["-e", SCRIPT]).arg(&new).arg(bundle).arg(work.path().join("old")).output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    if work.path().join("old").exists() {
+        let _ = work.keep();
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, String::from_utf8_lossy(&out.stderr).trim().to_string()))
+}
+
+/// Installs the update over the running app, which keeps running from its moved files until it quits.
+#[cfg(target_os = "macos")]
+fn install_bundle(archive: &[u8]) -> Result<(), String> {
+    let bundle = bundle().map_err(|e| e.to_string())?;
+    replace_bundle(archive, &bundle)
+        .or_else(|e| if e.kind() == std::io::ErrorKind::PermissionDenied { replace_bundle_as_admin(archive, &bundle) } else { Err(e) })
+        .map_err(|e| tr!("rs.app.update.cannot_write", a0 = bundle.display(), e = e))?;
+    // The Finder reads the new version and icon again.
+    let _ = std::process::Command::new("/usr/bin/touch").arg(&bundle).status();
+    Ok(())
 }
 
 impl Shell {
@@ -405,8 +463,9 @@ impl Shell {
         Ok(bytes)
     }
 
-    /// Stops everything the IDE started, then starts the installer of the downloaded update. `Ok(true)`: the app must
-    /// quit now (the installer, or this version again if it could not start, takes over); `Ok(false)`: already asked.
+    /// Stops everything the IDE started and installs the downloaded update. `Ok(true)`: the app must quit now (Windows:
+    /// the installer, or this version again if it could not start, takes over) or restart (macOS: the new version is
+    /// already in place); `Ok(false)`: already asked.
     pub fn update_install(self: &Arc<Self>) -> impl std::future::Future<Output = Result<bool, String>> + use<> {
         let this = self.clone();
         let running = self.spawn(async move { this.install_update().await });
@@ -435,10 +494,22 @@ impl Shell {
                 Ok(()) => Ok(path),
                 Err(e) => Err(tr!("rs.app.update.cannot_write", a0 = path.display(), e = e)),
             };
+            #[cfg(windows)]
             let installer = write(dir.join(format!("{}-setup.exe", found.version)), &bytes)?;
-            // A version that is not this one at the next launch means the installer did not finish.
-            write(dir.join(PENDING), serde_json::json!({ "version": found.version }).to_string().as_bytes())?;
-            Ok::<_, String>(installer)
+            // A version that is not this one at the next launch means the installation did not finish.
+            let pending = write(dir.join(PENDING), serde_json::json!({ "version": found.version }).to_string().as_bytes())?;
+            #[cfg(target_os = "macos")]
+            if let Err(e) = install_bundle(&bytes) {
+                // Nothing was changed, nothing is stopped: « Réessayer » is offered here.
+                let _ = std::fs::remove_file(pending);
+                return Err(e);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = pending;
+            #[cfg(windows)]
+            return Ok::<_, String>(installer);
+            #[cfg(not(windows))]
+            Ok::<_, String>(())
         })
         .await
         .map_err(|e| e.to_string())
@@ -452,6 +523,9 @@ impl Shell {
         };
         // Every child process stops first: a running `node.exe` or `rust-analyzer.exe` would lock files the installer replaces.
         self.wind_down().await;
+        #[cfg(not(windows))]
+        let () = installer;
+        #[cfg(windows)]
         if let Err(e) = start_installer(&installer) {
             // The servers are stopped: start again rather than leave a half-alive IDE (« Relancer l'installation » is offered).
             tracing::warn!("installation de la mise à jour : {e}");
@@ -464,7 +538,16 @@ impl Shell {
         Ok(true)
     }
 
-    /// Everything before the exit (`quit::wind_down`): what the IDE started is stopped.
+    /// Everything before the exit: what the IDE started is stopped.
+    #[cfg(target_os = "macos")]
+    pub fn stop_all(self: &Arc<Self>) -> impl std::future::Future<Output = ()> + use<> {
+        let this = self.clone();
+        let stopped = self.spawn(async move { this.wind_down().await });
+        async move {
+            stopped.await;
+        }
+    }
+
     async fn wind_down(&self) {
         self.cargo_stop_all();
         self.dap.stop_all().await;
@@ -577,6 +660,35 @@ mod tests {
         assert_eq!(std::fs::read(package(dir, "0.3.0")).unwrap(), b"b");
         forget_packages(dir);
         assert!(!package(dir, "0.3.0").exists() && dir.join("pending-update.json").exists());
+    }
+
+    /// An `.app.tar.gz` holding `files`.
+    fn archive(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+        for (path, text) in files {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(text.len() as u64);
+            h.set_mode(0o755);
+            tar.append_data(&mut h, path, text.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn a_macos_app_is_replaced_whole_or_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Absinthe.app");
+        let exe = app.join("Contents/MacOS/absinthe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "old").unwrap();
+        std::fs::write(app.join("Contents/gone"), "").unwrap();
+        assert!(super::replace_bundle(b"cut", &app).is_err());
+        assert!(super::replace_bundle(&archive(&[("readme.txt", "no app")]), &app).is_err());
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "old");
+        super::replace_bundle(&archive(&[("Absinthe.app/Contents/MacOS/absinthe", "new")]), &app).unwrap();
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "new");
+        assert!(!app.join("Contents/gone").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "nothing left beside the app");
     }
 
     #[cfg(windows)]

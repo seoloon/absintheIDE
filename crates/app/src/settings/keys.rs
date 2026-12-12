@@ -80,13 +80,16 @@ impl Keys {
     fn pressed(&mut self, id: &'static str, k: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
         self.recording = None;
         let m = &k.modifiers;
-        if k.key == "escape" && !m.control && !m.alt && !m.shift {
+        if k.key == "escape" && !m.control && !m.platform && !m.alt && !m.shift {
             cx.notify();
             return;
         }
         let mut text: Vec<String> = Vec::new();
-        if m.control || m.platform {
+        if m.control || (m.platform && !keymap::MAC) {
             text.push("Ctrl".into());
+        }
+        if m.platform && keymap::MAC {
+            text.push("Cmd".into());
         }
         if m.shift {
             text.push(absinthe_i18n::tr!("keys.shift").to_string());
@@ -102,7 +105,7 @@ impl Keys {
             }
             // Its own default keys: no entry left in the file.
             Ok(c) if keymap::is_default(id, &c) => self.write(id, None, window, cx),
-            Ok(c) => self.write(id, Some(c.label()), window, cx),
+            Ok(c) => self.write(id, Some(c.text()), window, cx),
         }
     }
 

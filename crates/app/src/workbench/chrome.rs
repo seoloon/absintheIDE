@@ -15,7 +15,31 @@ use crate::{keymap, style, windows};
 
 impl Workbench {
     /// Minimise, maximise, close (cscl-ui `WindowControls`: 44 px wide, Lucide at stroke 2), in their island.
-    pub(crate) fn window_controls(window: &Window, cx: &App) -> Div {
+    /// macOS: the room of the system's own three, which follow it.
+    pub(crate) fn window_controls(window: &mut Window, cx: &mut App) -> Div {
+        #[cfg(target_os = "macos")]
+        {
+            // Full screen hides them: no empty island.
+            if window.is_fullscreen() {
+                return div();
+            }
+            let last = window.use_keyed_state("traffic-lights", cx, |_, _| None);
+            let place = move |room: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+                // Three buttons of 14 px, 20 px apart, centred.
+                let at = point(room.center().x - px(27.), room.center().y - px(7.));
+                if *last.read(cx) != Some(at) {
+                    last.update(cx, |l, _| *l = Some(at));
+                    window.set_traffic_light_position(at);
+                }
+            };
+            Self::island(cx).w(px(74.)).child(canvas(place, |_, _, _, _| ()).size_full())
+        }
+        #[cfg(not(target_os = "macos"))]
+        Self::drawn_controls(window, cx)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn drawn_controls(window: &Window, cx: &App) -> Div {
         let theme = cx.theme().clone();
         let control = |id: &'static str, path: &'static str, size: f32, area: WindowControlArea, label: &str, close: bool| {
             let label = label.to_string();
@@ -40,6 +64,16 @@ impl Workbench {
             .child(control("win-min", "icons-2/minus.svg", 14., WindowControlArea::Min, absinthe_i18n::tr!("titleRow.minimize"), false))
             .child(control("win-max", "icons-2/square.svg", 12., WindowControlArea::Max, if maximized { absinthe_i18n::tr!("titleRow.restore") } else { absinthe_i18n::tr!("titleRow.maximize") }, false))
             .child(control("win-close", "icons-2/x.svg", 14., WindowControlArea::Close, absinthe_i18n::tr!("titleRow.close"), true))
+    }
+
+    /// A bar that moves the window, and zooms it on a double click; what is on it takes its own clicks (`occlude`).
+    pub(crate) fn drags_window<E: InteractiveElement>(bar: E) -> E {
+        let bar = bar.window_control_area(WindowControlArea::Drag);
+        if !cfg!(target_os = "macos") {
+            return bar;
+        }
+        // macOS knows no caption area: the bar starts the move itself.
+        bar.on_mouse_down(MouseButton::Left, |e, window, _| if e.click_count == 2 { window.titlebar_double_click() } else { window.start_window_move() })
     }
 
     /// Every title-row island: 40 px high, radius 12, the panels' border, the float shadow.
@@ -77,7 +111,7 @@ impl Workbench {
 
     /// The window's title row (jet-01: 10 px from the top, 12 px from the sides, 8 px between islands); the free pixels
     /// around the islands drag the window.
-    pub(super) fn title_row(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn title_row(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
         let t = style::tokens(cx);
         let shell = self.project.shell().clone();
@@ -311,7 +345,7 @@ impl Workbench {
             .gap_2()
             .px_3()
             .pt(px(10.))
-            .window_control_area(WindowControlArea::Drag)
+            .map(Self::drags_window)
             .child(project)
             .child(run)
             .child(palette)

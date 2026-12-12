@@ -228,7 +228,7 @@ impl TerminalPanel {
         };
         if let Some(seq) = named {
             self.write(seq.as_bytes());
-        } else if (ctrl && shift && k.key == "v") || (shift && k.key == "insert") {
+        } else if (ctrl && shift && k.key == "v") || (shift && k.key == "insert") || (k.modifiers.platform && k.key == "v") {
             if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
                 self.paste(&text);
             }

@@ -13,6 +13,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::keymap;
 use crate::shell::Project;
 use crate::ui::menu::{self, Entry};
 use crate::ui::{button, rule_h, Variant};
@@ -53,7 +54,9 @@ pub fn language_id(path: &Path) -> String {
 /// A plugin's keys (`Combo`), as GPUI names the key.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Combo {
+    /// Cmd too off macOS, where it is a key of its own.
     ctrl: bool,
+    cmd: bool,
     shift: bool,
     alt: bool,
     key: String,
@@ -83,10 +86,13 @@ const NAMED: &[&[&str]] = &[
 pub fn parse_combo(text: &str) -> Result<Combo, String> {
     let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
     let main = parts.pop().unwrap_or_default();
-    let mut c = Combo { ctrl: false, shift: false, alt: false, key: String::new() };
+    let mut c = Combo { ctrl: false, cmd: false, shift: false, alt: false, key: String::new() };
     for p in parts {
         match p.to_lowercase().as_str() {
-            "ctrl" | "control" | "ctl" | "cmd" | "command" | "mod" | "meta" | "⌘" => c.ctrl = true,
+            "ctrl" | "control" | "ctl" => c.ctrl = true,
+            // Ctrl and Cmd are two keys on macOS only: elsewhere Cmd is Ctrl.
+            "cmd" | "command" | "mod" | "meta" | "⌘" if keymap::MAC => c.cmd = true,
+            "cmd" | "command" | "mod" | "meta" | "⌘" => c.ctrl = true,
             "maj" | "shift" => c.shift = true,
             "alt" | "option" | "opt" => c.alt = true,
             _ => return Err(tr!("keybindings.unknown_modifier_key", text = text, p = p)),
@@ -103,49 +109,46 @@ pub fn parse_combo(text: &str) -> Result<Combo, String> {
     } else {
         return Err(if main.is_empty() { tr!("keybindings.the_key_is_missing", text = text) } else { tr!("keybindings.unknown_key", text = text, main = main) });
     }
-    if c.ctrl && c.alt {
+    if c.ctrl && c.alt && !keymap::MAC {
         return Err(tr!("keybindings.refused", text = text, ALTGR = tr!("keybindings.ctrl_alt_is_altgr_on")));
     }
     // Alone (or with Maj), a key that types, moves the cursor or closes a dialog would be taken from every field.
-    if !c.ctrl && !c.alt && f.is_none() {
+    if !c.ctrl && !c.cmd && !c.alt && f.is_none() {
         return Err(tr!("keybindings.alone_or_with_shift_this", text = text));
     }
     Ok(c)
 }
 
 impl Combo {
-    /// As `keymap::keys` writes the built-in ones: « Ctrl », « Maj », « Alt », then the key.
-    pub fn keys(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        if self.ctrl {
-            out.push("Ctrl".to_string());
-        }
-        if self.shift {
-            out.push(tr!("keys.shift").to_string());
-        }
-        if self.alt {
-            out.push("Alt".to_string());
-        }
-        out.push(match self.key.as_str() {
+    /// The key's own name (« K », « Entrée »).
+    fn key_name(&self) -> String {
+        match self.key.as_str() {
             "enter" => tr!("keymap.enter").to_string(),
             "space" => tr!("keymap.space").to_string(),
             k => NAMED.iter().find(|n| n[0] == k).map_or_else(|| k.to_uppercase(), |n| n[if absinthe_i18n::language() == "fr" { 2 } else { 1 }].to_string()),
-        });
-        out
+        }
     }
 
+    /// As `keymap::label` writes the built-in ones.
     pub fn label(&self) -> String {
-        self.keys().join("+")
+        keymap::written(keymap::MAC, [self.ctrl, self.cmd, self.shift, self.alt], self.key_name())
+    }
+
+    /// As `keybindings.json` writes them (`formatCombo`): words on every system.
+    pub fn text(&self) -> String {
+        let words = [(self.ctrl, "Ctrl"), (self.shift, tr!("keys.shift")), (self.alt, "Alt"), (self.cmd, "Cmd")];
+        words.into_iter().filter(|(on, _)| *on).map(|(_, w)| w.to_string()).chain([self.key_name()]).collect::<Vec<_>>().join("+")
     }
 
     /// GPUI's name of these keys (« ctrl-shift-k »).
     pub fn keystroke(&self) -> String {
-        format!("{}{}{}{}", if self.ctrl { "ctrl-" } else { "" }, if self.alt { "alt-" } else { "" }, if self.shift { "shift-" } else { "" }, self.key)
+        format!("{}{}", keymap::prefix([self.ctrl, self.cmd, self.shift, self.alt]), self.key)
     }
 
     pub fn matches(&self, k: &Keystroke) -> bool {
         let m = &k.modifiers;
-        (m.control || m.platform) == self.ctrl && m.shift == self.shift && m.alt == self.alt && k.key.eq_ignore_ascii_case(&self.key)
+        let mods = if keymap::MAC { m.control == self.ctrl && m.platform == self.cmd } else { (m.control || m.platform) == self.ctrl };
+        mods && m.shift == self.shift && m.alt == self.alt && k.key.eq_ignore_ascii_case(&self.key)
     }
 }
 

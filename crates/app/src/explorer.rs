@@ -669,7 +669,7 @@ impl Explorer {
             items.push(Entry::item(tr!("fileTree.copy_relative_path"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(rel.clone()))).icon(IconName::Copy));
         }
         let shown = path.to_path_buf();
-        items.push(Entry::item(tr!("core.show_in_file_explorer"), move |_, cx| cx.reveal_path(&shown)).icon(IconName::FolderOpen));
+        items.push(Entry::item(crate::editor::reveal_label(), move |_, cx| cx.reveal_path(&shown)).icon(IconName::FolderOpen));
         let wb = crate::workbench::of_window(window, cx);
         let here = dir.clone();
         items.push(Entry::item(tr!("fileTree.open_a_terminal_here"), move |window, cx| drop(wb.update(cx, |w, cx| w.terminal_in(&here, window, cx)))).icon(IconName::SquareTerminal));

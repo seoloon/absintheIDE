@@ -38,7 +38,7 @@ const ROW: f32 = 28.;
 pub fn bind_keys(cx: &mut App) {
     // Ctrl+Entrée is the editor's own (`Enter { secondary }`): the console catches it before the editor does.
     // Ctrl+Maj+Entrée (`sqlRunAll`) comes with the shortcuts (`keymap::bind`).
-    cx.bind_keys([KeyBinding::new("ctrl-c", CopyCells, Some("ResultGrid"))]);
+    cx.bind_keys([KeyBinding::new(if crate::keymap::MAC { "cmd-c" } else { "ctrl-c" }, CopyCells, Some("ResultGrid"))]);
 }
 
 #[derive(Clone, Copy, PartialEq)]

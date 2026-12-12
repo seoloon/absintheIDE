@@ -75,6 +75,10 @@ pub fn update(shell: &Shell, change: impl FnOnce(&mut Settings), cx: &mut App) {
     if before.language != after.language {
         absinthe_i18n::set_language(&after.language);
         gpui_kit::component::set_locale(absinthe_i18n::language());
+        #[cfg(target_os = "macos")]
+        crate::macos::menus(cx);
+        #[cfg(target_os = "macos")]
+        crate::macos::menus(cx);
     }
     if before.theme != after.theme {
         crate::apply_theme(after.theme, cx);

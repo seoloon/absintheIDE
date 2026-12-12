@@ -48,11 +48,18 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "process", "time", 
 keyring-core = "1.1.0"
 
 [dev-dependencies]
+flate2 = "1"
+tar = "0.4"
 tempfile = "3.27.0"
 minisign = "0.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
+flate2 = "1"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSResponder"] }
+tar = "0.4"
+tempfile = "3.27.0"
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
