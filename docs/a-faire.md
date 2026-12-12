@@ -12,7 +12,7 @@ Le cœur sait déjà le faire quand c'est indiqué.
 - [ ] Éditeur : le même fichier dans deux groupes (diviser déplace l'onglet).
 - [ ] Vue unifiée du diff modifiable.
 - [ ] Glisser un onglet vers une autre fenêtre ou sur le bureau (le menu de l'onglet le fait).
-- [ ] Détection du projet : détail de ce qui est détecté, configurations en double signalées.
+- [ ] Détection du projet : configurations en double signalées ; menus du clic droit du détail (copier, ouvrir le manifeste).
 - [ ] Proposer d'installer un serveur de langage absent.
 - [ ] Plugins : extraits (snippets) et modes de coloration (`highlight`), lus mais sans effet.
 - [ ] Environnements d'un projet (cœur : `environments.rs`, sans interface).

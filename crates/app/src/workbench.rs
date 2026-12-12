@@ -1611,6 +1611,31 @@ impl Workbench {
         add(&self.area, panel, DockPlacement::Center, None, window, cx);
     }
 
+    /// « Installer… » a recommended tool (`DetectedProject`): asked, then typed in a new terminal of the project, in view.
+    /// Refused in restricted mode (`cargo install` follows the project's configuration).
+    pub(crate) fn install_tool(&mut self, label: &str, line: String, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ui::dialog::{self, Answer, Confirm};
+        if self.restricted {
+            return dialog::fail(absinthe_core::trust::restricted_reason(), window, cx);
+        }
+        let c = Confirm {
+            title: absinthe_i18n::tr!("detectedProject.install", label = label),
+            body: Some(absinthe_i18n::tr!("detectedProject.this_command_will_be_typed").into()),
+            code: Some(line.clone()),
+            note: Some(absinthe_i18n::tr!("detectedProject.it_installs_the_tool_on").into()),
+            confirm_label: absinthe_i18n::tr!("detectedProject.install_2").into(),
+            primary: true,
+            ..Default::default()
+        };
+        let (asked, root) = (dialog::confirm(c, window, cx), self.project.root.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            if asked.await == Ok(Answer::Yes) {
+                this.update_in(cx, |w, window, cx| w.typed_terminal(&root, line, window, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
     /// A picture or a video (`media`) in the centre; the same file already open is shown.
     // shortcut: « Ouvrir à côté » opens a picture as a tab of the current group; `split_beside` follows editors only.
     fn open_media(&mut self, path: PathBuf, kind: crate::media::Kind, window: &mut Window, cx: &mut Context<Self>) {

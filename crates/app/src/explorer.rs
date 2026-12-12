@@ -18,7 +18,7 @@ use crate::shell::Project;
 use crate::style;
 use crate::ui::dialog;
 use crate::ui::menu::Entry;
-use crate::ui::Tipped as _;
+use crate::ui::{button, Tipped as _, Variant};
 
 /// The project's detected profile, once known: shared by a window's explorer and title row.
 pub type Profile = Entity<Option<ProjectProfile>>;
@@ -37,6 +37,8 @@ pub struct Explorer {
     /// `revealFile`: scrolled to once its row is drawn (its folders may still be reading).
     reveal: Option<PathBuf>,
     scroll: ScrollHandle,
+    /// « Projet détecté » unfolded: its detail under the chips.
+    details: bool,
     profile: Profile,
     /// The row being renamed, and its field (`InlineRenameInput`).
     renaming: Option<(PathBuf, Entity<InputState>)>,
@@ -126,7 +128,7 @@ impl Explorer {
             open,
             selected: None,
             reveal: None,
-            scroll: ScrollHandle::new(),
+            scroll: ScrollHandle::new(), details: false,
             profile,
             renaming: None,
             git: GitMarks::default(),
@@ -610,38 +612,137 @@ impl Render for Explorer {
                     }))),
             )
             .child(v_flex().id("explorer").flex_1().min_h_0().px_2().pb_2().overflow_y_scroll().track_scroll(&self.scroll).children(rows))
-            .when(!chips.is_empty(), |s| {
-                s.child(
-                    v_flex()
-                        .flex_shrink_0()
-                        .gap_2()
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .px_3()
-                        .pb_3()
-                        .pt(px(10.))
-                        .child(heading(absinthe_i18n::tr!("detectedProject.detected_project")))
-                        .child(h_flex().flex_wrap().gap(px(6.)).children(chips.into_iter().map(|(label, color)| {
-                            h_flex()
-                                .h(px(22.))
-                                .gap(px(5.))
-                                .px_2()
-                                .items_center()
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(theme.border)
-                                .bg(t.surface_raised)
-                                .text_size(px(11.))
-                                .text_color(theme.muted_foreground)
-                                .child(div().size(px(6.)).rounded_full().bg(color))
-                                .child(label)
-                        }))),
-                )
-            })
+            .when(!chips.is_empty(), |s| s.child(self.detected(chips, cx)))
     }
 }
 
 impl Explorer {
+    /// « Projet détecté » (`DetectedProject`): the chips, and how many things to check; a click on them unfolds the detail:
+    /// technologies, package managers, Compose services, scripts (a click runs one), recommended tools (« Installer… »)
+    /// and warnings.
+    // shortcut: the old interface's right-click menus (copy, open the manifest, save as a configuration) are not here; the
+    // scripts also run from the title bar's run menu.
+    fn detected(&self, chips: Vec<(String, Hsla)>, cx: &mut Context<Self>) -> impl IntoElement {
+        use absinthe_i18n::tr;
+        let (theme, t) = (cx.theme().clone(), style::tokens(cx));
+        let profile = self.profile.read(cx).clone();
+        let issues = profile.as_ref().map_or(0, |p| p.recommended_tools.iter().filter(|t| !t.present).count() + p.warnings.len());
+        let heading = |text: &str| div().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(text.to_uppercase());
+        let muted = |text: String| div().min_w_0().truncate().font_family("JetBrains Mono").text_size(px(11.5)).text_color(theme.muted_foreground).child(text);
+        let section = |title: &str, rows: Vec<AnyElement>| v_flex().gap_1().child(heading(title)).children(rows);
+        let hover = theme.list_hover;
+        let details = profile.filter(|_| self.details).map(|p| {
+            let summary = p.technologies.iter().map(|t| t.version.as_ref().map_or_else(|| t.label.clone(), |v| format!("{} {v}", t.label))).collect::<Vec<_>>().join(" · ");
+            let managers = p.package_managers.iter().map(|m| {
+                let at = if m.dir.is_empty() { tr!("detectedProject.root").to_string() } else { m.dir.clone() };
+                h_flex().gap_2().child(m.kind.name()).child(muted(m.lockfile.as_ref().map_or(at.clone(), |l| format!("{at} · {l}")))).into_any_element()
+            });
+            let services = p.services.iter().map(|s| h_flex().gap_2().child(s.name.clone()).child(muted(s.image.clone().unwrap_or_else(|| tr!("detectedProject.built_locally").into()))).into_any_element());
+            let scripts = p.scripts.iter().map(|s| {
+                let id = s.id.clone();
+                h_flex()
+                    .id(SharedString::from(format!("detected-script-{}", s.id)))
+                    .gap_2()
+                    .items_center()
+                    .rounded(px(6.))
+                    .px_1()
+                    .mx(px(-4.))
+                    .hover(move |r| r.bg(hover))
+                    .tip(crate::ui::Side::Right, s.command.clone(), None::<&str>)
+                    .child(Icon::new(IconName::Play).size(px(12.)).text_color(theme.primary))
+                    .child(div().flex_1().min_w_0().truncate().child(s.label.clone()))
+                    .when(!s.cwd.is_empty(), |r| r.child(muted(s.cwd.clone())))
+                    .on_click(move |_, window, cx| {
+                        let wb = crate::workbench::of_window(window, cx);
+                        drop(wb.update(cx, |w, cx| w.run_task(Some(id.clone()), window, cx)));
+                    })
+                    .into_any_element()
+            });
+            let tools = p.recommended_tools.iter().map(|tool| {
+                let state = if tool.present { tr!("detectedProject.present") } else { tr!("detectedProject.missing") };
+                let mark = if tool.present { Icon::new(IconName::Check).text_color(theme.primary) } else { Icon::new(IconName::TriangleAlert).text_color(t.accent_2) };
+                let install = tool.install.clone().filter(|_| !tool.present).map(|line| {
+                    let (label, typed) = (tool.label.clone(), line.clone());
+                    h_flex()
+                        .gap_2()
+                        .pl_6()
+                        .items_center()
+                        .child(muted(line).flex_1())
+                        .child(button(SharedString::from(format!("detected-install-{}", tool.id)), tr!("detectedProject.install_3"), Variant::Secondary, true, cx).h_6().px_2().on_click(move |_, window, cx| {
+                            let wb = crate::workbench::of_window(window, cx);
+                            drop(wb.update(cx, |w, cx| w.install_tool(&label, typed.clone(), window, cx)));
+                        }))
+                });
+                v_flex()
+                    .gap_1()
+                    .child(h_flex().gap_2().items_center().child(mark.size(px(14.))).child(div().flex_1().child(tool.label.clone())).child(div().text_size(px(11.5)).text_color(theme.muted_foreground).child(state)))
+                    .children(install)
+                    .into_any_element()
+            });
+            let warnings = p.warnings.iter().map(|w| h_flex().gap_2().items_start().text_color(t.accent_2).child(Icon::new(IconName::TriangleAlert).size(px(14.)).flex_shrink_0()).child(w.clone()).into_any_element());
+            v_flex()
+                .id("detected-details")
+                .max_h(px(280.))
+                .overflow_y_scroll()
+                .gap_3()
+                .pt_1()
+                .text_size(px(12.5))
+                .child(section(tr!("detectedProject.technologies"), vec![div().child(if summary.is_empty() { "—".to_string() } else { summary }).into_any_element()]))
+                .when(!p.package_managers.is_empty(), |d| d.child(section(tr!("detectedProject.managers"), managers.collect())))
+                .when(!p.services.is_empty(), |d| d.child(section(tr!("detectedProject.services"), services.collect())))
+                .when(!p.scripts.is_empty(), |d| d.child(section(tr!("detectedProject.scripts"), scripts.collect())))
+                .when(!p.recommended_tools.is_empty(), |d| d.child(section(tr!("detectedProject.recommended_tools"), tools.collect())))
+                .when(!p.warnings.is_empty(), |d| d.child(section(tr!("detectedProject.warnings"), warnings.collect())))
+        });
+        v_flex()
+            .flex_shrink_0()
+            .gap_2()
+            .border_t_1()
+            .border_color(theme.border)
+            .px_3()
+            .pb_3()
+            .pt(px(10.))
+            .child(
+                h_flex()
+                    .items_center()
+                    .child(div().flex_1().child(heading(tr!("detectedProject.detected_project"))))
+                    .when(issues > 0, |h| {
+                        h.child(h_flex().id("detected-issues").gap_1().items_center().text_size(px(11.)).text_color(t.accent_2).tip(crate::ui::Side::Top, absinthe_i18n::trn!("detectedProject.items_to_check_one", "detectedProject.items_to_check_other", issues), None::<&str>).child(Icon::new(IconName::TriangleAlert).size(px(12.))).child(issues.to_string()))
+                    }),
+            )
+            .child(
+                h_flex()
+                    .id("detected-chips")
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .p_1()
+                    .m(px(-4.))
+                    .rounded(px(6.))
+                    .hover(move |s| s.bg(hover))
+                    .tip(crate::ui::Side::Top, tr!("detectedProject.detected_project_details"), None::<&str>)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.details = !this.details;
+                        cx.notify();
+                    }))
+                    .children(chips.into_iter().map(|(label, color)| {
+                        h_flex()
+                            .h(px(22.))
+                            .gap(px(5.))
+                            .px_2()
+                            .items_center()
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(t.surface_raised)
+                            .text_size(px(11.))
+                            .text_color(theme.muted_foreground)
+                            .child(div().size(px(6.)).rounded_full().bg(color))
+                            .child(label)
+                    })),
+            )
+            .children(details)
+    }
+
     /// The right click on a row: create, compare (a file), copy the path, show it in Windows' explorer,
     /// a terminal, rename and move to the trash.
     fn row_menu(&self, path: &std::path::Path, is_dir: bool, this: WeakEntity<Self>, window: &Window, cx: &App) -> Vec<Entry> {
