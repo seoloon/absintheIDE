@@ -23,7 +23,6 @@ use crate::{
         tab_panel::TabGroupSkin,
     },
     resizable::render_resize_handle_with,
-    resize_handle,
 };
 
 /// The payload a dock's resize handle drags. It draws nothing: the handle
@@ -151,7 +150,13 @@ impl DockSkin {
             _ => HandleEdge::Leading,
         };
 
-        resize_handle(id, placement.axis()).inside(edge).on_drag(
+        // Absinthe: the dock's edges follow the splits' hairline setting (the floating panels have none: a line across
+        // their gap cuts their rounded corners square).
+        let line = shared.split_divider_line_visible.get();
+        gpui_base::resize_handle(id, placement.axis())
+            .with_appearance(std::rc::Rc::new(move |handle, window, cx| Some(render_resize_handle_with(handle, line, window, cx))))
+            .inside(edge)
+            .on_drag(
             ResizePanel,
             move |info, _, _, cx| {
                 cx.stop_propagation();
