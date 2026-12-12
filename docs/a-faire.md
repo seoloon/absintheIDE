@@ -22,6 +22,10 @@ Le cœur sait déjà le faire quand c'est indiqué.
 - [ ] Taille de l'interface sur macOS.
 - [ ] Canal LSP par fenêtre du cœur (`crates/lsp/src/channel.rs`) : plus utilisé par l'application, à retirer.
 
+## Bugs connus
+
+- [ ] macOS, terminal : la touche Retour arrière (backspace) n'efface pas, elle insère un espace. À corriger (touche envoyée au PTY : `\x7f` attendu).
+
 Les limites plus petites sont notées dans le code : `grep -rn "shortcut:" crates/app/src`.
 
 ## À vérifier à la main
