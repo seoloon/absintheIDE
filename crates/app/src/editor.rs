@@ -14,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use gpui_kit::assets::IconName;
 
+use crate::conflicts::{self, Conflicts, Keep};
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
@@ -105,6 +106,8 @@ pub struct EditorPanel {
     /// The file changed on disk while the text had unsaved changes: the banner asks which version to keep.
     conflict: bool,
     state: Entity<EditorState>,
+    /// The merge conflicts git left in the text (`conflict` is the file's own, with the disk).
+    merge: Rc<Conflicts>,
     _change: Subscription,
     /// Shows the servers' diagnostics of this file as they come.
     _diagnostics: Option<Task<()>>,
@@ -131,6 +134,17 @@ fn debug_marks(state: &Entity<EditorState>, project: &Project, path: &Path, cx: 
     state.update(cx, |s, cx| drop(s.create_line_decorations_collection(marks, cx)));
     let state = state.downgrade();
     cx.observe(&view, move |_, _, cx| drop(state.update(cx, |_, cx| cx.notify())))
+}
+
+/// The text's merge conflicts, drawn in the editor.
+fn merge_marks(state: &Entity<EditorState>, cx: &mut Context<EditorPanel>) -> Rc<Conflicts> {
+    let marks = Rc::new(Conflicts::default());
+    state.update(cx, |s, cx| {
+        marks.read(&s.value());
+        drop(s.create_line_decorations_collection(marks.clone(), cx));
+        s.set_spacer_provider(Some(marks.clone()), cx);
+    });
+    marks
 }
 
 /// `editCondition`: the expression that makes the breakpoint at `line` stop, asked then applied.
@@ -391,6 +405,11 @@ impl EditorPanel {
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
         let change = cx.subscribe_in(&state, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::Change) {
+                // With conflicts, their rows follow each key; without, a new one is seen once typing pauses (`sync_now`).
+                if !this.merge.is_empty() {
+                    let text = this.state.read(cx).value();
+                    this.read_merge(&text, cx);
+                }
                 this.sync_soon(cx);
                 this.signature_on_typing(window, cx);
             }
@@ -399,7 +418,8 @@ impl EditorPanel {
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
         let signature = attach_servers(&state, &project, path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, path, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, conflict: snapshot.conflict, state, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
+        let merge = merge_marks(&state, cx);
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, conflict: snapshot.conflict, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -418,6 +438,7 @@ impl EditorPanel {
         let Some(doc) = self.doc else { return };
         let started = std::time::Instant::now();
         let value = self.state.read(cx).value();
+        self.read_merge(&value, cx);
         let dirty = self.project.set_text(doc, &value);
         if typing_probe().is_some() {
             probe_write("sync", started);
@@ -426,6 +447,25 @@ impl EditorPanel {
             self.dirty = dirty;
             cx.notify();
         }
+    }
+
+    fn read_merge(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.merge.read(text) {
+            self.state.update(cx, |s, cx| s.refresh_spacers(cx));
+            cx.notify();
+        }
+    }
+
+    /// « Garder la nôtre / la leur / les deux »: the conflict starting at `from` replaced, one edit (Ctrl+Z undoes it,
+    /// Ctrl+S writes it).
+    fn keep(&mut self, from: usize, keep: Keep, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((range, text)) = conflicts::resolution(&self.state.read(cx).value(), from, keep) else { return };
+        self.state.update(cx, |s, cx| {
+            s.set_selected_range(range, cx);
+            s.replace(text, window, cx);
+            s.set_selected_range(from..from, cx);
+        });
+        window.focus(&self.state.read(cx).focus_handle(cx), cx);
     }
 
     /// Puts the cursor at `line`, `column` (0-based, as the servers say them) and focuses the editor.
@@ -501,6 +541,11 @@ impl EditorPanel {
         let state = cx.new(|cx| code_state(language, window, cx));
         let change = cx.subscribe_in(&state, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::Change) {
+                // With conflicts, their rows follow each key; without, a new one is seen once typing pauses (`sync_now`).
+                if !this.merge.is_empty() {
+                    let text = this.state.read(cx).value();
+                    this.read_merge(&text, cx);
+                }
                 this.sync_soon(cx);
                 this.signature_on_typing(window, cx);
             }
@@ -524,6 +569,8 @@ impl EditorPanel {
                 this.conflict = snapshot.conflict;
                 this.line_ending = snapshot.line_ending;
                 this.state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
+                let text = this.state.read(cx).value();
+                this.read_merge(&text, cx);
                 // Setting the text is not an edit: the document is as the file is.
                 this.dirty = snapshot.dirty;
                 cx.notify();
@@ -534,7 +581,8 @@ impl EditorPanel {
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
         let signature = attach_servers(&state, &project, &path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, &path, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, conflict: false, state, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
+        let merge = merge_marks(&state, cx);
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, conflict: false, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -968,7 +1016,7 @@ impl Render for EditorPanel {
             })
             .child(crumbs)
             // cmTheme: 12.5 px on 21 px rows (`--absinthe-code-line`); numbers 12 px left, 16 px right, 44 px at least.
-            .child(
+            .child(div().relative().flex().flex_col().flex_1().min_h_0().overflow_hidden().child(
                 Editor::new(&self.state)
                     // The editor's menu, drawn by the app instead of gpui-base's.
                     .context_menu({
@@ -988,6 +1036,10 @@ impl Render for EditorPanel {
                     .line_height(px(21.))
                     .gutter_style(GutterStyle::default().with_gap(px(27.)).with_line_number_leading(px(41. - GUTTER_ICONS), px(57. - GUTTER_ICONS))),
             )
+            .when(!self.merge.is_empty(), |d| {
+                let me = cx.weak_entity();
+                d.child(conflicts::actions(&self.merge, &self.state, move |from, which, window, cx| drop(me.update(cx, |p, cx| p.keep(from, which, window, cx)))))
+            }))
             .children(references)
             // Painted after the editor: the frame that shows the key is drawn.
             .when(typing_probe().is_some(), |d| {

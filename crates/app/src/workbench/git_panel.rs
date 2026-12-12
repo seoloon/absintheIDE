@@ -145,10 +145,6 @@ impl GitPanel {
         .detach();
     }
 
-    fn run(&self, op: GitOp, window: &mut Window, cx: &mut App) {
-        self.wb.update(cx, |w, cx| w.run_op(op, window, cx)).ok();
-    }
-
     fn commit(&mut self, push: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(w) = self.wb.upgrade() else { return };
         let message = self.message.read(cx).value().to_string();
@@ -220,22 +216,36 @@ impl GitPanel {
             .detach();
     }
 
-    /// « Marquer comme résolu »: refused while the file still has conflict markers, unless « Marquer quand même ».
+    /// « Marquer comme résolu »: refused while the file still has conflict markers, unless « Marquer quand même ». A file
+    /// modified in its editor is read there, and saved first (git takes it from the disk).
     fn mark_resolved(&self, root: &Path, path: String, window: &mut Window, cx: &mut App) {
-        let markers = std::fs::read_to_string(root.join(&path)).ok().map(|t| t.lines().filter(|l| l.starts_with("<<<<<<<")).count());
+        let file = root.join(&path);
+        let editor = self.wb.upgrade().and_then(|w| w.read(cx).editor_of(&file)).filter(|e| e.read(cx).unsaved());
+        let text = editor.as_ref().map_or_else(|| std::fs::read_to_string(&file).ok(), |e| Some(e.read(cx).text(cx)));
+        let markers = text.map(|t| t.lines().filter(|l| l.starts_with("<<<<<<<")).count());
+        let wb = self.wb.clone();
+        let mark = async move |cx: &mut AsyncWindowContext| {
+            if let Some(e) = editor {
+                // Refused (the file changed on disk): the editor's banner says so.
+                let saved = e.update(cx, |e, cx| e.save_now(cx));
+                if !saved.await {
+                    return;
+                }
+            }
+            wb.update_in(cx, |w, window, cx| w.run_op(GitOp::MarkResolved { paths: vec![path] }, window, cx)).ok();
+        };
         if markers == Some(0) {
-            return self.run(GitOp::MarkResolved { paths: vec![path] }, window, cx);
+            return window.spawn(cx, mark).detach();
         }
         let title = match markers {
             None => tr!("confirmLoss.cannot_check_the_conflict_markers").to_string(),
             Some(n) => absinthe_i18n::trn!("confirmLoss.markers_left_one", "confirmLoss.markers_left_other", n).to_string(),
         };
         let asked = dialog::confirm(Confirm { title, body: Some(tr!("confirmLoss.its_markers_would_be_saved").into()), confirm_label: tr!("confirmLoss.mark_anyway").into(), ..Default::default() }, window, cx);
-        let wb = self.wb.clone();
         window
             .spawn(cx, async move |cx| {
                 if asked.await == Ok(Answer::Yes) {
-                    wb.update_in(cx, |w, window, cx| w.run_op(GitOp::MarkResolved { paths: vec![path] }, window, cx)).ok();
+                    mark(cx).await;
                 }
             })
             .detach();
@@ -474,6 +484,13 @@ impl GitPanel {
         };
         let (root_c, entry_c) = (root.to_path_buf(), entry.clone());
         let (root_m, entry_m) = (root.to_path_buf(), entry.clone());
+        let resolve = (list == List::Conflicts).then(|| {
+            let (root, path) = (root.to_path_buf(), entry.path.clone());
+            icon_button("git-resolve", IconName::Check, 20., 13., cx).tip(Side::Top, tr!("changesList.mark_as_resolved"), None::<&str>).on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.mark_resolved(&root, path.clone(), window, cx);
+            }))
+        });
         h_flex()
             .id(SharedString::from(format!("git-{list:?}-{}", entry.path)))
             .h(px(26.))
@@ -490,6 +507,7 @@ impl GitPanel {
             .child(div().flex_shrink_0().when(gone, |s| s.line_through()).child(name.to_string()))
             .child(div().min_w_0().truncate().text_size(px(11.)).text_color(theme.muted_foreground).child(dir.to_string()))
             .child(div().flex_1())
+            .children(resolve)
             .child(div().flex_shrink_0().font_family("JetBrains Mono").text_size(px(11.)).text_color(color).child(change.map_or("!", letter)))
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 this.selected = Some(key.clone());

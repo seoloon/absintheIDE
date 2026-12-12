@@ -10,6 +10,7 @@ mod db;
 mod debug;
 mod lsp_actions;
 mod commands;
+mod conflicts;
 mod editor;
 mod explorer;
 mod help;
