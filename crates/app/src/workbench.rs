@@ -452,6 +452,8 @@ pub struct Workbench {
     pub(super) chosen: Option<String>,
     /// The tasks started from this window, the last one last (■ stops it when the chosen one doesn't run).
     started: Vec<String>,
+    /// Each task's terminal tab in this window (« Afficher le terminal »).
+    task_tabs: HashMap<String, PanelId>,
     /// `.absinthe/run.toml`'s configurations, read again as the run menu opens.
     pub(super) runs: Vec<absinthe_project::run_config::RunConfig>,
     /// The project's debugging (sessions, configurations, the line where it stopped).
@@ -614,7 +616,7 @@ impl Workbench {
                 }
             })
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory: None, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -1533,6 +1535,7 @@ impl Workbench {
                     Ok(Started::Approve { .. }) => {}
                     Ok(Started::Term(term, name)) => {
                         let panel = TerminalPanel::open_task(&w.project, term, name, cx);
+                        w.task_tabs.insert(id.clone(), PanelId::from(panel.entity_id()));
                         add(&w.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
                         w.started.retain(|t| t != &id);
                         w.started.push(id.clone());
@@ -1545,18 +1548,30 @@ impl Workbench {
             .detach();
     }
 
-    /// Redraws the run island when the task ends (its dot, ■).
+    /// Redraws the run island and the status bar when the task prints its address and when it ends (its dot, ■).
     fn watch_task(&mut self, id: String, cx: &mut Context<Self>) {
         cx.notify();
+        let mut url = None;
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(300)).await;
-            let Ok(running) = this.update(cx, |w, _| w.project.task_running(&id).is_some()) else { return };
-            if !running {
+            let Ok((running, now)) = this.update(cx, |w, _| (w.project.task_running(&id).is_some(), w.project.task_url(&id))) else { return };
+            if !running || now != url {
+                url = now;
                 this.update(cx, |_, cx| cx.notify()).ok();
+            }
+            if !running {
                 return;
             }
         })
         .detach();
+    }
+
+    /// « Afficher le terminal » of a task started from this window: its tab, if still here.
+    pub(super) fn show_task_terminal(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match self.task_tabs.get(id).copied().filter(|p| self.area.read(cx).panel(*p).is_some()) {
+            Some(tab) => self.area.update(cx, |a, cx| a.select_panel(tab, window, cx)),
+            None => crate::ui::dialog::fail(absinthe_i18n::tr!("taskStatus.this_task_s_terminal_is"), window, cx),
+        }
     }
 
     /// What ■ stops (`stopTarget`): the chosen task when it runs, else the last one started that still runs.

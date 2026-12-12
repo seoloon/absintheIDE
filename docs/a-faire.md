@@ -11,8 +11,6 @@ Le cœur sait déjà le faire quand c'est indiqué.
 - [ ] Éditeur : ampoule des corrections, actions rapides dans les manifestes.
 - [ ] Éditeur : le même fichier dans deux groupes (diviser déplace l'onglet).
 - [ ] Vue unifiée du diff modifiable.
-- [ ] Barre d'état : les tâches en cours (« ● tauri dev · :1420 »), un clic ouvre l'adresse trouvée, menu Ouvrir, Afficher le
-  terminal, Arrêter (cœur : `find_local_url`, déjà appelé par `tasks.rs`).
 - [ ] Diff : replier les lignes inchangées (« N lignes inchangées »).
 - [ ] Diff d'une proposition d'agent : « Tout accepter », « Tout rejeter » (la carte de la conversation le fait).
 - [ ] Palette, `@` : les symboles du fichier ouvert quand le serveur n'en donne aucun pour le projet.

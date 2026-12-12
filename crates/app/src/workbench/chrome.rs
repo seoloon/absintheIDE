@@ -520,6 +520,7 @@ impl Workbench {
                     },
                 )
             }))
+            .children(self.task_items(cx))
             .child(
                 button("status-problems")
                     .tip(Side::Top, absinthe_i18n::tr!("serverStatus.problems"), Some(crate::keymap::label("problems")))
@@ -727,6 +728,64 @@ impl Workbench {
     /// `runItems`: `.absinthe/run.toml`'s configurations first (`run:<name>`, the user's own), then the detected scripts.
     /// shortcut: a configuration is carried as a `Script` whose id starts with `run:` (its source is not read), as long as
     /// nothing else needs to tell them apart.
+    /// The status bar's running tasks (`TaskStatus`, jet-01 « ● tauri dev · :1420 »): a click opens the address the task
+    /// printed (else shows its terminal); right click: Ouvrir, Afficher le terminal, Arrêter.
+    fn task_items(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use absinthe_i18n::tr;
+        let theme = cx.theme().clone();
+        let tasks = self.tasks(cx);
+        self.started
+            .iter()
+            .filter(|id| self.project.task_running(id).is_some())
+            .map(|id| {
+                let url = self.project.task_url(id);
+                let name = tasks.iter().find(|s| &s.id == id).map_or_else(|| id.clone(), |s| s.label.clone());
+                let label = match url.as_deref().and_then(port_of) {
+                    Some(port) => format!("{name} · :{port}"),
+                    None => name,
+                };
+                let tip = match &url {
+                    Some(u) => tr!("taskStatus.open_in_the_browser_right", url = u.as_str()),
+                    None => tr!("taskStatus.show_terminal_right_click_stop").to_string(),
+                };
+                let this = cx.weak_entity();
+                let (open_id, open_url) = (id.clone(), url.clone());
+                let (menu_id, menu_url) = (id.clone(), url);
+                h_flex()
+                    .id(SharedString::from(format!("status-task-{id}")))
+                    .h_6()
+                    .px_2()
+                    .gap(px(6.))
+                    .items_center()
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
+                    .rounded(px(6.))
+                    .text_size(px(11.5))
+                    .text_color(theme.muted_foreground)
+                    .hover(|s| s.bg(theme.list_hover).text_color(theme.foreground))
+                    .tip(Side::Top, tip, None::<&str>)
+                    .child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(theme.primary))
+                    .child(label)
+                    .on_click(cx.listener(move |w, _, window, cx| match &open_url {
+                        Some(u) => cx.open_url(u),
+                        None => w.show_task_terminal(&open_id, window, cx),
+                    }))
+                    .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+                        let mut items = Vec::new();
+                        if let Some(u) = menu_url.clone() {
+                            items.push(Entry::item(tr!("taskStatus.open", url = u.as_str()), move |_, cx| cx.open_url(&u)).icon(IconName::SquareArrowOutUpRight));
+                        }
+                        let (show, stop) = ((this.clone(), menu_id.clone()), (this.clone(), menu_id.clone()));
+                        items.push(Entry::item(tr!("taskStatus.show_terminal"), move |window, cx| drop(show.0.update(cx, |w, cx| w.show_task_terminal(&show.1, window, cx)))).icon(IconName::SquareTerminal));
+                        items.push(Entry::item(tr!("taskStatus.stop"), move |_, cx| drop(stop.0.update(cx, |w, _| w.project.stop_task(&stop.1)))).svg("brand/stop.svg").shortcut(crate::keymap::label("stopTask")));
+                        menu::show(items, e.position, false, window, cx);
+                        cx.stop_propagation();
+                    })
+                    .into_any_element()
+            })
+            .collect()
+    }
+
     pub(super) fn tasks(&self, cx: &App) -> Vec<absinthe_project::detect::Script> {
         use absinthe_project::detect::{Script, ScriptSource};
         let runs = self.runs.iter().map(|r| Script { id: format!("run:{}", r.name), label: r.name.clone(), command: r.command.clone(), cwd: r.cwd.clone().unwrap_or_default(), source: ScriptSource::PackageJson });
@@ -913,4 +972,24 @@ pub(super) fn command_lines(command: &str, cwd: &str, env: &std::collections::BT
     let mut lines = vec![tr!("run.command_line", command = command).to_string(), tr!("run.folder_line2", cwd = cwd.as_str()).to_string()];
     lines.extend(env.iter().map(|(k, v)| format!("env       {k}={v}")));
     lines.join("\n")
+}
+
+/// The port of a local address (`http://localhost:5173/` → `5173`), as the status bar shows it.
+fn port_of(url: &str) -> Option<&str> {
+    let host = url.split_once("://").map_or(url, |(_, rest)| rest).split('/').next()?;
+    host.rsplit_once(':').map(|(_, port)| port).filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod task_tests {
+    // Not `super::*`: it brings GPUI's own `test` attribute.
+    use super::port_of;
+
+    #[test]
+    fn a_local_address_shows_its_port() {
+        assert_eq!(port_of("http://localhost:5173/"), Some("5173"));
+        assert_eq!(port_of("https://127.0.0.1:1420/app/x:y"), Some("1420"));
+        assert_eq!(port_of("http://[::1]:3000"), Some("3000"));
+        assert_eq!(port_of("http://localhost/"), None);
+    }
 }

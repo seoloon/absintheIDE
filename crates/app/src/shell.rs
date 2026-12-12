@@ -769,6 +769,11 @@ impl Project {
         None
     }
 
+    /// The local address the task printed (a dev server's), once its output showed one (`find_local_url`).
+    pub fn task_url(&self, id: &str) -> Option<String> {
+        self.shell.tasks.of(self.workspace).into_iter().find(|t| t.task == id).and_then(|t| t.url)
+    }
+
     /// « Arrêter » (`Ctrl+F2`): the task and every process it started; its terminal stays.
     pub fn stop_task(&self, id: &str) {
         if let Some(term) = self.task_running(id) {
