@@ -251,7 +251,7 @@ impl Render for ProblemsPanel {
         for (fi, (path, problems)) in files.iter().enumerate() {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let dir = path.parent().and_then(|d| d.strip_prefix(&root).ok()).map(|d| d.display().to_string()).unwrap_or_default();
-            let (label, color) = style::file_type(&name, &t, theme.muted_foreground, theme.primary).unwrap_or(("", theme.muted_foreground));
+            let (label, color) = style::file_type(&name, &t, theme.muted_foreground, theme.primary).unwrap_or(("icons/file.svg", theme.muted_foreground));
             let file_problems: Vec<Problem> = problems.iter().map(|p| (*p).clone()).collect();
             let file_menu = {
                 let (open, path, root, mine, every) = (self.open_file.clone(), path.clone(), root.clone(), file_problems.clone(), shown_all.clone());

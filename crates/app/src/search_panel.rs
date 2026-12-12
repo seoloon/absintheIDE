@@ -339,8 +339,8 @@ impl SearchPanel {
                 let open = !self.folded.contains(&f.path);
                 let count: usize = f.matches.iter().map(|m| m.ranges.len()).sum();
                 let badge = match style::file_type(&name, &t, theme.muted_foreground, theme.primary) {
-                    Some((label, color)) => style::badge(label, color, 14.).text_left(),
-                    None => style::badge("·", theme.muted_foreground, 14.).text_left(),
+                    Some((label, color)) => style::badge(label, color, 14.),
+                    None => style::badge("icons/file.svg", theme.muted_foreground, 14.),
                 };
                 let key = f.path.clone();
                 base(ElementId::Name(format!("file-{i}").into()))

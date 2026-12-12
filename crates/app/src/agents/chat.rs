@@ -607,7 +607,7 @@ impl ConversationPanel {
                 .hover(|s| s.bg(theme.list_hover))
                 .tip(Side::Top, f.path.clone(), None::<&str>)
                 .on_click(move |_, window, cx| show_diff(&s2, &root2, &path, window, cx))
-                .child(div().w(px(14.)).flex_shrink_0().font_family("JetBrains Mono").text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).when_some(kind, |d, (l, c)| d.text_color(c).child(l)))
+                .child(kind.map_or_else(|| style::badge("", theme.muted_foreground, 14.), |(l, c)| style::badge(l, c, 14.)))
                 .child(div().min_w_0().truncate().child(name))
                 .children(super::status_tag(f.status).map(|tag| div().flex_shrink_0().rounded_full().border_1().border_color(theme.primary.opacity(0.45)).bg(t.accent_muted).px(px(6.)).text_size(px(9.)).font_weight(FontWeight::SEMIBOLD).text_color(theme.primary).child(tag.to_uppercase())))
                 .when(f.conflicts > 0, |r| r.child(div().text_size(px(11.)).text_color(t.accent_2).child(trn!("count.conflict_one", "count.conflict_other", f.conflicts))))
@@ -703,7 +703,7 @@ impl ConversationPanel {
                     .px(px(6.))
                     .text_size(px(11.5))
                     .tip(Side::Top, relative(chip.path(), &root), None::<&str>)
-                    .when_some(kind, |d, (l, c)| d.child(div().font_family("JetBrains Mono").text_size(px(9.)).text_color(c).child(l)))
+                    .when_some(kind, |d, (l, c)| d.child(style::badge(l, c, 12.)))
                     .child(label.clone())
                     .child(
                         div()

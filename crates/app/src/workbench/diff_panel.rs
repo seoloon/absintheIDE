@@ -1464,7 +1464,7 @@ impl Render for DiffPanel {
             .pl_4()
             .pr_2()
             .text_size(px(13.))
-            .children(kind.map(|(l, c)| div().font_family("JetBrains Mono").text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(c).child(l)))
+            .children(kind.map(|(l, c)| crate::style::badge(l, c, 14.)))
             .child(div().flex_shrink_0().max_w(px(260.)).truncate().font_weight(FontWeight::MEDIUM).child(name))
             .when(width >= px(560.), |s| s.child(diff_title(&self.left, &self.right).min_w_0().flex_shrink(1.).overflow_hidden().whitespace_nowrap().font_family("JetBrains Mono").text_size(px(11.5)).text_color(muted)))
             .when(!binary && width >= px(420.), |s| {

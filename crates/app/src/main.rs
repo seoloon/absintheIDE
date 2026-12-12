@@ -12,6 +12,7 @@ mod lsp_actions;
 mod commands;
 mod conflicts;
 mod editor;
+mod icons;
 mod explorer;
 mod help;
 mod home;
@@ -136,24 +137,40 @@ pub fn apply_plugin_theme(shell: &shell::Shell, cx: &mut gpui_kit::App) {
     cx.refresh_windows();
 }
 
-/// The icons of the kit (Lucide) and the brand's sign, split in two shapes so the drop takes the accent.
+/// The icons: Tabler's (`icons.rs`) in place of the kit's Lucide ones, which stay for an icon not chosen yet; the brand's
+/// sign, split in two shapes so the drop takes the accent.
 struct Assets;
+
+/// A Tabler icon drawn with `stroke` (it comes with 2).
+fn stroked(svg: &'static [u8], stroke: &str) -> std::borrow::Cow<'static, [u8]> {
+    if stroke == "2" {
+        return svg.into();
+    }
+    String::from_utf8_lossy(svg).replace("stroke-width=\"2\"", &format!("stroke-width=\"{stroke}\"")).into_bytes().into()
+}
 
 impl gpui_kit::AssetSource for Assets {
     fn load(&self, path: &str) -> gpui_kit::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        // As the design draws Lucide: a 1.75 stroke; `icons-2/` keeps 2 (window buttons), `icons-3/` 3 (cscl-ui's check).
+        fn base(n: &str) -> &str {
+            n.strip_suffix(".svg").unwrap_or(n)
+        }
+        let tabler = match path.split_once('/') {
+            Some(("icons", n)) => icons::for_lucide(base(n)).map(|s| stroked(s, "1.75")),
+            Some(("icons-2", n)) => icons::for_lucide(base(n)).map(|s| stroked(s, "2")),
+            Some(("icons-3", n)) => icons::for_lucide(base(n)).map(|s| stroked(s, "3")),
+            Some(("brand", n)) => icons::for_brand(base(n)).map(|s| stroked(s, "1.75")),
+            Some(("tabler", n)) => icons::tabler(base(n)).map(|s| stroked(s, "1.75")),
+            _ => None,
+        };
+        if let Some(svg) = tabler {
+            return Ok(Some(svg));
+        }
         match path {
             "brand/mark-lines.svg" => Ok(Some(include_bytes!("../assets/brand/mark-lines.svg").as_slice().into())),
             "brand/mark-drop.svg" => Ok(Some(include_bytes!("../assets/brand/mark-drop.svg").as_slice().into())),
-            "brand/run-config.svg" => Ok(Some(include_bytes!("../assets/brand/run-config.svg").as_slice().into())),
-            "brand/play-outline.svg" => Ok(Some(include_bytes!("../assets/brand/play-outline.svg").as_slice().into())),
             "brand/wordmark-text.svg" => Ok(Some(include_bytes!("../assets/brand/wordmark-text.svg").as_slice().into())),
             "brand/wordmark-drop.svg" => Ok(Some(include_bytes!("../assets/brand/wordmark-drop.svg").as_slice().into())),
-            "brand/play.svg" => Ok(Some(include_bytes!("../assets/brand/play.svg").as_slice().into())),
-            "brand/stop.svg" => Ok(Some(include_bytes!("../assets/brand/stop.svg").as_slice().into())),
-            "brand/history.svg" => Ok(Some(include_bytes!("../assets/brand/history.svg").as_slice().into())),
-            "brand/trash-2.svg" => Ok(Some(include_bytes!("../assets/brand/trash-2.svg").as_slice().into())),
-            "brand/bug.svg" => Ok(Some(include_bytes!("../assets/brand/bug.svg").as_slice().into())),
-            "brand/text-select.svg" => Ok(Some(include_bytes!("../assets/brand/text-select.svg").as_slice().into())),
             "brand/breakpoint.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint.svg").as_slice().into())),
             "brand/breakpoint-unverified.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint-unverified.svg").as_slice().into())),
             "brand/breakpoint-condition.svg" => Ok(Some(include_bytes!("../assets/brand/breakpoint-condition.svg").as_slice().into())),

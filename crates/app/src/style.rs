@@ -83,34 +83,48 @@ impl Tokens {
     }
 }
 
-/// A file-type badge of `width` px: mono 10 px semibold, centered; a longer label (`jsx`) overflows on one line.
-/// JetBrains Mono has no `⚙`: drawn with Segoe UI Symbol (GPUI's fallback was a larger emoji font).
-pub fn badge(label: &'static str, color: Hsla, width: f32) -> gpui_kit::Div {
-    use gpui_kit::{div, px, FontWeight, ParentElement as _, Styled as _};
-    let font = if label.is_ascii() { "JetBrains Mono" } else { "Segoe UI Symbol" };
-    // CSS start-aligns a line too long for its box (JetBrains Mono 10 px: 6 px a character).
-    let wide = label.chars().count() as f32 * 6. > width;
-    let badge = div().w(px(width)).flex_shrink_0().whitespace_nowrap();
-    let badge = if wide { badge.text_left() } else { badge.text_center() };
-    badge.font_family(font).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(label)
+/// A file's icon (`file_type`) centered in a box of `width` px; `""`: the box only.
+pub fn badge(icon: &'static str, color: Hsla, width: f32) -> gpui_kit::Div {
+    use gpui_kit::prelude::FluentBuilder as _;
+    use gpui_kit::{div, px, svg, ParentElement as _, Styled as _};
+    div().w(px(width)).flex_shrink_0().flex().items_center().justify_center().when(!icon.is_empty(), |d| d.child(svg().path(icon).size(px(14.)).flex_shrink_0().text_color(color)))
 }
 
-/// The badge before a file name (tree, tabs): its short label and color, or none (a plain file icon).
+/// The icon before a file name (tree, tabs), a Tabler one (`tabler/<icon>.svg`, for `badge`), and its tint; `None`: the
+/// plain file icon.
 pub fn file_type(name: &str, t: &Tokens, muted: Hsla, accent: Hsla) -> Option<(&'static str, Hsla)> {
     let ext = name.rsplit_once('.')?.1.to_lowercase();
     Some(match ext.as_str() {
-        "rs" => ("rs", t.swatch_orange),
-        "ts" => ("ts", t.syntax_type),
-        "tsx" => ("tsx", t.syntax_type),
-        "js" | "mjs" => ("js", t.syntax_function),
-        "jsx" => ("jsx", t.syntax_function),
-        "json" => ("{}", t.syntax_type),
-        "toml" => ("⚙", muted),
-        "yaml" | "yml" => ("yml", muted),
-        "md" => ("md", muted),
-        "css" => ("css", t.syntax_keyword),
-        "html" => ("<>", t.syntax_number),
-        "slint" => ("sl", accent),
+        "rs" => ("tabler/file-type-rs.svg", t.swatch_orange),
+        "ts" | "mts" | "cts" => ("tabler/file-type-ts.svg", t.syntax_type),
+        "tsx" => ("tabler/file-type-tsx.svg", t.syntax_type),
+        "js" | "mjs" | "cjs" => ("tabler/file-type-js.svg", t.syntax_function),
+        "jsx" => ("tabler/file-type-jsx.svg", t.syntax_function),
+        "json" | "jsonc" => ("tabler/json.svg", t.syntax_type),
+        "toml" => ("tabler/toml.svg", muted),
+        "yaml" | "yml" => ("tabler/file-settings.svg", muted),
+        "md" | "mdx" => ("tabler/markdown.svg", muted),
+        "css" | "scss" | "sass" | "less" => ("tabler/file-type-css.svg", t.syntax_keyword),
+        "html" | "htm" => ("tabler/file-type-html.svg", t.syntax_number),
+        "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd" => ("tabler/terminal-2.svg", t.syntax_function),
+        "sql" => ("tabler/file-type-sql.svg", t.syntax_keyword),
+        "svg" => ("tabler/file-type-svg.svg", t.syntax_number),
+        "png" => ("tabler/file-type-png.svg", t.syntax_number),
+        "jpg" | "jpeg" => ("tabler/file-type-jpg.svg", t.syntax_number),
+        "bmp" => ("tabler/file-type-bmp.svg", t.syntax_number),
+        "gif" | "webp" | "ico" | "icns" | "tif" | "tiff" | "avif" => ("tabler/photo.svg", t.syntax_number),
+        "mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v" => ("tabler/movie.svg", t.syntax_number),
+        "txt" | "log" => ("tabler/file-type-txt.svg", muted),
+        "xml" => ("tabler/file-type-xml.svg", t.syntax_number),
+        "csv" => ("tabler/file-type-csv.svg", muted),
+        "pdf" => ("tabler/file-type-pdf.svg", t.syntax_number),
+        "zip" | "gz" | "tgz" | "tar" | "7z" | "xz" => ("tabler/file-zip.svg", muted),
+        "vue" => ("tabler/file-type-vue.svg", accent),
+        "php" => ("tabler/file-type-php.svg", t.syntax_type),
+        "py" => ("tabler/brand-python.svg", t.syntax_type),
+        "go" => ("tabler/brand-golang.svg", t.syntax_type),
+        "lock" => ("tabler/lock.svg", muted),
+        "slint" => ("tabler/file-code.svg", accent),
         _ => return None,
     })
 }

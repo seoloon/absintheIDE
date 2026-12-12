@@ -501,7 +501,7 @@ impl Palette {
             }
         }
         let _ = utf16;
-        let badge = style::file_type(&name, t, muted, accent).unwrap_or(("", muted));
+        let badge = style::file_type(&name, t, muted, accent).unwrap_or(("icons/file.svg", muted));
         let path = self.root.join(&h.path);
         let (p1, p2, p3) = (path.clone(), path.clone(), path.display().to_string());
         let rel = h.path.clone();
@@ -634,7 +634,7 @@ impl Render for Palette {
                     let lead = match row.lead {
                         Lead::Glyph(g) => glyph(g, muted),
                         Lead::Play => svg().path("brand/play-outline.svg").size_4().flex_shrink_0().text_color(if on { accent } else { muted }).into_any_element(),
-                        Lead::Badge(l, c) => style::badge(l, c, 16.).text_left().into_any_element(),
+                        Lead::Badge(l, c) => style::badge(l, c, 16.).into_any_element(),
                     };
                     let label = if row.marks.is_empty() {
                         StyledText::new(row.label.clone()).into_any_element()

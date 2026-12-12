@@ -503,7 +503,7 @@ impl GitPanel {
             .text_size(px(12.5))
             .map(|s| if selected { s.bg(t.accent_muted) } else { s.hover(move |s| s.bg(hover)) })
             .tip(Side::Right, tip, None::<&str>)
-            .child(style::badge(kind.map_or("·", |k| k.0), kind.map_or(theme.muted_foreground, |k| k.1), 14.))
+            .child(style::badge(kind.map_or("icons/file.svg", |k| k.0), kind.map_or(theme.muted_foreground, |k| k.1), 14.))
             .child(div().flex_shrink_0().when(gone, |s| s.line_through()).child(name.to_string()))
             .child(div().min_w_0().truncate().text_size(px(11.)).text_color(theme.muted_foreground).child(dir.to_string()))
             .child(div().flex_1())

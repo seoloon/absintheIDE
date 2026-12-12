@@ -8,6 +8,7 @@ Everything a developer needs to work on Absinthe. For what the app does, see the
 | --- | --- |
 | Language | Rust, edition 2024, toolchain pinned in `rust-toolchain.toml` |
 | Interface | [GPUI](https://www.gpui.rs) (Zed's GPU-drawn UI framework) with `gpui-component`: dock, editor, inputs |
+| Icons | [Tabler Icons](https://tabler.io/icons) (MIT, `crates/app/assets/tabler`), served in place of the kit's Lucide ones (`icons.rs`) |
 | Terminal | `alacritty_terminal` (emulation) and `portable-pty` |
 | Language intelligence | Language Server Protocol, one multiplexed client per language server |
 | Debugging | Debug Adapter Protocol (js-debug, CodeLLDB) |
