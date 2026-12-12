@@ -1,4 +1,4 @@
-// node --test scripts/fetch-servers.test.mjs (also run by `pnpm -C ui test`)
+// node --test scripts/fetch-servers.test.mjs (also run by `pnpm test`)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
