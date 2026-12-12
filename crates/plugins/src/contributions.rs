@@ -178,12 +178,20 @@ fn langs(text: &str, dir: &Path) -> Vec<Lang> {
             let extensions = l.get("extensions").and_then(toml::Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
             // A grammar that cannot be read is skipped: the language then stays uncolored.
             let grammar = str_of(l, "grammar").and_then(|f| read(dir, &f).ok());
-            let icon_svg = str_of(l, "icon_file").and_then(|f| read(dir, &f).ok()).filter(|t| t.len() <= 64 * 1024 && t.contains("<svg"));
+            let icon_svg = str_of(l, "icon_file").and_then(|f| read(dir, &f).ok()).filter(|t| safe_svg(t));
             let tab_size = l.get("tab_size").and_then(toml::Value::as_integer).map(|n| n.clamp(1, 16) as usize);
             let hard_tabs = l.get("hard_tabs").and_then(toml::Value::as_bool).unwrap_or(false);
             Some(Lang { icon: str_of(l, "icon"), icon_svg, tab_size, hard_tabs, highlight: str_of(l, "highlight"), name: str_of(l, "name"), comment: str_of(l, "comment"), grammar, id, extensions })
         })
         .collect()
+}
+
+/// An icon is a small, self-contained drawing: nothing that makes the renderer read a file or a network path
+/// (`<image>`, `href`, `url()` to anything but `#id`), scripts, or entities.
+fn safe_svg(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    let urls_local = t.match_indices("url(").all(|(i, _)| t[i + 4..].trim_start_matches(['\'', '"', ' ']).starts_with('#'));
+    text.len() <= 64 * 1024 && t.contains("<svg") && urls_local && !["<image", "feimage", "href", "<!entity", "<!doctype", "<script", "foreignobject", "<style", "@import"].iter().any(|bad| t.contains(bad))
 }
 
 fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {

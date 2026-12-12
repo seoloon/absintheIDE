@@ -55,6 +55,8 @@ pub struct Adapter {
     /// Listens on a local port (js-debug) rather than talking on stdin / stdout; its child sessions
     /// (`startDebugging`) connect to the same port.
     pub tcp: bool,
+    /// A plugin's adapter: the files whose breakpoints it takes (every file when empty, and for the IDE's own).
+    pub extensions: Vec<String>,
 }
 
 pub struct Start {
@@ -391,7 +393,7 @@ impl Actor {
 
     /// Only to an adapter of the file's language (`launch::debugs`).
     async fn send_breakpoints(&mut self, path: &Path) {
-        if !crate::launch::debugs(&self.start.adapter.id, path) {
+        if !crate::launch::debugs(&self.start.adapter.id, path) || !crate::launch::takes(&self.start.adapter.extensions, path) {
             return;
         }
         let lines: Vec<u32> = self.start.breakpoints.of(path).iter().map(|b| b.line).collect();
@@ -859,7 +861,7 @@ mod tests {
     fn start(arguments: Value) -> Start {
         let mut breakpoints = Breakpoints::default();
         breakpoints.toggle(&main_rs(), 3);
-        let adapter = Adapter { id: "lldb".into(), program: "codelldb".into(), args: vec![], tcp: false };
+        let adapter = Adapter { id: "lldb".into(), program: "codelldb".into(), args: vec![], tcp: false, extensions: vec![] };
         Start { workspace: WorkspaceId(1), name: "demo".into(), cwd: std::env::temp_dir().join("p"), adapter, request: Request::Launch, arguments, breakpoints }
     }
 
@@ -1008,7 +1010,7 @@ mod tests {
     }
 
     fn tcp_start() -> Start {
-        Start { adapter: Adapter { id: "pwa-node".into(), program: "node".into(), args: vec!["{port}".into()], tcp: true }, ..start(json!({})) }
+        Start { adapter: Adapter { id: "pwa-node".into(), program: "node".into(), args: vec!["{port}".into()], tcp: true, extensions: vec![] }, ..start(json!({})) }
     }
 
     #[tokio::test]

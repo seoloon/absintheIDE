@@ -60,3 +60,20 @@ fn a_debugger_needs_its_program_asked_for_and_a_language_brings_its_icon_and_ind
     let (d, m) = dir_with(&manifest("[]"), &[("l.toml", toml)]);
     assert!(merge(&[(&m, d.path())]).debuggers.is_empty());
 }
+
+#[test]
+fn an_icon_file_that_reaches_outside_itself_is_dropped() {
+    let manifest = format!("id=\"a.ico\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\n");
+    let toml = |f: &str| format!("[[language]]\nid=\"x\"\nextensions=[\"x\"]\nicon_file=\"{f}\"\n");
+    let files: [(&str, &str); 4] = [
+        ("good.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"url(#g)\" d=\"M0 0\"/></svg>"),
+        ("img.svg", "<svg><image href=\"\\\\\\\\host\\\\share\\\\a.png\"/></svg>"),
+        ("url.svg", "<svg><rect fill=\"url(file:///c:/x)\"/></svg>"),
+        ("ent.svg", "<!DOCTYPE svg [<!ENTITY e SYSTEM \"file:///c:/x\">]><svg/>"),
+    ];
+    for (name, svg) in files {
+        let (d, m) = dir_with(&manifest, &[("l.toml", &toml(name)), (name, svg)]);
+        let got = merge(&[(&m, d.path())]).langs[0].icon_svg.is_some();
+        assert_eq!(got, name == "good.svg", "{name}");
+    }
+}

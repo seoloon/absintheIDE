@@ -182,7 +182,7 @@ impl Project {
             if !this.shell.store.is_approved(&root, DEBUG_APPROVED, &hash) {
                 return Ok(DebugStart::Approve { hash, command: command_text(&arguments) });
             }
-            let adapter = launch::adapter(&config.kind, &this.shell.dirs)?;
+            let adapter = launch::adapter(&config.kind, &this.shell.dirs, &this.plugin_debuggers())?;
             if no_debug {
                 arguments["noDebug"] = true.into();
             }

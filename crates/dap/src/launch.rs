@@ -123,15 +123,10 @@ pub struct PluginAdapter {
     pub extensions: Vec<String>,
 }
 
-static PLUGIN_ADAPTERS: std::sync::OnceLock<Vec<PluginAdapter>> = std::sync::OnceLock::new();
-
-/// The adapters of the active plugins, read once at start.
-pub fn set_plugin_adapters(list: Vec<PluginAdapter>) {
-    let _ = PLUGIN_ADAPTERS.set(list);
-}
-
-fn plugin_adapter(kind: &str) -> Option<&'static PluginAdapter> {
-    PLUGIN_ADAPTERS.get()?.iter().find(|a| a.kind == kind)
+/// Whether a plugin adapter with `extensions` takes the file `path` (all of them when none are listed).
+pub fn takes(extensions: &[String], path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    extensions.is_empty() || extensions.contains(&ext)
 }
 
 /// The DAP type the adapter expects for a configuration's `type`.
@@ -179,7 +174,7 @@ pub fn debugs(adapter: &str, path: &Path) -> bool {
     match adapter {
         "lldb" => ["rs", "c", "h", "cc", "cpp", "cxx", "hpp", "m", "mm", "swift", "zig"].contains(&ext.as_str()),
         "pwa-node" | "pwa-chrome" => ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "html"].contains(&ext.as_str()),
-        other => plugin_adapter(other).is_none_or(|a| a.extensions.is_empty() || a.extensions.contains(&ext)),
+        _ => true,
     }
 }
 
@@ -217,11 +212,12 @@ pub fn module_dir(adapter: &AdapterModule, dirs: &Dirs) -> Option<(PathBuf, Sour
 }
 
 /// What runs configurations of type `kind`. Never from `PATH`: only the adapters of the IDE's folders.
-pub fn adapter(kind: &str, dirs: &Dirs) -> Result<Adapter, String> {
+/// `plugins`: the adapters of the plugins active now in this project (checked against their permissions by the caller).
+pub fn adapter(kind: &str, dirs: &Dirs, plugins: &[PluginAdapter]) -> Result<Adapter, String> {
     if !ADAPTERS.iter().any(|a| a.kinds.contains(&kind))
-        && let Some(p) = plugin_adapter(kind)
+        && let Some(p) = plugins.iter().find(|a| a.kind == kind)
     {
-        return Ok(Adapter { id: p.kind.clone(), program: p.program.clone(), args: p.args.clone(), tcp: p.tcp });
+        return Ok(Adapter { id: p.kind.clone(), program: p.program.clone(), args: p.args.clone(), tcp: p.tcp, extensions: p.extensions.clone() });
     }
     let m = ADAPTERS.iter().find(|a| a.kinds.contains(&kind)).ok_or_else(|| tr!("rs.dap.launch.unknown_debug_type_lldb_node", kind = kind))?;
     let (dir, _) = module_dir(m, dirs).ok_or_else(|| tr!("rs.dap.launch.the_debug_adapter_is_not", a0 = m.module))?;
@@ -229,9 +225,9 @@ pub fn adapter(kind: &str, dirs: &Dirs) -> Result<Adapter, String> {
     let id = dap_type(kind).to_string();
     if m.node {
         let node = dirs.node().ok_or_else(|| tr!("rs.dap.launch.the_node_shipped_with_the", a0 = m.module))?;
-        return Ok(Adapter { id, program: node.display().to_string(), args: vec![entry, "{port}".into(), "127.0.0.1".into()], tcp: true });
+        return Ok(Adapter { id, program: node.display().to_string(), args: vec![entry, "{port}".into(), "127.0.0.1".into()], tcp: true, extensions: Vec::new() });
     }
-    Ok(Adapter { id, program: entry, args: vec!["--port".into(), "{port}".into()], tcp: true })
+    Ok(Adapter { id, program: entry, args: vec!["--port".into(), "{port}".into()], tcp: true, extensions: Vec::new() })
 }
 
 /// The adapters as « Réglages › Modules » lists them (after the language servers). Reads the disk.
@@ -347,25 +343,30 @@ port = 9229
     fn adapters_come_from_the_ide_folders_only() {
         let tmp = tempfile::tempdir().unwrap();
         let dirs = Dirs { updated: Some(tmp.path().join("data")), bundled: Some(tmp.path().join("res")) };
-        let error = adapter("lldb", &dirs).unwrap_err();
+        let error = adapter("lldb", &dirs, &[]).unwrap_err();
         assert!(error.contains("Réglages › Modules › codelldb › Installer"), "{error}");
-        assert!(adapter("python", &dirs).unwrap_err().contains("inconnu"));
+        assert!(adapter("python", &dirs, &[]).unwrap_err().contains("inconnu"));
+        // A plugin's adapter is the one the caller found active; it never takes an IDE type.
+        let own = PluginAdapter { kind: "lua".into(), program: "lua-dap".into(), args: vec![], tcp: false, extensions: vec!["lua".into()] };
+        assert_eq!(adapter("lua", &dirs, &[own.clone()]).unwrap().program, "lua-dap");
+        assert!(adapter("lua", &dirs, &[]).is_err());
+        assert!(takes(&own.extensions, Path::new("a.LUA")) && !takes(&own.extensions, Path::new("a.rs")));
         assert_eq!((modules(&dirs)[0].source, modules(&dirs)[0].size), (Source::Missing, 0), "« Installer » in Modules");
         let exe = ADAPTERS[0].entry(&tmp.path().join("data").join("codelldb"));
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, "").unwrap();
         std::fs::write(tmp.path().join("data").join("codelldb").join("version"), "1.12.3\n").unwrap();
-        let a = adapter("lldb", &dirs).unwrap();
+        let a = adapter("lldb", &dirs, &[]).unwrap();
         assert_eq!((PathBuf::from(&a.program), a.args.clone(), a.tcp), (exe, vec!["--port".to_string(), "{port}".to_string()], true));
         // js-debug: a script of the shipped Node, listening on a port.
         let script = tmp.path().join("res").join("js-debug").join("src").join("dapDebugServer.js");
         std::fs::create_dir_all(script.parent().unwrap()).unwrap();
         std::fs::write(&script, "").unwrap();
-        assert!(adapter("node", &dirs).unwrap_err().contains("Node livré"));
+        assert!(adapter("node", &dirs, &[]).unwrap_err().contains("Node livré"));
         let node = tmp.path().join("res").join("node").join(if cfg!(windows) { "node.exe" } else { "bin/node" });
         std::fs::create_dir_all(node.parent().unwrap()).unwrap();
         std::fs::write(&node, "").unwrap();
-        let a = adapter("node", &dirs).unwrap();
+        let a = adapter("node", &dirs, &[]).unwrap();
         assert_eq!((a.id.as_str(), PathBuf::from(&a.program), a.args.clone(), a.tcp), ("pwa-node", node, vec![script.display().to_string(), "{port}".into(), "127.0.0.1".into()], true));
         let m = modules(&dirs);
         assert_eq!((m[0].id.as_str(), m[0].version.as_deref(), m[0].source), ("codelldb", Some("1.12.3"), Source::Updated));

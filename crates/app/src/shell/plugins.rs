@@ -154,9 +154,9 @@ pub fn languages_at(data: &Path) -> Vec<String> {
 }
 
 /// The snippets and languages' editor side of the plugins active everywhere (read once, like the languages).
-pub fn coloring_at(data: &Path) -> (Vec<absinthe_plugins::contributions::Snippet>, Vec<absinthe_plugins::contributions::Lang>, Vec<absinthe_plugins::contributions::Debugger>) {
+pub fn coloring_at(data: &Path) -> (Vec<absinthe_plugins::contributions::Snippet>, Vec<absinthe_plugins::contributions::Lang>) {
     let merged = merge_active(&active(store_at(data).list(), None));
-    (merged.snippets, merged.langs, merged.debuggers)
+    (merged.snippets, merged.langs)
 }
 
 fn project_key(root: Option<&Path>) -> Option<String> {
@@ -616,6 +616,22 @@ impl Project {
         let values = [("${projectRoot}", self.root.display().to_string()), ("${file}", file.map(|f| f.display().to_string()).unwrap_or_default()), ("${selection}", selection.unwrap_or_default().to_string())];
         let argv: Vec<String> = argv.into_iter().map(|a| values.iter().fold(a, |a, (name, value)| a.replace(name, value))).collect();
         terminal_line(&argv)
+    }
+
+    /// The debug adapters of the plugins active in this project now, with the permission to run their program still
+    /// granted; none in a project that is not trusted.
+    pub fn plugin_debuggers(&self) -> Vec<absinthe_dap::launch::PluginAdapter> {
+        if !self.is_trusted() {
+            return Vec::new();
+        }
+        let installed = active(self.shell.plugin_store().list(), project_key(Some(&self.root)).as_deref());
+        self.shell
+            .plugins_merged(Some(&self.root))
+            .debuggers
+            .iter()
+            .filter(|d| installed.iter().any(|i| i.manifest.id == d.plugin && i.granted().process.contains(&d.command)))
+            .map(|d| absinthe_dap::launch::PluginAdapter { kind: d.kind.clone(), program: d.command.clone(), args: d.args.clone(), tcp: d.tcp, extensions: d.extensions.clone() })
+            .collect()
     }
 
     /// A message to the plugin's code for one of its panels (`plugin_panel_message`): its answer, if any.
