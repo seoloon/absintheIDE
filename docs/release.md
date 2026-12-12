@@ -45,10 +45,21 @@ URL du canal : `https://github.com/seoloon/absintheIDE/releases/download/updates
 
 ## App GPUI (branche `migration-gpui`)
 
-Même canal, même clé, mêmes règles de signature (version signée exigée), mais l'app GPUI ne lit que sa propre entrée de
-plateforme : `windows-x86_64-gpui`. Tant que `channelJson` (`scripts/release/lib.mjs`) ne l'écrit pas, elle répond
-qu'aucune version n'est publiée pour cette plateforme, et n'installe donc jamais l'app Tauri.
+`pnpm build:gpui` fabrique l'installateur Windows **non signé**, à essayer sur sa machine :
+`<target>/release/bundle/nsis/Absinthe GPUI_<version>_x64-setup.exe`. Il s'installe **à côté** d'Absinthe, sous le nom
+« Absinthe GPUI », avec son propre dossier de données (`%APPDATA%\com.seoloon.absinthe.gpui`). Le CLI Tauri ne sert qu'à
+empaqueter (`crates/app/tauri.conf.json`) : l'app n'utilise pas Tauri.
 
-À la bascule, publier l'installateur GPUI sous **les deux** entrées : `windows-x86_64-nsis`, pour que les installations
-Tauri passent à l'app GPUI, et `windows-x86_64-gpui`. Il doit accepter `/P /UPDATE /R /ARGS <arguments>` comme celui de
-Tauri. `ABSINTHE_UPDATE_PUBKEY` remplace la clé publique, en build de debug seulement.
+Pour la publier avec une version : `node scripts/release/gpui.mjs --release` entre `release:build` et `release:publish`
+(mêmes refus que `release:build`, signature, fragment `latest-windows-x86_64-gpui.json`), puis
+`node scripts/release/upload.mjs <version>`. Sans ce passage, rien ne change dans la publication.
+
+Même canal, même clé, mêmes règles de signature (version signée exigée), mais l'app GPUI ne lit que sa propre entrée de
+plateforme, `windows-x86_64-gpui` : elle n'installe jamais l'app Tauri. Tant qu'aucune version ne la contient, elle répond
+que la dernière version n'est pas publiée pour cette plateforme. `ABSINTHE_UPDATE_PUBKEY` remplace la clé publique, en
+build de debug seulement.
+
+À la bascule, pour que les installations Tauri passent à l'app GPUI : dans `crates/app/tauri.conf.json`, `productName`
+« Absinthe » et l'identifiant `com.seoloon.absinthe` (l'installateur remplace alors `absinthe.exe`), et publier ce même
+installateur aussi sous l'entrée `windows-x86_64-nsis`. Le dossier de données et le trousseau de l'app doivent changer en
+même temps (`data_dir`, `secrets_service`).

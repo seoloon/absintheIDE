@@ -343,10 +343,14 @@ la livraison).
 | `a208054` | Sessions d'agent en plein tour prévenues des changements faits hors de leur copie (`shell/outside.rs`, une fois par projet depuis `watch.rs`) ; `Terminals::of(projet)` ajouté au cœur. « Ajouter au .gitignore » passe par `fs` : n'écrase plus un fichier non UTF-8, échappe les caractères spéciaux, garde les fins de ligne, suit l'hôte SSH. |
 | `303f3b1` | Programme de mise à jour (`shell/update.rs`, `updates.rs`, `settings/updates.rs`, barre d'état) : même canal, même clé publique et mêmes arguments d'installateur que Tauri, mais une entrée de plateforme propre, `windows-x86_64-gpui`. Essayé avec un serveur local, une clé jetable et un faux installateur ; `verify` essayé sur la vraie `beta.3` signée. |
 | `1820c5d` | Un côté de la fenêtre dont le dernier panneau est fermé rend sa place (`drop_empty_docks`). |
+| `de9cf45`, `366d2d7`, `41cbda6` | Installateur Windows de l'app GPUI : `pnpm build:gpui` (`scripts/release/gpui.mjs`, `crates/app/tauri.conf.json`), empaqueté par le CLI Tauri seul (même modèle NSIS, mêmes crochets). Icône et version de l'exécutable (`build.rs`, `app.rc`), pas de console en release, une instance par dossier de données (`instance.rs` : verrou + tube nommé), ouverture d'un dossier ou d'un fichier (`windows::open_asked`), modules revérifiés après une mise à jour. |
 
 **Banc de mise à jour** (jamais le vrai canal ni la vraie clé) : `D:\DEV\_build\scratch\upd\` : `server.py` (127.0.0.1:22480),
 `fake_setup.exe` (note ses arguments dans `ran.txt`), clé jetable `test.key`, `app.ps1` (= `outside.ps1` avec
-`ABSINTHE_UPDATE_BASE_URL` et `ABSINTHE_UPDATE_PUBKEY`, cette dernière lue en debug seulement).
+`ABSINTHE_UPDATE_BASE_URL` et `ABSINTHE_UPDATE_PUBKEY`, cette dernière lue en debug seulement). Pour une vraie mise à jour :
+deux paquets de debug (`tauri bundle --debug` depuis `crates/app`, signés par `test.key`, la seconde version dans un
+`git worktree` renuméroté), installés par `inst.ps1` (`/S /NS /D=…\upd\installed`), `server9.py`, `app9.ps1` ; `state.ps1`
+compare le registre avant et après (l'Absinthe de l'auteur ne doit pas bouger).
 
 **Banc d'agent de test** (sans compte ni réseau) : `D:\DEV\_build\scratch\outside.ps1` (`-start <dossier>`, `-clicks`, `-send`,
 `-name`, `-stop` ; l'app reste ouverte entre deux appels), données `outside-data` dont l'`agents.toml` déclare un « Faux agent »
@@ -369,9 +373,8 @@ Les `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des lim
 1. **Vue unifiée du diff** en lecture seule (Tauri en édite le nouveau côté).
 2. **Remise du texte au cœur** (`sync_now`) : 16 à 18 ms à 9,7 Mo sur le fil de l'interface après chaque pause de frappe ;
    à rendre incrémentale seulement si un fichier plus gros l'exige.
-3. **Étape 4 (livraison), décisions de l'auteur** : installateur GPUI (NSIS : doit accepter `/P /UPDATE /R /ARGS`
-   et reprendre `src-tauri/nsis/hooks.nsh`) et scripts de publication (entrées `windows-x86_64-gpui` **et**
-   `windows-x86_64-nsis`, voir `docs/release.md`), mise à jour sur macOS, zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier
+3. **Étape 4 (livraison), décisions de l'auteur** : bascule (nom « Absinthe », identifiant et
+   dossier de données repris, entrée `windows-x86_64-nsis` du canal : `docs/release.md`), paquet et mise à jour sur macOS, zoom de l'interface (`general.rs`, GPUI n'a pas de facteur d'échelle par fenêtre), dossier
    de config partagé avec Tauri (`keybindings.json`, `mcp.toml`, `agents.toml` lus dans le dossier de données GPUI),
    service du trousseau, installateurs, remesure de la RAM de l'ADR 0006, retrait de `src-tauri` / `ui` après validation,
    puis réécriture de `docs/book` (mémoire `mdbook-rewrite-after-migration`).
@@ -398,7 +401,10 @@ Les `shortcut:` restants (`grep -rn "// shortcut:" crates/app/src`) sont des lim
 - **Non testé de bout en bout :** le clonage par le réseau, un commit et un push depuis le panneau Git (seule l'indexation
   l'a été), une action de dépendance confirmée.
 - **Données lues dans le dossier de données :** `mcp.toml`, `agents.toml`, `keybindings.json` de l'utilisateur.
-- **Mise à jour :** jamais essayée avec un vrai installateur GPUI, qui n'existe pas encore. Les bases de test temporaires
+- **Mise à jour et installateur :** essayés de bout en bout en builds de debug (beta.3 installée, vers une beta.9 de test),
+  et l'installateur optimisé installé, lancé puis désinstallé. Pas essayés : `gpui.mjs --release` (il lit la clé de
+  signature de l'auteur), les pages de l'installateur à l'écran, le passage d'une installation Tauri à l'app GPUI.
+  Les bases de test temporaires
   ne sont retirées qu'à la fermeture du projet ou à une mise à jour, pas à une fermeture simple de l'app (`shortcut:`).
 - **Journaux :** portés depuis `7764163` (`<data GPUI>/logs`).
 - **Dock :** `DockArea::split_at` (gpui-base, crate externe) duplique l'onglet ; contourné dans l'app (`split_tab`). À

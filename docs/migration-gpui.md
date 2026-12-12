@@ -50,7 +50,7 @@ d'autres raisons (latence, rendu, maîtrise), pas par la RAM.
 | `ui/src` (React, 259 fichiers) | ~23 700 lignes TS/CSS | **réécrit en Rust/GPUI** |
 | Design system `cscl-ui` (React + Tailwind, 92 fichiers l'utilisent) | externe | **à reproduire** en thème GPUI (jetons, composants) |
 | `locales/*.json` | — | gardé ; il faut exposer les clés `area.key` (pas seulement `rs.*`) à GPUI |
-| Installateur / mise à jour (Tauri bundler, `nsis/hooks.nsh`, ADR 0011) | — | **à remplacer** (`cargo-packager` + updater, ou NSIS/WiX maison) |
+| Installateur / mise à jour (Tauri bundler, `nsis/hooks.nsh`, ADR 0011) | — | **fait pour Windows** : updater porté, NSIS par le CLI Tauri utilisé seul comme empaqueteur (`docs/release.md`) |
 
 Répartition de l'UI à porter (lignes) : git 3351 · agents 2994 · workbench 2568 · lsp 2499 · settings 1371 · db 1317 ·
 lib 1027 · editor 929 · debug 921 · dock 842 · commands 793 · palette 717 · project 642 · search 618 · plugins 507 ·
