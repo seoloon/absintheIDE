@@ -614,6 +614,7 @@ impl Workbench {
                     .child(item().child(language))
             }))
             .when(width >= px(1100.), |s| s.child(item().child(icon(IconName::Monitor, 14.)).child(format!("{screen} {} {index}/{count}", absinthe_i18n::tr!("statusBar.window")))))
+            .child(self.inbox_button(cx))
             .children(self.memory.borrow().as_ref().map(|m| {
                 let shared = self.memory.clone();
                 button("status-memory")

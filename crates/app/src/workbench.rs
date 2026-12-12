@@ -8,8 +8,7 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, WindowExt as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::*;
 
 use crate::editor::EditorPanel;
@@ -31,6 +30,8 @@ pub mod detach;
 mod plugins;
 pub(crate) use plugins::{document_event as plugin_document_event, menu as plugin_menu};
 mod branches;
+pub(crate) mod inbox;
+pub(crate) use inbox::Level;
 mod chrome;
 mod deps_panel;
 pub mod diff_panel;
@@ -414,6 +415,8 @@ pub struct Workbench {
     /// Why there is no repository when Git itself is missing or too old (the Git panel says so and offers to install it).
     pub(crate) git_missing: Option<absinthe_git::locate::GitMissing>,
     git_done: usize,
+    /// « Notifications » (the status bar's bell).
+    inbox: inbox::Inbox,
     /// The SSH hosts' links (`SshStatusItem`), read again each time one changes; a remote project only.
     pub(super) ssh_hosts: Vec<crate::shell::HostState>,
     _ssh: Option<Task<()>>,
@@ -542,10 +545,14 @@ impl Workbench {
         window.focus(&focus, cx);
         let restricted = !project.is_trusted();
         let mut changed = project.diagnostics_changed();
-        let counting = cx.spawn(async move |this, cx| {
+        let counting = cx.spawn_in(window, async move |this, cx| {
             use futures::StreamExt as _;
             while changed.next().await.is_some() {
-                if this.update(cx, |this, cx| this.count(cx)).is_err() {
+                let alive = this.update_in(cx, |this, window, cx| {
+                    this.count(cx);
+                    this.watch_servers(window, cx);
+                });
+                if alive.is_err() {
                     break;
                 }
             }
@@ -618,7 +625,7 @@ impl Workbench {
                 }
             })
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh, inbox: Default::default() };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -771,7 +778,7 @@ impl Workbench {
                 add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
                 window.focus(&focus, cx);
             }
-            Err(e) => window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("terminal.cannot_start_the_shell")), cx),
+            Err(e) => self.notify(inbox::Level::Error, absinthe_i18n::tr!("terminal.cannot_start_the_shell"), e, window, cx),
         }
     }
 
@@ -1922,7 +1929,7 @@ impl Workbench {
             let snapshot = match opening.await {
                 Some(Ok(snapshot)) => snapshot,
                 Some(Err(e)) => {
-                    this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("workbench.cannot_open_the_file")), cx)).ok();
+                    this.update_in(cx, |this, window, cx| this.notify(inbox::Level::Error, absinthe_i18n::tr!("workbench.cannot_open_the_file"), e, window, cx)).ok();
                     return;
                 }
                 None => return,
@@ -2003,6 +2010,7 @@ impl Render for Workbench {
             .child(self.status_bar(window, cx))
             .relative()
             .children(self.plugin_notices(cx))
+            .children(self.inbox_overlay(cx))
             .children(crate::palette::overlay(&self.palette))
             .children(crate::ui::menu::overlay(window, cx))
             .children(crate::ui::modal::overlay(window, cx))

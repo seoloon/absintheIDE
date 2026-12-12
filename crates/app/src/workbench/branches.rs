@@ -101,6 +101,13 @@ impl Workbench {
                 match done {
                     Err(absinthe_git::errors::GitError::Cancelled) | Ok(_) => {}
                     Err(e) => {
+                        let title = match &shown {
+                            GitOp::Push { .. } => tr!("rs.app.inbox.git_push_failed"),
+                            GitOp::Pull { .. } => tr!("rs.app.inbox.git_pull_failed"),
+                            _ => tr!("rs.app.inbox.git_failed"),
+                        };
+                        let level = if matches!(e, absinthe_git::errors::GitError::Diverged | absinthe_git::errors::GitError::NoUpstream | absinthe_git::errors::GitError::Conflict { .. }) { super::inbox::Level::Warning } else { super::inbox::Level::Error };
+                        w.notify(level, title, super::git_panel::failure_text(&e), window, cx);
                         w.git_failure = Some((shown, e));
                         // Said in the Git panel's banner: shown if it is not.
                         w.show_git(window, cx);

@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use absinthe_core::document::{DocId, DocSnapshot};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::base::input::{Diagnostic, DiagnosticSeverity};
 use gpui_kit::component::input::{Editor, EditorState, GutterStyle, InputEvent, Position};
@@ -571,7 +569,12 @@ impl EditorPanel {
                 Some(Ok(snapshot)) => snapshot,
                 // A file that is gone or no longer text leaves the tab empty, and says why.
                 Some(Err(e)) => {
-                    this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("workbench.cannot_open_the_file")), cx)).ok();
+                    this.update_in(cx, |_, window, cx| {
+                        if let Some(wb) = crate::workbench::of_window(window, cx).upgrade() {
+                            wb.update(cx, |w, cx| w.notify(crate::workbench::Level::Error, absinthe_i18n::tr!("workbench.cannot_open_the_file"), e, window, cx));
+                        }
+                    })
+                    .ok();
                     return;
                 }
                 None => return,

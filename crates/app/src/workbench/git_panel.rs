@@ -1052,18 +1052,7 @@ impl GitPanel {
         }
         let t = style::tokens(cx);
         let danger = cx.theme().danger;
-        let message: String = match &e {
-            GitError::AuthRequired { .. } => tr!("gitBanner.git_asks_for_credentials_that").into(),
-            GitError::Diverged => tr!("gitBanner.the_local_and_remote_branches").into(),
-            GitError::NoUpstream => tr!("gitBanner.the_branch_has_no_remote").into(),
-            GitError::Rejected { .. } => tr!("gitBanner.push_rejected_the_remote_branch").into(),
-            GitError::Locked { .. } => tr!("gitBanner.another_git_operation_is_running").into(),
-            GitError::Conflict { .. } => tr!("gitBanner.conflicts_resolve_them_then_continue").into(),
-            GitError::NotARepo => tr!("gitBanner.this_folder_is_not_in").into(),
-            GitError::Missing => tr!("gitBanner.git_was_not_found").into(),
-            GitError::Failed { command, stderr, code } => stderr.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string).unwrap_or_else(|| tr!("gitBanner.failed_code", command = command.as_str(), code = *code).to_string()),
-            GitError::Cancelled => tr!("gitBanner.cancelled").into(),
-        };
+        let message: String = failure_text(&e);
         let command = match &e {
             GitError::AuthRequired { command, .. } => Some(command.clone()),
             _ => None,
@@ -1379,3 +1368,21 @@ impl GitPanel {
             .detach();
     }
 }
+
+/// What went wrong, in a line: the Git banner's text, and the notification's.
+pub(crate) fn failure_text(e: &absinthe_git::errors::GitError) -> String {
+    use absinthe_git::errors::GitError;
+    match e {
+            GitError::AuthRequired { .. } => tr!("gitBanner.git_asks_for_credentials_that").into(),
+            GitError::Diverged => tr!("gitBanner.the_local_and_remote_branches").into(),
+            GitError::NoUpstream => tr!("gitBanner.the_branch_has_no_remote").into(),
+            GitError::Rejected { .. } => tr!("gitBanner.push_rejected_the_remote_branch").into(),
+            GitError::Locked { .. } => tr!("gitBanner.another_git_operation_is_running").into(),
+            GitError::Conflict { .. } => tr!("gitBanner.conflicts_resolve_them_then_continue").into(),
+            GitError::NotARepo => tr!("gitBanner.this_folder_is_not_in").into(),
+            GitError::Missing => tr!("gitBanner.git_was_not_found").into(),
+            GitError::Failed { command, stderr, code } => stderr.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string).unwrap_or_else(|| tr!("gitBanner.failed_code", command = command.as_str(), code = *code).to_string()),
+            GitError::Cancelled => tr!("gitBanner.cancelled").into(),
+    }
+}
+
