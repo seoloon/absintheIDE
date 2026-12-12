@@ -268,22 +268,40 @@ fn replace_bundle(archive: &[u8], bundle: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Run as root: `$1` the verified archive, `$2` its SHA-256, `$3` the app. Everything root puts in place is unpacked by
+/// root, from its own copy of the archive, checked there: no process of the user can swap it while the password is asked.
+#[cfg(target_os = "macos")]
+const REPLACE_AS_ROOT: &str = r#"set -eu
+app=$3
+work=$(mktemp -d /private/var/root/absinthe-update.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+cp "$1" "$work/update.tar.gz"
+echo "$2  $work/update.tar.gz" | shasum -a 256 -c - >/dev/null
+mkdir "$work/new"
+tar -xzf "$work/update.tar.gz" -C "$work/new"
+set -- "$work"/new/*.app
+test $# -eq 1 -a -d "$1"
+chown -R root:admin "$1"
+chmod -R go-w "$1"
+mv "$app" "$work/old"
+mv "$1" "$app" || { mv "$work/old" "$app" || trap - EXIT; exit 1; }
+"#;
+
 /// As `replace_bundle`, where only an administrator may write: macOS asks for the password.
 #[cfg(target_os = "macos")]
 fn replace_bundle_as_admin(archive: &[u8], bundle: &Path) -> std::io::Result<()> {
     let work = tempfile::Builder::new().prefix("absinthe-update").tempdir()?;
-    let new = unpack(archive, work.path())?;
-    // The paths are arguments, never part of the script.
-    const SCRIPT: &str = r#"on run argv
-set {new, app, old} to {quoted form of item 1 of argv, quoted form of item 2 of argv, quoted form of item 3 of argv}
-do shell script "mv -f " & app & " " & old & " && { mv -f " & new & " " & app & " || { mv -f " & old & " " & app & "; exit 1; }; } && rm -rf " & old with administrator privileges
+    let file = work.path().join("update.tar.gz");
+    std::fs::write(&file, archive)?;
+    let sum = absinthe_core::persist::fingerprint(archive);
+    // The script and the paths are arguments, never part of the AppleScript.
+    const ASK: &str = r#"on run argv
+set {root, archive, digest, app} to {quoted form of item 1 of argv, quoted form of item 2 of argv, quoted form of item 3 of argv, quoted form of item 4 of argv}
+do shell script "/bin/sh -c " & root & " sh " & archive & " " & digest & " " & app with administrator privileges
 end run"#;
-    let out = std::process::Command::new("/usr/bin/osascript").args(["-e", SCRIPT]).arg(&new).arg(bundle).arg(work.path().join("old")).output()?;
+    let out = std::process::Command::new("/usr/bin/osascript").args(["-e", ASK, REPLACE_AS_ROOT]).arg(&file).arg(&sum).arg(bundle).output()?;
     if out.status.success() {
         return Ok(());
-    }
-    if work.path().join("old").exists() {
-        let _ = work.keep();
     }
     Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, String::from_utf8_lossy(&out.stderr).trim().to_string()))
 }
