@@ -68,25 +68,6 @@ fn tree_of(sys: &sysinfo::System, root: sysinfo::Pid) -> (Vec<sysinfo::Pid>, Vec
     (tree, head)
 }
 
-/// Private memory, in bytes, of each process `pids` with every process it started (a language server and its helpers).
-/// Blocking.
-pub fn trees_memory(pids: &[u32]) -> Vec<u64> {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
-    let mut guard = SYSTEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if guard.is_none() {
-        let Ok(sys) = sysinfo::System::new() else { return vec![0; pids.len()] };
-        *guard = Some(sys);
-    }
-    let Some(sys) = guard.as_mut() else { return vec![0; pids.len()] };
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
-    pids.iter()
-        .map(|&pid| {
-            let (tree, _) = tree_of(sys, Pid::from_u32(pid));
-            tree.iter().filter_map(|p| private_bytes(p.as_u32()).or_else(|| sys.process(*p).map(|x| x.memory()))).sum()
-        })
-        .collect()
-}
-
 /// Kept between calls (polled every 3 s): command lines are read once per process.
 static SYSTEM: std::sync::Mutex<Option<sysinfo::System>> = std::sync::Mutex::new(None);
 

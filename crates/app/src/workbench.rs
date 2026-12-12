@@ -568,18 +568,6 @@ impl Workbench {
         let agents = crate::agents::AgentsView::of(&project, cx);
         let agent_slots = agents::slots_of(window, cx);
         let agents_subs = vec![cx.observe(&agents, |_, _, cx| cx.notify()), cx.subscribe_in(&agents, window, |w, _, ev: &crate::agents::AgentsViewEvent, window, cx| w.on_agents(ev, window, cx))];
-        // What the shell tells this project's windows (a language server restarted for its memory): a notification.
-        let mut notices = project.notices();
-        cx.spawn_in(window, async move |this, cx| {
-            use futures::StreamExt as _;
-            while let Some(text) = notices.next().await {
-                let told = this.update_in(cx, |_, window, cx| window.push_notification(Notification::warning(text).title(absinthe_i18n::tr!("rs.app.memory.title")).autohide(false), cx));
-                if told.is_err() {
-                    return;
-                }
-            }
-        })
-        .detach();
         // The status bar's memory, every 3 s.
         let memory = Rc::new(RefCell::new(None));
         let shared = memory.clone();
