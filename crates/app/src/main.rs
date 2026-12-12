@@ -32,6 +32,7 @@ mod updates;
 mod welcome;
 mod terminal;
 mod windows;
+mod zoom;
 mod workbench;
 
 use std::path::PathBuf;
@@ -208,6 +209,8 @@ fn main() {
             })
             .detach();
         }
+        #[cfg(windows)]
+        zoom::set(settings.ui_scale, cx);
         instance::listen(&shell, cx);
         windows::open_asked(&shell, path, cx);
     });

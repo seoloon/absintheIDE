@@ -14,12 +14,20 @@ fn options(cx: &App) -> WindowOptions {
     WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), window_min_size: Some(size(px(720.), px(480.))), ..TitleBar::window_options() }
 }
 
+fn open<V: Render>(cx: &mut App, build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static) -> Task<Result<(AnyWindowHandle, Entity<V>)>> {
+    open_window(options(cx), cx, |window, cx| {
+        #[cfg(windows)]
+        crate::zoom::install(window, cx);
+        build(window, cx)
+    })
+}
+
 pub fn open_home(shell: Arc<Shell>, cx: &mut App) {
     home(shell, cx).detach_and_log_err(cx);
 }
 
 fn home(shell: Arc<Shell>, cx: &mut App) -> Task<Result<AnyWindowHandle>> {
-    let opening = open_window(options(cx), cx, move |window, cx| {
+    let opening = open(cx, move |window, cx| {
         window.set_window_title("Absinthe");
         cx.new(|cx| Home::new(shell, window, cx))
     });
@@ -103,7 +111,7 @@ fn folder_of(file: &std::path::Path) -> Result<PathBuf, String> {
 /// Opens the project's window; the task ends once the window exists (closing another one before would quit the app).
 pub fn open_project(shell: &Arc<Shell>, root: PathBuf, cx: &mut App) -> Task<Result<AnyWindowHandle>> {
     let project = shell.open_project(root);
-    let opening = open_window(options(cx), cx, move |window, cx| {
+    let opening = open(cx, move |window, cx| {
         window.set_window_title(&format!("{} — Absinthe", project.name));
         cx.new(|cx| Workbench::new(project, window, cx))
     });
@@ -113,7 +121,7 @@ pub fn open_project(shell: &Arc<Shell>, root: PathBuf, cx: &mut App) -> Task<Res
 /// A new window of `root` showing only the tab `moved` (« Détacher dans une nouvelle fenêtre »).
 pub fn open_moved(shell: &Arc<Shell>, root: PathBuf, moved: crate::workbench::detach::Moved, cx: &mut App) {
     let project = shell.open_project(root);
-    open_window(options(cx), cx, move |window, cx| {
+    open(cx, move |window, cx| {
         window.set_window_title(&format!("{} — Absinthe", project.name));
         cx.new(|cx| Workbench::with(project, Some(moved), window, cx))
     })

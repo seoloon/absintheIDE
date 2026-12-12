@@ -593,18 +593,16 @@ impl Render for Home {
         let theme = cx.theme().clone();
         let t = style::tokens(cx);
         let muted = theme.muted_foreground;
+        // `max-[900px]:`: the two columns one above the other.
+        let narrow = window.viewport_size().width < px(900.);
         let left = v_flex()
-            .w(px(420.))
             .flex_shrink_0()
-            .gap_7()
-            .border_r_1()
             .border_color(theme.border)
-            .px_9()
-            .py_10()
+            .map(|s| if narrow { s.w_full().gap_4().border_b_1().p_6() } else { s.w(px(420.)).gap_7().border_r_1().px_9().py_10() })
             .child(
                 v_flex()
                     .gap(px(14.))
-                    .child(div().m(px(-6.)).child(mark(px(64.), theme.foreground, theme.primary)))
+                    .when(!narrow, |s| s.child(div().m(px(-6.)).child(mark(px(64.), theme.foreground, theme.primary))))
                     .child(
                         h_flex()
                             .items_end()
@@ -619,7 +617,7 @@ impl Render for Home {
                             )
                             .child(div().mb(px(5.)).text_size(px(12.)).line_height(px(16.)).text_color(muted).child(tr!("home.version", version = env!("CARGO_PKG_VERSION")))),
                     )
-                    .child(div().text_size(px(14.)).line_height(px(20.)).text_color(muted).child(tr!("home.code_distilled"))),
+                    .when(!narrow, |s| s.child(div().text_size(px(14.)).line_height(px(20.)).text_color(muted).child(tr!("home.code_distilled")))),
             )
             .child(
                 v_flex()
@@ -635,7 +633,7 @@ impl Render for Home {
                     })))
                     .child(Self::action("settings", IconName::Settings, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
             )
-            .child(div().flex_1())
+            .when(!narrow, |s| s.child(div().flex_1()))
             .child(
                 h_flex().items_center().gap_2().whitespace_nowrap().text_size(px(12.)).text_color(muted).child(div().flex_1()).child(
                     div()
@@ -681,6 +679,7 @@ impl Render for Home {
         let right = v_flex()
             .flex_1()
             .min_w_0()
+            .when(narrow, |s| s.min_h(px(440.)).flex_shrink_0())
             .gap_4()
             .p_7()
             .child(
@@ -776,15 +775,16 @@ impl Render for Home {
                     .child(Workbench::window_controls(window, cx)),
             )
             .child(
-                div().flex().flex_1().min_h_0().items_center().justify_center().p_10().child(
-                    h_flex()
+                div().flex().flex_1().min_h_0().items_center().justify_center().map(|s| if narrow { s.px_4().pb_4().pt(px(56.)) } else { s.p_10() }).child(
+                    div()
+                        .id("home-card")
+                        .flex()
                         .occlude()
                         .w_full()
                         .max_w(px(1040.))
                         .max_h_full()
-                        .min_h(px(600.))
-                        .items_stretch()
-                        .overflow_hidden()
+                        // One above the other in a short window, the projects are below: the card scrolls (Tauri cuts them).
+                        .map(|s| if narrow { s.h_full().flex_col().overflow_y_scroll() } else { s.min_h(px(600.).min(window.viewport_size().height - px(80.))).overflow_hidden() })
                         .rounded(px(14.))
                         .border_1()
                         .border_color(theme.border)

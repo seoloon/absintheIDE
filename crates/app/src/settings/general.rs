@@ -359,7 +359,6 @@ impl Render for General {
             segment(SharedString::from(format!("theme-{t:?}")), label, s.theme == t, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.theme = t, cx)))
         }));
         let nearest = UI_SCALES.into_iter().fold(1., |a, b| if (b - s.ui_scale).abs() < (a - s.ui_scale).abs() { b } else { a });
-        // shortcut: the size is saved but GPUI has no zoom of the whole window (sizes are pixels); apply it with a scale factor of the windows.
         let scale = segmented(cx).children(UI_SCALES.into_iter().map(|v| {
             segment(SharedString::from(format!("scale-{v}")), format!("×{}", decimal(v)), v == nearest, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.ui_scale = v, cx)))
         }));
@@ -497,7 +496,7 @@ impl Render for General {
             .child(section(absinthe_i18n::tr!("settingsForm.appearance"), true, cx))
             .child(row("Langue / Language", None, language, true, cx))
             .child(row(absinthe_i18n::tr!("settingsForm.theme"), Some(absinthe_i18n::tr!("settingsForm.system_follows_the_computer_s").into()), theme_choice, false, cx))
-            .child(row(absinthe_i18n::tr!("settingsForm.interface_size"), Some(absinthe_i18n::tr!("settingsForm.enlarges_or_shrinks_the_whole").into()), scale, false, cx))
+            .when(cfg!(windows), |s| s.child(row(absinthe_i18n::tr!("settingsForm.interface_size"), Some(absinthe_i18n::tr!("settingsForm.enlarges_or_shrinks_the_whole").into()), scale, false, cx)))
             .child(section(absinthe_i18n::tr!("settingsForm.editor"), false, cx))
             .child(row(absinthe_i18n::tr!("importExport.export_and_import"), Some(self.status.clone().into()), import_export, true, cx))
             .child(row(absinthe_i18n::tr!("settingsForm.log"), Some(absinthe_i18n::tr!("settingsForm.files_kept_on_this_machine").into()), log, false, cx))

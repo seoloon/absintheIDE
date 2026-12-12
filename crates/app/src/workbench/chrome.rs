@@ -82,6 +82,8 @@ impl Workbench {
         let t = style::tokens(cx);
         let shell = self.project.shell().clone();
         let chevron = || icon(IconName::ChevronDown, 14.).flex_shrink_0().text_color(theme.muted_foreground);
+        // Narrow, the row folds (the `max-[…px]:` of `TitleRow.tsx`).
+        let width = window.viewport_size().width;
 
         // Sign, project, branch.
         let project = Self::island(cx)
@@ -129,7 +131,7 @@ impl Workbench {
                 let trigger = Self::row_button("branch", cx)
                     .tip(Side::Bottom, absinthe_i18n::tr!("titleRow.branch_switch_create_merge", branch = branch.as_str()), None::<&str>)
                     .child(icon(IconName::GitBranch, 14.).flex_shrink_0())
-                    .child(div().max_w(px(200.)).truncate().child(branch))
+                    .when(width >= px(860.), |s| s.child(div().max_w(px(if width < px(1024.) { 110. } else { 200. })).truncate().child(branch)))
                     .child(icon(IconName::ChevronDown, 14.).flex_shrink_0());
                 self.branch_menu(trigger, true, cx)
             }));
@@ -196,7 +198,7 @@ impl Workbench {
                             s.child(svg().path("brand/run-config.svg").size(px(14.)).flex_shrink_0().text_color(t.syntax_type))
                         }
                     })
-                    .child(div().min_w_0().truncate().child(name.clone()))
+                    .when(width >= px(860.), |s| s.child(div().min_w_0().truncate().child(name.clone())))
                     .child(chevron()),
                 true,
                 move |window, cx| this.update(cx, |w, cx| { w.read_runs(cx); w.debug.update(cx, |v, cx| v.refresh(cx)); w.run_items(&this, window, cx) }).unwrap_or_default(),
@@ -242,18 +244,14 @@ impl Workbench {
         );
 
         // The palette's visible entry: centred in the free space, which still drags the window.
-        let palette = h_flex().flex_1().min_w(px(240.)).justify_center().child(
+        let palette_open = width >= px(1024.);
+        let palette = h_flex().flex_1().min_w(px(if palette_open { 240. } else { 40. })).justify_center().child(
             h_flex()
                 .occlude()
                 .id("palette-field")
                 .h(px(40.))
-                .w_full()
-                .min_w_0()
-                .max_w(px(460.))
                 .items_center()
-                .gap(px(10.))
-                .pl(px(14.))
-                .pr_2()
+                .map(|s| if palette_open { s.w_full().min_w_0().max_w(px(460.)).gap(px(10.)).pl(px(14.)).pr_2() } else { s.w(px(40.)).justify_center() })
                 .rounded(px(12.))
                 .border_1()
                 .border_color(theme.border)
@@ -265,8 +263,9 @@ impl Workbench {
                 .tip(Side::Bottom, absinthe_i18n::tr!("titleRow.palette_hint"), Some(keymap::label("palette")))
                 .on_click(cx.listener(|this, _, window, cx| this.open_palette("all", "", window, cx)))
                 .child(icon(IconName::Search, 16.).flex_shrink_0())
-                .child(div().flex_1().min_w_0().truncate().child(absinthe_i18n::tr!("titleRow.search_or_run_a_command")))
-                .child(ui::keys(&keymap::label("palette"), cx)),
+                .when(palette_open, |s| {
+                    s.child(div().flex_1().min_w_0().truncate().child(absinthe_i18n::tr!("titleRow.search_or_run_a_command"))).child(ui::keys(&keymap::label("palette"), cx))
+                }),
         );
 
         // Layout and windows.
@@ -279,8 +278,10 @@ impl Workbench {
                 Self::row_button("layout", cx)
                     .tip(Side::Bottom, absinthe_i18n::tr!("titleRow.layout_code_the_editors_or"), None::<&str>)
                     .child(icon(IconName::LayoutPanelLeft, 14.).flex_shrink_0())
-                    .child(div().whitespace_nowrap().child(format!("{} {}", absinthe_i18n::tr!("titleRow.layout_2"), if self.agents_layout_on(cx) { "Agents" } else { "Code" })))
-                    .child(icon(IconName::ChevronDown, 14.).flex_shrink_0()),
+                    .when(width >= px(1180.), |s| {
+                        s.child(div().whitespace_nowrap().child(format!("{} {}", absinthe_i18n::tr!("titleRow.layout_2"), if self.agents_layout_on(cx) { "Agents" } else { "Code" })))
+                            .child(icon(IconName::ChevronDown, 14.).flex_shrink_0())
+                    }),
                 true,
                 {
                     let (a, b) = (cx.weak_entity(), cx.weak_entity());
@@ -298,7 +299,7 @@ impl Workbench {
                     .tip(Side::Bottom, if count > 1 { absinthe_i18n::tr!("titleRow.new_window_open", windowCount = count).to_string() } else { absinthe_i18n::tr!("titleRow.new_window").to_string() }, None::<&str>)
                     .on_click(cx.listener(|this, _, _, cx| this.new_window(cx)))
                     .child(icon(if count > 1 { IconName::Copy } else { IconName::AppWindow }, 14.).flex_shrink_0())
-                    .child(div().whitespace_nowrap().child(windows_label)),
+                    .when(width >= px(1180.), |s| s.child(div().whitespace_nowrap().child(windows_label))),
             );
 
         let controls = Self::window_controls(window, cx);
@@ -331,7 +332,8 @@ impl Workbench {
                 .relative()
                 .flex()
                 .size_8()
-                .flex_shrink_0()
+                // In a short window the buttons shrink: « Réglages », the last one, must stay within reach.
+                .min_h(px(16.))
                 .items_center()
                 .justify_center()
                 .rounded(px(8.))
@@ -399,6 +401,7 @@ impl Workbench {
         let t = style::tokens(cx);
         let item = || h_flex().h_6().px_2().gap(px(6.)).items_center().flex_shrink_0().whitespace_nowrap().rounded(px(6.)).text_size(px(11.5)).text_color(theme.muted_foreground);
         let button = |id: &str| item().id(SharedString::from(id.to_string())).hover(|s| s.bg(theme.list_hover).text_color(theme.foreground));
+        let width = window.viewport_size().width;
         let (index, count) = self.window_place(cx);
         let displays = cx.displays();
         let monitor = window.display(cx).and_then(|d| displays.iter().position(|o| o.id() == d.id())).map(|i| i + 1);
@@ -575,12 +578,10 @@ impl Workbench {
                 h_flex()
                     .gap_1()
                     .child(item().child(format!("Ln {line}, Col {col}")))
-                    .child(item().child(indent))
-                    .child(item().child("UTF-8"))
-                    .child(item().child(eol))
+                    .when(width >= px(900.), |s| s.child(item().child(indent)).child(item().child("UTF-8")).child(item().child(eol)))
                     .child(item().child(language))
             }))
-            .child(item().child(icon(IconName::Monitor, 14.)).child(format!("{screen} {} {index}/{count}", absinthe_i18n::tr!("statusBar.window"))))
+            .when(width >= px(1100.), |s| s.child(item().child(icon(IconName::Monitor, 14.)).child(format!("{screen} {} {index}/{count}", absinthe_i18n::tr!("statusBar.window")))))
             .children(self.memory.as_ref().map(|m| {
                 let parts = m.parts.clone();
                 button("status-memory")

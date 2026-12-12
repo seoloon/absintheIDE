@@ -68,7 +68,7 @@ pub fn current(shell: &Shell, cx: &mut App) -> Settings {
     cx.global::<Current>().0.clone()
 }
 
-/// `updateSettings`: written, then the language and the theme applied to every window.
+/// `updateSettings`: written, then the language, the theme and the size applied to every window.
 pub fn update(shell: &Shell, change: impl FnOnce(&mut Settings), cx: &mut App) {
     let before = current(shell, cx);
     let after = shell.update_settings(change);
@@ -78,6 +78,10 @@ pub fn update(shell: &Shell, change: impl FnOnce(&mut Settings), cx: &mut App) {
     }
     if before.theme != after.theme {
         crate::apply_theme(after.theme, cx);
+    }
+    #[cfg(windows)]
+    if before.ui_scale != after.ui_scale {
+        crate::zoom::set(after.ui_scale, cx);
     }
     cx.set_global(Current(after));
     cx.refresh_windows();

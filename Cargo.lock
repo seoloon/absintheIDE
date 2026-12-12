@@ -101,6 +101,7 @@ dependencies = [
  "minisign-verify 0.2.5",
  "notify 8.2.2",
  "nucleo-matcher",
+ "raw-window-handle",
  "reqwest",
  "semver",
  "serde",
