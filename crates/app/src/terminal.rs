@@ -1,14 +1,19 @@
 //! A terminal: the core owns the shell (PTY, scrollback, flow control), `alacritty_terminal` reads its bytes into a
-//! grid, this panel draws the grid and turns keys into bytes.
+//! grid, this panel draws the grid. What the keys and the mouse do is in `input`, the shell's suggestions in `suggest`.
+mod input;
+mod suggest;
+
 use std::sync::Arc;
 
 use absinthe_core::ids::TermId;
 use absinthe_core::terminal::{TermOutput, Terminals};
 use alacritty_terminal::event::{Event, EventListener};
-use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::Column;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor, StdSyncHandler};
+use alacritty_terminal::vte::{Parser, Perform};
 use alacritty_terminal::Term;
 use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt as _;
@@ -20,6 +25,8 @@ use crate::shell::Project;
 
 const FONT_SIZE: f32 = 13.;
 const SCROLLBACK: usize = 10_000;
+
+actions!(terminal, [ShowSuggestions]);
 
 /// The core's side of the view: the bytes it reads from the shell reach the panel through a channel.
 struct Output(UnboundedSender<Vec<u8>>);
@@ -61,12 +68,38 @@ impl Dimensions for Size {
     }
 }
 
+/// Sees the end of the shell's prompt go by: its integration's `B` mark (OSC 133 / 633).
+#[derive(Default)]
+struct PromptEnd(bool);
+
+impl Perform for PromptEnd {
+    fn osc_dispatch(&mut self, params: &[&[u8]], _: bool) {
+        self.0 = matches!(params, [b"133" | b"633", b"B", ..]);
+    }
+
+    fn terminated(&self) -> bool {
+        self.0
+    }
+}
+
 pub struct TerminalPanel {
     terminals: Arc<Terminals>,
+    project: Project,
     id: TermId,
     term: Term<Proxy>,
     processor: Processor<StdSyncHandler>,
+    marks: Parser,
     size: (usize, usize),
+    /// Where the grid was last drawn, for the mouse and the suggestions' place.
+    grid: Bounds<Pixels>,
+    cell: Size2,
+    /// The selection follows the mouse.
+    selecting: bool,
+    /// The button a program that reads the mouse was told of, until its release.
+    reported: Option<u8>,
+    /// What the system is composing (a dead key, an input method), drawn at the cursor.
+    composing: String,
+    suggest: suggest::Suggest,
     /// A task's name (its tab says it, as `add_titled_panel` does); the shell's otherwise.
     title: Option<String>,
     focus: FocusHandle,
@@ -90,10 +123,9 @@ pub fn open_terminals(cx: &App) -> Vec<(TermId, String)> {
 impl TerminalPanel {
     /// Starts a shell in `cwd` (a folder of the project) and shows it.
     pub fn open(project: &Project, cwd: &std::path::Path, cx: &mut App) -> Result<Entity<Self>, String> {
-        let terminals = project.shell().terminals.clone();
         let (id, title) = project.spawn_shell(cwd)?;
         Ok(cx.new(|cx| {
-            let mut panel = Self::attach(terminals, id, cx);
+            let mut panel = Self::attach(project, id, cx);
             panel.title = title;
             panel
         }))
@@ -102,9 +134,8 @@ impl TerminalPanel {
     /// A new terminal in `cwd` where `line` is typed once the shell waits for input (`type_when_ready`): the
     /// dependency managers' and the tools' commands, run where the user sees them.
     pub fn open_typed(project: &Project, cwd: &std::path::Path, line: String, cx: &mut App) -> Result<Entity<Self>, String> {
-        let terminals = project.shell().terminals.clone();
         let (id, title) = project.spawn_shell(cwd)?;
-        let typing = terminals.clone();
+        let typing = project.shell().terminals.clone();
         // Runs on the shell's runtime whether or not its result is awaited.
         let _ = project.shell().spawn(async move {
             use absinthe_core::terminal::shell::ShellState;
@@ -127,7 +158,7 @@ impl TerminalPanel {
             let _ = tokio::task::spawn_blocking(move || typing.write(id, format!("{clear}{line}\r").as_bytes())).await;
         });
         Ok(cx.new(|cx| {
-            let mut panel = Self::attach(terminals, id, cx);
+            let mut panel = Self::attach(project, id, cx);
             panel.title = title;
             panel
         }))
@@ -145,9 +176,8 @@ impl TerminalPanel {
 
     /// The terminal of a task the core started (`Project::run_task`).
     pub fn open_task(project: &Project, id: TermId, name: String, cx: &mut App) -> Entity<Self> {
-        let terminals = project.shell().terminals.clone();
         cx.new(|cx| {
-            let mut panel = Self::attach(terminals, id, cx);
+            let mut panel = Self::attach(project, id, cx);
             panel.title = Some(name);
             panel
         })
@@ -161,15 +191,15 @@ impl TerminalPanel {
 
     /// The tab of a shell `release`d by another window.
     pub fn adopt(project: &Project, id: TermId, title: Option<String>, cx: &mut App) -> Entity<Self> {
-        let terminals = project.shell().terminals.clone();
         cx.new(|cx| {
-            let mut panel = Self::attach(terminals, id, cx);
+            let mut panel = Self::attach(project, id, cx);
             panel.title = title;
             panel
         })
     }
 
-    fn attach(terminals: Arc<Terminals>, id: TermId, cx: &mut Context<Self>) -> Self {
+    fn attach(project: &Project, id: TermId, cx: &mut Context<Self>) -> Self {
+        let terminals = project.shell().terminals.clone();
         let me = cx.weak_entity();
         let shown = cx.default_global::<Shown>();
         shown.0.retain(|t| t.upgrade().is_some());
@@ -186,7 +216,8 @@ impl TerminalPanel {
                     let n = bytes.len() as u64;
                     let alive = this
                         .update(cx, |this, cx| {
-                            this.processor.advance(&mut this.term, &bytes);
+                            this.read(&bytes);
+                            this.output_drawn(cx);
                             cx.notify();
                         })
                         .is_ok();
@@ -198,77 +229,46 @@ impl TerminalPanel {
                 }
             }
         });
-        Self { terminals, id, term, processor: Processor::default(), size: (80, 24), title: None, focus: cx.focus_handle(), moved: false, _reader: reader }
+        Self {
+            terminals,
+            project: project.clone(),
+            id,
+            term,
+            processor: Processor::default(),
+            marks: Parser::new(),
+            size: (80, 24),
+            grid: Bounds::default(),
+            cell: Size2 { w: px(8.), h: px(17.) },
+            selecting: false,
+            reported: None,
+            composing: String::new(),
+            suggest: suggest::Suggest::default(),
+            title: None,
+            focus: cx.focus_handle(),
+            moved: false,
+            _reader: reader,
+        }
+    }
+
+    /// The shell's output, up to each end of its prompt: what is on the cursor's line then is the prompt.
+    fn read(&mut self, bytes: &[u8]) {
+        if let Some(prompt) = read(&mut self.term, &mut self.processor, &mut self.marks, bytes) {
+            self.suggest.prompt = Some(prompt);
+        }
     }
 
     fn write(&self, bytes: &[u8]) {
         let _ = self.terminals.write(self.id, bytes);
     }
 
-    fn key(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let k = &ev.keystroke;
-        let (ctrl, alt, shift) = (k.modifiers.control, k.modifiers.alt, k.modifiers.shift);
-        let app_cursor = self.term.mode().contains(TermMode::APP_CURSOR);
-        let arrow = |c: char| if app_cursor { format!("\x1bO{c}") } else { format!("\x1b[{c}") };
-        let named = match k.key.as_str() {
-            "enter" => Some("\r".to_string()),
-            "tab" => Some(if shift { "\x1b[Z" } else { "\t" }.to_string()),
-            "escape" => Some("\x1b".to_string()),
-            "backspace" => Some("\x7f".to_string()),
-            "delete" => Some("\x1b[3~".to_string()),
-            "up" => Some(arrow('A')),
-            "down" => Some(arrow('B')),
-            "right" => Some(arrow('C')),
-            "left" => Some(arrow('D')),
-            "home" => Some("\x1b[H".to_string()),
-            "end" => Some("\x1b[F".to_string()),
-            "pageup" => Some("\x1b[5~".to_string()),
-            "pagedown" => Some("\x1b[6~".to_string()),
-            _ => None,
-        };
-        if let Some(seq) = named {
-            self.write(seq.as_bytes());
-        } else if (ctrl && shift && k.key == "v") || (shift && k.key == "insert") || (k.modifiers.platform && k.key == "v") {
-            if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
-                self.paste(&text);
-            }
-        } else if ctrl && !alt && k.key.len() == 1 && k.key.as_bytes()[0].is_ascii_lowercase() {
-            self.write(&[k.key.as_bytes()[0] - b'a' + 1]);
-        } else if let Some(text) = k.key_char.as_ref().filter(|_| !ctrl && !k.modifiers.platform) {
-            if alt {
-                self.write(b"\x1b");
-            }
-            self.write(text.as_bytes());
-        } else {
-            return;
-        }
-        // Typing goes back to the live screen.
-        self.term.scroll_display(Scroll::Bottom);
-        cx.stop_propagation();
-        cx.notify();
-    }
-
-    fn paste(&self, text: &str) {
-        let text = clean_paste(text);
-        if self.term.mode().contains(TermMode::BRACKETED_PASTE) {
-            self.write(format!("\x1b[200~{text}\x1b[201~").as_bytes());
-        } else {
-            self.write(text.replace("\r\n", "\r").replace('\n', "\r").as_bytes());
-        }
-    }
-
-    fn scroll(&mut self, ev: &ScrollEvent, line_height: Pixels, cx: &mut Context<Self>) {
-        let lines = ev.delta.pixel_delta(line_height).y / line_height;
-        self.term.scroll_display(Scroll::Delta(lines.round() as i32));
-        cx.notify();
-    }
-
     /// Cells that fit in `bounds`, told to the emulator and to the shell when they change.
-    fn fit(&mut self, bounds: Bounds<Pixels>, cell: Size2) {
+    fn fit(&mut self, bounds: Bounds<Pixels>, cell: Size2, cx: &mut Context<Self>) {
+        (self.grid, self.cell) = (bounds, cell);
         let cols = ((bounds.size.width / cell.w).floor() as usize).max(2);
         let lines = ((bounds.size.height / cell.h).floor() as usize).max(1);
         if (cols, lines) != self.size {
             self.size = (cols, lines);
+            self.close_menu(cx);
             self.term.resize(Size { cols, lines });
             let _ = self.terminals.resize(self.id, cols as u16, lines as u16);
         }
@@ -284,6 +284,7 @@ struct Look {
     /// The 16 named colors (`xtermTheme.ts`: the design's colors).
     ansi: [Hsla; 16],
     cursor: Hsla,
+    selection: Hsla,
     focused: bool,
 }
 
@@ -302,10 +303,37 @@ struct Size2 {
     h: Pixels,
 }
 
-/// Pasted text without control characters (ESC included) except tab and line breaks: a paste must not be able to end the
-/// bracketed paste early (`ESC [ 201 ~`) and make the rest run as typed commands.
-fn clean_paste(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r')).collect()
+/// Feeds `bytes` to the emulator; the line up to the end of the shell's last prompt in them, if any.
+fn read<T: EventListener>(term: &mut Term<T>, processor: &mut Processor<StdSyncHandler>, marks: &mut Parser, mut bytes: &[u8]) -> Option<String> {
+    let mut prompt = None;
+    while !bytes.is_empty() {
+        let mut end = PromptEnd::default();
+        let n = marks.advance_until_terminated(&mut end, bytes);
+        processor.advance(term, &bytes[..n]);
+        bytes = &bytes[n..];
+        if end.0 {
+            prompt = Some(line_to_cursor(term));
+        }
+    }
+    prompt
+}
+
+/// The cursor's line up to the cursor, with the rows it wraps from.
+fn line_to_cursor<T>(term: &Term<T>) -> String {
+    let (grid, last) = (term.grid(), term.last_column());
+    let cur = grid.cursor.point;
+    let mut row = cur.line;
+    while row > term.topmost_line() && grid[row - 1i32][last].flags.contains(Flags::WRAPLINE) {
+        row -= 1i32;
+    }
+    let mut text = String::new();
+    while row <= cur.line {
+        let end = if row < cur.line || grid.cursor.input_needs_wrap { grid.columns() } else { cur.column.0 };
+        let cells = (0..end).map(|c| &grid[row][Column(c)]);
+        text.extend(cells.filter(|c| !c.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)).map(|c| c.c));
+        row += 1i32;
+    }
+    text
 }
 
 /// The xterm palette: the 16 named colors, the 6×6×6 cube, the grays.
@@ -369,6 +397,10 @@ impl Render for TerminalPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity();
         let paint_this = this.clone();
+        if !self.focus.is_focused(window) {
+            self.close_menu(cx);
+        }
+        let suggestions = self.suggestion_list(cx);
         let (ansi, focused) = (ansi(cx), self.focus.is_focused(window));
         let theme = cx.theme();
         let font = Font { family: theme.mono_font_family.clone(), ..Font::default() };
@@ -376,14 +408,29 @@ impl Render for TerminalPanel {
         let size = px(FONT_SIZE);
         let line_height = px((FONT_SIZE * 1.25).ceil());
         let weak = this.downgrade();
-        let look = Look { font: font.clone(), fg, bg, ansi, cursor: theme.primary, focused };
+        let look = Look { font: font.clone(), fg, bg, ansi, cursor: theme.primary, selection: theme.selection, focused };
         div()
             .key_context("Terminal")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| window.focus(&this.focus, cx)))
+            .on_action(cx.listener(|this, _: &ShowSuggestions, _, cx| {
+                if this.waits_for_input() && this.suggests() {
+                    this.show_suggestions(cx);
+                } else {
+                    // The running program's key.
+                    cx.propagate();
+                }
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::context_menu))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(move |this, ev, _, cx| this.scroll(ev, line_height, cx)))
             .size_full()
+            .relative()
             .bg(bg)
             // `TerminalPanel.tsx`: the grid inside 8 px above and below, 14 px on the left, 8 px on the right.
             .pt_2()
@@ -399,25 +446,34 @@ impl Render for TerminalPanel {
                             let id = system.resolve_font(&font);
                             let w = system.advance(id, size, 'm').map_or(px(8.), |a| a.width);
                             let cell = Size2 { w, h: line_height };
-                            weak.update(cx, |this, _| this.fit(bounds, cell)).ok();
+                            weak.update(cx, |this, cx| this.fit(bounds, cell, cx)).ok();
                             cell
                         }
                     },
                     move |bounds, cell, window, cx| {
+                        let focus = paint_this.read(cx).focus.clone();
+                        window.handle_input(&focus, ElementInputHandler::new(bounds, paint_this.clone()), cx);
+                        // The window's moves: a selection goes on outside the panel.
+                        let following = paint_this.downgrade();
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                following.update(cx, |this, cx| this.mouse_move(ev, window, cx)).ok();
+                            }
+                        });
                         paint_this.update(cx, |this, cx| this.paint(bounds, cell, &look, window, cx));
                     },
                 )
                 .size_full(),
             )
+            .children(suggestions)
     }
 }
 
 impl TerminalPanel {
     fn paint(&self, bounds: Bounds<Pixels>, cell: Size2, look: &Look, window: &mut Window, cx: &mut App) {
         let (font, fg, bg) = (&look.font, look.fg, look.bg);
-        let _ = bg;
         let content = self.term.renderable_content();
-        let offset = content.display_offset as i32;
+        let (offset, selection) = (content.display_offset as i32, content.selection);
         // One string and its styled runs per row.
         let mut rows: Vec<(String, Vec<TextRun>)> = (0..self.size.1).map(|_| (String::new(), Vec::new())).collect();
         for item in content.display_iter {
@@ -433,6 +489,9 @@ impl TerminalPanel {
             }
             if c.flags.contains(Flags::DIM) {
                 front.a *= 0.7;
+            }
+            if selection.is_some_and(|s| s.contains(item.point)) {
+                back = look.selection;
             }
             let ch = if c.flags.contains(Flags::HIDDEN) || c.c == '\0' { ' ' } else { c.c };
             // Cells are in column order: pad skipped columns so text lines up.
@@ -456,8 +515,15 @@ impl TerminalPanel {
             let _ = line.paint_background(at, cell.h, TextAlign::Left, None, window, cx);
             let _ = line.paint(at, cell.h, TextAlign::Left, None, window, cx);
         }
-        if offset == 0 && content.mode.contains(TermMode::SHOW_CURSOR) {
-            let cur = content.cursor.point;
+        let cur = content.cursor.point;
+        if offset == 0 && !self.composing.is_empty() {
+            let underline = Some(UnderlineStyle { thickness: px(1.), color: Some(fg), wavy: false });
+            let run = TextRun { len: self.composing.len(), font: font.clone(), color: fg, background_color: Some(bg), underline, strikethrough: None };
+            let line = window.text_system().shape_line(self.composing.clone().into(), px(FONT_SIZE), &[run], None);
+            let at = point(origin.x + cell.w * cur.column.0 as f32, origin.y + cell.h * cur.line.0 as f32);
+            let _ = line.paint_background(at, cell.h, TextAlign::Left, None, window, cx);
+            let _ = line.paint(at, cell.h, TextAlign::Left, None, window, cx);
+        } else if offset == 0 && content.mode.contains(TermMode::SHOW_CURSOR) {
             let at = point(origin.x + cell.w * cur.column.0 as f32, origin.y + cell.h * cur.line.0 as f32);
             // xterm: a block in the accent, its letter in the surface color; an outline while the terminal is not focused.
             let cell_bounds = Bounds::new(at, size(cell.w, cell.h));
@@ -518,11 +584,21 @@ impl Drop for TerminalPanel {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it brings GPUI's own `test` attribute, which shadows the standard one.
-    use super::clean_paste;
+    use super::{line_to_cursor, read, Size};
+    use alacritty_terminal::event::VoidListener;
+    use alacritty_terminal::term::Config;
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    use alacritty_terminal::vte::Parser;
+    use alacritty_terminal::Term;
 
     #[test]
-    fn a_paste_cannot_carry_escape_sequences() {
-        assert_eq!(clean_paste("ls\x1b[201~; rm -rf x\x1b[200~"), "ls[201~; rm -rf x[200~");
-        assert_eq!(clean_paste("a\tb\r\nc\x07\x00d\u{9b}e"), "a\tb\r\ncde");
+    fn the_input_typed_is_read_after_the_prompt_even_wrapped() {
+        let mut term = Term::new(Config::default(), &Size { cols: 10, lines: 4 }, VoidListener);
+        let (mut processor, mut marks) = (Processor::<StdSyncHandler>::default(), Parser::new());
+        // The mark comes in two pieces; a command's output and another OSC before it are not the prompt.
+        assert_eq!(read(&mut term, &mut processor, &mut marks, b"out\r\n\x1b]0;title\x07\x1b]133;A\x07PS> \x1b]63"), None);
+        assert_eq!(read(&mut term, &mut processor, &mut marks, b"3;B;nonce\x07git ").as_deref(), Some("PS> "));
+        assert_eq!(read(&mut term, &mut processor, &mut marks, b"checkout m"), None);
+        assert_eq!(line_to_cursor(&term), "PS> git checkout m");
     }
 }

@@ -32,6 +32,7 @@ mod style;
 mod ui;
 mod updates;
 mod welcome;
+mod term_complete;
 mod terminal;
 mod windows;
 mod zoom;

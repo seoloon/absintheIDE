@@ -38,7 +38,7 @@ mod history_panel;
 mod pull_request;
 mod remotes;
 pub use history_panel::bind_keys as history_bind_keys;
-mod docker_panel;
+pub(crate) mod docker_panel;
 pub(crate) use docker_panel::env as docker_env;
 mod git_panel;
 pub mod group;
@@ -744,7 +744,11 @@ impl Workbench {
     pub(crate) fn terminal_in(&mut self, dir: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let project = self.project.clone();
         match TerminalPanel::open(&project, dir, cx) {
-            Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx),
+            Ok(panel) => {
+                let focus = panel.read(cx).focus_handle(cx);
+                add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
+                window.focus(&focus, cx);
+            }
             Err(e) => window.push_notification(Notification::error(e).title(absinthe_i18n::tr!("terminal.cannot_start_the_shell")), cx),
         }
     }

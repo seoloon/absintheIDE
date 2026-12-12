@@ -120,6 +120,11 @@ pub fn parse_combo(text: &str) -> Result<Combo, String> {
 }
 
 impl Combo {
+    /// Ctrl and a character alone: a shell's own key.
+    pub fn is_shell_key(&self) -> bool {
+        self.ctrl && !self.shift && !self.alt && self.key.chars().count() == 1
+    }
+
     /// The key's own name (« K », « Entrée »).
     fn key_name(&self) -> String {
         match self.key.as_str() {

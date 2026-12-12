@@ -346,6 +346,8 @@ struct Shown {
     at: Point<Pixels>,
     end: bool,
     menu: Entity<Menu>,
+    /// What had the focus: it takes it back, unless the item run moved it.
+    back: Option<FocusHandle>,
     /// Its size, known after its first frame (drawn hidden), as `Menu.js` measures it in a layout effect.
     size: Rc<std::cell::Cell<Option<Size<Pixels>>>>,
     _dismiss: Subscription,
@@ -360,21 +362,29 @@ const MEASURED: f32 = 1.;
 
 /// Opens `items` with its top-left corner at `at` (its top-right with `end`, `align="end"`).
 pub fn show(items: Vec<Entry>, at: Point<Pixels>, end: bool, window: &mut Window, cx: &mut App) {
+    // A menu opened from a menu gives the focus back to what had it before both.
+    let open = cx.default_global::<Layer>().0.take().and_then(|shown| shown.back);
+    let back = open.or_else(|| window.focused(cx));
     let menu = cx.new(|cx| Menu::new(items, window, cx));
-    let dismiss = cx.subscribe(&menu, |_, _: &DismissEvent, cx| {
-        cx.defer(|cx| {
-            cx.default_global::<Layer>().0 = None;
-            cx.refresh_windows();
-        })
-    });
-    cx.default_global::<Layer>().0 = Some(Shown { window: window.window_handle(), at, end, menu, size: Default::default(), _dismiss: dismiss });
+    let dismiss = cx.subscribe(&menu, |_, _: &DismissEvent, cx| close(cx));
+    cx.default_global::<Layer>().0 = Some(Shown { window: window.window_handle(), at, end, menu, back, size: Default::default(), _dismiss: dismiss });
     cx.refresh_windows();
 }
 
 pub fn close(cx: &mut App) {
-    if cx.default_global::<Layer>().0.take().is_some() {
+    // After the event that closes it, whose window is being updated.
+    cx.defer(|cx| {
+        let Some(shown) = cx.default_global::<Layer>().0.take() else { return };
+        shown
+            .window
+            .update(cx, |_, window, cx| {
+                if let Some(back) = shown.back.filter(|_| shown.menu.read(cx).focus.is_focused(window)) {
+                    window.focus(&back, cx);
+                }
+            })
+            .ok();
         cx.refresh_windows();
-    }
+    });
 }
 
 /// `DropdownMenu`: `trigger` opens `items` 4 px under it, aligned on its right edge with `end`.

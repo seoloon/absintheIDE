@@ -221,6 +221,7 @@ fn targets(id: &str) -> Vec<(Box<dyn gpui_kit::Action>, Option<&'static str>)> {
         "save" => vec![(Box::new(crate::editor::Save), ED), (Box::new(crate::editor::Save), Some("DiffPanel"))],
         "find" => vec![(Box::new(gi::Search), ED), (Box::new(gi::Search), Some("DiffPanel"))],
         "closeTab" => one(Box::new(w::CloseTab), WB),
+        "terminalSuggest" => one(Box::new(crate::terminal::ShowSuggestions), Some("Terminal")),
         "nextTab" => one(Box::new(w::NextTab), WB),
         "prevTab" => one(Box::new(w::PrevTab), WB),
         "newTerminal" => one(Box::new(w::NewTerminal), WB),
@@ -275,6 +276,23 @@ fn targets(id: &str) -> Vec<(Box<dyn gpui_kit::Action>, Option<&'static str>)> {
     }
 }
 
+/// Window shortcuts a focused terminal leaves to the app (the others are the shell's).
+const GLOBAL_IN_TERMINAL: &[&str] = &[
+    "nextTab", "prevTab", "newTerminal", "cargoBuild", "gitPanel", "gitHistory", "searchPanel", "commands", "debugStart", "debugRun", "debugStop", "debugPause", "stepOver",
+    "stepInto", "stepOut", "runTask", "stopTask", "agentsDashboard",
+];
+
+/// Shortcuts the app leaves to a focused terminal. Off macOS they use Ctrl, which shells need (Ctrl+W deletes a word,
+/// Ctrl+S and Ctrl+Q flow control, Ctrl+K, Ctrl+P and Ctrl+G line editing…). One the user moved is judged by its new
+/// keys: the shell's when they are Ctrl and a character alone.
+fn terminal_keeps(id: &str, moved: Option<&crate::plugins::Combo>, mac: bool) -> bool {
+    !mac && scope(id) == "window"
+        && match moved {
+            Some(c) => c.is_shell_key(),
+            None => !GLOBAL_IN_TERMINAL.contains(&id),
+        }
+}
+
 /// GPUI's name of a binding's default keys (« ctrl-shift-p »).
 fn default_keystroke(b: &Binding) -> String {
     let key = match b.key {
@@ -300,7 +318,8 @@ pub fn prefix([ctrl, cmd, shift, alt]: [bool; 4]) -> String {
 /// Binds every shortcut: its default keys, or the user's (`keybindings.json`), the default then taken from it.
 pub fn bind(cx: &mut gpui_kit::App) {
     use gpui_kit::{KeyBinding, KeyBindingContextPredicate, NoAction};
-    let mut out = Vec::new();
+    // Tab completes in a shell: it does not move the focus there.
+    let mut out = ["tab", "shift-tab"].map(|k| KeyBinding::new(k, NoAction, Some("Terminal"))).to_vec();
     let load = |keys: &str, action: Box<dyn gpui_kit::Action>, context: Option<&str>, cx: &gpui_kit::App| {
         let predicate = context.and_then(|c| KeyBindingContextPredicate::parse(c).ok()).map(std::rc::Rc::new);
         KeyBinding::load(keys, action, predicate, false, None, cx).ok()
@@ -312,6 +331,10 @@ pub fn bind(cx: &mut gpui_kit::App) {
         }
         let default = default_keystroke(b);
         let user = user_combo(b.id);
+        let moved = user.as_ref().and_then(|c| c.as_ref());
+        if terminal_keeps(b.id, moved, MAC) {
+            out.extend(load(&moved.map_or(default.clone(), |c| c.keystroke()), Box::new(NoAction), Some("Terminal"), cx));
+        }
         for (action, context) in targets {
             match &user {
                 None => out.extend(load(&default, action, context, cx)),
@@ -418,6 +441,13 @@ mod tests {
         let mac = super::written(true, [false, true, true, false], "Entrée".into());
         assert_eq!(mac, "⇧⌘Entrée");
         assert_eq!(super::caps(true, &mac), ["⇧", "⌘", "Entrée"]);
+    }
+
+    #[test]
+    fn a_terminal_keeps_the_shell_s_keys() {
+        let keeps = |id, mac| super::terminal_keeps(id, None, mac);
+        assert!(keeps("closeTab", false) && keeps("palette", false), "Ctrl+W, Ctrl+K");
+        assert!(!keeps("newTerminal", false) && !keeps("terminalSuggest", false) && !keeps("closeTab", true));
     }
 
     #[test]

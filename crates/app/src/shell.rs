@@ -847,6 +847,22 @@ impl Project {
         async move { reading.await.flatten() }
     }
 
+    /// Git's names, for the terminal's suggestions: none outside a repository or in restricted mode.
+    pub fn git_names(&self) -> impl std::future::Future<Output = Option<absinthe_project::complete::GitNames>> + use<> {
+        let repo = self.git_repo();
+        let reading = self.shell.spawn(async move {
+            let repo = repo.await?;
+            let (branches, remotes, tags, status) = tokio::join!(repo.branches(), repo.remotes(), repo.tags(), repo.status());
+            Some(absinthe_project::complete::GitNames {
+                branches: branches.unwrap_or_default().into_iter().map(|b| b.name).collect(),
+                remotes: remotes.unwrap_or_default().into_iter().map(|r| r.name).collect(),
+                tags: tags.unwrap_or_default(),
+                changed: status.map(|s| s.entries.iter().map(|e| repo.root.join(&e.path)).collect()).unwrap_or_default(),
+            })
+        });
+        async move { reading.await.flatten() }
+    }
+
     /// The project's dependencies (`deps_list`, no network): refused in restricted mode (listing runs the managers).
     pub fn deps_list(&self) -> impl std::future::Future<Output = Result<Vec<absinthe_project::deps::Section>, String>> + use<> {
         let (fs, root, trusted) = (self.shell.fs.clone(), self.root.clone(), self.is_trusted());
