@@ -782,28 +782,38 @@ impl Project {
 
     /// The project closed: its temporary test databases and their connections go (in the background). Docker not
     /// answering leaves them.
-    // shortcut: the leftovers of a crash are not swept at the next start (the Tauri app's `remove_temporary(None)` at
-    // quit); add it when the app gets a quit hook.
+    // shortcut: the leftovers of a crash are not swept at the next start, and quitting otherwise than for an update leaves
+    // them (the Tauri app's `remove_temporary(None)` at quit); call `db_forget_temporary(None)` from a quit hook.
     pub fn db_remove_temporary(&self) {
         let (shell, hash) = (self.shell.clone(), project_hash(&self.root));
-        drop(self.shell.spawn(async move {
-            let Ok(all) = shell.db_profiles().await else { return };
-            let mine: Vec<Profile> = all.into_iter().filter(|p| p.temporary && p.project.as_deref() == Some(hash.as_str())).collect();
-            if mine.is_empty() {
-                return;
+        drop(self.shell.spawn(async move { shell.db_forget_temporary(Some(hash)).await }));
+    }
+}
+
+impl Shell {
+    /// The temporary test databases, as the close confirmation names them.
+    pub(super) async fn db_temporary_names(&self) -> Vec<String> {
+        self.db_profiles().await.unwrap_or_default().into_iter().filter(|p| p.temporary).map(|p| tr!("rs.app.db.test_database", name = p.name)).collect()
+    }
+
+    /// Removes the temporary test databases of the project `hash` (`None`: all of them), and their connections.
+    pub(super) async fn db_forget_temporary(&self, hash: Option<String>) {
+        let Ok(all) = self.db_profiles().await else { return };
+        let mine: Vec<Profile> = all.into_iter().filter(|p| p.temporary && (hash.is_none() || p.project == hash)).collect();
+        if mine.is_empty() {
+            return;
+        }
+        let Ok(engine) = docker().await else { return };
+        let mut gone = Vec::new();
+        for p in mine {
+            if let Some(c) = &p.container
+                && engine.remove_now(c, true).await.is_err()
+            {
+                continue;
             }
-            let Ok(engine) = docker().await else { return };
-            let mut gone = Vec::new();
-            for p in mine {
-                if let Some(c) = &p.container
-                    && engine.remove_now(c, true).await.is_err()
-                {
-                    continue;
-                }
-                gone.push(p.id);
-            }
-            let _ = shell.db_forget(&gone).await;
-        }));
+            gone.push(p.id);
+        }
+        let _ = self.db_forget(&gone).await;
     }
 }
 

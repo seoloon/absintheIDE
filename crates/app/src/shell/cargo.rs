@@ -121,6 +121,20 @@ pub fn command_line(args: &[&str]) -> Result<String, String> {
     Ok(std::iter::once("cargo".to_string()).chain(quoted).collect::<Vec<_>>().join(" "))
 }
 
+impl Shell {
+    /// The commands running now, in every project.
+    pub(super) fn cargo_all_running(&self) -> Vec<String> {
+        self.cargo.jobs.lock().unwrap().values().filter(|j| j.running).map(|j| j.run.command.clone()).collect()
+    }
+
+    /// The app quits: every run ends.
+    pub(super) fn cargo_stop_all(&self) {
+        for stop in self.cargo.jobs.lock().unwrap().values_mut().filter_map(|j| j.stop.take()) {
+            let _ = stop.send(());
+        }
+    }
+}
+
 impl Project {
     /// The project's latest run and its output so far (a panel's first state), then each change on the receiver.
     pub fn cargo_follow(&self) -> (Option<(CargoRun, String)>, UnboundedReceiver<CargoEvent>) {

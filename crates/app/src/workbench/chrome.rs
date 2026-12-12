@@ -569,6 +569,7 @@ impl Workbench {
                     .child(text)
             }))
             .child(div().flex_1())
+            .children(self.update_status(cx))
             // The focused editor's cursor, indentation, encoding, line ending and language.
             .children(self.editor_status(window, cx).map(|(line, col, indent, eol, language)| {
                 h_flex()
@@ -600,6 +601,43 @@ impl Workbench {
 
 
 impl Workbench {
+    /// `UpdateStatus`: a version available, its download, or a failed installation, announced without a dialog. A click
+    /// opens « Réglages › Mises à jour ».
+    fn update_status(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        use crate::shell::update::Phase;
+        use absinthe_i18n::tr;
+        let spin = || crate::db::spinner("status-update-spin").into_any_element();
+        let glyph = |name| icon(name, 14.).into_any_element();
+        let (glyph, text, tip) = match self.project.shell().update_state().phase {
+            Phase::Available { version, .. } => (glyph(IconName::CircleArrowUp), tr!("updateStatus.update", version = version), tr!("updateStatus.a_new_version_is_available")),
+            Phase::Downloading { done, total: Some(total), .. } if total > 0 => (spin(), tr!("updateStatus.downloading", value = (done as f64 / total as f64 * 100.).round()), tr!("updateStatus.downloading_the_update")),
+            Phase::Downloading { .. } => (spin(), tr!("updateStatus.downloading_2").into(), tr!("updateStatus.downloading_the_update")),
+            Phase::Ready { version } => (glyph(IconName::CircleArrowUp), tr!("updateStatus.restart_for", version = version), tr!("updateStatus.update_ready_restart_to_install")),
+            Phase::Installing { .. } => (spin(), tr!("updateStatus.installing").into(), tr!("updateStatus.the_ide_restarts_to_install")),
+            Phase::Incomplete { version } => (glyph(IconName::TriangleAlert), tr!("updateStatus.update_not_completed", version = version), tr!("updateStatus.the_last_installation_did_not")),
+            Phase::Idle | Phase::Checking | Phase::Error { .. } => return None,
+        };
+        let hover = cx.theme().list_hover;
+        Some(
+            h_flex()
+                .id("status-update")
+                .h_6()
+                .px_2()
+                .gap(px(6.))
+                .items_center()
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .rounded(px(6.))
+                .text_size(px(11.5))
+                .text_color(style::tokens(cx).accent_2)
+                .hover(move |s| s.bg(hover))
+                .tip(Side::Top, tip, None::<&str>)
+                .on_click(cx.listener(|this, _, window, cx| this.show_settings(crate::settings::Tab::Updates, window, cx)))
+                .child(glyph)
+                .child(text),
+        )
+    }
+
     /// The project menu (`TitleRow.tsx`): open a folder, the recent projects (and a submenu to forget them), reset the
     /// layout, close the project.
     fn project_items(&self, this: &WeakEntity<Self>) -> Vec<Entry> {

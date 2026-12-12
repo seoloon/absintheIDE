@@ -61,6 +61,17 @@ pub fn open(window: &mut Window, cx: &mut App) {
     modal::open_bare(view.into(), 960., window, cx);
 }
 
+/// cscl-ui `MarkdownText`: headings are 16 px (levels 1 and 2) or 14 px, medium, 4 px above; 12 px between blocks.
+pub fn markdown_style(cx: &App) -> TextViewStyle {
+    TextViewStyle::from_theme(&gpui_kit::base::Theme::global(cx)).with_paragraph_gap(rems(0.75)).with_heading(|level| {
+        let (size, line) = if level <= 2 { (16., 24.) } else { (14., 20.) };
+        let mut s = StyleRefinement::default().text_size(px(size)).line_height(px(line)).font_weight(FontWeight::MEDIUM);
+        s.padding.top = Some(px(4.).into());
+        s.padding.bottom = Some(px(12.).into());
+        s
+    })
+}
+
 impl Render for Help {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -93,16 +104,8 @@ impl Render for Help {
             }))
             .child(div().flex_1())
             .child(button("help-close", absinthe_i18n::tr!("helpDialog.close"), Variant::Ghost, true, cx).on_click(|_, window, cx| modal::close(window, cx)));
-        // cscl-ui `MarkdownText`: headings are 16 px (levels 1 and 2) or 14 px, medium, 4 px above; 12 px between blocks.
-        let style = TextViewStyle::from_theme(&gpui_kit::base::Theme::global(cx)).with_paragraph_gap(rems(0.75)).with_heading(|level| {
-            let (size, line) = if level <= 2 { (16., 24.) } else { (14., 20.) };
-            let mut s = StyleRefinement::default().text_size(px(size)).line_height(px(line)).font_weight(FontWeight::MEDIUM);
-            s.padding.top = Some(px(4.).into());
-            s.padding.bottom = Some(px(12.).into());
-            s
-        });
         let article = TextView::markdown(SharedString::from(format!("help-page-{}", self.file)), page(self.file))
-            .style(style)
+            .style(markdown_style(cx))
             .scrollable(true)
             .selectable(true)
             .size_full()

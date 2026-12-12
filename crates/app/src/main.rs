@@ -25,6 +25,7 @@ mod ssh;
 mod status;
 mod style;
 mod ui;
+mod updates;
 mod welcome;
 mod terminal;
 mod windows;
@@ -191,6 +192,7 @@ fn main() {
         workbench::group::install(cx);
         workbench::tab_menu::install(cx);
         workbench::init(cx);
+        updates::start(&shell, cx);
         // Closing the last window quits, except on macOS (the core's rule).
         if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {
             cx.on_window_closed(|cx, _| {

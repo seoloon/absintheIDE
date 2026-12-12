@@ -118,7 +118,7 @@ impl Workbench {
     }
 
     /// A notice at the bottom right for 8 s; the last four are shown.
-    fn notice(&mut self, plugin: String, message: String, cx: &mut Context<Self>) {
+    pub(crate) fn notice(&mut self, plugin: String, message: String, cx: &mut Context<Self>) {
         self.plugins.next += 1;
         let id = self.plugins.next;
         let notices = &mut self.plugins.notices;

@@ -33,6 +33,7 @@ pub mod db;
 mod cargo;
 mod ssh;
 mod outside;
+pub mod update;
 mod watch;
 pub mod plugins;
 pub use watch::{is_dep_file, is_manifest, Watching};
@@ -186,6 +187,8 @@ pub struct Shell {
     pub secrets: Arc<crate::secrets::Secrets>,
     /// The open projects' file watchers (`watch.rs`).
     watches: watch::Watches,
+    /// The IDE's own updates (`update.rs`).
+    updates: update::Updates,
 }
 
 /// `existing` (a `.gitignore`, any bytes) with `line` appended, in the file's line ending, and nothing else changed.
@@ -279,7 +282,7 @@ impl Shell {
         let _inside = rt.enter();
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() } }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
-        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)), watches: Default::default() });
+        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::new()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(secrets_service(), None)), watches: Default::default(), updates: Default::default() });
         shell.apply_to_servers(&shell.store.load_settings());
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();

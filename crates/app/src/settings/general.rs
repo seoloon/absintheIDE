@@ -44,7 +44,7 @@ fn parts() -> [(&'static str, &'static str); 7] {
 }
 
 /// A number as the language writes it (`toLocaleString`): « 0,75 » in French.
-fn decimal(v: f64) -> String {
+pub(super) fn decimal(v: f64) -> String {
     let s = v.to_string();
     if absinthe_i18n::language() == "fr" { s.replace('.', ",") } else { s }
 }

@@ -75,6 +75,18 @@ pub struct TerminalPanel {
     _reader: Task<()>,
 }
 
+/// Every terminal shown, in any window: what quitting names when its command still runs.
+#[derive(Default)]
+struct Shown(Vec<WeakEntity<TerminalPanel>>);
+
+impl Global for Shown {}
+
+/// The terminals shown now, with their tab's name; one moved to another window counts once.
+pub fn open_terminals(cx: &App) -> Vec<(TermId, String)> {
+    let shown = cx.try_global::<Shown>().into_iter().flat_map(|s| &s.0).filter_map(|t| t.upgrade());
+    shown.map(|t| t.read(cx)).filter(|t| !t.moved).map(|t| (t.id, t.name())).collect()
+}
+
 impl TerminalPanel {
     /// Starts a shell in `cwd` (a folder of the project) and shows it.
     pub fn open(project: &Project, cwd: &std::path::Path, cx: &mut App) -> Result<Entity<Self>, String> {
@@ -158,6 +170,10 @@ impl TerminalPanel {
     }
 
     fn attach(terminals: Arc<Terminals>, id: TermId, cx: &mut Context<Self>) -> Self {
+        let me = cx.weak_entity();
+        let shown = cx.default_global::<Shown>();
+        shown.0.retain(|t| t.upgrade().is_some());
+        shown.0.push(me);
         let term = Term::new(Config { scrolling_history: SCROLLBACK, ..Config::default() }, &Size { cols: 80, lines: 24 }, Proxy { terminals: terminals.clone(), id });
         let (tx, mut rx) = unbounded();
         // Replays what the shell printed so far, then streams.

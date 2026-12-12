@@ -708,13 +708,17 @@ impl Workbench {
         }
         self.saving = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(400)).await;
-            this.update(cx, |this, cx| {
-                let state = this.area.read(cx).dump(cx);
-                // A layout that cannot be written is only lost for the next start: nothing to tell the user now.
-                let _ = this.project.shell().store.save_project(&this.project.root, LAYOUT, &state);
-            })
-            .ok();
+            this.update(cx, |this, cx| this.save_layout(cx)).ok();
         }));
+    }
+
+    pub(crate) fn save_layout(&self, cx: &App) {
+        if self.moved_window {
+            return;
+        }
+        let state = self.area.read(cx).dump(cx);
+        // A layout that cannot be written is only lost for the next start: nothing to tell the user now.
+        let _ = self.project.shell().store.save_project(&self.project.root, LAYOUT, &state);
     }
 
     fn new_terminal(&mut self, _: &NewTerminal, window: &mut Window, cx: &mut Context<Self>) {
@@ -1061,7 +1065,13 @@ impl Workbench {
                     None => self.show_git(window, cx),
                 }
             }
-            Act::Settings(tab) => self.show_settings(tab, window, cx),
+            Act::Settings(tab) => {
+                self.show_settings(tab, window, cx);
+                // « Rechercher les mises à jour » does it, not only its page.
+                if tab == crate::settings::Tab::Updates {
+                    drop(self.project.shell().update_check(true));
+                }
+            }
             Act::Deps => self.show_deps(window, cx),
             Act::Docker => self.show_docker(window, cx),
             Act::History => self.toggle_history(window, cx),
@@ -1672,6 +1682,13 @@ impl Workbench {
         names.extend(self.diffs.borrow().iter().filter_map(|(_, d)| d.upgrade()?.read(cx).unsaved_name(cx)));
         names.sort();
         names
+    }
+
+    /// `unsaved`, each name after its project's when several are open (`close_check`).
+    pub(crate) fn unsaved_in_project(&self, cx: &App) -> Vec<String> {
+        let several = cx.try_global::<OpenWindows>().is_some_and(|w| w.0.values().filter(|w| w.iter().any(|w| w.upgrade().is_some())).count() > 1);
+        let prefix = if several { format!("{} : ", self.project.name) } else { String::new() };
+        self.unsaved(cx).into_iter().map(|name| format!("{prefix}{name}")).collect()
     }
 
     /// Closes the window (back to the home when `home`), asking first when files are unsaved (`confirmLoss`).
