@@ -264,7 +264,11 @@ impl Shell {
         if let Ok(text) = std::fs::read_to_string(dir.join(PENDING)) {
             match unfinished(&text, env!("CARGO_PKG_VERSION")) {
                 Some(version) => self.updates.set_phase(Phase::Incomplete { version }),
-                None => drop(std::fs::remove_file(dir.join(PENDING))),
+                // Installed: its package and its installer are of no more use.
+                None => {
+                    let _ = std::fs::remove_file(dir.join(PENDING));
+                    forget_packages(&dir);
+                }
             }
         }
         std::fs::remove_file(dir.join(AT_START)).is_ok()
@@ -641,5 +645,9 @@ mod tests {
         let again = start();
         wait(again.update_check(false)).unwrap();
         assert_eq!(again.update_state().phase, Phase::Ready { version: "99.0.0".into() });
+        // The new version's first start.
+        std::fs::write(again.updates_dir().join(super::PENDING), format!(r#"{{"version":"{}"}}"#, env!("CARGO_PKG_VERSION"))).unwrap();
+        assert!(!again.update_setup());
+        assert_eq!(std::fs::read_dir(again.updates_dir()).unwrap().count(), 0, "nothing left of the update");
     }
 }
