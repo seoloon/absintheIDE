@@ -18,9 +18,6 @@ use crate::plugins::PluginPanel;
 use crate::shell::plugins::Action;
 use crate::ui::menu::Entry;
 
-// shortcut: the plugins' snippets and legacy highlight modes (`Merged::snippets`, `highlights`) are not given to the
-// editor, which takes neither yet; wire them when its completion and highlighting take outside
-// sources.
 type Panels = Rc<RefCell<Vec<WeakEntity<PluginPanel>>>>;
 
 /// Each window's link to the plugins and its open panels (restored ones included).

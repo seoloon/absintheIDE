@@ -684,6 +684,7 @@
   "editorPanel.select_all": "Tout sélectionner",
   "editorPanel.slint_preview": "Aperçu Slint",
   "editorPanel.slint_preview_unavailable_no_slint": "Aperçu Slint indisponible : aucun serveur slint-lsp pour ce fichier.",
+  "editorPanel.tabs": "Tabulations : {length}",
   "editorPanel.spaces": "Espaces : {length}",
   "editorPanel.the_file_changed_on_disk": "Le fichier a été modifié sur le disque alors qu’il a des modifications non enregistrées.",
   "editorPanel.validate_cargo_check": "Valider (cargo check)",

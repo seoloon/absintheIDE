@@ -2,6 +2,8 @@
 id = "lua"
 extensions = ["lua"]
 highlight = "lua"
+name = "Lua"
+comment = "--"
 
 [[server]]
 id = "lua-language-server"

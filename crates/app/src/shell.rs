@@ -282,6 +282,9 @@ impl Shell {
         }
         // What the active plugins declare (read once, like the user's file: a change applies at the next start).
         registry.add_plugins(&plugins::languages_at(&data_dir));
+        let (snippets, langs, debuggers) = plugins::coloring_at(&data_dir);
+        absinthe_dap::launch::set_plugin_adapters(debuggers.into_iter().map(|d| absinthe_dap::launch::PluginAdapter { kind: d.kind, program: d.command, args: d.args, tcp: d.tcp, extensions: d.extensions }).collect());
+        crate::plugins::set_coloring(snippets, langs);
         // Asked at each server launch, off the async threads (`Place::of` reads the disk): a restricted project runs no server.
         let asked = trust.clone();
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));

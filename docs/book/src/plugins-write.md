@@ -50,12 +50,27 @@ Unknown keys are refused. Command ids start with your plugin id.
 
 - **Themes**: a JSON object of CSS variables (`--color-bg`, `--color-surface`, `--color-text`, `--color-accent`…)
   whose values are colours only.
-- **Languages**: `[[language]]` (`id`, `extensions`, optional `highlight`) and `[[server]]` (`id`, `command`,
-  `languages`, `root_markers`). `command` must be listed in `permissions.process`. A plugin cannot replace a built-in
+- **Languages**: `languages.toml`, with `[[language]]` and `[[server]]` entries. A plugin cannot replace a built-in
   or user entry.
-  `highlight` is checked but not used yet: a file is coloured when the editor knows its extension.
-- **Snippets**: the VS Code snippet file format (`prefix`, `body`, `description`). They are read and checked, but the
-  editor does not offer them yet.
+  - `[[language]]`: `id`, `extensions`, and optionally `name` (status bar), `comment` (the line comment token of
+    Ctrl+/), `highlight` (the name of one of the editor's grammars: `lua`, `php`, `zig`… about 200 are built in) or
+    `grammar` (a `.sublime-syntax` file of the plugin, for a language the editor does not know). A name or a grammar
+    the editor cannot use leaves the file uncoloured.
+    `icon` (the name of one of the IDE's Tabler icons, e.g. `file-code`) or `icon_file` (an `.svg` of the plugin,
+    64 KB at most) is the file's icon in the tree and the tabs. `tab_size` (1 to 16) and `hard_tabs` set how Tab
+    indents; the status bar shows it.
+  - `[[debugger]]`: a debug adapter. `type` is the `type` of the configurations of `.absinthe/launch.toml` that use
+    it, `command` (listed in `permissions.process`) and `args` start it (`{port}` is the port it listens on when
+    `tcp = true`; otherwise it talks on stdin / stdout), `extensions` lists the files whose breakpoints it takes. It
+    never replaces `lldb`, `node` or `chrome`. The user still approves each configuration before it runs.
+  - `[[server]]`: `id`, `command`, `args`, `languages`, `root_markers`. `command` must be listed in
+    `permissions.process`; an `install` command is ignored (a plugin cannot make the IDE propose a command to run).
+    Completion, hover, go to definition, diagnostics, quick fixes and **formatting** come from the server.
+  - Run and test: a command with a menu entry `when = "language:<id>"` runs a terminal command.
+- **Snippets**: the VS Code snippet file format (`prefix`, `body`, `description`). They appear in the completion list
+  of the language while its prefix is typed. Tab stops work: after inserting, `$1` (or `${1:name}`, selected) is
+  active, Tab goes to the next one and `$0` ends it. Variables (`$TM_FILENAME`) and mirrored stops are not supported.
+  A language, its colours, its server and its snippets are read when the app starts.
 - **Terminal commands** run in a visible terminal, in a trusted project. `${file}`, `${projectRoot}` and
   `${selection}` are each passed as one argument.
 - **Menus**: `where` is `editor`, `editor-tab`, `explorer` or `problems`; `when` is optional (`language:<id>`).

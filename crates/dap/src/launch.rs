@@ -111,6 +111,29 @@ pub fn cargo_configuration(root: &Path, target: &str, executable: &Path) -> Laun
     LaunchConfig { name: target.to_string(), kind: "lldb".into(), request: Request::Launch, options }
 }
 
+/// A debug adapter a plugin brings (`[[debugger]]`): never replaces one of the IDE's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginAdapter {
+    pub kind: String,
+    pub program: String,
+    /// `{port}` is the port it listens on (`tcp`).
+    pub args: Vec<String>,
+    pub tcp: bool,
+    /// The files it debugs (every file when empty).
+    pub extensions: Vec<String>,
+}
+
+static PLUGIN_ADAPTERS: std::sync::OnceLock<Vec<PluginAdapter>> = std::sync::OnceLock::new();
+
+/// The adapters of the active plugins, read once at start.
+pub fn set_plugin_adapters(list: Vec<PluginAdapter>) {
+    let _ = PLUGIN_ADAPTERS.set(list);
+}
+
+fn plugin_adapter(kind: &str) -> Option<&'static PluginAdapter> {
+    PLUGIN_ADAPTERS.get()?.iter().find(|a| a.kind == kind)
+}
+
 /// The DAP type the adapter expects for a configuration's `type`.
 fn dap_type(kind: &str) -> &str {
     match kind {
@@ -156,7 +179,7 @@ pub fn debugs(adapter: &str, path: &Path) -> bool {
     match adapter {
         "lldb" => ["rs", "c", "h", "cc", "cpp", "cxx", "hpp", "m", "mm", "swift", "zig"].contains(&ext.as_str()),
         "pwa-node" | "pwa-chrome" => ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "html"].contains(&ext.as_str()),
-        _ => true,
+        other => plugin_adapter(other).is_none_or(|a| a.extensions.is_empty() || a.extensions.contains(&ext)),
     }
 }
 
@@ -195,6 +218,11 @@ pub fn module_dir(adapter: &AdapterModule, dirs: &Dirs) -> Option<(PathBuf, Sour
 
 /// What runs configurations of type `kind`. Never from `PATH`: only the adapters of the IDE's folders.
 pub fn adapter(kind: &str, dirs: &Dirs) -> Result<Adapter, String> {
+    if !ADAPTERS.iter().any(|a| a.kinds.contains(&kind))
+        && let Some(p) = plugin_adapter(kind)
+    {
+        return Ok(Adapter { id: p.kind.clone(), program: p.program.clone(), args: p.args.clone(), tcp: p.tcp });
+    }
     let m = ADAPTERS.iter().find(|a| a.kinds.contains(&kind)).ok_or_else(|| tr!("rs.dap.launch.unknown_debug_type_lldb_node", kind = kind))?;
     let (dir, _) = module_dir(m, dirs).ok_or_else(|| tr!("rs.dap.launch.the_debug_adapter_is_not", a0 = m.module))?;
     let entry = m.entry(&dir).display().to_string();

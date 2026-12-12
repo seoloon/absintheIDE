@@ -15,7 +15,6 @@ Le cœur sait déjà le faire quand c'est indiqué.
 - [ ] Glisser un onglet vers une autre fenêtre ou sur le bureau (le menu de l'onglet le fait).
 - [ ] Détection du projet : configurations en double signalées ; menus du clic droit du détail (copier, ouvrir le manifeste).
 - [ ] Proposer d'installer un serveur de langage absent.
-- [ ] Plugins : extraits (snippets) et modes de coloration (`highlight`), lus mais sans effet.
 - [ ] Environnements d'un projet (cœur : `environments.rs`, sans interface).
 - [ ] Après une mise à jour : signaler un module facultatif plus ancien que celui du manifeste.
 - [ ] Conteneurs de bases de test laissés par un plantage : à supprimer au démarrage suivant.

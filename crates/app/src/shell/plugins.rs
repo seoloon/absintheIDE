@@ -153,6 +153,12 @@ pub fn languages_at(data: &Path) -> Vec<String> {
     merge_active(&active(store_at(data).list(), None)).languages.into_iter().map(|l| l.item).collect()
 }
 
+/// The snippets and languages' editor side of the plugins active everywhere (read once, like the languages).
+pub fn coloring_at(data: &Path) -> (Vec<absinthe_plugins::contributions::Snippet>, Vec<absinthe_plugins::contributions::Lang>, Vec<absinthe_plugins::contributions::Debugger>) {
+    let merged = merge_active(&active(store_at(data).list(), None));
+    (merged.snippets, merged.langs, merged.debuggers)
+}
+
 fn project_key(root: Option<&Path>) -> Option<String> {
     root.map(|r| r.display().to_string())
 }

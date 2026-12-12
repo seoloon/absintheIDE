@@ -684,6 +684,7 @@
   "editorPanel.select_all": "Select all",
   "editorPanel.slint_preview": "Slint preview",
   "editorPanel.slint_preview_unavailable_no_slint": "Slint preview unavailable: no slint-lsp server for this file.",
+  "editorPanel.tabs": "Tabs: {length}",
   "editorPanel.spaces": "Spaces: {length}",
   "editorPanel.the_file_changed_on_disk": "The file changed on disk while it has unsaved changes.",
   "editorPanel.validate_cargo_check": "Validate (cargo check)",

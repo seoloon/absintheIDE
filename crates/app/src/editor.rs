@@ -38,7 +38,7 @@ fn line_comment(path: &Path) -> Option<&'static str> {
         "toml" | "py" | "yaml" | "yml" | "sh" | "bash" | "zsh" | "fish" | "ps1" | "psm1" | "rb" | "r" | "pl" | "nix" | "dockerfile" | "mk" | "cmake" => Some("#"),
         "sql" | "lua" | "hs" => Some("--"),
         "ini" | "asm" => Some(";"),
-        _ => None,
+        _ => crate::plugins::plugin_lang(path)?.comment,
     }
 }
 
@@ -93,6 +93,19 @@ fn probe_write(what: &str, since: std::time::Instant) {
     }
 }
 
+/// A snippet being filled in: its tab stops (byte ranges), and the one the cursor is at.
+struct Active {
+    stops: Vec<std::ops::Range<usize>>,
+    at: usize,
+}
+
+/// The snippets of the completion list, the one inserted last, and the text's length before the last change.
+struct Snip {
+    offered: Rc<std::cell::RefCell<Vec<crate::servers::Offered>>>,
+    active: Option<Active>,
+    len: usize,
+}
+
 pub struct EditorPanel {
     project: Project,
     /// `None` while a restored editor waits for its file.
@@ -122,6 +135,8 @@ pub struct EditorPanel {
     _debug: Subscription,
     /// Where the signature help was asked (`Servers::signature`).
     signature: Rc<Cell<Option<usize>>>,
+    /// The tab stops of the snippet just inserted.
+    snip: Snip,
     /// The arrival of the key not painted yet (`typing_probe`).
     key_at: Rc<Cell<Option<std::time::Instant>>>,
 }
@@ -242,9 +257,10 @@ fn diagnostics_from(list: &[serde_json::Value]) -> Vec<Diagnostic> {
 }
 
 /// The editor asks the servers of its file for completion, hover and the definition under the pointer.
-fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, doc: &SharedDoc, cx: &mut Context<EditorPanel>) -> Rc<Cell<Option<usize>>> {
+fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, doc: &SharedDoc, cx: &mut Context<EditorPanel>) -> (Rc<Cell<Option<usize>>>, Rc<std::cell::RefCell<Vec<crate::servers::Offered>>>) {
     let signature = Rc::new(Cell::new(None));
-    let servers = Rc::new(Servers { project: project.clone(), path: path.to_path_buf(), doc: doc.clone(), signature: signature.clone() });
+    let offered = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let servers = Rc::new(Servers { project: project.clone(), path: path.to_path_buf(), doc: doc.clone(), signature: signature.clone(), offered: offered.clone() });
     state.update(cx, |s, _| {
         let lsp = s.lsp_mut();
         lsp.completion_provider = Some(servers.clone());
@@ -262,7 +278,7 @@ fn attach_servers(state: &Entity<EditorState>, project: &Project, path: &Path, d
             crate::workbench::of_window(window, cx).update(cx, |w, cx| w.open(path, at, window, cx)).is_ok()
         }));
     });
-    signature
+    (signature, offered)
 }
 
 /// Past this size a file is shown without highlighting: the syntax tree of a 10 MB file took ~350 MB (measured, 100 000 lines).
@@ -275,7 +291,6 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
         return "text";
     }
     // The grammar of the file's language.
-    // shortcut: a plugin's `highlight` mode (legacy modes) is not mapped to a grammar, until one asks.
     // A `.env` has no extension, or is one; the shell's grammar colors the `KEY=value` lines, and the ignore files' patterns.
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
     if name.starts_with(".env") || matches!(name.as_str(), ".gitignore" | ".gitattributes" | ".dockerignore" | "dockerfile") {
@@ -296,13 +311,23 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
         Some("html" | "htm") => "html",
         Some("md" | "markdown") => "markdown",
         Some("yaml" | "yml") => "yaml",
-        _ => "text",
+        // A plugin's language: the grammar it names, when the build has it.
+        _ => crate::plugins::plugin_lang(path).and_then(|l| l.mode).unwrap_or("text"),
     }
 }
 
 /// The editor's set-up: no wrapping, no folding arrows, no indent guides.
 pub(crate) fn code_state(language: &'static str, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
     EditorState::new(window, cx).language(language).soft_wrap(false).folding(false).indent_guides(false).active_line_only_when_focused(false).scroll_beyond_last_line(Some(0)).searchable(true)
+}
+
+/// `code_state` for the file `path`: the indentation its plugin language asks for.
+fn file_state(language: &'static str, path: &Path, window: &mut Window, cx: &mut Context<EditorState>) -> EditorState {
+    let state = code_state(language, window, cx);
+    match crate::plugins::plugin_lang(path).and_then(|l| l.indent) {
+        Some((tab_size, hard_tabs)) => state.tab_size(gpui_kit::base::input::TabSize { tab_size, hard_tabs }),
+        None => state,
+    }
 }
 
 /// `languageName`: the language's name for the status bar.
@@ -326,7 +351,7 @@ fn language_name(path: &Path) -> String {
         "go" => "Go",
         "env" => "Env",
         "diff" | "patch" => "Diff",
-        _ => return absinthe_i18n::tr!("languages.plain_text").to_string(),
+        _ => return crate::plugins::plugin_lang(path).map_or_else(|| absinthe_i18n::tr!("languages.plain_text").to_string(), |l| l.name.clone()),
     };
     name.to_string()
 }
@@ -413,10 +438,12 @@ impl EditorPanel {
 
     pub fn new(project: Project, path: &Path, snapshot: DocSnapshot, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(path, snapshot.text.len() as u64);
-        let state = cx.new(|cx| code_state(language, window, cx));
+        let snapshot_len = snapshot.text.len();
+        let state = cx.new(|cx| file_state(language, path, window, cx));
         state.update(cx, |s, cx| s.set_value(snapshot.text, window, cx));
         let change = cx.subscribe_in(&state, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::Change) {
+                this.snippet_changed(cx);
                 // With conflicts, their rows follow each key; without, a new one is seen once typing pauses (`sync_now`).
                 if !this.merge.is_empty() {
                     let text = this.state.read(cx).value();
@@ -428,12 +455,59 @@ impl EditorPanel {
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let shared_doc: SharedDoc = Rc::new(Cell::new(Some(snapshot.id)));
-        let signature = attach_servers(&state, &project, path, &shared_doc, cx);
+        let (signature, offered) = attach_servers(&state, &project, path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, path, cx);
         let merge = merge_marks(&state, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, conflict: snapshot.conflict, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, conflict: snapshot.conflict, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, snip: Snip { offered, active: None, len: snapshot_len }, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
+    }
+
+    /// After each change: a snippet's tab stops follow the typing; a snippet of the completion list just inserted starts one.
+    fn snippet_changed(&mut self, cx: &mut Context<Self>) {
+        let (text, cursor) = {
+            let s = self.state.read(cx);
+            (s.text().clone(), s.cursor())
+        };
+        let delta = text.len() as isize - self.snip.len as isize;
+        self.snip.len = text.len();
+        if let Some(a) = &mut self.snip.active {
+            // The typing is in the current stop: it grows or shrinks, the later ones move with it.
+            let r = a.stops[a.at].clone();
+            let end = (r.end as isize + delta).max(r.start as isize) as usize;
+            if cursor < r.start || cursor > end {
+                self.snip.active = None;
+            } else {
+                a.stops[a.at] = r.start..end;
+                for s in &mut a.stops[a.at + 1..] {
+                    *s = (s.start as isize + delta).max(0) as usize..(s.end as isize + delta).max(0) as usize;
+                }
+            }
+            return;
+        }
+        let hit = {
+            let offered = self.snip.offered.borrow();
+            offered.iter().find(|o| o.grows == delta && cursor >= o.expansion.text.len() && text.slice(cursor - o.expansion.text.len()..cursor).to_string() == o.expansion.text).map(|o| (o.expansion.clone(), cursor - o.expansion.text.len()))
+        };
+        let Some((e, start)) = hit else { return };
+        self.snip.offered.borrow_mut().clear();
+        let stops: Vec<_> = e.stops.iter().map(|r| r.start + start..r.end + start).collect();
+        let first = stops[0].clone();
+        if stops.len() > 1 {
+            self.snip.active = Some(Active { stops, at: 0 });
+        }
+        self.state.update(cx, |s, cx| s.set_selected_range(first, cx));
+    }
+
+    /// Tab in a snippet: the next stop; the last one (`$0`) ends it.
+    fn snippet_next(&mut self, cx: &mut Context<Self>) {
+        let Some(a) = &mut self.snip.active else { return };
+        a.at += 1;
+        let r = a.stops[a.at].clone();
+        if a.at + 1 >= a.stops.len() {
+            self.snip.active = None;
+        }
+        self.state.update(cx, |s, cx| s.set_selected_range(r, cx));
     }
 
     /// The editor's text becomes the core document's after a pause in typing (the servers and the search read the core).
@@ -485,8 +559,12 @@ impl EditorPanel {
     /// ending, language.
     pub fn status(&self, cx: &App) -> (u32, u32, String, &'static str, String) {
         let at = self.state.read(cx).cursor_position();
-        // shortcut: the editor indents with its default (2 spaces), whatever the file uses.
-        let indent = absinthe_i18n::tr!("editorPanel.spaces", length = 2);
+        // shortcut: the editor indents with its default (2 spaces) unless a plugin's language says otherwise, whatever the file uses.
+        let indent = match crate::plugins::plugin_lang(&self.path).and_then(|l| l.indent) {
+            Some((n, true)) => absinthe_i18n::tr!("editorPanel.tabs", length = n),
+            Some((n, false)) => absinthe_i18n::tr!("editorPanel.spaces", length = n),
+            None => absinthe_i18n::tr!("editorPanel.spaces", length = 2),
+        };
         (at.line + 1, at.character + 1, indent, self.line_ending, language_name(&self.path))
     }
 
@@ -550,9 +628,10 @@ impl EditorPanel {
     /// An editor of the saved layout: empty until its file is read.
     pub fn restore(project: Project, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let language = language_of(&path, std::fs::metadata(&path).map_or(0, |m| m.len()));
-        let state = cx.new(|cx| code_state(language, window, cx));
+        let state = cx.new(|cx| file_state(language, &path, window, cx));
         let change = cx.subscribe_in(&state, window, |this: &mut Self, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::Change) {
+                this.snippet_changed(cx);
                 // With conflicts, their rows follow each key; without, a new one is seen once typing pauses (`sync_now`).
                 if !this.merge.is_empty() {
                     let text = this.state.read(cx).value();
@@ -596,10 +675,10 @@ impl EditorPanel {
         })
         .detach();
         let shared_doc: SharedDoc = Rc::new(Cell::new(None));
-        let signature = attach_servers(&state, &project, &path, &shared_doc, cx);
+        let (signature, offered) = attach_servers(&state, &project, &path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, &path, cx);
         let merge = merge_marks(&state, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, conflict: false, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, key_at: Rc::default() };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, conflict: false, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, snip: Snip { offered, active: None, len: 0 }, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -1008,6 +1087,19 @@ impl Render for EditorPanel {
                     }
                     window.prevent_default();
                     cx.stop_propagation();
+                }
+            }))
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.snip.active.is_none() {
+                    return;
+                }
+                let k = &e.keystroke;
+                if k.key == "tab" && !k.modifiers.shift && !k.modifiers.control && !k.modifiers.alt {
+                    this.snippet_next(cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if k.key == "escape" {
+                    this.snip.active = None;
                 }
             }))
             .when(typing_probe().is_some(), |d| {

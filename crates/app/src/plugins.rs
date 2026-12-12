@@ -46,9 +46,147 @@ pub fn language_id(path: &Path) -> String {
         "rb" => "ruby",
         "sh" => "shellscript",
         "yml" => "yaml",
-        _ => return ext,
+        _ => return plugin_lang(path).map_or(ext, |l| l.id.clone()),
     };
     id.into()
+}
+
+static SNIPPETS: std::sync::OnceLock<Vec<absinthe_plugins::contributions::Snippet>> = std::sync::OnceLock::new();
+static LANGS: std::sync::OnceLock<Vec<PluginLang>> = std::sync::OnceLock::new();
+
+/// A language a plugin declares, as the editor uses it.
+pub struct PluginLang {
+    pub id: String,
+    pub name: String,
+    pub extensions: Vec<String>,
+    /// The editor's grammar for it (a built-in one, or the plugin's own named by `id`).
+    pub mode: Option<&'static str>,
+    pub comment: Option<&'static str>,
+    /// (tab size, hard tabs).
+    pub indent: Option<(usize, bool)>,
+    /// The asset path of its file icon (`tabler/<name>.svg`, or `plugin-icons/<id>.svg`).
+    pub icon: Option<&'static str>,
+}
+
+static ICON_SVGS: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
+
+/// The SVG of a plugin's own file icon (`plugin-icons/<id>.svg`).
+pub fn plugin_icon_svg(id: &str) -> Option<&'static [u8]> {
+    ICON_SVGS.get()?.get(id).map(|s| s.as_bytes())
+}
+
+/// The file icon the plugin of `ext` (an extension, lowercase) gives.
+pub fn icon_of_ext(ext: &str) -> Option<&'static str> {
+    LANGS.get()?.iter().find(|l| l.extensions.iter().any(|e| e == ext))?.icon
+}
+
+/// What the active plugins give the editor, read once at start: their snippets and languages. A grammar of their own is
+/// handed to the highlighter before any file is colored.
+pub fn set_coloring(snippets: Vec<absinthe_plugins::contributions::Snippet>, langs: Vec<absinthe_plugins::contributions::Lang>) {
+    let _ = SNIPPETS.set(snippets);
+    // Leaked once: the editor names a grammar and a comment token by `&'static str`.
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let mut svgs = HashMap::new();
+    let langs = langs
+        .into_iter()
+        .map(|l| {
+            // A Tabler icon of the IDE by name, else the plugin's own SVG; neither: the plain file icon.
+            let icon = match (l.icon.filter(|n| crate::icons::tabler(n).is_some()), l.icon_svg) {
+                (Some(name), _) => Some(leak(format!("tabler/{name}.svg"))),
+                (None, Some(svg)) => {
+                    svgs.insert(l.id.clone(), svg);
+                    Some(leak(format!("plugin-icons/{}.svg", l.id)))
+                }
+                _ => None,
+            };
+            let mode = match (l.grammar, l.highlight) {
+                (Some(text), _) => {
+                    gpui_kit::component::highlighter::register_syntax(&l.id, text);
+                    Some(leak(l.id.clone()))
+                }
+                (None, h) => h.map(leak),
+            };
+            PluginLang { name: l.name.unwrap_or_else(|| l.id.clone()), extensions: l.extensions.iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect(), mode, comment: l.comment.map(leak), indent: l.tab_size.map(|n| (n, l.hard_tabs)), icon, id: l.id }
+        })
+        .collect();
+    let _ = ICON_SVGS.set(svgs);
+    let _ = LANGS.set(langs);
+}
+
+/// The plugin language of a file, from its extension.
+pub fn plugin_lang(path: &Path) -> Option<&'static PluginLang> {
+    let ext = path.extension()?.to_string_lossy().to_lowercase();
+    LANGS.get()?.iter().find(|l| l.extensions.contains(&ext))
+}
+
+/// The plugins' snippets for a language id (`language_id`).
+pub fn snippets_for(language: &str) -> impl Iterator<Item = &'static absinthe_plugins::contributions::Snippet> + '_ {
+    SNIPPETS.get().into_iter().flatten().filter(move |s| s.language == language)
+}
+
+/// A snippet body ready to insert: its text, and its tab stops (byte ranges of the text) in the order Tab visits them,
+/// `$0` (or the end of the text) last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expansion {
+    pub text: String,
+    pub stops: Vec<std::ops::Range<usize>>,
+}
+
+/// `$1`, `${1:default}`, `${1|a,b|}` and `$0` of a VS Code snippet body. A second `$1` (a mirror) is plain empty text.
+// shortcut: no variables (`$TM_FILENAME`) and mirrors do not follow the first one; add them if a plugin asks.
+pub fn snippet_expand(body: &str) -> Expansion {
+    fn walk(body: &str, out: &mut String, stops: &mut Vec<(u32, std::ops::Range<usize>)>) {
+        let mut it = body.chars().peekable();
+        while let Some(c) = it.next() {
+            if c != '$' {
+                out.push(c);
+                continue;
+            }
+            match it.peek().copied() {
+                Some(d) if d.is_ascii_digit() => {
+                    let mut n = 0u32;
+                    while let Some(d) = it.next_if(char::is_ascii_digit) {
+                        n = n.saturating_mul(10).saturating_add(d.to_digit(10).unwrap_or(0));
+                    }
+                    stops.push((n, out.len()..out.len()));
+                }
+                Some('{') => {
+                    it.next();
+                    let (mut inner, mut depth) = (String::new(), 1);
+                    for x in it.by_ref() {
+                        depth += (x == '{') as i32 - (x == '}') as i32;
+                        if depth == 0 {
+                            break;
+                        }
+                        inner.push(x);
+                    }
+                    let digits: String = inner.chars().take_while(char::is_ascii_digit).collect();
+                    let rest = &inner[digits.len()..];
+                    let start = out.len();
+                    if let Some(t) = rest.strip_prefix(':') {
+                        walk(t, out, stops);
+                    } else if let Some(t) = rest.strip_prefix('|') {
+                        out.push_str(t.trim_end_matches('|').split(',').next().unwrap_or_default());
+                    }
+                    if let Ok(n) = digits.parse() {
+                        stops.push((n, start..out.len()));
+                    }
+                }
+                _ => out.push('$'),
+            }
+        }
+    }
+    let (mut text, mut found) = (String::new(), Vec::new());
+    walk(body, &mut text, &mut found);
+    // `$0` after every other; a number once (its first place).
+    found.sort_by_key(|(n, _)| (*n == 0, *n));
+    found.dedup_by_key(|(n, _)| *n);
+    let final_stop = found.iter().any(|(n, _)| *n == 0);
+    let mut stops: Vec<_> = found.into_iter().map(|(_, r)| r).collect();
+    if !final_stop {
+        stops.push(text.len()..text.len());
+    }
+    Expansion { text, stops }
 }
 
 /// A plugin's keys (`Combo`), as GPUI names the key.
@@ -472,6 +610,14 @@ impl Render for PluginPanel {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn snippet_expand_gives_text_and_stops() {
+        let e = super::snippet_expand("for ${1:i} in ${2|a,b|} {\n\t$0\n} $$");
+        assert_eq!(e.text, "for i in a {\n\t\n} $$");
+        assert_eq!(e.stops, vec![4..5, 9..10, 14..14]);
+        assert_eq!(super::snippet_expand("end").stops, vec![3..3]);
+    }
+
     use super::{bindings, language_id, parse_combo};
     use absinthe_plugins::contributions::{Merged, Owned};
     use absinthe_plugins::manifest::Keybinding;

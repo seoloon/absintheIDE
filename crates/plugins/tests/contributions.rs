@@ -46,3 +46,17 @@ fn a_server_whose_program_was_not_asked_for_is_refused() {
     assert!(merged.languages.is_empty(), "{:?}", merged.languages);
     assert!(merged.problems.iter().any(|p| p.message.contains("evil")));
 }
+
+#[test]
+fn a_debugger_needs_its_program_asked_for_and_a_language_brings_its_icon_and_indent() {
+    let manifest = |process: &str| format!("id=\"a.dbg\"\n{HEAD}[permissions]\nprocess={process}\n[contributes]\nlanguages=\"l.toml\"\n");
+    let toml = "[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\nicon=\"file-code\"\ntab_size=4\nhard_tabs=true\n[[debugger]]\ntype=\"lua\"\ncommand=\"lua-dap\"\ntcp=true\nextensions=[\".LUA\"]\n";
+    let (d, m) = dir_with(&manifest("[\"lua-dap\"]"), &[("l.toml", toml)]);
+    let merged = merge(&[(&m, d.path())]);
+    assert!(merged.problems.is_empty(), "{:?}", merged.problems);
+    let (l, g) = (&merged.langs[0], &merged.debuggers[0]);
+    assert_eq!((l.icon.as_deref(), l.tab_size, l.hard_tabs), (Some("file-code"), Some(4), true));
+    assert_eq!((g.kind.as_str(), g.tcp, g.extensions.clone()), ("lua", true, vec!["lua".to_string()]));
+    let (d, m) = dir_with(&manifest("[]"), &[("l.toml", toml)]);
+    assert!(merge(&[(&m, d.path())]).debuggers.is_empty());
+}

@@ -10,14 +10,24 @@ pub(crate) use diagnostic_styles::*;
 
 #[cfg(feature = "tree-sitter")]
 mod input_adapter;
-#[cfg(feature = "tree-sitter")]
+#[cfg(all(feature = "tree-sitter", not(feature = "syntect")))]
 pub(crate) use input_adapter::input_highlighter_factory;
 
 // The lighter highlighter, used when tree-sitter is not enabled.
-#[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
+#[cfg(feature = "syntect")]
 mod syntect_backend;
+#[cfg(feature = "syntect")]
+pub use syntect_backend::register_syntax;
 #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]
 pub(crate) use syntect_backend::{highlight_code, input_highlighter_factory};
+
+// Both: tree-sitter where the build has a grammar, syntect (the ~200 languages of bat, and the plugins' own) for the rest.
+#[cfg(all(feature = "syntect", feature = "tree-sitter"))]
+pub(crate) fn input_highlighter_factory() -> gpui_base::input::InputHighlighterFactory {
+    let tree = input_adapter::input_highlighter_factory();
+    let regex = syntect_backend::input_highlighter_factory();
+    std::rc::Rc::new(move |language| tree(language).or_else(|| regex(language)))
+}
 
 #[cfg(not(any(feature = "tree-sitter", feature = "syntect")))]
 pub(crate) fn input_highlighter_factory() -> gpui_base::input::InputHighlighterFactory {

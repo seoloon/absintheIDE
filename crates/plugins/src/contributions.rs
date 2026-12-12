@@ -20,8 +20,9 @@ pub struct Merged {
     pub menus: Vec<Owned<Menu>>,
     pub panels: Vec<Owned<PanelDecl>>,
     pub snippets: Vec<Snippet>,
-    /// Languages colored with a legacy mode (its name).
-    pub highlights: Vec<Highlight>,
+    /// What each declared language gives the editor besides a server.
+    pub langs: Vec<Lang>,
+    pub debuggers: Vec<Debugger>,
     /// `languages.toml` texts, one per plugin, in merge order.
     pub languages: Vec<Owned<String>>,
     pub problems: Vec<Problem>,
@@ -52,8 +53,34 @@ pub struct Snippet {
 }
 
 #[derive(Serialize, Debug)]
-pub struct Highlight {
-    pub mode: String,
+pub struct Lang {
+    pub id: String,
+    pub extensions: Vec<String>,
+    /// Name shown in the status bar.
+    pub name: Option<String>,
+    /// The editor's grammar to color with (`lua`…); the plugin's own `grammar` is named by `id`.
+    pub highlight: Option<String>,
+    /// Text of the plugin's `.sublime-syntax` grammar.
+    pub grammar: Option<String>,
+    /// Line comment token (Ctrl+/).
+    pub comment: Option<String>,
+    /// A built-in Tabler icon name, or the text of the plugin's own SVG (`icon_file`), before the file name.
+    pub icon: Option<String>,
+    pub icon_svg: Option<String>,
+    pub tab_size: Option<usize>,
+    pub hard_tabs: bool,
+}
+
+/// `[[debugger]]`: a debug adapter the plugin brings, for configurations of `type = kind` in `.absinthe/launch.toml`.
+#[derive(Serialize, Debug, Clone)]
+pub struct Debugger {
+    pub plugin: String,
+    pub kind: String,
+    pub command: String,
+    pub args: Vec<String>,
+    /// Listens on a port (`{port}` in `args`) rather than on stdin / stdout.
+    pub tcp: bool,
+    /// The files whose breakpoints it takes (all, when empty).
     pub extensions: Vec<String>,
 }
 
@@ -126,7 +153,8 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
             match read(dir, file).and_then(|text| check_languages(m, &text, &mut languages).map(|warnings| (text, warnings))) {
                 Ok((text, warnings)) => {
                     warnings.into_iter().for_each(&mut problem);
-                    out.highlights.extend(highlights(&text));
+                    out.langs.extend(langs(&text, dir));
+                    out.debuggers.extend(debuggers(&m.id, &text));
                     out.languages.push(Owned { plugin: m.id.clone(), item: text });
                 }
                 Err(e) => problem(e),
@@ -140,18 +168,46 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
     out
 }
 
-fn highlights(text: &str) -> Vec<Highlight> {
+fn langs(text: &str, dir: &Path) -> Vec<Lang> {
+    let doc: toml::Table = toml::from_str(text).unwrap_or_default();
+    let str_of = |l: &toml::Value, k: &str| l.get(k).and_then(toml::Value::as_str).map(str::to_string);
+    let languages = doc.get("language").and_then(toml::Value::as_array).into_iter().flatten();
+    languages
+        .filter_map(|l| {
+            let id = str_of(l, "id")?;
+            let extensions = l.get("extensions").and_then(toml::Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
+            // A grammar that cannot be read is skipped: the language then stays uncolored.
+            let grammar = str_of(l, "grammar").and_then(|f| read(dir, &f).ok());
+            let icon_svg = str_of(l, "icon_file").and_then(|f| read(dir, &f).ok()).filter(|t| t.len() <= 64 * 1024 && t.contains("<svg"));
+            let tab_size = l.get("tab_size").and_then(toml::Value::as_integer).map(|n| n.clamp(1, 16) as usize);
+            let hard_tabs = l.get("hard_tabs").and_then(toml::Value::as_bool).unwrap_or(false);
+            Some(Lang { icon: str_of(l, "icon"), icon_svg, tab_size, hard_tabs, highlight: str_of(l, "highlight"), name: str_of(l, "name"), comment: str_of(l, "comment"), grammar, id, extensions })
+        })
+        .collect()
+}
+
+fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {
     let doc: toml::Table = toml::from_str(text).unwrap_or_default();
     let strings = |v: Option<&toml::Value>| v.and_then(toml::Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>();
-    let languages = doc.get("language").and_then(toml::Value::as_array).into_iter().flatten();
-    languages.filter_map(|l| Some(Highlight { mode: l.get("highlight")?.as_str()?.to_string(), extensions: strings(l.get("extensions")) })).collect()
+    let list = doc.get("debugger").and_then(toml::Value::as_array).into_iter().flatten();
+    list.filter_map(|d| {
+        Some(Debugger {
+            plugin: plugin.into(),
+            kind: d.get("type")?.as_str()?.into(),
+            command: d.get("command")?.as_str()?.into(),
+            args: strings(d.get("args")),
+            tcp: d.get("tcp").and_then(toml::Value::as_bool).unwrap_or(false),
+            extensions: strings(d.get("extensions")).into_iter().map(|e| e.trim_start_matches('.').to_lowercase()).collect(),
+        })
+    })
+    .collect()
 }
 
 /// A declared server is a program that runs: its command must be asked for. Returns the conflicts (not fatal).
 fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Result<Vec<String>, String> {
     let doc: toml::Table = toml::from_str(text).map_err(|e| format!("languages.toml : {}", e.message()))?;
     let entries = |key: &str| doc.get(key).and_then(toml::Value::as_array).cloned().unwrap_or_default();
-    for server in entries("server") {
+    for server in entries("server").into_iter().chain(entries("debugger")) {
         let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default();
         // `module` and `package` would run the IDE's own shipped programs: not for plugins.
         if !m.permissions.process.iter().any(|p| p == command) || server.get("module").is_some() || server.get("package").is_some() {

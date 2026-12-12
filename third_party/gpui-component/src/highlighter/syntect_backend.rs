@@ -22,13 +22,35 @@ use gpui_base::input::{
 };
 use ropey::Rope;
 use syntect::{
-    parsing::{ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet},
+    parsing::{ParseState, Scope, ScopeStack, SyntaxDefinition, SyntaxReference, SyntaxSet},
     util::LinesWithEndings,
 };
 
 /// Deserializing the syntax set takes tens of milliseconds, so it happens once,
 /// on the first highlight, and is shared by every highlighter after that.
-static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(|| {
+    let base = two_face::syntax::extra_newlines();
+    let extra = EXTRA.lock().unwrap();
+    if extra.is_empty() {
+        return base;
+    }
+    let mut builder = base.into_builder();
+    for (_, text) in extra.iter() {
+        match SyntaxDefinition::load_from_str(text, true, None) {
+            Ok(def) => builder.add(def),
+            Err(e) => tracing::warn!("grammar of a plugin refused: {e}"),
+        }
+    }
+    builder.build()
+});
+
+/// Grammars (`.sublime-syntax` texts) given by the application, by the token a file's language is named with.
+static EXTRA: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Adds a grammar for `token`. Only before the first highlight: the set is built once.
+pub fn register_syntax(token: &str, sublime_syntax: String) {
+    EXTRA.lock().unwrap().push((token.to_string(), sublime_syntax));
+}
 
 /// Documents up to this size are reparsed on the keystroke; larger ones keep
 /// their shifted highlights until a background parse catches up.
@@ -76,6 +98,14 @@ pub(crate) fn capture_names(language: &str, text: &str) -> Vec<(Range<usize>, Sh
 /// are not are spelled here the way syntect knows them.
 fn find_syntax(language: &str) -> Option<&'static SyntaxReference> {
     let syntaxes = &*SYNTAXES;
+    // A plugin's grammar, by the token it was registered under.
+    let own = EXTRA.lock().unwrap().iter().find(|(t, _)| t == language).and_then(|(_, text)| {
+        let name = text.lines().find_map(|l| l.strip_prefix("name:"))?.trim().trim_matches(|c| c == '"' || c == '\'');
+        syntaxes.find_syntax_by_name(name)
+    });
+    if own.is_some() {
+        return own;
+    }
     let canonical = super::language_name(language);
     let alias = match canonical.as_ref() {
         "text" => return None,

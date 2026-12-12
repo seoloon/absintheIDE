@@ -135,6 +135,6 @@ pub fn file_type(name: &str, t: &Tokens, muted: Hsla, accent: Hsla) -> Option<(&
         "go" => ("tabler/brand-golang.svg", t.syntax_type),
         "lock" => ("tabler/lock.svg", muted),
         "slint" => ("tabler/file-code.svg", accent),
-        _ => return None,
+        _ => return crate::plugins::icon_of_ext(ext).map(|icon| (icon, accent)),
     })
 }

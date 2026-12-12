@@ -91,13 +91,15 @@ languages = "l.toml"
 fn keybindings_menus_snippets_panels_and_highlighting_are_merged() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("s.json"), r#"{"Fn": {"prefix": "fn", "body": ["function ${1:name}()", "end"], "description": "A function"}}"#).unwrap();
-    std::fs::write(dir.path().join("l.toml"), "[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\nhighlight=\"lua\"\n").unwrap();
+    std::fs::write(dir.path().join("l.toml"), "[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\nhighlight=\"lua\"\nname=\"Lua\"\ncomment=\"--\"\nicon=\"file-code\"\ntab_size=4\nhard_tabs=true\n").unwrap();
     let m = parse(FULL).unwrap();
     let merged = merge(&[(&m, dir.path())]);
     assert!(merged.problems.is_empty(), "{:?}", merged.problems);
     assert_eq!((merged.keybindings.len(), merged.menus.len(), merged.panels.len()), (1, 1, 1));
     assert_eq!((merged.snippets[0].prefix.as_str(), merged.snippets[0].body.as_str()), ("fn", "function ${1:name}()\nend"));
-    assert_eq!((merged.highlights[0].mode.as_str(), merged.highlights[0].extensions[0].as_str()), ("lua", "lua"));
+    let l = &merged.langs[0];
+    assert_eq!((l.tab_size, l.hard_tabs, l.icon.as_deref()), (Some(4), true, Some("file-code")));
+    assert_eq!((l.highlight.as_deref(), l.extensions[0].as_str(), l.name.as_deref(), l.comment.as_deref()), (Some("lua"), "lua", Some("Lua"), Some("--")));
 }
 
 #[test]

@@ -162,6 +162,7 @@ impl gpui_kit::AssetSource for Assets {
             Some(("icons-3", n)) => icons::for_lucide(base(n)).map(|s| stroked(s, "3")),
             Some(("brand", n)) => icons::for_brand(base(n)).map(|s| stroked(s, "1.75")),
             Some(("tabler", n)) => icons::tabler(base(n)).map(|s| stroked(s, "1.75")),
+            Some(("plugin-icons", n)) => plugins::plugin_icon_svg(base(n)).map(Into::into),
             _ => None,
         };
         if let Some(svg) = tabler {

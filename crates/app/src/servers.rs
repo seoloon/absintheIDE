@@ -23,6 +23,14 @@ pub struct Servers {
     /// The offset where the signature help was asked (`EditorPanel::signature_help`): the hover request made there
     /// answers with the signature instead.
     pub signature: Rc<Cell<Option<usize>>>,
+    /// The snippets of the last completion list (`EditorPanel` finds their tab stops once one is inserted).
+    pub offered: Rc<std::cell::RefCell<Vec<Offered>>>,
+}
+
+/// A snippet offered in the completion list: its expansion, and by how much it makes the text grow (the typed prefix is replaced).
+pub struct Offered {
+    pub expansion: crate::plugins::Expansion,
+    pub grows: isize,
 }
 
 impl Servers {
@@ -69,9 +77,29 @@ impl gpui_kit::base::input::CompletionProvider for Servers {
         let word = word_before(&text.to_string(), offset);
         let context = serde_json::to_value(&trigger).unwrap_or(Value::Null);
         let answers = self.ask("textDocument/completion", text, offset, json!({ "context": context }), cx);
+        // The plugins' snippets for this language, from their prefix.
+        let start = text.offset_to_position(offset - word.len());
+        let range = lsp_types::Range::new(start, text.offset_to_position(offset));
+        let mut offered = Vec::new();
+        let snippets: Vec<CompletionItem> = crate::plugins::snippets_for(&crate::plugins::language_id(&self.path))
+            .filter(|s| !word.is_empty() && match_rank(&word, &s.prefix).is_some())
+            .map(|s| {
+                let expansion = crate::plugins::snippet_expand(&s.body);
+                let item = CompletionItem {
+                    label: s.prefix.clone(),
+                    detail: Some(s.description.clone()),
+                    kind: Some(lsp_types::CompletionItemKind::SNIPPET),
+                    text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit { range, new_text: expansion.text.clone() })),
+                    ..Default::default()
+                };
+                offered.push(Offered { grows: expansion.text.len() as isize - word.len() as isize, expansion });
+                item
+            })
+            .collect();
+        *self.offered.borrow_mut() = offered;
         cx.background_spawn(async move {
             // The servers' lists are one list, the first server's items first (the priority order of the core).
-            let mut items: Vec<CompletionItem> = Vec::new();
+            let mut items: Vec<CompletionItem> = snippets;
             let mut incomplete = false;
             for a in answers.await {
                 let list = match serde_json::from_value::<CompletionResponse>(a) {
