@@ -65,7 +65,8 @@ publisher = "Your name"
 description = "…"                # optional
 license = "MIT"                  # optional
 repository = "https://…"         # optional
-api = "^1.0"                     # the plugin API this plugin was written for
+api = "^1.1"                     # the plugin API this plugin was written for
+icon = "icon.svg"                # optional logo, see The logo and the page
 wasm = "plugin.wasm"             # only with code
 activation = ["language:lua"]    # which documents' events the code receives
 
@@ -100,6 +101,19 @@ panels    = [{ id = "main", title = "Hello" }]
 | `menus[].where` | `editor`, `editor-tab`, `explorer`, `problems`. |
 | `menus[].when` | optional, `language:<id>`. The command appears only for files of that language (never for a folder). |
 | `panels[]` | `id` and `title`. |
+
+### The logo and the page
+
+*Settings › Plugins* and the catalogue show each plugin with its logo, and a page with its description, permissions,
+versions, repository and `README.md`.
+
+- **Logo** (`icon`, needs `api = "^1.1"`): an SVG or a PNG, square, 64 KB at most. An SVG holds shapes and colours only:
+  no `style`, entity, `<?xml …?>` line, picture or link; give it a `width` and `height` of 128. A PNG is 512 px a side
+  at most. `pack` refuses a logo that would not be shown. Without one, the plugin's initial stands in.
+- **`README.md`**, at the root of the plugin, by that name: Markdown, 32,000 characters at most. Like a panel's, it loads
+  no image, and its links open only once the user has confirmed the address.
+
+`index add` copies both into the signed index, so they show before anything is downloaded.
 
 ## Permissions
 
@@ -852,7 +866,7 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
 - **A Git repository**: tag releases `vX.Y.Z`; the highest tag is installed.
 - **A signed index**: see *Running an index* in *Writing plugins*.
 
-Before publishing: a unique `id`, a `description` saying what must be installed on the machine (programs, servers),
+Before publishing: a unique `id`, a logo, a `README.md`, a `description` saying what must be installed on the machine (programs, servers),
 the smallest permission list that works, a `version` that grew, and a trial on a clean profile.
 
 ## Rules for AI assistants

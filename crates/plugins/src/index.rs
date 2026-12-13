@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::manifest::API_VERSION;
+use crate::media::Logo;
 use crate::store::Installed;
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -25,6 +26,10 @@ pub struct IndexPlugin {
     pub description: String,
     pub publisher: String,
     pub repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Logo>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub readme: String,
     pub versions: Vec<IndexVersion>,
 }
 
@@ -73,12 +78,15 @@ pub fn check(package: &[u8], sha256: &str) -> Result<(), String> {
 
 /// Adds (or replaces) `package`'s version, to be served at `url`.
 pub fn add(index: &mut Index, package: &Path, url: &str) -> Result<(), String> {
-    let staging = std::env::temp_dir().join(format!("absinthe-index-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staging = std::env::temp_dir().join(format!("absinthe-index-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
-    let manifest = crate::store::extract(package, &staging, crate::store::LIMITS)
-        .and_then(|()| crate::manifest::parse(&std::fs::read_to_string(staging.join(crate::manifest::MANIFEST)).map_err(|e| e.to_string())?));
+    let read = crate::store::extract(package, &staging, crate::store::LIMITS)
+        .and_then(|()| crate::manifest::parse(&std::fs::read_to_string(staging.join(crate::manifest::MANIFEST)).map_err(|e| e.to_string())?))
+        .map(|m| (crate::media::icon(&staging, &m), crate::media::readme(&staging), m));
     let _ = std::fs::remove_dir_all(&staging);
-    let m = manifest?;
+    let (icon, readme, m) = read?;
     let data = std::fs::read(package).map_err(|e| e.to_string())?;
     let version = IndexVersion {
         version: m.version.clone(),
@@ -91,11 +99,12 @@ pub fn add(index: &mut Index, package: &Path, url: &str) -> Result<(), String> {
         revoked: None,
     };
     let at = index.plugins.iter().position(|p| p.id == m.id).unwrap_or_else(|| {
-        index.plugins.push(IndexPlugin { id: m.id.clone(), name: String::new(), description: String::new(), publisher: String::new(), repository: None, versions: Vec::new() });
+        index.plugins.push(IndexPlugin { id: m.id.clone(), name: String::new(), description: String::new(), publisher: String::new(), repository: None, icon: None, readme: String::new(), versions: Vec::new() });
         index.plugins.len() - 1
     });
     let entry = &mut index.plugins[at];
     (entry.name, entry.description, entry.publisher, entry.repository) = (m.name, m.description, m.publisher, m.repository);
+    (entry.icon, entry.readme) = (icon, readme);
     entry.versions.retain(|v| v.version != version.version);
     entry.versions.push(version);
     Ok(())

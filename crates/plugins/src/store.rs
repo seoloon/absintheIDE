@@ -108,7 +108,7 @@ pub fn extract(package: &Path, dest: &Path, limits: Limits) -> Result<(), String
 
 /// Builds a `.absplugin` from a plugin folder (its manifest checked first).
 pub fn pack(dir: &Path, dest: &Path) -> Result<(), String> {
-    load(dir)?;
+    crate::media::check(dir, &load(dir)?)?;
     let err = |e: &dyn std::fmt::Display| e.to_string();
     let mut zip = zip::ZipWriter::new(std::fs::File::create(dest).map_err(|e| err(&e))?);
     let mut todo = vec![dir.to_path_buf()];

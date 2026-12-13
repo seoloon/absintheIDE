@@ -191,7 +191,7 @@ fn langs(text: &str, dir: &Path) -> Vec<Lang> {
 /// writes text another way is refused too: entities (`&#117;rl(`), CSS escapes and `style`, declarations (`<!`, `<?`),
 /// links (`href`), `<image>`, scripts. `url()` may only point to an `#id` of the file itself.
 // shortcut: a refusing filter, not a parser: a valid icon that uses `style` or entities is refused; upgrade to an XML allowlist if one is wanted.
-fn safe_svg(text: &str) -> bool {
+pub(crate) fn safe_svg(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
     let urls_local = t.match_indices("url(").all(|(i, _)| t[i + 4..].trim_start_matches(['\'', '"', ' ']).starts_with('#'));
     text.len() <= 64 * 1024 && t.contains("<svg") && urls_local && !["&", "\\", "<!", "<?", "<image", "feimage", "href", "<script", "foreignobject", "style", "@import"].iter().any(|bad| t.contains(bad))

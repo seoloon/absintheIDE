@@ -4,6 +4,7 @@ pub mod contributions;
 pub mod host;
 pub mod index;
 pub mod manifest;
+pub mod media;
 pub mod resolve;
 pub mod store;
 pub mod view;

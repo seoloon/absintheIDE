@@ -75,7 +75,7 @@ const MAX_PIXELS: u64 = 1 << 25;
 
 /// A view's picture and the pixels it decodes to, read before it is drawn; `None` above `budget`: a few bytes can
 /// claim gigabytes. An SVG may hold no picture or entity: they would read files or hide that claim.
-fn picture(data: &str, format: &str, budget: u64) -> Option<(Image, u64)> {
+pub(crate) fn picture(data: &str, format: &str, budget: u64) -> Option<(Image, u64)> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
     let (format, pixels) = match format {
         "png" => (ImageFormat::Png, raster(&bytes, image::ImageFormat::Png)?),

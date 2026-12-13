@@ -4,6 +4,7 @@ version = "2.0.0"
 publisher = "Seoloon"
 description = "Notes in a panel: several of them, per project or everywhere, with a Markdown preview."
 api = "^1.1"
+icon = "icon.svg"
 wasm = "plugin.wasm"
 
 [contributes]

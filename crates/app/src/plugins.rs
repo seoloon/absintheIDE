@@ -11,6 +11,8 @@ use crate::keymap;
 
 mod draw;
 mod panel;
+pub(crate) use draw::{markdown, open_link};
+pub(crate) use panel::picture;
 pub use panel::PluginPanel;
 
 /// A permission as the user reads it before accepting (`permissionText`).

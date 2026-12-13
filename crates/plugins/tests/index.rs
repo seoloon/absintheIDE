@@ -92,3 +92,22 @@ fn git_installs_the_highest_version_tag() {
         assert!(store.download_git(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn the_index_carries_the_logo_and_the_readme() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("src");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("absinthe-plugin.toml"), "id=\"a.b\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.1\"\nicon=\"icon.svg\"\n").unwrap();
+    let out = root.path().join("a.absplugin");
+    assert!(pack(&dir, &out).is_err(), "a declared logo that is missing");
+    std::fs::write(dir.join("icon.svg"), "<svg/>").unwrap();
+    std::fs::write(dir.join("README.md"), "# Hello").unwrap();
+    pack(&dir, &out).unwrap();
+    let mut all = Index::default();
+    index::add(&mut all, &out, "https://example.com/a.absplugin").unwrap();
+    assert_eq!(all.plugins[0].icon.as_ref().map(|i| i.format.as_str()), Some("svg"));
+    assert_eq!(all.plugins[0].readme, "# Hello");
+    // An index written before them still reads.
+    assert!(serde_json::from_str::<Index>(r#"{"plugins":[{"id":"a.b","name":"n","publisher":"p","repository":null,"versions":[]}]}"#).is_ok());
+}

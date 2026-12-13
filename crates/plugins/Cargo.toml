@@ -9,6 +9,7 @@ license.workspace = true
 absinthe-plugin-ui = { version = "0.2.0-beta.3", path = "../plugin-ui" }
 absinthe-i18n = { path = "../i18n" }
 absinthe-core = { path = "../core" }
+base64 = "0.23.1"
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

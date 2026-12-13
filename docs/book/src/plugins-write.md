@@ -112,6 +112,11 @@ A panel is described by your code and drawn by the IDE with its own GPUI: ready-
 tables, trees, Markdown…), or a free layout of boxes styled like GPUI elements, with a canvas. The Rust crate
 `absinthe-plugin-ui` writes the views. Everything is in the guide: [Panels](plugins-guide.md#panels).
 
+## Logo and page
+
+`icon = "icon.svg"` in the manifest and a `README.md` beside it give the plugin its logo and its page in
+*Settings › Plugins* and in the catalogue: [the rules](plugins-guide.md#the-logo-and-the-page).
+
 ## Trying and sharing
 
 What your code logs, what it was refused and why it stopped are in its log: *Settings › Plugins › Log*.

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use absinthe_core::ids::WorkspaceId;
 use absinthe_i18n::tr;
+use absinthe_plugins::media::{self, Logo};
 use absinthe_plugins::contributions::{merge, Merged, Problem};
 use absinthe_plugins::host::{append_log, Host, Plugin, PluginError, Runtime, TextEdit};
 use absinthe_plugins::index::{self, Index};
@@ -58,6 +59,9 @@ pub struct PluginInfo {
     pub version: String,
     pub publisher: String,
     pub description: String,
+    pub logo: Option<Logo>,
+    pub readme: String,
+    pub repository: Option<String>,
     pub enabled: bool,
     pub enabled_here: bool,
     pub dev: bool,
@@ -123,6 +127,12 @@ pub struct Entry {
     pub publisher: String,
     pub version: String,
     pub installed: Option<String>,
+    pub logo: Option<Logo>,
+    pub readme: String,
+    pub repository: Option<String>,
+    pub permissions: Vec<String>,
+    /// What the index still serves, newest first.
+    pub versions: Vec<String>,
 }
 
 #[derive(Default)]
@@ -387,6 +397,9 @@ impl Shell {
                 version: i.manifest.version.to_string(),
                 publisher: i.manifest.publisher.clone(),
                 description: i.manifest.description.clone(),
+                logo: media::icon(&i.dir, &i.manifest),
+                readme: media::readme(&i.dir),
+                repository: i.manifest.repository.clone(),
                 enabled: i.enabled,
                 enabled_here: project.as_ref().is_none_or(|p| !i.disabled_in.contains(p)),
                 dev: i.dev,
@@ -461,6 +474,15 @@ impl Shell {
                             publisher: p.publisher.clone(),
                             version: best.version.to_string(),
                             installed: installed.iter().find(|i| i.manifest.id == p.id).map(|i| i.manifest.version.to_string()),
+                            logo: p.icon.clone(),
+                            readme: media::cut(&p.readme),
+                            repository: p.repository.clone(),
+                            permissions: best.permissions.clone(),
+                            versions: {
+                                let mut all: Vec<_> = p.versions.iter().filter(|v| v.revoked.is_none()).map(|v| &v.version).collect();
+                                all.sort_by(|a, b| b.cmp(a));
+                                all.iter().map(ToString::to_string).collect()
+                            },
                         });
                     }
                 }

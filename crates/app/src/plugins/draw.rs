@@ -153,6 +153,43 @@ fn web_link(url: &str) -> bool {
     (lower.starts_with("https://") || lower.starts_with("http://")) && !url.chars().any(char::is_control)
 }
 
+/// Markdown from a plugin (`source`): it loads no image (that would reach the network or the disk without the
+/// permission; pictures are `Node::Image`), and a link opens only after the user has seen where it goes.
+pub(crate) fn markdown(id: impl Into<ElementId>, text: impl Into<SharedString>, source: &str) -> TextView {
+    let source = source.to_string();
+    TextView::markdown(id, text).image_source(|_| ImageSource::Custom(Arc::new(|_, _| None))).on_link_click(move |url, event, window, cx| {
+        if !matches!(event, ClickEvent::Mouse(m) if m.up.button == MouseButton::Right) {
+            open_link(url, &source, window, cx);
+        }
+    })
+}
+
+/// A web page a plugin (`source`) points to, once the user has seen its address.
+pub(crate) fn open_link(url: &str, source: &str, window: &mut Window, cx: &mut App) {
+    if !web_link(url) {
+        return;
+    }
+    let asked = dialog::confirm(
+        dialog::Confirm {
+            title: absinthe_i18n::tr!("rs.app.plugins.open_link").to_string(),
+            code: Some(url.to_string()),
+            note: Some(source.to_string()),
+            confirm_label: absinthe_i18n::tr!("rs.app.plugins.open").to_string(),
+            primary: true,
+            ..Default::default()
+        },
+        window,
+        cx,
+    );
+    let url = url.to_string();
+    cx.spawn(async move |cx| {
+        if asked.await == Ok(dialog::Answer::Yes) {
+            cx.update(|cx| cx.open_url(&url));
+        }
+    })
+    .detach();
+}
+
 impl PluginPanel {
     /// The whole view: by default a scrolling column, which its `style` may change.
     pub(super) fn draw(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -162,39 +199,6 @@ impl PluginPanel {
         let root = v_flex().id("plugin-panel").flex_1().min_h_0().w_full().p_4().gap_3();
         let root = if style.overflow.as_deref() == Some("hidden") { root.overflow_hidden() } else { root.overflow_y_scroll() };
         styled(root, &style, cx).children(nodes).into_any_element()
-    }
-
-    /// Markdown from a plugin: it loads no image (that would reach the network or the disk without the permission;
-    /// pictures are `Node::Image`), and a link opens only after the user has seen where it goes.
-    fn markdown(&self, id: (&'static str, usize), text: impl Into<SharedString>) -> TextView {
-        let plugin = self.plugin.clone();
-        TextView::markdown(id, text)
-            .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
-            .on_link_click(move |url, event, window, cx| {
-                let right = matches!(event, ClickEvent::Mouse(m) if m.up.button == MouseButton::Right);
-                if right || !web_link(url) {
-                    return;
-                }
-                let asked = dialog::confirm(
-                    dialog::Confirm {
-                        title: absinthe_i18n::tr!("rs.app.plugins.open_link").to_string(),
-                        code: Some(url.to_string()),
-                        note: Some(plugin.clone()),
-                        confirm_label: absinthe_i18n::tr!("rs.app.plugins.open").to_string(),
-                        primary: true,
-                        ..Default::default()
-                    },
-                    window,
-                    cx,
-                );
-                let url = url.clone();
-                cx.spawn(async move |cx| {
-                    if asked.await == Ok(dialog::Answer::Yes) {
-                        cx.update(|cx| cx.open_url(&url));
-                    }
-                })
-                .detach();
-            })
     }
 
     /// `n`; `at` numbers the elements, `in_row`: side by side with others.
@@ -221,9 +225,9 @@ impl PluginPanel {
                 // A fence longer than any the text holds.
                 let fence = "`".repeat(text.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
                 let language: String = language.chars().filter(|c| c.is_alphanumeric() || "-+#".contains(*c)).collect();
-                self.markdown(("plugin-code", key), format!("{fence}{language}\n{text}\n{fence}")).text_size(px(12.)).into_any_element()
+                markdown(("plugin-code", key), format!("{fence}{language}\n{text}\n{fence}"), &self.plugin).text_size(px(12.)).into_any_element()
             }
-            Node::Markdown { text } => self.markdown(("plugin-markdown", key), text.clone()).selectable(true).text_size(px(13.)).into_any_element(),
+            Node::Markdown { text } => markdown(("plugin-markdown", key), text.clone(), &self.plugin).selectable(true).text_size(px(13.)).into_any_element(),
             Node::Input { id, fill, .. } => {
                 let frame = div().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).px_2().text_size(px(13.));
                 // In a row it takes what the others leave.

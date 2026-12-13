@@ -4,6 +4,7 @@ version = "1.0.0"
 publisher = "Seoloon"
 description = "Every panel element, in both ways: ready-made components and free layout."
 api = "^1.1"
+icon = "icon.svg"
 wasm = "plugin.wasm"
 
 [contributes]

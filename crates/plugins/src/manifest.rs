@@ -20,6 +20,8 @@ pub struct Manifest {
     pub publisher: String,
     #[serde(default)]
     pub description: String,
+    /// A logo: `.svg` or `.png` in the plugin's folder (`media.rs`).
+    pub icon: Option<String>,
     pub license: Option<String>,
     pub repository: Option<String>,
     pub api: VersionReq,
@@ -184,7 +186,7 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if !is_id(&m.id) {
         return Err(tr!("rs.plugins.manifest.invalid_identifier_publisher_name_in", a0 = m.id));
     }
-    let files = m.wasm.iter().chain(c.languages.iter()).chain(c.themes.iter().map(|t| &t.tokens)).chain(c.snippets.iter().map(|s| &s.path)).chain(c.panels.iter().filter_map(|p| p.entry.as_ref()));
+    let files = m.wasm.iter().chain(m.icon.iter()).chain(c.languages.iter()).chain(c.themes.iter().map(|t| &t.tokens)).chain(c.snippets.iter().map(|s| &s.path)).chain(c.panels.iter().filter_map(|p| p.entry.as_ref()));
     if let Some(bad) = files.into_iter().find(|f| !is_inside(f)) {
         return Err(tr!("rs.plugins.manifest.path_outside_the_plugin", bad = bad));
     }

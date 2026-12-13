@@ -1,8 +1,11 @@
 //! « Plugins »: the installed plugins and what they may do, the catalogues of signed indexes, updates.
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use absinthe_i18n::tr;
+use absinthe_plugins::contributions::Merged;
+use absinthe_plugins::media::Logo;
 use absinthe_plugins::resolve::Status;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -10,8 +13,8 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::plugins::permission_text;
-use crate::shell::plugins::{Browse, Change, IndexSource, PluginInfo, Source, OFFICIAL_INDEX_URL};
+use crate::plugins::{markdown, open_link, permission_text, picture};
+use crate::shell::plugins::{Browse, Change, Entry as Listed, IndexSource, PluginInfo, Source, OFFICIAL_INDEX_URL};
 use crate::shell::Shell;
 use crate::ui::dialog::{confirm, Answer, Confirm};
 use crate::ui::menu::{self, Entry};
@@ -29,10 +32,21 @@ pub struct Plugins {
     busy: bool,
     /// The plugin whose journal is open, and its text.
     journal: Option<(String, String)>,
+    /// The plugin whose own page is shown, over the list.
+    open: Option<Open>,
+    /// The logos on screen, decoded once, by their data.
+    logos: HashMap<String, Arc<Image>>,
     git: Entity<InputState>,
     index_url: Entity<InputState>,
     index_key: Entity<InputState>,
     _subs: Vec<Subscription>,
+}
+
+#[derive(Clone)]
+enum Open {
+    Installed(String),
+    /// The index's URL, the plugin's id.
+    Store(String, String),
 }
 
 /// `badge`: where the plugin comes from.
@@ -76,13 +90,52 @@ impl Plugins {
             Ok(i) => (i, None),
             Err(e) => (Vec::new(), Some(e)),
         };
-        let mut this = Self { shell, root, browse: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, journal: None, git, index_url, index_key, _subs: subs };
+        let mut this = Self { shell, root, browse: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, journal: None, open: None, logos: HashMap::new(), git, index_url, index_key, _subs: subs };
         this.load();
         this
     }
 
     fn load(&mut self) {
         self.list = self.shell.plugins_list(self.root.as_deref());
+        self.decode_logos();
+    }
+
+    fn decode_logos(&mut self) {
+        let installed = self.list.iter().filter_map(|p| p.logo.as_ref());
+        let listed = self.catalogue.iter().flat_map(|b| &b.entries).filter_map(|e| e.logo.as_ref());
+        for logo in installed.chain(listed) {
+            // 1,024 × 1,024 at most: an SVG is drawn at twice its size.
+            if !self.logos.contains_key(&logo.data)
+                && let Some((image, _)) = picture(&logo.data, &logo.format, 1 << 20)
+            {
+                self.logos.insert(logo.data.clone(), Arc::new(image));
+            }
+        }
+    }
+
+    /// The logo, or the plugin's initial when it has none.
+    fn avatar(&self, logo: Option<&Logo>, name: &str, size: f32, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        let frame = div().size(px(size)).flex_shrink_0().rounded(px(size / 4.));
+        match logo.and_then(|l| self.logos.get(&l.data)) {
+            Some(image) => frame.overflow_hidden().child(img(image.clone()).size_full()).into_any_element(),
+            None => frame
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(theme.border)
+                .text_size(px(size * 0.45))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default())
+                .into_any_element(),
+        }
+    }
+
+    fn show(&mut self, open: Option<Open>, cx: &mut Context<Self>) {
+        (self.open, self.journal) = (open, None);
+        cx.notify();
     }
 
     /// `change`: then the list, and every window (commands, menus, panels, theme), read again.
@@ -113,7 +166,10 @@ impl Plugins {
             this.update(cx, |this, cx| {
                 this.busy = false;
                 match read {
-                    Some(Ok(b)) => this.catalogue = Some(b),
+                    Some(Ok(b)) => {
+                        this.catalogue = Some(b);
+                        this.decode_logos();
+                    }
                     Some(Err(e)) => this.error = Some(e),
                     None => {}
                 }
@@ -127,6 +183,7 @@ impl Plugins {
 
     fn show_tab(&mut self, browse: bool, cx: &mut Context<Self>) {
         self.browse = browse;
+        (self.open, self.journal) = (None, None);
         // The catalogues are read when asked for: opening the tab is asking.
         if browse && !self.indexes.is_empty() {
             self.refresh(cx);
@@ -265,95 +322,217 @@ fn danger(text: impl Into<SharedString>, cx: &App) -> Div {
     div().text_size(px(12.)).line_height(px(16.)).text_color(cx.theme().danger).child(text.into())
 }
 
+fn title(text: &'static str) -> Div {
+    div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(text)
+}
+
+/// The plugin's repository, when it says one: shown, then confirmed, before it opens.
+fn repository(url: Option<String>, id: &str) -> Option<Stateful<Div>> {
+    let (url, id) = (url?, id.to_string());
+    Some(link("pl-repository", tr!("rs.app.plugins.repository")).text_size(px(12.)).on_click(move |_, window, cx| open_link(&url, &id, window, cx)))
+}
+
+/// The plugin's `README.md`, as its panels draw Markdown: nothing loaded, links confirmed.
+fn readme(text: &str, id: &str, cx: &App) -> Option<Div> {
+    (!text.is_empty()).then(|| {
+        div()
+            .w_full()
+            .pt_3()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(markdown(SharedString::from(format!("pl-readme-{id}")), text.to_string(), id).style(crate::help::markdown_style(cx)).selectable(true).text_size(px(13.)))
+    })
+}
+
 /// The underlined text button (`<button class="underline">`).
 fn link(id: impl Into<ElementId>, label: &'static str) -> Stateful<Div> {
     div().id(id).flex_shrink_0().underline().cursor_pointer().child(label)
 }
 
 impl Plugins {
-    fn installed(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// What stops or troubles an installed plugin.
+    fn issues(&self, p: &PluginInfo, merged: &Merged, key_problems: &[String]) -> Vec<String> {
+        let own = format!("{}.", p.id);
+        p.failed
+            .iter()
+            .map(|f| format!("{} {f}", tr!("pluginsPanel.stopped")))
+            .chain(reason(p))
+            .chain(merged.problems.iter().filter(|x| x.plugin == p.id).map(|x| x.message.clone()))
+            .chain(key_problems.iter().filter(|x| x.starts_with(&own)).cloned())
+            .collect()
+    }
+
+    /// A list's row: the logo and the words open the plugin's page, `action` stays beside.
+    fn row(&self, n: usize, logo: Option<&Logo>, name: &str, detail: String, description: &str, issues: Vec<String>, open: Open, action: AnyElement, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let hover = theme.list_hover;
+        let words = v_flex()
+            .min_w_0()
+            .flex_1()
+            .gap(px(2.))
+            .child(h_flex().flex_wrap().gap(px(6.)).text_size(px(13.)).child(div().font_weight(FontWeight::MEDIUM).child(name.to_string())).child(div().text_color(theme.muted_foreground).child(detail)))
+            .when(!description.is_empty(), |s| s.child(note(description.to_string(), cx).truncate()))
+            .children(issues.into_iter().map(|m| danger(m, cx)));
+        h_flex()
+            .gap_2()
+            .items_center()
+            .py_1()
+            .when(n > 0, |s| s.border_t_1().border_color(theme.border))
+            .child(
+                h_flex()
+                    .id(("pl-open", n))
+                    .min_w_0()
+                    .flex_1()
+                    .gap_3()
+                    .items_center()
+                    .p_2()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(self.avatar(logo, name, 40., cx))
+                    .child(words)
+                    .on_click(cx.listener(move |this, _, _, cx| this.show(Some(open.clone()), cx))),
+            )
+            .child(action)
+    }
+
+    /// The head of a plugin's page: the way back, the logo, the name and what it is.
+    fn head(&self, logo: Option<&Logo>, name: &str, detail: String, description: &str, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        v_flex()
+            .gap_3()
+            .items_start()
+            .child(button("pl-back", tr!("rs.app.plugins.back"), Variant::Ghost, true, cx).on_click(cx.listener(|this, _, _, cx| this.show(None, cx))))
+            .child(
+                h_flex().w_full().gap_4().items_center().child(self.avatar(logo, name, 64., cx)).child(
+                    v_flex()
+                        .min_w_0()
+                        .flex_1()
+                        .child(div().text_size(px(18.)).line_height(px(26.)).font_weight(FontWeight::SEMIBOLD).child(name.to_string()))
+                        .child(note(detail, cx)),
+                ),
+            )
+            .when(!description.is_empty(), |s| s.child(div().text_size(px(13.)).text_color(theme.foreground).child(description.to_string())))
+    }
+
+    fn installed_page(&mut self, p: &PluginInfo, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let merged = self.shell.plugins_merged(self.root.as_deref());
+        let (keys, key_problems) = crate::plugins::bindings(&merged, &crate::plugins::user_keybindings(self.shell.store.data_dir()));
+        let id = p.id.clone();
+        let sid = |what: &str| SharedString::from(format!("pl-{what}-{id}"));
+        let on = |change: fn(String) -> Change, id: String| cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| this.change(change(id.clone()), cx).detach());
+        let journal = self.journal.as_ref().filter(|(j, _)| *j == p.id).map(|(_, t)| t.clone());
+        let actions = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(switch(sid("on"), p.enabled, cx).on_click({
+                let (id, enabled) = (id.clone(), !p.enabled);
+                cx.listener(move |this, _, _, cx| this.change(Change::Enable { id: id.clone(), enabled }, cx).detach())
+            }))
+            .when(p.failed.is_some(), |s| s.child(button(sid("retry"), tr!("pluginsPanel.re_enable"), Variant::Secondary, true, cx).on_click(on(|id| Change::Retry { id }, id.clone()))))
+            .when(p.can_roll_back, |s| s.child(button(sid("back"), tr!("pluginsPanel.previous_version"), Variant::Secondary, true, cx).on_click(on(|id| Change::Rollback { id }, id.clone()))))
+            .child(button(sid("log"), tr!("pluginsPanel.log"), Variant::Secondary, true, cx).on_click({
+                let id = id.clone();
+                cx.listener(move |this, _, _, cx| this.toggle_log(id.clone(), cx))
+            }))
+            .child(button(sid("rm"), tr!("pluginsPanel.uninstall_2"), Variant::Secondary, true, cx).on_click({
+                let (id, name) = (id.clone(), p.name.clone());
+                cx.listener(move |this, _, window, cx| this.remove(id.clone(), name.clone(), window, cx))
+            }))
+            .children(repository(p.repository.clone(), &p.id));
+        let permissions = v_flex()
+            .gap_1()
+            .child(title(tr!("rs.app.plugins.permissions")))
+            .when(p.granted.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_permission"), cx)))
+            .children(p.granted.iter().enumerate().map(|(k, g)| {
+                let (id, permission) = (id.clone(), g.clone());
+                h_flex()
+                    .gap_2()
+                    .text_size(px(12.))
+                    .text_color(theme.muted_foreground)
+                    .child(div().min_w_0().flex_1().child(permission_text(g)))
+                    .child(link(SharedString::from(format!("pl-revoke-{id}-{k}")), tr!("pluginsPanel.remove")).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Revoke { id: id.clone(), permission: permission.clone() }, cx).detach())))
+            }));
+        self.head(p.logo.as_ref(), &p.name, format!("{} · {} · {}", p.version, p.publisher, badge(p)), &p.description, cx)
+            .child(actions)
+            .children(self.issues(p, &merged, &key_problems).into_iter().map(|m| danger(m, cx)))
+            .children(journal.map(|text| {
+                div()
+                    .id(sid("journal"))
+                    .w_full()
+                    .max_h(px(160.))
+                    .overflow_y_scroll()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .p_2()
+                    .font_family("JetBrains Mono")
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .child(if text.is_empty() { tr!("pluginsPanel.nothing_written").to_string() } else { text })
+            }))
+            .when(p.enabled && self.root.is_some(), |s| {
+                let (id, enabled) = (id.clone(), !p.enabled_here);
+                s.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme.muted_foreground)
+                        .child(checkbox(sid("here"), p.enabled_here, tr!("pluginsPanel.active_in_this_project"), cx).on_click(cx.listener(move |this, _, _, cx| this.change(Change::EnableHere { id: id.clone(), enabled }, cx).detach()))),
+                )
+            })
+            .child(permissions.w_full())
+            .children(keys.iter().filter(|k| k.plugin == p.id).map(|k| note(format!("{} : {} {}", k.combo.label(), k.command, tr!("pluginsPanel.editable_as", command = k.command.as_str())), cx)))
+            .children(readme(&p.readme, &p.id, cx))
+    }
+
+    fn store_page(&mut self, e: &Listed, cx: &mut Context<Self>) -> Div {
+        let permissions = v_flex()
+            .w_full()
+            .gap_1()
+            .child(title(tr!("rs.app.plugins.permissions")))
+            .when(e.permissions.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_permission"), cx)))
+            .children(e.permissions.iter().map(|g| note(permission_text(g), cx)));
+        let versions = v_flex().w_full().gap_1().child(title(tr!("rs.app.plugins.versions"))).child(note(e.versions.join(" · "), cx));
+        let action = h_flex().gap_3().items_center().child(self.install_button(0, e, cx)).children(repository(e.repository.clone(), &e.id));
+        self.head(e.logo.as_ref(), &e.name, format!("{} · {}", e.version, e.publisher), &e.description, cx)
+            .child(action)
+            .child(permissions)
+            .child(versions)
+            .children(readme(&e.readme, &e.id, cx))
+    }
+
+    /// « Installer », or the installed version.
+    fn install_button(&self, k: usize, e: &Listed, cx: &mut Context<Self>) -> AnyElement {
+        let source = (e.index.clone(), e.id.clone());
+        match &e.installed {
+            Some(v) => note(format!("{}{v})", tr!("pluginsPanel.installed_2")), cx).into_any_element(),
+            None => button(("pl-install", k), tr!("pluginsPanel.install_2"), Variant::Primary, true, cx).on_click(cx.listener(move |this, _, window, cx| this.install(Source::Index { index: source.0.clone(), id: source.1.clone() }, window, cx))).into_any_element(),
+        }
+    }
+
+    fn installed(&mut self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let no_git = self.git.read(cx).value().trim().is_empty();
         let merged = self.shell.plugins_merged(self.root.as_deref());
-        let (keys, key_problems) = crate::plugins::bindings(&merged, &crate::plugins::user_keybindings(self.shell.store.data_dir()));
-        let rows: Vec<Div> = self
-            .list
+        let (_, key_problems) = crate::plugins::bindings(&merged, &crate::plugins::user_keybindings(self.shell.store.data_dir()));
+        let list = std::mem::take(&mut self.list);
+        let rows: Vec<Div> = list
             .iter()
             .enumerate()
             .map(|(n, p)| {
-                let id = p.id.clone();
-                let sid = |what: &str| SharedString::from(format!("pl-{what}-{id}"));
-                let on = |change: fn(String) -> Change, id: String| cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| this.change(change(id.clone()), cx).detach());
-                let journal = self.journal.as_ref().filter(|(j, _)| *j == p.id).map(|(_, t)| t.clone());
-                let problems: Vec<String> = merged.problems.iter().filter(|x| x.plugin == p.id).map(|x| x.message.clone()).chain(key_problems.iter().filter(|x| x.starts_with(&format!("{}.", p.id))).cloned()).collect();
-                v_flex()
-                    .gap_2()
-                    .py_3()
-                    .when(n > 0, |s| s.border_t_1().border_color(theme.border))
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(h_flex().flex_wrap().min_w_0().flex_1().gap(px(4.)).text_size(px(13.)).child(p.name.clone()).child(div().text_color(theme.muted_foreground).child(format!("{} · {} · {}", p.version, p.publisher, badge(p)))))
-                            .when(p.failed.is_some(), |s| s.child(button(sid("retry"), tr!("pluginsPanel.re_enable"), Variant::Secondary, true, cx).on_click(on(|id| Change::Retry { id }, id.clone()))))
-                            .when(p.can_roll_back, |s| s.child(button(sid("back"), tr!("pluginsPanel.previous_version"), Variant::Secondary, true, cx).on_click(on(|id| Change::Rollback { id }, id.clone()))))
-                            .child(button(sid("log"), tr!("pluginsPanel.log"), Variant::Secondary, true, cx).on_click({
-                                let id = id.clone();
-                                cx.listener(move |this, _, _, cx| this.toggle_log(id.clone(), cx))
-                            }))
-                            .child(button(sid("rm"), tr!("pluginsPanel.uninstall_2"), Variant::Secondary, true, cx).on_click({
-                                let (id, name) = (id.clone(), p.name.clone());
-                                cx.listener(move |this, _, window, cx| this.remove(id.clone(), name.clone(), window, cx))
-                            }))
-                            .child(switch(sid("on"), p.enabled, cx).on_click({
-                                let (id, enabled) = (id.clone(), !p.enabled);
-                                cx.listener(move |this, _, _, cx| this.change(Change::Enable { id: id.clone(), enabled }, cx).detach())
-                            })),
-                    )
-                    .when(!p.description.is_empty(), |s| s.child(note(p.description.clone(), cx)))
-                    .children(p.failed.as_ref().map(|f| danger(format!("{} {f}", tr!("pluginsPanel.stopped")), cx)))
-                    .children(journal.map(|text| {
-                        div()
-                            .id(sid("journal"))
-                            .max_h(px(160.))
-                            .overflow_y_scroll()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(theme.border)
-                            .p_2()
-                            .font_family("JetBrains Mono")
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .child(if text.is_empty() { tr!("pluginsPanel.nothing_written").to_string() } else { text })
-                    }))
-                    .children(reason(p).map(|r| danger(r, cx)))
-                    .when(p.enabled && self.root.is_some(), |s| {
-                        let (id, enabled) = (id.clone(), !p.enabled_here);
-                        s.child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(theme.muted_foreground)
-                                .child(checkbox(sid("here"), p.enabled_here, tr!("pluginsPanel.active_in_this_project"), cx).on_click(cx.listener(move |this, _, _, cx| this.change(Change::EnableHere { id: id.clone(), enabled }, cx).detach()))),
-                        )
-                    })
-                    .children(p.granted.iter().enumerate().map(|(k, g)| {
-                        let (id, permission) = (id.clone(), g.clone());
-                        h_flex()
-                            .gap_2()
-                            .text_size(px(12.))
-                            .text_color(theme.muted_foreground)
-                            .child(div().min_w_0().flex_1().child(permission_text(g)))
-                            .child(link(SharedString::from(format!("pl-revoke-{id}-{k}")), tr!("pluginsPanel.remove")).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Revoke { id: id.clone(), permission: permission.clone() }, cx).detach())))
-                    }))
-                    .children(keys.iter().filter(|k| k.plugin == p.id).map(|k| note(format!("{} : {} {}", k.combo.label(), k.command, tr!("pluginsPanel.editable_as", command = k.command.as_str())), cx)))
-                    .children(problems.into_iter().map(|m| danger(m, cx)))
+                let (id, enabled) = (p.id.clone(), !p.enabled);
+                let toggle = switch(SharedString::from(format!("pl-on-{id}")), p.enabled, cx).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Enable { id: id.clone(), enabled }, cx).detach()));
+                let detail = format!("{} · {} · {}", p.version, p.publisher, badge(p));
+                let issues = self.issues(p, &merged, &key_problems);
+                self.row(n, p.logo.as_ref(), &p.name, detail, &p.description, issues, Open::Installed(p.id.clone()), toggle.into_any_element(), cx)
             })
             .collect();
+        self.list = list;
         let themes: Vec<(String, String)> = merged.themes.iter().map(|t| (t.id.clone(), t.label.clone())).collect();
         let chosen = crate::settings::current(&self.shell, cx).plugin_theme;
         let theme_label = chosen.as_ref().and_then(|c| themes.iter().find(|t| t.0 == *c)).map_or_else(|| tr!("pluginsPanel.none").to_string(), |t| t.1.clone());
-        let _ = window;
         v_flex()
             .gap_4()
             .child(
@@ -397,6 +576,17 @@ impl Plugins {
         let theme = cx.theme().clone();
         let (url, key) = (self.index_url.read(cx).value().trim().to_string(), self.index_key.read(cx).value().trim().to_string());
         let incomplete = url.is_empty() || key.is_empty();
+        let catalogue = self.catalogue.take();
+        let rows: Vec<Div> = catalogue
+            .iter()
+            .flat_map(|b| &b.entries)
+            .enumerate()
+            .map(|(k, e)| {
+                let action = self.install_button(k, e, cx);
+                self.row(k, e.logo.as_ref(), &e.name, format!("{} · {}", e.version, e.publisher), &e.description, Vec::new(), Open::Store(e.index.clone(), e.id.clone()), action, cx)
+            })
+            .collect();
+        self.catalogue = catalogue;
         let catalogue = self.catalogue.as_ref();
         v_flex()
             .gap_4()
@@ -444,31 +634,38 @@ impl Plugins {
                     .child(div().min_w_0().flex_1().child(format!("{} : {} → {}", u.id, u.from, u.to)).when(!u.new_permissions.is_empty(), |s| s.child(div().text_color(theme.danger).child(format!(" {}", tr!("pluginsPanel.asks_for_a_new_permission"))))))
                     .child(button(("pl-update", k), tr!("pluginsPanel.update"), Variant::Primary, true, cx).on_click(cx.listener(move |this, _, window, cx| this.install(Source::Index { index: source.0.clone(), id: source.1.clone() }, window, cx))))
             }))
-            .child(v_flex().children(catalogue.into_iter().flat_map(|b| b.entries.iter()).enumerate().map(|(k, e)| {
-                let source = (e.index.clone(), e.id.clone());
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .py_2()
-                    .text_size(px(13.))
-                    .when(k > 0, |s| s.border_t_1().border_color(theme.border))
-                    .child(v_flex().min_w_0().flex_1().child(h_flex().gap_1().child(e.name.clone()).child(div().text_color(theme.muted_foreground).child(format!("{} · {}", e.version, e.publisher)))).child(note(e.description.clone(), cx)))
-                    .child(match &e.installed {
-                        Some(v) => note(format!("{}{v})", tr!("pluginsPanel.installed_2")), cx).into_any_element(),
-                        None => button(("pl-install", k), tr!("pluginsPanel.install_2"), Variant::Primary, true, cx).on_click(cx.listener(move |this, _, window, cx| this.install(Source::Index { index: source.0.clone(), id: source.1.clone() }, window, cx))).into_any_element(),
-                    })
-            })))
+            .child(v_flex().children(rows))
+    }
+}
+
+impl Plugins {
+    /// The open plugin's page; `None` shows the list (also once the plugin is gone).
+    fn page(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        match self.open.clone()? {
+            Open::Installed(id) => {
+                let list = std::mem::take(&mut self.list);
+                let page = list.iter().find(|p| p.id == id).map(|p| self.installed_page(p, cx));
+                self.list = list;
+                page
+            }
+            Open::Store(index, id) => {
+                let catalogue = self.catalogue.take();
+                let page = catalogue.as_ref().and_then(|b| b.entries.iter().find(|e| e.index == index && e.id == id)).map(|e| self.store_page(e, cx));
+                self.catalogue = catalogue;
+                page
+            }
+        }
     }
 }
 
 impl Render for Plugins {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: &'static str, browse: bool, cx: &mut Context<Self>| {
             let on = self.browse == browse;
             button(id, label, if on { Variant::Primary } else { Variant::Ghost }, true, cx).on_click(cx.listener(move |this, _, _, cx| this.show_tab(browse, cx)))
         };
         let tabs = h_flex().gap(px(6.)).child(tab("plugins-installed", tr!("pluginsPanel.installed"), false, cx)).child(tab("plugins-browse", tr!("pluginsPanel.browse_and_update"), true, cx));
-        let body = if self.browse { self.catalogues(cx) } else { self.installed(window, cx) };
+        let body = self.page(cx).unwrap_or_else(|| if self.browse { self.catalogues(cx) } else { self.installed(cx) });
         v_flex()
             .gap_4()
             .child(tabs)
