@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use absinthe_core::settings::Settings;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -145,6 +146,44 @@ impl Render for SettingsTabs {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let shown = if self.tabs().any(|t| t == self.tab) { self.tab } else { Tab::General };
+        // Tabs hidden on a side: a fade and a chevron say so, and scroll to them. Known after layout: checked again then.
+        let more = |strip: &ScrollHandle| (strip.offset().x < px(-0.5), strip.offset().x > px(0.5) - strip.max_offset().x);
+        let (left, right) = more(&self.strip);
+        let recheck = {
+            let (strip, view) = (self.strip.clone(), cx.entity().downgrade());
+            canvas(
+                move |_, _, cx| {
+                    if more(&strip) != (left, right) {
+                        view.update(cx, |_, cx| cx.notify()).ok();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_0()
+        };
+        let fade = |right: bool| {
+            let (strip, bg) = (self.strip.clone(), theme.background);
+            let (from, to) = if right { (0., 0.6) } else { (1., 0.4) };
+            h_flex()
+                .id(if right { "settings-tabs-right" } else { "settings-tabs-left" })
+                .absolute()
+                .top_0()
+                .h(px(38.))
+                .w_10()
+                .items_center()
+                .map(|s| if right { s.right_0().justify_end() } else { s.left_0() })
+                .bg(linear_gradient(90., linear_color_stop(bg.opacity(1. - from), from.min(to)), linear_color_stop(bg.opacity(from), from.max(to))))
+                .cursor_pointer()
+                .occlude()
+                .text_color(theme.muted_foreground)
+                .hover(|s| s.text_color(theme.foreground))
+                .child(icon(if right { IconName::ChevronRight } else { IconName::ChevronLeft }, 14.))
+                .on_click(move |_, window, _| {
+                    slide(&strip, px(if right { -160. } else { 160. }));
+                    window.refresh();
+                })
+        };
         // `h-10 px-3 text-sm font-medium`, a 2 px underline over the list's 1 px border (`-mb-px`).
         let list = h_flex()
             .id("settings-tabs")
@@ -159,15 +198,12 @@ impl Render for SettingsTabs {
                     // Sideways only; a page that scrolls under a tab list that overflows is what this stops.
                     if strip.max_offset().x > px(0.) {
                         let d = e.delta.pixel_delta(window.line_height());
-                        let mut at = strip.offset();
-                        at.x = (at.x + if d.x != px(0.) { d.x } else { d.y }).min(px(0.)).max(-strip.max_offset().x);
-                        strip.set_offset(at);
+                        slide(&strip, if d.x != px(0.) { d.x } else { d.y });
                         cx.stop_propagation();
                         window.refresh();
                     }
                 }
             })
-            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(theme.border))
             .children(self.tabs().map(|t| {
                 let on = t == shown;
                 let fg = theme.foreground;
@@ -205,8 +241,24 @@ impl Render for SettingsTabs {
             Tab::Security => self.security.clone().into_any_element(),
             Tab::Updates => self.updates.clone().into_any_element(),
         };
-        v_flex().w_full().child(div().mb_5().child(list)).child(content)
+        // The line stays still under the tabs, which scroll.
+        let bar = div()
+            .relative()
+            .mb_5()
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(theme.border))
+            .child(list)
+            .when(left, |s| s.child(fade(false)))
+            .when(right, |s| s.child(fade(true)))
+            .child(recheck);
+        v_flex().w_full().child(bar).child(content)
     }
+}
+
+/// Moves the tab list sideways by `by`, within its ends.
+fn slide(strip: &ScrollHandle, by: Pixels) {
+    let mut at = strip.offset();
+    at.x = (at.x + by).min(px(0.)).max(-strip.max_offset().x);
+    strip.set_offset(at);
 }
 
 /// « Réglages » in the dock (one per window, in the centre like an editor).
