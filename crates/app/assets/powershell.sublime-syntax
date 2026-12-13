@@ -1,0 +1,71 @@
+%YAML 1.2
+---
+# The IDE's own: the bundled collection has no PowerShell grammar (two-face with fancy-regex leaves it out).
+name: PowerShell
+file_extensions: [ps1, psm1, psd1]
+scope: source.powershell
+contexts:
+  main:
+    - match: '<#'
+      push:
+        - meta_scope: comment.block.powershell
+        - match: '#>'
+          pop: true
+    - match: '#.*'
+      scope: comment.line.powershell
+    # Here-strings end at the start of a line.
+    - match: '@"\s*$'
+      push:
+        - meta_scope: string.quoted.double.heredoc.powershell
+        - match: '^"@'
+          pop: true
+        - include: interpolation
+    - match: "@'\\s*$"
+      push:
+        - meta_scope: string.quoted.single.heredoc.powershell
+        - match: "^'@"
+          pop: true
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.powershell
+        - match: '""'
+          scope: constant.character.escape.powershell
+        - match: '"'
+          pop: true
+        - include: interpolation
+    - match: "'"
+      push:
+        - meta_scope: string.quoted.single.powershell
+        - match: "''"
+          scope: constant.character.escape.powershell
+        - match: "'"
+          pop: true
+    - include: variables
+    # A backtick escapes the next character: `# and `" open nothing.
+    - match: '`.'
+      scope: constant.character.escape.powershell
+    - match: '(?i)\b(function|filter)\s+([\w:.-]+)'
+      captures:
+        1: keyword.declaration.powershell
+        2: entity.name.function.powershell
+    - match: '(?i)(?<![\w.-])(begin|break|catch|class|continue|data|do|dynamicparam|else|elseif|end|enum|exit|filter|finally|for|foreach|from|function|if|in|param|process|return|switch|throw|trap|try|until|using|while)(?![\w-])'
+      scope: keyword.control.powershell
+    - match: '(?i)(?<![\w-])-(c|i)?(eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin|replace|split|join|and|or|not|xor|band|bor|bnot|bxor|is|isnot|as|f|shl|shr)(?![\w-])'
+      scope: keyword.operator.powershell
+    - match: '(?<![\w-])--?[A-Za-z_]\w*'
+      scope: entity.other.attribute-name.powershell
+    - match: '\[\s*[A-Za-z_][\w.]*(\[\])?\s*(?=[\]\(,])'
+      scope: support.type.powershell
+    - match: '\b[A-Za-z]+-[A-Za-z]\w*'
+      scope: support.function.powershell
+    - match: '(?i)\b(0x[0-9a-f]+|\d+(\.\d+)?)(kb|mb|gb|tb|pb|l|d)?\b'
+      scope: constant.numeric.powershell
+  interpolation:
+    - match: '`.'
+      scope: constant.character.escape.powershell
+    - include: variables
+  variables:
+    - match: '(?i)\$(true|false|null)\b'
+      scope: constant.language.boolean.powershell
+    - match: '\$(\{[^}]*\}|(\w+:)?\w+|[$?^_])'
+      scope: variable.other.powershell

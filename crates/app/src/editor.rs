@@ -298,6 +298,7 @@ pub(crate) fn language_of(path: &Path, size: u64) -> &'static str {
     }
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("env" | "sh" | "bash" | "zsh") => "bash",
+        Some("ps1" | "psm1" | "psd1") => "powershell",
         Some("py") => "python",
         Some("go") => "go",
         Some("diff" | "patch") => "diff",
@@ -347,6 +348,7 @@ fn language_name(path: &Path) -> String {
         "toml" => "TOML",
         "slint" => "Slint",
         "sh" | "bash" | "zsh" => "Shell",
+        "ps1" | "psm1" | "psd1" => "PowerShell",
         "py" => "Python",
         "go" => "Go",
         "env" => "Env",

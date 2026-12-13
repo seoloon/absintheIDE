@@ -84,6 +84,7 @@ pub fn icon_of_ext(ext: &str) -> Option<&'static str> {
 /// handed to the highlighter before any file is colored.
 pub fn set_coloring(snippets: Vec<absinthe_plugins::contributions::Snippet>, langs: Vec<absinthe_plugins::contributions::Lang>) {
     let _ = SNIPPETS.set(snippets);
+    gpui_kit::component::highlighter::register_syntax("powershell", include_str!("../assets/powershell.sublime-syntax").into());
     // Leaked once: the editor names a grammar and a comment token by `&'static str`.
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     let mut svgs = HashMap::new();
