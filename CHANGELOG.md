@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## 0.2.0-beta.3 — 2026-12-13
+
+- feat(plugins): pin official catalogue by default
+- fix(app): 4 px entre les panneaux d'un meme decoupage, controles Windows et feux macOS recales, onglets des reglages defilent de cote, fondus (infobulles, palette, notices)
+
 ## 0.2.0-beta.2 — 2026-12-12
 
 - ci: retire le workflow ci (build et tests sur les machines de l'auteur) ; la doc reste publiee
