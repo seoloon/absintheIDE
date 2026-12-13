@@ -308,7 +308,8 @@ fn key_bytes(key: &str, m: Modifiers, app_cursor: bool) -> Option<String> {
     };
     let number = |n: u8| if with == 1 { format!("\x1b[{n}~") } else { format!("\x1b[{n};{with}~") };
     Some(match key {
-        "enter" if m.alt => "\x1b\r".into(),
+        // Maj+Entrée too: a new line in Claude Code and zsh.
+        "enter" if m.alt || m.shift => "\x1b\r".into(),
         "enter" => "\r".into(),
         "tab" if m.shift => "\x1b[Z".into(),
         "tab" => "\t".into(),
@@ -378,6 +379,8 @@ mod tests {
         assert_eq!([key("left", ctrl, true), key("delete", ctrl, false)], ["\x1b[1;5D", "\x1b[3;5~"]);
         assert_eq!([key("c", ctrl, false), key("f4", none, false), key("f5", none, false)], ["\x03", "\x1bOS", "\x1b[15~"]);
         assert_eq!((key_bytes("é", ctrl, false), key_bytes("f", none, false), key_bytes("a", none, false)), (None, None, None));
+        let shift = Modifiers { shift: true, ..Default::default() };
+        assert_eq!([key("enter", none, false), key("enter", shift, false)], ["\r", "\x1b\r"]);
         assert_eq!(mouse_bytes(0, false, 3, 4, true).unwrap(), b"\x1b[<0;3;4m");
         assert_eq!(mouse_bytes(0, true, 3, 4, false).unwrap(), b"\x1b[M\x20\x23\x24");
         assert_eq!(mouse_bytes(0, true, 300, 4, false), None);

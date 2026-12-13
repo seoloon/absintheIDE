@@ -404,7 +404,9 @@ impl Render for TerminalPanel {
         let suggestions = self.suggestion_list(cx);
         let (ansi, focused) = (ansi(cx), self.focus.is_focused(window));
         let theme = cx.theme();
-        let font = Font { family: theme.mono_font_family.clone(), ..Font::default() };
+        // Symbols JetBrains Mono lacks (`⏺` of Claude Code).
+        let fallbacks = Some(FontFallbacks::from_fonts(vec!["Segoe UI Symbol".into()]));
+        let font = Font { family: theme.mono_font_family.clone(), fallbacks, ..Font::default() };
         let (fg, bg) = (theme.foreground, theme.background);
         let size = px(FONT_SIZE);
         let line_height = px((FONT_SIZE * 1.25).ceil());
