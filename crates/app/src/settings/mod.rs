@@ -106,6 +106,8 @@ pub struct SettingsTabs {
     /// Made when the tab is first shown: it runs each agent's version command (`agents_detect` on mount).
     agents: Option<Entity<agents::Agents>>,
     shell: Arc<Shell>,
+    /// The tab list's own scroll: the wheel moves it sideways when it overflows, and never the page.
+    strip: ScrollHandle,
 }
 
 impl SettingsTabs {
@@ -124,7 +126,7 @@ impl SettingsTabs {
         cx.observe(&plugins, |_, _, cx| cx.notify()).detach();
         cx.observe(&mcp, |_, _, cx| cx.notify()).detach();
         cx.observe(&security, |_, _, cx| cx.notify()).detach();
-        Self { tab, home, general, keys, modules, plugins, mcp, security, updates, agents: None, shell }
+        Self { tab, home, general, keys, modules, plugins, mcp, security, updates, agents: None, shell, strip: ScrollHandle::new() }
     }
 
     /// `askSettingsTab`: a command asked for this tab.
@@ -150,6 +152,21 @@ impl Render for SettingsTabs {
             .h_10()
             .gap_1()
             .overflow_x_scroll()
+            .track_scroll(&self.strip)
+            .on_scroll_wheel({
+                let strip = self.strip.clone();
+                move |e, window, cx| {
+                    // Sideways only; a page that scrolls under a tab list that overflows is what this stops.
+                    if strip.max_offset().x > px(0.) {
+                        let d = e.delta.pixel_delta(window.line_height());
+                        let mut at = strip.offset();
+                        at.x = (at.x + if d.x != px(0.) { d.x } else { d.y }).min(px(0.)).max(-strip.max_offset().x);
+                        strip.set_offset(at);
+                        cx.stop_propagation();
+                        window.refresh();
+                    }
+                }
+            })
             .child(div().absolute().left_0().right_0().bottom_0().h(px(1.)).bg(theme.border))
             .children(self.tabs().map(|t| {
                 let on = t == shown;

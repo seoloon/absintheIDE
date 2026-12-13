@@ -144,8 +144,8 @@ impl Workbench {
         let raised = crate::style::tokens(cx).surface_raised;
         let shadow = crate::style::tokens(cx).shadow_float();
         Some(
-            v_flex().absolute().bottom(px(40.)).right(px(12.)).w(px(288.)).gap_2().children(self.plugins.notices.iter().map(|(_, plugin, message)| {
-                div()
+            v_flex().absolute().bottom(px(40.)).right(px(12.)).w(px(288.)).gap_2().children(self.plugins.notices.iter().map(|(id, plugin, message)| {
+                let notice = div()
                     .rounded(px(8.))
                     .border_1()
                     .border_color(theme.border)
@@ -159,7 +159,8 @@ impl Workbench {
                         let head = format!("{plugin} · ");
                         let muted = HighlightStyle { color: Some(theme.muted_foreground), ..Default::default() };
                         StyledText::new(format!("{head}{message}")).with_highlights([(0..head.len(), muted)])
-                    })
+                    });
+                crate::ui::entrance(notice, ElementId::NamedInteger("notice-in".into(), *id), 200, 6.)
             })),
         )
     }

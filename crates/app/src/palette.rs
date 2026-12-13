@@ -863,6 +863,7 @@ pub fn overlay(palette: &Option<Entity<Palette>>) -> Option<impl IntoElement + u
     let weak = palette.downgrade();
     Some(
         deferred(
+            crate::ui::backdrop_in(
             div()
                 .id("palette-backdrop")
                 .absolute()
@@ -874,12 +875,13 @@ pub fn overlay(palette: &Option<Entity<Palette>>) -> Option<impl IntoElement + u
                 .items_start()
                 .px_6()
                 .pt(px(92.))
-                .bg(gpui_kit::black().opacity(0.62))
                 .occlude()
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     weak.update(cx, |p, cx| p.close(cx)).ok();
                 })
                 .child(palette),
+            "palette-in",
+            ),
         )
         .with_priority(5),
     )

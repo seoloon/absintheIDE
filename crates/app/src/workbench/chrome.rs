@@ -12,7 +12,7 @@ use crate::welcome::mark;
 use crate::{keymap, style, windows};
 
 impl Workbench {
-    /// Minimise, maximise, close (cscl-ui `WindowControls`: 44 px wide, Lucide at stroke 2), in their island.
+    /// Minimise, maximise, close (36 × 28 buttons rounded like the title row's, Lucide at stroke 2), in their island.
     /// macOS: the room of the system's own three, which follow it.
     pub(crate) fn window_controls(window: &mut Window, cx: &mut App) -> Div {
         #[cfg(target_os = "macos")]
@@ -23,8 +23,8 @@ impl Workbench {
             }
             let last = window.use_keyed_state("traffic-lights", cx, |_, _| None);
             let place = move |room: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
-                // Three buttons of 14 px, 20 px apart, centred.
-                let at = point(room.center().x - px(27.), room.center().y - px(7.));
+                // Three buttons of 14 px, 22 px apart (as measured on screen), centred.
+                let at = point(room.center().x - px(29.), room.center().y - px(6.));
                 if *last.read(cx) != Some(at) {
                     last.update(cx, |l, _| *l = Some(at));
                     window.set_traffic_light_position(at);
@@ -44,8 +44,9 @@ impl Workbench {
             div()
                 .id(id)
                 .flex()
-                .w(px(44.))
-                .h_full()
+                .w(px(36.))
+                .h(px(28.))
+                .rounded(px(8.))
                 .items_center()
                 .justify_center()
                 .text_color(theme.muted_foreground)
@@ -56,9 +57,8 @@ impl Workbench {
         };
         let maximized = window.is_maximized();
         Self::island(cx)
-            .overflow_hidden()
-            .items_stretch()
-            .p(px(0.))
+            .px(px(4.))
+            .gap(px(2.))
             .child(control("win-min", "icons-2/minus.svg", 14., WindowControlArea::Min, absinthe_i18n::tr!("titleRow.minimize"), false))
             .child(control("win-max", "icons-2/square.svg", 12., WindowControlArea::Max, if maximized { absinthe_i18n::tr!("titleRow.restore") } else { absinthe_i18n::tr!("titleRow.maximize") }, false))
             .child(control("win-close", "icons-2/x.svg", 14., WindowControlArea::Close, absinthe_i18n::tr!("titleRow.close"), true))

@@ -17,3 +17,5 @@ strip = true
 # gpui-component with the dock skin of the design (floating, rounded panels, 36 px tabs): docs/adr/0012.
 [patch.crates-io]
 gpui-component = { path = "third_party/gpui-component" }
+# gpui-base with the same gap between split panels as between docks (render_node): docs/adr/0012.
+gpui-base = { path = "third_party/gpui-base" }

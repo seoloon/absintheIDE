@@ -18,7 +18,9 @@
 
 - **`gpui-component` est copié dans le dépôt** (`third_party/gpui-component`, Apache-2.0) avec nos correctifs : habillage des
   onglets, gouttière, barres de défilement, demande avant de fermer un onglet. Le mettre à jour, c'est reprendre ces
-  correctifs (`git log -- third_party`). `gpui-kit` et `gpui-base` viennent de crates.io, versions épinglées.
+  correctifs (`git log -- third_party`). `gpui-kit` vient de crates.io, version épinglée.
+  `gpui-base` est copié aussi (`third_party/gpui-base`) pour un seul correctif : 4 px entre deux panneaux d'un même découpage
+  (`resizable/panel.rs`).
 - **Panneaux de plugins :** plus de page web. Un panneau est une vue décrite en JSON, dessinée par l'IDE (ADR 0010, API
   inchangée pour le reste).
 - **Le CLI de Tauri reste comme empaqueteur** (`crates/app/tauri.conf.json`) : installateur NSIS, `.app`, `.dmg` et signatures

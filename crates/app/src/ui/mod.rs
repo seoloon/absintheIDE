@@ -101,7 +101,7 @@ impl Render for PlacedTip {
                 .size_full(),
             );
         let Some(size) = measured else {
-            return anchored().position(point(px(-10000.), px(-10000.))).child(body.invisible());
+            return anchored().position(point(px(-10000.), px(-10000.))).child(body.invisible().into_any_element());
         };
         let view_size = window.viewport_size();
         let (w, h, t) = (size.width, size.height, trigger);
@@ -127,7 +127,8 @@ impl Render for PlacedTip {
         let clamp = |v: Pixels, max: Pixels| v.min(max.max(px(MARGIN))).max(px(MARGIN));
         x = clamp(x, view_size.width - w - px(MARGIN));
         y = clamp(y, view_size.height - h - px(MARGIN));
-        anchored().position(point(x, y)).child(body)
+        // A short fade, so a tooltip does not blink onto the screen.
+        anchored().position(point(x, y)).child(body.with_animation("tip-in", Animation::new(std::time::Duration::from_millis(120)).with_easing(quart), |el, d| el.opacity(d)).into_any_element())
     }
 }
 
