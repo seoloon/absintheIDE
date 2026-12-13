@@ -205,7 +205,10 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, variant:
         .rounded(px(8.))
         .font_weight(FontWeight::MEDIUM)
         .map(|s| if small { s.h_8().px_3().text_size(px(12.)) } else { s.h_9().px_4().text_size(px(14.)) })
-        .child(label.into());
+        ;
+    let label: SharedString = label.into();
+    // An empty label would still take its gap beside an icon added after.
+    let base = if label.is_empty() { base } else { base.child(label) };
     let (hover_bg, fg) = (theme.list_hover, theme.foreground);
     match variant {
         Variant::Primary => {

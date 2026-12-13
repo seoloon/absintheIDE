@@ -1,121 +1,186 @@
-//! Several notes in a panel. The IDE keeps each input's text as it is typed, so every note has its own input and the
-//! plugin only stores which notes exist and which one is shown.
+//! Notes in a panel: several of them, common to all projects or of one project, with a Markdown preview.
+//! The IDE keeps each input's text as it is typed, so every note has its own input and the plugin only stores which
+//! notes exist.
 
 wit_bindgen::generate!({ world: "plugin", path: "../../../crates/plugins/wit" });
 
+use std::collections::BTreeMap;
+
 use absinthe::plugin::host;
+use absinthe_plugin_ui::{button, choice, div, input, item, list, markdown, spacer, tabs, text, view, Event, Node, Style, Styled};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 
 const KEY: &str = "book";
 const TITLE: usize = 40;
+/// The tabs: the notes common to all projects, the project's.
+const ALL: &str = "all";
+const HERE: &str = "project";
 
-#[derive(Serialize, Deserialize, Debug)]
-struct Book {
-    /// Newest first; never empty.
+#[derive(Serialize, Deserialize, Debug, Default, Clone)]
+struct Shelf {
+    /// Newest first.
     notes: Vec<u32>,
     current: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+struct Book {
+    /// The common notes under `""`, a project's under its key.
+    shelves: BTreeMap<String, Shelf>,
     /// Ids are never reused: the IDE still holds the text kept under an old one.
     next: u32,
+    /// The project's notes are shown.
+    here: bool,
+    preview: bool,
 }
 
 impl Default for Book {
     fn default() -> Self {
-        Book { notes: vec![0], current: 0, next: 1 }
+        // Note 0 is the single field of version 1.0: its text carries over.
+        Book { shelves: BTreeMap::from([(String::new(), Shelf { notes: vec![0], current: 0 })]), next: 1, here: false, preview: false }
     }
 }
 
-/// The note's input. Note 0 is the single field of version 1.0: its text carries over.
-fn input(note: u32) -> String {
+struct Words {
+    all: &'static str,
+    project: &'static str,
+    new: &'static str,
+    delete: &'static str,
+    edit: &'static str,
+    preview: &'static str,
+    write: &'static str,
+    empty: &'static str,
+    ask: &'static str,
+    unsaved: &'static str,
+}
+
+const EN: Words = Words { all: "Everywhere", project: "This project", new: "New note", delete: "Delete", edit: "Edit", preview: "Preview", write: "Write here… (Markdown)", empty: "Empty note", ask: "Delete this note?", unsaved: "The list of notes could not be saved." };
+const FR: Words = Words { all: "Partout", project: "Ce projet", new: "Nouvelle note", delete: "Supprimer", edit: "Modifier", preview: "Aperçu", write: "Écrire ici… (Markdown)", empty: "Note vide", ask: "Supprimer cette note ?", unsaved: "La liste des notes n'a pas pu être enregistrée." };
+
+/// The note's input.
+fn field(note: u32) -> String {
     if note == 0 { "text".into() } else { format!("note{note}") }
 }
 
-fn text<'a>(event: &'a Value, note: u32) -> &'a str {
-    event["values"][input(note)].as_str().unwrap_or_default()
-}
-
-fn title(text: &str) -> String {
-    let line = text.lines().map(|l| l.trim().trim_start_matches('#').trim()).find(|l| !l.is_empty()).unwrap_or("Empty note");
+fn title(text: &str, words: &Words) -> String {
+    // Without Markdown's marks.
+    let plain = |l: &str| l.trim().trim_start_matches('#').replace("**", "").replace('`', "").trim().to_string();
+    let line = text.lines().map(plain).find(|l| !l.is_empty()).unwrap_or_else(|| words.empty.into());
     match line.char_indices().nth(TITLE) {
         Some((cut, _)) => format!("{}…", &line[..cut]),
-        None => line.into(),
+        None => line,
     }
 }
 
 impl Book {
-    fn add(&mut self) {
-        self.current = self.next;
-        self.notes.insert(0, self.next);
-        self.next += 1;
+    /// The shelf shown, with at least one note.
+    fn shelf(&mut self, event: &Event) -> &mut Shelf {
+        let key = if self.here { event.context.project_key.clone() } else { String::new() };
+        let shelf = self.shelves.entry(key).or_default();
+        if shelf.notes.is_empty() {
+            shelf.notes.push(self.next);
+            shelf.current = self.next;
+            self.next += 1;
+        }
+        shelf
     }
 
-    fn delete(&mut self, note: u32) {
-        let Some(at) = self.notes.iter().position(|n| *n == note) else { return };
-        self.notes.remove(at);
-        if self.notes.is_empty() {
-            self.add();
-        } else if self.current == note {
-            self.current = self.notes[at.min(self.notes.len() - 1)];
+    fn add(&mut self, event: &Event) {
+        let note = self.next;
+        self.next += 1;
+        let shelf = self.shelf(event);
+        shelf.notes.insert(0, note);
+        shelf.current = note;
+    }
+
+    fn delete(&mut self, note: u32, event: &Event) {
+        let shelf = self.shelf(event);
+        let Some(at) = shelf.notes.iter().position(|n| *n == note) else { return };
+        shelf.notes.remove(at);
+        if shelf.current == note {
+            shelf.current = shelf.notes.get(at.min(shelf.notes.len().saturating_sub(1))).copied().unwrap_or_default();
         }
+        // The last one gone: an empty one takes its place.
+        self.shelf(event);
     }
 
     /// Applies the event; `false` when the panel stays as it is. `confirm` is asked before text is thrown away.
-    fn handle(&mut self, event: &Value, confirm: impl FnOnce(&str) -> bool) -> bool {
-        let item = || event["item"].as_str().and_then(|i| i.parse().ok()).filter(|n| self.notes.contains(n));
-        let doomed = match (event["event"].as_str(), event["id"].as_str()) {
-            (Some("open"), _) => return true,
-            (Some("click"), Some("new")) => {
+    fn handle(&mut self, event: &Event, confirm: impl FnOnce(&str) -> bool, words: &Words) -> bool {
+        let shelf = self.shelf(event).clone();
+        let item = || event.item.parse().ok().filter(|n| shelf.notes.contains(n));
+        let doomed = match (event.event.as_str(), event.id.as_str()) {
+            ("open", _) => return true,
+            ("change", "scope") => {
+                self.here = event.item == HERE;
+                self.shelf(event);
+                return true;
+            }
+            // Typing renames the note in the list.
+            ("change", _) => return true,
+            ("click", "new") => {
+                self.preview = false;
                 // An empty note is already a new one.
-                if !text(event, self.current).trim().is_empty() {
-                    self.add();
+                if !event.value(&field(shelf.current)).trim().is_empty() {
+                    self.add(event);
                 }
                 return true;
             }
-            (Some("select"), _) => match item() {
+            ("click", "preview") => {
+                self.preview = !self.preview;
+                return true;
+            }
+            ("select", "notes") => match item() {
                 Some(note) => {
-                    self.current = note;
+                    self.shelf(event).current = note;
                     return true;
                 }
                 None => return false,
             },
-            (Some("click"), Some("delete")) => self.current,
-            (Some("menu"), _) => match item() {
+            ("click", "delete") => shelf.current,
+            ("menu", "notes") => match item() {
                 Some(note) => note,
                 None => return false,
             },
             _ => return false,
         };
-        let text = text(event, doomed);
-        if text.trim().is_empty() || confirm(&title(text)) {
-            self.delete(doomed);
+        let text = event.value(&field(doomed));
+        if text.trim().is_empty() || confirm(&title(text, words)) {
+            self.delete(doomed, event);
         }
         true
     }
 
-    fn view(&self, event: &Value, error: Option<&str>) -> String {
-        let mut items = vec![
-            json!({ "type": "row", "items": [
-                { "type": "button", "id": "new", "label": "New note", "primary": true },
-                { "type": "button", "id": "delete", "label": "Delete" },
-            ] }),
-            json!({ "type": "input", "id": input(self.current), "lines": 18, "placeholder": "Write here…" }),
-        ];
-        if let Some(error) = error {
-            items.push(json!({ "type": "text", "text": error }));
+    fn view(&mut self, event: &Event, words: &Words, unsaved: bool) -> String {
+        let (here, preview) = (self.here, self.preview);
+        let shelf = self.shelf(event).clone();
+        let mut items: Vec<Node> = Vec::new();
+        if !event.context.project.is_empty() {
+            items.push(tabs("scope", [choice(ALL, words.all), choice(HERE, words.project)]).selected(if here { HERE } else { ALL }));
         }
-        if self.notes.len() > 1 {
-            let notes: Vec<Value> = self
-                .notes
-                .iter()
-                .map(|&n| {
-                    let mark = if n == self.current { "● " } else { "" };
-                    json!({ "id": n.to_string(), "label": format!("{mark}{}", title(text(event, n))), "menu": ["Delete"] })
-                })
-                .collect();
-            items.push(json!({ "type": "separator" }));
-            items.push(json!({ "type": "list", "id": "notes", "items": notes }));
+        items.push(
+            div()
+                .flex_row()
+                .items_center()
+                .gap(6.)
+                .child(button("new", words.new).icon("plus").primary())
+                .child(spacer())
+                .child(button("preview", "").icon(if preview { "pencil" } else { "eye" }).ghost().tooltip(if preview { words.edit } else { words.preview }))
+                .child(button("delete", "").icon("trash").ghost().tooltip(words.delete))
+                .into(),
+        );
+        let notes = shelf.notes.iter().map(|&n| item(n.to_string(), title(event.value(&field(n)), words)).menu([words.delete]));
+        items.push(div().max_h(160.).overflow_scroll().flex_none().child(list("notes", notes).selected(shelf.current.to_string())).into());
+        items.push(if preview {
+            markdown(event.value(&field(shelf.current)))
+        } else {
+            input(field(shelf.current)).fill().on_change().placeholder(words.write)
+        });
+        if unsaved {
+            items.push(text(words.unsaved));
         }
-        json!({ "items": items }).to_string()
+        let mut view = view(items);
+        view.style = Some(Style::default().p(10.).gap(8.));
+        view.to_json()
     }
 }
 
@@ -133,14 +198,21 @@ impl Guest for Notes {
     fn on_event(_kind: String, _path: String) {}
 
     fn on_panel_message(_panel: String, message: String) -> Option<String> {
-        let event: Value = serde_json::from_str(&message).ok()?;
-        let mut book: Book = host::storage_get(KEY).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        let confirm = |title: &str| host::pick(&format!("Delete “{title}”?"), &["Delete".into()]).is_some();
-        if !book.handle(&event, confirm) {
+        let event = Event::parse(&message)?;
+        let words = if event.context.locale == "fr" { &FR } else { &EN };
+        let stored = host::storage_get(KEY);
+        let mut book: Book = stored.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        let confirm = |title: &str| host::pick(&format!("{} “{title}”", words.ask), &[words.delete.into()]).is_some();
+        if !book.handle(&event, confirm, words) {
             return None;
         }
-        let saved = serde_json::to_string(&book).ok().and_then(|s| host::storage_set(KEY, Some(&s)).ok());
-        Some(book.view(&event, saved.is_none().then_some("The list of notes could not be saved.")))
+        // `view` may add the first note of a shelf: saved after it.
+        let shown = book.view(&event, words, false);
+        let saved = serde_json::to_string(&book).unwrap_or_default();
+        if stored.as_deref() != Some(saved.as_str()) && host::storage_set(KEY, Some(&saved)).is_err() {
+            return Some(book.view(&event, words, true));
+        }
+        Some(shown)
     }
 }
 
@@ -148,37 +220,47 @@ export!(Notes);
 
 #[cfg(test)]
 mod tests {
-    use super::{title, Book};
-    use serde_json::json;
+    use super::{title, Book, EN};
+    use absinthe_plugin_ui::Event;
+
+    fn event(json: &str) -> Event {
+        Event::parse(json).unwrap()
+    }
 
     #[test]
     fn notes_are_added_picked_and_deleted() {
         let mut book = Book::default();
-        let typed = json!({ "event": "click", "id": "new", "values": { "text": "first" } });
-        assert!(book.handle(&typed, |_| unreachable!()));
-        assert_eq!((book.notes.clone(), book.current), (vec![1, 0], 1));
+        let new = event(r#"{"event":"click","id":"new","values":{"text":"first"}}"#);
+        assert!(book.handle(&new, |_| unreachable!(), &EN));
+        assert_eq!((book.shelves[""].notes.clone(), book.shelves[""].current), (vec![1, 0], 1));
         // The new note is empty: « New note » adds no other, and deleting it asks nothing.
-        assert!(book.handle(&typed_new(), |_| unreachable!()));
-        assert_eq!(book.notes, [1, 0]);
-        assert!(book.handle(&json!({ "event": "click", "id": "delete", "values": {} }), |_| unreachable!()));
-        assert_eq!((book.notes.clone(), book.current), (vec![0], 0));
+        assert!(book.handle(&new, |_| unreachable!(), &EN));
+        assert_eq!(book.shelves[""].notes, [1, 0]);
+        assert!(book.handle(&event(r#"{"event":"click","id":"delete"}"#), |_| unreachable!(), &EN));
+        assert_eq!(book.shelves[""].notes, [0]);
         // A note with text stays when the user says no; the last one deleted leaves an empty one, under a new id.
-        let delete = json!({ "event": "menu", "id": "notes", "item": "0", "index": 0, "values": { "text": "first" } });
-        assert!(book.handle(&delete, |_| false));
-        assert_eq!(book.notes, [0]);
-        assert!(book.handle(&delete, |_| true));
-        assert_eq!((book.notes.clone(), book.current), (vec![2], 2));
-        assert!(!book.handle(&json!({ "event": "select", "item": "99" }), |_| true));
+        let delete = event(r#"{"event":"menu","id":"notes","item":"0","index":0,"values":{"text":"first"}}"#);
+        assert!(book.handle(&delete, |_| false, &EN));
+        assert_eq!(book.shelves[""].notes, [0]);
+        assert!(book.handle(&delete, |_| true, &EN));
+        assert_eq!((book.shelves[""].notes.clone(), book.shelves[""].current), (vec![2], 2));
+        assert!(!book.handle(&event(r#"{"event":"select","id":"notes","item":"99"}"#), |_| true, &EN));
     }
 
-    fn typed_new() -> serde_json::Value {
-        json!({ "event": "click", "id": "new", "values": { "text": "first" } })
+    #[test]
+    fn a_project_has_notes_of_its_own() {
+        let mut book = Book::default();
+        let here = event(r#"{"event":"change","id":"scope","item":"project","context":{"locale":"en","dark":true,"project":"p","project_key":"k"}}"#);
+        assert!(book.handle(&here, |_| true, &EN));
+        assert!(book.here);
+        assert_eq!((book.shelves["k"].notes.clone(), book.shelves[""].notes.clone()), (vec![1], vec![0]));
+        assert!(book.view(&here, &EN, false).contains(r#""id":"note1""#));
     }
 
     #[test]
     fn a_title_is_the_first_line_cut_on_a_character() {
-        assert_eq!(title("\n  # Courses\nlait"), "Courses");
-        assert_eq!(title("   "), "Empty note");
-        assert_eq!(title(&"é".repeat(50)), format!("{}…", "é".repeat(40)));
+        assert_eq!(title("\n  # **Courses** `lait`\n", &EN), "Courses lait");
+        assert_eq!(title("   ", &EN), "Empty note");
+        assert_eq!(title(&"é".repeat(50), &EN), format!("{}…", "é".repeat(40)));
     }
 }

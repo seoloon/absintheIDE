@@ -1,14 +1,15 @@
 # Writing plugins
 
 A plugin is a folder with an `absinthe-plugin.toml`. This page is the short tour; the [Plugin development
-guide](plugins-guide.md) has every field and many complete recipes. Four working examples are in `examples/plugins/`:
+guide](plugins-guide.md) has every field and many complete recipes. Five working examples are in `examples/plugins/`:
 
 | Example | Shows |
 |---|---|
 | `night-theme` | a theme, no code |
 | `lua-language` | a language, its server, a terminal command, a menu entry and a shortcut |
 | `word-count` | WebAssembly code reading the current document |
-| `notes-panel` | a panel of its own: a view, the user's input, the code's answer |
+| `notes-panel` | a panel used for real: notes per project, Markdown preview |
+| `ui-gallery` | every panel element, components and free layout |
 
 ## Manifest
 
@@ -107,44 +108,9 @@ counted). A plugin that exceeds them is stopped until *Re-enable* or the next st
 
 ## Panels
 
-A panel is drawn by the IDE, with its own components and colours, from a view your code describes in JSON. There is
-no page to ship: a panel needs only `id` and `title` (an `entry` is ignored).
-
-When the user opens the panel (*Open panel …* in the command palette), your code's `on-panel-message` receives
-`{"event":"open","values":{…}}` and answers with the view. Each later event gets an answer too: a view replaces the
-one shown, `none` leaves it as it is. `post-to-panel(panel, view)` replaces the view at any time while the panel is open.
-
-```json
-{"items": [
-  {"type": "heading", "text": "Notes"},
-  {"type": "input", "id": "text", "lines": 8, "placeholder": "Write here…"},
-  {"type": "row", "items": [{"type": "button", "id": "count", "label": "Count", "primary": true}]},
-  {"type": "text", "text": "12 words", "muted": true}
-]}
-```
-
-| Element | Fields |
-|---|---|
-| `heading` | `text` |
-| `text` | `text`, `muted` (optional) |
-| `code` | `text` (monospaced block) |
-| `input` | `id`, `value`, `placeholder`, `lines` (all but `id` optional; `lines` above 1 makes a multi-line field) |
-| `button` | `id`, `label`, `primary` (optional) |
-| `list` | `id`, `items`: `[{ "id", "label", "detail", "menu": ["label", …] }]` (`detail` and `menu` optional) |
-| `row` | `items`: elements side by side |
-| `separator` | |
-
-| Event | Sent when |
-|---|---|
-| `{"event":"click","id"}` | a button is clicked |
-| `{"event":"select","id","item"}` | a list item is clicked (`id` is the list's) |
-| `{"event":"menu","id","item","index"}` | an entry of an item's `menu` is chosen (right click on the item) |
-| `{"event":"submit","id"}` | Enter is pressed in a single-line input |
-
-Every event also carries `"values"`: the text of each input, by id. The IDE keeps what the user types, per plugin and
-panel, across restarts: an `input` without `value` shows the kept text, one with `value` replaces it. A view that
-cannot be read (unknown element or field, rows nested deeper than 8, more than 2,000 elements) shows one error
-line in the panel and is written to the plugin's log.
+A panel is described by your code and drawn by the IDE with its own GPUI: ready-made components (fields, lists,
+tables, trees, Markdown…), or a free layout of boxes styled like GPUI elements, with a canvas. The Rust crate
+`absinthe-plugin-ui` writes the views. Everything is in the guide: [Panels](plugins-guide.md#panels).
 
 ## Trying and sharing
 

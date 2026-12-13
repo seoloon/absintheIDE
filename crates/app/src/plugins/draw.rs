@@ -1,0 +1,561 @@
+//! A plugin's view drawn with the app's own components and colors (`absinthe_plugin_ui` says what each element is).
+use std::cell::Cell;
+use std::rc::Rc;
+
+use absinthe_plugins::view::{Choice, Div as Boxed, Event, Item, Length, Node, Shape, Style, TreeItem};
+use gpui_kit::assets::IconName;
+use gpui_kit::base::text::TextView;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::progress::Progress;
+use gpui_kit::component::radio::Radio;
+use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
+use gpui_kit::component::slider::Slider;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::panel::{hash, Field, PluginPanel};
+use crate::ui::menu::{self, Entry};
+use crate::ui::{button, rule_h, segment, segmented, Variant};
+
+/// What is carried by a drag: the box's `drag` text.
+#[derive(Clone)]
+struct Carried(SharedString);
+
+impl Render for Carried {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div().rounded(px(6.)).border_1().border_color(theme.border).bg(theme.background).px_2().py_1().text_size(px(12.)).child(self.0.clone())
+    }
+}
+
+/// A theme's color by name, or `#rrggbb` / `#rrggbbaa`.
+fn color(name: &str, cx: &App) -> Option<Hsla> {
+    let theme = cx.theme();
+    Some(match name {
+        "background" => theme.background,
+        "surface" => crate::style::tokens(cx).surface_raised,
+        "hover" => theme.list_hover,
+        "border" => theme.border,
+        "foreground" => theme.foreground,
+        "muted" => theme.muted_foreground,
+        "accent" => theme.primary,
+        "on-accent" => theme.title_bar,
+        "danger" => theme.danger,
+        "success" => theme.success,
+        "warning" => theme.warning,
+        other => return crate::style::hex(other),
+    })
+}
+
+fn length(l: &Length) -> Option<gpui_kit::Length> {
+    Some(match l {
+        Length::Px(v) => px(*v).into(),
+        Length::Relative(s) if s == "full" => relative(1.).into(),
+        Length::Relative(s) => relative(s.strip_suffix('%')?.trim().parse::<f32>().ok()? / 100.).into(),
+    })
+}
+
+/// `style` on `el`; what it leaves out stays.
+fn styled<E: Styled + FluentBuilder>(mut el: E, s: &Style, cx: &App) -> E {
+    match s.direction.as_deref() {
+        Some("row") => el = el.flex().flex_row(),
+        Some("column") => el = el.flex().flex_col(),
+        _ => {}
+    }
+    if let Some(columns) = s.columns {
+        el = el.grid().grid_cols(columns.clamp(1, 24));
+    }
+    let refinement = el.style();
+    if let Some(v) = s.grow {
+        refinement.flex_grow = Some(v);
+        refinement.flex_basis = Some(px(0.).into());
+    }
+    if let Some(v) = s.shrink {
+        refinement.flex_shrink = Some(if v { 1. } else { 0. });
+    }
+    el = el
+        .when(s.wrap == Some(true), |e| e.flex_wrap())
+        .when_some(s.gap, |e, v| e.gap(px(v)))
+        .when_some(s.padding, |e, v| e.p(px(v)))
+        .when_some(s.padding_x, |e, v| e.px(px(v)))
+        .when_some(s.padding_y, |e, v| e.py(px(v)))
+        .when_some(s.margin, |e, v| e.m(px(v)))
+        .when_some(s.margin_x, |e, v| e.mx(px(v)))
+        .when_some(s.margin_y, |e, v| e.my(px(v)))
+        .when_some(s.width.as_ref().and_then(length), |e, v| e.w(v))
+        .when_some(s.height.as_ref().and_then(length), |e, v| e.h(v))
+        .when_some(s.min_width.as_ref().and_then(length), |e, v| e.min_w(v))
+        .when_some(s.min_height.as_ref().and_then(length), |e, v| e.min_h(v))
+        .when_some(s.max_width.as_ref().and_then(length), |e, v| e.max_w(v))
+        .when_some(s.max_height.as_ref().and_then(length), |e, v| e.max_h(v))
+        .when_some(s.bg.as_deref().and_then(|c| color(c, cx)), |e, v| e.bg(v))
+        .when_some(s.color.as_deref().and_then(|c| color(c, cx)), |e, v| e.text_color(v))
+        .when_some(s.border_color.as_deref().and_then(|c| color(c, cx)), |e, v| e.border_color(v))
+        .when_some(s.radius, |e, v| e.rounded(px(v)))
+        .when_some(s.opacity, |e, v| e.opacity(v.clamp(0., 1.)))
+        .when_some(s.font_size, |e, v| e.text_size(px(v.clamp(6., 96.))))
+        .when_some(s.line_height, |e, v| e.line_height(px(v)))
+        .when_some(s.weight, |e, v| e.font_weight(FontWeight(v.clamp(100., 900.))))
+        .when(s.mono == Some(true), |e| e.font_family("JetBrains Mono"))
+        .when(s.italic == Some(true), |e| e.italic())
+        .when(s.underline == Some(true), |e| e.underline())
+        .when(s.strikethrough == Some(true), |e| e.line_through())
+        .when(s.truncate == Some(true), |e| e.truncate())
+        .when(s.shadow == Some(true), |e| e.shadow_md())
+        .when(s.position.as_deref() == Some("absolute"), |e| e.absolute())
+        .when_some(s.top, |e, v| e.top(px(v)))
+        .when_some(s.left, |e, v| e.left(px(v)))
+        .when_some(s.right, |e, v| e.right(px(v)))
+        .when_some(s.bottom, |e, v| e.bottom(px(v)));
+    if let Some(width) = s.border {
+        let width: AbsoluteLength = px(width.clamp(0., 32.)).into();
+        let edges = &mut el.style().border_widths;
+        (edges.top, edges.right, edges.bottom, edges.left) = (Some(width), Some(width), Some(width), Some(width));
+    }
+    match s.align.as_deref() {
+        Some("start") => el.style().align_items = Some(AlignItems::FlexStart),
+        Some("center") => el.style().align_items = Some(AlignItems::Center),
+        Some("end") => el.style().align_items = Some(AlignItems::FlexEnd),
+        Some("stretch") => el.style().align_items = Some(AlignItems::Stretch),
+        Some("baseline") => el.style().align_items = Some(AlignItems::Baseline),
+        _ => {}
+    }
+    match s.justify.as_deref() {
+        Some("start") => el.style().justify_content = Some(JustifyContent::Start),
+        Some("center") => el.style().justify_content = Some(JustifyContent::Center),
+        Some("end") => el.style().justify_content = Some(JustifyContent::End),
+        Some("between") => el.style().justify_content = Some(JustifyContent::SpaceBetween),
+        Some("around") => el.style().justify_content = Some(JustifyContent::SpaceAround),
+        _ => {}
+    }
+    match s.cursor.as_deref() {
+        Some("pointer") => el.style().mouse_cursor = Some(CursorStyle::PointingHand),
+        Some("text") => el.style().mouse_cursor = Some(CursorStyle::IBeam),
+        Some("grab") => el.style().mouse_cursor = Some(CursorStyle::OpenHand),
+        _ => {}
+    }
+    el
+}
+
+fn icon(name: &str, size: f32, color: Hsla) -> Option<Svg> {
+    crate::icons::tabler(name).map(|_| svg().path(format!("tabler/{name}.svg")).size(px(size)).flex_shrink_0().text_color(color))
+}
+
+impl PluginPanel {
+    /// The whole view: by default a scrolling column, which its `style` may change.
+    pub(super) fn draw(&self, cx: &mut Context<Self>) -> AnyElement {
+        let style = self.view.style.clone().unwrap_or_default();
+        let mut at = 0;
+        let nodes: Vec<AnyElement> = self.view.items.iter().map(|n| self.node(n, &mut at, false, cx)).collect();
+        let root = v_flex().id("plugin-panel").flex_1().min_h_0().w_full().p_4().gap_3();
+        let root = if style.overflow.as_deref() == Some("hidden") { root.overflow_hidden() } else { root.overflow_y_scroll() };
+        styled(root, &style, cx).children(nodes).into_any_element()
+    }
+
+    /// `n`; `at` numbers the elements, `in_row`: side by side with others.
+    fn node(&self, n: &Node, at: &mut usize, in_row: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        *at += 1;
+        let key = *at;
+        match n {
+            Node::Div(d) => self.boxed(d, key, at, cx),
+            Node::Heading { text } => div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).child(text.clone()).into_any_element(),
+            Node::Text { text, muted } => div().when(*muted, |s| s.text_color(theme.muted_foreground)).child(text.clone()).into_any_element(),
+            Node::Code { text, language: None } => div()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(theme.border)
+                .bg(crate::style::tokens(cx).surface_raised)
+                .p_2()
+                .font_family("JetBrains Mono")
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .child(text.clone())
+                .into_any_element(),
+            Node::Code { text, language: Some(language) } => {
+                // A fence longer than any the text holds.
+                let fence = "`".repeat(text.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
+                let language: String = language.chars().filter(|c| c.is_alphanumeric() || "-+#".contains(*c)).collect();
+                TextView::markdown(("plugin-code", key), format!("{fence}{language}\n{text}\n{fence}")).text_size(px(12.)).into_any_element()
+            }
+            Node::Markdown { text } => TextView::markdown(("plugin-markdown", key), text.clone()).selectable(true).text_size(px(13.)).into_any_element(),
+            Node::Input { id, fill, .. } => {
+                let frame = div().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).px_2().text_size(px(13.));
+                // In a row it takes what the others leave.
+                let frame = if in_row { frame.flex_1().min_w(px(140.)) } else { frame.w_full() };
+                match self.fields.get(id) {
+                    Some(Field::Line(s)) => frame.h(px(30.)).flex().items_center().child(Input::new(s).appearance(false).px_0()).into_any_element(),
+                    Some(Field::Lines(s, _)) if *fill => frame.flex_1().min_h(px(80.)).py(px(6.)).child(Textarea::new(s).appearance(false).small().h(relative(1.))).into_any_element(),
+                    Some(Field::Lines(s, _)) => frame.py(px(6.)).child(Textarea::new(s).appearance(false).small()).into_any_element(),
+                    None => frame.into_any_element(),
+                }
+            }
+            Node::Button { id, label, primary, danger, ghost, disabled, icon: name, tooltip } => {
+                let (variant, tint) = if *primary {
+                    (Variant::Primary, theme.title_bar)
+                } else if *danger {
+                    (Variant::Destructive, theme.danger)
+                } else if *ghost {
+                    (Variant::Ghost, theme.muted_foreground)
+                } else {
+                    (Variant::Secondary, theme.foreground)
+                };
+                let id = id.clone();
+                button(("plugin-button", key), "", variant, true, cx)
+                    .when_some(name.as_deref().and_then(|n| icon(n, 15., tint)), |b, i| b.child(i))
+                    .when(!label.is_empty(), |b| b.child(label.clone()))
+                    .when(label.is_empty(), |b| b.px_2())
+                    .when_some(tooltip.clone(), |b, t| b.tooltip(move |window, cx| Tooltip::new(t.clone()).build(window, cx)))
+                    .map(|b| if *disabled { b.opacity(0.5) } else { b.on_click(cx.listener(move |this, _, window, cx| this.send(Event::new("click", id.clone()), window, cx))) })
+                    .into_any_element()
+            }
+            Node::Checkbox { id, label, .. } => {
+                let (id, on) = (id.clone(), self.values.get(id).is_some_and(|v| v == "true"));
+                Checkbox::new(("plugin-check", key)).label(label.clone()).checked(on).on_click(cx.listener(move |this, checked: &bool, window, cx| this.choose(&id, checked.to_string(), window, cx))).into_any_element()
+            }
+            Node::Switch { id, label, .. } => {
+                let (id, on) = (id.clone(), self.values.get(id).is_some_and(|v| v == "true"));
+                Switch::new(("plugin-switch", key)).label(label.clone()).checked(on).on_click(cx.listener(move |this, checked: &bool, window, cx| this.choose(&id, checked.to_string(), window, cx))).into_any_element()
+            }
+            Node::Radio { id, options, .. } => v_flex()
+                .gap_1()
+                .children(options.iter().enumerate().map(|(i, o)| {
+                    let (id, value) = (id.clone(), o.id.clone());
+                    Radio::new(("plugin-radio", key * 10_000 + i))
+                        .label(o.label.clone())
+                        .checked(self.values.get(&id) == Some(&o.id))
+                        .on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
+                }))
+                .into_any_element(),
+            Node::Select { id, options, placeholder, .. } => self.select(id, options, placeholder.as_deref().unwrap_or_default(), key, cx),
+            Node::Tabs { id, options, .. } => {
+                // The first one until another is chosen.
+                let chosen = self.values.get(id).filter(|v| options.iter().any(|o| o.id == **v)).or_else(|| options.first().map(|o| &o.id));
+                segmented(cx)
+                    .children(options.iter().enumerate().map(|(i, o)| {
+                        let (id, value) = (id.clone(), o.id.clone());
+                        segment(("plugin-tab", key * 10_000 + i), o.label.clone(), chosen == Some(&o.id), cx).on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
+                    }))
+                    .into_any_element()
+            }
+            Node::Slider { id, .. } => div().when(in_row, |d| d.flex_1().min_w(px(120.))).when(!in_row, |d| d.w_full()).py_1().children(self.sliders.get(id).map(|s| Slider::new(&s.state))).into_any_element(),
+            Node::List { id, items, .. } => v_flex().w_full().children(items.iter().enumerate().map(|(i, item)| self.list_item(id, item, key * 10_000 + i, cx))).into_any_element(),
+            Node::Table { id, columns, rows, .. } => {
+                let cells = |cells: &[String]| (0..columns.len()).map(|i| div().flex_1().min_w_0().px_2().py_1().truncate().child(cells.get(i).cloned().unwrap_or_default())).collect::<Vec<_>>();
+                v_flex()
+                    .w_full()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_size(px(12.))
+                    .child(h_flex().w_full().bg(crate::style::tokens(cx).surface_raised).font_weight(FontWeight::SEMIBOLD).children(cells(columns)))
+                    .children(rows.iter().enumerate().map(|(i, r)| {
+                        let (table, row) = (id.clone(), r.id.clone());
+                        let (hover, on) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
+                        h_flex()
+                            .id(("plugin-row", key * 10_000 + i))
+                            .w_full()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .hover(move |s| s.bg(hover))
+                            .when(self.values.get(id) == Some(&r.id), |s| s.bg(on))
+                            .children(cells(&r.cells))
+                            .on_click(cx.listener(move |this, _, window, cx| this.pick(&table, &row, window, cx)))
+                    }))
+                    .into_any_element()
+            }
+            Node::Tree { id, items, .. } => {
+                let mut rows = Vec::new();
+                self.tree(id, items, 0, key, &mut rows, cx);
+                v_flex().w_full().children(rows).into_any_element()
+            }
+            Node::Progress { value } => Progress::new(("plugin-progress", key)).value(value.clamp(0., 100.)).into_any_element(),
+            Node::Badge { text, color: c } => {
+                let tint = c.as_deref().and_then(|c| color(c, cx)).unwrap_or(theme.primary);
+                div().flex_shrink_0().rounded(px(8.)).bg(tint.opacity(0.15)).text_color(tint).px_2().text_size(px(11.)).line_height(px(18.)).child(text.clone()).into_any_element()
+            }
+            Node::Icon { name, size, color: c } => {
+                let tint = c.as_deref().and_then(|c| color(c, cx)).unwrap_or(theme.foreground);
+                icon(name, size.unwrap_or(16.).clamp(8., 256.), tint).map_or_else(|| div().into_any_element(), IntoElement::into_any_element)
+            }
+            Node::Image { data, width, height, .. } => match self.images.get(&hash(data)) {
+                Some(image) => img(image.clone()).max_w_full().when_some(*width, |i, v| i.w(px(v))).when_some(*height, |i, v| i.h(px(v))).into_any_element(),
+                None => div().into_any_element(),
+            },
+            Node::Split { id, vertical, sizes, items } => {
+                let name = SharedString::from(format!("plugin-split-{id}"));
+                let group = if *vertical { v_resizable(name) } else { h_resizable(name) };
+                let panels: Vec<_> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| {
+                        let inner = v_flex().id(("plugin-side", key * 10_000 + i)).size_full().overflow_y_scroll().p_2().gap_2().child(self.node(n, at, false, cx));
+                        let panel = resizable_panel().child(inner);
+                        match sizes.get(i) {
+                            Some(v) if *v > 0. => panel.size(px(*v)),
+                            _ => panel,
+                        }
+                    })
+                    .collect();
+                div().w_full().flex_1().min_h(px(200.)).child(group.children(panels)).into_any_element()
+            }
+            Node::Canvas { id, width, height, shapes, pointer } => self.canvas(id, size(px(*width), px(*height)), shapes, *pointer, cx),
+            Node::Row { items } => h_flex().w_full().flex_wrap().items_center().gap(px(6.)).children(items.iter().map(|n| self.node(n, at, true, cx))).into_any_element(),
+            Node::Column { items } => v_flex().when(in_row, |d| d.flex_1().min_w_0()).gap_2().children(items.iter().map(|n| self.node(n, at, false, cx))).into_any_element(),
+            Node::Spacer => div().flex_1().into_any_element(),
+            Node::Separator => rule_h(0., cx).w_full().into_any_element(),
+        }
+    }
+
+    /// A free box: its style, then what it answers to.
+    fn boxed(&self, d: &Boxed, key: usize, at: &mut usize, cx: &mut Context<Self>) -> AnyElement {
+        let in_row = d.style.direction.as_deref() == Some("row");
+        let children: Vec<AnyElement> = d.items.iter().map(|n| self.node(n, at, in_row, cx)).collect();
+        let base = div().id(("plugin-box", key)).flex().flex_col();
+        let mut el = styled(base, &d.style, cx);
+        el = match d.style.overflow.as_deref() {
+            Some("scroll") => el.overflow_scroll(),
+            Some("hidden") => el.overflow_hidden(),
+            _ => el,
+        };
+        if let Some(hover) = d.hover.clone() {
+            let bg = hover.bg.as_deref().and_then(|c| color(c, cx));
+            let fg = hover.color.as_deref().and_then(|c| color(c, cx));
+            let border = hover.border_color.as_deref().and_then(|c| color(c, cx));
+            el = el.hover(move |mut s| {
+                if let Some(c) = bg {
+                    s = s.bg(c);
+                }
+                if let Some(c) = fg {
+                    s = s.text_color(c);
+                }
+                if let Some(c) = border {
+                    s = s.border_color(c);
+                }
+                if let Some(v) = hover.opacity {
+                    s = s.opacity(v);
+                }
+                if hover.underline == Some(true) {
+                    s = s.underline();
+                }
+                s
+            });
+        }
+        if let Some(text) = d.tooltip.clone() {
+            el = el.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
+        }
+        if let Some(carried) = d.drag.clone() {
+            el = el.on_drag(Carried(carried.into()), |carried, _, _, cx| cx.new(|_| carried.clone()));
+        }
+        let Some(id) = d.id.clone() else { return el.children(children).into_any_element() };
+        if d.click {
+            let id = id.clone();
+            el = el.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.send(Event::new("click", id.clone()), window, cx);
+            }));
+        }
+        if d.drop {
+            let id = id.clone();
+            let over = cx.theme().list_hover;
+            el = el.drag_over::<Carried>(move |s, _, _, _| s.bg(over)).on_drop(cx.listener(move |this, carried: &Carried, window, cx| {
+                cx.stop_propagation();
+                this.send(Event::new("drop", id.clone()).item(carried.0.to_string()), window, cx);
+            }));
+        }
+        if let Some(focus) = self.focuses.get(&id).filter(|_| !d.keys.is_empty()) {
+            let keys: Vec<(Keystroke, String)> = d.keys.iter().filter_map(|k| Some((Keystroke::parse_with_os(k, if crate::keymap::MAC { OperatingSystem::Mac } else { OperatingSystem::Windows }).ok()?, k.clone()))).collect();
+            let (id, clicked) = (id.clone(), focus.clone());
+            el = el
+                .track_focus(focus)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&clicked, cx))
+                .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                    let pressed = &ev.keystroke;
+                    let Some((_, name)) = keys.iter().find(|(k, _)| k.key == pressed.key && k.modifiers == pressed.modifiers) else { return };
+                    cx.stop_propagation();
+                    let mut event = Event::new("key", id.clone());
+                    event.key = name.clone();
+                    this.send(event, window, cx);
+                }));
+        }
+        if !d.menu.is_empty() {
+            let (id, labels) = (id.clone(), d.menu.clone());
+            el = el.on_mouse_down(MouseButton::Right, cx.listener(move |_, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                Self::entries(&id, "", &labels, e.position, window, cx);
+            }));
+        }
+        el.children(children).into_any_element()
+    }
+
+    /// The right-click menu of `item` of element `id`: each entry sends `menu`.
+    fn entries(id: &str, item: &str, labels: &[String], at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        let entries = labels
+            .iter()
+            .take(30)
+            .enumerate()
+            .map(|(index, label)| {
+                let (me, id, item) = (me.clone(), id.to_string(), item.to_string());
+                Entry::item(label.clone(), move |window, cx| {
+                    let mut event = Event::new("menu", id.clone()).item(item.clone());
+                    event.index = Some(index);
+                    drop(me.update(cx, |p, cx| p.send(event, window, cx)))
+                })
+                .icon(IconName::Package)
+            })
+            .collect();
+        menu::show(entries, at, false, window, cx);
+    }
+
+    /// An item of a list, a table or a tree chosen.
+    fn pick(&mut self, id: &str, item: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.keep(id, item.to_string());
+        self.send(Event::new("select", id).item(item), window, cx);
+        cx.notify();
+    }
+
+    fn select(&self, id: &str, options: &[Choice], placeholder: &str, key: usize, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = self.values.get(id).and_then(|v| options.iter().find(|o| o.id == *v));
+        let label = chosen.map_or_else(|| placeholder.to_string(), |o| o.label.clone());
+        let trigger = button(("plugin-select", key), "", Variant::Secondary, true, cx).child(label).children(icon("chevron-down", 14., cx.theme().muted_foreground));
+        let (me, id, options, chosen) = (cx.entity().downgrade(), id.to_string(), options.to_vec(), chosen.map(|o| o.id.clone()));
+        menu::dropdown(trigger, false, move |_, _| {
+            options
+                .iter()
+                .map(|o| {
+                    let (me, id, value) = (me.clone(), id.clone(), o.id.clone());
+                    Entry::check(o.label.clone(), chosen.as_ref() == Some(&o.id), move |window, cx| drop(me.update(cx, |p, cx| p.choose(&id, value.clone(), window, cx))))
+                })
+                .collect()
+        })
+        .into_any_element()
+    }
+
+    fn list_item(&self, list: &str, item: &Item, key: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (select_list, select_item) = (list.to_string(), item.id.clone());
+        let (menu_list, menu_item, labels) = (list.to_string(), item.id.clone(), item.menu.clone());
+        let on = self.values.get(list) == Some(&item.id);
+        let (hover, chosen) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
+        h_flex()
+            .id(("plugin-item", key))
+            .w_full()
+            .min_h(px(26.))
+            .items_center()
+            .gap_2()
+            .rounded(px(6.))
+            .px_2()
+            .hover(move |s| s.bg(hover))
+            .when(on, |s| s.bg(chosen))
+            .children(item.icon.as_deref().and_then(|n| icon(n, 14., theme.muted_foreground)))
+            .child(div().min_w_0().truncate().child(item.label.clone()))
+            .children(item.detail.clone().map(|d| div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(theme.muted_foreground).child(d)))
+            .on_click(cx.listener(move |this, _, window, cx| this.pick(&select_list, &select_item, window, cx)))
+            .when(!labels.is_empty(), |s| {
+                s.on_mouse_down(MouseButton::Right, cx.listener(move |_, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    Self::entries(&menu_list, &menu_item, &labels, e.position, window, cx);
+                }))
+            })
+            .into_any_element()
+    }
+
+    fn tree(&self, id: &str, items: &[TreeItem], depth: usize, key: usize, rows: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
+        let theme = cx.theme().clone();
+        let (hover, chosen) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
+        for t in items {
+            let (tree, item) = (id.to_string(), t.id.clone());
+            let chevron = (!t.children.is_empty()).then_some(if t.open { "chevron-down" } else { "chevron-right" });
+            rows.push(
+                h_flex()
+                    .id(("plugin-leaf", key * 10_000 + rows.len()))
+                    .w_full()
+                    .h(px(24.))
+                    .items_center()
+                    .gap_1()
+                    .rounded(px(6.))
+                    .pl(px(6. + 14. * depth as f32))
+                    .hover(move |s| s.bg(hover))
+                    .when(self.values.get(id) == Some(&t.id), |s| s.bg(chosen))
+                    .child(div().w(px(14.)).flex_shrink_0().children(chevron.and_then(|c| icon(c, 14., theme.muted_foreground))))
+                    .children(t.icon.as_deref().and_then(|n| icon(n, 14., theme.muted_foreground)))
+                    .child(div().min_w_0().truncate().child(t.label.clone()))
+                    .on_click(cx.listener(move |this, _, window, cx| this.pick(&tree, &item, window, cx)))
+                    .into_any_element(),
+            );
+            if t.open {
+                self.tree(id, &t.children, depth + 1, key, rows, cx);
+            }
+        }
+    }
+
+    /// The shapes painted, the texts laid over them.
+    fn canvas(&self, id: &str, extent: Size<Pixels>, shapes: &[Shape], pointer: bool, cx: &mut Context<Self>) -> AnyElement {
+        let bounds: Rc<Cell<Bounds<Pixels>>> = self.canvases.get(id).cloned().unwrap_or_default();
+        let painted: Vec<(Shape, Hsla)> = shapes
+            .iter()
+            .filter_map(|s| {
+                let (Shape::Rect { color: c, .. } | Shape::Circle { color: c, .. } | Shape::Path { color: c, .. } | Shape::Text { color: c, .. }) = s;
+                Some((s.clone(), color(c, cx)?))
+            })
+            .collect();
+        let texts: Vec<Div> = painted
+            .iter()
+            .filter_map(|(s, c)| match s {
+                Shape::Text { x, y, text, size, .. } => Some(div().absolute().left(px(*x)).top(px(*y)).whitespace_nowrap().text_color(*c).text_size(px(size.unwrap_or(12.).clamp(6., 96.))).child(text.clone())),
+                _ => None,
+            })
+            .collect();
+        let seen = bounds.clone();
+        let drawing = gpui_kit::canvas(
+            move |b, _, _| seen.set(b),
+            move |b, _, window, _| {
+                let p = |x: f32, y: f32| b.origin + point(px(x), px(y));
+                for (shape, tint) in &painted {
+                    match shape {
+                        Shape::Rect { x, y, w, h, radius, .. } => window.paint_quad(fill(Bounds::new(p(*x, *y), size(px(*w), px(*h))), *tint).corner_radii(px(*radius))),
+                        Shape::Circle { x, y, r, .. } => window.paint_quad(fill(Bounds::new(p(x - r, y - r), size(px(2. * r), px(2. * r))), *tint).corner_radii(px(*r))),
+                        Shape::Path { points, width, closed, .. } => {
+                            let Some(((x, y), rest)) = points.split_first() else { continue };
+                            let mut path = if *closed { PathBuilder::fill() } else { PathBuilder::stroke(px(width.unwrap_or(1.))) };
+                            path.move_to(p(*x, *y));
+                            rest.iter().for_each(|(x, y)| path.line_to(p(*x, *y)));
+                            if let Ok(path) = path.build() {
+                                window.paint_path(path, *tint);
+                            }
+                        }
+                        Shape::Text { .. } => {}
+                    }
+                }
+            },
+        )
+        .size_full();
+        let mut frame = div().id(SharedString::from(format!("plugin-canvas-{id}"))).relative().flex_shrink_0().w(extent.width).h(extent.height).overflow_hidden().child(drawing).children(texts);
+        if pointer {
+            let send = |name: &'static str| {
+                let (id, bounds) = (id.to_string(), bounds.clone());
+                move |this: &mut Self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>| {
+                    let from = position - bounds.get().origin;
+                    let mut event = Event::new("pointer", id.clone()).item(name);
+                    event.at = Some((f32::from(from.x), f32::from(from.y)));
+                    this.send(event, window, cx);
+                }
+            };
+            let (down, moved, up) = (send("down"), send("move"), send("up"));
+            frame = frame
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| down(this, e.position, window, cx)))
+                .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
+                    if e.pressed_button == Some(MouseButton::Left) {
+                        moved(this, e.position, window, cx);
+                    }
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| up(this, e.position, window, cx)));
+        }
+        frame.into_any_element()
+    }
+}

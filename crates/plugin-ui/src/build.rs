@@ -1,0 +1,284 @@
+//! Short ways to write a view. Components are [`Node`]s; [`Div`] is built apart, then `.into()`.
+use super::*;
+
+pub fn div() -> Div {
+    Div::default()
+}
+
+impl Div {
+    pub fn id(mut self, id: impl Into<String>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+    pub fn child(mut self, child: impl Into<Node>) -> Self {
+        self.items.push(child.into());
+        self
+    }
+    pub fn children(mut self, children: impl IntoIterator<Item = Node>) -> Self {
+        self.items.extend(children);
+        self
+    }
+    pub fn hover(mut self, style: impl FnOnce(Style) -> Style) -> Self {
+        self.hover = Some(style(Style::default()));
+        self
+    }
+    pub fn on_click(mut self) -> Self {
+        self.click = true;
+        self
+    }
+    pub fn on_keys<'a>(mut self, keys: impl IntoIterator<Item = &'a str>) -> Self {
+        self.keys = keys.into_iter().map(Into::into).collect();
+        self
+    }
+    pub fn context_menu<'a>(mut self, entries: impl IntoIterator<Item = &'a str>) -> Self {
+        self.menu = entries.into_iter().map(Into::into).collect();
+        self
+    }
+    pub fn draggable(mut self, carried: impl Into<String>) -> Self {
+        self.drag = Some(carried.into());
+        self
+    }
+    pub fn on_drop(mut self) -> Self {
+        self.drop = true;
+        self
+    }
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+}
+
+impl From<Div> for Node {
+    fn from(d: Div) -> Node {
+        Node::Div(Box::new(d))
+    }
+}
+
+pub fn heading(text: impl Into<String>) -> Node {
+    Node::Heading { text: text.into() }
+}
+pub fn text(text: impl Into<String>) -> Node {
+    Node::Text { text: text.into(), muted: false }
+}
+pub fn code(text: impl Into<String>) -> Node {
+    Node::Code { text: text.into(), language: None }
+}
+pub fn markdown(text: impl Into<String>) -> Node {
+    Node::Markdown { text: text.into() }
+}
+pub fn input(id: impl Into<String>) -> Node {
+    Node::Input { id: id.into(), value: None, placeholder: None, lines: None, fill: false, change: false }
+}
+pub fn button(id: impl Into<String>, label: impl Into<String>) -> Node {
+    Node::Button { id: id.into(), label: label.into(), primary: false, danger: false, ghost: false, disabled: false, icon: None, tooltip: None }
+}
+pub fn checkbox(id: impl Into<String>, label: impl Into<String>) -> Node {
+    Node::Checkbox { id: id.into(), label: label.into(), checked: None }
+}
+pub fn switch(id: impl Into<String>, label: impl Into<String>) -> Node {
+    Node::Switch { id: id.into(), label: label.into(), checked: None }
+}
+pub fn choice(id: impl Into<String>, label: impl Into<String>) -> Choice {
+    Choice { id: id.into(), label: label.into() }
+}
+pub fn radio(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -> Node {
+    Node::Radio { id: id.into(), options: options.into_iter().collect(), selected: None }
+}
+pub fn select(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -> Node {
+    Node::Select { id: id.into(), options: options.into_iter().collect(), selected: None, placeholder: None }
+}
+pub fn tabs(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -> Node {
+    Node::Tabs { id: id.into(), options: options.into_iter().collect(), selected: None }
+}
+pub fn slider(id: impl Into<String>, min: f32, max: f32) -> Node {
+    Node::Slider { id: id.into(), min, max, step: None, value: None }
+}
+pub fn item(id: impl Into<String>, label: impl Into<String>) -> Item {
+    Item { id: id.into(), label: label.into(), ..Item::default() }
+}
+impl Item {
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+    pub fn icon(mut self, name: impl Into<String>) -> Self {
+        self.icon = Some(name.into());
+        self
+    }
+    pub fn menu<'a>(mut self, entries: impl IntoIterator<Item = &'a str>) -> Self {
+        self.menu = entries.into_iter().map(Into::into).collect();
+        self
+    }
+}
+pub fn list(id: impl Into<String>, items: impl IntoIterator<Item = Item>) -> Node {
+    Node::List { id: id.into(), items: items.into_iter().collect(), selected: None }
+}
+pub fn table<'a>(id: impl Into<String>, columns: impl IntoIterator<Item = &'a str>, rows: impl IntoIterator<Item = TableRow>) -> Node {
+    Node::Table { id: id.into(), columns: columns.into_iter().map(Into::into).collect(), rows: rows.into_iter().collect(), selected: None }
+}
+pub fn tree(id: impl Into<String>, items: impl IntoIterator<Item = TreeItem>) -> Node {
+    Node::Tree { id: id.into(), items: items.into_iter().collect(), selected: None }
+}
+pub fn progress(value: f32) -> Node {
+    Node::Progress { value }
+}
+pub fn badge(text: impl Into<String>) -> Node {
+    Node::Badge { text: text.into(), color: None }
+}
+pub fn icon(name: impl Into<String>) -> Node {
+    Node::Icon { name: name.into(), size: None, color: None }
+}
+pub fn image(data: impl Into<String>, format: impl Into<String>) -> Node {
+    Node::Image { data: data.into(), format: format.into(), width: None, height: None }
+}
+pub fn split(id: impl Into<String>, items: impl IntoIterator<Item = Node>) -> Node {
+    Node::Split { id: id.into(), vertical: false, sizes: Vec::new(), items: items.into_iter().collect() }
+}
+pub fn canvas(id: impl Into<String>, width: f32, height: f32, shapes: impl IntoIterator<Item = Shape>) -> Node {
+    Node::Canvas { id: id.into(), width, height, shapes: shapes.into_iter().collect(), pointer: false }
+}
+pub fn row(items: impl IntoIterator<Item = Node>) -> Node {
+    Node::Row { items: items.into_iter().collect() }
+}
+pub fn column(items: impl IntoIterator<Item = Node>) -> Node {
+    Node::Column { items: items.into_iter().collect() }
+}
+pub fn spacer() -> Node {
+    Node::Spacer
+}
+pub fn separator() -> Node {
+    Node::Separator
+}
+
+/// The options of one component. Each does nothing on a component that has no such option.
+impl Node {
+    pub fn muted(mut self) -> Self {
+        if let Node::Text { muted, .. } = &mut self {
+            *muted = true;
+        }
+        self
+    }
+    pub fn language(mut self, name: impl Into<String>) -> Self {
+        if let Node::Code { language, .. } = &mut self {
+            *language = Some(name.into());
+        }
+        self
+    }
+    pub fn value(mut self, v: impl Into<String>) -> Self {
+        if let Node::Input { value, .. } = &mut self {
+            *value = Some(v.into());
+        }
+        self
+    }
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        if let Node::Input { placeholder, .. } | Node::Select { placeholder, .. } = &mut self {
+            *placeholder = Some(text.into());
+        }
+        self
+    }
+    pub fn lines(mut self, n: u32) -> Self {
+        if let Node::Input { lines, .. } = &mut self {
+            *lines = Some(n);
+        }
+        self
+    }
+    pub fn fill(mut self) -> Self {
+        if let Node::Input { fill, .. } = &mut self {
+            *fill = true;
+        }
+        self
+    }
+    pub fn on_change(mut self) -> Self {
+        if let Node::Input { change, .. } = &mut self {
+            *change = true;
+        }
+        self
+    }
+    pub fn primary(mut self) -> Self {
+        if let Node::Button { primary, .. } = &mut self {
+            *primary = true;
+        }
+        self
+    }
+    pub fn danger(mut self) -> Self {
+        if let Node::Button { danger, .. } = &mut self {
+            *danger = true;
+        }
+        self
+    }
+    pub fn ghost(mut self) -> Self {
+        if let Node::Button { ghost, .. } = &mut self {
+            *ghost = true;
+        }
+        self
+    }
+    pub fn disabled(mut self, is: bool) -> Self {
+        if let Node::Button { disabled, .. } = &mut self {
+            *disabled = is;
+        }
+        self
+    }
+    pub fn icon(mut self, name: impl Into<String>) -> Self {
+        if let Node::Button { icon, .. } = &mut self {
+            *icon = Some(name.into());
+        }
+        self
+    }
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        if let Node::Button { tooltip, .. } = &mut self {
+            *tooltip = Some(text.into());
+        }
+        self
+    }
+    pub fn checked(mut self, is: bool) -> Self {
+        if let Node::Checkbox { checked, .. } | Node::Switch { checked, .. } = &mut self {
+            *checked = Some(is);
+        }
+        self
+    }
+    pub fn selected(mut self, id: impl Into<String>) -> Self {
+        if let Node::Radio { selected, .. } | Node::Select { selected, .. } | Node::Tabs { selected, .. } | Node::List { selected, .. } | Node::Table { selected, .. } | Node::Tree { selected, .. } = &mut self {
+            *selected = Some(id.into());
+        }
+        self
+    }
+    pub fn color(mut self, c: impl Into<String>) -> Self {
+        if let Node::Badge { color, .. } | Node::Icon { color, .. } = &mut self {
+            *color = Some(c.into());
+        }
+        self
+    }
+    pub fn vertical(mut self) -> Self {
+        if let Node::Split { vertical, .. } = &mut self {
+            *vertical = true;
+        }
+        self
+    }
+    pub fn sizes(mut self, px: impl IntoIterator<Item = f32>) -> Self {
+        if let Node::Split { sizes, .. } = &mut self {
+            *sizes = px.into_iter().collect();
+        }
+        self
+    }
+    /// A canvas that sends `pointer` events.
+    pub fn pointer(mut self) -> Self {
+        if let Node::Canvas { pointer, .. } = &mut self {
+            *pointer = true;
+        }
+        self
+    }
+    /// A step of a slider.
+    pub fn step(mut self, s: f32) -> Self {
+        if let Node::Slider { step, .. } = &mut self {
+            *step = Some(s);
+        }
+        self
+    }
+    /// A slider's value.
+    pub fn at(mut self, v: f32) -> Self {
+        if let Node::Slider { value, .. } = &mut self {
+            *value = Some(v);
+        }
+        self
+    }
+}

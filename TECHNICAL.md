@@ -32,6 +32,7 @@ crates/
   agents/     ACP client, session manager, session copies, proposals, MCP, journal
   db/ docker/ remote/   databases, Docker engine, projects over SSH
   plugins/    plugin packages, permissions, WebAssembly host, signed indexes
+  plugin-ui/  the elements of a plugin's panel, shared by the IDE and the plugins (ADR 0013)
   i18n/       the messages of `locales/` for Rust
 locales/      English and French messages
 servers/      manifest of the language servers and tools shipped with the app, with pinned versions and SHA-256

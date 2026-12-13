@@ -30,7 +30,7 @@ Start with the lowest row that does the job: no code means nothing to build, not
 | run a program on the current file (run, test, lint, build) | a terminal command + menu + shortcut | no |
 | debug a language | `[[debugger]]` (a DAP adapter) | no |
 | read or change the open document, call an API, keep state, react to saving | WebAssembly code | yes |
-| show your own side panel | a panel (declarative view, answered by code) | yes |
+| show your own side panel | a panel (described by code, drawn by the IDE) | yes |
 
 ## Anatomy of a plugin
 
@@ -638,51 +638,143 @@ The IDE lists the dependencies when the user installs and installs them in order
 
 ## Panels
 
-A panel is a side panel drawn by the IDE with its own components, from a view your code describes in JSON. There is
-no page to ship: declare `panels = [{ id = "main", title = "Hello" }]` and the code answers.
+A panel is a side panel of your own. Your code **describes** it, the IDE **draws** it with its own GPUI, and sends your
+code what the user does. Nothing of yours runs in the interface, so the sandbox and the permissions stay whole, and
+there is no page to ship: declare `panels = [{ id = "main", title = "Hello" }]` and answer.
 
-- When the user opens it (*Open panel …* in the command palette), `on-panel-message` receives
-  `{"event":"open","values":{…}}` and returns the view.
-- Every later event gets an answer: a view replaces the one shown, `none` leaves it as it is.
+There are two ways to fill it, mixed freely in the same view:
+
+- **ready-made components** (fields, choices, lists, tables, trees, Markdown…), already in the IDE's look;
+- **free layout**: boxes styled like GPUI elements, and a canvas to draw on.
+
+A view is JSON. In Rust, the crate `absinthe-plugin-ui` writes it for you, with GPUI's way of naming things:
+
+```toml
+[dependencies]
+absinthe-plugin-ui = { git = "https://github.com/seoloon/absintheIDE" }
+```
+
+```rust
+use absinthe_plugin_ui::*;
+
+fn on_panel_message(_panel: String, message: String) -> Option<String> {
+    let event = Event::parse(&message)?;
+    let name = event.value("name");
+    Some(view([
+        div().flex_row().gap(8.).items_center()
+            .child(input("name").placeholder("Your name").on_change())
+            .child(button("greet", "Greet").primary())
+            .into(),
+        text(format!("Hello {name}")).muted(),
+    ]).to_json())
+}
+```
+
+`examples/plugins/ui-gallery` shows every element next to its code; `examples/plugins/notes-panel` is a real tool.
+Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text`, `code`, `input`, `button`, `list`,
+`row` and `separator`.
+
+### How it works
+
+- When the user opens the panel (*Open panel …* in the command palette), `on-panel-message` receives the `open` event
+  and returns a view.
+- Every later event gets an answer: a view replaces the one shown, `none` leaves it as it is. Events arrive one at a
+  time, in order; while your code works, typing and pointer moves are merged into the latest one.
 - `host::post_to_panel(panel, view)` replaces the view at any time while the panel is open.
+- **State** (the text of an input, a checkbox, the selected row…) is kept by the IDE under the element's `id`, across
+  restarts, and sent with every event in `values`. A view that leaves the state out shows the kept one; a view that
+  gives it (`value`, `checked`, `selected`) replaces it. Leave an input's `value` out unless you mean to overwrite what
+  the user is typing.
 
-| Element | Fields |
+### Components
+
+| Element | Fields (only `id` is required where there is one) | Sends |
+|---|---|---|
+| `heading`, `text` | `text`; `text` also `muted` | |
+| `code` | `text`, `language` (colors it) | |
+| `markdown` | `text` | |
+| `input` | `id`, `value`, `placeholder`, `lines` (above 1: several), `fill` (takes the height left), `change` | `submit` (Enter, single line), `change` (when `change` is true) |
+| `button` | `id`, `label`, `icon`, `tooltip`, `primary`, `danger`, `ghost`, `disabled` | `click` |
+| `checkbox`, `switch` | `id`, `label`, `checked` | `change` (`item` is `true` or `false`) |
+| `radio`, `select`, `tabs` | `id`, `options`: `[{ "id", "label" }]`, `selected`; `select` also `placeholder` | `change` (`item` is the option's id) |
+| `slider` | `id`, `min`, `max`, `step`, `value` | `change` when released |
+| `list` | `id`, `selected`, `items`: `[{ "id", "label", "detail", "icon", "menu": ["…"] }]` | `select`, `menu` |
+| `table` | `id`, `columns`, `rows`: `[{ "id", "cells" }]`, `selected` | `select` |
+| `tree` | `id`, `items`: `[{ "id", "label", "icon", "open", "children" }]`, `selected` | `select`; answer with `open` changed to fold or unfold |
+| `progress` | `value` (0 to 100) | |
+| `badge` | `text`, `color` | |
+| `icon` | `name` (a [Tabler icon](https://tabler.io/icons)), `size`, `color` | |
+| `image` | `data` (base64), `format` (`png`, `jpeg`, `gif`, `webp`, `svg`), `width`, `height` | |
+| `split` | `id`, `items` (side by side, resizable), `vertical`, `sizes` | |
+| `row`, `column` | `items` | |
+| `spacer`, `separator` | | |
+
+The `tabs` element is the bar only: show the content of the chosen tab yourself (`values[id]`, the first option until
+one is chosen).
+
+### Free layout
+
+A `div` is a box. Its `style` names GPUI's ideas; every field is optional.
+
+| Group | Fields |
 |---|---|
-| `heading` | `text` |
-| `text` | `text`, `muted` (optional) |
-| `code` | `text` (monospaced block) |
-| `input` | `id`, `value`, `placeholder`, `lines` (all but `id` optional; `lines` above 1 is a multi-line field) |
-| `button` | `id`, `label`, `primary` (optional) |
-| `list` | `id`, `items`: `[{ "id", "label", "detail", "menu": ["label", …] }]` (`detail` and `menu` optional) |
-| `row` | `items`: elements side by side |
-| `separator` | |
+| layout | `direction` (`row`, `column` by default), `wrap`, `grow`, `shrink`, `gap`, `columns` (a grid), `align`, `justify`, `overflow` (`scroll`, `hidden`) |
+| space and size | `padding`, `padding_x`, `padding_y`, `margin`, `margin_x`, `margin_y`, `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (pixels, `"full"` or `"50%"`) |
+| look | `bg`, `color`, `border`, `border_color`, `radius`, `shadow`, `opacity`, `cursor` |
+| text | `font_size`, `line_height`, `weight`, `mono`, `italic`, `underline`, `strikethrough`, `truncate` |
+| place | `position` (`absolute`), `top`, `left`, `right`, `bottom` |
 
-| Event | Sent when |
+Colors are the theme's (`background`, `surface`, `hover`, `border`, `foreground`, `muted`, `accent`, `on-accent`,
+`danger`, `success`, `warning`), so a panel follows the user's theme; `#rrggbb` and `#rrggbbaa` work too.
+
+`hover` is a second style (`bg`, `color`, `border_color`, `opacity`, `underline`) applied under the pointer, without
+asking your code. What a box answers to (all but `tooltip` and `drag` need an `id`):
+
+| Field | Event |
 |---|---|
-| `{"event":"open"}` | the panel is opened |
-| `{"event":"click","id"}` | a button is clicked |
-| `{"event":"select","id","item"}` | a list item is clicked (`id` is the list's) |
-| `{"event":"menu","id","item","index"}` | an entry of an item's `menu` is chosen (right click on the item) |
-| `{"event":"submit","id"}` | Enter is pressed in a single-line input |
+| `click: true` | `click` |
+| `keys: ["enter", "secondary-s"]` | `key` (`key` is the entry), once the box was clicked; `secondary` is Cmd on macOS, Ctrl elsewhere |
+| `menu: ["Rename", "Delete"]` | `menu` (`index`), on right click |
+| `drag: "text it carries"` | |
+| `drop: true` | `drop` (`item` is the carried text) |
+| `tooltip: "…"` | |
 
-Every event carries `"values"`: the text of each input, by id. The IDE keeps what the user types, per plugin and
-panel, across restarts: an `input` without `value` shows the kept text, one with `value` replaces it. A view that
-cannot be read (unknown element or field, rows nested more than 8 deep, more than 2,000 elements) shows one error
-line in the panel and is written to the plugin's log.
+The view itself takes a `style` too (by default a scrolling column, 16 px of padding, 12 px apart).
+
+A `canvas` (`width`, `height`, `shapes`) draws from its top left corner: `rect` (`x`, `y`, `w`, `h`, `color`,
+`radius`), `circle` (`x`, `y`, `r`, `color`), `path` (`points`, `color`, `width`, `closed` to fill) and `text` (`x`,
+`y`, `text`, `color`, `size`). With `pointer: true` it sends `pointer` events: `item` is `down`, `move` (while pressed)
+or `up`, with `x` and `y`.
+
+### Events
+
+```json
+{"event":"menu","id":"notes","item":"3","index":0,"values":{"note3":"…"},
+ "context":{"locale":"fr","dark":true,"project":"my-app","project_key":"9f2c…"}}
+```
+
+`event` is `open`, `click`, `change`, `submit`, `select`, `menu`, `key`, `drop` or `pointer`. `context` gives the IDE's
+language and theme, the project's folder name and a key that tells projects apart without giving their path: use it to
+keep data per project. In Rust, `Event::parse`, `event.is("click", "new")`, `event.value("name")`.
+
+### Limits
+
+A view is refused (the panel shows one error line, the plugin's log says why) when it holds an unknown element or
+field, more than 5,000 elements (list items, cells, options and points count), more than 16 levels, more than 4 MiB, or
+a box that sends events without an `id`. Each answer is a whole new view computed by your code: fine for tools, forms
+and dashboards; not for games or smooth animation.
 
 ### A to-do list
 
 ```rust
-fn view(todos: &[String]) -> String {
-    let items: Vec<Value> = todos.iter().enumerate().map(|(i, t)| json!({ "id": i.to_string(), "label": t, "menu": ["Done"] })).collect();
-    json!({ "items": [
-        { "type": "heading", "text": "To do" },
-        { "type": "row", "items": [
-            { "type": "input", "id": "new", "value": "", "placeholder": "Add…" },
-            { "type": "button", "id": "add", "label": "Add", "primary": true },
-        ] },
-        { "type": "list", "id": "todos", "items": items },
-    ] }).to_string()
+fn view_of(todos: &[String]) -> String {
+    let items = todos.iter().enumerate().map(|(i, t)| item(i.to_string(), t).menu(["Done"]));
+    view([
+        heading("To do"),
+        row([input("new").value("").placeholder("Add…"), button("add", "Add").primary()]),
+        list("todos", items),
+    ])
+    .to_json()
 }
 
 fn load() -> Vec<String> {
@@ -690,19 +782,19 @@ fn load() -> Vec<String> {
 }
 
 fn on_panel_message(_panel: String, message: String) -> Option<String> {
-    let e: Value = serde_json::from_str(&message).ok()?;
+    let e = Event::parse(&message)?;
     let mut todos = load();
-    match (e["event"].as_str()?, e["id"].as_str()) {
+    match (e.event.as_str(), e.id.as_str()) {
         ("open", _) => {}
-        ("click", Some("add")) | ("submit", Some("new")) => {
-            let text = e["values"]["new"].as_str().unwrap_or_default().trim().to_string();
+        ("click", "add") | ("submit", "new") => {
+            let text = e.value("new").trim().to_string();
             if text.is_empty() {
                 return None;
             }
             todos.push(text);
         }
-        ("menu", Some("todos")) => {
-            let i: usize = e["item"].as_str()?.parse().ok()?;
+        ("menu", "todos") => {
+            let i: usize = e.item.parse().ok()?;
             if i < todos.len() {
                 todos.remove(i);
             }
@@ -710,11 +802,11 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
         _ => return None,
     }
     let _ = host::storage_set("todos", Some(&serde_json::to_string(&todos).ok()?));
-    Some(view(&todos))
+    Some(view_of(&todos))
 }
 ```
 
-`"value": ""` on the input clears it after *Add*. `examples/plugins/notes-panel` is a smaller panel.
+`.value("")` on the input clears it after *Add*.
 
 ## Develop, test, debug
 
@@ -745,8 +837,8 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
 - A plugin cannot replace a built-in or user language, server, theme, shortcut or command.
 - Languages, colours, icons, indentation and snippets are fixed until restart.
 - Grammars are `.sublime-syntax` files, not tree-sitter: a plugin language is coloured, and folds by braces.
-- No server `install` proposal, no variables or mirrors in snippets, no custom editor widgets, no panels other than
-  declarative views.
+- No server `install` proposal, no variables or mirrors in snippets, no custom editor widgets, no web pages or native
+  interfaces: a panel is drawn from the elements above (ADR 0013).
 - Indentation is per language, not per file.
 - File icons are per extension; a file name without an extension (`Makefile`) cannot be given one.
 

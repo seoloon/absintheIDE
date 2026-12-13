@@ -1,0 +1,10 @@
+id = "absinthe.ui-gallery"
+name = "UI gallery"
+version = "1.0.0"
+publisher = "Seoloon"
+description = "Every panel element, in both ways: ready-made components and free layout."
+api = "^1.1"
+wasm = "plugin.wasm"
+
+[contributes]
+panels = [{ id = "gallery", title = "UI gallery" }]

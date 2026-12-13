@@ -1,152 +1,225 @@
 //! A panel as the app draws it: the view a plugin answers to `on-panel-message` or sends with `post-to-panel`, and
-//! the events the IDE sends back. Untrusted input: parsed with limits, only these nodes exist.
+//! the events the IDE sends back. The elements are `absinthe_plugin_ui`'s; here is what guards them: the input is
+//! untrusted, parsed with limits, only these nodes exist.
 
 use absinthe_i18n::tr;
 use std::collections::BTreeMap;
+use std::path::Path;
 
-use serde::Deserialize;
+pub use absinthe_plugin_ui::{Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+use sha2::{Digest, Sha256};
 
-const MAX_NODES: usize = 2_000;
-const MAX_DEPTH: usize = 8;
+/// Elements, list and table entries, options and shapes of one view.
+const MAX_NODES: usize = 5_000;
+const MAX_DEPTH: usize = 16;
+/// The view's JSON, pictures included.
+const MAX_BYTES: usize = 4 << 20;
+const MAX_CANVAS: f32 = 8_000.;
 
-#[derive(Deserialize, Debug, Clone, PartialEq)]
-#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
-pub enum Node {
-    Heading { text: String },
-    Text { text: String, #[serde(default)] muted: bool },
-    Code { text: String },
-    /// `lines` above 1: several lines (Enter makes a new line instead of `submit`).
-    Input { id: String, value: Option<String>, placeholder: Option<String>, lines: Option<u32> },
-    Button { id: String, label: String, #[serde(default)] primary: bool },
-    List { id: String, items: Vec<Item> },
-    Row { items: Vec<Node> },
-    Separator,
-}
-
-#[derive(Deserialize, Debug, Clone, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Item {
+/// What the user did, sent to `on-panel-message` with the components' states.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Event {
+    pub name: &'static str,
     pub id: String,
-    pub label: String,
-    pub detail: Option<String>,
-    /// Its right-click menu's labels.
-    #[serde(default)]
-    pub menu: Vec<String>,
+    pub item: String,
+    pub index: Option<usize>,
+    pub key: String,
+    /// Of a `pointer` event, from the canvas's top left corner.
+    pub at: Option<(f32, f32)>,
 }
 
-#[derive(Deserialize, Debug, Clone, PartialEq, Default)]
-#[serde(deny_unknown_fields)]
-pub struct View {
-    pub items: Vec<Node>,
-}
+impl Event {
+    pub fn new(name: &'static str, id: impl Into<String>) -> Self {
+        Event { name, id: id.into(), ..Event::default() }
+    }
 
-/// What the user did, sent to `on-panel-message` with the inputs' current text.
-pub enum Event<'a> {
-    Open,
-    Click(&'a str),
-    Select { list: &'a str, item: &'a str },
-    Menu { list: &'a str, item: &'a str, index: usize },
-    /// Enter in a single-line input.
-    Submit(&'a str),
-}
+    pub fn item(mut self, item: impl Into<String>) -> Self {
+        self.item = item.into();
+        self
+    }
 
-impl Event<'_> {
-    pub fn json(&self, values: &BTreeMap<String, String>) -> String {
+    /// Whether `next` makes this one, not sent yet, useless: only the last typed text or pointer position matters.
+    pub fn superseded_by(&self, next: &Event) -> bool {
+        let repeats = self.name == "change" || (self.name == "pointer" && self.item == "move");
+        repeats && (self.name, &self.id, &self.item) == (next.name, &next.id, &next.item)
+    }
+
+    pub fn json(&self, values: &BTreeMap<String, String>, context: &Context) -> String {
         use serde_json::json;
-        let mut out = match self {
-            Event::Open => json!({ "event": "open" }),
-            Event::Click(id) => json!({ "event": "click", "id": id }),
-            Event::Select { list, item } => json!({ "event": "select", "id": list, "item": item }),
-            Event::Menu { list, item, index } => json!({ "event": "menu", "id": list, "item": item, "index": index }),
-            Event::Submit(id) => json!({ "event": "submit", "id": id }),
-        };
-        out["values"] = json!(values);
+        let mut out = json!({ "event": self.name, "values": values, "context": context });
+        for (field, text) in [("id", &self.id), ("item", &self.item), ("key", &self.key)] {
+            if !text.is_empty() {
+                out[field] = json!(text);
+            }
+        }
+        if let Some(index) = self.index {
+            out["index"] = json!(index);
+        }
+        if let Some((x, y)) = self.at {
+            (out["x"], out["y"]) = (json!(x), json!(y));
+        }
         out.to_string()
     }
 }
 
-fn count(nodes: &[Node], depth: usize, total: &mut usize) -> Result<(), String> {
+/// What a plugin learns of the project at `root`: its folder's name, and a key that says nothing else of its path.
+pub fn context(root: &Path, locale: &str, dark: bool) -> Context {
+    let hash = Sha256::digest(root.to_string_lossy().as_bytes());
+    Context {
+        locale: locale.into(),
+        dark,
+        project: root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        project_key: hash.iter().take(8).map(|b| format!("{b:02x}")).collect(),
+    }
+}
+
+/// The nodes a node holds.
+fn inside(node: &Node) -> &[Node] {
+    match node {
+        Node::Div(d) => &d.items,
+        Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => items,
+        _ => &[],
+    }
+}
+
+fn tree_size(items: &[TreeItem], depth: usize) -> Result<usize, String> {
     if depth > MAX_DEPTH {
         return Err(tr!("rs.plugins.view.too_deep").into());
     }
+    items.iter().try_fold(0, |total, i| Ok(total + 1 + tree_size(&i.children, depth + 1)?))
+}
+
+fn check(nodes: &[Node], depth: usize, total: &mut usize) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        return Err(tr!("rs.plugins.view.too_deep").into());
+    }
+    let bad = |what: &str| Err(tr!("rs.plugins.view.invalid_view", e = what));
     for n in nodes {
-        *total += 1 + if let Node::List { items, .. } = n { items.len() } else { 0 };
+        *total += 1 + match n {
+            Node::List { items, .. } => items.len(),
+            Node::Table { columns, rows, .. } => columns.len() + rows.iter().map(|r| 1 + r.cells.len()).sum::<usize>(),
+            Node::Tree { items, .. } => tree_size(items, depth)?,
+            Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } => options.len(),
+            Node::Canvas { shapes, .. } => shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum(),
+            _ => 0,
+        };
         if *total > MAX_NODES {
             return Err(tr!("rs.plugins.view.too_many_elements").into());
         }
-        if let Node::Row { items } = n {
-            count(items, depth + 1, total)?;
+        match n {
+            Node::Slider { min, max, step, .. } if !(min.is_finite() && max.is_finite() && min < max && step.is_none_or(|s| s > 0.)) => return bad("slider: min < max, step > 0"),
+            Node::Canvas { width, height, .. } if !(*width > 0. && *height > 0. && *width <= MAX_CANVAS && *height <= MAX_CANVAS) => return bad("canvas: width, height"),
+            // An event names its element.
+            Node::Div(d) if d.id.is_none() && (d.click || d.drop || !d.keys.is_empty() || !d.menu.is_empty()) => return bad("div: id"),
+            _ => {}
         }
+        check(inside(n), depth + 1, total)?;
     }
     Ok(())
 }
 
 pub fn parse(json: &str) -> Result<View, String> {
+    if json.len() > MAX_BYTES {
+        return Err(tr!("rs.plugins.view.too_many_elements").into());
+    }
     let view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
-    count(&view.items, 0, &mut 0)?;
+    check(&view.items, 0, &mut 0)?;
     Ok(view)
 }
 
-impl View {
-    /// Its inputs, rows included, in order.
-    pub fn inputs(&self) -> Vec<&Node> {
-        fn walk<'a>(nodes: &'a [Node], out: &mut Vec<&'a Node>) {
-            for n in nodes {
-                match n {
-                    Node::Input { .. } => out.push(n),
-                    Node::Row { items } => walk(items, out),
-                    _ => {}
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(&self.items, &mut out);
-        out
+/// Every node of `nodes`, depth first.
+pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
+    for n in nodes {
+        each(n);
+        walk(inside(n), each);
     }
+}
 
-    /// The values the view sets replace the kept ones; an input without `value` keeps its own.
-    pub fn settle(&self, kept: &mut BTreeMap<String, String>) {
-        for n in self.inputs() {
-            if let Node::Input { id, value: Some(v), .. } = n {
-                kept.insert(id.clone(), v.clone());
-            }
-        }
-    }
+/// The states the view gives replace the kept ones; a component without one keeps its own.
+pub fn settle(view: &View, kept: &mut BTreeMap<String, String>) {
+    walk(&view.items, &mut |n| {
+        let given = match n {
+            Node::Input { id, value: Some(v), .. } => (id, v.clone()),
+            Node::Checkbox { id, checked: Some(v), .. } | Node::Switch { id, checked: Some(v), .. } => (id, v.to_string()),
+            Node::Radio { id, selected: Some(v), .. }
+            | Node::Select { id, selected: Some(v), .. }
+            | Node::Tabs { id, selected: Some(v), .. }
+            | Node::List { id, selected: Some(v), .. }
+            | Node::Table { id, selected: Some(v), .. }
+            | Node::Tree { id, selected: Some(v), .. } => (id, v.clone()),
+            Node::Slider { id, value: Some(v), .. } => (id, v.to_string()),
+            _ => return,
+        };
+        kept.insert(given.0.clone(), given.1);
+    });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse, Event, Node};
+    use super::{context, parse, settle, walk, Event, Node};
     use std::collections::BTreeMap;
+    use std::path::Path;
 
     #[test]
     fn every_node_parses() {
         let view = parse(
-            r#"{"items":[{"type":"heading","text":"H"},{"type":"text","text":"t","muted":true},{"type":"code","text":"c"},
+            r##"{"style":{"padding":0},"items":[{"type":"heading","text":"H"},{"type":"text","text":"t","muted":true},{"type":"code","text":"c","language":"rust"},
             {"type":"row","items":[{"type":"input","id":"q","placeholder":"p"},{"type":"button","id":"go","label":"Go","primary":true}]},
-            {"type":"separator"},{"type":"list","id":"l","items":[{"id":"a","label":"A","detail":"d","menu":["Open"]}]}]}"#,
+            {"type":"separator"},{"type":"list","id":"l","items":[{"id":"a","label":"A","detail":"d","menu":["Open"]}]},
+            {"type":"div","id":"d","click":true,"style":{"direction":"row","width":"50%","height":40},"items":[{"type":"markdown","text":"# m"},{"type":"spacer"}]},
+            {"type":"checkbox","id":"c"},{"type":"switch","id":"s","label":"S"},{"type":"radio","id":"r","options":[{"id":"1","label":"One"}]},
+            {"type":"select","id":"se","options":[]},{"type":"tabs","id":"ta","options":[]},{"type":"slider","id":"sl","min":0,"max":10},
+            {"type":"table","id":"tb","columns":["A"],"rows":[{"id":"1","cells":["x"]}]},{"type":"tree","id":"tr","items":[{"id":"1","label":"a","children":[{"id":"2","label":"b"}]}]},
+            {"type":"progress","value":40},{"type":"badge","text":"new"},{"type":"icon","name":"plus"},{"type":"image","data":"","format":"png"},
+            {"type":"split","id":"sp","items":[{"type":"column","items":[]}]},
+            {"type":"canvas","id":"cv","width":10,"height":10,"shapes":[{"shape":"rect","x":0,"y":0,"w":1,"h":1,"color":"accent"},{"shape":"path","points":[[0,0],[1,1]],"color":"#ffffff"}]}]}"##,
         )
         .unwrap();
-        assert_eq!(view.items.len(), 6);
-        assert!(matches!(&view.items[1], Node::Text { muted: true, .. }));
-        assert_eq!(view.inputs().len(), 1, "inputs inside rows are found");
+        assert_eq!(view.items.len(), 21);
+        let mut inputs = 0;
+        walk(&view.items, &mut |n| inputs += usize::from(matches!(n, Node::Input { .. })));
+        assert_eq!(inputs, 1, "nodes inside rows are found");
     }
 
     #[test]
-    fn an_input_without_value_keeps_the_kept_one() {
+    fn a_state_the_view_leaves_out_is_kept() {
         let mut kept = BTreeMap::from([("text".to_string(), "typed".to_string()), ("other".to_string(), "x".to_string())]);
-        parse(r#"{"items":[{"type":"input","id":"text"},{"type":"input","id":"other","value":"set"}]}"#).unwrap().settle(&mut kept);
-        assert_eq!((kept["text"].as_str(), kept["other"].as_str()), ("typed", "set"));
-        let sent: serde_json::Value = serde_json::from_str(&Event::Click("count").json(&kept)).unwrap();
-        assert_eq!((sent["event"].as_str(), sent["id"].as_str(), sent["values"]["text"].as_str()), (Some("click"), Some("count"), Some("typed")));
+        let view = parse(r#"{"items":[{"type":"input","id":"text"},{"type":"div","items":[{"type":"input","id":"other","value":"set"},{"type":"checkbox","id":"c","checked":true}]}]}"#).unwrap();
+        settle(&view, &mut kept);
+        assert_eq!((kept["text"].as_str(), kept["other"].as_str(), kept["c"].as_str()), ("typed", "set", "true"));
+        let sent = Event::new("menu", "count").item("a").json(&kept, &context(Path::new("/home/me/proj"), "fr", true));
+        let sent: serde_json::Value = serde_json::from_str(&sent).unwrap();
+        assert_eq!((sent["event"].as_str(), sent["id"].as_str(), sent["values"]["text"].as_str()), (Some("menu"), Some("count"), Some("typed")));
+        assert_eq!((sent["context"]["project"].as_str(), sent["context"]["project_key"].as_str().unwrap().len()), (Some("proj"), 16));
+        assert!(!sent.to_string().contains("/home/me"), "the project's path is not told");
+    }
+
+    #[test]
+    fn only_typing_and_pointer_moves_are_superseded() {
+        let (typing, click) = (Event::new("change", "a"), Event::new("click", "a"));
+        assert!(typing.superseded_by(&typing) && !click.superseded_by(&click));
+        assert!(!typing.superseded_by(&Event::new("change", "b")));
+        let at = |item: &str| Event::new("pointer", "c").item(item);
+        assert!(at("move").superseded_by(&at("move")) && !at("down").superseded_by(&at("down")) && !at("move").superseded_by(&at("up")));
     }
 
     #[test]
     fn an_invalid_view_says_why() {
-        for bad in [r#"{"items":[{"type":"script","src":"x"}]}"#, r#"{"items":[{"type":"button","id":"b"}]}"#, "not json", r#"{"items":[{"type":"text","text":"t","html":"<b>"}]}"#] {
+        for bad in [
+            r#"{"items":[{"type":"script","src":"x"}]}"#,
+            r#"{"items":[{"type":"button","label":"b"}]}"#,
+            "not json",
+            r#"{"items":[{"type":"text","text":"t","html":"<b>"}]}"#,
+            r#"{"items":[{"type":"div","click":true}]}"#,
+            r#"{"items":[{"type":"div","style":{"behavior":"x"}}]}"#,
+            r#"{"items":[{"type":"slider","id":"s","min":5,"max":5}]}"#,
+            r#"{"items":[{"type":"canvas","id":"c","width":1e9,"height":1,"shapes":[]}]}"#,
+        ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
-        let deep = (0..20).fold(r#"{"type":"separator"}"#.to_string(), |inner, _| format!(r#"{{"type":"row","items":[{inner}]}}"#));
+        let deep = (0..30).fold(r#"{"type":"separator"}"#.to_string(), |inner, _| format!(r#"{{"type":"row","items":[{inner}]}}"#));
         assert!(parse(&format!(r#"{{"items":[{deep}]}}"#)).is_err(), "rows nested without end");
+        let many = vec![r#"{"type":"separator"}"#; 5_001].join(",");
+        assert!(parse(&format!(r#"{{"items":[{many}]}}"#)).is_err());
     }
 }
