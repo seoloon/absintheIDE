@@ -1492,6 +1492,8 @@
   "rs.app.plugins.invalid_identifier": "invalid identifier: {id}",
   "rs.app.plugins.message_too_large": "message too large",
   "rs.app.plugins.no_project": "no project",
+  "rs.app.plugins.open": "Open",
+  "rs.app.plugins.open_link": "Open this link from a plugin?",
   "rs.app.plugins.permission_removed_run": "permission removed: run {program}",
   "rs.app.plugins.plugin_inactive_or_absent": "plugin inactive or absent",
   "rs.app.plugins.plugin_not_installed": "plugin not installed",

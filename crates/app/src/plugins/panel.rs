@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -15,6 +16,9 @@ use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
+use image::codecs::gif::GifDecoder;
+use image::codecs::webp::WebPDecoder;
+use image::{AnimationDecoder, ImageDecoder};
 
 use crate::shell::Project;
 
@@ -48,7 +52,7 @@ pub struct PluginPanel {
     /// Where each canvas was last painted: what `pointer` events count from.
     pub(super) canvases: HashMap<String, Rc<Cell<Bounds<Pixels>>>>,
     /// The view's pictures, decoded once, by the hash of their data.
-    pub(super) images: HashMap<u64, Arc<Image>>,
+    pub(super) images: HashMap<u64, (Arc<Image>, u64)>,
     /// An event is with the plugin; the next ones wait their turn.
     busy: bool,
     queue: VecDeque<Event>,
@@ -66,16 +70,52 @@ pub(super) fn hash(data: &str) -> u64 {
     h.finish()
 }
 
-fn picture(data: &str, format: &str) -> Option<Image> {
-    let format = match format {
-        "png" => ImageFormat::Png,
-        "jpeg" | "jpg" => ImageFormat::Jpeg,
-        "gif" => ImageFormat::Gif,
-        "webp" => ImageFormat::Webp,
-        "svg" => ImageFormat::Svg,
+/// The pixels one view's pictures may decode to, all together: 8,192 × 4,096 (128 MB).
+const MAX_PIXELS: u64 = 1 << 25;
+
+/// A view's picture and the pixels it decodes to, read before it is drawn; `None` above `budget`: a few bytes can
+/// claim gigabytes. An SVG may hold no picture or entity: they would read files or hide that claim.
+fn picture(data: &str, format: &str, budget: u64) -> Option<(Image, u64)> {
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).ok()?;
+    let (format, pixels) = match format {
+        "png" => (ImageFormat::Png, raster(&bytes, image::ImageFormat::Png)?),
+        "jpeg" | "jpg" => (ImageFormat::Jpeg, raster(&bytes, image::ImageFormat::Jpeg)?),
+        "gif" => (ImageFormat::Gif, frames(GifDecoder::new(Cursor::new(&bytes)).ok()?, budget)?),
+        "webp" => {
+            let decoder = WebPDecoder::new(Cursor::new(&bytes)).ok()?;
+            let pixels = if decoder.has_animation() { frames(decoder, budget)? } else { raster(&bytes, image::ImageFormat::WebP)? };
+            (ImageFormat::Webp, pixels)
+        }
+        "svg" => {
+            let text = std::str::from_utf8(&bytes).ok()?.to_ascii_lowercase();
+            if ["image", "<!doctype", "<!entity"].iter().any(|w| text.contains(w)) {
+                return None;
+            }
+            let size = usvg::Tree::from_data(&bytes, &usvg::Options::default()).ok()?.size();
+            // Drawn at twice its size.
+            (ImageFormat::Svg, (size.width() as f64 * size.height() as f64 * 4.) as u64)
+        }
         _ => return None,
     };
-    Some(Image::from_bytes(format, base64::engine::general_purpose::STANDARD.decode(data).ok()?))
+    (pixels <= budget).then(|| (Image::from_bytes(format, bytes), pixels))
+}
+
+/// From the header alone.
+fn raster(bytes: &[u8], format: image::ImageFormat) -> Option<u64> {
+    let (w, h) = image::ImageReader::with_format(Cursor::new(bytes), format).into_dimensions().ok()?;
+    Some(w as u64 * h as u64)
+}
+
+/// Every frame of an animation is kept: counted by decoding, never past `budget`.
+fn frames<'a>(decoder: impl ImageDecoder + AnimationDecoder<'a>, budget: u64) -> Option<u64> {
+    let (w, h) = decoder.dimensions();
+    let each = w as u64 * h as u64;
+    let room = budget.checked_div(each)?;
+    if room == 0 {
+        return None;
+    }
+    let count = decoder.into_frames().take(room as usize + 1).count() as u64;
+    Some(each * count)
 }
 
 impl PluginPanel {
@@ -186,6 +226,7 @@ impl PluginPanel {
             self.save_values();
         }
         let mut images = HashMap::new();
+        let mut budget = MAX_PIXELS;
         view::walk(&view.items, &mut |node| match node {
             Node::Input { id, placeholder, lines, fill, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, window, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
@@ -199,8 +240,12 @@ impl PluginPanel {
             }
             Node::Image { data, format, .. } => {
                 let key = hash(data);
-                if let Some(image) = self.images.get(&key).cloned().or_else(|| picture(data, format).map(Arc::new)) {
-                    images.insert(key, image);
+                let known = self.images.get(&key).cloned();
+                if let Some((image, pixels)) = known.filter(|(_, pixels)| *pixels <= budget).or_else(|| picture(data, format, budget).map(|(i, p)| (Arc::new(i), p))) {
+                    // The same picture twice is decoded once.
+                    if images.insert(key, (image, pixels)).is_none() {
+                        budget -= pixels;
+                    }
                 }
             }
             _ => {}
@@ -346,6 +391,36 @@ impl Render for PluginPanel {
             .text_size(px(13.))
             .children((!declared).then(|| div().p_4().text_size(px(12.)).text_color(theme.muted_foreground).child(format!("{} {} {}", tr!("pluginPanel.the_panel_of"), self.plugin, tr!("pluginPanel.is_not_available_plugin_disabled")))))
             .children(self.error.clone().filter(|_| declared).map(|e| div().px_4().pt_2().text_size(px(12.)).text_color(theme.danger).child(e)))
-            .children(content)
+            // The view is the plugin's: whatever it positions or shifts stays inside the panel.
+            .children(content.map(|c| gpui_kit::component::v_flex().relative().flex_1().min_h_0().overflow_hidden().child(c)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{picture, MAX_PIXELS};
+    use base64::Engine as _;
+    use std::io::Cursor;
+
+    fn b64(bytes: &[u8]) -> String {
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+
+    #[test]
+    fn pictures_are_bounded_before_decoding() {
+        let svg = |side: u32, inside: &str| b64(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}">{inside}</svg>"#).as_bytes());
+        assert_eq!(picture(&svg(10, ""), "svg", MAX_PIXELS).map(|p| p.1), Some(400));
+        assert!(picture(&svg(100_000, ""), "svg", MAX_PIXELS).is_none());
+        assert!(picture(&svg(10, r#"<image href="C:/secret.png"/>"#), "svg", MAX_PIXELS).is_none());
+
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgba8(20, 10).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        assert_eq!(picture(&b64(&png), "png", 200).map(|p| p.1), Some(200));
+        assert!(picture(&b64(&png), "png", 199).is_none());
+
+        let mut gif = Vec::new();
+        image::codecs::gif::GifEncoder::new(&mut gif).encode_frames((0..3).map(|_| image::Frame::new(image::RgbaImage::new(10, 10)))).unwrap();
+        assert_eq!(picture(&b64(&gif), "gif", 300).map(|p| p.1), Some(300));
+        assert!(picture(&b64(&gif), "gif", 299).is_none());
     }
 }

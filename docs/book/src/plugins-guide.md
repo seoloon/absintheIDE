@@ -712,6 +712,10 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 The `tabs` element is the bar only: show the content of the chosen tab yourself (`values[id]`, the first option until
 one is chosen).
 
+The view stays inside its panel, whatever it positions. `markdown` loads no image (use `image`), and a link in it
+opens only if it is `http` or `https`, once the user has confirmed the address. The pictures of a view decode to at
+most 33 million pixels together (frames included), and an SVG may not embed an image or declare entities.
+
 ### Free layout
 
 A `div` is a box. Its `style` names GPUI's ideas; every field is optional.

@@ -51,6 +51,7 @@ dependencies = [
  "flate2",
  "futures",
  "gpui-kit",
+ "image",
  "jiff 0.2.46",
  "keyring-core",
  "lsp-types",
@@ -73,6 +74,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "usvg",
  "windows-native-keyring-store",
  "windows-sys 0.59.0",
 ]

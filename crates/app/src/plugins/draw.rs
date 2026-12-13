@@ -1,6 +1,7 @@
 //! A plugin's view drawn with the app's own components and colors (`absinthe_plugin_ui` says what each element is).
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use absinthe_plugins::view::{Choice, Div as Boxed, Event, Item, Length, Node, Shape, Style, TreeItem};
 use gpui_kit::assets::IconName;
@@ -18,6 +19,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::panel::{hash, Field, PluginPanel};
+use crate::ui::dialog;
 use crate::ui::menu::{self, Entry};
 use crate::ui::{button, rule_h, segment, segmented, Variant};
 
@@ -145,6 +147,12 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Svg> {
     crate::icons::tabler(name).map(|_| svg().path(format!("tabler/{name}.svg")).size(px(size)).flex_shrink_0().text_color(color))
 }
 
+/// A plugin's link may only lead to a web page: no file, share or application scheme.
+fn web_link(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://")) && !url.chars().any(char::is_control)
+}
+
 impl PluginPanel {
     /// The whole view: by default a scrolling column, which its `style` may change.
     pub(super) fn draw(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -154,6 +162,39 @@ impl PluginPanel {
         let root = v_flex().id("plugin-panel").flex_1().min_h_0().w_full().p_4().gap_3();
         let root = if style.overflow.as_deref() == Some("hidden") { root.overflow_hidden() } else { root.overflow_y_scroll() };
         styled(root, &style, cx).children(nodes).into_any_element()
+    }
+
+    /// Markdown from a plugin: it loads no image (that would reach the network or the disk without the permission;
+    /// pictures are `Node::Image`), and a link opens only after the user has seen where it goes.
+    fn markdown(&self, id: (&'static str, usize), text: impl Into<SharedString>) -> TextView {
+        let plugin = self.plugin.clone();
+        TextView::markdown(id, text)
+            .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
+            .on_link_click(move |url, event, window, cx| {
+                let right = matches!(event, ClickEvent::Mouse(m) if m.up.button == MouseButton::Right);
+                if right || !web_link(url) {
+                    return;
+                }
+                let asked = dialog::confirm(
+                    dialog::Confirm {
+                        title: absinthe_i18n::tr!("rs.app.plugins.open_link").to_string(),
+                        code: Some(url.to_string()),
+                        note: Some(plugin.clone()),
+                        confirm_label: absinthe_i18n::tr!("rs.app.plugins.open").to_string(),
+                        primary: true,
+                        ..Default::default()
+                    },
+                    window,
+                    cx,
+                );
+                let url = url.clone();
+                cx.spawn(async move |cx| {
+                    if asked.await == Ok(dialog::Answer::Yes) {
+                        cx.update(|cx| cx.open_url(&url));
+                    }
+                })
+                .detach();
+            })
     }
 
     /// `n`; `at` numbers the elements, `in_row`: side by side with others.
@@ -180,9 +221,9 @@ impl PluginPanel {
                 // A fence longer than any the text holds.
                 let fence = "`".repeat(text.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
                 let language: String = language.chars().filter(|c| c.is_alphanumeric() || "-+#".contains(*c)).collect();
-                TextView::markdown(("plugin-code", key), format!("{fence}{language}\n{text}\n{fence}")).text_size(px(12.)).into_any_element()
+                self.markdown(("plugin-code", key), format!("{fence}{language}\n{text}\n{fence}")).text_size(px(12.)).into_any_element()
             }
-            Node::Markdown { text } => TextView::markdown(("plugin-markdown", key), text.clone()).selectable(true).text_size(px(13.)).into_any_element(),
+            Node::Markdown { text } => self.markdown(("plugin-markdown", key), text.clone()).selectable(true).text_size(px(13.)).into_any_element(),
             Node::Input { id, fill, .. } => {
                 let frame = div().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).px_2().text_size(px(13.));
                 // In a row it takes what the others leave.
@@ -283,7 +324,7 @@ impl PluginPanel {
                 icon(name, size.unwrap_or(16.).clamp(8., 256.), tint).map_or_else(|| div().into_any_element(), IntoElement::into_any_element)
             }
             Node::Image { data, width, height, .. } => match self.images.get(&hash(data)) {
-                Some(image) => img(image.clone()).max_w_full().when_some(*width, |i, v| i.w(px(v))).when_some(*height, |i, v| i.h(px(v))).into_any_element(),
+                Some((image, _)) => img(image.clone()).max_w_full().when_some(*width, |i, v| i.w(px(v))).when_some(*height, |i, v| i.h(px(v))).into_any_element(),
                 None => div().into_any_element(),
             },
             Node::Split { id, vertical, sizes, items } => {
@@ -557,5 +598,16 @@ impl PluginPanel {
                 .on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| up(this, e.position, window, cx)));
         }
         frame.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_web_links_open() {
+        assert!(super::web_link("https://example.com/a") && super::web_link("HTTP://example.com"));
+        for url in ["file:///etc/passwd", r"\\host\share", "vscode://x", "javascript:alert(1)", "https://a\nb", "example.com"] {
+            assert!(!super::web_link(url), "{url}");
+        }
     }
 }
