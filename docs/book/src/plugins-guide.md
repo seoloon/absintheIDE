@@ -254,9 +254,75 @@ themes = [{ id = "night", label = "Night", kind = "dark", tokens = "themes/night
 }
 ```
 
-Keys are CSS variables (`--…`). Values are colours only: `#rgb`, `#rrggbb[aa]`, `rgb()`, `hsl()`, `oklch()`. Anything
-that could load or run something (`url(…)`, `expression(…)`, `;`, `}`) is refused. The theme is chosen at the bottom
-of *Settings › Plugins*. `examples/plugins/night-theme` is this plugin.
+Keys are CSS variables (`--…`). Values are colours only; anything that could load or run something (`url(…)`,
+`expression(…)`, `;`, `}`) is refused. The theme is chosen at the bottom of *Settings › Plugins*.
+`examples/plugins/night-theme` is this plugin.
+
+#### Every colour a theme may set
+
+Write `#rrggbb`, or `#rrggbbaa` for the names of the second and later tables: the IDE ignores the other colour forms,
+and names it does not know. A name you leave out keeps Absinthe's colour.
+
+`kind` chooses what you start from: a `dark` theme is applied over Absinthe's dark colours and shows as dark, a `light`
+one over the light colours, whatever *Settings › General* says.
+
+**The nine base colours** (`#rrggbb` only). Each replaces one of Absinthe's colours everywhere it is used, the editor
+included, so a theme made of these alone is already complete for the interface:
+
+| Name | Where |
+|---|---|
+| `--color-bg` | window background, title and status bars |
+| `--color-surface` | panels, lists, tabs, the editor, the terminal |
+| `--color-surface-raised` | popups, the active tab, the current line |
+| `--color-surface-hover` | what the pointer is over |
+| `--color-border` | borders and scrollbars |
+| `--color-text` | text, variables |
+| `--color-text-muted` | secondary text |
+| `--color-accent` | buttons, caret, links, focus, selection |
+| `--color-accent-muted` | selected rows, active tools |
+
+**States and details.** They win over the base colours.
+
+| Name | Where |
+|---|---|
+| `--color-on-accent` | text on a filled button (accent, danger, warning, success, info) |
+| `--color-input-border` | field borders, switches |
+| `--color-selection` | selected text (give it an alpha: `#585b7080`) |
+| `--color-danger`, `--color-danger-muted` | errors, deletions; their pale background |
+| `--color-warning`, `--color-warning-muted` | warnings, changed files, the stopped line of the debugger; their pale background |
+| `--color-success` | success, added lines |
+| `--color-info` | information |
+| `--color-git-ignored` | files git ignores |
+
+**Editor.** By default it follows `--color-surface`, `--color-text` and `--color-surface-raised`.
+
+| Name | Where |
+|---|---|
+| `--color-editor-bg`, `--color-editor-text` | background and plain text |
+| `--color-editor-active-line` | the current line |
+| `--color-editor-line-number` | line numbers, invisible characters |
+
+**Syntax**, for every language. The file icons and the terminal take most of these too.
+
+| Name | Colours |
+|---|---|
+| `--syntax-keyword` | keywords, markup tags, titles, `this` / `self` |
+| `--syntax-function` | functions, link text |
+| `--syntax-type` | types, constructors, enums, link addresses |
+| `--syntax-string` | strings |
+| `--syntax-number` | numbers, constants, escapes |
+| `--syntax-boolean` | `true`, `false` |
+| `--syntax-macro` | attributes, decorators, macros, preprocessor |
+| `--syntax-comment` | comments |
+| `--syntax-operator` | operators, punctuation, brackets |
+| `--syntax-property` | properties and fields |
+| `--syntax-variable` | variables |
+
+**Terminal**: the sixteen named colours, `--terminal-black`, `--terminal-red`, `--terminal-green`,
+`--terminal-yellow`, `--terminal-blue`, `--terminal-magenta`, `--terminal-cyan`, `--terminal-white`, and the same with
+`--terminal-bright-…` (`--terminal-bright-black`…).
+
+Themes written for these names also load in older versions of the IDE, which apply the base colours only.
 
 ### A language the IDE colours, with a server, a run command and snippets
 

@@ -51,7 +51,7 @@ docs/         book/ (the user guide), adr/ (decisions), design/ (visual referenc
 | `workbench.rs`, `workbench/` | A project window: the dock, the title bar, activity bar and status bar, the Git, Docker, dependencies and Cargo panels |
 | `editor.rs`, `terminal.rs`, `agents/`, `db/`, `settings/`… | The other panels |
 | `ui/` | The interface's primitives: buttons, menus, dialogs, pickers, tooltips |
-| `style.rs` | The design tokens GPUI's theme lacks |
+| `style.rs` | The design tokens GPUI's theme lacks; a plugin theme's colours put into it (`theme_json`, `PLACES`) |
 | `commands.rs`, `keymap.rs` | The palette's commands; the shortcuts |
 | `help.rs` | The guide (`docs/book`), built into the app |
 

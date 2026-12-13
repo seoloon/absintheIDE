@@ -291,10 +291,11 @@ struct Look {
 /// `xtermTheme`: the named colors from the design tokens.
 pub(crate) fn ansi(cx: &App) -> [Hsla; 16] {
     let (theme, t) = (cx.theme(), crate::style::tokens(cx));
-    [
+    let design = [
         t.surface_raised, theme.danger, t.syntax_string, t.syntax_function, t.syntax_type, t.syntax_keyword, t.syntax_type, theme.muted_foreground,
         t.syntax_comment, theme.danger, theme.primary, t.syntax_function, t.syntax_type, t.syntax_macro, t.syntax_type, theme.foreground,
-    ]
+    ];
+    std::array::from_fn(|i| crate::style::plugin_color(cx, crate::style::ANSI[i]).unwrap_or(design[i]))
 }
 
 #[derive(Clone, Copy)]

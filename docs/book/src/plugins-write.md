@@ -50,8 +50,9 @@ Unknown keys are refused. Command ids start with your plugin id.
 
 ## What you can contribute without code
 
-- **Themes**: a JSON object of CSS variables (`--color-bg`, `--color-surface`, `--color-text`, `--color-accent`…)
-  whose values are colours only.
+- **Themes**: a JSON object of CSS variables whose values are colours only: the interface (`--color-bg`,
+  `--color-surface`, `--color-text`, `--color-accent`…), the editor, the syntax and the terminal, dark or light
+  (`kind`). [The full list](plugins-guide.md#every-colour-a-theme-may-set).
 - **Languages**: `languages.toml`, with `[[language]]` and `[[server]]` entries. A plugin cannot replace a built-in
   or user entry.
   - `[[language]]`: `id`, `extensions`, and optionally `name` (status bar), `comment` (the line comment token of

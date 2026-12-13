@@ -4,7 +4,7 @@
 
 | Tab | What it holds |
 |---|---|
-| General | language, theme, interface size, editor, terminal, Git, export and import, log level |
+| General | language, theme (a plugin theme chosen in *Plugins* wins over it), interface size, editor, terminal, Git, export and import, log level |
 | Shortcuts | every shortcut, with its conflicts |
 | Modules | the language and debug servers that ship with Absinthe, their versions and updates |
 | Plugins | see *Using plugins* |

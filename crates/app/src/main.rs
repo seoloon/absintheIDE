@@ -89,35 +89,16 @@ fn design(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App) {
 
 /// The dark or light colors (`Réglages › Thème`, « Système » follows the computer), applied to every window.
 pub fn apply_theme(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App) {
-    use gpui_kit::component::{Theme, ThemeConfig, ThemeSet};
-    let Ok(set) = serde_json::from_str::<ThemeSet>(include_str!("../assets/themes/absinthe.json")) else { return };
-    let dark = match theme {
+    use gpui_kit::component::{Theme, ThemeConfig};
+    // A plugin's theme (`applyPluginTheme`) is dark or light by itself (its `kind`), whatever the settings say.
+    let (colors, kind) = cx.try_global::<style::PluginTheme>().map(|t| (t.0.clone(), t.1)).unwrap_or_default();
+    let dark = kind.unwrap_or_else(|| match theme {
         absinthe_core::settings::Theme::Dark => true,
         absinthe_core::settings::Theme::Light => false,
         absinthe_core::settings::Theme::System => !matches!(cx.window_appearance(), gpui_kit::WindowAppearance::Light),
-    };
-    let Some(mut config) = set.themes.into_iter().find(|t: &ThemeConfig| t.mode.is_dark() == dark) else { return };
-    // A plugin's theme (`applyPluginTheme`): each cscl-ui color it sets replaces that color wherever the design uses it.
-    let tokens = cx.try_global::<style::PluginTheme>().map(|t| t.0.clone()).unwrap_or_default();
-    if !tokens.is_empty() {
-        let mut colors = serde_json::to_value(&config.colors).unwrap_or_default();
-        if let Some(map) = colors.as_object_mut() {
-            for value in map.values_mut() {
-                let Some(v) = value.as_str().map(str::to_lowercase) else { continue };
-                let found = style::DEFAULTS.iter().find_map(|(name, d, l)| {
-                    let default = if dark { d } else { l };
-                    let alpha = v.strip_prefix(default)?;
-                    tokens.get(*name).filter(|t| style::hex(t).is_some()).map(|t| format!("{t}{alpha}"))
-                });
-                if let Some(f) = found {
-                    *value = f.into();
-                }
-            }
-        }
-        if let Ok(c) = serde_json::from_value(colors) {
-            config.colors = c;
-        }
-    }
+    });
+    let Some(json) = style::theme_json(include_str!("../assets/themes/absinthe.json"), dark, &colors) else { return };
+    let Ok(config) = serde_json::from_value::<ThemeConfig>(json) else { return };
     Theme::update(cx, |t| {
         t.apply_config(&std::rc::Rc::new(config));
         // Always shown, thin, in the border color (the design).
@@ -129,11 +110,12 @@ pub fn apply_theme(theme: absinthe_core::settings::Theme, cx: &mut gpui_kit::App
 pub fn apply_plugin_theme(shell: &shell::Shell, cx: &mut gpui_kit::App) {
     let settings = settings::current(shell, cx);
     let merged = shell.plugins_merged(None);
-    let tokens = settings.plugin_theme.and_then(|id| merged.themes.iter().find(|t| t.id == id).map(|t| t.tokens.clone())).unwrap_or_default();
-    if cx.try_global::<style::PluginTheme>().map(|t| &t.0) == Some(&tokens) {
+    let chosen = settings.plugin_theme.and_then(|id| merged.themes.iter().find(|t| t.id == id));
+    let (tokens, dark) = chosen.map(|t| (t.tokens.clone(), Some(t.kind == "dark"))).unwrap_or_default();
+    if cx.try_global::<style::PluginTheme>().map(|t| (&t.0, t.1)) == Some((&tokens, dark)) {
         return;
     }
-    cx.set_global(style::PluginTheme(tokens));
+    cx.set_global(style::PluginTheme(tokens, dark));
     apply_theme(settings.theme, cx);
     cx.refresh_windows();
 }
