@@ -62,6 +62,13 @@ test("build: a release makes every package of its system, a local build this mac
   assert.deepEqual(jobs("linux", "x64", true), []);
 });
 
+// Without it, the hardened runtime kills the app as soon as a WASM plugin runs.
+test("macOS: the app may execute the code wasmtime compiles", () => {
+  const app = join(import.meta.dirname, "../../crates/app");
+  const { bundle } = JSON.parse(readFileSync(join(app, "tauri.conf.json"), "utf8"));
+  assert.match(readFileSync(join(app, bundle.macOS.entitlements), "utf8"), /allow-unsigned-executable-memory<\/key>\s*<true\/>/);
+});
+
 test("upload: a draft, a pre-release for a beta", () => {
   assert.ok(createArgs("0.2.0", "n").includes("--draft"));
   assert.ok(!createArgs("0.2.0", "n").includes("--prerelease"));
