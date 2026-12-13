@@ -632,7 +632,7 @@ impl Render for Home {
                         let home = cx.entity().downgrade();
                         crate::home_dialogs::SshDialog::open(this.shell.clone(), move |uri, window, cx| drop(home.update(cx, |h, cx| h.open(PathBuf::from(uri), window, cx))), window, cx)
                     })))
-                    .child(Self::action("settings", IconName::Settings, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
+                    .child(Self::action("settings", IconName::Settings2, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
             )
             .when(!narrow, |s| s.child(div().flex_1()))
             .child(
