@@ -11,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::plugins::permission_text;
-use crate::shell::plugins::{Browse, Change, IndexSource, PluginInfo, Source};
+use crate::shell::plugins::{Browse, Change, IndexSource, PluginInfo, Source, OFFICIAL_INDEX_URL};
 use crate::shell::Shell;
 use crate::ui::dialog::{confirm, Answer, Confirm};
 use crate::ui::menu::{self, Entry};
@@ -403,15 +403,17 @@ impl Plugins {
             .when(self.indexes.is_empty(), |s| s.child(note(tr!("pluginsPanel.no_index_an_index_is"), cx)))
             .children(self.indexes.iter().enumerate().map(|(k, i)| {
                 let gone = i.url.clone();
+                let official = i.url == OFFICIAL_INDEX_URL;
                 h_flex()
                     .gap_2()
                     .text_size(px(12.))
                     .text_color(theme.muted_foreground)
                     .child(div().flex_1().min_w_0().truncate().child(i.url.clone()))
-                    .child(link(("pl-index-rm", k), tr!("pluginsPanel.remove")).on_click(cx.listener(move |this, _, _, cx| {
+                    .when(official, |s| s.child(note(tr!("pluginsPanel.official"), cx)))
+                    .when(!official, |s| s.child(link(("pl-index-rm", k), tr!("pluginsPanel.remove")).on_click(cx.listener(move |this, _, _, cx| {
                         let next = this.indexes.iter().filter(|x| x.url != gone).cloned().collect();
                         this.save_indexes(next, cx);
-                    })))
+                    }))))
             }))
             .child(
                 h_flex()

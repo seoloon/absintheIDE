@@ -12,5 +12,5 @@ passe par les fonctions `host`, qui vérifient les permissions acceptées par l'
 - wasmtime alourdit le binaire ; le moteur n'est créé qu'à la première commande WASM.
 - Un panneau est une vue décrite en JSON par le code du plugin et dessinée par l'IDE, sans page web (ADR 0012 ; avant :
   une page dans une iframe isolée). Un plugin n'affiche donc que les composants prévus.
-- Catalogue : index statique signé (minisign), que l'utilisateur ajoute ; il n'y a pas d'index officiel tant que le
-  dépôt et sa clé n'existent pas.
+- Catalogue: a static Minisign-signed index. Absinthe pins the author's official personal catalogue and keeps
+  user-added catalogues alongside it; only the author publishes to that public repository.

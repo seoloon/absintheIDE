@@ -101,6 +101,19 @@ pub struct IndexSource {
     pub key: String,
 }
 
+/// The signed catalogue shipped with Absinthe. Its key is deliberately pinned
+/// in the application; user indexes are kept alongside it, not instead of it.
+pub const OFFICIAL_INDEX_URL: &str = "https://raw.githubusercontent.com/seoloon/absinthe-plugins/main/index.json";
+pub const OFFICIAL_INDEX_KEY: &str = "RWSCE2UWhTWIq8dWmsMOnBD1/UCpY/j8vUo1uWXGjONuV+ZKdbbHLzuG";
+
+fn official_index() -> IndexSource {
+    IndexSource { url: OFFICIAL_INDEX_URL.into(), key: OFFICIAL_INDEX_KEY.into() }
+}
+
+fn with_official_index(stored: Vec<IndexSource>) -> Vec<IndexSource> {
+    std::iter::once(official_index()).chain(stored.into_iter().filter(|source| source.url != OFFICIAL_INDEX_URL)).collect()
+}
+
 /// A catalogue entry (`Entry` of `plugins_browse`).
 pub struct Entry {
     pub index: String,
@@ -405,15 +418,17 @@ impl Shell {
     }
 
     pub fn plugin_indexes(&self) -> Result<Vec<IndexSource>, String> {
-        match std::fs::read(self.indexes_file()) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("plugin-indexes.json : {e}")),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(e) => Err(e.to_string()),
-        }
+        let stored = match std::fs::read(self.indexes_file()) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("plugin-indexes.json : {e}"))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e.to_string()),
+        };
+        Ok(with_official_index(stored))
     }
 
     pub fn set_plugin_indexes(&self, indexes: &[IndexSource]) -> Result<(), String> {
-        std::fs::write(self.indexes_file(), serde_json::to_vec_pretty(indexes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        let user_indexes: Vec<_> = indexes.iter().filter(|source| source.url != OFFICIAL_INDEX_URL).cloned().collect();
+        std::fs::write(self.indexes_file(), serde_json::to_vec_pretty(&user_indexes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
     /// Reads every index (`plugins_browse`): what can be installed or updated. Versions an index withdrew are turned off.
@@ -672,7 +687,7 @@ impl Project {
 
 #[cfg(test)]
 mod tests {
-    use super::{relative, terminal_line};
+    use super::{relative, terminal_line, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
     use std::path::Path;
 
     #[test]
@@ -687,5 +702,17 @@ mod tests {
         let line = terminal_line(&["lua".into(), "my file.lua".into()]).unwrap();
         assert!(line.starts_with("lua ") && line.contains("my file.lua") && line.len() > "lua my file.lua".len(), "{line}");
         assert!(terminal_line(&[]).is_err());
+    }
+
+    #[test]
+    fn the_official_index_is_always_first_and_cannot_be_shadowed() {
+        let indexes = with_official_index(vec![
+            IndexSource { url: OFFICIAL_INDEX_URL.into(), key: "wrong-key".into() },
+            IndexSource { url: "https://example.test/index.json".into(), key: "other-key".into() },
+        ]);
+        assert_eq!(indexes[0].url, OFFICIAL_INDEX_URL);
+        assert_eq!(indexes[0].key, OFFICIAL_INDEX_KEY);
+        assert_eq!(indexes.len(), 2);
+        assert_eq!(indexes[1].url, "https://example.test/index.json");
     }
 }

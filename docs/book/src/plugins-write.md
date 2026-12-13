@@ -150,6 +150,19 @@ line in the panel and is written to the plugin's log.
 
 What your code logs, what it was refused and why it stopped are in its log: *Settings › Plugins › Log*.
 
+## The official catalogue
+
+Absinthe ships with the author's official personal catalogue enabled by
+default:
+`https://raw.githubusercontent.com/seoloon/absinthe-plugins/main/index.json`.
+The repository is public but contains only official plugins developed by the
+author; it is not a community catalogue. Its Minisign public key is pinned in
+the application, and the catalogue may start empty.
+
+The repository workflow is local: keep the private key outside Git, create a
+GitHub Release asset for each `<id>-<version>`, add the asset to `index.json`,
+sign the index, and review the result before pushing it.
+
 Load your folder with *Load a folder (development)*. To share it, from the Absinthe repository:
 
 ```sh

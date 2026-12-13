@@ -1149,6 +1149,7 @@
   "pluginsPanel.install_a_file": "Installer un fichier…",
   "pluginsPanel.install_from_git": "Installer depuis Git",
   "pluginsPanel.install_plugins": "Installer {length} plugins ?",
+  "pluginsPanel.official": "Officiel",
   "pluginsPanel.installed": "Installés",
   "pluginsPanel.installed_2": "Installé (",
   "pluginsPanel.is_missing": "Il manque {id} {req}.",
