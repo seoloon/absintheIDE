@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 0.2.0-beta.5 — 2026-12-13
+
+- feat(plugins): plugins et themes separes, recherche, ajout et progression sur la ligne
+- fix(reglages): les onglets caches sont signales, la ligne sous eux ne defile plus
+- fix(terminal): tableaux de Claude Code alignes et Maj+Entree fait un saut de ligne
+- feat(plugins): un theme colore aussi l'editeur, la syntaxe et le terminal, et respecte son mode clair ou sombre
+
 ## 0.2.0-beta.4 — 2026-12-13
 
 - feat(plugins): logo et fiche de chaque plugin
