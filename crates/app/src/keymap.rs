@@ -318,8 +318,9 @@ pub fn prefix([ctrl, cmd, shift, alt]: [bool; 4]) -> String {
 /// Binds every shortcut: its default keys, or the user's (`keybindings.json`), the default then taken from it.
 pub fn bind(cx: &mut gpui_kit::App) {
     use gpui_kit::{KeyBinding, KeyBindingContextPredicate, NoAction};
-    // Tab completes in a shell: it does not move the focus there.
-    let mut out = ["tab", "shift-tab"].map(|k| KeyBinding::new(k, NoAction, Some("Terminal"))).to_vec();
+    // Tab completes in a shell: it does not move the focus there. Copy is the terminal's own (`terminal/input.rs`).
+    let copy = if MAC { "cmd-c" } else { "ctrl-c" };
+    let mut out = ["tab", "shift-tab", copy].map(|k| KeyBinding::new(k, NoAction, Some("Terminal"))).to_vec();
     let load = |keys: &str, action: Box<dyn gpui_kit::Action>, context: Option<&str>, cx: &gpui_kit::App| {
         let predicate = context.and_then(|c| KeyBindingContextPredicate::parse(c).ok()).map(std::rc::Rc::new);
         KeyBinding::load(keys, action, predicate, false, None, cx).ok()

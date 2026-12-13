@@ -413,6 +413,10 @@ impl Render for TerminalPanel {
             .key_context("Terminal")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            // macOS's Edit menu.
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| this.copy(cx)))
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::Paste, _, cx| this.paste_clipboard(cx)))
+            .on_action(cx.listener(|this, _: &gpui_kit::component::input::SelectAll, _, cx| this.select_all(cx)))
             .on_action(cx.listener(|this, _: &ShowSuggestions, _, cx| {
                 if this.waits_for_input() && this.suggests() {
                     this.show_suggestions(cx);

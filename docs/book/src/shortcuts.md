@@ -68,3 +68,6 @@ The default shortcuts, under their names in the interface. Change them in *Setti
 | Paste | `Ctrl+V` | `⌘V` |
 | Select all | `Ctrl+A` | `⌘A` |
 | Comment line | `Ctrl+/` | `⌘/` |
+
+In the terminal, `Ctrl+C` copies when text is selected and interrupts the program otherwise (on macOS, `⌘C` copies
+and `⌃C` interrupts). Select all is `⌘A` on macOS only: `Ctrl+A` belongs to the shell.

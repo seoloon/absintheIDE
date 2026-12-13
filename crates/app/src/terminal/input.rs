@@ -19,11 +19,17 @@ impl TerminalPanel {
         if !(m.control || m.alt || m.shift || m.platform) && self.menu_key(key, cx) {
             return cx.stop_propagation();
         }
+        let clip = clipboard_key(key, m, crate::keymap::MAC, self.selected().is_some());
         match key {
-            "v" if (m.control && m.shift) || m.platform => self.paste_clipboard(cx),
-            "insert" if m.shift => self.paste_clipboard(cx),
-            "c" if (m.control && m.shift) || m.platform => self.copy(cx),
-            "insert" if m.control => self.copy(cx),
+            _ if clip == Some(Clip::Paste) => self.paste_clipboard(cx),
+            _ if clip == Some(Clip::Copy) => {
+                self.copy(cx);
+                if key == "c" && !m.shift && !m.platform {
+                    // Ctrl+C again interrupts.
+                    self.term.selection = None;
+                    cx.notify();
+                }
+            }
             "a" if m.platform => self.select_all(cx),
             "k" if m.platform => self.clear(cx),
             "pageup" if m.shift => self.scroll_by(Scroll::PageUp, cx),
@@ -53,7 +59,7 @@ impl TerminalPanel {
         cx.notify();
     }
 
-    fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else { return };
         let text = clean_paste(&text);
         if self.term.mode().contains(TermMode::BRACKETED_PASTE) {
@@ -67,13 +73,13 @@ impl TerminalPanel {
         self.term.selection_to_string().filter(|t| !t.is_empty())
     }
 
-    fn copy(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.selected() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
 
-    fn select_all(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn select_all(&mut self, cx: &mut Context<Self>) {
         let mut all = Selection::new(SelectionType::Simple, Cell::new(self.term.topmost_line(), Column(0)), Side::Left);
         all.update(Cell::new(self.term.bottommost_line(), self.term.last_column()), Side::Right);
         self.term.selection = Some(all);
@@ -193,7 +199,7 @@ impl TerminalPanel {
         }
     }
 
-    /// The right click. Ctrl+C, Ctrl+V and Ctrl+W belong to the shell here: no shortcut shown for them.
+    /// The right click.
     pub(super) fn context_menu(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let enabled = self.suggests();
@@ -265,6 +271,26 @@ impl EntityInputHandler for TerminalPanel {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum Clip {
+    Copy,
+    Paste,
+}
+
+/// The system's clipboard keys. On macOS they are Cmd's and Ctrl stays the shell's; elsewhere Ctrl+C copies only a
+/// selection (else it interrupts). AltGr is Ctrl+Alt: not a shortcut.
+fn clipboard_key(key: &str, m: Modifiers, mac: bool, selected: bool) -> Option<Clip> {
+    let ctrl = !mac && m.control && !m.alt;
+    let chord = m.platform || (m.control && m.shift);
+    match key {
+        "v" if chord || ctrl => Some(Clip::Paste),
+        "c" if chord || (ctrl && selected) => Some(Clip::Copy),
+        "insert" if m.shift => Some(Clip::Paste),
+        "insert" if m.control => Some(Clip::Copy),
+        _ => None,
+    }
+}
+
 /// Pasted text without control characters (ESC included) except tab and line breaks: a paste must not be able to end the
 /// bracketed paste early (`ESC [ 201 ~`) and make the rest run as typed commands.
 fn clean_paste(text: &str) -> String {
@@ -323,12 +349,25 @@ fn mouse_bytes(button: u8, pressed: bool, col: usize, row: usize, sgr: bool) -> 
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it brings GPUI's own `test` attribute, which shadows the standard one.
-    use super::{clean_paste, key_bytes, mouse_bytes, Modifiers};
+    use super::{clean_paste, clipboard_key, key_bytes, mouse_bytes, Clip, Modifiers};
 
     #[test]
     fn a_paste_cannot_carry_escape_sequences() {
         assert_eq!(clean_paste("ls\x1b[201~; rm -rf x\x1b[200~"), "ls[201~; rm -rf x[200~");
         assert_eq!(clean_paste("a\tb\r\nc\x07\x00d\u{9b}e"), "a\tb\r\ncde");
+    }
+
+    #[test]
+    fn ctrl_c_copies_a_selection_and_else_interrupts() {
+        let ctrl = Modifiers { control: true, ..Default::default() };
+        let cmd = Modifiers { platform: true, ..Default::default() };
+        let altgr = Modifiers { alt: true, ..ctrl };
+        assert_eq!(clipboard_key("c", ctrl, false, true), Some(Clip::Copy));
+        assert_eq!(clipboard_key("c", ctrl, false, false), None);
+        assert_eq!(clipboard_key("v", ctrl, false, false), Some(Clip::Paste));
+        assert_eq!((clipboard_key("c", ctrl, true, true), clipboard_key("v", ctrl, true, true)), (None, None));
+        assert_eq!((clipboard_key("c", cmd, true, false), clipboard_key("v", cmd, true, false)), (Some(Clip::Copy), Some(Clip::Paste)));
+        assert_eq!(clipboard_key("v", altgr, false, false), None);
     }
 
     #[test]
