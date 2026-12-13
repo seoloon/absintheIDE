@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 0.2.0-beta.4 — 2026-12-13
+
+- feat(plugins): logo et fiche de chaque plugin
+- fix(accueil): meme icone des parametres que dans un projet
+- fix(plugins): un panneau ne sort plus du bac a sable
+- feat(plugins): panneaux riches, composants et mise en page libre (API 1.1)
+- feat(plugins): Notes panel, plusieurs notes
+- feat(editor): coloration des fichiers PowerShell
+- fix(terminal): Ctrl/Cmd+C copie, Ctrl+V colle
+- fix(macos): un plugin ne fait plus planter l'app
+
 ## 0.2.0-beta.3 — 2026-12-13
 
 - feat(plugins): pin official catalogue by default
