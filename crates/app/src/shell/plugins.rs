@@ -71,6 +71,7 @@ pub struct PluginInfo {
     pub failed: Option<String>,
     pub granted: Vec<String>,
     pub status: Status,
+    pub theme: bool,
 }
 
 /// Where a plugin is installed from (`Source`).
@@ -128,6 +129,7 @@ pub struct Entry {
     pub version: String,
     pub installed: Option<String>,
     pub logo: Option<Logo>,
+    pub theme: bool,
     pub readme: String,
     pub repository: Option<String>,
     pub permissions: Vec<String>,
@@ -409,6 +411,7 @@ impl Shell {
                 failed: failed.get(&i.manifest.id).cloned(),
                 granted: i.granted().list(),
                 status: status[&i.manifest.id].clone(),
+                theme: i.manifest.is_theme(),
             })
             .collect()
     }
@@ -475,6 +478,7 @@ impl Shell {
                             version: best.version.to_string(),
                             installed: installed.iter().find(|i| i.manifest.id == p.id).map(|i| i.manifest.version.to_string()),
                             logo: p.icon.clone(),
+                            theme: p.theme,
                             readme: media::cut(&p.readme),
                             repository: p.repository.clone(),
                             permissions: best.permissions.clone(),

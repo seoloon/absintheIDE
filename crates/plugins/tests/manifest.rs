@@ -85,3 +85,12 @@ fn a_panel_needs_no_page() {
     // A page still named is checked like any file of the plugin.
     assert!(parse("id=\"a.b\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.0\"\n[contributes]\npanels = [{ id = \"main\", title = \"M\", entry = \"../x.html\" }]").is_err());
 }
+
+#[test]
+fn a_theme_brings_colors_and_nothing_else() {
+    let themes = "[contributes]\nthemes = [{ id = \"n\", label = \"N\", kind = \"dark\", tokens = \"n.json\" }]";
+    assert!(plugin("a.b", themes).is_theme());
+    assert!(!plugin("a.b", "").is_theme());
+    // A language plugin with its own theme stays a plugin.
+    assert!(!parse(FULL).unwrap().is_theme());
+}

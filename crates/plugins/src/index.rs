@@ -30,6 +30,9 @@ pub struct IndexPlugin {
     pub icon: Option<Logo>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub readme: String,
+    /// `Manifest::is_theme`, for the catalogue's two lists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub theme: bool,
     pub versions: Vec<IndexVersion>,
 }
 
@@ -99,10 +102,11 @@ pub fn add(index: &mut Index, package: &Path, url: &str) -> Result<(), String> {
         revoked: None,
     };
     let at = index.plugins.iter().position(|p| p.id == m.id).unwrap_or_else(|| {
-        index.plugins.push(IndexPlugin { id: m.id.clone(), name: String::new(), description: String::new(), publisher: String::new(), repository: None, icon: None, readme: String::new(), versions: Vec::new() });
+        index.plugins.push(IndexPlugin { id: m.id.clone(), name: String::new(), description: String::new(), publisher: String::new(), repository: None, icon: None, readme: String::new(), theme: false, versions: Vec::new() });
         index.plugins.len() - 1
     });
     let entry = &mut index.plugins[at];
+    entry.theme = m.is_theme();
     (entry.name, entry.description, entry.publisher, entry.repository) = (m.name, m.description, m.publisher, m.repository);
     (entry.icon, entry.readme) = (icon, readme);
     entry.versions.retain(|v| v.version != version.version);

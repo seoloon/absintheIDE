@@ -149,6 +149,12 @@ pub struct CommandDecl {
 }
 
 impl Manifest {
+    /// Only brings colors: listed apart from the plugins.
+    pub fn is_theme(&self) -> bool {
+        let c = &self.contributes;
+        self.wasm.is_none() && !c.themes.is_empty() && c.languages.is_none() && c.commands.is_empty() && c.keybindings.is_empty() && c.menus.is_empty() && c.snippets.is_empty() && c.panels.is_empty()
+    }
+
     /// Whether an event about `file` (of `language`) is for this plugin's code.
     pub fn wants_event(&self, language: Option<&str>, file: &str) -> bool {
         self.wasm.is_some()

@@ -255,7 +255,7 @@ themes = [{ id = "night", label = "Night", kind = "dark", tokens = "themes/night
 ```
 
 Keys are CSS variables (`--…`). Values are colours only; anything that could load or run something (`url(…)`,
-`expression(…)`, `;`, `}`) is refused. The theme is chosen at the bottom of *Settings › Plugins*.
+`expression(…)`, `;`, `}`) is refused. The theme is chosen under *Themes* in *Settings › Plugins*.
 `examples/plugins/night-theme` is this plugin.
 
 #### Every colour a theme may set
