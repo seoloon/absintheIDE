@@ -5,6 +5,7 @@ use std::sync::Arc;
 use absinthe_core::settings::{Settings, Theme};
 use absinthe_core::settings_io::{self, Sources};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -53,6 +54,8 @@ pub struct General {
     shell: Arc<Shell>,
     git_path: Entity<InputState>,
     minutes: Entity<InputState>,
+    /// « Mémoire des serveurs de langage », in MiB (0: no budget).
+    memory: Entity<SliderState>,
     /// « Utilisé : … », once git was looked for.
     found: String,
     shells: Vec<absinthe_core::terminal::launch::ShellChoice>,
@@ -72,7 +75,16 @@ impl General {
             InputState::new(window, cx).placeholder(absinthe_i18n::tr!("settingsForm.git_from_the_path")).default_value(s.git_path.clone().unwrap_or_default())
         });
         let minutes = cx.new(|cx| InputState::new(window, cx).default_value(s.git_fetch_minutes.to_string()));
+        let memory = cx.new(|_| SliderState::new().min(0.).max(16384.).step(512.).default_value(s.lsp_memory_mb as f32));
         let subs = vec![
+            // Saved on release: each save reconfigures the servers.
+            cx.subscribe_in(&memory, window, |this, _, ev: &SliderEvent, _, cx| match ev {
+                SliderEvent::Change(_) => cx.notify(),
+                SliderEvent::Release(v) => {
+                    let mb = v.end() as u32;
+                    this.set(|s| s.lsp_memory_mb = mb, cx);
+                }
+            }),
             cx.subscribe_in(&git_path, window, |this, _, ev: &InputEvent, window, cx| {
                 if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
                     this.save_path(window, cx);
@@ -89,6 +101,7 @@ impl General {
             shell,
             git_path,
             minutes,
+            memory,
             found: "…".into(),
             shells: absinthe_core::terminal::launch::shells(),
             legacy,
@@ -446,11 +459,10 @@ impl Render for General {
                     .child(button("diagnostics", absinthe_i18n::tr!("settingsForm.diagnostic_bundle"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| super::diagnostics::open(this.shell.clone(), window, cx)))),
             );
 
-        // « Mémoire d'un serveur de langage »: past it a server restarts (`shell::memory`).
-        let ceiling = segmented(cx).children([0u32, 2048, 3072, 4096, 6144, 8192].into_iter().map(|mb| {
-            let label = if mb == 0 { absinthe_i18n::tr!("rs.app.memory.no_ceiling").to_string() } else { absinthe_i18n::tr!("rs.app.memory.gb", value = (mb / 1024).to_string()) };
-            segment(SharedString::from(format!("lsp-memory-{mb}")), label, s.lsp_memory_mb == mb, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.lsp_memory_mb = mb, cx)))
-        }));
+        // « Mémoire des serveurs de langage »: the budget `shell::governor` holds; the value follows the drag.
+        let budget = self.memory.read(cx).value().end();
+        let shown = if budget < 1. { absinthe_i18n::tr!("rs.app.memory.no_ceiling").to_string() } else { absinthe_i18n::tr!("rs.app.memory.gb", value = decimal(f64::from(budget) / 1024.)) };
+        let ceiling = h_flex().gap_3().items_center().child(div().w(px(220.)).child(Slider::new(&self.memory))).child(div().min_w(px(80.)).child(shown));
         let format = crate::keymap::label("format");
         let format_rows = format_languages().into_iter().enumerate().map(|(n, (id, label))| {
             let hint = if ["typescript", "css", "html", "json"].contains(&id) {

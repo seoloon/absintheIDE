@@ -1,6 +1,6 @@
 # Budget mémoire des serveurs de langage — conception
 
-Statut : à valider (2026-12-16)
+Statut : validée (2026-12-16), réalisée avec les écarts en fin de document
 
 ## Pourquoi
 Avec « Mémoire visée » réglée à 4 Go, Absinthe monte à 13 Go. Le réglage est une cible **par serveur**, transmise
@@ -59,3 +59,12 @@ par défaut des serveurs). Défaut : 4 Go. Libellé et aide réécrits en anglai
 - Les poids de partage par serveur et les paliers de `lru.capacity` (mesurés sur ce dépôt, ajustables).
 - Où vit le surveillant (`Shell` paraît le bon endroit : il pousse déjà les réglages aux serveurs).
 - Tests : la décision de palier est une fonction pure (mémoire mesurée, budget, état) → actions, testée seule.
+
+## Écarts décidés en écrivant le plan et en réalisant
+- Palier 1 sans partage pondéré : rust-analyzer garde la table de `memory::rust_analyzer`, appliquée au total ; tsserver
+  garde `maxTsServerMemory` = total. Pas de `--max-old-space-size` pour les serveurs Node : Node plante à sa limite de tas.
+- Palier 3 en un seul cran : `-j 1` et plus de vérification à l'enregistrement ensemble.
+- L'avis n'a pas d'état « déjà vu » : couleur et menu restent tant que la moyenne est au-dessus du budget.
+- Le curseur va de 0 (« Sans limite ») à 16 Go par pas de 512 Mo : 0,5 Go est donc possible.
+- Constaté sur ce dépôt : rust-analyzer seul monte vers 7 Go même réglé au plus bas ; un budget de 1 Go n'y est pas
+  tenable, l'avis le dit et propose d'augmenter.
