@@ -36,6 +36,7 @@ mod outside;
 pub mod update;
 mod watch;
 mod memory;
+pub(crate) mod governor;
 pub mod plugins;
 pub use watch::{is_dep_file, is_manifest, Watching};
 pub use ssh::{ssh_alias, HostState, Inspect as SshInspect, SshAsk};
