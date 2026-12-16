@@ -230,6 +230,9 @@ fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Res
             }
             ok
         });
+        if list.is_empty() {
+            doc.remove(key);
+        }
     }
     let text = if problems.is_empty() { text.to_string() } else { toml::to_string(&doc).map_err(|e| e.to_string())? };
     let entries = |key: &str| doc.get(key).and_then(toml::Value::as_array).cloned().unwrap_or_default();
