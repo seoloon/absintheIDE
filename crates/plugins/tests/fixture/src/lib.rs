@@ -1,5 +1,5 @@
 //! A plugin that tries whatever the tests ask: the command id says what, the arguments say on what.
-wit_bindgen::generate!({ world: "plugin", path: "../../wit" });
+wit_bindgen::generate!({ world: "plugin-v2", path: "../../wit" });
 
 use absinthe::plugin::host;
 
@@ -50,6 +50,27 @@ impl Guest for Plugin {
                 Ok(String::new())
             }
             "pick" => Ok(format!("{:?}", host::pick("Which?", &["a".into(), "b".into()]))),
+            "get" => Ok(host::storage_get(&args).unwrap_or_default()),
+            "timer" => {
+                let (ms, repeat) = args.split_once(' ').unwrap_or((&args, "false"));
+                host::set_timer(1, ms.parse().unwrap_or(10), repeat == "true");
+                Ok(String::new())
+            }
+            "clear" => {
+                host::clear_timer(1);
+                Ok(String::new())
+            }
+            "spawn" => {
+                let mut words = args.split(' ').map(String::from);
+                let program = words.next().unwrap_or_default();
+                let id = host::spawn(&program, &words.collect::<Vec<_>>(), None, &[]).map_err(|e| format!("{e:?}"))?;
+                host::storage_set("proc", Some(&id.to_string())).map_err(|e| format!("{e:?}"))?;
+                Ok(id.to_string())
+            }
+            "stdin" => show(host::write_stdin(proc(), args.replace("\\n", "\n").as_bytes())),
+            "eof" => show(host::write_stdin(proc(), &[])),
+            "kill" => show(host::kill(proc())),
+            "pick-program" => Ok(format!("{:?}", host::pick_program("Program"))),
             other => Err(format!("unknown command {other}")),
         }
     }
@@ -62,6 +83,28 @@ impl Guest for Plugin {
         Some(format!("{panel}:{message}"))
     }
 
+    fn on_process_output(_id: u32, _stderr: bool, data: Vec<u8>) {
+        let text = String::from_utf8_lossy(&data).into_owned();
+        if text.contains("panic") {
+            panic!("asked to");
+        }
+        let before = host::storage_get("out").unwrap_or_default();
+        let _ = host::storage_set("out", Some(&(before + &text)));
+    }
+
+    fn on_process_exit(_id: u32, code: Option<i32>) {
+        let _ = host::storage_set("exit", Some(&format!("{code:?}")));
+    }
+
+    fn on_timer(_id: u32) {
+        let ticks: u32 = host::storage_get("ticks").and_then(|t| t.parse().ok()).unwrap_or(0);
+        let _ = host::storage_set("ticks", Some(&(ticks + 1).to_string()));
+    }
+
+}
+
+fn proc() -> u32 {
+    host::storage_get("proc").and_then(|p| p.parse().ok()).unwrap_or(u32::MAX)
 }
 
 export!(Plugin);

@@ -2,6 +2,7 @@
 
 pub mod contributions;
 pub mod host;
+pub mod inbox;
 pub mod index;
 pub mod manifest;
 pub mod media;

@@ -104,3 +104,8 @@ fn full_is_listed_kept_only_when_granted_and_allows_everything() {
     assert!(full.allows_process("git") && full.allows_host("any.org") && full.allows_fs("project:write"));
     assert!(full.allows_documents("write") && full.allows_secrets());
 }
+
+#[test]
+fn plugins_asking_for_api_1_2_are_accepted() {
+    assert!(semver::VersionReq::parse("^1.2").unwrap().matches(&absinthe_plugins::manifest::API_VERSION));
+}

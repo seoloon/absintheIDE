@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use absinthe_plugins::host::{Host, PluginError, Runtime};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use absinthe_plugins::host::{Host, Plugin, PluginError, Runtime};
 use absinthe_plugins::manifest::Permissions;
 
 fn wasm() -> &'static Path {
@@ -20,13 +23,32 @@ fn wasm() -> &'static Path {
     })
 }
 
-struct Fake(Option<PathBuf>, bool);
+#[derive(Default)]
+struct Fake {
+    root: Option<PathBuf>,
+    trusted: bool,
+    panels: Mutex<Vec<String>>,
+    wakes: AtomicU32,
+}
+
+impl Fake {
+    fn new(root: Option<PathBuf>, trusted: bool) -> Self {
+        Fake { root, trusted, ..Fake::default() }
+    }
+}
+
 impl Host for Fake {
     fn project_root(&self) -> Option<PathBuf> {
-        self.0.clone()
+        self.root.clone()
     }
     fn trusted(&self) -> bool {
-        self.1
+        self.trusted
+    }
+    fn post_to_panel(&self, _plugin: &str, panel: &str, message: &str) {
+        self.panels.lock().unwrap().push(format!("{panel}: {message}"));
+    }
+    fn wake(&self, _plugin: &str) {
+        self.wakes.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -52,8 +74,28 @@ fn load(e: &Env, granted: Permissions) -> absinthe_plugins::host::Plugin {
 }
 
 fn load_in(e: &Env, granted: Permissions, trusted: bool) -> absinthe_plugins::host::Plugin {
-    let host = Arc::new(Fake(Some(e.dir.path().join("project")), trusted));
+    load_with(e, granted, Arc::new(Fake::new(Some(e.dir.path().join("project")), trusted)))
+}
+
+fn load_with(e: &Env, granted: Permissions, host: Arc<Fake>) -> absinthe_plugins::host::Plugin {
     e.runtime.load("test.fixture", wasm(), granted, &e.dir.path().join("data"), host).unwrap()
+}
+
+/// Delivers what arrived until `done` says so (at most 10 s).
+fn settle(p: &mut Plugin, done: impl Fn(&mut Plugin) -> bool) -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < end {
+        p.deliver().unwrap();
+        if done(p) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+fn get(p: &mut Plugin, key: &str) -> String {
+    p.run_command("get", key).unwrap().unwrap()
 }
 
 #[test]
@@ -158,7 +200,7 @@ fn compiled_code_is_kept_for_the_next_start() {
     let e = env();
     let cache = e.dir.path().join("cache");
     let runtime = Runtime::cached(&cache).unwrap();
-    runtime.load("test.fixture", wasm(), Permissions::default(), &e.dir.path().join("data"), Arc::new(Fake(None, true))).unwrap();
+    runtime.load("test.fixture", wasm(), Permissions::default(), &e.dir.path().join("data"), Arc::new(Fake::new(None, true))).unwrap();
     drop(runtime);
     assert!(std::fs::read_dir(&cache).is_ok_and(|mut d| d.next().is_some()));
 }
@@ -182,4 +224,63 @@ fn full_access_still_respects_restricted_mode() {
     let refused = p.run_command("run", "cargo").unwrap().unwrap_err();
     // Refused for the project, not for a permission.
     assert!(refused.contains("Denied") && !refused.contains("process:"), "{refused}");
+}
+
+#[test]
+fn a_plugin_built_for_api_1_0_still_loads() {
+    let e = env();
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixture/plugin-1.0.wasm");
+    let mut p = e.runtime.load("test.fixture", &old, Permissions::default(), &e.dir.path().join("data"), Arc::new(Fake::new(None, true))).unwrap();
+    assert_eq!(p.run_command("echo", "x").unwrap(), Ok("x".into()));
+    p.inbox().event("document-saved", "a.rs");
+    assert!(p.deliver().is_ok());
+}
+
+#[test]
+fn a_repeating_timer_ticks_until_cleared() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    p.run_command("timer", "20 true").unwrap().unwrap();
+    assert!(settle(&mut p, |p| get(p, "ticks").parse::<u32>().unwrap_or(0) >= 2));
+    p.run_command("clear", "").unwrap().unwrap();
+    p.deliver().unwrap();
+    let ticks = get(&mut p, "ticks");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    p.deliver().unwrap();
+    assert_eq!(get(&mut p, "ticks"), ticks);
+}
+
+#[test]
+fn ticks_that_wait_are_delivered_once() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    p.run_command("timer", "10 true").unwrap().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    p.run_command("clear", "").unwrap().unwrap();
+    p.deliver().unwrap();
+    assert_eq!(get(&mut p, "ticks"), "1");
+}
+
+#[test]
+fn the_same_event_waiting_twice_is_delivered_once() {
+    let e = env();
+    let host = Arc::new(Fake::new(Some(e.dir.path().join("project")), true));
+    let mut p = load_with(&e, Permissions::default(), host.clone());
+    p.inbox().event("document-changed", "a.rs");
+    p.inbox().event("document-changed", "a.rs");
+    p.deliver().unwrap();
+    assert_eq!(*host.panels.lock().unwrap(), ["events: document-changed a.rs"]);
+}
+
+#[test]
+fn wake_is_called_when_something_arrives() {
+    let e = env();
+    let host = Arc::new(Fake::new(Some(e.dir.path().join("project")), true));
+    let mut p = load_with(&e, Permissions::default(), host.clone());
+    p.run_command("timer", "10 false").unwrap().unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    while host.wakes.load(Ordering::Relaxed) == 0 && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(host.wakes.load(Ordering::Relaxed) >= 1);
 }

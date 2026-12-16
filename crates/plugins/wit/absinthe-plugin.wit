@@ -1,4 +1,4 @@
-package absinthe:plugin@1.0.0;
+package absinthe:plugin@1.2.0;
 
 /// Everything a plugin can reach. Each function checks the permission the user granted.
 interface host {
@@ -46,6 +46,20 @@ interface host {
   /// `secrets`: the plugin's own entries of the system keychain.
   secret-get: func(name: string) -> result<option<string>, error>;
   secret-set: func(name: string, value: option<string>) -> result<_, error>;
+
+  /// 1.2. `process:<program>`, a program the user picked (`pick-program`), or `full`; a trusted project only. Runs in
+  /// the background until it ends, `kill`, or the project closes; its output reaches `on-process-output`. `cwd` is
+  /// relative to the project (`none`: its root); `env` is added to the IDE's.
+  spawn: func(program: string, args: list<string>, cwd: option<string>, env: list<tuple<string, string>>) -> result<u32, error>;
+  /// 1.2. Empty `data` closes the program's input.
+  write-stdin: func(id: u32, data: list<u8>) -> result<_, error>;
+  /// 1.2. Ends the program; `on-process-exit` follows.
+  kill: func(id: u32) -> result<_, error>;
+  /// 1.2. Always allowed: the user chooses a program file, which the plugin may then `spawn`. `none` if they cancel.
+  pick-program: func(title: string) -> option<string>;
+  /// 1.2. Always allowed: `on-timer(id)` after `ms` (at least 10), again every `ms` if `repeat`. The same id replaces.
+  set-timer: func(id: u32, ms: u32, repeat: bool);
+  clear-timer: func(id: u32);
 }
 
 world plugin {
@@ -58,4 +72,13 @@ world plugin {
   export on-event: func(kind: string, path: string);
   /// A message from one of the plugin's panels; the answer goes back to it.
   export on-panel-message: func(panel: string, message: string) -> option<string>;
+}
+
+/// 1.2: a plugin that runs programs in the background or sets timers. What arrives while it is busy is merged.
+world plugin-v2 {
+  include plugin;
+
+  export on-process-output: func(id: u32, stderr: bool, data: list<u8>);
+  export on-process-exit: func(id: u32, code: option<s32>);
+  export on-timer: func(id: u32);
 }

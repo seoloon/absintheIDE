@@ -2,15 +2,17 @@
 //! checked here against what the user granted; WASI is given no folder, no network and no environment.
 
 use absinthe_i18n::tr;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable, TypedFunc};
 use wasmtime::{Config, Engine, Store, Trap, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
+use crate::inbox::{Inbox, Item};
 use crate::manifest::{Permissions, is_inside};
 
 mod wit {
@@ -27,6 +29,7 @@ const ACTIVATE: u64 = 10;
 const MEMORY: usize = 256 << 20;
 const FILE: u64 = 20 << 20;
 const OUTPUT: u64 = 1 << 20;
+const TIMERS: usize = 64;
 
 /// What the application gives a plugin. Everything defaults to « not available ».
 pub trait Host: Send + Sync {
@@ -69,6 +72,59 @@ pub trait Host: Send + Sync {
     fn set_secret(&self, _service: &str, _name: &str, _value: Option<&str>) -> Result<(), String> {
         Err("trousseau indisponible".into())
     }
+    /// Something reached the plugin's `Inbox`: `Plugin::deliver` should be called, off the async threads.
+    fn wake(&self, _plugin: &str) {}
+}
+
+/// A plugin's timers: each a thread that sleeps; they end with the plugin.
+#[derive(Default)]
+struct Timers(HashMap<u32, (Arc<AtomicBool>, std::thread::Thread)>);
+
+impl Timers {
+    fn clear(&mut self, id: u32) {
+        if let Some((stop, thread)) = self.0.remove(&id) {
+            stop.store(true, Ordering::Relaxed);
+            thread.unpark();
+        }
+    }
+
+    fn set(&mut self, id: u32, ms: u32, repeat: bool, inbox: Inbox) -> bool {
+        self.clear(id);
+        if self.0.len() >= TIMERS {
+            return false;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let every = Duration::from_millis(u64::from(ms.max(10)));
+        let thread = std::thread::spawn(move || {
+            loop {
+                let due = Instant::now() + every;
+                while let Some(left) = due.checked_duration_since(Instant::now()).filter(|l| !l.is_zero()) {
+                    if stopped.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::park_timeout(left);
+                }
+                if stopped.load(Ordering::Relaxed) {
+                    return;
+                }
+                inbox.timer(id);
+                if !repeat {
+                    return;
+                }
+            }
+        });
+        self.0.insert(id, (stop, thread.thread().clone()));
+        true
+    }
+}
+
+impl Drop for Timers {
+    fn drop(&mut self) {
+        for id in self.0.keys().copied().collect::<Vec<_>>() {
+            self.clear(id);
+        }
+    }
 }
 
 struct State {
@@ -84,6 +140,8 @@ struct State {
     wasi: WasiCtx,
     table: ResourceTable,
     limits: Limiter,
+    inbox: Inbox,
+    timers: Timers,
 }
 
 impl WasiView for State {
@@ -400,6 +458,33 @@ impl wit::absinthe::plugin::host::Host for State {
         let service = self.service()?;
         self.host.set_secret(&service, &name, value.as_deref()).map_err(failed)
     }
+
+    fn spawn(&mut self, _program: String, _args: Vec<String>, _cwd: Option<String>, _env: Vec<(String, String)>) -> Result<u32, Error> {
+        Err(failed("spawn"))
+    }
+
+    fn write_stdin(&mut self, _id: u32, _data: Vec<u8>) -> Result<(), Error> {
+        Err(failed("write-stdin"))
+    }
+
+    fn kill(&mut self, _id: u32) -> Result<(), Error> {
+        Err(failed("kill"))
+    }
+
+    fn pick_program(&mut self, _title: String) -> Option<String> {
+        None
+    }
+
+    fn set_timer(&mut self, id: u32, ms: u32, repeat: bool) {
+        let inbox = self.inbox.clone();
+        if !self.timers.set(id, ms, repeat, inbox) {
+            self.record(&format!("set-timer: {TIMERS} timers at most"));
+        }
+    }
+
+    fn clear_timer(&mut self, id: u32) {
+        self.timers.clear(id);
+    }
 }
 
 #[derive(Debug)]
@@ -464,6 +549,10 @@ impl Runtime {
         let mut linker = Linker::<State>::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(err)?;
         Bindings::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s).map_err(err)?;
+        let inbox = {
+            let (host, plugin) = (host.clone(), id.to_string());
+            Inbox::new(move || host.wake(&plugin))
+        };
         let state = State {
             plugin: id.into(),
             granted,
@@ -476,6 +565,8 @@ impl Runtime {
             wasi: WasiCtxBuilder::new().build(),
             table: ResourceTable::new(),
             limits: Limiter::default(),
+            inbox,
+            timers: Timers::default(),
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
@@ -487,8 +578,15 @@ impl Runtime {
             if ticks > 0 { Ok(UpdateDeadline::Continue(ticks)) } else { Err(Trap::Interrupt.into()) }
         });
         store.set_epoch_deadline(ACTIVATE);
-        let bindings = Bindings::instantiate(&mut store, &component, &linker).map_err(err)?;
-        let mut plugin = Plugin { store, bindings, stopped: false };
+        let instance = linker.instantiate(&mut store, &component).map_err(err)?;
+        let bindings = Bindings::new(&mut store, &instance).map_err(err)?;
+        // 1.2's exports: a plugin built for 1.0 has none of them.
+        let exports = Exports {
+            output: instance.get_typed_func(&mut store, "on-process-output").ok(),
+            exit: instance.get_typed_func(&mut store, "on-process-exit").ok(),
+            timer: instance.get_typed_func(&mut store, "on-timer").ok(),
+        };
+        let mut plugin = Plugin { store, bindings, exports, stopped: false };
         plugin.call(ACTIVATE, |b, s| b.call_activate(s))?.map_err(PluginError::Load)?;
         Ok(plugin)
     }
@@ -496,9 +594,16 @@ impl Runtime {
 
 type Bindings = wit::Plugin;
 
+struct Exports {
+    output: Option<TypedFunc<(u32, bool, Vec<u8>), ()>>,
+    exit: Option<TypedFunc<(u32, Option<i32>), ()>>,
+    timer: Option<TypedFunc<(u32,), ()>>,
+}
+
 pub struct Plugin {
     store: Store<State>,
     bindings: Bindings,
+    exports: Exports,
     stopped: bool,
 }
 
@@ -526,6 +631,37 @@ impl Plugin {
 
     pub fn panel_message(&mut self, panel: &str, message: &str) -> Result<Option<String>, PluginError> {
         self.call(COMMAND, |b, s| b.call_on_panel_message(s, panel, message))
+    }
+
+    /// Where events are left for the plugin; `deliver` hands them over.
+    pub fn inbox(&self) -> Inbox {
+        self.store.data().inbox.clone()
+    }
+
+    /// Hands over what is waiting (events, programs' output, timers), merged, in order. Blocking.
+    pub fn deliver(&mut self) -> Result<(), PluginError> {
+        let items = self.store.data().inbox.take();
+        for item in items {
+            match item {
+                Item::Event { kind, path } => self.on_event(&kind, &path)?,
+                Item::Output { id, stderr, data } => {
+                    if let Some(f) = self.exports.output {
+                        self.call(ACTIVATE, |_, s| f.call(s, (id, stderr, data)))?;
+                    }
+                }
+                Item::Exit { id, code } => {
+                    if let Some(f) = self.exports.exit {
+                        self.call(ACTIVATE, |_, s| f.call(s, (id, code)))?;
+                    }
+                }
+                Item::Timer(id) => {
+                    if let Some(f) = self.exports.timer {
+                        self.call(ACTIVATE, |_, s| f.call(s, (id,)))?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// How many calls were refused since it was loaded.
