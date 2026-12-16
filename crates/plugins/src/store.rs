@@ -25,6 +25,8 @@ struct State {
     previous: Option<String>,
     disabled: bool,
     granted: BTreeSet<String>,
+    /// Asked for and declined: not asked again by an update.
+    refused: BTreeSet<String>,
     /// A development folder, used where it is.
     folder: Option<PathBuf>,
     /// Where it came from: an index's URL, `git:<url>`; none for a file or a folder.
@@ -59,6 +61,11 @@ impl Installed {
     /// What the plugin may do now: asked for by this version and accepted by the user.
     pub fn granted(&self) -> Permissions {
         self.manifest.permissions.only(&self.granted)
+    }
+
+    /// Asked for by this version and not granted, as `Permissions::list` writes them.
+    pub fn refused(&self) -> Vec<String> {
+        self.manifest.permissions.list().into_iter().filter(|p| !self.granted.contains(p)).collect()
     }
 }
 
@@ -204,8 +211,8 @@ impl Store {
             let _ = std::fs::remove_dir_all(staging);
             m?
         };
-        let granted = self.states().get(&m.id).map(|s| s.granted.clone()).unwrap_or_default();
-        let new_permissions = m.permissions.list().into_iter().filter(|p| !granted.contains(p)).collect();
+        let state = self.states().remove(&m.id).unwrap_or_default();
+        let new_permissions = m.permissions.list().into_iter().filter(|p| !state.granted.contains(p) && !state.refused.contains(p)).collect();
         Ok(Plan { id: m.id, name: m.name, version: m.version.to_string(), publisher: m.publisher, new_permissions })
     }
 
@@ -293,16 +300,15 @@ impl Store {
         Ok(staging)
     }
 
-    /// Installs or updates. `accepted` must cover every permission not granted before: all or nothing.
+    /// Installs or updates. Of the permissions never seen before, those in `accepted` are granted, the others refused.
     pub fn install(&self, source: &Path, accepted: &[String]) -> Result<(), String> {
         let _writing = writing();
         let plan = self.plan(source)?;
-        if let Some(missing) = plan.new_permissions.iter().find(|p| !accepted.contains(p)) {
-            return Err(tr!("rs.plugins.store.permission_not_accepted", missing = missing));
-        }
         let mut states = self.states();
         let mut state = states.get(&plan.id).cloned().unwrap_or_default();
-        state.granted.extend(plan.new_permissions.clone());
+        let (granted, refused): (Vec<String>, Vec<String>) = plan.new_permissions.iter().cloned().partition(|p| accepted.contains(p));
+        state.granted.extend(granted);
+        state.refused.extend(refused);
         if source.is_dir() {
             state.folder = Some(source.to_path_buf());
             state.previous = None;
@@ -310,7 +316,7 @@ impl Store {
             let staging = self.staging(source)?;
             // The manifest that was accepted is the one installed.
             let m = load(&staging)?;
-            if m.version.to_string() != plan.version || m.id != plan.id || m.permissions.list().iter().any(|p| !state.granted.contains(p)) {
+            if m.version.to_string() != plan.version || m.id != plan.id || m.permissions.list().iter().any(|p| !state.granted.contains(p) && !state.refused.contains(p)) {
                 return Err(tr!("rs.plugins.store.the_package_changed_during_installation").into());
             }
             let dest = self.root.join(&plan.id).join(&plan.version);
@@ -342,6 +348,20 @@ impl Store {
     pub fn revoke(&self, id: &str, permission: &str) -> Result<(), String> {
         self.change(id, |s| {
             s.granted.remove(permission);
+            s.refused.insert(permission.to_string());
+            Ok(())
+        })
+    }
+
+    /// Grants later what the installed version asks for.
+    pub fn grant(&self, id: &str, permission: &str) -> Result<(), String> {
+        let asked = self.list().into_iter().find(|i| i.manifest.id == id).is_some_and(|i| i.manifest.permissions.list().iter().any(|p| p == permission));
+        if !asked {
+            return Err(tr!("rs.plugins.store.permission_not_asked", missing = permission));
+        }
+        self.change(id, |s| {
+            s.refused.remove(permission);
+            s.granted.insert(permission.to_string());
             Ok(())
         })
     }

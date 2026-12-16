@@ -1740,7 +1740,7 @@
   "rs.plugins.store.no_previous_version": "no previous version",
   "rs.plugins.store.no_v_version_tag_in": "no “v<version>” tag in this repository",
   "rs.plugins.store.package_refused": "package refused: {e}",
-  "rs.plugins.store.permission_not_accepted": "permission not accepted: {missing}",
+  "rs.plugins.store.permission_not_asked": "not asked for by this version: {missing}",
   "rs.plugins.store.plugin_not_installed": "plugin not installed: {id}",
   "rs.plugins.store.the_package_changed_during_installation": "the package changed during installation",
   "rs.plugins.store.too_large_once_unpacked": "too large once unpacked",

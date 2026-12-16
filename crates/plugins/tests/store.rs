@@ -49,16 +49,12 @@ fn install_asks_for_new_permissions_and_rolls_back() {
 
     let plan = store.plan(&package).unwrap();
     assert_eq!(plan.new_permissions, ["network:one.example"]);
-    assert!(store.install(&package, &[]).is_err(), "permissions not accepted: nothing installed");
-    assert!(store.list().is_empty());
     store.install(&package, &plan.new_permissions).unwrap();
 
     let v2 = folder(t.path(), "v2", "2.0.0", "\"one.example\", \"two.example\"");
     let package2 = t.path().join("p2.absplugin");
     pack(&v2, &package2).unwrap();
     assert_eq!(store.plan(&package2).unwrap().new_permissions, ["network:two.example"]);
-    assert!(store.install(&package2, &[]).is_err());
-    assert_eq!(store.list()[0].manifest.version.to_string(), "1.0.0", "the current version stays until accepted");
     store.install(&package2, &["network:two.example".into()]).unwrap();
     assert_eq!(store.list()[0].manifest.version.to_string(), "2.0.0");
 
@@ -104,4 +100,46 @@ fn a_revoked_program_declares_no_language_server() {
     assert_eq!(languages(), 1);
     store.revoke("a.b", "process:ls").unwrap();
     assert_eq!(languages(), 0);
+}
+
+fn installed_with(t: &Path, store: &Store, name: &str, version: &str, network: &str, accepted: &[&str]) {
+    let package = t.join(format!("{name}.absplugin"));
+    pack(&folder(t, name, version, network), &package).unwrap();
+    store.install(&package, &accepted.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+}
+
+#[test]
+fn a_partial_install_grants_what_was_checked_and_remembers_the_rest() {
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::new(t.path().join("plugins"));
+    installed_with(t.path(), &store, "v1", "1.0.0", "\"a.org\", \"b.org\"", &["network:a.org"]);
+    let one = &store.list()[0];
+    assert!(one.granted().allows_host("a.org") && !one.granted().allows_host("b.org"));
+    assert_eq!(one.refused(), ["network:b.org"]);
+}
+
+#[test]
+fn an_update_does_not_ask_again_what_was_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::new(t.path().join("plugins"));
+    installed_with(t.path(), &store, "v1", "1.0.0", "\"a.org\", \"b.org\"", &["network:a.org"]);
+    let package = t.path().join("v2.absplugin");
+    pack(&folder(t.path(), "v2", "2.0.0", "\"a.org\", \"b.org\", \"c.org\""), &package).unwrap();
+    assert_eq!(store.plan(&package).unwrap().new_permissions, ["network:c.org"]);
+    store.install(&package, &[]).unwrap();
+    assert_eq!(store.list()[0].manifest.version.to_string(), "2.0.0");
+    assert_eq!(store.list()[0].refused(), ["network:b.org", "network:c.org"]);
+}
+
+#[test]
+fn revoke_then_grant_moves_a_permission_back_and_forth() {
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::new(t.path().join("plugins"));
+    installed_with(t.path(), &store, "v1", "1.0.0", "\"a.org\"", &["network:a.org"]);
+    store.revoke("a.b", "network:a.org").unwrap();
+    assert_eq!(store.list()[0].refused(), ["network:a.org"]);
+    store.grant("a.b", "network:a.org").unwrap();
+    assert!(store.list()[0].granted().allows_host("a.org") && store.list()[0].refused().is_empty());
+    assert!(store.grant("a.b", "network:z.org").is_err(), "only what this version asks for");
+    assert!(!store.list()[0].granted().allows_host("z.org"));
 }
