@@ -13,7 +13,8 @@ use absinthe_plugins::media::{self, Logo};
 use absinthe_plugins::contributions::{merge, Merged, Problem};
 use absinthe_plugins::host::{append_log, Host, Plugin, PluginError, Runtime, TextEdit};
 use absinthe_plugins::index::{self, Index};
-use absinthe_plugins::manifest::{is_id, CommandDecl, Manifest, API_VERSION};
+use absinthe_plugins::inbox::Inbox;
+use absinthe_plugins::manifest::{is_id, wanted, CommandDecl, Manifest, API_VERSION};
 use absinthe_plugins::resolve::{resolve, Status};
 use absinthe_plugins::store::{Installed, Plan, Store};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
@@ -21,7 +22,14 @@ use serde::{Deserialize, Serialize};
 
 use super::{Project, Shell};
 
-type Instance = Arc<Mutex<(Plugin, Arc<AppHost>)>>;
+/// A running plugin: its code (one call at a time), its host, and its box, reachable while it is busy.
+struct Loaded {
+    plugin: Mutex<Plugin>,
+    host: Arc<AppHost>,
+    inbox: Inbox,
+}
+
+type Instance = Arc<Loaded>;
 
 /// What a plugin asks its window to do.
 pub enum Action {
@@ -53,6 +61,8 @@ pub(super) struct Plugins {
     generation: AtomicU64,
     /// The contributions by project (`None`: active everywhere), as of a generation.
     merged: Mutex<HashMap<Option<String>, (u64, Arc<Merged>)>>,
+    /// The `activation` of the active plugins with code, by project, as of a generation: read at each keystroke.
+    activations: Mutex<HashMap<PathBuf, (u64, Arc<Vec<(String, Vec<String>)>>)>>,
 }
 
 /// One installed plugin, as « Réglages › Plugins » lists it (`PluginInfo`).
@@ -421,10 +431,10 @@ impl Host for AppHost {
                 scheduled.store(false, Ordering::Release);
                 return;
             };
-            let Ok(mut guard) = instance.lock() else { return };
+            let Ok(mut plugin) = instance.plugin.lock() else { return };
             scheduled.store(false, Ordering::Release);
-            if let Err(e) = guard.0.deliver() {
-                shell.plugin_failed(&key, &guard.1, e);
+            if let Err(e) = plugin.deliver() {
+                shell.plugin_failed(&key, &instance.host, e);
             }
         }));
     }
@@ -457,8 +467,8 @@ impl Shell {
         if !closing.is_empty() {
             drop(self.rt.spawn_blocking(move || {
                 for instance in closing {
-                    if let Ok(mut guard) = instance.lock() {
-                        let _ = guard.0.on_event("project-closed", "");
+                    if let Ok(mut plugin) = instance.plugin.lock() {
+                        let _ = plugin.on_event("project-closed", "");
                     }
                 }
             }));
@@ -695,14 +705,35 @@ impl Shell {
         message
     }
 
-    /// Loads (or reuses) `plugin`'s code for `project` and runs `call` on it, from `window`. Blocking.
-    fn with_plugin<T>(self: &Arc<Self>, project: &Project, window: u64, plugin: &str, trusted: bool, context: Context, call: impl FnOnce(&mut Plugin) -> Result<T, PluginError>) -> Result<T, String> {
+    /// Settings changed: the running plugins are told.
+    pub fn plugins_settings_changed(&self) {
+        for instance in self.plugins.loaded.lock().unwrap().values() {
+            instance.inbox.event("settings-changed", "");
+        }
+    }
+
+    /// The `activation` of the plugins with code active in `root`, read again after a change.
+    fn plugins_activations(&self, root: &Path) -> Arc<Vec<(String, Vec<String>)>> {
+        let generation = self.plugins_generation();
+        if let Some((g, a)) = self.plugins.activations.lock().unwrap().get(root)
+            && *g == generation
+        {
+            return a.clone();
+        }
+        let all: Vec<(String, Vec<String>)> = active(self.plugin_store().list(), project_key(Some(root)).as_deref()).into_iter().filter(|i| i.manifest.wasm.is_some()).map(|i| (i.manifest.id, i.manifest.activation)).collect();
+        let all = Arc::new(all);
+        self.plugins.activations.lock().unwrap().insert(root.to_path_buf(), (generation, all.clone()));
+        all
+    }
+
+    /// `plugin`'s running instance for `project`, loaded when there is none. Blocking.
+    fn plugin_instance(self: &Arc<Self>, project: &Project, window: u64, plugin: &str, trusted: bool, context: &Context) -> Result<Instance, String> {
         if let Some(why) = self.plugins.failed.lock().unwrap().get(plugin) {
             return Err(tr!("rs.app.plugins.the_plugin_is_stopped_re", plugin = plugin, why = why));
         }
         let key = (plugin.to_string(), project.root.clone());
         let cached = self.plugins.loaded.lock().unwrap().get(&key).cloned();
-        let instance = match cached.filter(|i| i.lock().is_ok_and(|g| g.1.trusted == trusted)) {
+        Ok(match cached.filter(|i| i.host.trusted == trusted) {
             Some(i) => i,
             None => {
                 let store = self.plugin_store();
@@ -722,18 +753,22 @@ impl Shell {
                 });
                 let data = store.root().join(plugin).join("data");
                 let loaded = runtime.load(plugin, &installed.dir.join(wasm), installed.granted(), &data, host.clone()).map_err(|e| e.to_string())?;
-                let instance = Arc::new(Mutex::new((loaded, host.clone())));
-                self.plugins.loaded.lock().unwrap().insert(key.clone(), instance.clone());
+                let instance = Arc::new(Loaded { inbox: loaded.inbox(), plugin: Mutex::new(loaded), host: host.clone() });
+                self.plugins.loaded.lock().unwrap().insert(key, instance.clone());
                 // What arrived while it activated.
                 host.wake(plugin);
                 instance
             }
-        };
-        let mut guard = instance.lock().map_err(|_| tr!("rs.app.plugins.plugin_stopped"))?;
-        *guard.1.context.lock().unwrap() = context;
-        *guard.1.window.lock().unwrap() = window;
-        let host = guard.1.clone();
-        call(&mut guard.0).map_err(|e| self.plugin_failed(&key, &host, e))
+        })
+    }
+
+    /// Loads (or reuses) `plugin`'s code for `project` and runs `call` on it, from `window`. Blocking.
+    fn with_plugin<T>(self: &Arc<Self>, project: &Project, window: u64, plugin: &str, trusted: bool, context: Context, call: impl FnOnce(&mut Plugin) -> Result<T, PluginError>) -> Result<T, String> {
+        let instance = self.plugin_instance(project, window, plugin, trusted, &context)?;
+        let mut code = instance.plugin.lock().map_err(|_| tr!("rs.app.plugins.plugin_stopped"))?;
+        *instance.host.context.lock().unwrap() = context;
+        *instance.host.window.lock().unwrap() = window;
+        call(&mut code).map_err(|e| self.plugin_failed(&(plugin.to_string(), project.root.clone()), &instance.host, e))
     }
 }
 
@@ -834,27 +869,62 @@ impl Project {
         })
     }
 
-    /// A document was opened or saved (`plugin_event`): told to the plugins whose `activation` asks for it.
-    pub fn plugin_event(&self, window: u64, event: &'static str, file: &Path, language: String) {
+    /// An editor event about `file` (`plugin_event`): left for the plugins whose `activation` asks for it, delivered when
+    /// they are free (the same event waiting is merged). `selection` is what `selection()` gives for `selection-changed`.
+    pub fn plugin_event(&self, window: u64, event: &'static str, file: &Path, language: String, selection: Option<String>) {
         let Some(file) = relative(&self.root, Some(file)) else { return };
-        let (this, trusted) = (self.clone(), self.is_trusted());
-        self.shell.rt.spawn_blocking(move || {
-            for i in active(this.shell.plugin_store().list(), project_key(Some(&this.root)).as_deref()) {
-                if i.manifest.wants_event(Some(&language), &file) {
-                    let context = Context { file: Some(file.clone()), selection: None };
-                    // A failure is logged and shown by `with_plugin`.
-                    let _ = this.shell.with_plugin(&this, window, &i.manifest.id, trusted, context, |p| p.on_event(event, &file));
+        let wanting: Vec<String> = self.shell.plugins_activations(&self.root).iter().filter(|(_, a)| wanted(a, event, Some(&language), &file)).map(|(id, _)| id.clone()).collect();
+        let trusted = self.is_trusted();
+        for id in wanting {
+            let leave = {
+                let file = file.clone();
+                let selection = selection.clone();
+                move |i: &Instance| {
+                    let mut context = i.host.context.lock().unwrap();
+                    context.file = Some(file.clone());
+                    if event == "selection-changed" {
+                        context.selection = selection;
+                    }
+                    drop(context);
+                    *i.host.window.lock().unwrap() = window;
+                    i.inbox.event(event, &file);
+                }
+            };
+            let running = self.shell.plugins.loaded.lock().unwrap().get(&(id.clone(), self.root.clone())).filter(|i| i.host.trusted == trusted).cloned();
+            match running {
+                Some(i) => leave(&i),
+                None => {
+                    let this = self.clone();
+                    // Loading compiles its code: off the UI. One that cannot load misses the event.
+                    drop(self.shell.rt.spawn_blocking(move || {
+                        if let Ok(i) = this.shell.plugin_instance(&this, window, &id, trusted, &Context::default()) {
+                            leave(&i);
+                        }
+                    }));
                 }
             }
-        });
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{kept, relative, route, terminal_line, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
+    use super::{kept, relative, route, terminal_line, wanted, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_document_event_follows_activation() {
+        let lua = ["file:*.lua".to_string()];
+        assert!(wanted(&lua, "document-changed", Some("lua"), "a.lua"));
+        assert!(!wanted(&lua, "document-changed", Some("rust"), "a.rs"));
+        assert!(!wanted(&lua, "project-opened", None, ""));
+        let all = ["*".to_string()];
+        assert!(wanted(&all, "selection-changed", Some("rust"), "a.rs") && wanted(&all, "project-opened", None, ""));
+        let opened = ["project-opened".to_string()];
+        assert!(wanted(&opened, "project-closed", None, "") && !wanted(&opened, "document-changed", Some("rust"), "a.rs"));
+        assert!(wanted(&["language:rust".to_string()], "active-editor-changed", Some("rust"), "src/a.rs"));
+    }
 
     #[test]
     fn only_the_changed_plugin_is_reloaded() {

@@ -34,7 +34,17 @@ pub(super) struct WindowPlugins {
     next: u64,
     /// The shortcuts as of a plugins generation and a `keybindings.json` time.
     bindings: Option<((u64, Option<std::time::SystemTime>), Rc<Vec<crate::plugins::Binding>>)>,
+    /// What the plugins were last told: the open editors, the active one and its selection (`plugin_watch`).
+    seen: Seen,
     _actions: Task<()>,
+}
+
+#[derive(Default, PartialEq)]
+struct Seen {
+    open: std::collections::BTreeSet<std::path::PathBuf>,
+    active: Option<std::path::PathBuf>,
+    /// The cursor and the selection's length.
+    selection: Option<(u32, u32, usize)>,
 }
 
 pub(super) fn register(cx: &mut App) {
@@ -66,7 +76,7 @@ impl WindowPlugins {
                 }
             }
         });
-        Self { id, panels, notices: Vec::new(), next: 0, bindings: None, _actions: listening }
+        Self { id, panels, notices: Vec::new(), next: 0, bindings: None, seen: Seen::default(), _actions: listening }
     }
 }
 
@@ -257,9 +267,40 @@ impl Workbench {
         true
     }
 
-    /// `document-opened` / `document-saved` for the plugins that asked.
+    /// `document-opened` / `document-saved` / `document-changed` for the plugins that asked.
     pub(crate) fn plugin_event(&self, event: &'static str, path: &Path) {
-        self.project.plugin_event(self.plugins.id, event, path, crate::plugins::language_id(path));
+        self.project.plugin_event(self.plugins.id, event, path, crate::plugins::language_id(path), None);
+    }
+
+    /// At each render: tells the plugins an editor closed, the active editor changed, or its selection moved.
+    pub(super) fn plugin_watch(&mut self, window: &Window, cx: &App) {
+        let area = self.area.read(cx);
+        let open = self.editors.borrow().iter().filter(|(_, (id, _))| area.panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
+        let last = cx.try_global::<super::group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
+        let editor = last.filter(|p| area.panel(p.panel_id(cx)).is_some()).and_then(|p| p.view().downcast::<crate::editor::EditorPanel>().ok());
+        let (active, selection, text) = match &editor {
+            Some(e) => {
+                let e = e.read(cx);
+                (Some(e.path().to_path_buf()), Some(e.selection_mark(cx)), e.selection(cx))
+            }
+            None => (None, None, None),
+        };
+        let now = Seen { open, active, selection };
+        if now == self.plugins.seen {
+            return;
+        }
+        let before = std::mem::replace(&mut self.plugins.seen, now);
+        let now = &self.plugins.seen;
+        for gone in before.open.difference(&now.open) {
+            self.plugin_event("document-closed", gone);
+        }
+        if let Some(path) = &now.active {
+            if before.active != now.active {
+                self.plugin_event("active-editor-changed", path);
+            } else if before.selection != now.selection {
+                self.project.plugin_event(self.plugins.id, "selection-changed", path, crate::plugins::language_id(path), text);
+            }
+        }
     }
 }
 

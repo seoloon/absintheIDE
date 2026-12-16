@@ -453,6 +453,7 @@ impl EditorPanel {
                 }
                 this.sync_soon(cx);
                 this.signature_on_typing(window, cx);
+                crate::workbench::plugin_document_event("document-changed", &this.path, window, cx);
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -575,6 +576,13 @@ impl EditorPanel {
         self.dirty || self.syncing.is_some()
     }
 
+    /// The cursor (line, character) and the selection's length: what tells the plugins it moved.
+    pub fn selection_mark(&self, cx: &App) -> (u32, u32, usize) {
+        let state = self.state.read(cx);
+        let at = state.cursor_position();
+        (at.line, at.character, state.selected_value().len())
+    }
+
     /// The selected text, when there is some (what a plugin's command is given).
     pub fn selection(&self, cx: &App) -> Option<String> {
         Some(self.state.read(cx).selected_value().to_string()).filter(|s| !s.is_empty())
@@ -641,6 +649,7 @@ impl EditorPanel {
                 }
                 this.sync_soon(cx);
                 this.signature_on_typing(window, cx);
+                crate::workbench::plugin_document_event("document-changed", &this.path, window, cx);
             }
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

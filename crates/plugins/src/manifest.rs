@@ -184,13 +184,21 @@ impl Manifest {
 
     /// Whether an event about `file` (of `language`) is for this plugin's code.
     pub fn wants_event(&self, language: Option<&str>, file: &str) -> bool {
-        self.wasm.is_some()
-            && self.activation.iter().any(|a| match a.split_once(':') {
-                Some(("language", id)) => language == Some(id),
-                Some(("file", pattern)) => pattern.strip_prefix('*').map_or(file == pattern, |end| file.ends_with(end)),
-                _ => a == "startup",
-            })
+        self.wasm.is_some() && wanted(&self.activation, "document-opened", language, file)
     }
+}
+
+/// Whether `event` (about `file`, of `language`) is for a plugin whose `activation` is this. `project-opened` and
+/// `project-closed` go to `project-opened` and `*`; the others to `*`, `startup` and the entries naming the file.
+pub fn wanted(activation: &[String], event: &str, language: Option<&str>, file: &str) -> bool {
+    let project = matches!(event, "project-opened" | "project-closed");
+    activation.iter().any(|a| match a.split_once(':') {
+        _ if a == "*" => true,
+        _ if project => a == "project-opened",
+        Some(("language", id)) => language == Some(id),
+        Some(("file", pattern)) => pattern.strip_prefix('*').map_or(file == pattern, |end| file.ends_with(end)),
+        _ => a == "startup",
+    })
 }
 
 /// `[a-z0-9-]`, not empty: safe as a folder name, a URL host label and a keychain service part.

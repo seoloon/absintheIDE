@@ -1956,6 +1956,7 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::windows::remember_bounds(window, cx);
+        self.plugin_watch(window, cx);
         let bar = self.title_row(window, cx);
         v_flex()
             .key_context("Workbench")
