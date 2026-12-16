@@ -609,6 +609,13 @@ impl Lsp {
         }
     }
 
+    /// Over the memory budget: every server without an open document stops now, not after `IDLE`.
+    pub fn stop_idle(&self) {
+        for h in self.0.servers.lock().unwrap().values() {
+            let _ = h.tx.send(Cmd::StopIfIdle);
+        }
+    }
+
     /// Asks every server to shut down (`shutdown` + `exit`), killing those that do not within 2 s.
     pub async fn shutdown_all(&self) {
         let handles: Vec<Handle> = self.0.servers.lock().unwrap().drain().map(|(_, h)| h).collect();

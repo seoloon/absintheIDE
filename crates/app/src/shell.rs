@@ -191,6 +191,29 @@ pub struct Shell {
     watches: watch::Watches,
     /// The IDE's own updates (`update.rs`).
     updates: update::Updates,
+    /// The language servers' memory budget (`governor.rs`), read every 3 s.
+    memory: Mutex<governor::Governor>,
+}
+
+/// Every 3 s while the shell lives: the servers' memory measured, then held to « Mémoire des serveurs de langage »
+/// (`governor.rs`). The lock is never held across an await.
+async fn govern(shell: std::sync::Weak<Shell>) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let Some(me) = shell.upgrade() else { return };
+        let servers = me.lsp.processes();
+        let pids: Vec<u32> = servers.iter().map(|s| s.1).collect();
+        let Ok(bytes) = tokio::task::spawn_blocking(move || crate::status::trees_memory(&pids)).await else { continue };
+        let readings: Vec<_> = servers.into_iter().map(|s| s.0).zip(bytes).collect();
+        let settings = me.store.load_settings();
+        let step = me.memory.lock().unwrap().step(settings.lsp_memory_mb, &readings);
+        if step.stop_idle {
+            me.lsp.stop_idle();
+        }
+        if step.brake.is_some() {
+            me.apply_to_servers(&settings);
+        }
+    }
 }
 
 /// `existing` (a `.gitignore`, any bytes) with `line` appended, in the file's line ending, and nothing else changed.
@@ -292,8 +315,9 @@ impl Shell {
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() } }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
         let (service, legacy) = secrets_service();
-        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default() });
+        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default(), memory: Mutex::default() });
         shell.apply_to_servers(&shell.store.load_settings());
+        shell.rt.spawn(govern(Arc::downgrade(&shell)));
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
         let resolving = shell.clone();
         shell.rt.spawn_blocking(move || Trust::resolve_pending(&resolving.trust));
@@ -478,10 +502,20 @@ impl Shell {
         self.events.servers.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 
+    /// The language servers past their budget, with `cargo check` already slowed (the status bar's notice).
+    pub fn server_memory_notice(&self) -> Option<governor::Notice> {
+        self.memory.lock().unwrap().notice()
+    }
+
+    /// The language servers' memory, averaged over the last readings, in MiB.
+    pub fn server_memory_mb(&self) -> u64 {
+        self.memory.lock().unwrap().used_mb()
+    }
+
     /// « Vérifier avec Clippy » is rust-analyzer's check command.
     fn apply_to_servers(&self, settings: &Settings) {
         let command = if settings.clippy_check { "clippy" } else { "check" };
-        let mut ra = memory::rust_analyzer(settings.lsp_memory_mb);
+        let mut ra = memory::rust_analyzer(settings.lsp_memory_mb, self.memory.lock().unwrap().brake());
         ra["check"]["command"] = command.into();
         self.lsp.set_settings("rust-analyzer", serde_json::json!({ "rust-analyzer": ra }));
         self.lsp.set_settings("vtsls", memory::vtsls(settings.lsp_memory_mb));

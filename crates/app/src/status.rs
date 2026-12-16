@@ -71,6 +71,28 @@ fn tree_of(sys: &sysinfo::System, root: sysinfo::Pid) -> (Vec<sysinfo::Pid>, Vec
 /// Kept between calls (polled every 3 s): command lines are read once per process.
 static SYSTEM: std::sync::Mutex<Option<sysinfo::System>> = std::sync::Mutex::new(None);
 
+/// Private memory of each of `roots` and every process it started, in bytes, in `roots`' order. Blocking.
+pub fn trees_memory(roots: &[u32]) -> Vec<u64> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
+    let mut guard = SYSTEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.is_none() {
+        match sysinfo::System::new() {
+            Ok(s) => *guard = Some(s),
+            Err(_) => return vec![0; roots.len()],
+        }
+    }
+    let sys = guard.as_mut().unwrap();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    roots
+        .iter()
+        .map(|&root| {
+            let (tree, _) = tree_of(sys, Pid::from_u32(root));
+            sys.refresh_processes_specifics(ProcessesToUpdate::Some(&tree), false, ProcessRefreshKind::nothing().with_memory());
+            tree.iter().filter_map(|pid| private_bytes(pid.as_u32()).or_else(|| sys.process(*pid).map(|p| p.memory()))).sum()
+        })
+        .collect()
+}
+
 /// Private memory of the app and every process it started (shells, servers). Blocking.
 pub fn app_memory() -> Result<AppMemory, String> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
