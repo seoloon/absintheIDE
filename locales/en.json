@@ -1724,6 +1724,7 @@
   "rs.plugins.host.too_many_programs": "{n} programs at most at once",
   "rs.plugins.host.too_many_timers": "{n} timers at most",
   "rs.plugins.host.untrusted_project": "untrusted project",
+  "rs.plugins.host.write_too_large": "too much at once: 1 MiB at most",
   "rs.plugins.index.index_refused": "index refused: {e}",
   "rs.plugins.index.not_found_in_the_index": "{id} {req}: not found in the index",
   "rs.plugins.index.package_refused_its_hash_is": "package refused: its hash is not the index’s",

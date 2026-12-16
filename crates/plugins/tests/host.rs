@@ -394,3 +394,12 @@ fn a_program_that_never_reads_does_not_block_the_plugin() {
     let refused = (0..64).any(|_| p.run_command("stdin", &chunk).unwrap().is_err());
     assert!(refused && start.elapsed() < std::time::Duration::from_secs(5), "refused: {refused}, after {:?}", start.elapsed());
 }
+
+#[test]
+fn a_write_larger_than_1_mib_is_refused() {
+    let e = env();
+    let mut p = load(&e, processes(&["sort"]));
+    p.run_command("spawn", "sort").unwrap().unwrap();
+    assert!(p.run_command("stdin", &"x".repeat((1 << 20) + 1)).unwrap().unwrap_err().contains("Failed"));
+    assert!(p.run_command("stdin", "fine").unwrap().is_ok());
+}

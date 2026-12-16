@@ -14,6 +14,8 @@ use crate::inbox::Inbox;
 pub(crate) const PROGRAMS: usize = 16;
 /// Writes to a program's input waiting for it to read, at most: beyond, `write` is refused rather than blocking.
 const INPUT: usize = 16;
+/// One write, at most (so `INPUT` of them hold 16 MiB at most).
+const WRITE: usize = 1 << 20;
 
 struct Running {
     child: Arc<Mutex<Child>>,
@@ -116,6 +118,9 @@ impl Programs {
             return Some(Ok(()));
         }
         let Some(stdin) = &running.stdin else { return Some(Err(std::io::ErrorKind::BrokenPipe.into())) };
+        if data.len() > WRITE {
+            return Some(Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, absinthe_i18n::tr!("rs.plugins.host.write_too_large").to_string())));
+        }
         Some(match stdin.try_send(data.to_vec()) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, absinthe_i18n::tr!("rs.plugins.host.input_full").to_string())),

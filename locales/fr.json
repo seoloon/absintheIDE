@@ -1724,6 +1724,7 @@
   "rs.plugins.host.too_many_programs": "{n} programmes au plus à la fois",
   "rs.plugins.host.too_many_timers": "{n} minuteries au plus",
   "rs.plugins.host.untrusted_project": "projet non approuvé",
+  "rs.plugins.host.write_too_large": "trop d'un coup : 1 Mio au plus",
   "rs.plugins.index.index_refused": "index refusé : {e}",
   "rs.plugins.index.not_found_in_the_index": "{id} {req} : introuvable dans l'index",
   "rs.plugins.index.package_refused_its_hash_is": "paquet refusé : son empreinte n'est pas celle de l'index",
