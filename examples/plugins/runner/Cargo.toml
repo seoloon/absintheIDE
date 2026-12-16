@@ -1,0 +1,12 @@
+[package]
+name = "runner"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.57"
+
+[workspace]

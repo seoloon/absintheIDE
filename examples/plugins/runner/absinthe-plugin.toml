@@ -1,0 +1,14 @@
+id = "seoloon.runner"
+name = "Runner"
+version = "1.0.0"
+publisher = "Seoloon"
+description = "Runs a program you choose in the background and logs its output. A plugin with background programs and timers."
+api = "^1.2"
+wasm = "plugin.wasm"
+activation = ["project-opened"]
+
+[contributes]
+commands = [
+  { id = "seoloon.runner.run", title = "Runner: run a program…", wasm = true },
+  { id = "seoloon.runner.stop", title = "Runner: stop", wasm = true },
+]

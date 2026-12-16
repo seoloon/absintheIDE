@@ -29,11 +29,11 @@ impl Host for OneDocument {
 
 #[test]
 fn every_example_packs_installs_and_works() {
-    let built = [build("word-count", "word_count"), build("notes-panel", "notes_panel")];
+    let built = [build("word-count", "word_count"), build("notes-panel", "notes_panel"), build("runner", "runner")];
 
     let t = tempfile::tempdir().unwrap();
     let store = Store::new(t.path().join("plugins"));
-    for name in ["night-theme", "lua-language", "word-count", "notes-panel"] {
+    for name in ["night-theme", "lua-language", "word-count", "notes-panel", "runner"] {
         let source = t.path().join(name);
         std::fs::create_dir_all(&source).unwrap();
         for file in ["absinthe-plugin.toml", "icon.svg", "README.md", "languages.toml", "snippets/lua.json", "themes/night.json", "panel/index.html", "panel/panel.js"] {
@@ -53,7 +53,7 @@ fn every_example_packs_installs_and_works() {
     let installed = store.list();
     let merged = merge(&installed.iter().map(|i| (&i.manifest, i.dir.as_path())).collect::<Vec<_>>());
     assert!(merged.problems.is_empty(), "{:?}", merged.problems);
-    assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len(), merged.panels.len()), (1, 2, 1, 1));
+    assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len(), merged.panels.len()), (1, 4, 1, 1));
 
     std::fs::write(t.path().join("a.txt"), "one two\nthree").unwrap();
     let counter = installed.iter().find(|i| i.manifest.id == "seoloon.word-count").unwrap();
@@ -62,4 +62,9 @@ fn every_example_packs_installs_and_works() {
         .load("seoloon.word-count", &counter.dir.join("plugin.wasm"), counter.granted(), t.path(), Arc::new(OneDocument(t.path().into())))
         .unwrap();
     assert_eq!(plugin.run_command("count", r#"{"file":"a.txt"}"#).unwrap(), Ok("3 words, 2 lines".into()));
+
+    let runner = installed.iter().find(|i| i.manifest.id == "seoloon.runner").unwrap();
+    let mut plugin = Runtime::new().unwrap().load("seoloon.runner", &runner.dir.join("plugin.wasm"), runner.granted(), t.path(), Arc::new(OneDocument(t.path().into()))).unwrap();
+    assert_eq!(plugin.run_command("stop", "{}").unwrap(), Ok("Nothing is running.".into()));
+    assert_eq!(plugin.run_command("run", "{}").unwrap(), Ok("Cancelled.".into()));
 }
