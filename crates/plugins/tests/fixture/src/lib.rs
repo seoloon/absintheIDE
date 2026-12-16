@@ -67,6 +67,7 @@ impl Guest for Plugin {
                 host::storage_set("proc", Some(&id.to_string())).map_err(|e| format!("{e:?}"))?;
                 Ok(id.to_string())
             }
+            "spawn-env" => show(host::spawn(&args, &["--version".into()], None, &[("GIT_DIR".into(), "x".into())])),
             "stdin" => show(host::write_stdin(proc(), args.replace("\\n", "\n").as_bytes())),
             "eof" => show(host::write_stdin(proc(), &[])),
             "kill" => show(host::kill(proc())),

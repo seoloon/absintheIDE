@@ -374,3 +374,23 @@ fn at_most_16_programs_at_once() {
     }
     assert!(p.run_command("spawn", "sort").unwrap().unwrap_err().contains("Failed"));
 }
+
+#[test]
+fn only_full_access_sets_a_program_s_environment() {
+    let e = env();
+    let mut p = load(&e, processes(&["cargo"]));
+    assert!(p.run_command("spawn-env", "cargo").unwrap().unwrap_err().contains("Denied"));
+    let mut p = load(&e, Permissions { full: true, ..Permissions::default() });
+    assert!(p.run_command("spawn-env", "cargo").unwrap().is_ok());
+}
+
+#[test]
+fn a_program_that_never_reads_does_not_block_the_plugin() {
+    let e = env();
+    let mut p = load(&e, processes(&["ping"]));
+    p.run_command("spawn", "ping -n 30 127.0.0.1").unwrap().unwrap();
+    let chunk = "x".repeat(64 << 10);
+    let start = std::time::Instant::now();
+    let refused = (0..64).any(|_| p.run_command("stdin", &chunk).unwrap().is_err());
+    assert!(refused && start.elapsed() < std::time::Duration::from_secs(5), "refused: {refused}, after {:?}", start.elapsed());
+}

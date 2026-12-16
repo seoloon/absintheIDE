@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,10 +12,13 @@ use crate::inbox::Inbox;
 
 /// Running at once, at most.
 pub(crate) const PROGRAMS: usize = 16;
+/// Writes to a program's input waiting for it to read, at most: beyond, `write` is refused rather than blocking.
+const INPUT: usize = 16;
 
 struct Running {
     child: Arc<Mutex<Child>>,
-    stdin: Option<ChildStdin>,
+    /// To its writer thread; dropped: its input is closed.
+    stdin: Option<SyncSender<Vec<u8>>>,
     ended: Arc<AtomicBool>,
     // Windows: the programs it starts end with it.
     #[cfg(windows)]
@@ -66,7 +70,18 @@ impl Programs {
             })
         };
         let readers = [read(child.stdout.take().map(|s| Box::new(s) as _), false), read(child.stderr.take().map(|s| Box::new(s) as _), true)];
-        let stdin = child.stdin.take();
+        // Written on its own thread: a program that does not read cannot block the plugin.
+        let stdin = child.stdin.take().map(|mut input| {
+            let (send, receive) = std::sync::mpsc::sync_channel::<Vec<u8>>(INPUT);
+            std::thread::spawn(move || {
+                for data in receive {
+                    if input.write_all(&data).and_then(|_| input.flush()).is_err() {
+                        return;
+                    }
+                }
+            });
+            send
+        });
         let child = Arc::new(Mutex::new(child));
         let ended = Arc::new(AtomicBool::new(false));
         let (waited, done, inbox) = (child.clone(), ended.clone(), inbox.clone());
@@ -100,8 +115,12 @@ impl Programs {
             running.stdin = None;
             return Some(Ok(()));
         }
-        // shortcut: a program that never reads its input blocks the plugin here, once its pipe is full.
-        Some(running.stdin.as_mut().map_or(Ok(()), |s| s.write_all(data).and_then(|_| s.flush())))
+        let Some(stdin) = &running.stdin else { return Some(Err(std::io::ErrorKind::BrokenPipe.into())) };
+        Some(match stdin.try_send(data.to_vec()) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, absinthe_i18n::tr!("rs.plugins.host.input_full").to_string())),
+            Err(TrySendError::Disconnected(_)) => Err(std::io::ErrorKind::BrokenPipe.into()),
+        })
     }
 
     /// Ends it; its exit reaches the plugin. `false`: no such program.

@@ -474,6 +474,9 @@ impl wit::absinthe::plugin::host::Host for State {
         let picked = given.is_absolute() && self.host.picked_programs(&self.plugin).iter().any(|p| p == given);
         let granted = self.granted.allows_process(&program) || picked;
         self.need(granted, &format!("process:{program}"))?;
+        // Variables such as GIT_SSH_COMMAND would run another program than the one allowed.
+        let full = self.granted.full;
+        self.need(env.is_empty() || full, "full")?;
         let trusted = self.host.trusted();
         self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
         let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
@@ -495,7 +498,7 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn write_stdin(&mut self, id: u32, data: Vec<u8>) -> Result<(), Error> {
-        let written = self.waiting(|s| s.programs.write(id, &data));
+        let written = self.programs.write(id, &data);
         written.ok_or_else(|| failed(tr!("rs.plugins.host.no_such_program", id = id)))?.map_err(failed)
     }
 

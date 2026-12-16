@@ -1710,6 +1710,7 @@
   "rs.plugins.host.access_denied": "access denied: {what}",
   "rs.plugins.host.cannot_load": "cannot load: {e}",
   "rs.plugins.host.file_too_large": "file too large",
+  "rs.plugins.host.input_full": "the program's input is full: it is not reading",
   "rs.plugins.host.network_unavailable": "network unavailable",
   "rs.plugins.host.no_project": "no project",
   "rs.plugins.host.no_such_program": "no program {id}",
