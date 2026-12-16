@@ -19,7 +19,7 @@ name = "Hello"
 version = "1.0.0"
 publisher = "Your name"
 description = "…"            # optional, like license and repository
-api = "^1.0"                 # plugin API version
+api = "^1.2"                 # plugin API version (1.2: background programs, timers, more events)
 wasm = "plugin.wasm"         # only if the plugin has code
 activation = ["language:lua"] # which documents' events your code receives (see Events)
 
@@ -98,15 +98,56 @@ rustup target add wasm32-wasip2
 cargo build --release --target wasm32-wasip2   # then copy the .wasm to plugin.wasm
 ```
 
+A plugin that only answers commands and events uses the `plugin` world. One that runs programs in the background or
+sets timers uses `plugin-v2` (`wit_bindgen::generate!({ world: "plugin-v2", … })`), which adds three exports, and
+declares `api = "^1.2"`. A plugin built for 1.0 keeps working unchanged.
+
 Limits: no direct access to files, network or environment (only the `host` functions); 256 MB of memory;
 1 second to activate and 5 seconds per call of your own computing (time spent waiting for the IDE or the user is not
 counted). A plugin that exceeds them is stopped until *Re-enable* or the next start. Writing under `.git`,
 `.absinthe`, `.vscode` and `.husky` is refused.
 
+### Lifetime
+
+Your code runs once per project: every window of the project shares it, and it stops when the project's last window
+closes, with its programs and timers. Changing its permissions or updating it restarts only your plugin. A plugin that
+crashes is stopped and named to the user, with its programs.
+
 ### Events
 
-`on-event` receives `document-opened` and `document-saved` with the project-relative path, for the documents your
-`activation` list matches: `startup` (all of them), `language:<id>`, `file:*.<ext>`.
+`on-event` receives, with the project-relative path:
+
+| Event | When |
+|---|---|
+| `document-opened`, `document-saved`, `document-closed` | a document of the project |
+| `document-changed` | its text changed; while your code is busy, changes are merged into one event |
+| `active-editor-changed` | another editor came to the front |
+| `selection-changed` | the cursor or selection moved; `selection()` gives the selected text |
+| `project-opened`, `project-closed` | the project's first window opened, its last closed (empty path) |
+| `settings-changed` | the user changed a setting (empty path) |
+
+Your `activation` list says which: `language:<id>` and `file:*.<ext>` for the documents they match, `startup` for all
+documents, `project-opened` to start with the project, `*` for everything. What arrives while your code is busy waits
+for it, the same event only once.
+
+### Background programs (1.2)
+
+`spawn(program, args, cwd, env)` starts a program and returns its id at once; its output reaches
+`on-process-output(id, stderr, data)` as it comes (pieces that arrive while you are busy are joined), then
+`on-process-exit(id, code)`. `write-stdin` sends it input (1 MiB at most at once; empty closes it), `kill` ends it. Up to
+16 run at once; they end with your plugin. `env` needs full access.
+
+What may be started: a program of the `PATH` your manifest names (`process = ["fxserver"]`), a program the user picked
+for you, or anything with full access; never in a project the user has not trusted. `pick-program(title)` opens a file
+dialog: the file the user chooses is yours to start from then on, until they take it back on your page. A file inside
+the project, or an interpreter (`cmd`, `powershell`, `python`, `node`…), still needs full access: you could change what
+it runs. `run` still runs a program to its end and returns its output.
+
+### Timers (1.2)
+
+`set-timer(id, ms, repeat)` calls `on-timer(id)` after `ms` milliseconds (10 at least), again every `ms` if `repeat`;
+the same id replaces the timer, `clear-timer(id)` stops it. Up to 64; a tick that waits while you are busy is not
+repeated. `examples/plugins/runner` uses both: it starts a program you pick and logs how long it has run.
 
 ## Panels
 

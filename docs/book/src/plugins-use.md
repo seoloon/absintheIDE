@@ -23,6 +23,9 @@ refusal is remembered. Nothing is installed or updated unless you press *Install
 ## Managing
 
 - **Permissions** can be withdrawn one by one, and those you refused granted later (*Grant*).
+- A plugin may ask you to **pick a program** (a game server, a tool): the file you choose is one it may start from then
+  on. It is listed with its permissions; *Remove* takes it back. A file inside the project or a command interpreter
+  is not enough: those need full access.
 - **Disable** a plugin everywhere or only in the current project, **uninstall** it (its data goes too) or go back to
   the **previous version**.
 - A plugin that crashed or ran too long is stopped; *Re-enable* starts it again.
