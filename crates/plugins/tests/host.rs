@@ -29,6 +29,7 @@ struct Fake {
     trusted: bool,
     panels: Mutex<Vec<String>>,
     wakes: AtomicU32,
+    picked: Mutex<Vec<PathBuf>>,
 }
 
 impl Fake {
@@ -50,6 +51,18 @@ impl Host for Fake {
     fn wake(&self, _plugin: &str) {
         self.wakes.fetch_add(1, Ordering::Relaxed);
     }
+    fn pick_program(&self, _plugin: &str, _title: &str) -> Option<PathBuf> {
+        let cargo = PathBuf::from(env!("CARGO"));
+        self.picked.lock().unwrap().push(cargo.clone());
+        Some(cargo)
+    }
+    fn picked_programs(&self, _plugin: &str) -> Vec<PathBuf> {
+        self.picked.lock().unwrap().clone()
+    }
+}
+
+fn processes(names: &[&str]) -> Permissions {
+    Permissions { process: names.iter().map(|s| s.to_string()).collect(), ..Permissions::default() }
 }
 
 fn permissions(fs: &[&str]) -> Permissions {
@@ -283,4 +296,81 @@ fn wake_is_called_when_something_arrives() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(host.wakes.load(Ordering::Relaxed) >= 1);
+}
+
+#[test]
+fn a_background_program_streams_its_output_and_exit() {
+    let e = env();
+    let mut p = load(&e, processes(&["cargo"]));
+    p.run_command("spawn", "cargo --version").unwrap().unwrap();
+    assert!(settle(&mut p, |p| !get(p, "exit").is_empty()));
+    assert!(get(&mut p, "out").contains("cargo"), "{}", get(&mut p, "out"));
+    assert_eq!(get(&mut p, "exit"), "Some(0)");
+}
+
+#[test]
+fn stdin_reaches_the_program() {
+    let e = env();
+    let mut p = load(&e, processes(&["sort"]));
+    p.run_command("spawn", "sort").unwrap().unwrap();
+    p.run_command("stdin", "b\\na\\n").unwrap().unwrap();
+    p.run_command("eof", "").unwrap().unwrap();
+    assert!(settle(&mut p, |p| !get(p, "exit").is_empty()));
+    let out = get(&mut p, "out");
+    assert!(out.find('a').unwrap() < out.find('b').unwrap(), "{out}");
+}
+
+#[test]
+fn kill_ends_the_program() {
+    let e = env();
+    let mut p = load(&e, processes(&["sort"]));
+    p.run_command("spawn", "sort").unwrap().unwrap();
+    p.run_command("kill", "").unwrap().unwrap();
+    assert!(settle(&mut p, |p| !get(p, "exit").is_empty()));
+    assert!(p.run_command("kill", "").unwrap().unwrap_err().contains("Failed"));
+}
+
+#[test]
+fn a_picked_program_runs_without_process_permission() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    assert!(p.run_command("pick-program", "").unwrap().unwrap().contains("cargo"));
+    p.run_command("spawn", &format!("{} --version", env!("CARGO"))).unwrap().unwrap();
+    assert!(settle(&mut p, |p| get(p, "exit") == "Some(0)"));
+    assert!(p.run_command("spawn", "git --version").unwrap().unwrap_err().contains("Denied"));
+}
+
+#[test]
+fn no_background_program_in_restricted_mode() {
+    let e = env();
+    let mut p = load_in(&e, Permissions { full: true, ..Permissions::default() }, false);
+    let got = p.run_command("spawn", "cargo --version").unwrap().unwrap_err();
+    assert!(got.contains("Denied") && !got.contains("process:"), "{got}");
+}
+
+#[test]
+fn a_crash_while_receiving_output_stops_the_plugin() {
+    let e = env();
+    let mut p = load(&e, processes(&["cargo"]));
+    p.run_command("spawn", "cargo panic").unwrap().unwrap();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let crashed = loop {
+        match p.deliver() {
+            Err(e) => break e,
+            Ok(()) if std::time::Instant::now() < end => std::thread::sleep(std::time::Duration::from_millis(20)),
+            Ok(()) => panic!("no output reached the plugin"),
+        }
+    };
+    assert!(matches!(crashed, PluginError::Trap(_)), "{crashed:?}");
+    assert!(matches!(p.run_command("echo", "x"), Err(PluginError::Stopped)));
+}
+
+#[test]
+fn at_most_16_programs_at_once() {
+    let e = env();
+    let mut p = load(&e, processes(&["sort"]));
+    for _ in 0..16 {
+        p.run_command("spawn", "sort").unwrap().unwrap();
+    }
+    assert!(p.run_command("spawn", "sort").unwrap().unwrap_err().contains("Failed"));
 }

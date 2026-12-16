@@ -14,6 +14,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::inbox::{Inbox, Item};
 use crate::manifest::{Permissions, is_inside};
+use crate::process::{PROGRAMS, Programs};
 
 mod wit {
     wasmtime::component::bindgen!({ world: "plugin", path: "wit" });
@@ -74,6 +75,14 @@ pub trait Host: Send + Sync {
     }
     /// Something reached the plugin's `Inbox`: `Plugin::deliver` should be called, off the async threads.
     fn wake(&self, _plugin: &str) {}
+    /// The user chooses a program file for the plugin, remembered as allowed to it. Blocking.
+    fn pick_program(&self, _plugin: &str, _title: &str) -> Option<PathBuf> {
+        None
+    }
+    /// The programs the user picked for the plugin.
+    fn picked_programs(&self, _plugin: &str) -> Vec<PathBuf> {
+        Vec::new()
+    }
 }
 
 /// A plugin's timers: each a thread that sleeps; they end with the plugin.
@@ -142,6 +151,7 @@ struct State {
     limits: Limiter,
     inbox: Inbox,
     timers: Timers,
+    programs: Programs,
 }
 
 impl WasiView for State {
@@ -459,26 +469,48 @@ impl wit::absinthe::plugin::host::Host for State {
         self.host.set_secret(&service, &name, value.as_deref()).map_err(failed)
     }
 
-    fn spawn(&mut self, _program: String, _args: Vec<String>, _cwd: Option<String>, _env: Vec<(String, String)>) -> Result<u32, Error> {
-        Err(failed("spawn"))
+    fn spawn(&mut self, program: String, args: Vec<String>, cwd: Option<String>, env: Vec<(String, String)>) -> Result<u32, Error> {
+        let given = Path::new(&program);
+        let picked = given.is_absolute() && self.host.picked_programs(&self.plugin).iter().any(|p| p == given);
+        let granted = self.granted.allows_process(&program) || picked;
+        self.need(granted, &format!("process:{program}"))?;
+        let trusted = self.host.trusted();
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
+        let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
+        let exe = if (picked || self.granted.full) && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
+        let exe = exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
+        let dir = match cwd {
+            None => root,
+            Some(c) if self.granted.full && Path::new(&c).is_absolute() => PathBuf::from(c),
+            Some(c) if is_inside(&c) => root.join(c),
+            Some(c) => return Err(failed(tr!("rs.plugins.host.path_outside_the_project", path = c))),
+        };
+        let mut command = std::process::Command::new(exe);
+        command.args(args).current_dir(dir).envs(env);
+        let inbox = self.inbox.clone();
+        match self.programs.spawn(command, &inbox) {
+            Some(started) => started.map_err(failed),
+            None => Err(failed(tr!("rs.plugins.host.too_many_programs", n = PROGRAMS))),
+        }
     }
 
-    fn write_stdin(&mut self, _id: u32, _data: Vec<u8>) -> Result<(), Error> {
-        Err(failed("write-stdin"))
+    fn write_stdin(&mut self, id: u32, data: Vec<u8>) -> Result<(), Error> {
+        let written = self.waiting(|s| s.programs.write(id, &data));
+        written.ok_or_else(|| failed(tr!("rs.plugins.host.no_such_program", id = id)))?.map_err(failed)
     }
 
-    fn kill(&mut self, _id: u32) -> Result<(), Error> {
-        Err(failed("kill"))
+    fn kill(&mut self, id: u32) -> Result<(), Error> {
+        if self.programs.kill(id) { Ok(()) } else { Err(failed(tr!("rs.plugins.host.no_such_program", id = id))) }
     }
 
-    fn pick_program(&mut self, _title: String) -> Option<String> {
-        None
+    fn pick_program(&mut self, title: String) -> Option<String> {
+        self.waiting(|s| s.host.pick_program(&s.plugin, &title)).map(|p| p.display().to_string())
     }
 
     fn set_timer(&mut self, id: u32, ms: u32, repeat: bool) {
         let inbox = self.inbox.clone();
         if !self.timers.set(id, ms, repeat, inbox) {
-            self.record(&format!("set-timer: {TIMERS} timers at most"));
+            self.record(&tr!("rs.plugins.host.too_many_timers", n = TIMERS));
         }
     }
 
@@ -567,6 +599,7 @@ impl Runtime {
             limits: Limiter::default(),
             inbox,
             timers: Timers::default(),
+            programs: Programs::default(),
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);

@@ -6,6 +6,7 @@ pub mod inbox;
 pub mod index;
 pub mod manifest;
 pub mod media;
+mod process;
 pub mod resolve;
 pub mod store;
 pub mod view;
