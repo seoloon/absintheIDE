@@ -212,7 +212,7 @@ impl State {
         let existing = full.ancestors().find(|p| p.symlink_metadata().is_ok()).unwrap_or(&root);
         match existing.canonicalize() {
             // Writing where Git, the IDE or an editor look for commands would be a way to run programs.
-            Ok(real) if write && !self.granted.full && (configures_programs(Path::new(path)) || real.strip_prefix(&root).is_ok_and(configures_programs)) => {
+            Ok(real) if write && !(self.granted.full && self.host.trusted()) && (configures_programs(Path::new(path)) || real.strip_prefix(&root).is_ok_and(configures_programs)) => {
                 self.deny(&tr!("rs.plugins.host.protected_write", path = path))
             }
             Ok(real) if real.starts_with(&root) => Ok(full),

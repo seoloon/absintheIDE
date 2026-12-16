@@ -176,6 +176,9 @@ fn full_access_runs_any_program_and_writes_anywhere_in_the_project() {
 fn full_access_still_respects_restricted_mode() {
     let e = env();
     let mut p = load_in(&e, Permissions { full: true, ..Permissions::default() }, false);
+    // Writing a Git hook would run code at the next commit: not in a project that is not trusted.
+    assert!(p.run_command("write", ".git/config").unwrap().is_err());
+    assert!(!e.dir.path().join("project/.git/config").exists());
     let refused = p.run_command("run", "cargo").unwrap().unwrap_err();
     // Refused for the project, not for a permission.
     assert!(refused.contains("Denied") && !refused.contains("process:"), "{refused}");
