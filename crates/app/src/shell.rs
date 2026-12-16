@@ -503,7 +503,7 @@ impl Shell {
     }
 
     /// The language servers past their budget, with `cargo check` already slowed (the status bar's notice).
-    pub fn server_memory_notice(&self) -> Option<governor::Notice> {
+    pub(crate) fn server_memory_notice(&self) -> Option<governor::Notice> {
         self.memory.lock().unwrap().notice()
     }
 

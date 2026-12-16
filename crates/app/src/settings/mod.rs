@@ -18,6 +18,7 @@ use crate::ui::icon;
 mod agents;
 pub mod diagnostics;
 mod general;
+pub(crate) use general::decimal;
 pub mod keys;
 mod mcp;
 mod modules;

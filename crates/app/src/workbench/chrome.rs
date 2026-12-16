@@ -617,20 +617,40 @@ impl Workbench {
             .child(self.inbox_button(cx))
             .children(self.memory.borrow().as_ref().map(|m| {
                 let shared = self.memory.clone();
-                button("status-memory")
+                let shell = self.project.shell().clone();
+                let notice = shell.server_memory_notice();
+                let gb = |mb: u64| absinthe_i18n::tr!("rs.app.memory.gb", value = crate::settings::decimal((mb as f64 / 102.4).round() / 10.));
+                let trigger = button("status-memory")
+                    .when(notice.is_some(), |b| b.text_color(t.accent_2))
                     // One line a part: its name on the left, its size on the right; then a muted line. Read as it is drawn, so
                     // the tooltip follows the polling while shown.
                     .tip_with(ui::Side::Top, move |_, cx| {
                         let parts = shared.borrow().as_ref().map(|m| m.parts.clone()).unwrap_or_default();
                         let row = |name: String, mb: u64| h_flex().w_full().gap_6().justify_between().child(name).child(div().font_family("JetBrains Mono").child(absinthe_i18n::tr!("statusBar.mb", mb = mb).to_string()));
+                        let budget = u64::from(shell.store.load_settings().lsp_memory_mb);
                         v_flex()
                             .min_w(px(200.))
                             .children(parts.into_iter().map(|(name, mb)| row(name, mb)))
+                            .when(budget > 0, |s| s.child(div().mt_1().child(absinthe_i18n::tr!("rs.app.memory.servers_of_budget", used = gb(shell.server_memory_mb()), budget = gb(budget)))))
                             .child(div().mt_1().text_color(cx.theme().muted_foreground).child(absinthe_i18n::tr!("statusBar.private_memory_of_the_application")))
                             .into_any_element()
                     })
                     .child(icon(IconName::Cpu, 14.))
-                    .child(format!("{} {}", m.total, absinthe_i18n::tr!("statusBar.mb_2")))
+                    .child(format!("{} {}", m.total, absinthe_i18n::tr!("statusBar.mb_2")));
+                // Past the budget with `cargo check` already slowed: the user chooses, nothing restarts by itself.
+                let Some(notice) = notice else { return trigger.into_any_element() };
+                let this = cx.weak_entity();
+                let project = self.project.clone();
+                menu::dropdown(trigger, false, move |_, _| {
+                    let key = notice.biggest.to_string();
+                    let project = project.clone();
+                    let this = this.clone();
+                    vec![
+                        Entry::item(absinthe_i18n::tr!("rs.app.memory.restart_server", server = notice.biggest.server.as_str()), move |_, _| project.restart_server(&key)).icon(IconName::RotateCw),
+                        Entry::item(absinthe_i18n::tr!("rs.app.memory.raise_budget"), move |window, cx| drop(this.update(cx, |w, cx| w.show_settings(crate::settings::Tab::General, window, cx)))).icon(IconName::Settings2),
+                    ]
+                })
+                .into_any_element()
             }))
     }
 }
