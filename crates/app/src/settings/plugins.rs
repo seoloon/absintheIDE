@@ -259,7 +259,7 @@ impl Plugins {
                 }
                 for (k, p) in planned.into_iter().enumerate() {
                     let accepted = asked.iter().zip(&checks).filter(|((o, _), on)| *o == k && **on).map(|((_, g), _)| g.clone()).collect();
-                    let change = Change::Install { source: p.source, accepted, origin: p.origin };
+                    let change = Change::Install { source: p.source, shown: p.plan.new_permissions, accepted, origin: p.origin };
                     let Ok(done) = this.update(cx, |this, cx| this.change(change, cx)) else { return };
                     if !done.await {
                         break;

@@ -94,7 +94,8 @@ pub struct Planned {
 
 /// `Change`, as « Réglages › Plugins » asks it.
 pub enum Change {
-    Install { source: PathBuf, accepted: Vec<String>, origin: Option<String> },
+    /// `shown`: the new permissions the user was asked about; `accepted`: those ticked.
+    Install { source: PathBuf, shown: Vec<String>, accepted: Vec<String>, origin: Option<String> },
     Enable { id: String, enabled: bool },
     EnableHere { id: String, enabled: bool },
     Revoke { id: String, permission: String },
@@ -556,10 +557,10 @@ impl Shell {
             }
             let changing = this.clone();
             let done = tokio::task::spawn_blocking(move || match change {
-                Change::Install { source, accepted, origin } => {
+                Change::Install { source, shown, accepted, origin } => {
                     let id = store.plan(&source)?.id;
                     changing.plugins.failed.lock().unwrap().remove(&id);
-                    store.install(&source, &accepted)?;
+                    store.install(&source, &shown, &accepted)?;
                     if source.starts_with(store.root()) && source.extension().is_some_and(|e| e == "absplugin") {
                         let _ = std::fs::remove_file(&source);
                     }

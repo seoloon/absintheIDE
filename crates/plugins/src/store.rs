@@ -301,9 +301,13 @@ impl Store {
     }
 
     /// Installs or updates. Of the permissions never seen before, those in `accepted` are granted, the others refused.
-    pub fn install(&self, source: &Path, accepted: &[String]) -> Result<(), String> {
+    /// `shown` is what the user was asked about: a package asking for anything else is refused.
+    pub fn install(&self, source: &Path, shown: &[String], accepted: &[String]) -> Result<(), String> {
         let _writing = writing();
         let plan = self.plan(source)?;
+        if plan.new_permissions.iter().any(|p| !shown.contains(p)) {
+            return Err(tr!("rs.plugins.store.the_package_changed_during_installation").into());
+        }
         let mut states = self.states();
         let mut state = states.get(&plan.id).cloned().unwrap_or_default();
         let (granted, refused): (Vec<String>, Vec<String>) = plan.new_permissions.iter().cloned().partition(|p| accepted.contains(p));

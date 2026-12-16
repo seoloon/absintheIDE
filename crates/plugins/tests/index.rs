@@ -44,7 +44,7 @@ fn updates_dependencies_and_revocations_come_from_the_index() {
     assert!(index::check(b"something else", &top[1].1.sha256).is_err());
 
     let store = Store::new(t.path().join("plugins"));
-    store.install(&old, &[]).unwrap();
+    store.install(&old, &[], &[]).unwrap();
     let updates = all.updates(&store.list());
     assert_eq!((updates[0].to.as_str(), updates[0].new_permissions.as_slice()), ("1.1.0", ["network:x.example".to_string()].as_slice()));
 
@@ -58,7 +58,7 @@ fn updates_dependencies_and_revocations_come_from_the_index() {
 fn a_plugin_can_be_off_for_one_project() {
     let t = tempfile::tempdir().unwrap();
     let store = Store::new(t.path().join("plugins"));
-    store.install(&package(t.path(), "a.top", "1.0.0", ""), &[]).unwrap();
+    store.install(&package(t.path(), "a.top", "1.0.0", ""), &[], &[]).unwrap();
     store.set_enabled_in("a.top", "/projects/one", false).unwrap();
     assert!(!store.list()[0].enabled_for(Some("/projects/one")));
     assert!(store.list()[0].enabled_for(Some("/projects/two")));

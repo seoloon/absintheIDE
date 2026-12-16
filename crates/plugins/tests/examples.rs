@@ -47,7 +47,8 @@ fn every_example_packs_installs_and_works() {
         }
         let package = t.path().join(format!("{name}.absplugin"));
         pack(&source, &package).unwrap();
-        store.install(&package, &store.plan(&package).unwrap().new_permissions).unwrap();
+        let shown = store.plan(&package).unwrap().new_permissions;
+        store.install(&package, &shown, &shown).unwrap();
     }
     let installed = store.list();
     let merged = merge(&installed.iter().map(|i| (&i.manifest, i.dir.as_path())).collect::<Vec<_>>());

@@ -49,13 +49,13 @@ fn install_asks_for_new_permissions_and_rolls_back() {
 
     let plan = store.plan(&package).unwrap();
     assert_eq!(plan.new_permissions, ["network:one.example"]);
-    store.install(&package, &plan.new_permissions).unwrap();
+    store.install(&package, &plan.new_permissions, &plan.new_permissions).unwrap();
 
     let v2 = folder(t.path(), "v2", "2.0.0", "\"one.example\", \"two.example\"");
     let package2 = t.path().join("p2.absplugin");
     pack(&v2, &package2).unwrap();
     assert_eq!(store.plan(&package2).unwrap().new_permissions, ["network:two.example"]);
-    store.install(&package2, &["network:two.example".into()]).unwrap();
+    store.install(&package2, &["network:two.example".into()], &["network:two.example".into()]).unwrap();
     assert_eq!(store.list()[0].manifest.version.to_string(), "2.0.0");
 
     store.revoke("a.b", "network:two.example").unwrap();
@@ -73,7 +73,7 @@ fn a_development_folder_is_linked_not_copied() {
     let t = tempfile::tempdir().unwrap();
     let store = Store::new(t.path().join("plugins"));
     let dev = folder(t.path(), "dev", "1.0.0", "");
-    store.install(&dev, &[]).unwrap();
+    store.install(&dev, &[], &[]).unwrap();
     std::fs::write(dev.join("absinthe-plugin.toml"), manifest("1.0.1", "\"new.example\"")).unwrap();
     let one = &store.list()[0];
     assert!(one.dev);
@@ -92,7 +92,7 @@ fn a_revoked_program_declares_no_language_server() {
     let head = "id=\"a.b\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.0\"\n";
     std::fs::write(dir.join("absinthe-plugin.toml"), format!("{head}[permissions]\nprocess=[\"ls\"]\n[contributes]\nlanguages=\"l.toml\"\n")).unwrap();
     std::fs::write(dir.join("l.toml"), "[[server]]\nid=\"x\"\ncommand=\"ls\"\nlanguages=[\"lua\"]\n").unwrap();
-    store.install(&dir, &["process:ls".into()]).unwrap();
+    store.install(&dir, &["process:ls".into()], &["process:ls".into()]).unwrap();
     let languages = || {
         let one = &store.list()[0];
         absinthe_plugins::contributions::merge(&[(&one.effective(), one.dir.as_path())]).languages.len()
@@ -105,7 +105,8 @@ fn a_revoked_program_declares_no_language_server() {
 fn installed_with(t: &Path, store: &Store, name: &str, version: &str, network: &str, accepted: &[&str]) {
     let package = t.join(format!("{name}.absplugin"));
     pack(&folder(t, name, version, network), &package).unwrap();
-    store.install(&package, &accepted.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+    let shown = store.plan(&package).unwrap().new_permissions;
+    store.install(&package, &shown, &accepted.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
 }
 
 #[test]
@@ -126,7 +127,7 @@ fn an_update_does_not_ask_again_what_was_refused() {
     let package = t.path().join("v2.absplugin");
     pack(&folder(t.path(), "v2", "2.0.0", "\"a.org\", \"b.org\", \"c.org\""), &package).unwrap();
     assert_eq!(store.plan(&package).unwrap().new_permissions, ["network:c.org"]);
-    store.install(&package, &[]).unwrap();
+    store.install(&package, &["network:c.org".into()], &[]).unwrap();
     assert_eq!(store.list()[0].manifest.version.to_string(), "2.0.0");
     assert_eq!(store.list()[0].refused(), ["network:b.org", "network:c.org"]);
 }
@@ -142,4 +143,18 @@ fn revoke_then_grant_moves_a_permission_back_and_forth() {
     assert!(store.list()[0].granted().allows_host("a.org") && store.list()[0].refused().is_empty());
     assert!(store.grant("a.b", "network:z.org").is_err(), "only what this version asks for");
     assert!(!store.list()[0].granted().allows_host("z.org"));
+}
+
+#[test]
+fn a_package_that_asks_for_more_than_was_shown_is_refused() {
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::new(t.path().join("plugins"));
+    installed_with(t.path(), &store, "v1", "1.0.0", "\"a.org\"", &["network:a.org"]);
+    let package = t.path().join("v2.absplugin");
+    pack(&folder(t.path(), "v2", "2.0.0", "\"a.org\", \"c.org\", \"d.org\""), &package).unwrap();
+    // The window showed c.org only: d.org was never seen, so it is not refused for the user either.
+    let c = ["network:c.org".to_string()];
+    assert!(store.install(&package, &c, &c).is_err());
+    assert_eq!(store.list()[0].manifest.version.to_string(), "1.0.0");
+    assert_eq!(store.plan(&package).unwrap().new_permissions, ["network:c.org", "network:d.org"]);
 }
