@@ -43,7 +43,7 @@ pub(super) struct Watches {
 }
 
 /// A window's hold on its project: dropped with the window, the last one closes the project (its watcher, its debugging
-/// sessions and language servers stop, its terminals' history goes).
+/// sessions, plugins and language servers stop, its terminals' history goes).
 pub struct Watching {
     shell: Arc<Shell>,
     workspace: WorkspaceId,
@@ -61,6 +61,7 @@ impl Drop for Watching {
             drop(all);
             self.shell.dap.stop_project(self.workspace);
             self.shell.terminals.forget_history(self.workspace);
+            self.shell.plugins_project_closed(&self.root);
             let (shell, root) = (self.shell.clone(), self.root.clone());
             // A moment later: the window's documents are closed by then, and a project opened again keeps its servers.
             drop(self.shell.spawn(async move {

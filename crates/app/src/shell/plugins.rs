@@ -1,8 +1,8 @@
 //! The plugins: the store in `<data>/plugins`, their contributions, their WebAssembly run
-//! per window, and what that code asks its window to do (`Action`).
+//! per project, and what that code asks its windows to do (`Action`).
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -40,11 +40,12 @@ pub enum Action {
 pub(super) struct Plugins {
     /// Created at the first call that needs WebAssembly.
     runtime: OnceLock<Result<Runtime, String>>,
-    /// One instance per plugin and window; cleared by any change to the installed plugins.
-    loaded: Mutex<HashMap<(String, u64), Instance>>,
+    /// One instance per plugin and project root, until the project's last window closes or the plugin changes.
+    loaded: Mutex<HashMap<(String, PathBuf), Instance>>,
     /// Stopped by a failure: not loaded again before « Réactiver » or the next start.
     failed: Mutex<BTreeMap<String, String>>,
-    windows: Mutex<HashMap<u64, UnboundedSender<Action>>>,
+    /// Each window's project root, and where its actions go.
+    windows: Mutex<HashMap<u64, (PathBuf, UnboundedSender<Action>)>>,
     next_window: AtomicU64,
     /// Bumped by each change: the windows read their contributions again.
     generation: AtomicU64,
@@ -213,16 +214,34 @@ struct Context {
 struct AppHost {
     shell: Arc<Shell>,
     workspace: WorkspaceId,
-    window: u64,
+    /// The window of the last call: where its actions go while it is open.
+    window: Mutex<u64>,
     root: PathBuf,
     trusted: bool,
     /// The active document and selection of the current call.
     context: Mutex<Context>,
+    /// A delivery of what reached the plugin is on its way.
+    scheduled: Arc<AtomicBool>,
+}
+
+/// `last` while it is open, otherwise another window of the project at `root`.
+fn route(windows: &HashMap<u64, PathBuf>, last: u64, root: &Path) -> Option<u64> {
+    if windows.contains_key(&last) {
+        return Some(last);
+    }
+    windows.iter().filter(|(_, r)| *r == root).map(|(id, _)| *id).min()
+}
+
+/// Whether `plugin`'s instances live on after a change to `only` (to all plugins when `None`).
+fn kept(plugin: &str, only: Option<&str>) -> bool {
+    only.is_some_and(|o| o != plugin)
 }
 
 impl AppHost {
     fn emit(&self, action: Action) -> bool {
-        self.shell.plugins.windows.lock().unwrap().get(&self.window).is_some_and(|w| w.unbounded_send(action).is_ok())
+        let windows = self.shell.plugins.windows.lock().unwrap();
+        let open: HashMap<u64, PathBuf> = windows.iter().filter(|(_, (_, w))| !w.is_closed()).map(|(id, (root, _))| (*id, root.clone())).collect();
+        route(&open, *self.window.lock().unwrap(), &self.root).and_then(|id| windows.get(&id)).is_some_and(|(_, w)| w.unbounded_send(action).is_ok())
     }
 
     fn document(&self, path: &Path) -> Result<String, String> {
@@ -364,6 +383,27 @@ impl Host for AppHost {
             None => secrets.delete(name),
         }
     }
+
+    /// What reached the plugin (its programs' output, its timers, events) is delivered on a blocking thread; what comes
+    /// meanwhile waits for the next delivery, merged.
+    fn wake(&self, plugin: &str) {
+        if self.scheduled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (shell, key, scheduled) = (self.shell.clone(), (plugin.to_string(), self.root.clone()), self.scheduled.clone());
+        drop(self.shell.rt.spawn_blocking(move || {
+            let instance = shell.plugins.loaded.lock().unwrap().get(&key).cloned();
+            let Some(instance) = instance else {
+                scheduled.store(false, Ordering::Release);
+                return;
+            };
+            let Ok(mut guard) = instance.lock() else { return };
+            scheduled.store(false, Ordering::Release);
+            if let Err(e) = guard.0.deliver() {
+                shell.plugin_failed(&key, &guard.1, e);
+            }
+        }));
+    }
 }
 
 impl Shell {
@@ -376,10 +416,29 @@ impl Shell {
         self.plugins.generation.load(Ordering::Relaxed)
     }
 
-    /// Running instances hold the permissions of before; the windows read the contributions again.
-    fn plugins_changed(&self) {
-        self.plugins.loaded.lock().unwrap().clear();
+    /// Running instances of `only` (of all plugins when `None`) hold the permissions of before: they stop, their
+    /// programs with them. The windows read the contributions again.
+    fn plugins_changed(&self, only: Option<&str>) {
+        self.plugins.loaded.lock().unwrap().retain(|(plugin, _), _| kept(plugin, only));
         self.plugins.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The project's last window closed: its plugins are told, then stop with their programs and timers.
+    pub fn plugins_project_closed(&self, root: &Path) {
+        let closing: Vec<Instance> = {
+            let mut loaded = self.plugins.loaded.lock().unwrap();
+            let keys: Vec<_> = loaded.keys().filter(|(_, r)| r == root).cloned().collect();
+            keys.iter().filter_map(|k| loaded.remove(k)).collect()
+        };
+        if !closing.is_empty() {
+            drop(self.rt.spawn_blocking(move || {
+                for instance in closing {
+                    if let Ok(mut guard) = instance.lock() {
+                        let _ = guard.0.on_event("project-closed", "");
+                    }
+                }
+            }));
+        }
     }
 
     /// What the plugins active in `project` (everywhere when `None`) declare; read again after a change.
@@ -477,7 +536,7 @@ impl Shell {
                 let installed = store.list();
                 for (id, reason) in all.revoked(&installed) {
                     store.set_revoked(&id, Some(reason))?;
-                    this.plugins_changed();
+                    this.plugins_changed(Some(&id));
                 }
                 out.updates.extend(all.updates(&installed).into_iter().map(|u| (source.url.clone(), u)));
                 for p in &all.plugins {
@@ -556,7 +615,13 @@ impl Shell {
         let (this, project) = (self.clone(), project_key(project));
         self.spawn(async move {
             let store = this.plugin_store();
-            this.plugins_changed();
+            // Enabling or removing one may turn its dependents on or off: all reload.
+            let only = match &change {
+                Change::Revoke { id, .. } | Change::Grant { id, .. } | Change::Rollback { id } | Change::Retry { id } => Some(id.clone()),
+                Change::Install { source, .. } => store.plan(source).ok().map(|p| p.id),
+                Change::Enable { .. } | Change::EnableHere { .. } | Change::Uninstall { .. } => None,
+            };
+            this.plugins_changed(only.as_deref());
             if let Change::Retry { id } = &change {
                 this.plugins.failed.lock().unwrap().remove(id);
             }
@@ -582,7 +647,7 @@ impl Shell {
             .await
             .map_err(|e| e.to_string())?;
             // Again: a call made during the change may have loaded the permissions of before.
-            this.plugins_changed();
+            this.plugins_changed(only.as_deref());
             // A server whose permission went away stops now: its launch is refused (`HostLauncher`).
             let data = this.store.data_dir().to_path_buf();
             if let Ok(allowed) = tokio::task::spawn_blocking(move || plugin_server_ids(&data)).await {
@@ -592,12 +657,24 @@ impl Shell {
         })
     }
 
-    /// Loads (or reuses) `plugin`'s code for `window` and runs `call` on it. Blocking.
+    /// The plugin failed: its instance stops (with its programs), it is not loaded again before « Réactiver », the user is told.
+    fn plugin_failed(&self, key: &(String, PathBuf), host: &AppHost, e: PluginError) -> String {
+        let plugin = &key.0;
+        tracing::warn!("plugin {plugin} : {e}");
+        self.plugins.loaded.lock().unwrap().remove(key);
+        self.plugins.failed.lock().unwrap().insert(plugin.clone(), e.to_string());
+        let message = tr!("rs.app.plugins.the_plugin_stopped", plugin = plugin, e = e);
+        append_log(&self.plugin_store().root().join(plugin).join("data"), &message);
+        host.emit(Action::Notice { plugin: plugin.clone(), message: message.clone() });
+        message
+    }
+
+    /// Loads (or reuses) `plugin`'s code for `project` and runs `call` on it, from `window`. Blocking.
     fn with_plugin<T>(self: &Arc<Self>, project: &Project, window: u64, plugin: &str, trusted: bool, context: Context, call: impl FnOnce(&mut Plugin) -> Result<T, PluginError>) -> Result<T, String> {
         if let Some(why) = self.plugins.failed.lock().unwrap().get(plugin) {
             return Err(tr!("rs.app.plugins.the_plugin_is_stopped_re", plugin = plugin, why = why));
         }
-        let key = (plugin.to_string(), window);
+        let key = (plugin.to_string(), project.root.clone());
         let cached = self.plugins.loaded.lock().unwrap().get(&key).cloned();
         let instance = match cached.filter(|i| i.lock().is_ok_and(|g| g.1.trusted == trusted)) {
             Some(i) => i,
@@ -608,43 +685,60 @@ impl Shell {
                 let cache = self.store.data_dir().join("plugin-code");
                 // Without its cache (folder not writable), the code is compiled at each start.
                 let runtime = self.plugins.runtime.get_or_init(|| Runtime::cached(&cache).or_else(|_| Runtime::new()).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
-                let host = Arc::new(AppHost { shell: self.clone(), workspace: project.workspace, window, root: project.root.clone(), trusted, context: Mutex::new(context.clone()) });
+                let host = Arc::new(AppHost {
+                    shell: self.clone(),
+                    workspace: project.workspace,
+                    window: Mutex::new(window),
+                    root: project.root.clone(),
+                    trusted,
+                    context: Mutex::new(context.clone()),
+                    scheduled: Arc::default(),
+                });
                 let data = store.root().join(plugin).join("data");
                 let loaded = runtime.load(plugin, &installed.dir.join(wasm), installed.granted(), &data, host.clone()).map_err(|e| e.to_string())?;
-                let instance = Arc::new(Mutex::new((loaded, host)));
+                let instance = Arc::new(Mutex::new((loaded, host.clone())));
                 self.plugins.loaded.lock().unwrap().insert(key.clone(), instance.clone());
+                // What arrived while it activated.
+                host.wake(plugin);
                 instance
             }
         };
         let mut guard = instance.lock().map_err(|_| tr!("rs.app.plugins.plugin_stopped"))?;
         *guard.1.context.lock().unwrap() = context;
-        call(&mut guard.0).map_err(|e| {
-            tracing::warn!("plugin {plugin} : {e}");
-            self.plugins.loaded.lock().unwrap().remove(&key);
-            self.plugins.failed.lock().unwrap().insert(plugin.into(), e.to_string());
-            let message = tr!("rs.app.plugins.the_plugin_stopped", plugin = plugin, e = e);
-            append_log(&self.plugin_store().root().join(plugin).join("data"), &message);
-            guard.1.emit(Action::Notice { plugin: plugin.into(), message: message.clone() });
-            message
-        })
+        *guard.1.window.lock().unwrap() = window;
+        let host = guard.1.clone();
+        call(&mut guard.0).map_err(|e| self.plugin_failed(&key, &host, e))
     }
 }
 
 impl Project {
-    /// A window's link to the plugins: its id, and what their code asks it to do.
+    /// A window's link to the plugins: its id, and what their code asks it to do. The project's first window starts
+    /// the plugins whose `activation` asks for `project-opened` (or `*`).
     pub fn plugin_window(&self) -> (u64, UnboundedReceiver<Action>) {
         let (tx, rx) = unbounded();
         let plugins = &self.shell.plugins;
         let id = plugins.next_window.fetch_add(1, Ordering::Relaxed);
         let mut windows = plugins.windows.lock().unwrap();
-        // A closed window's instances end with it.
-        let gone: Vec<u64> = windows.iter().filter(|(_, w)| w.is_closed()).map(|(id, _)| *id).collect();
-        for g in &gone {
-            windows.remove(g);
+        windows.retain(|_, (_, w)| !w.is_closed());
+        let first = !windows.values().any(|(root, _)| *root == self.root);
+        windows.insert(id, (self.root.clone(), tx));
+        drop(windows);
+        if first {
+            self.plugins_project_opened(id);
         }
-        plugins.loaded.lock().unwrap().retain(|(_, w), _| !gone.contains(w));
-        windows.insert(id, tx);
         (id, rx)
+    }
+
+    fn plugins_project_opened(&self, window: u64) {
+        let (this, trusted) = (self.clone(), self.is_trusted());
+        drop(self.shell.rt.spawn_blocking(move || {
+            for i in active(this.shell.plugin_store().list(), project_key(Some(&this.root)).as_deref()) {
+                if i.manifest.wasm.is_some() && i.manifest.activation.iter().any(|a| a == "project-opened" || a == "*") {
+                    // A failure is logged and shown by `with_plugin`.
+                    let _ = this.shell.with_plugin(&this, window, &i.manifest.id, trusted, Context::default(), |p| p.on_event("project-opened", ""));
+                }
+            }
+        }));
     }
 
     /// A command handled by the plugin's WebAssembly (`plugin_run_command`): given the active `file` and the selection;
@@ -732,8 +826,26 @@ impl Project {
 
 #[cfg(test)]
 mod tests {
-    use super::{relative, terminal_line, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
-    use std::path::Path;
+    use super::{kept, relative, route, terminal_line, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn only_the_changed_plugin_is_reloaded() {
+        assert!(kept("a.other", Some("a.changed")));
+        assert!(!kept("a.changed", Some("a.changed")));
+        assert!(!kept("a.other", None));
+    }
+
+    #[test]
+    fn a_window_falls_back_to_another_of_its_project() {
+        let windows: HashMap<u64, PathBuf> = [(1, "/p".into()), (2, "/q".into()), (3, "/p".into())].into();
+        assert_eq!(route(&windows, 1, Path::new("/p")), Some(1));
+        assert_eq!(route(&windows, 9, Path::new("/p")), Some(1));
+        assert_eq!(route(&windows, 9, Path::new("/r")), None);
+        let one: HashMap<u64, PathBuf> = [(2, "/q".into())].into();
+        assert_eq!(route(&one, 1, Path::new("/p")), None);
+    }
 
     #[test]
     fn a_withdrawn_permission_takes_the_plugin_server_away() {

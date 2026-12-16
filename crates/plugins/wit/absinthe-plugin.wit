@@ -49,7 +49,7 @@ interface host {
 
   /// 1.2. `process:<program>`, a program the user picked (`pick-program`), or `full`; a trusted project only. Runs in
   /// the background until it ends, `kill`, or the project closes; its output reaches `on-process-output`. `cwd` is
-  /// relative to the project (`none`: its root); `env` is added to the IDE's.
+  /// relative to the project (`none`: its root); `env`, added to the IDE's, needs `full`.
   spawn: func(program: string, args: list<string>, cwd: option<string>, env: list<tuple<string, string>>) -> result<u32, error>;
   /// 1.2. Empty `data` closes the program's input.
   write-stdin: func(id: u32, data: list<u8>) -> result<_, error>;

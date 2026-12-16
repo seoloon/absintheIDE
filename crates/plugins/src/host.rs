@@ -630,8 +630,10 @@ impl Runtime {
 
 type Bindings = wit::Plugin;
 
+type OnOutput = TypedFunc<(u32, bool, Vec<u8>), ()>;
+
 struct Exports {
-    output: Option<TypedFunc<(u32, bool, Vec<u8>), ()>>,
+    output: Option<OnOutput>,
     exit: Option<TypedFunc<(u32, Option<i32>), ()>>,
     timer: Option<TypedFunc<(u32,), ()>>,
 }
