@@ -70,6 +70,10 @@ pub struct PluginInfo {
     pub revoked: Option<String>,
     pub failed: Option<String>,
     pub granted: Vec<String>,
+    /// Asked for and not granted: grantable later.
+    pub refused: Vec<String>,
+    /// It asks for full access.
+    pub full: bool,
     pub status: Status,
     pub theme: bool,
 }
@@ -94,6 +98,7 @@ pub enum Change {
     Enable { id: String, enabled: bool },
     EnableHere { id: String, enabled: bool },
     Revoke { id: String, permission: String },
+    Grant { id: String, permission: String },
     Rollback { id: String },
     Uninstall { id: String },
     Retry { id: String },
@@ -410,6 +415,8 @@ impl Shell {
                 revoked: i.revoked.clone(),
                 failed: failed.get(&i.manifest.id).cloned(),
                 granted: i.granted().list(),
+                refused: i.refused(),
+                full: i.manifest.permissions.full,
                 status: status[&i.manifest.id].clone(),
                 theme: i.manifest.is_theme(),
             })
@@ -561,6 +568,7 @@ impl Shell {
                 Change::Enable { id, enabled } => store.set_enabled(&id, enabled),
                 Change::EnableHere { id, enabled } => store.set_enabled_in(&id, project.as_deref().ok_or(tr!("rs.app.plugins.no_project"))?, enabled),
                 Change::Revoke { id, permission } => store.revoke(&id, &permission),
+                Change::Grant { id, permission } => store.grant(&id, &permission),
                 Change::Rollback { id } => store.rollback(&id),
                 Change::Uninstall { id } => store.uninstall(&id, true),
                 Change::Retry { .. } => Ok(()),

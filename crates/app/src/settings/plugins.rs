@@ -16,7 +16,7 @@ use gpui_kit::*;
 use crate::plugins::{markdown, open_link, permission_text, picture};
 use crate::shell::plugins::{Browse, Change, Entry as Listed, IndexSource, PluginInfo, Source, OFFICIAL_INDEX_URL};
 use crate::shell::Shell;
-use crate::ui::dialog::{confirm, prompt, Answer, Confirm, Prompt};
+use crate::ui::dialog::{choose, confirm, prompt, Answer, Choice, Choose, Confirm, Prompt};
 use crate::ui::menu::{self, Entry};
 use crate::ui::{button, checkbox, icon, switch, Variant};
 
@@ -146,7 +146,7 @@ impl Plugins {
     fn change(&mut self, change: Change, cx: &mut Context<Self>) -> Task<bool> {
         self.at = match &change {
             Change::Install { .. } => self.at.take(),
-            Change::Enable { id, .. } | Change::EnableHere { id, .. } | Change::Revoke { id, .. } | Change::Rollback { id } | Change::Uninstall { id } | Change::Retry { id } => Some(id.clone()),
+            Change::Enable { id, .. } | Change::EnableHere { id, .. } | Change::Revoke { id, .. } | Change::Grant { id, .. } | Change::Rollback { id } | Change::Uninstall { id } | Change::Retry { id } => Some(id.clone()),
         };
         let doing = self.shell.plugin_change(self.root.as_deref(), change);
         cx.spawn(async move |this, cx| {
@@ -236,18 +236,34 @@ impl Plugins {
                 .map(|p| {
                     let unverified = if p.origin.as_deref().is_none_or(|o| o.starts_with("git:")) { tr!("pluginsPanel.unverified_source") } else { "" };
                     let head = format!("{} {} {} {}{unverified}", p.plan.name, p.plan.version, tr!("pluginsPanel.declared_publisher"), p.plan.publisher);
-                    let asks = if p.plan.new_permissions.is_empty() { tr!("pluginsPanel.no_new_permission").to_string() } else { p.plan.new_permissions.iter().map(|g| format!("•  {}", permission_text(g))).collect::<Vec<_>>().join("\n") };
-                    format!("{head}\n{asks}")
+                    if p.plan.new_permissions.is_empty() { format!("{head}\n{}", tr!("pluginsPanel.no_new_permission")) } else { head }
                 })
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            let Ok(asked) = cx.update(|window, cx| confirm(Confirm { title, body: Some(body), confirm_label: tr!("pluginsPanel.install_2").into(), primary: true, ..Default::default() }, window, cx)) else { return };
-            let yes = matches!(asked.await, Ok(Answer::Yes));
-            for p in planned.into_iter().filter(|_| yes) {
-                let change = Change::Install { source: p.source, accepted: p.plan.new_permissions, origin: p.origin };
-                let Ok(done) = this.update(cx, |this, cx| this.change(change, cx)) else { return };
-                if !done.await {
-                    break;
+            // One box per new permission, full access first and unticked: (which plugin, which permission).
+            let mut asked: Vec<(usize, String)> = planned.iter().enumerate().flat_map(|(k, p)| p.plan.new_permissions.iter().map(move |g| (k, g.clone()))).collect();
+            asked.sort_by_key(|(_, g)| g != "full");
+            let items = asked
+                .iter()
+                .map(|(k, g)| {
+                    let text = permission_text(g);
+                    let label = if planned.len() > 1 { format!("{} — {text}", planned[*k].plan.name) } else { text };
+                    Choice { label, checked: g != "full", danger: g == "full" }
+                })
+                .collect();
+            let Ok(chosen) = cx.update(|window, cx| choose(Choose { title, body: Some(body), items, confirm_label: tr!("pluginsPanel.install_2").into() }, window, cx)) else { return };
+            if let Some(mut checks) = chosen.await.ok().flatten() {
+                if asked.iter().zip(&checks).any(|((_, g), on)| *on && g == "full") && !matches!(full_access(&mut *cx).await, Some(Answer::Yes)) {
+                    // Cancelled: installed without it.
+                    asked.iter().zip(checks.iter_mut()).filter(|((_, g), _)| g == "full").for_each(|(_, on)| *on = false);
+                }
+                for (k, p) in planned.into_iter().enumerate() {
+                    let accepted = asked.iter().zip(&checks).filter(|((o, _), on)| *o == k && **on).map(|((_, g), _)| g.clone()).collect();
+                    let change = Change::Install { source: p.source, accepted, origin: p.origin };
+                    let Ok(done) = this.update(cx, |this, cx| this.change(change, cx)) else { return };
+                    if !done.await {
+                        break;
+                    }
                 }
             }
             this.update(cx, |this, cx| {
@@ -351,6 +367,22 @@ fn note(text: impl Into<SharedString>, cx: &App) -> Div {
 /// A 12 px line in the danger colour.
 fn danger(text: impl Into<SharedString>, cx: &App) -> Div {
     div().text_size(px(12.)).line_height(px(16.)).text_color(cx.theme().danger).child(text.into())
+}
+
+/// « Accès complet », in the danger colour, beside a plugin that asks for it.
+fn full_badge(cx: &App) -> Div {
+    let d = cx.theme().danger;
+    h_flex().child(div().rounded(px(6.)).border_1().border_color(d.opacity(0.4)).bg(d.opacity(0.1)).px_2().py(px(2.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(d).child(tr!("rs.app.plugins.full_access")))
+}
+
+/// The second confirmation before full access is granted.
+async fn full_access(cx: &mut AsyncWindowContext) -> Option<Answer> {
+    let asked = cx
+        .update(|window, cx| {
+            confirm(Confirm { title: tr!("rs.app.plugins.full_access").into(), body: Some(tr!("rs.app.plugins.full_access_confirm").into()), confirm_label: tr!("rs.app.plugins.grant").into(), ..Default::default() }, window, cx)
+        })
+        .ok()?;
+    asked.await.ok()
 }
 
 fn title(text: &'static str) -> Div {
@@ -480,17 +512,35 @@ impl Plugins {
         let permissions = v_flex()
             .gap_1()
             .child(title(tr!("rs.app.plugins.permissions")))
-            .when(p.granted.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_permission"), cx)))
-            .children(p.granted.iter().enumerate().map(|(k, g)| {
+            .when(p.granted.is_empty() && p.refused.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_permission"), cx)))
+            .children(p.granted.iter().map(|g| (g, true)).chain(p.refused.iter().map(|g| (g, false))).enumerate().map(|(k, (g, granted))| {
                 let (id, permission) = (id.clone(), g.clone());
+                let color = if g == "full" { theme.danger } else if granted { theme.foreground } else { theme.muted_foreground };
+                let action = if granted {
+                    link(SharedString::from(format!("pl-revoke-{id}-{k}")), tr!("pluginsPanel.remove")).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Revoke { id: id.clone(), permission: permission.clone() }, cx).detach()))
+                } else {
+                    link(SharedString::from(format!("pl-grant-{id}-{k}")), tr!("rs.app.plugins.grant")).on_click(cx.listener(move |_, _, window, cx| {
+                        let (id, permission) = (id.clone(), permission.clone());
+                        cx.spawn_in(window, async move |this, cx| {
+                            if permission == "full" && !matches!(full_access(&mut *cx).await, Some(Answer::Yes)) {
+                                return;
+                            }
+                            if let Ok(done) = this.update(cx, |this, cx| this.change(Change::Grant { id, permission }, cx)) {
+                                done.await;
+                            }
+                        })
+                        .detach();
+                    }))
+                };
                 h_flex()
                     .gap_2()
                     .text_size(px(12.))
                     .text_color(theme.muted_foreground)
-                    .child(div().min_w_0().flex_1().child(permission_text(g)))
-                    .child(link(SharedString::from(format!("pl-revoke-{id}-{k}")), tr!("pluginsPanel.remove")).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Revoke { id: id.clone(), permission: permission.clone() }, cx).detach())))
+                    .child(div().min_w_0().flex_1().text_color(color).child(permission_text(g)))
+                    .child(action)
             }));
         self.head(p.logo.as_ref(), &p.name, format!("{} · {} · {}", p.version, p.publisher, badge(p)), &p.description, cx)
+            .when(p.full, |s| s.child(full_badge(cx)))
             .child(actions)
             .children(self.issues(p, &merged, &key_problems).into_iter().map(|m| danger(m, cx)))
             .children(journal.map(|text| {
@@ -534,6 +584,7 @@ impl Plugins {
         let update = e.installed.as_ref().is_some_and(|v| *v != e.version);
         let action = h_flex().gap_3().items_center().child(self.install_button(0, e, update, cx)).children(repository(e.repository.clone(), &e.id));
         self.head(e.logo.as_ref(), &e.name, format!("{} · {}", e.version, e.publisher), &e.description, cx)
+            .when(e.permissions.iter().any(|g| g == "full"), |s| s.child(full_badge(cx)))
             .child(action)
             .child(permissions)
             .child(versions)
@@ -564,7 +615,8 @@ impl Plugins {
             let (id, enabled) = (p.id.clone(), !p.enabled);
             let toggle = switch(SharedString::from(format!("pl-on-{id}")), p.enabled, cx).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Enable { id: id.clone(), enabled }, cx).detach()));
             let detail = format!("{} · {} · {}", p.version, p.publisher, badge(p));
-            let issues = self.issues(p, &merged, &key_problems);
+            let mut issues = self.issues(p, &merged, &key_problems);
+            issues.extend(p.full.then(|| tr!("rs.app.plugins.full_access").to_string()));
             let into = if p.theme { &mut colors } else { &mut plugins };
             // `n` numbers the row's element; the line above is for all but the first of its section.
             let row = self.row(n, p.logo.as_ref(), &p.name, detail, &p.description, issues, Open::Installed(p.id.clone()), toggle.into_any_element(), cx);
@@ -607,7 +659,8 @@ impl Plugins {
         let (mut plugins, mut colors) = (Vec::new(), Vec::new());
         for (k, e) in catalogue.iter().flat_map(|b| &b.entries).enumerate().filter(|(_, e)| matches(query, [&e.name, &e.description, &e.id])) {
             let update = catalogue.as_ref().and_then(|b| b.updates.iter().find(|(i, u)| *i == e.index && u.id == e.id)).map(|(_, u)| u);
-            let issues = update.filter(|u| !u.new_permissions.is_empty()).map(|_| tr!("pluginsPanel.asks_for_a_new_permission").to_string()).into_iter().collect();
+            let mut issues: Vec<String> = update.filter(|u| !u.new_permissions.is_empty()).map(|_| tr!("pluginsPanel.asks_for_a_new_permission").to_string()).into_iter().collect();
+            issues.extend(e.permissions.iter().any(|g| g == "full").then(|| tr!("rs.app.plugins.full_access").to_string()));
             let detail = match update {
                 Some(u) => format!("{} → {} · {}", u.from, u.to, e.publisher),
                 None => format!("{} · {}", e.version, e.publisher),

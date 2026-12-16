@@ -16,12 +16,13 @@ In *Browse and update*, press *Install* on a catalogue's plugin. Under *Add*, on
 Another catalogue is a **signed index** (address and public key), added under *Index sources* at the bottom of
 *Browse and update*.
 
-Absinthe lists what each plugin asks to do, dependencies included; nothing is installed or updated unless you accept.
-Only plugins from a signed index have a verified origin, and a publisher name alone proves nothing.
+Absinthe lists what each plugin asks to do, dependencies included, with a box for each permission: untick what you
+refuse and the plugin is installed without it. An update only asks about permissions it has not asked for before; a
+refusal is remembered. Nothing is installed or updated unless you press *Install*. Only plugins from a signed index have a verified origin, and a publisher name alone proves nothing.
 
 ## Managing
 
-- **Permissions** can be withdrawn one by one.
+- **Permissions** can be withdrawn one by one, and those you refused granted later (*Grant*).
 - **Disable** a plugin everywhere or only in the current project, **uninstall** it (its data goes too) or go back to
   the **previous version**.
 - A plugin that crashed or ran too long is stopped; *Re-enable* starts it again.
@@ -34,3 +35,7 @@ Only plugins from a signed index have a verified origin, and a publisher name al
 
 A plugin's own code runs in a sandbox. A permission to **run a program** is not a sandbox: that program can do
 anything you can. The same is true of a language server a plugin declares.
+
+**Full access**, shown in red, lets a plugin do anything an installed program can: run any program, reach any host,
+change any file of the project, including `.git`. It is never ticked for you and asks you to confirm. In a project
+you have not trusted, it runs nothing either.

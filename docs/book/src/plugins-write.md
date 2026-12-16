@@ -26,12 +26,13 @@ activation = ["language:lua"] # which documents' events your code receives (see 
 [dependencies]               # optional, other plugins
 "someone.base" = "^1.0"
 
-[permissions]                # ask for what you use, nothing more
+[permissions]                # ask for what you use, nothing more; each one may be refused
 process = ["lua"]            # program names found on the PATH
 network = ["api.example.com"]# exact HTTPS hosts, redirects are not followed
 fs = ["project:read"]        # or "project:write"
 documents = ["read"]         # and "write"
 secrets = true               # your own entries in the system keychain
+# full = true                # everything, like an installed program; the user may refuse it
 
 [contributes]
 languages = "languages.toml"

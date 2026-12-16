@@ -55,8 +55,26 @@ pub struct Prompt {
     pub cancel_label: Option<String>,
 }
 
+/// One box of `Choose`.
+pub struct Choice {
+    pub label: String,
+    pub checked: bool,
+    /// Drawn in the danger color.
+    pub danger: bool,
+}
+
+/// A confirmation with boxes to tick, the primary button.
+#[derive(Default)]
+pub struct Choose {
+    pub title: String,
+    pub body: Option<String>,
+    pub items: Vec<Choice>,
+    pub confirm_label: String,
+}
+
 enum Kind {
     Confirm(Confirm, Option<oneshot::Sender<Answer>>),
+    Choose(Choose, Option<oneshot::Sender<Option<Vec<bool>>>>),
     Prompt(Prompt, Entity<InputState>, Option<oneshot::Sender<Option<String>>>),
 }
 
@@ -76,6 +94,13 @@ impl Global for Queue {}
 pub fn confirm(opts: Confirm, window: &mut Window, cx: &mut App) -> oneshot::Receiver<Answer> {
     let (tx, rx) = oneshot::channel();
     push(Kind::Confirm(opts, Some(tx)), window, cx);
+    rx
+}
+
+/// Resolves to each box's state when confirmed, `None` when cancelled.
+pub fn choose(opts: Choose, window: &mut Window, cx: &mut App) -> oneshot::Receiver<Option<Vec<bool>>> {
+    let (tx, rx) = oneshot::channel();
+    push(Kind::Choose(opts, Some(tx)), window, cx);
     rx
 }
 
@@ -133,7 +158,7 @@ fn focus_first(window: &mut Window, cx: &mut App) {
                 i.select_all(window, cx);
             });
         }
-        Kind::Confirm(..) => {
+        Kind::Confirm(..) | Kind::Choose(..) => {
             let focus = p.focus.clone();
             window.focus(&focus, cx);
         }
@@ -147,6 +172,11 @@ fn settle(answer: Answer, window: &mut Window, cx: &mut App) {
         Kind::Confirm(_, tx) => {
             if let Some(tx) = tx.take() {
                 let _ = tx.send(answer);
+            }
+        }
+        Kind::Choose(o, tx) => {
+            if let Some(tx) = tx.take() {
+                let _ = tx.send((answer == Answer::Yes).then(|| o.items.iter().map(|c| c.checked).collect()));
             }
         }
         Kind::Prompt(_, input, tx) => {
@@ -196,6 +226,24 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
                 .children(note(&o.note, 16.))
                 .child(buttons(cancel_label(&o.cancel_label), o.alt_label.clone(), o.confirm_label.clone(), if o.primary { Variant::Primary } else { Variant::Destructive }, true)),
             o.alt_label.is_some(),
+        ),
+        Kind::Choose(o, _) => (
+            v_flex()
+                .child(title(&o.title))
+                .children(body(&o.body, 12.))
+                .child(v_flex().id("dialog-choices").mb_4().gap_2().max_h(px(320.)).overflow_y_scroll().children(o.items.iter().enumerate().map(|(i, c)| {
+                    let color = if c.danger { theme.danger } else { theme.foreground };
+                    crate::ui::checkbox(("dialog-choice", i), c.checked, "", cx)
+                        .child(div().text_size(px(13.)).line_height(px(20.)).text_color(color).child(c.label.clone()))
+                        .on_click(move |_, _, cx| {
+                            if let Some(Pending { kind: Kind::Choose(o, _), .. }) = cx.default_global::<Queue>().0.front_mut() {
+                                o.items[i].checked = !o.items[i].checked;
+                            }
+                            cx.refresh_windows();
+                        })
+                })))
+                .child(buttons(cancel_label(&None), None, o.confirm_label.clone(), Variant::Primary, true)),
+            true,
         ),
         Kind::Prompt(o, input, _) => {
             let filled = !input.read(cx).value().trim().is_empty();

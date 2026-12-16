@@ -19,6 +19,7 @@ pub use panel::PluginPanel;
 pub fn permission_text(permission: &str) -> String {
     let (kind, what) = permission.split_once(':').unwrap_or((permission, ""));
     match kind {
+        "full" => tr!("permissionText.full_access").into(),
         "process" => tr!("permissionText.run_the_program_not_isolated", what = what),
         "network" => tr!("permissionText.contact_on_the_internet", what = what),
         "fs" if what == "project:write" => tr!("permissionText.modify_project_files").into(),
