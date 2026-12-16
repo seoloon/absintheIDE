@@ -120,6 +120,9 @@ struct NoEdits;
 /// Starts a server where its project is: on this machine, or on the SSH host of a remote project.
 struct HostLauncher {
     local: LocalLauncher,
+    data: PathBuf,
+    /// Servers that come from plugins: their permission is read again at each launch.
+    plugin_servers: Arc<std::collections::BTreeSet<String>>,
 }
 
 fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLauncher, String>> {
@@ -129,6 +132,10 @@ fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLaun
 
 impl absinthe_lsp::process::Launcher for HostLauncher {
     fn prepare<'a>(&'a self, cfg: &'a absinthe_lsp::config::ServerConfig, cwd: &'a Path) -> BoxFuture<'a, Result<(String, Vec<String>), absinthe_lsp::process::Missing>> {
+        if self.plugin_servers.contains(&cfg.id) && !plugins::plugin_server_ids(&self.data).contains(&cfg.id) {
+            let refused = absinthe_i18n::tr!("rs.app.plugins.permission_removed_run", program = cfg.command.as_str()).to_string();
+            return Box::pin(async move { Err((refused, None)) });
+        }
         match remote_launcher(cwd) {
             None => self.local.prepare(cfg, cwd),
             Some(Ok(r)) => Box::pin(async move { absinthe_lsp::process::Launcher::prepare(&r, cfg, cwd).await }),
@@ -193,6 +200,8 @@ pub struct Shell {
     updates: update::Updates,
     /// The language servers' memory budget (`governor.rs`), read every 3 s.
     memory: Mutex<governor::Governor>,
+    /// Language servers that come from plugins (`HostLauncher`).
+    plugin_servers: Arc<std::collections::BTreeSet<String>>,
 }
 
 /// Every 3 s while the shell lives: the servers' memory measured, then held to « Mémoire des serveurs de langage »
@@ -305,17 +314,19 @@ impl Shell {
             registry.set_schemas_dir(&b.join("schemas"));
         }
         // What the active plugins declare (read once, like the user's file: a change applies at the next start).
-        registry.add_plugins(&plugins::languages_at(&data_dir));
+        let declared = plugins::languages_at(&data_dir);
+        let plugin_servers: Arc<std::collections::BTreeSet<String>> = Arc::new(declared.iter().flat_map(|t| absinthe_plugins::contributions::server_ids(t)).filter(|id| registry.server(id).is_none()).collect());
+        registry.add_plugins(&declared);
         let (snippets, langs) = plugins::coloring_at(&data_dir);
         crate::plugins::set_coloring(snippets, langs);
         // Asked at each server launch, off the async threads (`Place::of` reads the disk): a restricted project runs no server.
         let asked = trust.clone();
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
         let _inside = rt.enter();
-        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() } }), Arc::new(NoEdits), trusted);
+        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() }, data: data_dir.clone(), plugin_servers: plugin_servers.clone() }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
         let (service, legacy) = secrets_service();
-        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default(), memory: Mutex::default() });
+        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default(), memory: Mutex::default(), plugin_servers });
         shell.apply_to_servers(&shell.store.load_settings());
         shell.rt.spawn(govern(Arc::downgrade(&shell)));
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).

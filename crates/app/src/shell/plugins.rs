@@ -184,6 +184,11 @@ pub fn languages_at(data: &Path) -> Vec<String> {
     merge_active(&active(store_at(data).list(), None)).languages.into_iter().map(|l| l.item).collect()
 }
 
+/// The language servers the plugins active everywhere may run now (their permissions read again).
+pub fn plugin_server_ids(data: &Path) -> std::collections::BTreeSet<String> {
+    languages_at(data).iter().flat_map(|t| absinthe_plugins::contributions::server_ids(t)).collect()
+}
+
 /// The snippets and languages' editor side of the plugins active everywhere (read once, like the languages).
 pub fn coloring_at(data: &Path) -> (Vec<absinthe_plugins::contributions::Snippet>, Vec<absinthe_plugins::contributions::Lang>) {
     let merged = merge_active(&active(store_at(data).list(), None));
@@ -578,6 +583,11 @@ impl Shell {
             .map_err(|e| e.to_string())?;
             // Again: a call made during the change may have loaded the permissions of before.
             this.plugins_changed();
+            // A server whose permission went away stops now: its launch is refused (`HostLauncher`).
+            let data = this.store.data_dir().to_path_buf();
+            if let Ok(allowed) = tokio::task::spawn_blocking(move || plugin_server_ids(&data)).await {
+                this.lsp.processes().into_iter().filter(|(k, _)| this.plugin_servers.contains(&k.server) && !allowed.contains(&k.server)).for_each(|(k, _)| this.lsp.restart(&k));
+            }
             done
         })
     }
@@ -724,6 +734,21 @@ impl Project {
 mod tests {
     use super::{relative, terminal_line, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
     use std::path::Path;
+
+    #[test]
+    fn a_withdrawn_permission_takes_the_plugin_server_away() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("srv");
+        std::fs::create_dir_all(&dir).unwrap();
+        let head = "id=\"a.b\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.0\"\n";
+        std::fs::write(dir.join("absinthe-plugin.toml"), format!("{head}[permissions]\nfull=true\n[contributes]\nlanguages=\"l.toml\"\n")).unwrap();
+        std::fs::write(dir.join("l.toml"), "[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"anything\"\nlanguages=[\"zz\"]\n").unwrap();
+        let store = super::store_at(t.path());
+        store.install(&dir, &["full".into()], &["full".into()]).unwrap();
+        assert!(super::plugin_server_ids(t.path()).contains("x"));
+        store.revoke("a.b", "full").unwrap();
+        assert!(!super::plugin_server_ids(t.path()).contains("x"));
+    }
 
     #[test]
     fn a_plugin_is_told_project_relative_paths_only() {

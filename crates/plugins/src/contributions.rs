@@ -168,6 +168,12 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
     out
 }
 
+/// The ids of the language servers a `languages.toml` declares.
+pub fn server_ids(text: &str) -> Vec<String> {
+    let doc: toml::Table = toml::from_str(text).unwrap_or_default();
+    doc.get("server").and_then(toml::Value::as_array).into_iter().flatten().filter_map(|s| s.get("id")?.as_str().map(str::to_string)).collect()
+}
+
 fn langs(text: &str, dir: &Path) -> Vec<Lang> {
     let doc: toml::Table = toml::from_str(text).unwrap_or_default();
     let str_of = |l: &toml::Value, k: &str| l.get(k).and_then(toml::Value::as_str).map(str::to_string);
