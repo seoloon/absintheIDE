@@ -174,6 +174,18 @@ fn https_host(url: &str) -> Option<&str> {
     (!host.is_empty()).then_some(host)
 }
 
+/// A picked program the plugin cannot turn into anything else: not in the project (it may write there), not an interpreter
+/// (it would run whatever the plugin gives it). Those need `full`.
+// shortcut: the path is compared as written (no link or 8.3 name resolved); canonicalize both if picks ever come from elsewhere than the dialog.
+fn safe_pick(path: &Path, root: &Path) -> bool {
+    const INTERPRETERS: [&str; 24] = [
+        "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "bash", "sh", "zsh", "fish", "wsl", "python", "python3", "pythonw", "py", "node", "deno", "bun", "ruby", "perl", "php", "lua",
+    ];
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    !lower(path).starts_with(lower(root)) && !INTERPRETERS.contains(&stem.as_str())
+}
+
 /// A program of the `PATH`, by name only. Absolute folders only (never one relative to the project), executables only.
 fn find_program(name: &str) -> Option<PathBuf> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
@@ -471,7 +483,8 @@ impl wit::absinthe::plugin::host::Host for State {
 
     fn spawn(&mut self, program: String, args: Vec<String>, cwd: Option<String>, env: Vec<(String, String)>) -> Result<u32, Error> {
         let given = Path::new(&program);
-        let picked = given.is_absolute() && self.host.picked_programs(&self.plugin).iter().any(|p| p == given);
+        let root = self.host.project_root();
+        let picked = given.is_absolute() && self.host.picked_programs(&self.plugin).iter().any(|p| p == given) && root.as_deref().is_some_and(|r| safe_pick(given, r));
         let granted = self.granted.allows_process(&program) || picked;
         self.need(granted, &format!("process:{program}"))?;
         // Variables such as GIT_SSH_COMMAND would run another program than the one allowed.
@@ -479,7 +492,7 @@ impl wit::absinthe::plugin::host::Host for State {
         self.need(env.is_empty() || full, "full")?;
         let trusted = self.host.trusted();
         self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
-        let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
+        let root = root.ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
         let exe = if (picked || self.granted.full) && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
         let exe = exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
         let dir = match cwd {

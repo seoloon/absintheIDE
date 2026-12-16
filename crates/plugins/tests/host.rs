@@ -403,3 +403,20 @@ fn a_write_larger_than_1_mib_is_refused() {
     assert!(p.run_command("stdin", &"x".repeat((1 << 20) + 1)).unwrap().unwrap_err().contains("Failed"));
     assert!(p.run_command("stdin", "fine").unwrap().is_ok());
 }
+
+#[test]
+fn a_picked_program_inside_the_project_or_an_interpreter_needs_full_access() {
+    let e = env();
+    let inside = e.dir.path().join("project/tool.exe");
+    let python = e.dir.path().join("python.exe");
+    for copy in [&inside, &python] {
+        std::fs::copy(env!("CARGO"), copy).unwrap();
+    }
+    let host = Arc::new(Fake::new(Some(e.dir.path().join("project")), true));
+    host.picked.lock().unwrap().extend([inside.clone(), python.clone()]);
+    let mut p = load_with(&e, Permissions::default(), host);
+    for program in [&inside, &python] {
+        let got = p.run_command("spawn", &format!("{} --version", program.display())).unwrap().unwrap_err();
+        assert!(got.contains("Denied"), "{}: {got}", program.display());
+    }
+}
