@@ -234,7 +234,7 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
                 .child(v_flex().id("dialog-choices").mb_4().gap_2().max_h(px(320.)).overflow_y_scroll().children(o.items.iter().enumerate().map(|(i, c)| {
                     let color = if c.danger { theme.danger } else { theme.foreground };
                     crate::ui::checkbox(("dialog-choice", i), c.checked, "", cx)
-                        .child(div().text_size(px(13.)).line_height(px(20.)).text_color(color).child(c.label.clone()))
+                        .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(px(20.)).text_color(color).child(c.label.clone()))
                         .on_click(move |_, _, cx| {
                             if let Some(Pending { kind: Kind::Choose(o, _), .. }) = cx.default_global::<Queue>().0.front_mut() {
                                 o.items[i].checked = !o.items[i].checked;
