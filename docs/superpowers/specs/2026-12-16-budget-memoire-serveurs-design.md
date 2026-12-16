@@ -63,7 +63,10 @@ par défaut des serveurs). Défaut : 4 Go. Libellé et aide réécrits en anglai
 ## Écarts décidés en écrivant le plan et en réalisant
 - Palier 1 sans partage pondéré : rust-analyzer garde la table de `memory::rust_analyzer`, appliquée au total ; tsserver
   garde `maxTsServerMemory` = total. Pas de `--max-old-space-size` pour les serveurs Node : Node plante à sa limite de tas.
-- Palier 3 en un seul cran : `-j 1` et plus de vérification à l'enregistrement ensemble.
+- Palier 3 : `-j 1` seulement ; `cargo check` tourne toujours à l'enregistrement, ses erreurs restent (relecture finale).
+- Palier 2 : un serveur s'arrête après une minute sans fichier ouvert, pas tout de suite, pour ne pas refaire son index
+  quand on ferme le dernier onglet avant d'ouvrir le suivant (relecture finale).
+- tsserver ne reçoit jamais moins de 3 Go (son défaut) : en dessous, il planterait en boucle (relecture finale).
 - L'avis n'a pas d'état « déjà vu » : couleur et menu restent tant que la moyenne est au-dessus du budget.
 - Le curseur va de 0 (« Sans limite ») à 16 Go par pas de 512 Mo : 0,5 Go est donc possible.
 - Constaté sur ce dépôt : rust-analyzer seul monte vers 7 Go même réglé au plus bas ; un budget de 1 Go n'y est pas

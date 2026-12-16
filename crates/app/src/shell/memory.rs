@@ -4,13 +4,12 @@
 use serde_json::{json, Value};
 
 /// rust-analyzer's settings for a budget of `mb` MiB (0: none, its defaults); `brake` (over the budget, `governor`):
-/// `cargo check` on one core, and no more on save.
+/// `cargo check` on one core (it still runs on save: its errors stay).
 /// shortcut: fixed steps by guess, not measured on a given project; tune them if a target still is not held.
 pub(super) fn rust_analyzer(mb: u32, brake: bool) -> Value {
     let mut v = sized(mb);
     if brake {
         v["check"]["extraArgs"] = json!(["-j", "1"]);
-        v["checkOnSave"] = false.into();
     }
     v
 }
@@ -29,12 +28,18 @@ fn sized(mb: u32) -> Value {
     json!({ "lru": { "capacity": lru }, "numThreads": threads, "cachePriming": { "enable": mb > 4096, "numThreads": threads / 2 }, "check": { "extraArgs": ["-j", threads.to_string()] } })
 }
 
+/// Whether a settings change must reach the running servers (`Shell::update_settings`).
+pub(super) fn reconfigures(before: &absinthe_core::settings::Settings, after: &absinthe_core::settings::Settings) -> bool {
+    before.clippy_check != after.clippy_check || before.lsp_memory_mb != after.lsp_memory_mb
+}
+
 /// The same target for the servers that take one (tsserver, under vtsls, restarts itself past its limit).
 pub(super) fn vtsls(mb: u32) -> Value {
     if mb == 0 {
         return json!({});
     }
-    json!({ "typescript": { "tsserver": { "maxTsServerMemory": mb } } })
+    // Never under tsserver's own default: Node stops at its heap limit, and vtsls would restart it in a loop.
+    json!({ "typescript": { "tsserver": { "maxTsServerMemory": mb.max(3072) } } })
 }
 
 #[cfg(test)]
@@ -51,11 +56,24 @@ mod tests {
     }
 
     #[test]
-    fn the_brake_checks_on_one_core_and_not_on_save() {
+    fn the_brake_checks_on_one_core_and_keeps_checking_on_save() {
         let v = rust_analyzer(4096, true);
         assert_eq!(v["check"]["extraArgs"], serde_json::json!(["-j", "1"]));
-        assert_eq!(v["checkOnSave"], false);
-        assert!(rust_analyzer(4096, false).get("checkOnSave").is_none());
-        assert_eq!(rust_analyzer(0, true)["checkOnSave"], false);
+        assert!(v.get("checkOnSave").is_none(), "cargo check errors stay");
+    }
+
+    #[test]
+    fn tsserver_never_gets_less_than_its_default_heap() {
+        assert_eq!(super::vtsls(1024)["typescript"]["tsserver"]["maxTsServerMemory"], 3072);
+        assert_eq!(super::vtsls(8192)["typescript"]["tsserver"]["maxTsServerMemory"], 8192);
+    }
+
+    #[test]
+    fn a_new_budget_reconfigures_the_servers() {
+        let before = absinthe_core::settings::Settings::default();
+        let mut after = before.clone();
+        after.lsp_memory_mb = 8192;
+        assert!(super::reconfigures(&before, &after));
+        assert!(!super::reconfigures(&before, &before.clone()));
     }
 }

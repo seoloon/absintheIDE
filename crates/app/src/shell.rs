@@ -356,7 +356,7 @@ impl Shell {
         if let Err(e) = self.store.save_settings(&after) {
             eprintln!("settings not saved: {e}");
         }
-        if before.clippy_check != after.clippy_check {
+        if memory::reconfigures(&before, &after) {
             self.apply_to_servers(&after);
         }
         after

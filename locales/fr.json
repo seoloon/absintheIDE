@@ -1479,7 +1479,7 @@
   "rs.app.inbox.git_pull_failed": "Échec du pull",
   "rs.app.inbox.git_failed": "Échec d’une opération Git",
   "rs.app.memory.ceiling": "Mémoire des serveurs de langage",
-  "rs.app.memory.ceiling_hint": "Un seul budget pour tous les serveurs de langage et ce qu’ils lancent (cargo check compris). Au-delà, Absinthe arrête les serveurs sans fichier ouvert et ralentit cargo check ; si cela ne suffit pas, la barre d’état propose de redémarrer le plus gros serveur. Rien ne redémarre sans votre clic.",
+  "rs.app.memory.ceiling_hint": "Un seul budget pour tous les serveurs de langage et ce qu’ils lancent (cargo check compris). Au-delà, Absinthe arrête les serveurs sans fichier ouvert depuis une minute et ralentit cargo check ; si cela ne suffit pas, la barre d’état propose de redémarrer le plus gros serveur. Rien ne redémarre sans votre clic.",
   "rs.app.memory.gb": "{value} Go",
   "rs.app.memory.no_ceiling": "Sans limite",
   "rs.app.memory.servers_of_budget": "Serveurs de langage : {used} sur {budget}",

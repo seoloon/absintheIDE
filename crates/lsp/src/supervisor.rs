@@ -34,6 +34,8 @@ use crate::root::find_root;
 use crate::uri::path_to_uri;
 
 pub const IDLE: Duration = Duration::from_secs(10 * 60);
+/// Over the memory budget, a server with no open document stops after this, not after `IDLE`.
+pub const TRIM_GRACE: Duration = Duration::from_secs(60);
 pub const RESTART_WINDOW: Duration = Duration::from_secs(3 * 60);
 pub const MAX_RESTARTS: usize = 3;
 const BACKOFF: Duration = Duration::from_secs(1);
@@ -95,6 +97,8 @@ enum Cmd {
     Settings,
     /// Project closed: stop unless a document (of another project) is still open.
     StopIfIdle,
+    /// Over the memory budget (`Lsp::stop_idle`): stop if no document has been open for `TRIM_GRACE`.
+    Trim,
     // From the process readers; `launch_no` tells a relaunched process from the previous one.
     FromServer { launch_no: u64, msg: Value },
     Exited { launch_no: u64, error: Option<String> },
@@ -609,10 +613,10 @@ impl Lsp {
         }
     }
 
-    /// Over the memory budget: every server without an open document stops now, not after `IDLE`.
+    /// Over the memory budget: every server without an open document for `TRIM_GRACE` stops, not after `IDLE`.
     pub fn stop_idle(&self) {
         for h in self.0.servers.lock().unwrap().values() {
-            let _ = h.tx.send(Cmd::StopIfIdle);
+            let _ = h.tx.send(Cmd::Trim);
         }
     }
 
@@ -1112,7 +1116,8 @@ impl Actor {
                     }
                 }
                 Cmd::Restart => self.relaunch().await,
-                Cmd::StopIfIdle => {
+                Cmd::Trim if !self.idle_since.is_some_and(|t| t.elapsed() >= TRIM_GRACE) => {}
+                Cmd::StopIfIdle | Cmd::Trim => {
                     if self.mux.open_documents() == 0 && self.retire() {
                         self.stop_process().await;
                         self.set_state(LspState::Stopped);
@@ -1527,6 +1532,25 @@ mod tests {
         lsp.open(&key(), &file(), 1, Rope::from_str("x"));
         until("relancé", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
         assert_eq!(fake.launches(), 2);
+    }
+
+    /// Over the memory budget (`stop_idle`), a server with no open document stops only after `TRIM_GRACE`: closing the
+    /// last tab before opening the next does not throw its index away.
+    #[tokio::test(start_paused = true)]
+    async fn over_budget_an_idle_server_stops_after_its_grace() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("x"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        lsp.stop_idle();
+        lsp.close(&key(), &file());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        lsp.stop_idle();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(lsp.state(&key()), Some(LspState::Running { busy: false }), "not right after the last tab closes");
+        tokio::time::sleep(TRIM_GRACE).await;
+        lsp.stop_idle();
+        until("arrêté", || lsp.state(&key()).is_none()).await;
     }
 
     /// A trust change starts no server that stopped idling (Task 14 M10): the next document starts it, in the mode

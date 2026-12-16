@@ -1479,7 +1479,7 @@
   "rs.app.inbox.git_pull_failed": "Pull failed",
   "rs.app.inbox.git_failed": "Git operation failed",
   "rs.app.memory.ceiling": "Language server memory",
-  "rs.app.memory.ceiling_hint": "One budget for every language server and what it runs (cargo check included). Past it, Absinthe stops the servers with no open file and slows cargo check; if that is not enough, the status bar offers to restart the biggest server. Nothing restarts without your click.",
+  "rs.app.memory.ceiling_hint": "One budget for every language server and what it runs (cargo check included). Past it, Absinthe stops the servers with no file open for a minute and slows cargo check; if that is not enough, the status bar offers to restart the biggest server. Nothing restarts without your click.",
   "rs.app.memory.gb": "{value} GB",
   "rs.app.memory.no_ceiling": "None",
   "rs.app.memory.servers_of_budget": "Language servers: {used} of {budget}",

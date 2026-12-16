@@ -23,8 +23,8 @@ QWERTZ.
 
 *Language server memory* (General) is one budget for every language server and what it starts (`cargo check`
 included), from 0.5 to 16 GB, or *None*. Absinthe measures them every 3 seconds and holds the budget step by step: past
-85 %, a server with no file open stops at once instead of after 10 minutes; past the budget, `cargo check` runs on one
-core and no longer on save, until memory falls back under 85 %. If that is not enough, the memory in the status bar turns
+85 %, a server with no file open for a minute stops instead of after 10 minutes; past the budget, `cargo check` runs on
+one core (still on save, so its errors stay), until memory falls back under 85 %. If that is not enough, the memory in the status bar turns
 orange and its menu offers to restart the biggest server or to raise the budget. Absinthe never restarts a server by
 itself, so completion and errors stay.
 
