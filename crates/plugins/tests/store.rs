@@ -93,13 +93,13 @@ fn a_revoked_program_declares_no_language_server() {
     std::fs::write(dir.join("absinthe-plugin.toml"), format!("{head}[permissions]\nprocess=[\"ls\"]\n[contributes]\nlanguages=\"l.toml\"\n")).unwrap();
     std::fs::write(dir.join("l.toml"), "[[server]]\nid=\"x\"\ncommand=\"ls\"\nlanguages=[\"lua\"]\n").unwrap();
     store.install(&dir, &["process:ls".into()], &["process:ls".into()]).unwrap();
-    let languages = || {
+    let servers = || {
         let one = &store.list()[0];
-        absinthe_plugins::contributions::merge(&[(&one.effective(), one.dir.as_path())]).languages.len()
+        absinthe_plugins::contributions::merge(&[(&one.effective(), one.dir.as_path())]).languages.iter().filter(|l| l.item.contains("server")).count()
     };
-    assert_eq!(languages(), 1);
+    assert_eq!(servers(), 1);
     store.revoke("a.b", "process:ls").unwrap();
-    assert_eq!(languages(), 0);
+    assert_eq!(servers(), 0);
 }
 
 fn installed_with(t: &Path, store: &Store, name: &str, version: &str, network: &str, accepted: &[&str]) {

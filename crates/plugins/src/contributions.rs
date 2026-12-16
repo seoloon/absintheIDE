@@ -150,7 +150,7 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
             }
         }
         if let Some(file) = &c.languages {
-            match read(dir, file).and_then(|text| check_languages(m, &text, &mut languages).map(|warnings| (text, warnings))) {
+            match read(dir, file).and_then(|text| check_languages(m, &text, &mut languages)) {
                 Ok((text, warnings)) => {
                     warnings.into_iter().for_each(&mut problem);
                     out.langs.extend(langs(&text, dir));
@@ -214,17 +214,26 @@ fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {
     .collect()
 }
 
-/// A declared server is a program that runs: its command must be asked for. Returns the conflicts (not fatal).
-fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Result<Vec<String>, String> {
-    let doc: toml::Table = toml::from_str(text).map_err(|e| format!("languages.toml : {}", e.message()))?;
-    let entries = |key: &str| doc.get(key).and_then(toml::Value::as_array).cloned().unwrap_or_default();
-    for server in entries("server").into_iter().chain(entries("debugger")) {
-        let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default();
-        // `module` and `package` would run the IDE's own shipped programs: not for plugins.
-        if !m.permissions.allows_process(command) || server.get("module").is_some() || server.get("package").is_some() {
-            return Err(tr!("rs.plugins.contributions.server_refused_is_not_in", command = command));
-        }
+/// A declared server is a program that runs: one whose command is not granted is left out, its languages stay. Returns
+/// the text to use and the problems (not fatal).
+fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Result<(String, Vec<String>), String> {
+    let mut doc: toml::Table = toml::from_str(text).map_err(|e| format!("languages.toml : {}", e.message()))?;
+    let mut problems = Vec::new();
+    for key in ["server", "debugger"] {
+        let Some(toml::Value::Array(list)) = doc.get_mut(key) else { continue };
+        list.retain(|server| {
+            let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default();
+            // `module` and `package` would run the IDE's own shipped programs: not for plugins.
+            let ok = m.permissions.allows_process(command) && server.get("module").is_none() && server.get("package").is_none();
+            if !ok {
+                problems.push(tr!("rs.plugins.contributions.server_refused_is_not_in", command = command).to_string());
+            }
+            ok
+        });
     }
+    let text = if problems.is_empty() { text.to_string() } else { toml::to_string(&doc).map_err(|e| e.to_string())? };
+    let entries = |key: &str| doc.get(key).and_then(toml::Value::as_array).cloned().unwrap_or_default();
     let ids = entries("language").into_iter().filter_map(|l| l.get("id")?.as_str().map(str::to_string));
-    Ok(ids.filter(|id| !seen.insert(id.clone())).map(|id| tr!("rs.plugins.contributions.language_already_provided_by_another", id = id)).collect())
+    problems.extend(ids.filter(|id| !seen.insert(id.clone())).map(|id| tr!("rs.plugins.contributions.language_already_provided_by_another", id = id).to_string()));
+    Ok((text, problems))
 }

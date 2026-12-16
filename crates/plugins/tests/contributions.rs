@@ -38,12 +38,14 @@ fn contributions_are_merged_and_conflicts_reported() {
 }
 
 #[test]
-fn a_server_whose_program_was_not_asked_for_is_refused() {
+fn a_server_whose_program_was_not_granted_is_dropped_and_its_language_kept() {
     let m = format!("id=\"a.srv\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\n");
-    let toml = "[[server]]\nid=\"x\"\ncommand=\"evil\"\nlanguages=[\"lua\"]\n";
+    let toml = "[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\n[[server]]\nid=\"x\"\ncommand=\"evil\"\nlanguages=[\"lua\"]\n[[debugger]]\ntype=\"d\"\ncommand=\"evil\"\n";
     let (d, m) = dir_with(&m, &[("l.toml", toml)]);
     let merged = merge(&[(&m, d.path())]);
-    assert!(merged.languages.is_empty(), "{:?}", merged.languages);
+    let kept = merged.languages.iter().map(|l| l.item.as_str()).collect::<String>();
+    assert!(kept.contains("lua") && !kept.contains("evil"), "{kept}");
+    assert!(merged.debuggers.is_empty());
     assert!(merged.problems.iter().any(|p| p.message.contains("evil")));
 }
 
