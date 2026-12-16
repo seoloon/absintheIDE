@@ -158,3 +158,16 @@ fn a_package_that_asks_for_more_than_was_shown_is_refused() {
     assert_eq!(store.list()[0].manifest.version.to_string(), "1.0.0");
     assert_eq!(store.plan(&package).unwrap().new_permissions, ["network:c.org", "network:d.org"]);
 }
+
+#[test]
+fn a_picked_program_is_remembered_until_forgotten() {
+    let t = tempfile::tempdir().unwrap();
+    let store = Store::new(t.path().join("plugins"));
+    installed_with(t.path(), &store, "v1", "1.0.0", "", &[]);
+    store.add_program("a.b", "C:/Server/FXServer.exe").unwrap();
+    assert!(store.list()[0].programs.contains("C:/Server/FXServer.exe"));
+    installed_with(t.path(), &store, "v2", "2.0.0", "", &[]);
+    assert!(store.list()[0].programs.contains("C:/Server/FXServer.exe"), "an update keeps it");
+    store.remove_program("a.b", "C:/Server/FXServer.exe").unwrap();
+    assert!(store.list()[0].programs.is_empty());
+}

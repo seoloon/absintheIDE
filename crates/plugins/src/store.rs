@@ -34,6 +34,8 @@ struct State {
     revoked: Option<String>,
     /// Projects it is off for.
     disabled_in: BTreeSet<String>,
+    /// Programs the user picked for it: it may start them.
+    programs: BTreeSet<String>,
 }
 
 pub struct Installed {
@@ -45,6 +47,8 @@ pub struct Installed {
     pub origin: Option<String>,
     pub revoked: Option<String>,
     pub disabled_in: BTreeSet<String>,
+    /// Programs the user picked for it (`pick-program`): it may start them.
+    pub programs: BTreeSet<String>,
     granted: BTreeSet<String>,
 }
 
@@ -195,6 +199,7 @@ impl Store {
                     origin: s.origin,
                     revoked: s.revoked,
                     disabled_in: s.disabled_in,
+                    programs: s.programs,
                     granted: s.granted,
                 })
             })
@@ -353,6 +358,21 @@ impl Store {
         self.change(id, |s| {
             s.granted.remove(permission);
             s.refused.insert(permission.to_string());
+            Ok(())
+        })
+    }
+
+    /// The user picked `path` for it: it may start it from now on.
+    pub fn add_program(&self, id: &str, path: &str) -> Result<(), String> {
+        self.change(id, |s| {
+            s.programs.insert(path.to_string());
+            Ok(())
+        })
+    }
+
+    pub fn remove_program(&self, id: &str, path: &str) -> Result<(), String> {
+        self.change(id, |s| {
+            s.programs.remove(path);
             Ok(())
         })
     }

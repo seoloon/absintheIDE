@@ -98,6 +98,15 @@ impl Workbench {
                 })
                 .detach();
             }
+            Action::PickProgram { plugin, title, answer } => {
+                let prompt = tr!("rs.app.plugins.pick_program_title", plugin = plugin.as_str(), title = title.as_str());
+                let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(prompt.into()) });
+                cx.spawn(async move |_, _| {
+                    let chosen = asked.await.ok().and_then(Result::ok).flatten().and_then(|paths| paths.into_iter().next());
+                    let _ = answer.send(chosen);
+                })
+                .detach();
+            }
             Action::Edit { path, edits } => {
                 // Only an open editor: the change is a local one, undone by Ctrl+Z, saved by the user.
                 let file = self.project.root.join(&path);

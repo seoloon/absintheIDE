@@ -33,6 +33,8 @@ pub enum Action {
     Pick { plugin: String, title: String, items: Vec<String>, answer: SyncSender<Option<u32>> },
     /// A line typed in a new terminal at the project's root.
     Terminal { line: String },
+    /// The user chooses a program file for the plugin; `None` when they cancel.
+    PickProgram { plugin: String, title: String, answer: SyncSender<Option<PathBuf>> },
 }
 
 /// The plugins of the app: shared by the windows.
@@ -75,6 +77,8 @@ pub struct PluginInfo {
     pub refused: Vec<String>,
     /// It asks for full access.
     pub full: bool,
+    /// Programs the user picked for it: it may start them.
+    pub programs: Vec<String>,
     pub status: Status,
     pub theme: bool,
 }
@@ -101,6 +105,8 @@ pub enum Change {
     EnableHere { id: String, enabled: bool },
     Revoke { id: String, permission: String },
     Grant { id: String, permission: String },
+    /// A program picked for it, taken back.
+    ForgetProgram { id: String, path: String },
     Rollback { id: String },
     Uninstall { id: String },
     Retry { id: String },
@@ -351,6 +357,24 @@ impl Host for AppHost {
         wait.recv_timeout(Duration::from_secs(300)).ok().flatten()
     }
 
+    /// The choice is the user's consent: remembered for the plugin, removable on its page.
+    fn pick_program(&self, plugin: &str, title: &str) -> Option<PathBuf> {
+        let (answer, wait) = std::sync::mpsc::sync_channel(1);
+        if !self.emit(Action::PickProgram { plugin: plugin.into(), title: title.into(), answer }) {
+            return None;
+        }
+        let path = wait.recv_timeout(Duration::from_secs(300)).ok().flatten()?;
+        if let Err(e) = self.shell.plugin_store().add_program(plugin, &path.display().to_string()) {
+            tracing::warn!("plugin {plugin} : {e}");
+            return None;
+        }
+        Some(path)
+    }
+
+    fn picked_programs(&self, plugin: &str) -> Vec<PathBuf> {
+        self.shell.plugin_store().list().into_iter().find(|i| i.manifest.id == plugin).map(|i| i.programs.iter().map(PathBuf::from).collect()).unwrap_or_default()
+    }
+
     fn post_to_panel(&self, plugin: &str, panel: &str, message: &str) {
         self.emit(Action::Panel { plugin: plugin.into(), panel: panel.into(), message: message.into() });
     }
@@ -482,6 +506,7 @@ impl Shell {
                 granted: i.granted().list(),
                 refused: i.refused(),
                 full: i.manifest.permissions.full,
+                programs: i.programs.iter().cloned().collect(),
                 status: status[&i.manifest.id].clone(),
                 theme: i.manifest.is_theme(),
             })
@@ -617,7 +642,7 @@ impl Shell {
             let store = this.plugin_store();
             // Enabling or removing one may turn its dependents on or off: all reload.
             let only = match &change {
-                Change::Revoke { id, .. } | Change::Grant { id, .. } | Change::Rollback { id } | Change::Retry { id } => Some(id.clone()),
+                Change::Revoke { id, .. } | Change::Grant { id, .. } | Change::ForgetProgram { id, .. } | Change::Rollback { id } | Change::Retry { id } => Some(id.clone()),
                 Change::Install { source, .. } => store.plan(source).ok().map(|p| p.id),
                 Change::Enable { .. } | Change::EnableHere { .. } | Change::Uninstall { .. } => None,
             };
@@ -640,6 +665,7 @@ impl Shell {
                 Change::EnableHere { id, enabled } => store.set_enabled_in(&id, project.as_deref().ok_or(tr!("rs.app.plugins.no_project"))?, enabled),
                 Change::Revoke { id, permission } => store.revoke(&id, &permission),
                 Change::Grant { id, permission } => store.grant(&id, &permission),
+                Change::ForgetProgram { id, path } => store.remove_program(&id, &path),
                 Change::Rollback { id } => store.rollback(&id),
                 Change::Uninstall { id } => store.uninstall(&id, true),
                 Change::Retry { .. } => Ok(()),

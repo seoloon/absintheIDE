@@ -146,7 +146,14 @@ impl Plugins {
     fn change(&mut self, change: Change, cx: &mut Context<Self>) -> Task<bool> {
         self.at = match &change {
             Change::Install { .. } => self.at.take(),
-            Change::Enable { id, .. } | Change::EnableHere { id, .. } | Change::Revoke { id, .. } | Change::Grant { id, .. } | Change::Rollback { id } | Change::Uninstall { id } | Change::Retry { id } => Some(id.clone()),
+            Change::Enable { id, .. }
+            | Change::EnableHere { id, .. }
+            | Change::Revoke { id, .. }
+            | Change::Grant { id, .. }
+            | Change::ForgetProgram { id, .. }
+            | Change::Rollback { id }
+            | Change::Uninstall { id }
+            | Change::Retry { id } => Some(id.clone()),
         };
         let doing = self.shell.plugin_change(self.root.as_deref(), change);
         cx.spawn(async move |this, cx| {
@@ -512,7 +519,7 @@ impl Plugins {
         let permissions = v_flex()
             .gap_1()
             .child(title(tr!("rs.app.plugins.permissions")))
-            .when(p.granted.is_empty() && p.refused.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_permission"), cx)))
+            .when(p.granted.is_empty() && p.refused.is_empty() && p.programs.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_permission"), cx)))
             .children(p.granted.iter().map(|g| (g, true)).chain(p.refused.iter().map(|g| (g, false))).enumerate().map(|(k, (g, granted))| {
                 let (id, permission) = (id.clone(), g.clone());
                 let color = if g == "full" { theme.danger } else if granted { theme.foreground } else { theme.muted_foreground };
@@ -538,6 +545,14 @@ impl Plugins {
                     .text_color(theme.muted_foreground)
                     .child(div().min_w_0().flex_1().text_color(color).child(permission_text(g)))
                     .child(action)
+            }))
+            .children(p.programs.iter().enumerate().map(|(k, path)| {
+                let (id, path) = (id.clone(), path.clone());
+                h_flex()
+                    .gap_2()
+                    .text_size(px(12.))
+                    .child(div().min_w_0().flex_1().text_color(theme.foreground).child(tr!("rs.app.plugins.chosen_program", path = path.as_str())))
+                    .child(link(SharedString::from(format!("pl-program-{id}-{k}")), tr!("pluginsPanel.remove")).on_click(cx.listener(move |this, _, _, cx| this.change(Change::ForgetProgram { id: id.clone(), path: path.clone() }, cx).detach())))
             }));
         self.head(p.logo.as_ref(), &p.name, format!("{} · {} · {}", p.version, p.publisher, badge(p)), &p.description, cx)
             .when(p.full, |s| s.child(full_badge(cx)))
