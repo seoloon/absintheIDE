@@ -187,7 +187,7 @@ impl State {
     }
 
     fn documents(&mut self, access: &str) -> Result<(), Error> {
-        let granted = self.granted.documents.iter().any(|a| a == access);
+        let granted = self.granted.allows_documents(access);
         self.need(granted, &format!("documents:{access}"))
     }
 
@@ -198,7 +198,7 @@ impl State {
     /// `path` inside the project, links followed then checked again.
     fn project_path(&mut self, path: &str, write: bool) -> Result<PathBuf, Error> {
         let access = if write { "project:write" } else { "project:read" };
-        let granted = self.granted.fs.iter().any(|a| a == access);
+        let granted = self.granted.allows_fs(access);
         self.need(granted, &format!("fs:{access}"))?;
         let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?.canonicalize().map_err(failed)?;
         if path == "." {
@@ -212,7 +212,7 @@ impl State {
         let existing = full.ancestors().find(|p| p.symlink_metadata().is_ok()).unwrap_or(&root);
         match existing.canonicalize() {
             // Writing where Git, the IDE or an editor look for commands would be a way to run programs.
-            Ok(real) if write && (configures_programs(Path::new(path)) || real.strip_prefix(&root).is_ok_and(configures_programs)) => {
+            Ok(real) if write && !self.granted.full && (configures_programs(Path::new(path)) || real.strip_prefix(&root).is_ok_and(configures_programs)) => {
                 self.deny(&tr!("rs.plugins.host.protected_write", path = path))
             }
             Ok(real) if real.starts_with(&root) => Ok(full),
@@ -225,7 +225,7 @@ impl State {
     }
 
     fn service(&mut self) -> Result<String, Error> {
-        let granted = self.granted.secrets;
+        let granted = self.granted.allows_secrets();
         self.need(granted, "secrets")?;
         Ok(format!("com.seoloon.absinthe.plugin.{}", self.plugin))
     }
@@ -297,7 +297,7 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn open_terminal(&mut self, program: String, args: Vec<String>) -> Result<(), Error> {
-        let granted = self.granted.process.contains(&program);
+        let granted = self.granted.allows_process(&program);
         self.need(granted, &format!("process:{program}"))?;
         let trusted = self.host.trusted();
         self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
@@ -324,12 +324,15 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn run(&mut self, program: String, args: Vec<String>, timeout_ms: u32) -> Result<Output, Error> {
-        let granted = self.granted.process.contains(&program);
+        let granted = self.granted.allows_process(&program);
         self.need(granted, &format!("process:{program}"))?;
         let trusted = self.host.trusted();
         self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
         let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
-        let exe = find_program(&program).ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
+        // Full access may name the program by its path.
+        let given = Path::new(&program);
+        let exe = if self.granted.full && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
+        let exe = exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
         let mut command = std::process::Command::new(exe);
         command.args(args).current_dir(root).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         #[cfg(windows)]
@@ -382,7 +385,7 @@ impl wit::absinthe::plugin::host::Host for State {
 
     fn fetch(&mut self, req: Request) -> Result<Response, Error> {
         let host = https_host(&req.url).map(str::to_ascii_lowercase);
-        let allowed = host.as_deref().is_some_and(|h| self.granted.network.iter().any(|n| n.eq_ignore_ascii_case(h)));
+        let allowed = host.as_deref().is_some_and(|h| self.granted.allows_host(h));
         self.need(allowed, &format!("network:{}", host.unwrap_or_else(|| req.url.clone())))?;
         let (status, body) = self.waiting(|s| s.host.fetch(&req.method, &req.url, &req.headers, req.body)).map_err(failed)?;
         Ok(Response { status, body })

@@ -221,7 +221,7 @@ fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Res
     for server in entries("server").into_iter().chain(entries("debugger")) {
         let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default();
         // `module` and `package` would run the IDE's own shipped programs: not for plugins.
-        if !m.permissions.process.iter().any(|p| p == command) || server.get("module").is_some() || server.get("package").is_some() {
+        if !m.permissions.allows_process(command) || server.get("module").is_some() || server.get("package").is_some() {
             return Err(tr!("rs.plugins.contributions.server_refused_is_not_in", command = command));
         }
     }

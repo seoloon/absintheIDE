@@ -79,3 +79,13 @@ fn an_icon_file_that_reaches_outside_itself_is_dropped() {
         assert_eq!(got, name == "good.svg", "{name}");
     }
 }
+
+#[test]
+fn a_server_with_full_access_needs_no_program_listed() {
+    let m = format!("id=\"a.srv\"\n{HEAD}[permissions]\nfull=true\n[contributes]\nlanguages=\"l.toml\"\n");
+    let toml = "[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\n[[server]]\nid=\"x\"\ncommand=\"anything\"\nlanguages=[\"lua\"]\n";
+    let (d, m) = dir_with(&m, &[("l.toml", toml)]);
+    let merged = merge(&[(&m, d.path())]);
+    assert!(merged.problems.is_empty(), "{:?}", merged.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
+    assert!(!merged.languages.is_empty());
+}

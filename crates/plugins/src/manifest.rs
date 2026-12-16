@@ -51,6 +51,8 @@ pub struct Permissions {
     /// `read`: the text of open documents; `write`: changing them in the editor.
     pub documents: Vec<String>,
     pub secrets: bool,
+    /// Everything, like an installed program: any program, host, file of the project; still not in restricted mode.
+    pub full: bool,
 }
 
 impl Permissions {
@@ -61,7 +63,31 @@ impl Permissions {
         if self.secrets {
             all.push("secrets".into());
         }
+        if self.full {
+            all.insert(0, "full".into());
+        }
         all
+    }
+
+    pub fn allows_process(&self, program: &str) -> bool {
+        self.full || self.process.iter().any(|p| p == program)
+    }
+
+    pub fn allows_host(&self, host: &str) -> bool {
+        self.full || self.network.iter().any(|n| n.eq_ignore_ascii_case(host))
+    }
+
+    /// `project:read` or `project:write`.
+    pub fn allows_fs(&self, access: &str) -> bool {
+        self.full || self.fs.iter().any(|a| a == access)
+    }
+
+    pub fn allows_documents(&self, access: &str) -> bool {
+        self.full || self.documents.iter().any(|a| a == access)
+    }
+
+    pub fn allows_secrets(&self) -> bool {
+        self.full || self.secrets
     }
 
     /// Only what is also in `granted` (as `list` writes it).
@@ -73,6 +99,7 @@ impl Permissions {
             fs: keep("fs", &self.fs),
             documents: keep("documents", &self.documents),
             secrets: self.secrets && granted.contains("secrets"),
+            full: self.full && granted.contains("full"),
         }
     }
 }
@@ -215,7 +242,7 @@ fn validate(m: &Manifest) -> Result<(), String> {
         }
         match &cmd.terminal {
             Some(argv) => {
-                if argv.first().is_none_or(|p| !m.permissions.process.contains(p)) {
+                if argv.first().is_none_or(|p| !m.permissions.allows_process(p)) {
                     return Err(tr!("rs.plugins.manifest.the_command_runs_a_program", a0 = cmd.id));
                 }
             }

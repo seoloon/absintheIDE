@@ -651,7 +651,7 @@ impl Project {
         let installed = active(self.shell.plugin_store().list(), project_key(Some(&self.root)).as_deref()).into_iter().find(|i| i.manifest.id == plugin).ok_or(tr!("rs.app.plugins.plugin_inactive_or_absent"))?;
         let argv = installed.manifest.contributes.commands.iter().find(|c| c.id == command.id).and_then(|c| c.terminal.clone()).ok_or(tr!("rs.app.plugins.unknown_command"))?;
         let program = argv.first().ok_or(tr!("rs.app.plugins.empty_command"))?;
-        if !installed.granted().process.contains(program) {
+        if !installed.granted().allows_process(program) {
             return Err(tr!("rs.app.plugins.permission_removed_run", program = program));
         }
         let values = [("${projectRoot}", self.root.display().to_string()), ("${file}", file.map(|f| f.display().to_string()).unwrap_or_default()), ("${selection}", selection.unwrap_or_default().to_string())];
@@ -670,7 +670,7 @@ impl Project {
             .plugins_merged(Some(&self.root))
             .debuggers
             .iter()
-            .filter(|d| installed.iter().any(|i| i.manifest.id == d.plugin && i.granted().process.contains(&d.command)))
+            .filter(|d| installed.iter().any(|i| i.manifest.id == d.plugin && i.granted().allows_process(&d.command)))
             .map(|d| absinthe_dap::launch::PluginAdapter { kind: d.kind.clone(), program: d.command.clone(), args: d.args.clone(), tcp: d.tcp, extensions: d.extensions.clone() })
             .collect()
     }

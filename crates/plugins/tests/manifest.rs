@@ -94,3 +94,13 @@ fn a_theme_brings_colors_and_nothing_else() {
     // A language plugin with its own theme stays a plugin.
     assert!(!parse(FULL).unwrap().is_theme());
 }
+
+#[test]
+fn full_is_listed_kept_only_when_granted_and_allows_everything() {
+    let m = plugin("a.full", "[permissions]\nfull = true\n");
+    assert_eq!(m.permissions.list(), ["full"]);
+    assert!(!m.permissions.only(&Default::default()).allows_process("git"));
+    let full = m.permissions.only(&["full".to_string()].into());
+    assert!(full.allows_process("git") && full.allows_host("any.org") && full.allows_fs("project:write"));
+    assert!(full.allows_documents("write") && full.allows_secrets());
+}

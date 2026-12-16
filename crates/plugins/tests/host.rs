@@ -20,13 +20,13 @@ fn wasm() -> &'static Path {
     })
 }
 
-struct Fake(Option<PathBuf>);
+struct Fake(Option<PathBuf>, bool);
 impl Host for Fake {
     fn project_root(&self) -> Option<PathBuf> {
         self.0.clone()
     }
     fn trusted(&self) -> bool {
-        true
+        self.1
     }
 }
 
@@ -48,7 +48,11 @@ fn env() -> Env {
 }
 
 fn load(e: &Env, granted: Permissions) -> absinthe_plugins::host::Plugin {
-    let host = Arc::new(Fake(Some(e.dir.path().join("project"))));
+    load_in(e, granted, true)
+}
+
+fn load_in(e: &Env, granted: Permissions, trusted: bool) -> absinthe_plugins::host::Plugin {
+    let host = Arc::new(Fake(Some(e.dir.path().join("project")), trusted));
     e.runtime.load("test.fixture", wasm(), granted, &e.dir.path().join("data"), host).unwrap()
 }
 
@@ -154,7 +158,25 @@ fn compiled_code_is_kept_for_the_next_start() {
     let e = env();
     let cache = e.dir.path().join("cache");
     let runtime = Runtime::cached(&cache).unwrap();
-    runtime.load("test.fixture", wasm(), Permissions::default(), &e.dir.path().join("data"), Arc::new(Fake(None))).unwrap();
+    runtime.load("test.fixture", wasm(), Permissions::default(), &e.dir.path().join("data"), Arc::new(Fake(None, true))).unwrap();
     drop(runtime);
     assert!(std::fs::read_dir(&cache).is_ok_and(|mut d| d.next().is_some()));
+}
+
+#[test]
+fn full_access_runs_any_program_and_writes_anywhere_in_the_project() {
+    let e = env();
+    let mut p = load(&e, Permissions { full: true, ..Permissions::default() });
+    assert!(!p.run_command("run", "git").unwrap().unwrap_or_else(|e| e).contains("Denied"));
+    assert!(p.run_command("write", ".git/config").unwrap().is_ok());
+    assert!(e.dir.path().join("project/.git/config").exists());
+}
+
+#[test]
+fn full_access_still_respects_restricted_mode() {
+    let e = env();
+    let mut p = load_in(&e, Permissions { full: true, ..Permissions::default() }, false);
+    let refused = p.run_command("run", "cargo").unwrap().unwrap_err();
+    // Refused for the project, not for a permission.
+    assert!(refused.contains("Denied") && !refused.contains("process:"), "{refused}");
 }
