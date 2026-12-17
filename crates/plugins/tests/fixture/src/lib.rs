@@ -77,6 +77,9 @@ impl Guest for Plugin {
     }
 
     fn on_event(kind: String, path: String) {
+        if kind == "pick-program" {
+            let _ = host::storage_set("picked", Some(&format!("{:?}", host::pick_program("Program"))));
+        }
         host::post_to_panel("events", &format!("{kind} {path}"));
     }
 

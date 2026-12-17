@@ -152,6 +152,15 @@ struct State {
     inbox: Inbox,
     timers: Timers,
     programs: Programs,
+    /// A command or a panel's message is running: the user acted, a file dialog may open.
+    asked: bool,
+}
+
+impl Drop for State {
+    /// Its programs' readers waiting for room go on and end.
+    fn drop(&mut self) {
+        self.inbox.close();
+    }
 }
 
 impl WasiView for State {
@@ -178,12 +187,15 @@ fn https_host(url: &str) -> Option<&str> {
 /// (it would run whatever the plugin gives it). Those need `full`.
 // shortcut: the path is compared as written (no link or 8.3 name resolved); canonicalize both if picks ever come from elsewhere than the dialog.
 fn safe_pick(path: &Path, root: &Path) -> bool {
-    const INTERPRETERS: [&str; 24] = [
-        "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "bash", "sh", "zsh", "fish", "wsl", "python", "python3", "pythonw", "py", "node", "deno", "bun", "ruby", "perl", "php", "lua",
+    // shortcut: a list cannot name every runner; a program that runs code from its arguments and is not here passes.
+    const INTERPRETERS: [&str; 46] = [
+        "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "conhost", "explorer", "forfiles", "wmic", "schtasks", "msbuild", "installutil", "regasm", "bash", "sh", "zsh", "fish", "wsl", "env", "xargs", "find", "awk", "ssh", "python", "pythonw", "py", "node", "deno", "bun", "npm", "npx", "ruby", "perl", "php", "lua", "java", "javaw", "dotnet", "go", "cargo", "git", "make", "osascript",
     ];
     let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    // `python3.12`, `node-22`: the same runner.
     let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-    !lower(path).starts_with(lower(root)) && !INTERPRETERS.contains(&stem.as_str())
+    let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '_'));
+    !lower(path).starts_with(lower(root)) && !INTERPRETERS.contains(&stem)
 }
 
 /// A program of the `PATH`, by name only. Absolute folders only (never one relative to the project), executables only.
@@ -519,7 +531,12 @@ impl wit::absinthe::plugin::host::Host for State {
         if self.programs.kill(id) { Ok(()) } else { Err(failed(tr!("rs.plugins.host.no_such_program", id = id))) }
     }
 
+    /// Only while the user's own action runs: never in a loop from a timer or an event.
     fn pick_program(&mut self, title: String) -> Option<String> {
+        if !self.asked {
+            self.record(&tr!("rs.plugins.host.pick_needs_an_action"));
+            return None;
+        }
         self.waiting(|s| s.host.pick_program(&s.plugin, &title)).map(|p| p.display().to_string())
     }
 
@@ -616,6 +633,7 @@ impl Runtime {
             inbox,
             timers: Timers::default(),
             programs: Programs::default(),
+            asked: false,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|s| &mut s.limits);
@@ -673,7 +691,15 @@ impl Plugin {
     }
 
     pub fn run_command(&mut self, id: &str, args: &str) -> Result<Result<String, String>, PluginError> {
-        self.call(COMMAND, |b, s| b.call_run_command(s, id, args))
+        self.asked(|p| p.call(COMMAND, |b, s| b.call_run_command(s, id, args)))
+    }
+
+    /// `call` as the user's own action.
+    fn asked<T>(&mut self, call: impl FnOnce(&mut Self) -> T) -> T {
+        self.store.data_mut().asked = true;
+        let out = call(self);
+        self.store.data_mut().asked = false;
+        out
     }
 
     pub fn on_event(&mut self, kind: &str, path: &str) -> Result<(), PluginError> {
@@ -681,7 +707,7 @@ impl Plugin {
     }
 
     pub fn panel_message(&mut self, panel: &str, message: &str) -> Result<Option<String>, PluginError> {
-        self.call(COMMAND, |b, s| b.call_on_panel_message(s, panel, message))
+        self.asked(|p| p.call(COMMAND, |b, s| b.call_on_panel_message(s, panel, message)))
     }
 
     /// Where events are left for the plugin; `deliver` hands them over.

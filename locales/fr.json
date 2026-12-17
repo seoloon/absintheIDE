@@ -1719,6 +1719,7 @@
   "rs.plugins.host.not_found_on_the_path": "{program} introuvable dans le PATH",
   "rs.plugins.host.path_outside_the_project": "chemin hors du projet : {path}",
   "rs.plugins.host.path_without_a_folder": "chemin sans dossier",
+  "rs.plugins.host.pick_needs_an_action": "un programme se choisit pendant une commande seulement",
   "rs.plugins.host.protected_write": "écriture protégée : {path}",
   "rs.plugins.host.stopped_after_an_error": "arrêté après une erreur",
   "rs.plugins.host.terminal_unavailable": "terminal indisponible",

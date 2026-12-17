@@ -6,6 +6,8 @@ use std::sync::{Arc, Condvar, Mutex};
 
 /// Output of one program waiting to be delivered, at most: beyond, its pipe is no longer read.
 pub(crate) const WAITING: usize = 1 << 20;
+/// What a piece of output costs besides its bytes: tiny pieces of two streams cannot be joined.
+const PIECE: usize = 64;
 
 pub(crate) enum Item {
     Event { kind: String, path: String },
@@ -19,6 +21,8 @@ struct Waiting {
     items: VecDeque<Item>,
     /// Output bytes waiting, by program.
     bytes: HashMap<u32, usize>,
+    /// The plugin stopped: nothing is kept, no reader waits.
+    closed: bool,
 }
 
 /// A plugin's box: cloned by its timers and programs' readers.
@@ -44,7 +48,7 @@ impl Inbox {
     /// Joined to the program's output just before it, when that is still waiting.
     pub(crate) fn output(&self, id: u32, stderr: bool, data: Vec<u8>) {
         self.put(|w| {
-            *w.bytes.entry(id).or_default() += data.len();
+            *w.bytes.entry(id).or_default() += data.len() + PIECE;
             match w.items.back_mut() {
                 Some(Item::Output { id: last, stderr: s, data: before }) if *last == id && *s == stderr => {
                     before.extend_from_slice(&data);
@@ -67,6 +71,9 @@ impl Inbox {
     fn put(&self, item: impl FnOnce(&mut Waiting) -> Option<Item>) {
         {
             let mut w = self.waiting.0.lock().unwrap();
+            if w.closed {
+                return;
+            }
             if let Some(item) = item(&mut w) {
                 w.items.push_back(item);
             }
@@ -86,7 +93,14 @@ impl Inbox {
     /// Waits while `WAITING` bytes of program `id` are not delivered yet.
     pub(crate) fn wait_room(&self, id: u32) {
         let w = self.waiting.0.lock().unwrap();
-        let _w = self.waiting.1.wait_while(w, |w| w.bytes.get(&id).is_some_and(|b| *b >= WAITING)).unwrap();
+        let _w = self.waiting.1.wait_while(w, |w| !w.closed && w.bytes.get(&id).is_some_and(|b| *b >= WAITING)).unwrap();
+    }
+
+    /// The plugin stopped: what waits is dropped and its programs' readers go on (to their end).
+    pub(crate) fn close(&self) {
+        let mut w = self.waiting.0.lock().unwrap();
+        (w.closed, w.items, w.bytes) = (true, VecDeque::new(), HashMap::new());
+        self.waiting.1.notify_all();
     }
 }
 
@@ -117,6 +131,41 @@ mod tests {
             let _ = done.send(());
         });
         assert!(waited.recv_timeout(Duration::from_millis(100)).is_err(), "no room while 1 MiB waits");
+        inbox.take();
+        assert!(waited.recv_timeout(Duration::from_secs(2)).is_ok());
+    }
+
+    /// A reader waiting for room when the plugin stops must not wait forever.
+    #[test]
+    fn a_closed_box_frees_its_readers() {
+        let inbox = Inbox::new(|| {});
+        inbox.output(1, false, vec![0; WAITING]);
+        let (done, waited) = std::sync::mpsc::channel();
+        let reader = inbox.clone();
+        std::thread::spawn(move || {
+            reader.wait_room(1);
+            let _ = done.send(());
+        });
+        inbox.close();
+        assert!(waited.recv_timeout(Duration::from_secs(2)).is_ok());
+        inbox.output(1, false, vec![1]);
+        assert!(inbox.take().is_empty(), "nothing is kept once closed");
+    }
+
+    /// Tiny pieces of two streams cannot be joined: each costs more than its bytes.
+    #[test]
+    fn tiny_interleaved_pieces_count_their_cost() {
+        let inbox = Inbox::new(|| {});
+        for i in 0..WAITING / 32 {
+            inbox.output(1, i % 2 == 0, vec![0]);
+        }
+        let (done, waited) = std::sync::mpsc::channel();
+        let reader = inbox.clone();
+        std::thread::spawn(move || {
+            reader.wait_room(1);
+            let _ = done.send(());
+        });
+        assert!(waited.recv_timeout(Duration::from_millis(100)).is_err(), "32 Ki pieces are worth more than 1 MiB");
         inbox.take();
         assert!(waited.recv_timeout(Duration::from_secs(2)).is_ok());
     }

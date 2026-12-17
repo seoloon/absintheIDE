@@ -51,10 +51,12 @@ impl Host for Fake {
     fn wake(&self, _plugin: &str) {
         self.wakes.fetch_add(1, Ordering::Relaxed);
     }
+    /// A copy of cargo named `tool`, beside the project: cargo itself runs code from its arguments.
     fn pick_program(&self, _plugin: &str, _title: &str) -> Option<PathBuf> {
-        let cargo = PathBuf::from(env!("CARGO"));
-        self.picked.lock().unwrap().push(cargo.clone());
-        Some(cargo)
+        let tool = self.root.as_ref()?.with_file_name(format!("tool{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(env!("CARGO"), &tool).ok()?;
+        self.picked.lock().unwrap().push(tool.clone());
+        Some(tool)
     }
     fn picked_programs(&self, _plugin: &str) -> Vec<PathBuf> {
         self.picked.lock().unwrap().clone()
@@ -334,8 +336,9 @@ fn kill_ends_the_program() {
 fn a_picked_program_runs_without_process_permission() {
     let e = env();
     let mut p = load(&e, Permissions::default());
-    assert!(p.run_command("pick-program", "").unwrap().unwrap().contains("cargo"));
-    p.run_command("spawn", &format!("{} --version", env!("CARGO"))).unwrap().unwrap();
+    let tool = p.run_command("pick-program", "").unwrap().unwrap();
+    let tool = tool.trim_start_matches("Some(\"").trim_end_matches("\")").replace("\\\\", "\\");
+    p.run_command("spawn", &format!("{tool} --version")).unwrap().unwrap();
     assert!(settle(&mut p, |p| get(p, "exit") == "Some(0)"));
     assert!(p.run_command("spawn", "git --version").unwrap().unwrap_err().contains("Denied"));
 }
@@ -404,18 +407,31 @@ fn a_write_larger_than_1_mib_is_refused() {
     assert!(p.run_command("stdin", "fine").unwrap().is_ok());
 }
 
+/// The file dialog opens on a user's action only: never from an event or a timer, in a loop.
+#[test]
+fn a_program_is_picked_only_during_a_user_action() {
+    let e = env();
+    let host = Arc::new(Fake::new(Some(e.dir.path().join("project")), true));
+    let mut p = load_with(&e, Permissions::default(), host.clone());
+    p.inbox().event("pick-program", "");
+    p.deliver().unwrap();
+    assert!(host.picked.lock().unwrap().is_empty(), "no dialog from an event");
+    assert_eq!(get(&mut p, "picked"), "None");
+}
+
 #[test]
 fn a_picked_program_inside_the_project_or_an_interpreter_needs_full_access() {
     let e = env();
     let inside = e.dir.path().join("project/tool.exe");
-    let python = e.dir.path().join("python.exe");
-    for copy in [&inside, &python] {
+    // Runners that take code in their arguments, whatever their version suffix.
+    let others = ["python.exe", "python3.12.exe", "java.exe", "git.exe", "dotnet.exe", "Node-22.exe"].map(|n| e.dir.path().join(n));
+    for copy in std::iter::once(&inside).chain(&others) {
         std::fs::copy(env!("CARGO"), copy).unwrap();
     }
     let host = Arc::new(Fake::new(Some(e.dir.path().join("project")), true));
-    host.picked.lock().unwrap().extend([inside.clone(), python.clone()]);
+    host.picked.lock().unwrap().extend(std::iter::once(inside.clone()).chain(others.iter().cloned()));
     let mut p = load_with(&e, Permissions::default(), host);
-    for program in [&inside, &python] {
+    for program in std::iter::once(&inside).chain(&others) {
         let got = p.run_command("spawn", &format!("{} --version", program.display())).unwrap().unwrap_err();
         assert!(got.contains("Denied"), "{}: {got}", program.display());
     }
