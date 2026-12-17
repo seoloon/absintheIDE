@@ -27,6 +27,15 @@ struct Loaded {
     plugin: Mutex<Plugin>,
     host: Arc<AppHost>,
     inbox: Inbox,
+    /// Its manifest's: which events it is told (`wanted`).
+    activation: Vec<String>,
+    api: semver::VersionReq,
+}
+
+impl Loaded {
+    fn wants(&self, event: &str) -> bool {
+        wanted(&self.activation, &self.api, event, None, "")
+    }
 }
 
 type Instance = Arc<Loaded>;
@@ -54,15 +63,17 @@ pub(super) struct Plugins {
     loaded: Mutex<HashMap<(String, PathBuf), Instance>>,
     /// Stopped by a failure: not loaded again before « Réactiver » or the next start.
     failed: Mutex<BTreeMap<String, String>>,
-    /// Each window's project root, and where its actions go.
-    windows: Mutex<HashMap<u64, (PathBuf, UnboundedSender<Action>)>>,
+    /// Each window's project, and where its actions go.
+    windows: Mutex<HashMap<u64, (Project, UnboundedSender<Action>)>>,
+    /// Held while a plugin loads: two calls never load the same one twice.
+    loading: Mutex<()>,
     next_window: AtomicU64,
     /// Bumped by each change: the windows read their contributions again.
     generation: AtomicU64,
     /// The contributions by project (`None`: active everywhere), as of a generation.
     merged: Mutex<HashMap<Option<String>, (u64, Arc<Merged>)>>,
-    /// The `activation` of the active plugins with code, by project, as of a generation: read at each keystroke.
-    activations: Mutex<HashMap<PathBuf, (u64, Arc<Vec<(String, Vec<String>)>>)>>,
+    /// The `activation` and `api` of the active plugins with code, by project, as of a generation: read at each keystroke.
+    activations: Mutex<HashMap<PathBuf, (u64, Arc<Vec<(String, Vec<String>, semver::VersionReq)>>)>>,
 }
 
 /// One installed plugin, as « Réglages › Plugins » lists it (`PluginInfo`).
@@ -256,7 +267,7 @@ fn kept(plugin: &str, only: Option<&str>) -> bool {
 impl AppHost {
     fn emit(&self, action: Action) -> bool {
         let windows = self.shell.plugins.windows.lock().unwrap();
-        let open: HashMap<u64, PathBuf> = windows.iter().filter(|(_, (_, w))| !w.is_closed()).map(|(id, (root, _))| (*id, root.clone())).collect();
+        let open: HashMap<u64, PathBuf> = windows.iter().filter(|(_, (_, w))| !w.is_closed()).map(|(id, (p, _))| (*id, p.root.clone())).collect();
         route(&open, *self.window.lock().unwrap(), &self.root).and_then(|id| windows.get(&id)).is_some_and(|(_, w)| w.unbounded_send(action).is_ok())
     }
 
@@ -427,14 +438,9 @@ impl Host for AppHost {
         let (shell, key, scheduled) = (self.shell.clone(), (plugin.to_string(), self.root.clone()), self.scheduled.clone());
         drop(self.shell.rt.spawn_blocking(move || {
             let instance = shell.plugins.loaded.lock().unwrap().get(&key).cloned();
-            let Some(instance) = instance else {
-                scheduled.store(false, Ordering::Release);
-                return;
-            };
-            let Ok(mut plugin) = instance.plugin.lock() else { return };
-            scheduled.store(false, Ordering::Release);
-            if let Err(e) = plugin.deliver() {
-                shell.plugin_failed(&key, &instance.host, e);
+            match instance {
+                Some(instance) => shell.plugin_deliver(&key, &instance),
+                None => scheduled.store(false, Ordering::Release),
             }
         }));
     }
@@ -452,9 +458,30 @@ impl Shell {
 
     /// Running instances of `only` (of all plugins when `None`) hold the permissions of before: they stop, their
     /// programs with them. The windows read the contributions again.
+    /// Those no longer active in their project (a dependency turned off) stop too.
     fn plugins_changed(&self, only: Option<&str>) {
-        self.plugins.loaded.lock().unwrap().retain(|(plugin, _), _| kept(plugin, only));
+        let mut roots: Vec<PathBuf> = self.plugins.loaded.lock().unwrap().keys().map(|(_, r)| r.clone()).collect();
+        roots.dedup();
+        let on: HashMap<PathBuf, Vec<String>> = roots.into_iter().map(|r| (active(self.plugin_store().list(), project_key(Some(&r)).as_deref()).into_iter().map(|i| i.manifest.id).collect(), r)).map(|(ids, r)| (r, ids)).collect();
+        self.plugins.loaded.lock().unwrap().retain(|(plugin, root), _| kept(plugin, only) && on.get(root).is_some_and(|ids| ids.contains(plugin)));
         self.plugins.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The trust of projects changed: their plugins start again in their new mode.
+    pub(super) fn plugins_trust_changed(&self, trusted: impl Fn(&Path) -> bool) {
+        self.plugins.loaded.lock().unwrap().retain(|(_, root), i| trusted(root) == i.host.trusted);
+        self.plugins_restart();
+    }
+
+    /// The plugins that start with their project, started again in each open one where they stopped (after a change,
+    /// « Réactiver », a change of trust).
+    fn plugins_restart(&self) {
+        let mut open: Vec<(u64, Project)> = self.plugins.windows.lock().unwrap().iter().filter(|(_, (_, w))| !w.is_closed()).map(|(id, (p, _))| (*id, p.clone())).collect();
+        open.sort_by_key(|(id, _)| *id);
+        open.dedup_by(|a, b| a.1.root == b.1.root);
+        for (window, project) in open {
+            project.plugins_project_opened(window);
+        }
     }
 
     /// The project's last window closed: its plugins are told, then stop with their programs and timers.
@@ -466,7 +493,7 @@ impl Shell {
         };
         if !closing.is_empty() {
             drop(self.rt.spawn_blocking(move || {
-                for instance in closing {
+                for instance in closing.into_iter().filter(|i| i.wants("project-closed")) {
                     if let Ok(mut plugin) = instance.plugin.lock() {
                         let _ = plugin.on_event("project-closed", "");
                     }
@@ -650,11 +677,11 @@ impl Shell {
         let (this, project) = (self.clone(), project_key(project));
         self.spawn(async move {
             let store = this.plugin_store();
-            // Enabling or removing one may turn its dependents on or off: all reload.
+            // Dependents turned off with it stop too (`plugins_changed`); those turned on start when needed.
             let only = match &change {
                 Change::Revoke { id, .. } | Change::Grant { id, .. } | Change::ForgetProgram { id, .. } | Change::Rollback { id } | Change::Retry { id } => Some(id.clone()),
+                Change::Enable { id, .. } | Change::EnableHere { id, .. } | Change::Uninstall { id } => Some(id.clone()),
                 Change::Install { source, .. } => store.plan(source).ok().map(|p| p.id),
-                Change::Enable { .. } | Change::EnableHere { .. } | Change::Uninstall { .. } => None,
             };
             this.plugins_changed(only.as_deref());
             if let Change::Retry { id } = &change {
@@ -684,6 +711,7 @@ impl Shell {
             .map_err(|e| e.to_string())?;
             // Again: a call made during the change may have loaded the permissions of before.
             this.plugins_changed(only.as_deref());
+            this.plugins_restart();
             // A server whose permission went away stops now: its launch is refused (`HostLauncher`).
             let data = this.store.data_dir().to_path_buf();
             if let Ok(allowed) = tokio::task::spawn_blocking(move || plugin_server_ids(&data)).await {
@@ -693,11 +721,12 @@ impl Shell {
         })
     }
 
-    /// The plugin failed: its instance stops (with its programs), it is not loaded again before « Réactiver », the user is told.
+    /// The plugin failed: its instances stop in every project (with their programs), it is not loaded again before
+    /// « Réactiver », the user is told.
     fn plugin_failed(&self, key: &(String, PathBuf), host: &AppHost, e: PluginError) -> String {
         let plugin = &key.0;
         tracing::warn!("plugin {plugin} : {e}");
-        self.plugins.loaded.lock().unwrap().remove(key);
+        self.plugins.loaded.lock().unwrap().retain(|(p, _), _| p != plugin);
         self.plugins.failed.lock().unwrap().insert(plugin.clone(), e.to_string());
         let message = tr!("rs.app.plugins.the_plugin_stopped", plugin = plugin, e = e);
         append_log(&self.plugin_store().root().join(plugin).join("data"), &message);
@@ -705,35 +734,58 @@ impl Shell {
         message
     }
 
-    /// Settings changed: the running plugins are told.
+    /// Settings changed: the running plugins that asked are told.
     pub fn plugins_settings_changed(&self) {
-        for instance in self.plugins.loaded.lock().unwrap().values() {
+        for instance in self.plugins.loaded.lock().unwrap().values().filter(|i| i.wants("settings-changed")) {
             instance.inbox.event("settings-changed", "");
         }
     }
 
+    /// Hands `instance` what reached it, unless it was replaced or stopped meanwhile. Blocking.
+    fn plugin_deliver(&self, key: &(String, PathBuf), instance: &Instance) {
+        let Ok(mut plugin) = instance.plugin.lock() else { return };
+        instance.host.scheduled.store(false, Ordering::Release);
+        if !self.plugin_current(key, instance) {
+            return;
+        }
+        if let Err(e) = plugin.deliver() {
+            self.plugin_failed(key, &instance.host, e);
+        }
+    }
+
+    /// Whether `instance` is still the one running: a failure elsewhere may have stopped it.
+    fn plugin_current(&self, key: &(String, PathBuf), instance: &Instance) -> bool {
+        self.plugins.loaded.lock().unwrap().get(key).is_some_and(|i| Arc::ptr_eq(i, instance))
+    }
+
     /// The `activation` of the plugins with code active in `root`, read again after a change.
-    fn plugins_activations(&self, root: &Path) -> Arc<Vec<(String, Vec<String>)>> {
+    fn plugins_activations(&self, root: &Path) -> Arc<Vec<(String, Vec<String>, semver::VersionReq)>> {
         let generation = self.plugins_generation();
         if let Some((g, a)) = self.plugins.activations.lock().unwrap().get(root)
             && *g == generation
         {
             return a.clone();
         }
-        let all: Vec<(String, Vec<String>)> = active(self.plugin_store().list(), project_key(Some(root)).as_deref()).into_iter().filter(|i| i.manifest.wasm.is_some()).map(|i| (i.manifest.id, i.manifest.activation)).collect();
+        let all: Vec<_> = active(self.plugin_store().list(), project_key(Some(root)).as_deref()).into_iter().filter(|i| i.manifest.wasm.is_some()).map(|i| (i.manifest.id, i.manifest.activation, i.manifest.api)).collect();
         let all = Arc::new(all);
         self.plugins.activations.lock().unwrap().insert(root.to_path_buf(), (generation, all.clone()));
         all
     }
 
-    /// `plugin`'s running instance for `project`, loaded when there is none. Blocking.
+    /// `plugin`'s running instance for `project`, loaded when there is none. Kept only while a window of the project is
+    /// open. Blocking.
     fn plugin_instance(self: &Arc<Self>, project: &Project, window: u64, plugin: &str, trusted: bool, context: &Context) -> Result<Instance, String> {
+        let key = (plugin.to_string(), project.root.clone());
+        let running = || self.plugins.loaded.lock().unwrap().get(&key).filter(|i| i.host.trusted == trusted).cloned();
+        if let Some(i) = running() {
+            return Ok(i);
+        }
+        // shortcut: one plugin loads at a time, all projects together; a lock per key if loads ever queue visibly.
+        let _loading = self.plugins.loading.lock().unwrap();
         if let Some(why) = self.plugins.failed.lock().unwrap().get(plugin) {
             return Err(tr!("rs.app.plugins.the_plugin_is_stopped_re", plugin = plugin, why = why));
         }
-        let key = (plugin.to_string(), project.root.clone());
-        let cached = self.plugins.loaded.lock().unwrap().get(&key).cloned();
-        Ok(match cached.filter(|i| i.host.trusted == trusted) {
+        Ok(match running() {
             Some(i) => i,
             None => {
                 let store = self.plugin_store();
@@ -752,11 +804,17 @@ impl Shell {
                     scheduled: Arc::default(),
                 });
                 let data = store.root().join(plugin).join("data");
-                let loaded = runtime.load(plugin, &installed.dir.join(wasm), installed.granted(), &data, host.clone()).map_err(|e| e.to_string())?;
-                let instance = Arc::new(Loaded { inbox: loaded.inbox(), plugin: Mutex::new(loaded), host: host.clone() });
-                self.plugins.loaded.lock().unwrap().insert(key, instance.clone());
-                // What arrived while it activated.
-                host.wake(plugin);
+                // One that cannot load is stopped like one that failed: not tried again at each key.
+                let loaded = runtime.load(plugin, &installed.dir.join(wasm), installed.granted(), &data, host.clone()).map_err(|e| self.plugin_failed(&key, &host, e))?;
+                let manifest = installed.manifest;
+                let instance = Arc::new(Loaded { inbox: loaded.inbox(), plugin: Mutex::new(loaded), host: host.clone(), activation: manifest.activation, api: manifest.api });
+                // Its project closed while it loaded: it serves this call, then stops.
+                let open = self.plugins.windows.lock().unwrap().values().any(|(p, w)| p.root == project.root && !w.is_closed());
+                if open {
+                    self.plugins.loaded.lock().unwrap().insert(key, instance.clone());
+                    // What arrived while it activated.
+                    host.wake(plugin);
+                }
                 instance
             }
         })
@@ -765,10 +823,15 @@ impl Shell {
     /// Loads (or reuses) `plugin`'s code for `project` and runs `call` on it, from `window`. Blocking.
     fn with_plugin<T>(self: &Arc<Self>, project: &Project, window: u64, plugin: &str, trusted: bool, context: Context, call: impl FnOnce(&mut Plugin) -> Result<T, PluginError>) -> Result<T, String> {
         let instance = self.plugin_instance(project, window, plugin, trusted, &context)?;
+        let key = (plugin.to_string(), project.root.clone());
         let mut code = instance.plugin.lock().map_err(|_| tr!("rs.app.plugins.plugin_stopped"))?;
+        // Stopped by a failure while this call waited: told once already.
+        if self.plugins.failed.lock().unwrap().contains_key(plugin) && !self.plugin_current(&key, &instance) {
+            return Err(tr!("rs.app.plugins.plugin_stopped").into());
+        }
         *instance.host.context.lock().unwrap() = context;
         *instance.host.window.lock().unwrap() = window;
-        call(&mut code).map_err(|e| self.plugin_failed(&(plugin.to_string(), project.root.clone()), &instance.host, e))
+        call(&mut code).map_err(|e| self.plugin_failed(&key, &instance.host, e))
     }
 }
 
@@ -781,8 +844,8 @@ impl Project {
         let id = plugins.next_window.fetch_add(1, Ordering::Relaxed);
         let mut windows = plugins.windows.lock().unwrap();
         windows.retain(|_, (_, w)| !w.is_closed());
-        let first = !windows.values().any(|(root, _)| *root == self.root);
-        windows.insert(id, (self.root.clone(), tx));
+        let first = !windows.values().any(|(p, _)| p.root == self.root);
+        windows.insert(id, (self.clone(), tx));
         drop(windows);
         if first {
             self.plugins_project_opened(id);
@@ -790,11 +853,13 @@ impl Project {
         (id, rx)
     }
 
+    /// Those already running are left alone.
     fn plugins_project_opened(&self, window: u64) {
         let (this, trusted) = (self.clone(), self.is_trusted());
         drop(self.shell.rt.spawn_blocking(move || {
             for i in active(this.shell.plugin_store().list(), project_key(Some(&this.root)).as_deref()) {
-                if i.manifest.wasm.is_some() && i.manifest.activation.iter().any(|a| a == "project-opened" || a == "*") {
+                let running = this.shell.plugins.loaded.lock().unwrap().contains_key(&(i.manifest.id.clone(), this.root.clone()));
+                if i.manifest.wasm.is_some() && !running && wanted(&i.manifest.activation, &i.manifest.api, "project-opened", None, "") {
                     // A failure is logged and shown by `with_plugin`.
                     let _ = this.shell.with_plugin(&this, window, &i.manifest.id, trusted, Context::default(), |p| p.on_event("project-opened", ""));
                 }
@@ -850,7 +915,7 @@ impl Project {
     }
 
     /// A message to the plugin's code for one of its panels (`plugin_panel_message`): its answer, if any.
-    pub fn plugin_panel_message(&self, window: u64, plugin: String, panel: String, message: String) -> impl std::future::Future<Output = Option<Result<Option<String>, String>>> + use<> {
+    pub fn plugin_panel_message(&self, window: u64, plugin: String, panel: String, message: String, by_user: bool) -> impl std::future::Future<Output = Option<Result<Option<String>, String>>> + use<> {
         let (this, trusted) = (self.clone(), self.is_trusted());
         self.shell.spawn(async move {
             if message.len() > 1 << 20 {
@@ -862,7 +927,7 @@ impl Project {
                 if !shell.plugin_store().list().iter().any(|i| i.manifest.id == plugin && i.manifest.wasm.is_some()) {
                     return Ok(None);
                 }
-                shell.with_plugin(&this, window, &plugin, trusted, Context::default(), |p| p.panel_message(&panel, &message))
+                shell.with_plugin(&this, window, &plugin, trusted, Context::default(), |p| p.panel_message(&panel, &message, by_user))
             })
             .await
             .map_err(|e| e.to_string())?
@@ -873,8 +938,7 @@ impl Project {
     /// they are free (the same event waiting is merged). `selection` is what `selection()` gives for `selection-changed`.
     pub fn plugin_event(&self, window: u64, event: &'static str, file: &Path, language: String, selection: Option<String>) {
         let Some(file) = relative(&self.root, Some(file)) else { return };
-        let wanting: Vec<String> = self.shell.plugins_activations(&self.root).iter().filter(|(_, a)| wanted(a, event, Some(&language), &file)).map(|(id, _)| id.clone()).collect();
-        let trusted = self.is_trusted();
+        let wanting: Vec<String> = self.shell.plugins_activations(&self.root).iter().filter(|(_, a, api)| wanted(a, api, event, Some(&language), &file)).map(|(id, ..)| id.clone()).collect();
         for id in wanting {
             let leave = {
                 let file = file.clone();
@@ -890,14 +954,15 @@ impl Project {
                     i.inbox.event(event, &file);
                 }
             };
-            let running = self.shell.plugins.loaded.lock().unwrap().get(&(id.clone(), self.root.clone())).filter(|i| i.host.trusted == trusted).cloned();
+            // A running one has the project's trust: a change of trust stops it (`change_trust`).
+            let running = self.shell.plugins.loaded.lock().unwrap().get(&(id.clone(), self.root.clone())).cloned();
             match running {
                 Some(i) => leave(&i),
                 None => {
                     let this = self.clone();
-                    // Loading compiles its code: off the UI. One that cannot load misses the event.
+                    // Loading compiles its code (and trust reads the disk): off the UI. One that cannot load misses the event.
                     drop(self.shell.rt.spawn_blocking(move || {
-                        if let Ok(i) = this.shell.plugin_instance(&this, window, &id, trusted, &Context::default()) {
+                        if let Ok(i) = this.shell.plugin_instance(&this, window, &id, this.is_trusted(), &Context::default()) {
                             leave(&i);
                         }
                     }));
@@ -915,15 +980,193 @@ mod tests {
 
     #[test]
     fn a_document_event_follows_activation() {
+        let api: semver::VersionReq = "^1.2".parse().unwrap();
         let lua = ["file:*.lua".to_string()];
-        assert!(wanted(&lua, "document-changed", Some("lua"), "a.lua"));
-        assert!(!wanted(&lua, "document-changed", Some("rust"), "a.rs"));
-        assert!(!wanted(&lua, "project-opened", None, ""));
+        assert!(wanted(&lua, &api, "document-changed", Some("lua"), "a.lua"));
+        assert!(!wanted(&lua, &api, "document-changed", Some("rust"), "a.rs"));
+        assert!(!wanted(&lua, &api, "project-opened", None, ""));
         let all = ["*".to_string()];
-        assert!(wanted(&all, "selection-changed", Some("rust"), "a.rs") && wanted(&all, "project-opened", None, ""));
+        assert!(wanted(&all, &api, "selection-changed", Some("rust"), "a.rs") && wanted(&all, &api, "project-opened", None, ""));
         let opened = ["project-opened".to_string()];
-        assert!(wanted(&opened, "project-closed", None, "") && !wanted(&opened, "document-changed", Some("rust"), "a.rs"));
-        assert!(wanted(&["language:rust".to_string()], "active-editor-changed", Some("rust"), "src/a.rs"));
+        assert!(wanted(&opened, &api, "project-closed", None, "") && !wanted(&opened, &api, "document-changed", Some("rust"), "a.rs"));
+        assert!(wanted(&["language:rust".to_string()], &api, "active-editor-changed", Some("rust"), "src/a.rs"));
+        // Built for 1.0 or 1.1: opened and saved, as before.
+        let old: semver::VersionReq = "^1.0".parse().unwrap();
+        assert!(wanted(&lua, &old, "document-saved", Some("lua"), "a.lua"));
+        assert!(!wanted(&lua, &old, "document-changed", Some("lua"), "a.lua"));
+    }
+
+    mod running {
+        use super::super::{Change, Context, Instance};
+        use crate::shell::Shell;
+        use std::path::{Path, PathBuf};
+        use std::sync::{Arc, Barrier};
+        use std::time::{Duration, Instant};
+
+        const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../plugins/tests/fixture/plugin-1.0.wasm");
+
+        /// Installs a plugin made of the 1.0 test component.
+        fn plugin(data: &Path, id: &str, activation: &str, wasm: Option<&[u8]>) {
+            let dir = data.join("sources").join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            let manifest = format!("id=\"{id}\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.2\"\nwasm=\"plugin.wasm\"\nactivation=[{activation}]\n");
+            std::fs::write(dir.join("absinthe-plugin.toml"), manifest).unwrap();
+            match wasm {
+                Some(bytes) => std::fs::write(dir.join("plugin.wasm"), bytes).unwrap(),
+                None => drop(std::fs::copy(FIXTURE, dir.join("plugin.wasm")).unwrap()),
+            }
+            super::super::store_at(data).install(&dir, &[], &[]).unwrap();
+        }
+
+        fn loaded(shell: &Shell) -> Vec<String> {
+            let mut ids: Vec<String> = shell.plugins.loaded.lock().unwrap().keys().map(|(id, _)| id.clone()).collect();
+            ids.sort();
+            ids
+        }
+
+        fn running(shell: &Shell, id: &str, root: &Path) -> Option<Instance> {
+            shell.plugins.loaded.lock().unwrap().get(&(id.to_string(), root.to_path_buf())).cloned()
+        }
+
+        fn until(done: impl Fn() -> bool) -> bool {
+            let end = Instant::now() + Duration::from_secs(20);
+            while Instant::now() < end {
+                if done() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        }
+
+        fn wait<T>(fut: impl std::future::Future<Output = T>) -> T {
+            tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(fut)
+        }
+
+        fn crash(shell: &Arc<Shell>, project: &crate::shell::Project, window: u64, id: &str) {
+            let got = shell.with_plugin(project, window, id, false, Context::default(), |p| p.run_command("memory", ""));
+            assert!(got.is_err());
+        }
+
+        fn setup() -> (tempfile::TempDir, tempfile::TempDir, PathBuf) {
+            let (data, dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let root = dir.path().to_path_buf();
+            (data, dir, root)
+        }
+
+        #[test]
+        fn a_plugin_asked_twice_at_once_is_loaded_once() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root);
+            let (window, _actions) = project.plugin_window();
+            let start = Arc::new(Barrier::new(2));
+            let both: Vec<Instance> = (0..2)
+                .map(|_| {
+                    let (shell, project, start) = (shell.clone(), project.clone(), start.clone());
+                    std::thread::spawn(move || {
+                        start.wait();
+                        shell.plugin_instance(&project, window, "a.a", false, &Context::default()).unwrap()
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect();
+            assert!(Arc::ptr_eq(&both[0], &both[1]));
+        }
+
+        #[test]
+        fn a_plugin_loaded_once_its_project_closed_does_not_stay() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root);
+            drop(project.plugin_window());
+            assert!(shell.plugin_instance(&project, 0, "a.a", false, &Context::default()).is_ok());
+            assert!(loaded(&shell).is_empty());
+        }
+
+        #[test]
+        fn a_plugin_that_cannot_load_is_not_tried_again() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", Some(b"not wasm"));
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root);
+            let (window, _actions) = project.plugin_window();
+            assert!(shell.plugin_instance(&project, window, "a.a", false, &Context::default()).is_err());
+            assert!(shell.plugins.failed.lock().unwrap().contains_key("a.a"));
+        }
+
+        #[test]
+        fn a_failed_plugin_stops_in_every_project() {
+            let (data, _dir, root) = setup();
+            let other = tempfile::tempdir().unwrap();
+            plugin(data.path(), "a.a", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let (one, two) = (shell.open_project(root), shell.open_project(other.path().to_path_buf()));
+            let ((w1, _a1), (w2, _a2)) = (one.plugin_window(), two.plugin_window());
+            shell.plugin_instance(&two, w2, "a.a", false, &Context::default()).unwrap();
+            crash(&shell, &one, w1, "a.a");
+            assert!(loaded(&shell).is_empty());
+        }
+
+        #[test]
+        fn changing_one_plugin_keeps_the_others_running() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            plugin(data.path(), "b.b", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            let (window, _actions) = project.plugin_window();
+            let a = shell.plugin_instance(&project, window, "a.a", false, &Context::default()).unwrap();
+            shell.plugin_instance(&project, window, "b.b", false, &Context::default()).unwrap();
+            wait(shell.plugin_change(Some(&root), Change::Enable { id: "b.b".into(), enabled: false })).unwrap().unwrap();
+            assert_eq!(loaded(&shell), ["a.a"]);
+            assert!(Arc::ptr_eq(&a, &running(&shell, "a.a", &root).unwrap()));
+        }
+
+        #[test]
+        fn a_reenabled_plugin_starts_with_its_project_again() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "\"project-opened\"", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            let (window, _actions) = project.plugin_window();
+            assert!(until(|| loaded(&shell) == ["a.a"]));
+            crash(&shell, &project, window, "a.a");
+            wait(shell.plugin_change(Some(&root), Change::Retry { id: "a.a".into() })).unwrap().unwrap();
+            assert!(until(|| loaded(&shell) == ["a.a"]), "started again");
+        }
+
+        #[test]
+        fn withdrawing_trust_stops_the_project_s_plugins() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            project.trust(false);
+            let (window, _actions) = project.plugin_window();
+            shell.plugin_instance(&project, window, "a.a", true, &Context::default()).unwrap();
+            shell.change_trust(&root, false).unwrap();
+            assert!(loaded(&shell).is_empty());
+        }
+
+        /// A delivery scheduled for an instance that was replaced meanwhile does nothing.
+        #[test]
+        fn a_replaced_instance_is_not_delivered_to() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            let (window, mut actions) = project.plugin_window();
+            let old = shell.plugin_instance(&project, window, "a.a", false, &Context::default()).unwrap();
+            shell.plugins.loaded.lock().unwrap().clear();
+            old.inbox.event("document-saved", "a.txt");
+            shell.plugin_deliver(&("a.a".to_string(), root), &old);
+            assert!(actions.try_recv().is_err(), "nothing reached the stale instance's panel");
+        }
     }
 
     #[test]

@@ -184,13 +184,17 @@ impl Manifest {
 
     /// Whether an event about `file` (of `language`) is for this plugin's code.
     pub fn wants_event(&self, language: Option<&str>, file: &str) -> bool {
-        self.wasm.is_some() && wanted(&self.activation, "document-opened", language, file)
+        self.wasm.is_some() && wanted(&self.activation, &self.api, "document-opened", language, file)
     }
 }
 
 /// Whether `event` (about `file`, of `language`) is for a plugin whose `activation` is this. `project-opened` and
-/// `project-closed` go to `project-opened` and `*`; the others to `*`, `startup` and the entries naming the file.
-pub fn wanted(activation: &[String], event: &str, language: Option<&str>, file: &str) -> bool {
+/// `project-closed` go to `project-opened` and `*`; the others to `*`, `startup` and the entries naming the file. A plugin
+/// built for 1.0 or 1.1 (`api` allows 1.1) gets `document-opened` and `document-saved` only, as it was promised.
+pub fn wanted(activation: &[String], api: &VersionReq, event: &str, language: Option<&str>, file: &str) -> bool {
+    if !matches!(event, "document-opened" | "document-saved") && api.matches(&Version::new(1, 1, 0)) {
+        return false;
+    }
     let project = matches!(event, "project-opened" | "project-closed");
     activation.iter().any(|a| match a.split_once(':') {
         _ if a == "*" => true,

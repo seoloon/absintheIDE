@@ -84,6 +84,9 @@ impl Guest for Plugin {
     }
 
     fn on_panel_message(panel: String, message: String) -> Option<String> {
+        if message == "pick-program" {
+            return Some(format!("{:?}", host::pick_program("Program")));
+        }
         Some(format!("{panel}:{message}"))
     }
 

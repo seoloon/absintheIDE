@@ -54,7 +54,7 @@ fn documents_terminal_panels_events_and_a_slow_pick() {
     assert!(p.run_command("terminal", "git").unwrap().unwrap_err().contains("Denied"));
     assert_eq!(p.run_command("pick", "").unwrap(), Ok("Some(1)".into()));
     p.on_event("document-saved", "src/a.rs").unwrap();
-    assert_eq!(p.panel_message("view", "hi").unwrap(), Some("view:hi".into()));
+    assert_eq!(p.panel_message("view", "hi", true).unwrap(), Some("view:hi".into()));
     let seen = host.0.lock().unwrap().join("\n");
     for expected in ["edit src/a.rs replaced", "terminal cargo [\"--version\"]", "panel view ping", "panel events document-saved src/a.rs"] {
         assert!(seen.contains(expected), "{expected} missing from {seen}");

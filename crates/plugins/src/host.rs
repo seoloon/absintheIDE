@@ -534,7 +534,7 @@ impl wit::absinthe::plugin::host::Host for State {
     /// Only while the user's own action runs: never in a loop from a timer or an event.
     fn pick_program(&mut self, title: String) -> Option<String> {
         if !self.asked {
-            self.record(&tr!("rs.plugins.host.pick_needs_an_action"));
+            self.record(tr!("rs.plugins.host.pick_needs_an_action"));
             return None;
         }
         self.waiting(|s| s.host.pick_program(&s.plugin, &title)).map(|p| p.display().to_string())
@@ -706,8 +706,10 @@ impl Plugin {
         self.call(ACTIVATE, |b, s| b.call_on_event(s, kind, path))
     }
 
-    pub fn panel_message(&mut self, panel: &str, message: &str) -> Result<Option<String>, PluginError> {
-        self.asked(|p| p.call(COMMAND, |b, s| b.call_on_panel_message(s, panel, message)))
+    /// `by_user`: a gesture of the user, not the panel's own `open` (`Event::by_user`).
+    pub fn panel_message(&mut self, panel: &str, message: &str, by_user: bool) -> Result<Option<String>, PluginError> {
+        let call = |p: &mut Self| p.call(COMMAND, |b, s| b.call_on_panel_message(s, panel, message));
+        if by_user { self.asked(call) } else { call(self) }
     }
 
     /// Where events are left for the plugin; `deliver` hands them over.

@@ -548,6 +548,8 @@ impl Shell {
         }
         after.save(&self.store)?;
         let before = std::mem::replace(&mut *self.trust.lock().unwrap(), after.clone());
+        // The plugins of a project whose trust changed start again in its new mode.
+        self.plugins_trust_changed(|root| after.is_trusted(root));
         // The running agents of a project no longer trusted stop; the windows read
         // Git again themselves when their project's trust changes.
         if let Some(agents) = self.agents.get() {

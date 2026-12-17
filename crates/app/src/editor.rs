@@ -576,11 +576,9 @@ impl EditorPanel {
         self.dirty || self.syncing.is_some()
     }
 
-    /// The cursor (line, character) and the selection's length: what tells the plugins it moved.
-    pub fn selection_mark(&self, cx: &App) -> (u32, u32, usize) {
-        let state = self.state.read(cx);
-        let at = state.cursor_position();
-        (at.line, at.character, state.selected_value().len())
+    /// Where the selection is (the cursor when empty), in bytes: what tells the plugins it moved, without copying it.
+    pub fn selection_mark(&self, cx: &App) -> std::ops::Range<usize> {
+        self.state.read(cx).selected_range()
     }
 
     /// The selected text, when there is some (what a plugin's command is given).

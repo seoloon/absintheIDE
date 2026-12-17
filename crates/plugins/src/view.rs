@@ -38,6 +38,11 @@ impl Event {
         self
     }
 
+    /// A gesture of the user (not the panel's own `open`, a pointer's move, typing): what may open a file dialog.
+    pub fn by_user(&self) -> bool {
+        matches!(self.name, "click" | "submit" | "select" | "menu" | "drop") || (self.name == "pointer" && self.item == "down")
+    }
+
     /// Whether `next` makes this one, not sent yet, useless: only the last typed text or pointer position matters.
     pub fn superseded_by(&self, next: &Event) -> bool {
         let repeats = self.name == "change" || (self.name == "pointer" && self.item == "move");
@@ -159,6 +164,12 @@ mod tests {
     use super::{context, parse, settle, walk, Event, Node};
     use std::collections::BTreeMap;
     use std::path::Path;
+
+    #[test]
+    fn only_a_gesture_is_the_user_s() {
+        assert!(Event::new("click", "b").by_user() && Event::new("pointer", "c").item("down").by_user());
+        assert!(!Event::new("open", "").by_user() && !Event::new("pointer", "c").item("move").by_user() && !Event::new("change", "q").by_user());
+    }
 
     #[test]
     fn every_node_parses() {

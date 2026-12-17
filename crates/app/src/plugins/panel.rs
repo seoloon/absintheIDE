@@ -191,7 +191,7 @@ impl PluginPanel {
         let Some(event) = self.queue.pop_front() else { return };
         self.busy = true;
         let context = view::context(&self.project.root, absinthe_i18n::language(), cx.theme().mode.is_dark());
-        let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&self.values, &context));
+        let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&self.values, &context), event.by_user());
         cx.spawn_in(window, async move |this, cx| {
             let answer = asking.await;
             this.update_in(cx, |this, window, cx| {

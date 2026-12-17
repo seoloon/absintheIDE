@@ -417,6 +417,10 @@ fn a_program_is_picked_only_during_a_user_action() {
     p.deliver().unwrap();
     assert!(host.picked.lock().unwrap().is_empty(), "no dialog from an event");
     assert_eq!(get(&mut p, "picked"), "None");
+    // A panel's own `open`: not the user's action either.
+    assert_eq!(p.panel_message("v", "pick-program", false).unwrap().as_deref(), Some("None"));
+    assert!(host.picked.lock().unwrap().is_empty(), "no dialog when a panel opens");
+    assert_ne!(p.panel_message("v", "pick-program", true).unwrap().as_deref(), Some("None"));
 }
 
 #[test]

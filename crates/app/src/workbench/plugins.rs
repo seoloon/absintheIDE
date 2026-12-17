@@ -43,8 +43,8 @@ pub(super) struct WindowPlugins {
 struct Seen {
     open: std::collections::BTreeSet<std::path::PathBuf>,
     active: Option<std::path::PathBuf>,
-    /// The cursor and the selection's length.
-    selection: Option<(u32, u32, usize)>,
+    /// The selection, in bytes (the cursor when empty).
+    selection: Option<std::ops::Range<usize>>,
 }
 
 pub(super) fn register(cx: &mut App) {
@@ -278,12 +278,9 @@ impl Workbench {
         let open = self.editors.borrow().iter().filter(|(_, (id, _))| area.panel(*id).is_some()).map(|(p, _)| p.clone()).collect();
         let last = cx.try_global::<super::group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
         let editor = last.filter(|p| area.panel(p.panel_id(cx)).is_some()).and_then(|p| p.view().downcast::<crate::editor::EditorPanel>().ok());
-        let (active, selection, text) = match &editor {
-            Some(e) => {
-                let e = e.read(cx);
-                (Some(e.path().to_path_buf()), Some(e.selection_mark(cx)), e.selection(cx))
-            }
-            None => (None, None, None),
+        let (active, selection) = match &editor {
+            Some(e) => (Some(e.read(cx).path().to_path_buf()), Some(e.read(cx).selection_mark(cx))),
+            None => (None, None),
         };
         let now = Seen { open, active, selection };
         if now == self.plugins.seen {
@@ -298,6 +295,7 @@ impl Workbench {
             if before.active != now.active {
                 self.plugin_event("active-editor-changed", path);
             } else if before.selection != now.selection {
+                let text = editor.as_ref().and_then(|e| e.read(cx).selection(cx));
                 self.project.plugin_event(self.plugins.id, "selection-changed", path, crate::plugins::language_id(path), text);
             }
         }
