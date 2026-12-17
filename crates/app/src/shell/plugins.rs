@@ -808,10 +808,13 @@ impl Shell {
                 let loaded = runtime.load(plugin, &installed.dir.join(wasm), installed.granted(), &data, host.clone()).map_err(|e| self.plugin_failed(&key, &host, e))?;
                 let manifest = installed.manifest;
                 let instance = Arc::new(Loaded { inbox: loaded.inbox(), plugin: Mutex::new(loaded), host: host.clone(), activation: manifest.activation, api: manifest.api });
-                // Its project closed while it loaded: it serves this call, then stops.
+                // Its project closed, or its trust changed, while it loaded: it serves this call, then stops. Trust is read
+                // with the map held: `change_trust` records the new trust first, then clears the map.
                 let open = self.plugins.windows.lock().unwrap().values().any(|(p, w)| p.root == project.root && !w.is_closed());
-                if open {
-                    self.plugins.loaded.lock().unwrap().insert(key, instance.clone());
+                let mut running = self.plugins.loaded.lock().unwrap();
+                if open && project.is_trusted() == trusted {
+                    running.insert(key, instance.clone());
+                    drop(running);
                     // What arrived while it activated.
                     host.wake(plugin);
                 }
@@ -1150,6 +1153,18 @@ mod tests {
             let (window, _actions) = project.plugin_window();
             shell.plugin_instance(&project, window, "a.a", true, &Context::default()).unwrap();
             shell.change_trust(&root, false).unwrap();
+            assert!(loaded(&shell).is_empty());
+        }
+
+        /// Loaded with a trust the project no longer has (it changed during the load): it serves the call, then stops.
+        #[test]
+        fn a_plugin_loaded_under_an_old_trust_does_not_stay() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root);
+            let (window, _actions) = project.plugin_window();
+            assert!(shell.plugin_instance(&project, window, "a.a", true, &Context::default()).is_ok());
             assert!(loaded(&shell).is_empty());
         }
 
