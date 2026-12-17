@@ -21,6 +21,7 @@ mod home_dialogs;
 mod instance;
 mod output;
 mod keymap;
+mod link;
 mod palette;
 mod plugins;
 #[cfg(target_os = "macos")]
@@ -207,7 +208,11 @@ fn main() {
     macos::adopt_login_path();
     let data = data_dir();
     let adopted = adopt_old_data(&data);
-    let path = std::env::args_os().nth(1).map(|p| std::path::absolute(&p).unwrap_or_else(|_| p.into()));
+    // An `absinthe:` link (`link.rs`) is kept as given: it is no path.
+    let path = std::env::args_os().nth(1).map(|p| match p.to_str().is_some_and(link::is_link) {
+        true => p.into(),
+        false => std::path::absolute(&p).unwrap_or_else(|_| p.into()),
+    });
     if !instance::claim(&data, path.as_deref()) {
         return;
     }

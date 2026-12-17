@@ -182,6 +182,14 @@ impl Plugins {
                 this.busy = false;
                 match read {
                     Some(Ok(b)) => {
+                        // A link's plugin (`show_official`) the signed catalogue, read without error, does not list.
+                        if let Some(Open::Store(index, id)) = &this.open
+                            && b.errors.is_empty()
+                            && !b.entries.iter().any(|e| &e.index == index && &e.id == id)
+                        {
+                            this.error = Some(tr!("rs.app.plugins.not_in_catalogue", id = id));
+                            this.open = None;
+                        }
                         this.catalogue = Some(b);
                         this.decode_logos();
                     }
@@ -207,6 +215,14 @@ impl Plugins {
             self.refresh(cx);
         }
         cx.notify();
+    }
+
+    /// « Parcourir », on the page of `id` in the official catalogue, read again (an `absinthe:` link): installing it
+    /// is the page's button, with its confirmation.
+    pub fn show_official(&mut self, id: String, cx: &mut Context<Self>) {
+        self.error = None;
+        self.show_tab(true, cx);
+        self.open = Some(Open::Store(OFFICIAL_INDEX_URL.into(), id));
     }
 
     /// `install`: what it would do, confirmed, then each plugin installed.

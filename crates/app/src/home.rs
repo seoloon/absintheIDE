@@ -632,7 +632,7 @@ impl Render for Home {
                         let home = cx.entity().downgrade();
                         crate::home_dialogs::SshDialog::open(this.shell.clone(), move |uri, window, cx| drop(home.update(cx, |h, cx| h.open(PathBuf::from(uri), window, cx))), window, cx)
                     })))
-                    .child(Self::action("settings", IconName::Settings2, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))),
+                    .child(Self::action("settings", IconName::Settings2, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| drop(crate::settings::HomeSettings::open(this.shell.clone(), window, cx))))),
             )
             .when(!narrow, |s| s.child(div().flex_1()))
             .child(
@@ -749,7 +749,7 @@ impl Render for Home {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(window, cx)))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| windows::open_home(this.shell.clone(), cx)))
-            .on_action(cx.listener(|this, _: &Settings, window, cx| crate::settings::HomeSettings::open(this.shell.clone(), window, cx)))
+            .on_action(cx.listener(|this, _: &Settings, window, cx| drop(crate::settings::HomeSettings::open(this.shell.clone(), window, cx))))
             .on_action(|_: &crate::help::ShowHelp, window, cx| crate::help::open(window, cx))
             .relative()
             .size_full()

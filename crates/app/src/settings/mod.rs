@@ -137,6 +137,12 @@ impl SettingsTabs {
         cx.notify();
     }
 
+    /// « Plugins », on the page of `id` in the official catalogue (an `absinthe:` link).
+    pub fn show_store(&mut self, id: String, cx: &mut Context<Self>) {
+        self.show(Tab::Plugins, cx);
+        self.plugins.update(cx, |p, cx| p.show_official(id, cx));
+    }
+
     fn tabs(&self) -> impl Iterator<Item = Tab> + use<> {
         let home = self.home;
         Tab::ALL.into_iter().filter(move |t| !(home && *t == Tab::Agents))
@@ -384,13 +390,19 @@ pub struct HomeSettings {
 }
 
 impl HomeSettings {
-    pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) {
+    /// Already open on top: that one.
+    pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) -> Entity<SettingsTabs> {
+        if let Some(open) = crate::ui::modal::top(window, cx).and_then(|v| v.downcast::<HomeSettings>().ok()) {
+            return open.read(cx).tabs.clone();
+        }
         let view = cx.new(|cx| {
             let tabs = cx.new(|cx| SettingsTabs::new(shell, Tab::General, true, None, window, cx));
             cx.observe(&tabs, |_, _, cx| cx.notify()).detach();
             HomeSettings { tabs, scroll: ScrollHandle::new() }
         });
+        let tabs = view.read(cx).tabs.clone();
         crate::ui::modal::open(view.into(), 760., 0., window, cx);
+        tabs
     }
 }
 

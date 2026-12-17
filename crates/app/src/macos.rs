@@ -29,11 +29,16 @@ pub fn adopt_login_path() {
     }
 }
 
-/// What the Finder sends (« Ouvrir avec », a drop on the icon), from now on; a click on the Dock without a window opens the home.
+/// What the Finder sends (« Ouvrir avec », a drop on the icon) and `absinthe:` links (as paths, `link.rs`), from now on;
+/// a click on the Dock without a window opens the home.
 pub fn opened(app: &Application, shell: &Arc<Shell>) -> UnboundedReceiver<PathBuf> {
     let (tx, rx) = unbounded();
     app.on_open_urls(move |urls| {
-        for path in urls.iter().filter_map(|u| reqwest::Url::parse(u).ok()?.to_file_path().ok()) {
+        let asked = |u: &String| match crate::link::is_link(u) {
+            true => Some(PathBuf::from(u)),
+            false => reqwest::Url::parse(u).ok()?.to_file_path().ok(),
+        };
+        for path in urls.iter().filter_map(asked) {
             let _ = tx.unbounded_send(path);
         }
     });

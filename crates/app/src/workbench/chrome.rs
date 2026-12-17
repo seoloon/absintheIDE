@@ -423,7 +423,7 @@ impl Workbench {
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_agents(window, cx)))
             })
             .child(div().flex_1())
-            .child(tool("act-settings", IconName::Settings2, absinthe_i18n::tr!("activityBar.settings"), Some(keymap::label("settings")), false).on_click(cx.listener(|this, _, window, cx| this.show_settings(crate::settings::Tab::General, window, cx))))
+            .child(tool("act-settings", IconName::Settings2, absinthe_i18n::tr!("activityBar.settings"), Some(keymap::label("settings")), false).on_click(cx.listener(|this, _, window, cx| drop(this.show_settings(crate::settings::Tab::General, window, cx)))))
     }
 
     /// The status bar: 32 px, 12 px from the sides, items of 24 px, 11.5 px text in the muted color.
@@ -688,7 +688,7 @@ impl Workbench {
                 .text_color(style::tokens(cx).accent_2)
                 .hover(move |s| s.bg(hover))
                 .tip(Side::Top, tip, None::<&str>)
-                .on_click(cx.listener(|this, _, window, cx| this.show_settings(crate::settings::Tab::Updates, window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| drop(this.show_settings(crate::settings::Tab::Updates, window, cx))))
                 .child(glyph)
                 .child(text),
         )

@@ -1216,18 +1216,22 @@ impl Workbench {
     }
 
     /// « Réglages » (one per window, in the centre), on `tab` (`askSettingsTab`).
-    pub(super) fn show_settings(&mut self, tab: crate::settings::Tab, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_settings(&mut self, tab: crate::settings::Tab, window: &mut Window, cx: &mut Context<Self>) -> Entity<crate::settings::SettingsTabs> {
         let shown = self.settings.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(id, p)| Some((id, p.upgrade()?)));
         match shown {
             Some((id, panel)) => {
                 self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
-                panel.read(cx).tabs.clone().update(cx, |t, cx| t.show(tab, cx));
+                let tabs = panel.read(cx).tabs.clone();
+                tabs.update(cx, |t, cx| t.show(tab, cx));
+                tabs
             }
             None => {
                 let (shell, root) = (self.project.shell().clone(), self.project.root.clone());
                 let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, tab, root, window, cx));
                 *self.settings.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
+                let tabs = panel.read(cx).tabs.clone();
                 add(&self.area, panel, DockPlacement::Center, None, window, cx);
+                tabs
             }
         }
     }
@@ -1975,7 +1979,7 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &GoToLine, window, cx| this.open_palette("all", ":", window, cx)))
             .on_action(cx.listener(Self::show_search))
             .on_action(cx.listener(|this, _: &ShowExplorer, window, cx| this.show_explorer(window, cx)))
-            .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_settings(crate::settings::Tab::General, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowSettings, window, cx| drop(this.show_settings(crate::settings::Tab::General, window, cx))))
             .on_action(cx.listener(|this, _: &ShowGit, window, cx| this.show_git(window, cx)))
             .on_action(cx.listener(|this, _: &ShowHistory, window, cx| this.toggle_history(window, cx)))
             .on_action(cx.listener(|this, _: &ShowDeps, window, cx| this.show_deps(window, cx)))

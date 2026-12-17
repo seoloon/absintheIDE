@@ -1497,6 +1497,7 @@
   "rs.app.plugins.add": "Add",
   "rs.app.plugins.installing": "Installing…",
   "rs.app.plugins.no_result": "No result.",
+  "rs.app.plugins.not_in_catalogue": "{id} is not in the official catalogue.",
   "rs.app.plugins.pick_program_title": "{plugin}: {title}",
   "rs.app.plugins.plugins": "Plugins",
   "rs.app.plugins.search": "Search a plugin…",

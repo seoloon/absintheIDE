@@ -39,7 +39,7 @@ pub fn open_home(shell: Arc<Shell>, cx: &mut App) {
     home(shell, cx).detach_and_log_err(cx);
 }
 
-fn home(shell: Arc<Shell>, cx: &mut App) -> Task<Result<AnyWindowHandle>> {
+pub(crate) fn home(shell: Arc<Shell>, cx: &mut App) -> Task<Result<AnyWindowHandle>> {
     let opening = open(cx, move |window, cx| {
         window.set_window_title("Absinthe");
         cx.new(|cx| Home::new(shell, window, cx))
@@ -48,7 +48,11 @@ fn home(shell: Arc<Shell>, cx: &mut App) -> Task<Result<AnyWindowHandle>> {
 }
 
 /// What the system asks for, at the start or from a later launch (`instance.rs`): a path to open, or just the IDE.
+/// An `absinthe:` link comes the same way, as a path (`link.rs`).
 pub fn open_asked(shell: &Arc<Shell>, path: Option<PathBuf>, cx: &mut App) {
+    if let Some(link) = path.as_deref().and_then(|p| p.to_str()).filter(|p| crate::link::is_link(p)) {
+        return crate::link::open(shell, link, cx);
+    }
     let opening = path.map(|p| open_path(shell, p, cx));
     let shell = shell.clone();
     cx.spawn(async move |cx| {

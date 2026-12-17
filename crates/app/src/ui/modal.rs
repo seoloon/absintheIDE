@@ -55,6 +55,11 @@ pub fn open_top(view: AnyView, width: f32, window: &mut Window, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The view of this window's top modal.
+pub fn top(window: &Window, cx: &App) -> Option<AnyView> {
+    cx.try_global::<Stack>()?.0.iter().rev().find(|o| o.window == window.window_handle()).map(|o| o.view.clone())
+}
+
 /// Closes the top modal of this window.
 pub fn close(window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();

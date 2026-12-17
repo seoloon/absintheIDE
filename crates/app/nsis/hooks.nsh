@@ -61,7 +61,13 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; ---- absinthe:// links (« Install in Absinthe » on the website) ------------------------------------
+; Per user. The IDE only shows the linked plugin's page of the signed catalogue: installing it is asked there.
 !macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr HKCU "Software\Classes\absinthe" "" "URL:${PRODUCTNAME}"
+  WriteRegStr HKCU "Software\Classes\absinthe" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\absinthe\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+  WriteRegStr HKCU "Software\Classes\absinthe\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
   !insertmacro ABS_CHOICE
   Push $R4
   Call AbsContextMenu
@@ -117,5 +123,6 @@ FunctionEnd
   Call un.AbsContextMenu
   ${If} $UpdateMode <> 1
     DeleteRegKey HKCU "${ABS_SETTINGS}"
+    DeleteRegKey HKCU "Software\Classes\absinthe"
   ${EndIf}
 !macroend
