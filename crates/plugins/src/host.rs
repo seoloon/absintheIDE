@@ -181,24 +181,6 @@ fn failed(e: impl std::fmt::Display) -> Error {
     Error::Failed(e.to_string())
 }
 
-/// Whether the URL is `https`, and its host (an IPv6 address kept in brackets), for an `http(s)://` URL with no
-/// credentials; `None` otherwise.
-fn url_host(url: &str) -> Option<(bool, &str)> {
-    let (https, rest) = match url.strip_prefix("https://") {
-        Some(rest) => (true, rest),
-        None => (false, url.strip_prefix("http://")?),
-    };
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.contains(['@', '\\']) {
-        return None;
-    }
-    let (host, port) = match authority.strip_prefix('[') {
-        Some(v6) => v6.split_once(']').map(|(h, port)| (&authority[..h.len() + 2], port.strip_prefix(':').unwrap_or(port)))?,
-        None => authority.split_once(':').unwrap_or((authority, "")),
-    };
-    (!host.is_empty() && port.bytes().all(|b| b.is_ascii_digit())).then_some((https, host))
-}
-
 /// What the plugin's own language reaches through WASI, from its permissions. Folders: `/project` (always read-only:
 /// writing goes through `write-file`, which keeps `.git` and the like out of reach), `/home`, `/disk/<letter>` (Windows) or
 /// `/disk`, in the mode granted. Sockets: this computer with `network:localhost`, anywhere with `full`; names are
@@ -246,7 +228,25 @@ fn wasi(granted: &Permissions, root: Option<&Path>, home: Option<&Path>) -> Wasi
 /// Whether a connection to `host` may go to `addr`: this computer only with `network:localhost`, whatever the name
 /// that led there.
 fn reachable(granted: &Permissions, host: &str, addr: &SocketAddr) -> bool {
-    granted.full || if is_here(addr.ip()) { granted.allows_local() } else { !is_local(host) && granted.allows_host(host) }
+    let ip = addr.ip();
+    // A name granted is a host on the Internet; the LAN is reached by granting its address, which the user reads.
+    let shown = is_public(ip) || host.parse::<std::net::IpAddr>().is_ok_and(|h| h == ip);
+    granted.full || if is_here(ip) { granted.allows_local() } else { !is_local(host) && granted.allows_host(host) && shown }
+}
+
+/// On the Internet: not a private, link-local, shared (CGNAT), multicast or reserved address.
+fn is_public(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            !(v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() || v4.is_documentation() || a == 0 || (a == 100 && b & 0xc0 == 64))
+        }
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80)
+        }
+    }
 }
 
 /// An address that leads to this computer: loopback, `0.0.0.0/8`, and the same wrapped in IPv6 (`::ffff:127.0.0.1`,
@@ -260,8 +260,9 @@ fn is_here(ip: std::net::IpAddr) -> bool {
     }
 }
 
-/// This computer, by name or loopback address.
+/// This computer, by name or loopback address (`localhost.` too).
 fn is_local(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
     ["localhost", "127.0.0.1", "[::1]", "::1"].iter().any(|l| host.eq_ignore_ascii_case(l))
 }
 
@@ -367,6 +368,16 @@ impl State {
 
     fn need(&mut self, ok: bool, what: &str) -> Result<(), Error> {
         if ok { Ok(()) } else { self.deny(what) }
+    }
+
+    /// The addresses of `host`, each one allowed (`reachable`); a refusal names what would allow it.
+    fn reach(&mut self, host: &str, port: u16) -> Result<Vec<SocketAddr>, Error> {
+        let addrs: Vec<SocketAddr> = self.waiting(|_| (host, port).to_socket_addrs()).map_err(failed)?.collect();
+        if let Some(bad) = addrs.iter().find(|a| !reachable(&self.granted, host, a)) {
+            let what = if is_here(bad.ip()) { "localhost".to_string() } else { bad.ip().to_canonical().to_string() };
+            self.need(false, &format!("network:{what}"))?;
+        }
+        Ok(addrs)
     }
 
     /// `path` inside the project, links followed then checked again.
@@ -558,15 +569,28 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn fetch(&mut self, req: Request) -> Result<Response, Error> {
-        let target = url_host(&req.url).map(|(https, h)| (https, h.to_ascii_lowercase()));
+        // Read as the HTTP client reads it: `2130706433` and `127.1` are 127.0.0.1.
+        let target = url::Url::parse(&req.url).ok().filter(|u| ["http", "https"].contains(&u.scheme()) && u.username().is_empty() && u.password().is_none()).and_then(|u| {
+            let host = match u.host()? {
+                url::Host::Domain(d) => d.to_ascii_lowercase(),
+                url::Host::Ipv4(a) => a.to_string(),
+                url::Host::Ipv6(a) => a.to_string(),
+            };
+            Some((u.scheme() == "https", host, u.port_or_known_default()?))
+        });
         // HTTP to this computer only (`network:localhost`), or anywhere with `full`.
-        let allowed = target.as_ref().is_some_and(|(https, h)| self.granted.full || if is_local(h) { self.granted.allows_local() } else { *https && self.granted.allows_host(h) });
+        let allowed = target.as_ref().is_some_and(|(https, h, _)| self.granted.full || if is_local(h) { self.granted.allows_local() } else { *https && self.granted.allows_host(h) });
         let named = match &target {
-            Some((_, h)) if is_local(h) => "localhost".to_string(),
-            Some((_, h)) => h.clone(),
+            Some((_, h, _)) if is_local(h) => "localhost".to_string(),
+            Some((_, h, _)) => h.clone(),
             None => req.url.clone(),
         };
         self.need(allowed, &format!("network:{named}"))?;
+        if let Some((_, host, port)) = target.filter(|_| !self.granted.full) {
+            // shortcut: the HTTP client resolves the name again; a name that changes its answer in between needs a
+            // certificate for it on the address it moves to.
+            self.reach(&host, port)?;
+        }
         let (status, body) = self.waiting(|s| s.host.fetch(&req.method, &req.url, &req.headers, req.body)).map_err(failed)?;
         Ok(Response { status, body })
     }
@@ -624,10 +648,7 @@ impl wit::absinthe::plugin::host::Host for State {
         let local = is_local(&name);
         let granted = if local { self.granted.allows_local() } else { self.granted.allows_host(&name) };
         self.need(granted, &format!("network:{}", if local { "localhost" } else { &name }))?;
-        let addrs: Vec<SocketAddr> = self.waiting(|_| (name.as_str(), port).to_socket_addrs()).map_err(failed)?.collect();
-        // A name allowed by `network:<host>` that leads to this computer.
-        let reached = addrs.iter().all(|a| reachable(&self.granted, &name, a));
-        self.need(reached, "network:localhost")?;
+        let addrs = self.reach(&name, port)?;
         let inbox = self.inbox.clone();
         let udp = matches!(protocol, Protocol::Udp);
         match self.waiting(|s| s.sockets.connect(udp, &addrs, &inbox)) {
@@ -897,6 +918,12 @@ mod reach_tests {
         assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("[::ffff:0.0.0.0]:80")));
         assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("[::127.0.0.1]:80")));
         assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("0.1.2.3:80")));
+        // A name is a host on the Internet: not the LAN, the router or the cloud's metadata.
+        for inside in ["10.0.0.1:80", "192.168.1.1:80", "172.16.0.1:80", "169.254.169.254:80", "100.64.0.1:80", "[fd00::1]:80", "[fe80::1]:80", "[::ffff:192.168.1.1]:80"] {
+            assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at(inside)), "{inside}");
+        }
+        // The address itself, granted: what the user read.
+        assert!(reachable(&network(&["192.168.1.10"]), "192.168.1.10", &at("192.168.1.10:80")));
         assert!(reachable(&network(&["exemple.com"]), "exemple.com", &at("93.184.216.34:80")));
         assert!(reachable(&network(&["exemple.com", "localhost"]), "exemple.com", &at("127.0.0.1:80")));
         assert!(!reachable(&network(&["localhost"]), "localhost", &at("10.0.0.1:80")));

@@ -347,6 +347,15 @@ pub fn parse_keybindings(bytes: &[u8]) -> serde_json::Result<serde_json::Map<Str
 
 #[cfg(test)]
 mod tests {
+    /// Writing the personal folder or every disk lets a plugin start programs at login: as much as `network:localhost`.
+    #[test]
+    fn writing_outside_the_project_says_it_can_do_anything() {
+        use super::permission_text;
+        for p in ["network:localhost", "fs:home:write", "fs:any:write"] {
+            assert!(permission_text(p).contains("tout ce que vous pouvez"), "{p}: {}", permission_text(p));
+        }
+    }
+
     #[test]
     fn local_network_and_disks_have_their_own_words() {
         use super::permission_text;

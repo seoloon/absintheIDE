@@ -159,10 +159,16 @@ by one. `send(id, data)` writes (1 MiB at most at once; a UDP datagram that cann
 connections are open at once, 10 seconds to connect, and they close with your plugin.
 
 `localhost`, `127.0.0.1` and `::1` need `network = ["localhost"]`; another host needs its name in `network`; full access
-reaches anything. A name you are allowed that leads to this computer (its DNS answers `127.0.0.1`) still needs
-`localhost`. `examples/plugins/runner` connects to a local port and logs what comes.
+reaches anything. A name is a host on the Internet: if its DNS answers this computer (`127.0.0.1`) it still needs
+`localhost`, and if it answers an address of the local network (`192.168.…`, `10.…`, a router, a cloud's metadata
+service) it is refused; to reach a machine of the local network, ask for its address (`network = ["192.168.1.10"]`),
+which is what the user reads. `examples/plugins/runner` connects to a local port and logs what comes.
 
-`fetch` also takes plain `http://` to this computer with `localhost`, and any `http://` with full access.
+`close` lets what you sent go first, then ends the connection; a write the other end does not take for 10 seconds ends
+it too.
+
+`fetch` follows the same rule, and also takes plain `http://` to this computer with `localhost`, and any `http://` with
+full access.
 
 ### Files and sockets from your language's standard library
 
@@ -177,8 +183,9 @@ other languages work there.
 
 Full access opens `/home` and every disk writable (`/project` stays read-only). Sockets reach this computer with
 `localhost`, anything with full access; names are resolved with full access only, since a lookup sends the name out:
-with `localhost`, use `127.0.0.1`. A read that blocks counts against the 5 seconds of your call: keep long connections
-on `connect`.
+with `localhost`, use `127.0.0.1`. A read that blocks is not interrupted: your plugin waits as long as the other end
+does, and nothing else reaches it meanwhile. Keep anything that may wait (a server that answers late, a connection that
+lasts) on `connect`.
 
 ## Panels
 

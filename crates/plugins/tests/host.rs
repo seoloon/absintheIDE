@@ -543,6 +543,42 @@ fn sixteen_connections_at_most() {
     assert!(got.contains("16"), "{got}");
 }
 
+/// Names that lead here in a URL (`2130706433` and `127.1` are 127.0.0.1 to the URL parser) still need `localhost`.
+#[test]
+fn fetch_reaches_this_computer_only_with_network_localhost_whatever_the_name() {
+    let e = env();
+    let names = ["2130706433", "127.1", "localhost.", "0x7f.0.0.1"];
+    let mut p = load(&e, Permissions { network: names.iter().map(|s| s.to_string()).collect(), ..Permissions::default() });
+    for name in names {
+        let got = p.run_command("fetch", &format!("https://{name}:9/")).unwrap().unwrap_err();
+        assert!(got.contains("Denied") && got.contains("network:localhost"), "{name}: {got}");
+    }
+}
+
+#[test]
+fn what_is_sent_before_close_arrives() {
+    use std::io::Read;
+    let e = env();
+    let (got, read) = std::sync::mpsc::channel();
+    let port = tcp_server(move |mut s| {
+        // Slow to read: what is sent is still waiting on the plugin's side when it closes.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let mut all = String::new();
+        let _ = s.read_to_string(&mut all);
+        let _ = got.send(all);
+    });
+    let mut p = load(&e, local());
+    p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap();
+    let much = "x".repeat(1 << 20);
+    for _ in 0..4 {
+        p.run_command("send", &much).unwrap().unwrap();
+    }
+    p.run_command("send", "QUIT").unwrap().unwrap();
+    p.run_command("close", "").unwrap().unwrap();
+    let all = read.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    assert!(all.len() == 4 * much.len() + 4 && all.ends_with("QUIT"), "{} bytes", all.len());
+}
+
 #[test]
 fn http_reaches_this_computer_only_with_network_localhost() {
     let e = env();

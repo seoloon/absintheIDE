@@ -15,6 +15,8 @@ use crate::process::{queue, writer};
 pub(crate) const SOCKETS: usize = 16;
 /// To reach the other end, at most.
 const CONNECT: Duration = Duration::from_secs(10);
+/// A write the other end does not take for this long ends the connection.
+const WRITE_WAIT: Duration = Duration::from_secs(10);
 /// How soon a closed UDP connection's reader notices (a UDP socket cannot be shut down).
 const UDP_POLL: Duration = Duration::from_millis(200);
 
@@ -23,7 +25,17 @@ struct Open {
     send: SyncSender<Vec<u8>>,
     /// Stops its reader: the plugin closed it or stopped.
     stop: Arc<AtomicBool>,
+    /// Shut down at once when dropped (the plugin stopped); `None` once closed by the plugin, whose writes go first.
     tcp: Option<TcpStream>,
+}
+
+/// The writer's end of a TCP connection: shut down once what was sent is written (or could not be).
+struct Closer(TcpStream);
+
+impl Drop for Closer {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
 }
 
 impl Drop for Open {
@@ -68,9 +80,9 @@ impl Sockets {
         Some(queue(&open.send, data, absinthe_i18n::tr!("rs.plugins.host.send_full")))
     }
 
-    /// `false`: no such connection.
+    /// What was sent still goes, then it ends. `false`: no such connection.
     pub(crate) fn close(&mut self, id: u32) -> bool {
-        self.open.remove(&id).is_some()
+        self.open.remove(&id).map(|mut open| open.tcp = None).is_some()
     }
 }
 
@@ -99,10 +111,11 @@ fn reader(id: u32, join: bool, inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &En
 fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended) -> std::io::Result<(SyncSender<Vec<u8>>, Option<TcpStream>)> {
     let mut last = std::io::Error::from(ErrorKind::AddrNotAvailable);
     let stream = addrs.iter().find_map(|a| TcpStream::connect_timeout(a, CONNECT).map_err(|e| last = e).ok()).ok_or(last)?;
-    let (mut read, mut write) = (stream.try_clone()?, stream.try_clone()?);
+    let (mut read, mut write) = (stream.try_clone()?, Closer(stream.try_clone()?));
+    write.0.set_write_timeout(Some(WRITE_WAIT))?;
     // The end of the stream ends it: `Some(0)` would mean "nothing yet" to the reader.
     reader(id, true, inbox, stop, ended, move |buf| read.read(buf).ok().filter(|n| *n > 0));
-    Ok((writer(move |data| write.write_all(data)), Some(stream)))
+    Ok((writer(move |data| write.0.write_all(data)), Some(stream)))
 }
 
 fn open_udp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended) -> std::io::Result<(SyncSender<Vec<u8>>, Option<TcpStream>)> {

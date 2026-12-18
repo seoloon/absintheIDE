@@ -20,6 +20,7 @@ regex = "1.13.2"
 sha2 = "0.10"
 minisign-verify = "0.2"
 minisign = "0.8"
+url = "2.5.9"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
