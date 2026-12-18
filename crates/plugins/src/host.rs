@@ -235,8 +235,9 @@ fn wasi(granted: &Permissions, root: Option<&Path>, home: Option<&Path>) -> Wasi
         // Binding to the wildcard address is how a socket gets its local port before connecting; listening, connecting,
         // sending and receiving are still checked against the other end's address.
         ctx.allow_tcp(true).allow_udp(true).allow_ip_name_lookup(full).socket_addr_check(move |addr, used| {
-            let bind = matches!(used, SocketAddrUse::TcpBind | SocketAddrUse::UdpBind) && addr.ip().is_unspecified();
-            Box::pin(async move { full || addr.ip().is_loopback() || bind })
+            let ip = addr.ip().to_canonical();
+            let bind = matches!(used, SocketAddrUse::TcpBind | SocketAddrUse::UdpBind) && ip.is_unspecified();
+            Box::pin(async move { full || ip.is_loopback() || bind })
         });
     }
     ctx.build()
@@ -245,7 +246,9 @@ fn wasi(granted: &Permissions, root: Option<&Path>, home: Option<&Path>) -> Wasi
 /// Whether a connection to `host` may go to `addr`: this computer only with `network:localhost`, whatever the name
 /// that led there.
 fn reachable(granted: &Permissions, host: &str, addr: &SocketAddr) -> bool {
-    let here = addr.ip().is_loopback() || addr.ip().is_unspecified();
+    // `::ffff:127.0.0.1` is 127.0.0.1.
+    let ip = addr.ip().to_canonical();
+    let here = ip.is_loopback() || ip.is_unspecified();
     granted.full || if here { granted.allows_local() } else { !is_local(host) && granted.allows_host(host) }
 }
 
@@ -881,6 +884,9 @@ mod reach_tests {
         let at = |a: &str| a.parse::<SocketAddr>().unwrap();
         assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("127.0.0.1:80")));
         assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("0.0.0.0:80")));
+        // The same addresses wrapped in IPv6.
+        assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("[::ffff:127.0.0.1]:80")));
+        assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("[::ffff:0.0.0.0]:80")));
         assert!(reachable(&network(&["exemple.com"]), "exemple.com", &at("93.184.216.34:80")));
         assert!(reachable(&network(&["exemple.com", "localhost"]), "exemple.com", &at("127.0.0.1:80")));
         assert!(!reachable(&network(&["localhost"]), "localhost", &at("10.0.0.1:80")));
