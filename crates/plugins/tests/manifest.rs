@@ -106,6 +106,15 @@ fn full_is_listed_kept_only_when_granted_and_allows_everything() {
 }
 
 #[test]
+fn home_and_any_disk_access_are_accepted() {
+    let m = plugin("a.disk", "[permissions]\nfs = [\"home:read\", \"any:write\"]\n");
+    let list = m.permissions.list();
+    assert!(list.contains(&"fs:home:read".to_string()) && list.contains(&"fs:any:write".to_string()), "{list:?}");
+    let bad = "id = \"a.bad\"\nname = \"n\"\nversion = \"1.0.0\"\npublisher = \"p\"\napi = \"^1.0\"\n[permissions]\nfs = [\"disk:read\"]\n";
+    assert!(parse(bad).is_err());
+}
+
+#[test]
 fn plugins_asking_for_api_1_2_are_accepted() {
     assert!(semver::VersionReq::parse("^1.2").unwrap().matches(&absinthe_plugins::manifest::API_VERSION));
 }

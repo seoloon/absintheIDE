@@ -173,14 +173,27 @@ fn failed(e: impl std::fmt::Display) -> Error {
     Error::Failed(e.to_string())
 }
 
-/// The host name of an `https://` URL with no credentials, or `None`.
-fn https_host(url: &str) -> Option<&str> {
-    let authority = url.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
+/// Whether the URL is `https`, and its host (an IPv6 address kept in brackets), for an `http(s)://` URL with no
+/// credentials; `None` otherwise.
+fn url_host(url: &str) -> Option<(bool, &str)> {
+    let (https, rest) = match url.strip_prefix("https://") {
+        Some(rest) => (true, rest),
+        None => (false, url.strip_prefix("http://")?),
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
     if authority.contains(['@', '\\']) {
         return None;
     }
-    let host = authority.split_once(':').map_or(authority, |(h, port)| if port.bytes().all(|b| b.is_ascii_digit()) { h } else { "" });
-    (!host.is_empty()).then_some(host)
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(v6) => v6.split_once(']').map(|(h, port)| (&authority[..h.len() + 2], port.strip_prefix(':').unwrap_or(port)))?,
+        None => authority.split_once(':').unwrap_or((authority, "")),
+    };
+    (!host.is_empty() && port.bytes().all(|b| b.is_ascii_digit())).then_some((https, host))
+}
+
+/// This computer, by name or loopback address.
+fn is_local(host: &str) -> bool {
+    ["localhost", "127.0.0.1", "[::1]", "::1"].iter().any(|l| host.eq_ignore_ascii_case(l))
 }
 
 /// A picked program the plugin cannot turn into anything else: not in the project (it may write there), not an interpreter
@@ -476,9 +489,15 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn fetch(&mut self, req: Request) -> Result<Response, Error> {
-        let host = https_host(&req.url).map(str::to_ascii_lowercase);
-        let allowed = host.as_deref().is_some_and(|h| self.granted.allows_host(h));
-        self.need(allowed, &format!("network:{}", host.unwrap_or_else(|| req.url.clone())))?;
+        let target = url_host(&req.url).map(|(https, h)| (https, h.to_ascii_lowercase()));
+        // HTTP to this computer only (`network:localhost`), or anywhere with `full`.
+        let allowed = target.as_ref().is_some_and(|(https, h)| self.granted.full || if is_local(h) { self.granted.allows_local() } else { *https && self.granted.allows_host(h) });
+        let named = match &target {
+            Some((_, h)) if is_local(h) => "localhost".to_string(),
+            Some((_, h)) => h.clone(),
+            None => req.url.clone(),
+        };
+        self.need(allowed, &format!("network:{named}"))?;
         let (status, body) = self.waiting(|s| s.host.fetch(&req.method, &req.url, &req.headers, req.body)).map_err(failed)?;
         Ok(Response { status, body })
     }

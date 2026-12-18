@@ -333,6 +333,22 @@ fn kill_ends_the_program() {
 }
 
 #[test]
+fn http_reaches_this_computer_only_with_network_localhost() {
+    let e = env();
+    let fetch = |p: &mut Plugin, url: &str| p.run_command("fetch", url).unwrap();
+    let mut none = load(&e, Permissions::default());
+    let got = fetch(&mut none, "http://127.0.0.1:9/").unwrap_err();
+    assert!(got.contains("Denied") && got.contains("network:localhost"), "{got}");
+    let mut local = load(&e, Permissions { network: vec!["localhost".into()], ..Permissions::default() });
+    for url in ["http://localhost:9/x", "http://127.0.0.1:9/", "http://[::1]:9/"] {
+        assert!(!fetch(&mut local, url).unwrap_err().contains("Denied"), "{url}");
+    }
+    assert!(fetch(&mut local, "http://example.com/").unwrap_err().contains("Denied"));
+    let mut full = load(&e, Permissions { full: true, ..Permissions::default() });
+    assert!(!fetch(&mut full, "http://example.com/").unwrap_err().contains("Denied"));
+}
+
+#[test]
 fn a_picked_program_runs_without_process_permission() {
     let e = env();
     let mut p = load(&e, Permissions::default());

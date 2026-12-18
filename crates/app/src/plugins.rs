@@ -21,8 +21,13 @@ pub fn permission_text(permission: &str) -> String {
     match kind {
         "full" => tr!("permissionText.full_access").into(),
         "process" => tr!("permissionText.run_the_program_not_isolated", what = what),
+        "network" if what.eq_ignore_ascii_case("localhost") => tr!("permissionText.contact_programs_on_this").into(),
         "network" => tr!("permissionText.contact_on_the_internet", what = what),
         "fs" if what == "project:write" => tr!("permissionText.modify_project_files").into(),
+        "fs" if what == "home:read" => tr!("permissionText.read_your_personal_folder").into(),
+        "fs" if what == "home:write" => tr!("permissionText.modify_your_personal_folder").into(),
+        "fs" if what == "any:read" => tr!("permissionText.read_all_your_disks").into(),
+        "fs" if what == "any:write" => tr!("permissionText.modify_all_your_disks").into(),
         "fs" => tr!("permissionText.read_project_files").into(),
         "documents" => tr!("permissionText.read_open_documents").into(),
         "secrets" => tr!("permissionText.keep_its_own_secrets_in").into(),
@@ -342,6 +347,17 @@ pub fn parse_keybindings(bytes: &[u8]) -> serde_json::Result<serde_json::Map<Str
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_network_and_disks_have_their_own_words() {
+        use super::permission_text;
+        let generic = [permission_text("network:localhost.invalid"), permission_text("fs:project:read")];
+        let own = [permission_text("network:localhost"), permission_text("fs:home:write"), permission_text("fs:any:read")];
+        for (i, text) in own.iter().enumerate() {
+            assert!(!generic.iter().any(|g| g.replace("localhost.invalid", "localhost") == *text || g == text), "{text}");
+            assert!(own.iter().skip(i + 1).all(|other| other != text), "{text}");
+        }
+    }
+
     #[test]
     fn snippet_expand_gives_text_and_stops() {
         let e = super::snippet_expand("for ${1:i} in ${2|a,b|} {\n\t$0\n} $$");

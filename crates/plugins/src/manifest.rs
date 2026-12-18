@@ -46,7 +46,7 @@ pub struct Permissions {
     pub process: Vec<String>,
     /// Exact HTTPS host names.
     pub network: Vec<String>,
-    /// `project:read`, `project:write`.
+    /// `project:read|write`; `home:read|write` (the personal folder), `any:read|write` (every disk): through WASI.
     pub fs: Vec<String>,
     /// `read`: the text of open documents; `write`: changing them in the editor.
     pub documents: Vec<String>,
@@ -77,7 +77,12 @@ impl Permissions {
         self.full || self.network.iter().any(|n| n.eq_ignore_ascii_case(host))
     }
 
-    /// `project:read` or `project:write`.
+    /// `network:localhost`: HTTP and connections to this computer.
+    pub fn allows_local(&self) -> bool {
+        self.full || self.network.iter().any(|n| n.eq_ignore_ascii_case("localhost"))
+    }
+
+    /// `project:read|write`, `home:read|write`, `any:read|write`.
     pub fn allows_fs(&self, access: &str) -> bool {
         self.full || self.fs.iter().any(|a| a == access)
     }
@@ -241,7 +246,7 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if let Some(bad) = m.permissions.network.iter().find(|h| h.is_empty() || !h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')) {
         return Err(tr!("rs.plugins.manifest.invalid_host", bad = bad));
     }
-    if let Some(bad) = m.permissions.fs.iter().find(|a| !["project:read", "project:write"].contains(&a.as_str())) {
+    if let Some(bad) = m.permissions.fs.iter().find(|a| !["project:read", "project:write", "home:read", "home:write", "any:read", "any:write"].contains(&a.as_str())) {
         return Err(tr!("rs.plugins.manifest.unknown_file_permission", bad = bad));
     }
     if let Some(bad) = m.permissions.documents.iter().find(|a| !["read", "write"].contains(&a.as_str())) {
