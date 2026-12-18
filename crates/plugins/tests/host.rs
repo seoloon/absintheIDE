@@ -430,6 +430,119 @@ fn wasi_sockets_reach_this_computer_only() {
     assert!(local.run_command("lookup", "example.com").unwrap().is_err(), "no DNS without full access");
 }
 
+/// Binding to the wildcard address is let through (every connect does it) but listening there is not.
+#[test]
+fn wasi_listens_on_this_computer_only() {
+    let e = env();
+    let mut local = load(&e, Permissions { network: vec!["localhost".into()], ..Permissions::default() });
+    assert_eq!(local.run_command("listen", "127.0.0.1:0").unwrap(), Ok("listening".into()));
+    assert!(local.run_command("listen", "0.0.0.0:0").unwrap().is_err());
+}
+
+fn local() -> Permissions {
+    Permissions { network: vec!["localhost".into()], ..Permissions::default() }
+}
+
+/// A TCP server on this computer, given each connection.
+fn tcp_server(serve: impl Fn(std::net::TcpStream) + Send + 'static) -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            serve(s);
+        }
+    });
+    port
+}
+
+#[test]
+fn a_connection_talks_both_ways() {
+    use std::io::{Read, Write};
+    let e = env();
+    let (ended, end) = std::sync::mpsc::channel();
+    let port = tcp_server(move |mut s| {
+        let mut buf = [0; 64];
+        while let Ok(n @ 1..) = s.read(&mut buf) {
+            s.write_all(&buf[..n]).unwrap();
+        }
+        let _ = ended.send(());
+    });
+    let mut p = load(&e, local());
+    p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap();
+    p.run_command("send", "hi").unwrap().unwrap();
+    assert!(settle(&mut p, |p| get(p, "net") == "hi|"), "{}", get(&mut p, "net"));
+    p.run_command("close", "").unwrap().unwrap();
+    assert!(end.recv_timeout(std::time::Duration::from_secs(5)).is_ok(), "the server sees the end");
+}
+
+#[test]
+fn a_connection_needs_its_permission() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    let got = p.run_command("connect", "tcp 127.0.0.1 9").unwrap().unwrap_err();
+    assert!(got.contains("Denied") && got.contains("network:localhost"), "{got}");
+    let got = p.run_command("connect", "tcp example.invalid 80").unwrap().unwrap_err();
+    assert!(got.contains("Denied") && got.contains("network:example.invalid"), "{got}");
+}
+
+#[test]
+fn the_peer_closing_is_told() {
+    let e = env();
+    let port = tcp_server(drop);
+    let mut p = load(&e, local());
+    p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap();
+    assert!(settle(&mut p, |p| get(p, "closed") == "1"));
+}
+
+#[test]
+fn a_stopped_plugin_closes_its_connections() {
+    use std::io::Read;
+    let e = env();
+    let (ended, end) = std::sync::mpsc::channel();
+    let port = tcp_server(move |mut s| {
+        let _ = s.read_to_end(&mut Vec::new());
+        let _ = ended.send(());
+    });
+    let mut p = load(&e, local());
+    p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap();
+    drop(p);
+    assert!(end.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+}
+
+#[test]
+fn udp_datagrams_arrive_one_by_one() {
+    let e = env();
+    let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let mut buf = [0; 16];
+        if let Ok((_, from)) = server.recv_from(&mut buf) {
+            server.send_to(b"a", from).unwrap();
+            server.send_to(b"b", from).unwrap();
+        }
+    });
+    let mut p = load(&e, local());
+    p.run_command("connect", &format!("udp 127.0.0.1 {port}")).unwrap().unwrap();
+    p.run_command("send", "go").unwrap().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(settle(&mut p, |p| get(p, "net").len() >= 4));
+    assert_eq!(get(&mut p, "net"), "a|b|");
+}
+
+#[test]
+fn sixteen_connections_at_most() {
+    let e = env();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let keep = held.clone();
+    let port = tcp_server(move |s| keep.lock().unwrap().push(s));
+    let mut p = load(&e, local());
+    for _ in 0..16 {
+        p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap();
+    }
+    let got = p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap_err();
+    assert!(got.contains("16"), "{got}");
+}
+
 #[test]
 fn http_reaches_this_computer_only_with_network_localhost() {
     let e = env();

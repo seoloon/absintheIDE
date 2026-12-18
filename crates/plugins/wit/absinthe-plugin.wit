@@ -60,6 +60,14 @@ interface host {
   /// 1.2. Always allowed: `on-timer(id)` after `ms` (at least 10), again every `ms` if `repeat`. The same id replaces.
   set-timer: func(id: u32, ms: u32, repeat: bool);
   clear-timer: func(id: u32);
+
+  enum protocol { tcp, udp }
+  /// A connection that lasts: what arrives goes to `on-socket-data`. `localhost`/`127.0.0.1`/`::1` with
+  /// `network:localhost`, another host with `network:<host>`, anything with `full`.
+  connect: func(protocol: protocol, host: string, port: u16) -> result<u32, error>;
+  /// TCP: more of the stream; UDP: one datagram. 1 MiB at most.
+  send: func(id: u32, data: list<u8>) -> result<_, error>;
+  close: func(id: u32) -> result<_, error>;
 }
 
 world plugin {
@@ -74,11 +82,15 @@ world plugin {
   export on-panel-message: func(panel: string, message: string) -> option<string>;
 }
 
-/// 1.2: a plugin that runs programs in the background or sets timers. What arrives while it is busy is merged.
+/// 1.2: a plugin that runs programs in the background, keeps connections or sets timers. What arrives while it is busy is merged.
 world plugin-v2 {
   include plugin;
 
   export on-process-output: func(id: u32, stderr: bool, data: list<u8>);
   export on-process-exit: func(id: u32, code: option<s32>);
   export on-timer: func(id: u32);
+  /// TCP: pieces that arrived while the plugin was busy are joined; UDP: one call per datagram.
+  export on-socket-data: func(id: u32, data: list<u8>);
+  /// The other end closed it, it failed, or the plugin closed it.
+  export on-socket-closed: func(id: u32);
 }

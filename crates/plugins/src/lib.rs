@@ -7,6 +7,7 @@ pub mod index;
 pub mod manifest;
 pub mod media;
 mod process;
+mod socket;
 pub mod resolve;
 pub mod store;
 pub mod view;

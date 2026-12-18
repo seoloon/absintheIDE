@@ -1,10 +1,10 @@
-//! What reaches a plugin between its calls: events, its programs' output, its timers. Kept until the application
+//! What reaches a plugin between its calls: events, its programs' output, its connections' data, its timers. Kept until the application
 //! delivers it (`Plugin::deliver`); what arrives meanwhile is merged, so a busy plugin is never flooded.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 
-/// Output of one program waiting to be delivered, at most: beyond, its pipe is no longer read.
+/// Output of one program (or data of one connection) waiting to be delivered, at most: beyond, it is no longer read.
 pub(crate) const WAITING: usize = 1 << 20;
 /// What a piece of output costs besides its bytes: tiny pieces of two streams cannot be joined.
 const PIECE: usize = 64;
@@ -13,14 +13,23 @@ pub(crate) enum Item {
     Event { kind: String, path: String },
     Output { id: u32, stderr: bool, data: Vec<u8> },
     Exit { id: u32, code: Option<i32> },
+    Data { id: u32, data: Vec<u8> },
+    Closed(u32),
     Timer(u32),
+}
+
+/// Whose bytes wait: programs and connections are numbered apart.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Source {
+    Program(u32),
+    Socket(u32),
 }
 
 #[derive(Default)]
 struct Waiting {
     items: VecDeque<Item>,
-    /// Output bytes waiting, by program.
-    bytes: HashMap<u32, usize>,
+    /// Bytes waiting, by program or connection.
+    bytes: HashMap<Source, usize>,
     /// The plugin stopped: nothing is kept, no reader waits.
     closed: bool,
 }
@@ -48,7 +57,7 @@ impl Inbox {
     /// Joined to the program's output just before it, when that is still waiting.
     pub(crate) fn output(&self, id: u32, stderr: bool, data: Vec<u8>) {
         self.put(|w| {
-            *w.bytes.entry(id).or_default() += data.len() + PIECE;
+            *w.bytes.entry(Source::Program(id)).or_default() += data.len() + PIECE;
             match w.items.back_mut() {
                 Some(Item::Output { id: last, stderr: s, data: before }) if *last == id && *s == stderr => {
                     before.extend_from_slice(&data);
@@ -57,6 +66,25 @@ impl Inbox {
                 _ => Some(Item::Output { id, stderr, data }),
             }
         });
+    }
+
+    /// `join`: a stream (TCP), joined to the connection's data just before it when that still waits; a datagram (UDP)
+    /// is kept whole.
+    pub(crate) fn socket_data(&self, id: u32, data: Vec<u8>, join: bool) {
+        self.put(|w| {
+            *w.bytes.entry(Source::Socket(id)).or_default() += data.len() + PIECE;
+            match w.items.back_mut() {
+                Some(Item::Data { id: last, data: before }) if join && *last == id => {
+                    before.extend_from_slice(&data);
+                    None
+                }
+                _ => Some(Item::Data { id, data }),
+            }
+        });
+    }
+
+    pub(crate) fn socket_closed(&self, id: u32) {
+        self.put(|_| Some(Item::Closed(id)));
     }
 
     pub(crate) fn exit(&self, id: u32, code: Option<i32>) {
@@ -90,10 +118,10 @@ impl Inbox {
         items
     }
 
-    /// Waits while `WAITING` bytes of program `id` are not delivered yet.
-    pub(crate) fn wait_room(&self, id: u32) {
+    /// Waits while `WAITING` bytes of `source` are not delivered yet.
+    pub(crate) fn wait_room(&self, source: Source) {
         let w = self.waiting.0.lock().unwrap();
-        let _w = self.waiting.1.wait_while(w, |w| !w.closed && w.bytes.get(&id).is_some_and(|b| *b >= WAITING)).unwrap();
+        let _w = self.waiting.1.wait_while(w, |w| !w.closed && w.bytes.get(&source).is_some_and(|b| *b >= WAITING)).unwrap();
     }
 
     /// The plugin stopped: what waits is dropped and its programs' readers go on (to their end).
@@ -127,7 +155,7 @@ mod tests {
         let (done, waited) = std::sync::mpsc::channel();
         let reader = inbox.clone();
         std::thread::spawn(move || {
-            reader.wait_room(1);
+            reader.wait_room(Source::Program(1));
             let _ = done.send(());
         });
         assert!(waited.recv_timeout(Duration::from_millis(100)).is_err(), "no room while 1 MiB waits");
@@ -143,13 +171,37 @@ mod tests {
         let (done, waited) = std::sync::mpsc::channel();
         let reader = inbox.clone();
         std::thread::spawn(move || {
-            reader.wait_room(1);
+            reader.wait_room(Source::Program(1));
             let _ = done.send(());
         });
         inbox.close();
         assert!(waited.recv_timeout(Duration::from_secs(2)).is_ok());
         inbox.output(1, false, vec![1]);
         assert!(inbox.take().is_empty(), "nothing is kept once closed");
+    }
+
+    #[test]
+    fn udp_datagrams_are_not_joined() {
+        let inbox = Inbox::new(|| {});
+        inbox.socket_data(1, b"a".to_vec(), false);
+        inbox.socket_data(1, b"b".to_vec(), false);
+        assert_eq!(inbox.take().len(), 2);
+        inbox.socket_data(2, b"a".to_vec(), true);
+        inbox.socket_data(2, b"b".to_vec(), true);
+        assert!(matches!(&inbox.take()[..], [Item::Data { data, .. }] if data == b"ab"));
+    }
+
+    #[test]
+    fn a_socket_and_a_program_with_the_same_id_wait_apart() {
+        let inbox = Inbox::new(|| {});
+        inbox.output(1, false, vec![0; WAITING]);
+        let (done, waited) = std::sync::mpsc::channel();
+        let reader = inbox.clone();
+        std::thread::spawn(move || {
+            reader.wait_room(Source::Socket(1));
+            let _ = done.send(());
+        });
+        assert!(waited.recv_timeout(Duration::from_secs(2)).is_ok(), "program 1's output is not connection 1's");
     }
 
     /// Tiny pieces of two streams cannot be joined: each costs more than its bytes.
@@ -162,7 +214,7 @@ mod tests {
         let (done, waited) = std::sync::mpsc::channel();
         let reader = inbox.clone();
         std::thread::spawn(move || {
-            reader.wait_room(1);
+            reader.wait_room(Source::Program(1));
             let _ = done.send(());
         });
         assert!(waited.recv_timeout(Duration::from_millis(100)).is_err(), "32 Ki pieces are worth more than 1 MiB");

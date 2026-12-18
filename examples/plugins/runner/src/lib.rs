@@ -62,6 +62,10 @@ impl Guest for Runner {
         });
     }
 
+    fn on_socket_data(_id: u32, _data: Vec<u8>) {}
+
+    fn on_socket_closed(_id: u32) {}
+
     fn on_timer(_id: u32) {
         let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
         host::log(&format!("running for {}s", u64::from(ticks) * u64::from(EVERY_MS) / 1000));

@@ -26,6 +26,7 @@ impl Guest for Plugin {
                 let mut got = String::new();
                 std::net::TcpStream::connect(("127.0.0.1", port)).and_then(|mut s| s.read_to_string(&mut got)).map(|_| got).map_err(|e| e.to_string())
             }
+            "listen" => std::net::TcpListener::bind(&args).map(|_| "listening".into()).map_err(|e| e.to_string()),
             "lookup" => {
                 use std::net::ToSocketAddrs;
                 (args.as_str(), 80).to_socket_addrs().map(|a| a.count().to_string()).map_err(|e| e.to_string())
@@ -85,6 +86,16 @@ impl Guest for Plugin {
             "eof" => show(host::write_stdin(proc(), &[])),
             "kill" => show(host::kill(proc())),
             "pick-program" => Ok(format!("{:?}", host::pick_program("Program"))),
+            "connect" => {
+                let mut words = args.split(' ');
+                let protocol = if words.next() == Some("udp") { host::Protocol::Udp } else { host::Protocol::Tcp };
+                let (name, port) = (words.next().unwrap_or_default(), words.next().and_then(|p| p.parse().ok()).unwrap_or(0));
+                let id = host::connect(protocol, name, port).map_err(|e| format!("{e:?}"))?;
+                let _ = host::storage_set("sock", Some(&id.to_string()));
+                Ok(id.to_string())
+            }
+            "send" => show(host::send(sock(), args.as_bytes())),
+            "close" => show(host::close(sock())),
             other => Err(format!("unknown command {other}")),
         }
     }
@@ -116,11 +127,24 @@ impl Guest for Plugin {
         let _ = host::storage_set("exit", Some(&format!("{code:?}")));
     }
 
+    fn on_socket_data(_id: u32, data: Vec<u8>) {
+        let net = host::storage_get("net").unwrap_or_default();
+        let _ = host::storage_set("net", Some(&format!("{net}{}|", String::from_utf8_lossy(&data))));
+    }
+
+    fn on_socket_closed(_id: u32) {
+        let _ = host::storage_set("closed", Some("1"));
+    }
+
     fn on_timer(_id: u32) {
         let ticks: u32 = host::storage_get("ticks").and_then(|t| t.parse().ok()).unwrap_or(0);
         let _ = host::storage_set("ticks", Some(&(ticks + 1).to_string()));
     }
 
+}
+
+fn sock() -> u32 {
+    host::storage_get("sock").and_then(|p| p.parse().ok()).unwrap_or(u32::MAX)
 }
 
 fn proc() -> u32 {

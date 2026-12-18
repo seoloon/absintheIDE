@@ -8,7 +8,7 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::inbox::Inbox;
+use crate::inbox::{Inbox, Source};
 
 /// Running at once, at most.
 pub(crate) const PROGRAMS: usize = 16;
@@ -30,6 +30,32 @@ struct Running {
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.child.lock().unwrap().kill();
+    }
+}
+
+/// A thread that hands what it is given to `put`, in order: whoever does not read blocks it, not the plugin. Ends at the
+/// first error or once the sender is dropped.
+pub(crate) fn writer(mut put: impl FnMut(&[u8]) -> std::io::Result<()> + Send + 'static) -> SyncSender<Vec<u8>> {
+    let (send, receive) = std::sync::mpsc::sync_channel::<Vec<u8>>(INPUT);
+    std::thread::spawn(move || {
+        for data in receive {
+            if put(&data).is_err() {
+                return;
+            }
+        }
+    });
+    send
+}
+
+/// Gives `data` to a `writer`: `WRITE` at most, refused with `full` when `INPUT` writes already wait.
+pub(crate) fn queue(to: &SyncSender<Vec<u8>>, data: &[u8], full: &str) -> std::io::Result<()> {
+    if data.len() > WRITE {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, absinthe_i18n::tr!("rs.plugins.host.write_too_large").to_string()));
+    }
+    match to.try_send(data.to_vec()) {
+        Ok(()) => Ok(()),
+        Err(TrySendError::Full(_)) => Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, full.to_string())),
+        Err(TrySendError::Disconnected(_)) => Err(std::io::ErrorKind::BrokenPipe.into()),
     }
 }
 
@@ -67,23 +93,13 @@ impl Programs {
                 let mut buf = vec![0; 64 << 10];
                 while let Ok(n @ 1..) = r.read(&mut buf) {
                     inbox.output(id, stderr, buf[..n].to_vec());
-                    inbox.wait_room(id);
+                    inbox.wait_room(Source::Program(id));
                 }
             })
         };
         let readers = [read(child.stdout.take().map(|s| Box::new(s) as _), false), read(child.stderr.take().map(|s| Box::new(s) as _), true)];
         // Written on its own thread: a program that does not read cannot block the plugin.
-        let stdin = child.stdin.take().map(|mut input| {
-            let (send, receive) = std::sync::mpsc::sync_channel::<Vec<u8>>(INPUT);
-            std::thread::spawn(move || {
-                for data in receive {
-                    if input.write_all(&data).and_then(|_| input.flush()).is_err() {
-                        return;
-                    }
-                }
-            });
-            send
-        });
+        let stdin = child.stdin.take().map(|mut input| writer(move |data| input.write_all(data).and_then(|_| input.flush())));
         let child = Arc::new(Mutex::new(child));
         let ended = Arc::new(AtomicBool::new(false));
         let (waited, done, inbox) = (child.clone(), ended.clone(), inbox.clone());
@@ -118,14 +134,7 @@ impl Programs {
             return Some(Ok(()));
         }
         let Some(stdin) = &running.stdin else { return Some(Err(std::io::ErrorKind::BrokenPipe.into())) };
-        if data.len() > WRITE {
-            return Some(Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, absinthe_i18n::tr!("rs.plugins.host.write_too_large").to_string())));
-        }
-        Some(match stdin.try_send(data.to_vec()) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, absinthe_i18n::tr!("rs.plugins.host.input_full").to_string())),
-            Err(TrySendError::Disconnected(_)) => Err(std::io::ErrorKind::BrokenPipe.into()),
-        })
+        Some(queue(stdin, data, absinthe_i18n::tr!("rs.plugins.host.input_full")))
     }
 
     /// Ends it; its exit reaches the plugin. `false`: no such program.

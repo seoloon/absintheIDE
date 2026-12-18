@@ -3,6 +3,7 @@
 
 use absinthe_i18n::tr;
 use std::collections::{BTreeMap, HashMap};
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,12 +17,13 @@ use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use crate::inbox::{Inbox, Item};
 use crate::manifest::{Permissions, is_inside};
 use crate::process::{PROGRAMS, Programs};
+use crate::socket::{SOCKETS, Sockets};
 
 mod wit {
     wasmtime::component::bindgen!({ world: "plugin", path: "wit" });
 }
 
-use wit::absinthe::plugin::host::{Error, Output, Request, Response};
+use wit::absinthe::plugin::host::{Error, Output, Protocol, Request, Response};
 pub use wit::absinthe::plugin::host::TextEdit;
 
 const TICK: Duration = Duration::from_millis(100);
@@ -157,6 +159,7 @@ struct State {
     inbox: Inbox,
     timers: Timers,
     programs: Programs,
+    sockets: Sockets,
     /// A command or a panel's message is running: the user acted, a file dialog may open.
     asked: bool,
 }
@@ -237,6 +240,13 @@ fn wasi(granted: &Permissions, root: Option<&Path>, home: Option<&Path>) -> Wasi
         });
     }
     ctx.build()
+}
+
+/// Whether a connection to `host` may go to `addr`: this computer only with `network:localhost`, whatever the name
+/// that led there.
+fn reachable(granted: &Permissions, host: &str, addr: &SocketAddr) -> bool {
+    let here = addr.ip().is_loopback() || addr.ip().is_unspecified();
+    granted.full || if here { granted.allows_local() } else { !is_local(host) && granted.allows_host(host) }
 }
 
 /// This computer, by name or loopback address.
@@ -598,6 +608,32 @@ impl wit::absinthe::plugin::host::Host for State {
         if self.programs.kill(id) { Ok(()) } else { Err(failed(tr!("rs.plugins.host.no_such_program", id = id))) }
     }
 
+    fn connect(&mut self, protocol: Protocol, host: String, port: u16) -> Result<u32, Error> {
+        let name = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+        let local = is_local(&name);
+        let granted = if local { self.granted.allows_local() } else { self.granted.allows_host(&name) };
+        self.need(granted, &format!("network:{}", if local { "localhost" } else { &name }))?;
+        let addrs: Vec<SocketAddr> = self.waiting(|_| (name.as_str(), port).to_socket_addrs()).map_err(failed)?.collect();
+        // A name allowed by `network:<host>` that leads to this computer.
+        let reached = addrs.iter().all(|a| reachable(&self.granted, &name, a));
+        self.need(reached, "network:localhost")?;
+        let inbox = self.inbox.clone();
+        let udp = matches!(protocol, Protocol::Udp);
+        match self.waiting(|s| s.sockets.connect(udp, &addrs, &inbox)) {
+            Some(opened) => opened.map_err(failed),
+            None => Err(failed(tr!("rs.plugins.host.too_many_connections", n = SOCKETS))),
+        }
+    }
+
+    fn send(&mut self, id: u32, data: Vec<u8>) -> Result<(), Error> {
+        let sent = self.sockets.send(id, &data);
+        sent.ok_or_else(|| failed(tr!("rs.plugins.host.no_such_connection", id = id)))?.map_err(failed)
+    }
+
+    fn close(&mut self, id: u32) -> Result<(), Error> {
+        if self.sockets.close(id) { Ok(()) } else { Err(failed(tr!("rs.plugins.host.no_such_connection", id = id))) }
+    }
+
     /// Only while the user's own action runs: never in a loop from a timer or an event.
     fn pick_program(&mut self, title: String) -> Option<String> {
         if !self.asked {
@@ -701,6 +737,7 @@ impl Runtime {
             inbox,
             timers: Timers::default(),
             programs: Programs::default(),
+            sockets: Sockets::default(),
             asked: false,
         };
         let mut store = Store::new(&self.engine, state);
@@ -720,6 +757,8 @@ impl Runtime {
             output: instance.get_typed_func(&mut store, "on-process-output").ok(),
             exit: instance.get_typed_func(&mut store, "on-process-exit").ok(),
             timer: instance.get_typed_func(&mut store, "on-timer").ok(),
+            data: instance.get_typed_func(&mut store, "on-socket-data").ok(),
+            closed: instance.get_typed_func(&mut store, "on-socket-closed").ok(),
         };
         let mut plugin = Plugin { store, bindings, exports, stopped: false };
         plugin.call(ACTIVATE, |b, s| b.call_activate(s))?.map_err(PluginError::Load)?;
@@ -735,6 +774,8 @@ struct Exports {
     output: Option<OnOutput>,
     exit: Option<TypedFunc<(u32, Option<i32>), ()>>,
     timer: Option<TypedFunc<(u32,), ()>>,
+    data: Option<TypedFunc<(u32, Vec<u8>), ()>>,
+    closed: Option<TypedFunc<(u32,), ()>>,
 }
 
 pub struct Plugin {
@@ -785,7 +826,7 @@ impl Plugin {
         self.store.data().inbox.clone()
     }
 
-    /// Hands over what is waiting (events, programs' output, timers), merged, in order. Blocking.
+    /// Hands over what is waiting (events, programs' output, connections' data, timers), merged, in order. Blocking.
     pub fn deliver(&mut self) -> Result<(), PluginError> {
         let items = self.store.data().inbox.take();
         for item in items {
@@ -801,6 +842,16 @@ impl Plugin {
                         self.call(ACTIVATE, |_, s| f.call(s, (id, code)))?;
                     }
                 }
+                Item::Data { id, data } => {
+                    if let Some(f) = self.exports.data {
+                        self.call(ACTIVATE, |_, s| f.call(s, (id, data)))?;
+                    }
+                }
+                Item::Closed(id) => {
+                    if let Some(f) = self.exports.closed {
+                        self.call(ACTIVATE, |_, s| f.call(s, (id,)))?;
+                    }
+                }
                 Item::Timer(id) => {
                     if let Some(f) = self.exports.timer {
                         self.call(ACTIVATE, |_, s| f.call(s, (id,)))?;
@@ -814,6 +865,27 @@ impl Plugin {
     /// How many calls were refused since it was loaded.
     pub fn denied(&self) -> u32 {
         self.store.data().denied
+    }
+}
+
+#[cfg(test)]
+mod reach_tests {
+    use super::*;
+
+    fn network(hosts: &[&str]) -> Permissions {
+        Permissions { network: hosts.iter().map(|s| s.to_string()).collect(), ..Permissions::default() }
+    }
+
+    #[test]
+    fn a_named_host_cannot_reach_this_computer() {
+        let at = |a: &str| a.parse::<SocketAddr>().unwrap();
+        assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("127.0.0.1:80")));
+        assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("0.0.0.0:80")));
+        assert!(reachable(&network(&["exemple.com"]), "exemple.com", &at("93.184.216.34:80")));
+        assert!(reachable(&network(&["exemple.com", "localhost"]), "exemple.com", &at("127.0.0.1:80")));
+        assert!(!reachable(&network(&["localhost"]), "localhost", &at("10.0.0.1:80")));
+        let full = Permissions { full: true, ..Permissions::default() };
+        assert!(reachable(&full, "any.org", &at("127.0.0.1:80")) && reachable(&full, "any.org", &at("10.0.0.1:80")));
     }
 }
 
