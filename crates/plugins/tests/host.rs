@@ -579,6 +579,26 @@ fn what_is_sent_before_close_arrives() {
     assert!(all.len() == 4 * much.len() + 4 && all.ends_with("QUIT"), "{} bytes", all.len());
 }
 
+/// A closed connection still sending to a peer that does not read keeps its place among the 16.
+#[test]
+fn closed_connections_still_sending_count() {
+    let e = env();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let keep = held.clone();
+    let port = tcp_server(move |s| keep.lock().unwrap().push(s));
+    let mut p = load(&e, local());
+    let much = "x".repeat(1 << 20);
+    for _ in 0..16 {
+        p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap();
+        for _ in 0..4 {
+            p.run_command("send", &much).unwrap().unwrap();
+        }
+        p.run_command("close", "").unwrap().unwrap();
+    }
+    let got = p.run_command("connect", &format!("tcp 127.0.0.1 {port}")).unwrap().unwrap_err();
+    assert!(got.contains("16"), "{got}");
+}
+
 #[test]
 fn http_reaches_this_computer_only_with_network_localhost() {
     let e = env();

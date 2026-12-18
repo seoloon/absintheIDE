@@ -6,7 +6,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::inbox::{Inbox, Source};
 use crate::process::{queue, writer};
@@ -27,14 +27,31 @@ struct Open {
     stop: Arc<AtomicBool>,
     /// Shut down at once when dropped (the plugin stopped); `None` once closed by the plugin, whose writes go first.
     tcp: Option<TcpStream>,
+    /// Its writer has finished (all sent, or it could not).
+    written: Arc<AtomicBool>,
 }
 
 /// The writer's end of a TCP connection: shut down once what was sent is written (or could not be).
-struct Closer(TcpStream);
+struct Closer(TcpStream, Arc<AtomicBool>);
 
 impl Drop for Closer {
     fn drop(&mut self) {
         let _ = self.0.shutdown(Shutdown::Both);
+        self.1.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Closed by the plugin, still sending what it was given: it keeps its place among `SOCKETS` until done, `WRITE_WAIT` at
+/// most, and is shut down when the plugin stops.
+struct Draining {
+    tcp: TcpStream,
+    written: Arc<AtomicBool>,
+    since: Instant,
+}
+
+impl Drop for Draining {
+    fn drop(&mut self) {
+        let _ = self.tcp.shutdown(Shutdown::Both);
     }
 }
 
@@ -53,6 +70,7 @@ pub(crate) struct Sockets {
     open: HashMap<u32, Open>,
     /// Ended by the other end or an error: their reader has told the plugin.
     ended: Arc<std::sync::Mutex<Vec<u32>>>,
+    draining: Vec<Draining>,
 }
 
 impl Sockets {
@@ -61,15 +79,17 @@ impl Sockets {
         for id in std::mem::take(&mut *self.ended.lock().unwrap()) {
             self.open.remove(&id);
         }
-        if self.open.len() >= SOCKETS {
+        self.draining.retain(|d| !d.written.load(Ordering::Relaxed) && d.since.elapsed() < WRITE_WAIT);
+        if self.open.len() + self.draining.len() >= SOCKETS {
             return None;
         }
         let id = self.next + 1;
         let stop = Arc::new(AtomicBool::new(false));
-        let opened = if udp { open_udp(id, addrs, inbox, &stop, &self.ended) } else { open_tcp(id, addrs, inbox, &stop, &self.ended) };
+        let written = Arc::new(AtomicBool::new(false));
+        let opened = if udp { open_udp(id, addrs, inbox, &stop, &self.ended) } else { open_tcp(id, addrs, inbox, &stop, &self.ended, &written) };
         Some(opened.map(|(send, tcp)| {
             self.next = id;
-            self.open.insert(id, Open { send, stop, tcp });
+            self.open.insert(id, Open { send, stop, tcp, written });
             id
         }))
     }
@@ -82,7 +102,11 @@ impl Sockets {
 
     /// What was sent still goes, then it ends. `false`: no such connection.
     pub(crate) fn close(&mut self, id: u32) -> bool {
-        self.open.remove(&id).map(|mut open| open.tcp = None).is_some()
+        let Some(mut open) = self.open.remove(&id) else { return false };
+        if let Some(tcp) = open.tcp.take() {
+            self.draining.push(Draining { tcp, written: open.written.clone(), since: Instant::now() });
+        }
+        true
     }
 }
 
@@ -108,10 +132,10 @@ fn reader(id: u32, join: bool, inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &En
     });
 }
 
-fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended) -> std::io::Result<(SyncSender<Vec<u8>>, Option<TcpStream>)> {
+fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended, written: &Arc<AtomicBool>) -> std::io::Result<(SyncSender<Vec<u8>>, Option<TcpStream>)> {
     let mut last = std::io::Error::from(ErrorKind::AddrNotAvailable);
     let stream = addrs.iter().find_map(|a| TcpStream::connect_timeout(a, CONNECT).map_err(|e| last = e).ok()).ok_or(last)?;
-    let (mut read, mut write) = (stream.try_clone()?, Closer(stream.try_clone()?));
+    let (mut read, mut write) = (stream.try_clone()?, Closer(stream.try_clone()?, written.clone()));
     write.0.set_write_timeout(Some(WRITE_WAIT))?;
     // The end of the stream ends it: `Some(0)` would mean "nothing yet" to the reader.
     reader(id, true, inbox, stop, ended, move |buf| read.read(buf).ok().filter(|n| *n > 0));

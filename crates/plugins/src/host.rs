@@ -234,17 +234,26 @@ fn reachable(granted: &Permissions, host: &str, addr: &SocketAddr) -> bool {
     granted.full || if is_here(ip) { granted.allows_local() } else { !is_local(host) && granted.allows_host(host) && shown }
 }
 
-/// On the Internet: not a private, link-local, shared (CGNAT), multicast or reserved address.
+/// On the Internet: not a private, link-local, shared (CGNAT), benchmarking, multicast or reserved address; in IPv6,
+/// global unicast only.
 fn is_public(ip: std::net::IpAddr) -> bool {
     use std::net::IpAddr;
     match ip.to_canonical() {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();
-            !(v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() || v4.is_documentation() || a == 0 || (a == 100 && b & 0xc0 == 64))
+            let reserved = a == 0 || a >= 240 || (a == 100 && b & 0xc0 == 64) || (a == 198 && b & 0xfe == 18);
+            !(v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_broadcast() || v4.is_multicast() || v4.is_documentation() || reserved)
         }
         IpAddr::V6(v6) => {
-            let first = v6.segments()[0];
-            !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80)
+            let s = v6.segments();
+            let v4 = |hi: u16, lo: u16| std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo));
+            match s {
+                // NAT64 and 6to4 carry an IPv4 address: it is the one reached.
+                [0x64, 0xff9b, 0, 0, 0, 0, hi, lo] => is_public(IpAddr::V4(v4(hi, lo))),
+                [0x2002, hi, lo, ..] => is_public(IpAddr::V4(v4(hi, lo))),
+                // Global unicast only, without Teredo and documentation.
+                [first, second, ..] => first & 0xe000 == 0x2000 && !(first == 0x2001 && (second == 0 || second == 0xdb8)),
+            }
         }
     }
 }
@@ -921,6 +930,13 @@ mod reach_tests {
         // A name is a host on the Internet: not the LAN, the router or the cloud's metadata.
         for inside in ["10.0.0.1:80", "192.168.1.1:80", "172.16.0.1:80", "169.254.169.254:80", "100.64.0.1:80", "[fd00::1]:80", "[fe80::1]:80", "[::ffff:192.168.1.1]:80"] {
             assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at(inside)), "{inside}");
+        }
+        for inside in ["[64:ff9b::a00:1]:80", "[2002:a00:1::1]:80", "[fec0::1]:80", "[2001::1]:80", "[2001:db8::1]:80", "198.18.0.1:80", "240.0.0.1:80"] {
+            assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at(inside)), "{inside}");
+        }
+        // NAT64 of a public address, and a global IPv6 address.
+        for outside in ["[64:ff9b::5db8:d822]:80", "[2606:4700::1111]:80"] {
+            assert!(reachable(&network(&["exemple.com"]), "exemple.com", &at(outside)), "{outside}");
         }
         // The address itself, granted: what the user read.
         assert!(reachable(&network(&["192.168.1.10"]), "192.168.1.10", &at("192.168.1.10:80")));
