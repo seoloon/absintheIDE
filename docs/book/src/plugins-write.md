@@ -28,8 +28,8 @@ activation = ["language:lua"] # which documents' events your code receives (see 
 
 [permissions]                # ask for what you use, nothing more; each one may be refused
 process = ["lua"]            # program names found on the PATH
-network = ["api.example.com"]# exact HTTPS hosts, redirects are not followed
-fs = ["project:read"]        # or "project:write"
+network = ["api.example.com"]# exact HTTPS hosts, redirects are not followed; "localhost": this computer
+fs = ["project:read"]        # "project:write", "home:read|write", "any:read|write"
 documents = ["read"]         # and "write"
 secrets = true               # your own entries in the system keychain
 # full = true                # everything, like an installed program; the user may refuse it
@@ -98,11 +98,12 @@ rustup target add wasm32-wasip2
 cargo build --release --target wasm32-wasip2   # then copy the .wasm to plugin.wasm
 ```
 
-A plugin that only answers commands and events uses the `plugin` world. One that runs programs in the background or
-sets timers uses `plugin-v2` (`wit_bindgen::generate!({ world: "plugin-v2", … })`), which adds three exports, and
-declares `api = "^1.2"`. A plugin built for 1.0 keeps working unchanged.
+A plugin that only answers commands and events uses the `plugin` world. One that runs programs in the background,
+keeps connections or sets timers uses `plugin-v2` (`wit_bindgen::generate!({ world: "plugin-v2", … })`), which adds
+five exports, and declares `api = "^1.2"`. A plugin built for 1.0 keeps working unchanged.
 
-Limits: no direct access to files, network or environment (only the `host` functions); 256 MB of memory;
+Limits: no environment variables, and files and sockets only as your permissions open them (see *Files and sockets
+from your language's standard library*); 256 MB of memory;
 1 second to activate and 5 seconds per call of your own computing (time spent waiting for the IDE or the user is not
 counted). A plugin that exceeds them is stopped until *Re-enable* or the next start. Writing under `.git`,
 `.absinthe`, `.vscode` and `.husky` is refused.
@@ -148,6 +149,36 @@ it runs. `run` still runs a program to its end and returns its output.
 `set-timer(id, ms, repeat)` calls `on-timer(id)` after `ms` milliseconds (10 at least), again every `ms` if `repeat`;
 the same id replaces the timer, `clear-timer(id)` stops it. Up to 64; a tick that waits while you are busy is not
 repeated. `examples/plugins/runner` uses both: it starts a program you pick and logs how long it has run.
+
+### Connections (1.2)
+
+`connect(protocol, host, port)` opens a TCP or UDP connection and returns its id; what arrives reaches
+`on-socket-data(id, data)` as it comes, and `on-socket-closed(id)` tells you it ended (the other end closed it, it
+failed, or you called `close`). TCP pieces that arrive while you are busy are joined; UDP datagrams are handed over one
+by one. `send(id, data)` writes (1 MiB at most at once; a UDP datagram that cannot go is lost, as UDP's are). Up to 16
+connections are open at once, 10 seconds to connect, and they close with your plugin.
+
+`localhost`, `127.0.0.1` and `::1` need `network = ["localhost"]`; another host needs its name in `network`; full access
+reaches anything. A name you are allowed that leads to this computer (its DNS answers `127.0.0.1`) still needs
+`localhost`. `examples/plugins/runner` connects to a local port and logs what comes.
+
+`fetch` also takes plain `http://` to this computer with `localhost`, and any `http://` with full access.
+
+### Files and sockets from your language's standard library
+
+Your permissions also open folders and sockets to your own code, through WASI: `std::fs`, `std::net` and their kind in
+other languages work there.
+
+| Path | Opened by | Mode |
+|---|---|---|
+| `/project` | `fs:project:read` or `fs:project:write` | read-only, always: write with `write-file`, which keeps `.git` and the like out of reach |
+| `/home` | `fs:home:read`, `fs:home:write` | your personal folder, read-only or writable |
+| `/disk/c`, `/disk/d`… (Windows), `/disk` (elsewhere) | `fs:any:read`, `fs:any:write` | every disk, read-only or writable |
+
+Full access opens `/home` and every disk writable (`/project` stays read-only). Sockets reach this computer with
+`localhost`, anything with full access; names are resolved with full access only, since a lookup sends the name out:
+with `localhost`, use `127.0.0.1`. A read that blocks counts against the 5 seconds of your call: keep long connections
+on `connect`.
 
 ## Panels
 

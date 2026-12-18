@@ -42,3 +42,11 @@ anything you can. The same is true of a language server a plugin declares.
 **Full access**, shown in red, lets a plugin do anything an installed program can: run any program, reach any host,
 change any file of the project, including `.git`. It is never ticked for you and asks you to confirm. In a project
 you have not trusted, it runs nothing either.
+
+**Programs on this computer** (`network:localhost`) lets a plugin talk to servers running here: a game server, a
+database, a development server. Some local programs can do anything you can when asked (a Docker daemon, a debugger), so
+grant it to plugins you trust with them.
+
+**Your personal folder** (`fs:home:*`) and **all your disks** (`fs:any:*`) let a plugin's own code read, or change,
+files outside the project. Changing them includes the Git settings of the projects found there, which can make Git run
+commands: grant writing as you would to an installed program.
