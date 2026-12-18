@@ -1127,7 +1127,7 @@
   "permissionText.read_open_documents": "Read open documents",
   "permissionText.read_project_files": "Read project files",
   "permissionText.run_the_program_not_isolated": "Run the program “{what}” (not isolated: it can do anything you can)",
-  "permissionText.contact_programs_on_this": "Connect to programs on this computer (localhost)",
+  "permissionText.contact_programs_on_this": "Connect to programs on this computer (localhost); some of them can do anything you can",
   "permissionText.modify_all_your_disks": "Modify any file on any disk, including the Git settings of projects",
   "permissionText.modify_your_personal_folder": "Modify the files of your personal folder, including the Git settings of projects there",
   "permissionText.read_all_your_disks": "Read any file on any disk",

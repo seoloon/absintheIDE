@@ -30,6 +30,7 @@ struct Fake {
     panels: Mutex<Vec<String>>,
     wakes: AtomicU32,
     picked: Mutex<Vec<PathBuf>>,
+    home: Option<PathBuf>,
 }
 
 impl Fake {
@@ -60,6 +61,9 @@ impl Host for Fake {
     }
     fn picked_programs(&self, _plugin: &str) -> Vec<PathBuf> {
         self.picked.lock().unwrap().clone()
+    }
+    fn home(&self) -> Option<PathBuf> {
+        self.home.clone()
     }
 }
 
@@ -330,6 +334,100 @@ fn kill_ends_the_program() {
     p.run_command("kill", "").unwrap().unwrap();
     assert!(settle(&mut p, |p| !get(p, "exit").is_empty()));
     assert!(p.run_command("kill", "").unwrap().unwrap_err().contains("Failed"));
+}
+
+/// The project of `e`, with `a.txt` and a `.git` folder.
+fn with_files(e: &Env) -> PathBuf {
+    let project = e.dir.path().join("project");
+    std::fs::write(project.join("a.txt"), "hello").unwrap();
+    std::fs::create_dir_all(project.join(".git/hooks")).unwrap();
+    std::fs::write(project.join(".git/config"), "").unwrap();
+    project
+}
+
+fn fs(access: &[&str]) -> Permissions {
+    Permissions { fs: access.iter().map(|s| s.to_string()).collect(), ..Permissions::default() }
+}
+
+#[test]
+fn the_project_is_read_only_through_wasi() {
+    let e = env();
+    let project = with_files(&e);
+    let mut read = load(&e, fs(&["project:read"]));
+    assert_eq!(read.run_command("fs-read", "/project/a.txt").unwrap(), Ok("hello".into()));
+    let mut write = load(&e, fs(&["project:read", "project:write"]));
+    for path in ["/project/b.txt", "/project/.git/hooks/pre-commit"] {
+        assert!(write.run_command("fs-write", path).unwrap().is_err(), "{path}");
+    }
+    assert!(!project.join(".git/hooks/pre-commit").exists());
+    write.run_command("write", "b.txt").unwrap().unwrap();
+    assert!(project.join("b.txt").exists());
+}
+
+#[test]
+fn no_disk_without_a_permission() {
+    let e = env();
+    with_files(&e);
+    let mut p = load(&e, Permissions::default());
+    assert!(p.run_command("fs-read", "/project/a.txt").unwrap().is_err());
+}
+
+#[test]
+fn the_home_folder_follows_its_permission() {
+    let e = env();
+    let home = e.dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("h.txt"), "home").unwrap();
+    let with_home = |access: &[&str]| {
+        let host = Arc::new(Fake { home: Some(home.clone()), ..Fake::new(Some(e.dir.path().join("project")), true) });
+        load_with(&e, fs(access), host)
+    };
+    let mut read = with_home(&["home:read"]);
+    assert_eq!(read.run_command("fs-read", "/home/h.txt").unwrap(), Ok("home".into()));
+    assert!(read.run_command("fs-write", "/home/n.txt").unwrap().is_err());
+    let mut write = with_home(&["home:write"]);
+    write.run_command("fs-write", "/home/n.txt").unwrap().unwrap();
+    assert!(home.join("n.txt").exists());
+}
+
+/// Where WASI shows `path` with `any:*`: `/disk/c/…` on Windows, `/disk/…` elsewhere.
+fn on_disk(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    match text.split_once(":/") {
+        Some((drive, rest)) if cfg!(windows) => format!("/disk/{}/{rest}", drive.to_lowercase()),
+        _ => format!("/disk{text}"),
+    }
+}
+
+#[test]
+fn all_disks_with_any_read() {
+    let e = env();
+    let project = with_files(&e);
+    let mut p = load(&e, fs(&["any:read"]));
+    let a = on_disk(&project.join("a.txt"));
+    assert_eq!(p.run_command("fs-read", &a).unwrap(), Ok("hello".into()), "{a}");
+    assert!(p.run_command("fs-write", &on_disk(&project.join("c.txt"))).unwrap().is_err());
+}
+
+#[test]
+fn wasi_sockets_reach_this_computer_only() {
+    let e = env();
+    let serve = || {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                use std::io::Write;
+                let _ = s.write_all(b"pong");
+            }
+        });
+        port.to_string()
+    };
+    let mut none = load(&e, Permissions::default());
+    assert!(none.run_command("tcp", &serve()).unwrap().is_err());
+    let mut local = load(&e, Permissions { network: vec!["localhost".into()], ..Permissions::default() });
+    assert_eq!(local.run_command("tcp", &serve()).unwrap(), Ok("pong".into()));
+    assert!(local.run_command("lookup", "example.com").unwrap().is_err(), "no DNS without full access");
 }
 
 #[test]

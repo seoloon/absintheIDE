@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use wasmtime::component::{Component, HasSelf, Linker, ResourceTable, TypedFunc};
 use wasmtime::{Config, Engine, Store, Trap, UpdateDeadline};
-use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+use wasmtime_wasi::sockets::SocketAddrUse;
+use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::inbox::{Inbox, Item};
 use crate::manifest::{Permissions, is_inside};
@@ -82,6 +83,10 @@ pub trait Host: Send + Sync {
     /// The programs the user picked for the plugin.
     fn picked_programs(&self, _plugin: &str) -> Vec<PathBuf> {
         Vec::new()
+    }
+    /// The personal folder (`fs:home:*`).
+    fn home(&self) -> Option<PathBuf> {
+        std::env::home_dir()
     }
 }
 
@@ -189,6 +194,49 @@ fn url_host(url: &str) -> Option<(bool, &str)> {
         None => authority.split_once(':').unwrap_or((authority, "")),
     };
     (!host.is_empty() && port.bytes().all(|b| b.is_ascii_digit())).then_some((https, host))
+}
+
+/// What the plugin's own language reaches through WASI, from its permissions. Folders: `/project` (always read-only:
+/// writing goes through `write-file`, which keeps `.git` and the like out of reach), `/home`, `/disk/<letter>` (Windows) or
+/// `/disk`, in the mode granted. Sockets: this computer with `network:localhost`, anywhere with `full`; names are
+/// resolved with `full` only (a lookup sends the name out).
+fn wasi(granted: &Permissions, root: Option<&Path>, home: Option<&Path>) -> WasiCtx {
+    let mode = |area: &str| match (granted.full || granted.allows_fs(&format!("{area}:write")), granted.allows_fs(&format!("{area}:read"))) {
+        (true, _) => Some(FsPerms::ReadWrite),
+        (false, true) => Some(FsPerms::ReadOnly),
+        _ => None,
+    };
+    let mut ctx = WasiCtxBuilder::new();
+    // A folder that cannot be opened (a disk gone) is left out.
+    if let Some(root) = root.filter(|_| granted.allows_fs("project:read") || granted.allows_fs("project:write")) {
+        let _ = ctx.preopened_dir(root, "/project", FsPerms::ReadOnly);
+    }
+    if let (Some(home), Some(perms)) = (home, mode("home")) {
+        let _ = ctx.preopened_dir(home, "/home", perms);
+    }
+    if let Some(perms) = mode("any") {
+        if cfg!(windows) {
+            // shortcut: a disconnected network drive may make this check slow; only plugins granted every disk pay it.
+            for letter in b'a'..=b'z' {
+                let drive = format!("{}:\\", letter.to_ascii_uppercase() as char);
+                if Path::new(&drive).exists() {
+                    let _ = ctx.preopened_dir(&drive, format!("/disk/{}", letter as char), perms);
+                }
+            }
+        } else {
+            let _ = ctx.preopened_dir("/", "/disk", perms);
+        }
+    }
+    if granted.allows_local() {
+        let full = granted.full;
+        // Binding to the wildcard address is how a socket gets its local port before connecting; listening, connecting,
+        // sending and receiving are still checked against the other end's address.
+        ctx.allow_tcp(true).allow_udp(true).allow_ip_name_lookup(full).socket_addr_check(move |addr, used| {
+            let bind = matches!(used, SocketAddrUse::TcpBind | SocketAddrUse::UdpBind) && addr.ip().is_unspecified();
+            Box::pin(async move { full || addr.ip().is_loopback() || bind })
+        });
+    }
+    ctx.build()
 }
 
 /// This computer, by name or loopback address.
@@ -637,6 +685,7 @@ impl Runtime {
             let (host, plugin) = (host.clone(), id.to_string());
             Inbox::new(move || host.wake(&plugin))
         };
+        let wasi = wasi(&granted, host.project_root().as_deref(), host.home().as_deref());
         let state = State {
             plugin: id.into(),
             granted,
@@ -646,7 +695,7 @@ impl Runtime {
             waited: Duration::ZERO,
             started: Instant::now(),
             budget: TICK * ACTIVATE as u32,
-            wasi: WasiCtxBuilder::new().build(),
+            wasi,
             table: ResourceTable::new(),
             limits: Limiter::default(),
             inbox,

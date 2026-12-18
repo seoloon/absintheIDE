@@ -17,6 +17,19 @@ impl Guest for Plugin {
     fn run_command(id: String, args: String) -> Result<String, String> {
         match id.as_str() {
             "echo" => Ok(args),
+            // The language's standard library, through WASI.
+            "fs-read" => std::fs::read_to_string(&args).map_err(|e| e.to_string()),
+            "fs-write" => std::fs::write(&args, "x").map(|_| "written".into()).map_err(|e| e.to_string()),
+            "tcp" => {
+                use std::io::Read;
+                let port: u16 = args.parse().map_err(|_| "port".to_string())?;
+                let mut got = String::new();
+                std::net::TcpStream::connect(("127.0.0.1", port)).and_then(|mut s| s.read_to_string(&mut got)).map(|_| got).map_err(|e| e.to_string())
+            }
+            "lookup" => {
+                use std::net::ToSocketAddrs;
+                (args.as_str(), 80).to_socket_addrs().map(|a| a.count().to_string()).map_err(|e| e.to_string())
+            }
             "loop" => loop {
                 std::hint::black_box(());
             },
