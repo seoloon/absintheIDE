@@ -246,10 +246,18 @@ fn wasi(granted: &Permissions, root: Option<&Path>, home: Option<&Path>) -> Wasi
 /// Whether a connection to `host` may go to `addr`: this computer only with `network:localhost`, whatever the name
 /// that led there.
 fn reachable(granted: &Permissions, host: &str, addr: &SocketAddr) -> bool {
-    // `::ffff:127.0.0.1` is 127.0.0.1.
-    let ip = addr.ip().to_canonical();
-    let here = ip.is_loopback() || ip.is_unspecified();
-    granted.full || if here { granted.allows_local() } else { !is_local(host) && granted.allows_host(host) }
+    granted.full || if is_here(addr.ip()) { granted.allows_local() } else { !is_local(host) && granted.allows_host(host) }
+}
+
+/// An address that leads to this computer: loopback, `0.0.0.0/8`, and the same wrapped in IPv6 (`::ffff:127.0.0.1`,
+/// `::127.0.0.1`). Its own LAN addresses are not counted (std cannot list them).
+fn is_here(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V6(v6) if v6.is_loopback() || v6.is_unspecified() => true,
+        IpAddr::V6(v6) => v6.to_ipv4().is_some_and(|v4| v4.is_loopback() || v4.octets()[0] == 0),
+        IpAddr::V4(v4) => v4.is_loopback() || v4.octets()[0] == 0,
+    }
 }
 
 /// This computer, by name or loopback address.
@@ -887,6 +895,8 @@ mod reach_tests {
         // The same addresses wrapped in IPv6.
         assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("[::ffff:127.0.0.1]:80")));
         assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("[::ffff:0.0.0.0]:80")));
+        assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("[::127.0.0.1]:80")));
+        assert!(!reachable(&network(&["exemple.com"]), "exemple.com", &at("0.1.2.3:80")));
         assert!(reachable(&network(&["exemple.com"]), "exemple.com", &at("93.184.216.34:80")));
         assert!(reachable(&network(&["exemple.com", "localhost"]), "exemple.com", &at("127.0.0.1:80")));
         assert!(!reachable(&network(&["localhost"]), "localhost", &at("10.0.0.1:80")));
