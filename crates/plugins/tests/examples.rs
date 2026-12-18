@@ -53,7 +53,7 @@ fn every_example_packs_installs_and_works() {
     let installed = store.list();
     let merged = merge(&installed.iter().map(|i| (&i.manifest, i.dir.as_path())).collect::<Vec<_>>());
     assert!(merged.problems.is_empty(), "{:?}", merged.problems);
-    assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len(), merged.panels.len()), (1, 4, 1, 1));
+    assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len(), merged.panels.len()), (1, 5, 1, 1));
 
     std::fs::write(t.path().join("a.txt"), "one two\nthree").unwrap();
     let counter = installed.iter().find(|i| i.manifest.id == "seoloon.word-count").unwrap();
@@ -67,4 +67,6 @@ fn every_example_packs_installs_and_works() {
     let mut plugin = Runtime::new().unwrap().load("seoloon.runner", &runner.dir.join("plugin.wasm"), runner.granted(), t.path(), Arc::new(OneDocument(t.path().into()))).unwrap();
     assert_eq!(plugin.run_command("stop", "{}").unwrap(), Ok("Nothing is running.".into()));
     assert_eq!(plugin.run_command("run", "{}").unwrap(), Ok("Cancelled.".into()));
+    assert!(runner.manifest.permissions.allows_local());
+    assert_eq!(plugin.run_command("connect", "{}").unwrap(), Ok("Cancelled.".into()));
 }

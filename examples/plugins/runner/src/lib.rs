@@ -1,4 +1,5 @@
 //! Runs a program the user picks, in the background: its output goes to the log, a timer says how long it has run.
+//! Or connects to a port of this computer and logs what comes.
 wit_bindgen::generate!({ world: "plugin-v2", path: "../../../crates/plugins/wit" });
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -36,6 +37,13 @@ impl Guest for Runner {
                 0 => Ok("Nothing is running.".into()),
                 id => host::kill(id).map(|_| "Stopping.".into()).map_err(|e| format!("{e:?}")),
             },
+            "connect" => {
+                let ports = ["30120", "8080", "3000"].map(String::from);
+                let Some(i) = host::pick("Port", &ports) else { return Ok("Cancelled.".into()) };
+                let port: u16 = ports[i as usize].parse().map_err(|_| "port".to_string())?;
+                host::connect(host::Protocol::Tcp, "127.0.0.1", port).map_err(|e| format!("{e:?}"))?;
+                Ok(format!("Connected to port {port}"))
+            }
             other => Err(format!("unknown command {other}")),
         }
     }
@@ -62,9 +70,15 @@ impl Guest for Runner {
         });
     }
 
-    fn on_socket_data(_id: u32, _data: Vec<u8>) {}
+    fn on_socket_data(_id: u32, data: Vec<u8>) {
+        for line in String::from_utf8_lossy(&data).lines() {
+            host::log(line);
+        }
+    }
 
-    fn on_socket_closed(_id: u32) {}
+    fn on_socket_closed(_id: u32) {
+        host::notify("The connection closed.");
+    }
 
     fn on_timer(_id: u32) {
         let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
