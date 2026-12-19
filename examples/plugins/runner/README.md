@@ -8,6 +8,10 @@ Runs a program you choose, in the background, from your project's folder.
 
 You can take a chosen program back on Runner's page, in Settings.
 
-- **Runner: connect to a local port…** connects to port 30120, 8080 or 3000 of this computer and logs what comes; you are
-  told when the connection closes. This is what the `network:localhost` permission is for: refuse it on Runner's page
-  and the command says so.
+- **Runner: connect to its port** connects to a port of this computer (30120, changed under *Settings* on Runner's page)
+  and logs what comes. The status bar shows the port while it is connected: click it to connect again. You are told when
+  the connection closes.
+- A line `ERROR src/main.rs:3 message` becomes a problem of that file, and Runner offers to open the first one.
+
+Each permission is for one of these: `network:localhost` to connect, `status-bar`, `diagnostics` and `editor` for the rest.
+Refuse one on Runner's page and the others still work.

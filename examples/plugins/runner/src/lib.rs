@@ -1,7 +1,9 @@
 //! Runs a program the user picks, in the background: its output goes to the log, a timer says how long it has run.
-//! Or connects to a port of this computer and logs what comes.
+//! Or connects to a port of this computer (a setting) and logs what comes; a line `ERROR src/main.rs:3 message` becomes
+//! a problem of that file, and the status bar says which port it listens to.
 wit_bindgen::generate!({ world: "plugin-v2", path: "../../../crates/plugins/wit" });
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use absinthe::plugin::host;
@@ -11,6 +13,24 @@ static RUNNING: AtomicU32 = AtomicU32::new(0);
 static TICKS: AtomicU32 = AtomicU32::new(0);
 const TIMER: u32 = 1;
 const EVERY_MS: u32 = 5_000;
+
+/// What it listens to.
+#[derive(Default)]
+struct Connection {
+    id: Option<u32>,
+    /// The start of a line whose end did not come yet.
+    rest: Vec<u8>,
+    /// Each error said, with its file.
+    errors: Vec<(String, host::Diagnostic)>,
+}
+static CONNECTION: Mutex<Option<Connection>> = Mutex::new(None);
+
+/// `ERROR src/main.rs:3 message`: the file, the line from 1, the message.
+fn error_line(line: &str) -> Option<(&str, u32, &str)> {
+    let (place, message) = line.strip_prefix("ERROR ")?.split_once(' ')?;
+    let (path, number) = place.rsplit_once(':')?;
+    Some((path, number.parse().ok().filter(|n| *n > 0)?, message))
+}
 
 struct Runner;
 
@@ -38,10 +58,16 @@ impl Guest for Runner {
                 id => host::kill(id).map(|_| "Stopping.".into()).map_err(|e| format!("{e:?}")),
             },
             "connect" => {
-                let ports = ["30120", "8080", "3000"].map(String::from);
-                let Some(i) = host::pick("Port", &ports) else { return Ok("Cancelled.".into()) };
-                let port: u16 = ports[i as usize].parse().map_err(|_| "port".to_string())?;
-                host::connect(host::Protocol::Tcp, "127.0.0.1", port).map_err(|e| format!("{e:?}"))?;
+                let port: u16 = host::setting_get("port").and_then(|p| p.parse().ok()).ok_or("The port in Runner's settings is not one (1 to 65535).")?;
+                let id = host::connect(host::Protocol::Tcp, "127.0.0.1", port).map_err(|e| format!("{e:?}"))?;
+                // A new connection replaces the one before, and the errors it said.
+                let before = CONNECTION.lock().unwrap().replace(Connection { id: Some(id), ..Connection::default() });
+                if let Some(old) = before.and_then(|c| c.id) {
+                    let _ = host::close(old);
+                }
+                // Refused permissions are not errors: Runner still logs what comes.
+                let _ = host::clear_diagnostics();
+                let _ = host::set_status("conn", &format!("Runner: {port}"), Some("Connect again"), Some("seoloon.runner.connect"));
                 Ok(format!("Connected to port {port}"))
             }
             other => Err(format!("unknown command {other}")),
@@ -70,13 +96,34 @@ impl Guest for Runner {
         });
     }
 
-    fn on_socket_data(_id: u32, data: Vec<u8>) {
-        for line in String::from_utf8_lossy(&data).lines() {
+    fn on_socket_data(id: u32, data: Vec<u8>) {
+        let mut connection = CONNECTION.lock().unwrap();
+        let Some(c) = connection.as_mut().filter(|c| c.id == Some(id)) else { return };
+        c.rest.extend(data);
+        // Whole lines only: a piece may end anywhere.
+        let Some(end) = c.rest.iter().rposition(|b| *b == b'\n') else { return };
+        let lines: Vec<u8> = c.rest.drain(..=end).collect();
+        for line in String::from_utf8_lossy(&lines).lines() {
             host::log(line);
+            let Some((path, number, message)) = error_line(line) else { continue };
+            let at = number - 1;
+            let problem = host::Diagnostic { start_line: at, start_character: 0, end_line: at, end_character: 0, severity: host::Severity::Error, message: message.into(), code: None };
+            c.errors.push((path.into(), problem));
+            // What is published replaces what was said of the file: all its errors, each time.
+            let of_file: Vec<_> = c.errors.iter().filter(|(p, _)| p == path).map(|(_, d)| d.clone()).collect();
+            let _ = host::publish_diagnostics(path, &of_file);
+            // One question a connection: the others are in Problems.
+            if c.errors.len() == 1 && matches!(host::ask(&format!("{path}:{number}: {message}"), &["Open".into()]), Ok(Some(0))) {
+                let _ = host::open_file(path, at, 0);
+            }
         }
     }
 
-    fn on_socket_closed(_id: u32) {
+    fn on_socket_closed(id: u32) {
+        let mut connection = CONNECTION.lock().unwrap();
+        let Some(c) = connection.as_mut().filter(|c| c.id == Some(id)) else { return };
+        c.id = None;
+        let _ = host::clear_status("conn");
         host::notify("The connection closed.");
     }
 

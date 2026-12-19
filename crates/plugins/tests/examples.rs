@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use absinthe_plugins::contributions::merge;
-use absinthe_plugins::host::{Host, Runtime};
+use absinthe_plugins::host::{Diagnostic, Host, Runtime, StatusItem};
 use absinthe_plugins::store::{Store, pack};
 
 fn examples() -> PathBuf {
@@ -24,6 +24,46 @@ impl Host for OneDocument {
     }
     fn document_text(&self, path: &Path) -> Result<String, String> {
         std::fs::read_to_string(path).map_err(|e| e.to_string())
+    }
+}
+
+/// The window Runner shows itself in: its port is `port`, the first button of a question is pressed.
+#[derive(Default)]
+struct Window {
+    root: PathBuf,
+    port: String,
+    said: Mutex<Vec<String>>,
+}
+impl Window {
+    fn say(&self, what: String) {
+        self.said.lock().unwrap().push(what);
+    }
+}
+impl Host for Window {
+    fn project_root(&self) -> Option<PathBuf> {
+        Some(self.root.clone())
+    }
+    fn setting(&self, _plugin: &str, id: &str) -> Option<String> {
+        (id == "port").then(|| self.port.clone())
+    }
+    fn set_status(&self, _plugin: &str, item: StatusItem) -> Result<(), String> {
+        self.say(format!("status {}", item.text));
+        Ok(())
+    }
+    fn clear_status(&self, _plugin: &str, _id: &str) {
+        self.say("no status".into());
+    }
+    fn publish_diagnostics(&self, _plugin: &str, path: &Path, list: Vec<Diagnostic>) {
+        let problems: Vec<String> = list.iter().map(|d| format!("{}:{}", d.start_line, d.message)).collect();
+        self.say(format!("{} {}", path.file_name().unwrap().display(), problems.join(", ")));
+    }
+    fn ask(&self, _plugin: &str, message: &str, _buttons: &[String]) -> Option<u32> {
+        self.say(format!("ask {message}"));
+        Some(0)
+    }
+    fn open_file(&self, _plugin: &str, path: &Path, line: u32, _character: u32) -> Result<(), String> {
+        self.say(format!("open {}:{line}", path.file_name().unwrap().display()));
+        Ok(())
     }
 }
 
@@ -68,5 +108,26 @@ fn every_example_packs_installs_and_works() {
     assert_eq!(plugin.run_command("stop", "{}").unwrap(), Ok("Nothing is running.".into()));
     assert_eq!(plugin.run_command("run", "{}").unwrap(), Ok("Cancelled.".into()));
     assert!(runner.manifest.permissions.allows_local());
-    assert_eq!(plugin.run_command("connect", "{}").unwrap(), Ok("Cancelled.".into()));
+    assert_eq!(runner.manifest.setting_value(&runner.settings, "port").as_deref(), Some("30120"));
+
+    // A server that says two errors, the first in two pieces, then leaves.
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let window = Arc::new(Window { root: t.path().into(), port: server.local_addr().unwrap().port().to_string(), ..Window::default() });
+    std::thread::spawn(move || {
+        use std::io::Write;
+        let (mut s, _) = server.accept().unwrap();
+        for piece in ["ready\nERROR a.t", "xt:2 boom\nERROR a.txt:1 bang\n"] {
+            s.write_all(piece.as_bytes()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    });
+    let mut plugin = Runtime::new().unwrap().load("seoloon.runner", &runner.dir.join("plugin.wasm"), runner.granted(), t.path(), window.clone()).unwrap();
+    assert_eq!(plugin.run_command("connect", "{}").unwrap(), Ok(format!("Connected to port {}", window.port)));
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !window.said.lock().unwrap().contains(&"no status".to_string()) && std::time::Instant::now() < until {
+        plugin.deliver().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let said = window.said.lock().unwrap().clone();
+    assert_eq!(said, [&format!("status Runner: {}", window.port), "a.txt 1:boom", "ask a.txt:2: boom", "open a.txt:1", "a.txt 1:boom, 0:bang", "no status"]);
 }

@@ -2,7 +2,7 @@ id = "seoloon.runner"
 name = "Runner"
 version = "1.0.0"
 publisher = "Seoloon"
-description = "Runs a program you choose in the background and logs its output, or listens to a local port. A plugin with background programs, timers and connections."
+description = "Runs a program you choose in the background and logs its output, or listens to a local port and shows the errors it says. A plugin with background programs, timers, connections, problems and the status bar."
 api = "^1.2"
 wasm = "plugin.wasm"
 activation = ["project-opened"]
@@ -11,8 +11,20 @@ activation = ["project-opened"]
 commands = [
   { id = "seoloon.runner.run", title = "Runner: run a program…", wasm = true },
   { id = "seoloon.runner.stop", title = "Runner: stop", wasm = true },
-  { id = "seoloon.runner.connect", title = "Runner: connect to a local port…", wasm = true },
+  { id = "seoloon.runner.connect", title = "Runner: connect to its port", wasm = true },
 ]
 
 [permissions]
 network = ["localhost"]
+editor = true       # opens the file of an error
+diagnostics = true  # lists the errors in Problems
+status-bar = true   # shows the port it listens to
+
+[[setting]]
+id = "port"
+type = "number"
+default = 30120
+title = "Port"
+title_fr = "Port"
+description = "The port of this computer that « Runner: connect to its port » listens to."
+description_fr = "Le port de cet ordinateur que « Runner: connect to its port » écoute."
