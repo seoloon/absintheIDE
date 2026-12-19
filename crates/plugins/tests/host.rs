@@ -723,3 +723,12 @@ fn a_picked_program_inside_the_project_or_an_interpreter_needs_full_access() {
         assert!(got.contains("Denied"), "{}: {got}", program.display());
     }
 }
+
+#[test]
+fn editor_reads_the_active_document() {
+    let e = env();
+    let mut p = load(&e, Permissions { editor: true, ..Permissions::default() });
+    assert_eq!(p.run_command("context", "").unwrap().unwrap(), "None None");
+    let mut p = load(&e, Permissions::default());
+    assert!(p.run_command("context", "").unwrap().unwrap_err().contains("Denied"));
+}

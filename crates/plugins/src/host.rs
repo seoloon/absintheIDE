@@ -375,6 +375,11 @@ impl State {
         self.need(granted, &format!("documents:{access}"))
     }
 
+    /// The active document and the selection: `editor` gives them too.
+    fn editor(&mut self) -> Result<(), Error> {
+        if self.granted.allows_editor() { Ok(()) } else { self.documents("read") }
+    }
+
     fn need(&mut self, ok: bool, what: &str) -> Result<(), Error> {
         if ok { Ok(()) } else { self.deny(what) }
     }
@@ -462,12 +467,12 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn active_document(&mut self) -> Result<Option<String>, Error> {
-        self.documents("read")?;
+        self.editor()?;
         Ok(self.host.active_document())
     }
 
     fn selection(&mut self) -> Result<Option<String>, Error> {
-        self.documents("read")?;
+        self.editor()?;
         Ok(self.host.selection())
     }
 

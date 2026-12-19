@@ -118,3 +118,73 @@ fn home_and_any_disk_access_are_accepted() {
 fn plugins_asking_for_api_1_2_are_accepted() {
     assert!(semver::VersionReq::parse("^1.2").unwrap().matches(&absinthe_plugins::manifest::API_VERSION));
 }
+
+#[test]
+fn editor_permissions_are_listed_and_kept() {
+    let all = plugin("a.b", "[permissions]\neditor = true\ndiagnostics = true\nstatus-bar = true\ngit = true\nterminal = true\n").permissions;
+    assert_eq!(all.list(), ["editor", "diagnostics", "status-bar", "git", "terminal"]);
+    assert_eq!(all.only(&["git".to_string()].into()).list(), ["git"]);
+    let full = plugin("a.b", "[permissions]\nfull = true\n").permissions;
+    assert!(full.allows_editor() && full.allows_diagnostics() && full.allows_status_bar() && full.allows_git() && full.allows_terminal());
+}
+
+const SETTINGS: &str = r#"
+[[setting]]
+id = "port"
+type = "number"
+default = 3
+title = "Port"
+title_fr = "Port local"
+
+[[setting]]
+id = "auto"
+type = "bool"
+default = true
+title = "Automatic"
+
+[[setting]]
+id = "name"
+type = "string"
+default = "x"
+title = "Name"
+
+[[setting]]
+id = "mode"
+type = "choice"
+default = "fast"
+choices = ["fast", "slow"]
+title = "Mode"
+"#;
+
+#[test]
+fn settings_are_checked() {
+    assert_eq!(plugin("a.b", SETTINGS).settings.len(), 4);
+    let head = "id = \"a.b\"\nname = \"n\"\nversion = \"1.0.0\"\npublisher = \"p\"\napi = \"^1.0\"\n";
+    for bad in [
+        "[[setting]]\nid = \"a\"\ntype = \"bool\"\ndefault = \"x\"\ntitle = \"t\"\n",
+        "[[setting]]\nid = \"a\"\ntype = \"number\"\ndefault = nan\ntitle = \"t\"\n",
+        "[[setting]]\nid = \"a\"\ntype = \"choice\"\ndefault = \"x\"\nchoices = [\"y\"]\ntitle = \"t\"\n",
+        "[[setting]]\nid = \"a\"\ntype = \"choice\"\ndefault = \"x\"\ntitle = \"t\"\n",
+        "[[setting]]\nid = \"\"\ntype = \"bool\"\ndefault = true\ntitle = \"t\"\n",
+        "[[setting]]\nid = \"a\"\ntype = \"bool\"\ndefault = true\ntitle = \"t\"\n[[setting]]\nid = \"a\"\ntype = \"bool\"\ndefault = true\ntitle = \"t\"\n",
+    ] {
+        assert!(parse(&format!("{head}{bad}")).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn setting_value_falls_back_to_the_default() {
+    let m = plugin("a.b", SETTINGS);
+    let value = |id: &str, stored: &str| m.setting_value(&BTreeMap::from([(id.to_string(), stored.to_string())]), id);
+    assert_eq!(m.setting_value(&BTreeMap::new(), "port").as_deref(), Some("3"));
+    assert_eq!(value("port", "8080").as_deref(), Some("8080"));
+    for bad in ["abc", "inf", "NaN", ""] {
+        assert_eq!(value("port", bad).as_deref(), Some("3"), "{bad}");
+    }
+    assert_eq!(value("auto", "false").as_deref(), Some("false"));
+    assert_eq!(value("auto", "8080").as_deref(), Some("true"));
+    assert_eq!(value("mode", "slow").as_deref(), Some("slow"));
+    assert_eq!(value("mode", "old").as_deref(), Some("fast"));
+    assert_eq!(value("name", "").as_deref(), Some(""));
+    assert_eq!(value("unknown", "1"), None);
+}

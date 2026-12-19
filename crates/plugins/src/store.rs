@@ -36,6 +36,8 @@ struct State {
     disabled_in: BTreeSet<String>,
     /// Programs the user picked for it: it may start them.
     programs: BTreeSet<String>,
+    /// The values the user gave its settings (`Manifest::setting_value`).
+    settings: BTreeMap<String, String>,
 }
 
 pub struct Installed {
@@ -49,6 +51,8 @@ pub struct Installed {
     pub disabled_in: BTreeSet<String>,
     /// Programs the user picked for it (`pick-program`): it may start them.
     pub programs: BTreeSet<String>,
+    /// Read through `Manifest::setting_value`.
+    pub settings: BTreeMap<String, String>,
     granted: BTreeSet<String>,
 }
 
@@ -200,6 +204,7 @@ impl Store {
                     revoked: s.revoked,
                     disabled_in: s.disabled_in,
                     programs: s.programs,
+                    settings: s.settings,
                     granted: s.granted,
                 })
             })
@@ -373,6 +378,17 @@ impl Store {
     pub fn remove_program(&self, id: &str, path: &str) -> Result<(), String> {
         self.change(id, |s| {
             s.programs.remove(path);
+            Ok(())
+        })
+    }
+
+    /// `None`: back to the default.
+    pub fn set_setting(&self, id: &str, key: &str, value: Option<String>) -> Result<(), String> {
+        self.change(id, |s| {
+            match value {
+                Some(v) => s.settings.insert(key.to_string(), v),
+                None => s.settings.remove(key),
+            };
             Ok(())
         })
     }

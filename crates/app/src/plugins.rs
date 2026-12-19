@@ -31,6 +31,11 @@ pub fn permission_text(permission: &str) -> String {
         "fs" => tr!("permissionText.read_project_files").into(),
         "documents" => tr!("permissionText.read_open_documents").into(),
         "secrets" => tr!("permissionText.keep_its_own_secrets_in").into(),
+        "editor" => tr!("permissionText.open_files_in_the_editor").into(),
+        "diagnostics" => tr!("permissionText.show_problems_in_your_files").into(),
+        "status-bar" => tr!("permissionText.show_items_in_the_status_bar").into(),
+        "git" => tr!("permissionText.run_git_not_isolated").into(),
+        "terminal" => tr!("permissionText.type_in_its_terminals").into(),
         _ => permission.into(),
     }
 }
@@ -365,6 +370,18 @@ mod tests {
             assert!(!generic.iter().any(|g| g.replace("localhost.invalid", "localhost") == *text || g == text), "{text}");
             assert!(own.iter().skip(i + 1).all(|other| other != text), "{text}");
         }
+    }
+
+    #[test]
+    fn editor_permissions_have_their_own_words() {
+        use super::permission_text;
+        let own = ["editor", "diagnostics", "status-bar", "git", "terminal"].map(|p| (p, permission_text(p)));
+        for (i, (p, text)) in own.iter().enumerate() {
+            assert!(text != p && !text.contains("permissionText"), "{p}: {text}");
+            assert!(own.iter().skip(i + 1).all(|(_, other)| other != text), "{text}");
+        }
+        // `git -c alias.x=!program x` runs anything.
+        assert!(permission_text("git").contains("tout ce que vous pouvez"));
     }
 
     #[test]

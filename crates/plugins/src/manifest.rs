@@ -37,6 +37,60 @@ pub struct Manifest {
     pub permissions: Permissions,
     #[serde(default)]
     pub contributes: Contributes,
+    /// The plugin's own settings, shown on its page (`setting-get`).
+    #[serde(default, rename = "setting")]
+    pub settings: Vec<SettingDecl>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SettingDecl {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: SettingKind,
+    pub default: toml::Value,
+    pub title: String,
+    pub title_fr: Option<String>,
+    pub description: Option<String>,
+    pub description_fr: Option<String>,
+    /// The values of a `choice`.
+    #[serde(default)]
+    pub choices: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingKind {
+    Bool,
+    String,
+    Number,
+    Choice,
+}
+
+impl SettingDecl {
+    /// `value` as `setting-get` gives it reads as this setting's type.
+    pub fn accepts(&self, value: &str) -> bool {
+        match self.kind {
+            SettingKind::Bool => matches!(value, "true" | "false"),
+            SettingKind::String => true,
+            SettingKind::Number => value.parse::<f64>().is_ok_and(f64::is_finite),
+            SettingKind::Choice => self.choices.iter().any(|c| c == value),
+        }
+    }
+
+    /// The default as text.
+    fn initial(&self) -> String {
+        self.default.as_str().map_or_else(|| self.default.to_string(), String::from)
+    }
+
+    fn valid(&self) -> bool {
+        let typed = match self.kind {
+            SettingKind::Bool => self.default.is_bool(),
+            SettingKind::Number => self.default.is_integer() || self.default.is_float(),
+            SettingKind::String | SettingKind::Choice => self.default.is_str(),
+        };
+        is_name(&self.id) && typed && self.accepts(&self.initial())
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
@@ -51,6 +105,16 @@ pub struct Permissions {
     /// `read`: the text of open documents; `write`: changing them in the editor.
     pub documents: Vec<String>,
     pub secrets: bool,
+    /// Opening files, reading the active one and the selection.
+    pub editor: bool,
+    /// Problems shown in the project's files.
+    pub diagnostics: bool,
+    #[serde(rename = "status-bar")]
+    pub status_bar: bool,
+    /// Absinthe's git with any arguments: as much as running a program.
+    pub git: bool,
+    /// Typing in the terminals it opened.
+    pub terminal: bool,
     /// Everything, like an installed program: any program, host, file of the project; still not in restricted mode.
     pub full: bool,
 }
@@ -60,9 +124,8 @@ impl Permissions {
     pub fn list(&self) -> Vec<String> {
         let named = [("process", &self.process), ("network", &self.network), ("fs", &self.fs), ("documents", &self.documents)];
         let mut all: Vec<String> = named.iter().flat_map(|(kind, v)| v.iter().map(move |x| format!("{kind}:{x}"))).collect();
-        if self.secrets {
-            all.push("secrets".into());
-        }
+        let flags = [("secrets", self.secrets), ("editor", self.editor), ("diagnostics", self.diagnostics), ("status-bar", self.status_bar), ("git", self.git), ("terminal", self.terminal)];
+        all.extend(flags.iter().filter(|(_, on)| *on).map(|(name, _)| name.to_string()));
         if self.full {
             all.insert(0, "full".into());
         }
@@ -95,6 +158,26 @@ impl Permissions {
         self.full || self.secrets
     }
 
+    pub fn allows_editor(&self) -> bool {
+        self.full || self.editor
+    }
+
+    pub fn allows_diagnostics(&self) -> bool {
+        self.full || self.diagnostics
+    }
+
+    pub fn allows_status_bar(&self) -> bool {
+        self.full || self.status_bar
+    }
+
+    pub fn allows_git(&self) -> bool {
+        self.full || self.git
+    }
+
+    pub fn allows_terminal(&self) -> bool {
+        self.full || self.terminal
+    }
+
     /// Only what is also in `granted` (as `list` writes it).
     pub fn only(&self, granted: &std::collections::BTreeSet<String>) -> Permissions {
         let keep = |kind: &str, v: &[String]| v.iter().filter(|x| granted.contains(&format!("{kind}:{x}"))).cloned().collect();
@@ -104,6 +187,11 @@ impl Permissions {
             fs: keep("fs", &self.fs),
             documents: keep("documents", &self.documents),
             secrets: self.secrets && granted.contains("secrets"),
+            editor: self.editor && granted.contains("editor"),
+            diagnostics: self.diagnostics && granted.contains("diagnostics"),
+            status_bar: self.status_bar && granted.contains("status-bar"),
+            git: self.git && granted.contains("git"),
+            terminal: self.terminal && granted.contains("terminal"),
             full: self.full && granted.contains("full"),
         }
     }
@@ -181,6 +269,12 @@ pub struct CommandDecl {
 }
 
 impl Manifest {
+    /// What `setting-get(id)` answers: the kept value if it still reads as the declared type, else the default.
+    pub fn setting_value(&self, stored: &BTreeMap<String, String>, id: &str) -> Option<String> {
+        let s = self.settings.iter().find(|s| s.id == id)?;
+        Some(stored.get(id).filter(|v| s.accepts(v)).cloned().unwrap_or_else(|| s.initial()))
+    }
+
     /// Only brings colors: listed apart from the plugins.
     pub fn is_theme(&self) -> bool {
         let c = &self.contributes;
@@ -280,6 +374,9 @@ fn validate(m: &Manifest) -> Result<(), String> {
     }
     if let Some(t) = c.themes.iter().find(|t| !is_name(&t.id) || !["dark", "light"].contains(&t.kind.as_str())) {
         return Err(tr!("rs.plugins.manifest.invalid_theme", a0 = t.id));
+    }
+    if let Some((_, bad)) = m.settings.iter().enumerate().find(|(i, s)| !s.valid() || m.settings[..*i].iter().any(|o| o.id == s.id)) {
+        return Err(tr!("rs.plugins.manifest.invalid_setting", id = bad.id));
     }
     Ok(())
 }
