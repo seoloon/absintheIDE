@@ -239,6 +239,8 @@ fn main() {
         workbench::tab_menu::install(cx);
         workbench::init(cx);
         updates::start(&shell, cx);
+        // Its questions go with a window.
+        cx.on_window_closed(|cx, _| ui::dialog::prune_closed(cx)).detach();
         // Closing the last window quits, except on macOS (the core's rule).
         if absinthe_core::app::quits_when_no_window(absinthe_core::app::Platform::current()) {
             let shell = shell.clone();

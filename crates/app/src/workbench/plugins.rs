@@ -110,12 +110,13 @@ impl Workbench {
                 .detach();
             }
             Action::Status => cx.notify(),
+            Action::Stale => crate::ui::dialog::prune(window, cx),
             Action::Open { path, line, character } => self.open(path, Some((line, character)), window, cx),
-            Action::Ask { plugin, message, buttons, answer } => {
+            Action::Ask { plugin, message, buttons, answer, waiting } => {
                 use crate::ui::dialog::{Answer, Confirm, confirm};
                 let mut buttons = buttons.into_iter();
                 let confirm_label = buttons.next().unwrap_or_else(|| tr!("rs.app.plugins.ok").into());
-                let asked = confirm(Confirm { title: plugin, body: Some(message), confirm_label, alt_label: buttons.next(), primary: true, ..Default::default() }, window, cx);
+                let asked = confirm(Confirm { title: plugin, body: Some(message), confirm_label, alt_label: buttons.next(), primary: true, waiting: Some(waiting), ..Default::default() }, window, cx);
                 cx.spawn(async move |_, _| {
                     let _ = answer.send(match asked.await {
                         Ok(Answer::Yes) => Some(0),
@@ -125,10 +126,10 @@ impl Workbench {
                 })
                 .detach();
             }
-            Action::Prompt { plugin, title, placeholder, value, answer } => {
+            Action::Prompt { plugin, title, placeholder, value, answer, waiting } => {
                 use crate::ui::dialog::{Prompt, prompt};
                 // The extension first, in Absinthe's words: what it asks cannot pass for Absinthe's.
-                let asked = prompt(Prompt { title: plugin, body: Some(title), placeholder: Some(placeholder), initial: value, confirm_label: tr!("rs.app.plugins.ok").into(), ..Default::default() }, window, cx);
+                let asked = prompt(Prompt { title: plugin, body: Some(title), placeholder: Some(placeholder), initial: value, confirm_label: tr!("rs.app.plugins.ok").into(), waiting: Some(waiting), ..Default::default() }, window, cx);
                 cx.spawn(async move |_, _| {
                     let _ = answer.send(asked.await.ok().flatten());
                 })

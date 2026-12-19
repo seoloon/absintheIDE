@@ -27,6 +27,7 @@ fn wasm() -> &'static Path {
 struct Fake {
     root: Option<PathBuf>,
     trusted: std::sync::atomic::AtomicBool,
+    withdrawn: std::sync::atomic::AtomicBool,
     panels: Mutex<Vec<String>>,
     wakes: AtomicU32,
     picked: Mutex<Vec<PathBuf>>,
@@ -51,6 +52,9 @@ impl Host for Fake {
     }
     fn trusted(&self) -> bool {
         self.trusted.load(Ordering::Relaxed)
+    }
+    fn withdrawn(&self) -> bool {
+        self.withdrawn.load(Ordering::Relaxed)
     }
     fn post_to_panel(&self, _plugin: &str, panel: &str, message: &str) {
         self.panels.lock().unwrap().push(format!("{panel}: {message}"));
@@ -937,4 +941,32 @@ fn a_plugin_types_only_in_its_own_terminals() {
         assert!(p.run_command(command, args).unwrap().unwrap_err().contains("Denied"), "{command}");
     }
     assert_eq!(host.sent.lock().unwrap().len(), sent);
+}
+
+/// The user turned it off: the program it waits for ends, and its call with it.
+#[test]
+fn a_withdrawn_plugin_stops_in_the_middle_of_a_call() {
+    let e = env();
+    let host = fake(&e, true);
+    let (program, line) = if cfg!(windows) { ("ping", "ping -n 9 127.0.0.1") } else { ("sleep", "sleep 8") };
+    let mut p = load_with(&e, processes(&[program]), host.clone());
+    let start = std::time::Instant::now();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        host.withdrawn.store(true, Ordering::Relaxed);
+    });
+    assert!(matches!(p.run_command("run-line", line), Err(PluginError::Stopped)));
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+/// Editors and problems are kept by path: another spelling of it would open the file twice.
+#[cfg(windows)]
+#[test]
+fn a_file_is_named_as_it_is_on_disk() {
+    let e = env();
+    std::fs::write(e.dir.path().join("project/Main.rs"), "").unwrap();
+    let host = fake(&e, true);
+    let mut p = load_with(&e, Permissions { editor: true, ..Permissions::default() }, host.clone());
+    p.run_command("open", "MAIN.RS").unwrap().unwrap();
+    assert_eq!(host.opened.lock().unwrap()[0].0, e.dir.path().join("project/Main.rs"));
 }

@@ -58,6 +58,10 @@ pub trait Host: Send + Sync {
     fn trusted(&self) -> bool {
         false
     }
+    /// The user turned the plugin off, or changed what it may do: the call it is in ends, and starts nothing more.
+    fn withdrawn(&self) -> bool {
+        false
+    }
     fn log(&self, _plugin: &str, _message: &str) {}
     fn notify(&self, _plugin: &str, _message: &str) {}
     /// Relative to the project.
@@ -439,6 +443,9 @@ impl State {
     }
 
     fn need(&mut self, ok: bool, what: &str) -> Result<(), Error> {
+        if self.host.withdrawn() {
+            return Err(failed(tr!("rs.plugins.host.turned_off")));
+        }
         if ok { Ok(()) } else { self.deny(what) }
     }
 
@@ -504,13 +511,13 @@ impl State {
         };
         let stdout = drain(child.stdout.take().map(|s| Box::new(s) as _));
         let stderr = drain(child.stderr.take().map(|s| Box::new(s) as _));
-        self.waiting(|_| {
+        self.waiting(|s| {
             let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms.min(600_000)));
             let status = loop {
                 if let Some(status) = child.try_wait().map_err(failed)? {
                     break Some(status);
                 }
-                if Instant::now() > deadline {
+                if Instant::now() > deadline || s.host.withdrawn() {
                     let _ = child.kill();
                     let _ = child.wait();
                     break None;
@@ -541,10 +548,12 @@ impl State {
         let Some(real) = file.canonicalize().ok().filter(|f| f.is_file()) else {
             return Err(failed(tr!("rs.plugins.host.no_such_file", path = path)));
         };
-        if self.host.project_root().and_then(|r| r.canonicalize().ok()).is_none_or(|root| !real.starts_with(root)) {
-            return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
+        let root = self.host.project_root().unwrap_or_default();
+        // As it is on disk: another case would be another file for the editors.
+        match root.canonicalize().ok().and_then(|r| real.strip_prefix(r).map(Path::to_path_buf).ok()) {
+            Some(inside) => Ok(root.join(inside)),
+            None => self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path)),
         }
-        Ok(file)
     }
 
     fn named_in_project(&mut self, path: &str) -> Result<PathBuf, Error> {
@@ -984,10 +993,10 @@ impl Runtime {
             // What is left of the budget once the waiting is taken out.
             let state = context.data();
             let left = state.budget.saturating_sub(state.started.elapsed().saturating_sub(state.waited));
-            let ticks = (left.as_millis() / TICK.as_millis()) as u64;
-            if ticks > 0 { Ok(UpdateDeadline::Continue(ticks)) } else { Err(Trap::Interrupt.into()) }
+            // Looked at every tick: a plugin turned off stops at once.
+            if left >= TICK && !state.host.withdrawn() { Ok(UpdateDeadline::Continue(1)) } else { Err(Trap::Interrupt.into()) }
         });
-        store.set_epoch_deadline(ACTIVATE);
+        store.set_epoch_deadline(1);
         let instance = linker.instantiate(&mut store, &component).map_err(err)?;
         let bindings = Bindings::new(&mut store, &instance).map_err(err)?;
         // 1.2's exports: a plugin built for 1.0 has none of them.
@@ -1030,9 +1039,12 @@ impl Plugin {
         }
         let state = self.store.data_mut();
         (state.waited, state.started, state.budget) = (Duration::ZERO, Instant::now(), TICK * ticks as u32);
-        self.store.set_epoch_deadline(ticks);
+        self.store.set_epoch_deadline(1);
         f(&self.bindings, &mut self.store).map_err(|e| {
             self.stopped = true;
+            if self.store.data().host.withdrawn() {
+                return PluginError::Stopped;
+            }
             if matches!(e.downcast_ref::<Trap>(), Some(Trap::Interrupt)) { PluginError::Timeout } else { PluginError::Trap(format!("{e:#}")) }
         })
     }

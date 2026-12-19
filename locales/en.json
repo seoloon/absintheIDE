@@ -1748,6 +1748,7 @@
   "rs.plugins.host.too_many_terminals": "{n} open terminals at most",
   "rs.plugins.host.no_such_terminal": "terminal {id} is closed or is not its own",
   "rs.plugins.host.text_too_long": "text too long (64 KiB at most)",
+  "rs.plugins.host.turned_off": "the plugin was turned off, or its permissions changed",
   "rs.plugins.host.two_buttons_at_most": "two buttons at most",
   "rs.plugins.host.too_many_programs": "{n} programs at most at once",
   "rs.plugins.host.too_many_timers": "{n} timers at most",

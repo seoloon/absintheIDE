@@ -107,7 +107,7 @@ impl Guest for Runner {
             host::log(line);
             let Some((path, number, message)) = error_line(line) else { continue };
             let at = number - 1;
-            let problem = host::Diagnostic { start_line: at, start_character: 0, end_line: at, end_character: 0, severity: host::Severity::Error, message: message.into(), code: None };
+            let problem = host::Diagnostic { start_line: at, start_character: 0, end_line: number, end_character: 0, severity: host::Severity::Error, message: message.into(), code: None };
             c.errors.push((path.into(), problem));
             // What is published replaces what was said of the file: all its errors, each time.
             let of_file: Vec<_> = c.errors.iter().filter(|(p, _)| p == path).map(|(_, d)| d.clone()).collect();

@@ -124,8 +124,9 @@ counted). A plugin that exceeds them is stopped until *Re-enable* or the next st
 ### Lifetime
 
 Your code runs once per project: every window of the project shares it, and it stops when the project's last window
-closes, with its programs and timers. Changing its permissions or updating it restarts only your plugin. A plugin that
-crashes is stopped and named to the user, with its programs.
+closes, with its programs and timers. Changing its permissions or updating it restarts only your plugin. When the user
+turns it off, changes its permissions or changes the project's trust, the call it is in ends at once: the program it waits
+for is stopped, a question it asked leaves the screen. A plugin that crashes is stopped and named to the user, with its programs.
 
 ### Events
 

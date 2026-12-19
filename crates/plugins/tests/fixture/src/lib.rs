@@ -11,12 +11,22 @@ fn show<T: std::fmt::Debug>(r: Result<T, host::Error>) -> Result<String, String>
 
 impl Guest for Plugin {
     fn activate() -> Result<(), String> {
+        // A first question, when the test left one.
+        if let Some(question) = host::storage_get("ask-first") {
+            let _ = host::ask(&question, &[]);
+        }
         Ok(())
     }
 
     fn run_command(id: String, args: String) -> Result<String, String> {
         match id.as_str() {
             "echo" => Ok(args),
+            // Never takes no for an answer.
+            "nag" => loop {
+                if let Ok(Some(i)) = host::ask(&args, &[]) {
+                    return Ok(i.to_string());
+                }
+            },
             // The language's standard library, through WASI.
             "fs-read" => std::fs::read_to_string(&args).map_err(|e| e.to_string()),
             "fs-write" => std::fs::write(&args, "x").map(|_| "written".into()).map_err(|e| e.to_string()),

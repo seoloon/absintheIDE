@@ -593,7 +593,10 @@ impl Project {
         let mut trust = self.shell.trust.lock().unwrap();
         trust.grant(target);
         let saved = trust.save(&self.shell.store).is_ok();
+        let after = trust.clone();
         drop(trust);
+        // The plugins that ran restricted start again.
+        self.shell.plugins_trust_changed(|root| after.is_trusted(root));
         // Servers that waited for the trust start now.
         self.shell.lsp.retrust();
         saved
