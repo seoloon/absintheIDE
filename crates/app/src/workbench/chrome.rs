@@ -521,6 +521,7 @@ impl Workbench {
                 )
             }))
             .children(self.task_items(cx))
+            .children(self.plugin_status(cx))
             .child(
                 button("status-problems")
                     .tip(Side::Top, absinthe_i18n::tr!("serverStatus.problems"), Some(crate::keymap::label("problems")))

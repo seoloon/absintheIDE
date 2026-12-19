@@ -24,7 +24,7 @@ mod wit {
 }
 
 use wit::absinthe::plugin::host::{Error, Output, Protocol, Request, Response};
-pub use wit::absinthe::plugin::host::TextEdit;
+pub use wit::absinthe::plugin::host::{Diagnostic, Severity, TextEdit};
 
 const TICK: Duration = Duration::from_millis(100);
 /// Ticks a command or a panel message may run; activation and events get less.
@@ -34,6 +34,18 @@ const MEMORY: usize = 256 << 20;
 const FILE: u64 = 20 << 20;
 const OUTPUT: u64 = 1 << 20;
 const TIMERS: usize = 64;
+/// Problems of one file.
+const DIAGNOSTICS: usize = 1000;
+
+/// A text of a plugin in the status bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatusItem {
+    pub id: String,
+    pub text: String,
+    pub tooltip: Option<String>,
+    /// One of the plugin's own commands, run on a click.
+    pub command: Option<String>,
+}
 
 /// What the application gives a plugin. Everything defaults to « not available ».
 pub trait Host: Send + Sync {
@@ -94,6 +106,13 @@ pub trait Host: Send + Sync {
     fn open_file(&self, _plugin: &str, _path: &Path, _line: u32, _character: u32) -> Result<(), String> {
         Err(tr!("rs.plugins.host.no_project").into())
     }
+    /// `path`: a file of the project; replaces what the plugin said about it, an empty `list` clears it.
+    fn publish_diagnostics(&self, _plugin: &str, _path: &Path, _list: Vec<Diagnostic>) {}
+    fn clear_diagnostics(&self, _plugin: &str) {}
+    fn set_status(&self, _plugin: &str, _item: StatusItem) -> Result<(), String> {
+        Ok(())
+    }
+    fn clear_status(&self, _plugin: &str, _id: &str) {}
     /// At most two `buttons`; none: « OK ». Blocking.
     fn ask(&self, _plugin: &str, _message: &str, _buttons: &[String]) -> Option<u32> {
         None
@@ -440,14 +459,24 @@ impl State {
         }
     }
 
-    /// An existing file of the project, named but not read by the plugin.
+    /// An existing file of the project, named but not read by the plugin; a link cannot lead out of it.
     fn file_of_project(&mut self, path: &str) -> Result<PathBuf, Error> {
+        let file = self.named_in_project(path)?;
+        let Some(real) = file.canonicalize().ok().filter(|f| f.is_file()) else {
+            return Err(failed(tr!("rs.plugins.host.no_such_file", path = path)));
+        };
+        if self.host.project_root().and_then(|r| r.canonicalize().ok()).is_none_or(|root| !real.starts_with(root)) {
+            return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
+        }
+        Ok(file)
+    }
+
+    fn named_in_project(&mut self, path: &str) -> Result<PathBuf, Error> {
         let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
         if !is_inside(path) {
             return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
         }
-        let file = root.join(path);
-        if file.is_file() { Ok(file) } else { Err(failed(tr!("rs.plugins.host.no_such_file", path = path))) }
+        Ok(root.join(path))
     }
 
     fn storage(&self) -> BTreeMap<String, String> {
@@ -536,8 +565,48 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn prompt(&mut self, title: String, placeholder: String, value: String) -> Option<String> {
-        let title = cut(title, 200);
+        let (title, placeholder, value) = (cut(title, 500), cut(placeholder, 200), cut(value, 2000));
         self.waiting(|s| s.host.prompt(&s.plugin, &title, &placeholder, &value))
+    }
+
+    fn publish_diagnostics(&mut self, path: String, mut diagnostics: Vec<Diagnostic>) -> Result<(), Error> {
+        let granted = self.granted.allows_diagnostics();
+        self.need(granted, "diagnostics")?;
+        if diagnostics.len() > DIAGNOSTICS {
+            return Err(failed(tr!("rs.plugins.host.too_many_diagnostics", n = DIAGNOSTICS)));
+        }
+        // A deleted file's are still cleared.
+        let file = if diagnostics.is_empty() { self.named_in_project(&path)? } else { self.file_of_project(&path)? };
+        for d in &mut diagnostics {
+            d.message = cut(std::mem::take(&mut d.message), 4000);
+        }
+        self.host.publish_diagnostics(&self.plugin, &file, diagnostics);
+        Ok(())
+    }
+
+    fn clear_diagnostics(&mut self) -> Result<(), Error> {
+        let granted = self.granted.allows_diagnostics();
+        self.need(granted, "diagnostics")?;
+        self.host.clear_diagnostics(&self.plugin);
+        Ok(())
+    }
+
+    fn set_status(&mut self, id: String, text: String, tooltip: Option<String>, command: Option<String>) -> Result<(), Error> {
+        let granted = self.granted.allows_status_bar();
+        self.need(granted, "status-bar")?;
+        // A click never runs what another plugin, or Absinthe, calls this.
+        if let Some(other) = command.as_ref().filter(|c| !c.strip_prefix(&self.plugin).is_some_and(|rest| rest.starts_with('.'))) {
+            return self.deny(&tr!("rs.plugins.host.not_its_command", command = other));
+        }
+        let item = StatusItem { id: cut(id, 64), text: cut(text, 64), tooltip: tooltip.map(|t| cut(t, 500)), command };
+        self.host.set_status(&self.plugin, item).map_err(failed)
+    }
+
+    fn clear_status(&mut self, id: String) -> Result<(), Error> {
+        let granted = self.granted.allows_status_bar();
+        self.need(granted, "status-bar")?;
+        self.host.clear_status(&self.plugin, &cut(id, 64));
+        Ok(())
     }
 
     fn setting_get(&mut self, id: String) -> Option<String> {

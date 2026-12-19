@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use absinthe_plugins::host::{Host, Plugin, PluginError, Runtime};
+use absinthe_plugins::host::{Diagnostic, Host, Plugin, PluginError, Runtime, Severity, StatusItem};
 use absinthe_plugins::manifest::Permissions;
 
 fn wasm() -> &'static Path {
@@ -33,6 +33,8 @@ struct Fake {
     home: Option<PathBuf>,
     opened: Mutex<Vec<(PathBuf, u32, u32)>>,
     asked: Mutex<Vec<String>>,
+    status: Mutex<Vec<StatusItem>>,
+    diagnostics: Mutex<Vec<(PathBuf, Vec<Diagnostic>)>>,
 }
 
 impl Fake {
@@ -70,6 +72,19 @@ impl Host for Fake {
     fn open_file(&self, _plugin: &str, path: &Path, line: u32, character: u32) -> Result<(), String> {
         self.opened.lock().unwrap().push((path.to_path_buf(), line, character));
         Ok(())
+    }
+    fn set_status(&self, _plugin: &str, item: StatusItem) -> Result<(), String> {
+        self.status.lock().unwrap().push(item);
+        Ok(())
+    }
+    fn clear_status(&self, _plugin: &str, id: &str) {
+        self.status.lock().unwrap().retain(|i| i.id != id);
+    }
+    fn publish_diagnostics(&self, _plugin: &str, path: &Path, list: Vec<Diagnostic>) {
+        self.diagnostics.lock().unwrap().push((path.to_path_buf(), list));
+    }
+    fn clear_diagnostics(&self, _plugin: &str) {
+        self.diagnostics.lock().unwrap().clear();
     }
     fn ask(&self, _plugin: &str, message: &str, buttons: &[String]) -> Option<u32> {
         self.asked.lock().unwrap().push(format!("{message} {}", buttons.join("/")));
@@ -793,4 +808,69 @@ fn a_plugin_reads_its_own_settings() {
     let mut p = load(&e, Permissions::default());
     assert_eq!(p.run_command("setting", "port").unwrap().unwrap(), "Some(\"8080\")");
     assert_eq!(p.run_command("setting", "unknown").unwrap().unwrap(), "None");
+}
+
+#[test]
+fn status_needs_its_permission_and_its_own_command() {
+    let e = env();
+    let host = fake(&e, false);
+    let mut p = load_with(&e, Permissions::default(), host.clone());
+    for (command, args) in [("status", "a hi"), ("unstatus", "a")] {
+        assert!(p.run_command(command, args).unwrap().unwrap_err().contains("status-bar"), "{command}");
+    }
+    let mut p = load_with(&e, Permissions { status_bar: true, ..Permissions::default() }, host.clone());
+    for other in ["seoloon.other.cmd", "test.fixture2.cmd", "problems"] {
+        assert!(p.run_command("status", &format!("a hi {other}")).unwrap().unwrap_err().contains("Denied"), "{other}");
+    }
+    assert!(host.status.lock().unwrap().is_empty());
+    p.run_command("status", "a hi test.fixture.cmd").unwrap().unwrap();
+    p.run_command("status", &format!("b {}", "é".repeat(100))).unwrap().unwrap();
+    {
+        let shown = host.status.lock().unwrap();
+        assert_eq!((shown[0].text.as_str(), shown[0].tooltip.as_deref(), shown[0].command.as_deref()), ("hi", Some("tip"), Some("test.fixture.cmd")));
+        assert_eq!(shown[1].text, format!("{}…", "é".repeat(63)));
+    }
+    p.run_command("unstatus", "a").unwrap().unwrap();
+    assert_eq!(host.status.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn diagnostics_need_their_permission_and_stay_in_the_project() {
+    let e = env();
+    let host = fake(&e, false);
+    let mut p = load_with(&e, Permissions::default(), host.clone());
+    for (command, args) in [("diag", "inside.txt 1"), ("undiag", "")] {
+        assert!(p.run_command(command, args).unwrap().unwrap_err().contains("Denied(\"diagnostics\")"), "{command}");
+    }
+    let mut p = load_with(&e, Permissions { diagnostics: true, ..Permissions::default() }, host.clone());
+    for outside in ["../outside.txt 1", "C:/Windows/win.ini 1", "../outside.txt 0"] {
+        assert!(p.run_command("diag", outside).unwrap().unwrap_err().contains("Denied"), "{outside}");
+    }
+    assert!(p.run_command("diag", "inside.txt 1001").unwrap().unwrap_err().contains("Failed"));
+    assert!(p.run_command("diag", "absent.txt 1").unwrap().unwrap_err().contains("Failed"));
+    p.run_command("diag", "inside.txt 2").unwrap().unwrap();
+    // A deleted file's problems can still be cleared.
+    p.run_command("diag", "absent.txt 0").unwrap().unwrap();
+    let got = host.diagnostics.lock().unwrap();
+    assert_eq!(got[0].0, e.dir.path().join("project").join("inside.txt"));
+    assert!(got[0].1.len() == 2 && got[0].1.iter().all(|d| d.severity == Severity::Error && d.message == "boom"));
+    assert!(got.len() == 2 && got[1].1.is_empty());
+}
+
+/// A folder of the project that is a link out of it: nothing is opened there.
+#[test]
+fn open_file_does_not_follow_a_link_out_of_the_project() {
+    let e = env();
+    let (target, link) = (e.dir.path().join("elsewhere"), e.dir.path().join("project/link"));
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("key.txt"), "secret").unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link.as_os_str().to_string_lossy().replace('/', "\\")).arg(&target).output().unwrap().status.success());
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let host = fake(&e, false);
+    let mut p = load_with(&e, Permissions { editor: true, ..Permissions::default() }, host.clone());
+    let got = p.run_command("open", "link/key.txt 0 0").unwrap();
+    assert!(got.clone().is_err_and(|e| e.contains("Denied")), "{got:?}");
+    assert!(host.opened.lock().unwrap().is_empty());
 }

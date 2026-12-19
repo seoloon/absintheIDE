@@ -77,6 +77,18 @@ interface host {
   prompt: func(title: string, placeholder: string, value: string) -> option<string>;
   /// 1.2. Always allowed: one of the plugin's own `[[setting]]`s as text (`true`, `8080`…), its default until changed.
   setting-get: func(id: string) -> option<string>;
+
+  enum severity { error, warning, information, hint }
+  record diagnostic { start-line: u32, start-character: u32, end-line: u32, end-character: u32, severity: severity, message: string, code: option<string> }
+  /// 1.2. `diagnostics`: the problems of a file of the project, instead of those said before (none: cleared). 1000 at
+  /// most. They go when the plugin stops.
+  publish-diagnostics: func(path: string, diagnostics: list<diagnostic>) -> result<_, error>;
+  /// 1.2. `diagnostics`: those of every file.
+  clear-diagnostics: func() -> result<_, error>;
+  /// 1.2. `status-bar`: a text (64 characters) in the project's windows; the same id replaces, 8 at most. `command`, one
+  /// of the plugin's own (`<plugin>.<name>`), runs on a click.
+  set-status: func(id: string, text: string, tooltip: option<string>, command: option<string>) -> result<_, error>;
+  clear-status: func(id: string) -> result<_, error>;
 }
 
 world plugin {

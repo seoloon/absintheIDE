@@ -104,6 +104,18 @@ impl Guest for Plugin {
             "ask" => show(host::ask("Sure?", &args.split(',').filter(|b| !b.is_empty()).map(String::from).collect::<Vec<_>>())),
             "prompt" => Ok(format!("{:?}", host::prompt(&args, "hint", "initial"))),
             "setting" => Ok(format!("{:?}", host::setting_get(&args))),
+            "status" => {
+                let mut words = args.split(' ');
+                let (id, text) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+                show(host::set_status(id, text, Some("tip"), words.next()))
+            }
+            "unstatus" => show(host::clear_status(&args)),
+            "diag" => {
+                let (path, n) = args.split_once(' ').unwrap_or((&args, "1"));
+                let one = host::Diagnostic { start_line: 1, start_character: 2, end_line: 1, end_character: 5, severity: host::Severity::Error, message: "boom".into(), code: None };
+                show(host::publish_diagnostics(path, &vec![one; n.parse().unwrap_or(1)]))
+            }
+            "undiag" => show(host::clear_diagnostics()),
             "send" => show(host::send(sock(), args.as_bytes())),
             "close" => show(host::close(sock())),
             other => Err(format!("unknown command {other}")),

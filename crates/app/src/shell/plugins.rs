@@ -11,7 +11,7 @@ use absinthe_core::ids::WorkspaceId;
 use absinthe_i18n::tr;
 use absinthe_plugins::media::{self, Logo};
 use absinthe_plugins::contributions::{merge, Merged, Problem};
-use absinthe_plugins::host::{append_log, Host, Plugin, PluginError, Runtime, TextEdit};
+use absinthe_plugins::host::{append_log, Diagnostic, Host, Plugin, PluginError, Runtime, Severity, StatusItem, TextEdit};
 use absinthe_plugins::index::{self, Index};
 use absinthe_plugins::inbox::Inbox;
 use absinthe_plugins::manifest::{is_id, wanted, CommandDecl, Manifest, API_VERSION};
@@ -40,6 +40,9 @@ impl Loaded {
 
 type Instance = Arc<Loaded>;
 
+/// Texts of one plugin in a project's status bar.
+const STATUS_ITEMS: usize = 8;
+
 /// What a plugin asks its window to do.
 pub enum Action {
     Notice { plugin: String, message: String },
@@ -48,6 +51,8 @@ pub enum Action {
     Panel { plugin: String, panel: String, message: String },
     /// The user chooses; `answer` gets the index, `None` when the list is closed.
     Pick { plugin: String, title: String, items: Vec<String>, answer: SyncSender<Option<u32>> },
+    /// The texts of the extensions in the status bar changed (`Shell::plugin_status`).
+    Status,
     Open { path: PathBuf, line: u32, character: u32 },
     /// At most two buttons; none: « OK ». `answer` gets the button's index, `None` when closed.
     Ask { plugin: String, message: String, buttons: Vec<String>, answer: SyncSender<Option<u32>> },
@@ -65,6 +70,8 @@ pub(super) struct Plugins {
     runtime: OnceLock<Result<Runtime, String>>,
     /// One instance per plugin and project root, until the project's last window closes or the plugin changes.
     loaded: Mutex<HashMap<(String, PathBuf), Instance>>,
+    /// The extensions' texts in the status bar, by project root, plugin and id.
+    status: Mutex<BTreeMap<(PathBuf, String, String), StatusItem>>,
     /// Stopped by a failure: not loaded again before « Réactiver » or the next start.
     failed: Mutex<BTreeMap<String, String>>,
     /// Each window's project, and where its actions go.
@@ -253,6 +260,8 @@ struct AppHost {
     context: Mutex<Context>,
     /// A delivery of what reached the plugin is on its way.
     scheduled: Arc<AtomicBool>,
+    /// Its instance no longer runs: a call it is still in shows nothing more. Held while it shows something.
+    ended: Mutex<bool>,
 }
 
 /// `last` while it is open, otherwise another window of the project at `root`.
@@ -273,6 +282,35 @@ impl AppHost {
         let windows = self.shell.plugins.windows.lock().unwrap();
         let open: HashMap<u64, PathBuf> = windows.iter().filter(|(_, (_, w))| !w.is_closed()).map(|(id, (p, _))| (*id, p.root.clone())).collect();
         route(&open, *self.window.lock().unwrap(), &self.root).and_then(|id| windows.get(&id)).is_some_and(|(_, w)| w.unbounded_send(action).is_ok())
+    }
+
+    /// To every window of the project.
+    fn emit_status(&self) {
+        for (_, window) in self.shell.plugins.windows.lock().unwrap().values().filter(|(p, _)| p.root == self.root) {
+            let _ = window.unbounded_send(Action::Status);
+        }
+    }
+
+    /// The source of its problems, beside the servers' `id@root`.
+    fn source(&self, plugin: &str) -> String {
+        format!("{plugin}@{}", self.root.display())
+    }
+
+    /// The instance stopped: what it showed goes. Before another one loads, whose own must stay.
+    fn end(&self, plugin: &str) {
+        let mut ended = self.ended.lock().unwrap();
+        if std::mem::replace(&mut *ended, true) {
+            return;
+        }
+        self.shell.lsp.clear_diagnostics(&self.source(plugin));
+        let mut status = self.shell.plugins.status.lock().unwrap();
+        let before = status.len();
+        status.retain(|(root, p, _), _| root != &self.root || p != plugin);
+        let changed = status.len() != before;
+        drop(status);
+        if changed {
+            self.emit_status();
+        }
     }
 
     /// What the user answers to `action`, for 5 minutes at most.
@@ -392,6 +430,56 @@ impl Host for AppHost {
         Ok(())
     }
 
+    fn publish_diagnostics(&self, plugin: &str, path: &Path, list: Vec<Diagnostic>) {
+        let ended = self.ended.lock().unwrap();
+        if *ended {
+            return;
+        }
+        let list = list.into_iter().map(|d| {
+            let mut json = serde_json::json!({
+                "range": { "start": { "line": d.start_line, "character": d.start_character }, "end": { "line": d.end_line, "character": d.end_character } },
+                "severity": match d.severity { Severity::Error => 1, Severity::Warning => 2, Severity::Information => 3, Severity::Hint => 4 },
+                "message": d.message,
+                "source": plugin,
+            });
+            if let Some(code) = d.code {
+                json["code"] = code.into();
+            }
+            json
+        });
+        self.shell.lsp.publish_diagnostics(&self.source(plugin), &absinthe_lsp::uri::path_to_uri(path), list.collect());
+    }
+
+    fn clear_diagnostics(&self, plugin: &str) {
+        let ended = self.ended.lock().unwrap();
+        if !*ended {
+            self.shell.lsp.clear_diagnostics(&self.source(plugin));
+        }
+    }
+
+    fn set_status(&self, plugin: &str, item: StatusItem) -> Result<(), String> {
+        let ended = self.ended.lock().unwrap();
+        if *ended {
+            return Ok(());
+        }
+        let mut status = self.shell.plugins.status.lock().unwrap();
+        let key = (self.root.clone(), plugin.to_string(), item.id.clone());
+        if !status.contains_key(&key) && status.keys().filter(|(root, p, _)| *root == self.root && p == plugin).count() >= STATUS_ITEMS {
+            return Err(tr!("rs.app.plugins.too_many_status_items", n = STATUS_ITEMS));
+        }
+        status.insert(key, item);
+        drop(status);
+        self.emit_status();
+        Ok(())
+    }
+
+    fn clear_status(&self, plugin: &str, id: &str) {
+        let ended = self.ended.lock().unwrap();
+        if !*ended && self.shell.plugins.status.lock().unwrap().remove(&(self.root.clone(), plugin.to_string(), id.to_string())).is_some() {
+            self.emit_status();
+        }
+    }
+
     fn ask(&self, plugin: &str, message: &str, buttons: &[String]) -> Option<u32> {
         self.asked(|answer| Action::Ask { plugin: plugin.into(), message: message.into(), buttons: buttons.to_vec(), answer })
     }
@@ -474,6 +562,23 @@ impl Shell {
         store_at(self.store.data_dir())
     }
 
+    /// The plugins' texts in the status bar of `root`'s windows, with whose they are.
+    pub fn plugin_status(&self, root: &Path) -> Vec<(String, StatusItem)> {
+        self.plugins.status.lock().unwrap().iter().filter(|((r, ..), _)| r == root).map(|((_, plugin, _), item)| (plugin.clone(), item.clone())).collect()
+    }
+
+    /// Stops the running instances `stop` names: what they show goes, and they are returned (dropped, their programs end).
+    fn plugins_stop(&self, stop: impl Fn(&(String, PathBuf), &Instance) -> bool) -> Vec<Instance> {
+        let mut loaded = self.plugins.loaded.lock().unwrap();
+        let stopped = loaded.extract_if(|key, i| stop(key, i));
+        stopped
+            .map(|((plugin, _), i)| {
+                i.host.end(&plugin);
+                i
+            })
+            .collect()
+    }
+
     /// Bumped by each change to the installed plugins.
     pub fn plugins_generation(&self) -> u64 {
         self.plugins.generation.load(Ordering::Relaxed)
@@ -486,13 +591,13 @@ impl Shell {
         let mut roots: Vec<PathBuf> = self.plugins.loaded.lock().unwrap().keys().map(|(_, r)| r.clone()).collect();
         roots.dedup();
         let on: HashMap<PathBuf, Vec<String>> = roots.into_iter().map(|r| (active(self.plugin_store().list(), project_key(Some(&r)).as_deref()).into_iter().map(|i| i.manifest.id).collect(), r)).map(|(ids, r)| (r, ids)).collect();
-        self.plugins.loaded.lock().unwrap().retain(|(plugin, root), _| kept(plugin, only) && on.get(root).is_some_and(|ids| ids.contains(plugin)));
+        self.plugins_stop(|(plugin, root), _| !(kept(plugin, only) && on.get(root).is_some_and(|ids| ids.contains(plugin))));
         self.plugins.generation.fetch_add(1, Ordering::Relaxed);
     }
 
     /// The trust of projects changed: their plugins start again in their new mode.
     pub(super) fn plugins_trust_changed(&self, trusted: impl Fn(&Path) -> bool) {
-        self.plugins.loaded.lock().unwrap().retain(|(_, root), i| trusted(root) == i.host.trusted);
+        self.plugins_stop(|(_, root), i| trusted(root) != i.host.trusted);
         self.plugins_restart();
     }
 
@@ -509,11 +614,7 @@ impl Shell {
 
     /// The project's last window closed: its plugins are told, then stop with their programs and timers.
     pub fn plugins_project_closed(&self, root: &Path) {
-        let closing: Vec<Instance> = {
-            let mut loaded = self.plugins.loaded.lock().unwrap();
-            let keys: Vec<_> = loaded.keys().filter(|(_, r)| r == root).cloned().collect();
-            keys.iter().filter_map(|k| loaded.remove(k)).collect()
-        };
+        let closing = self.plugins_stop(|(_, r), _| r == root);
         if !closing.is_empty() {
             drop(self.rt.spawn_blocking(move || {
                 for instance in closing.into_iter().filter(|i| i.wants("project-closed")) {
@@ -749,7 +850,9 @@ impl Shell {
     fn plugin_failed(&self, key: &(String, PathBuf), host: &AppHost, e: PluginError) -> String {
         let plugin = &key.0;
         tracing::warn!("plugin {plugin} : {e}");
-        self.plugins.loaded.lock().unwrap().retain(|(p, _), _| p != plugin);
+        self.plugins_stop(|(p, _), _| p == plugin);
+        // One that failed while it loaded is in no list.
+        host.end(plugin);
         self.plugins.failed.lock().unwrap().insert(plugin.clone(), e.to_string());
         let message = tr!("rs.app.plugins.the_plugin_stopped", plugin = plugin, e = e);
         append_log(&self.plugin_store().root().join(plugin).join("data"), &message);
@@ -825,6 +928,7 @@ impl Shell {
                     trusted,
                     context: Mutex::new(context.clone()),
                     scheduled: Arc::default(),
+                    ended: Mutex::default(),
                 });
                 let data = store.root().join(plugin).join("data");
                 // One that cannot load is stopped like one that failed: not tried again at each key.
@@ -840,6 +944,8 @@ impl Shell {
                     drop(running);
                     // What arrived while it activated.
                     host.wake(plugin);
+                } else {
+                    host.end(plugin);
                 }
                 instance
             }
@@ -1025,6 +1131,7 @@ mod tests {
     mod running {
         use super::super::{Change, Context, Instance};
         use crate::shell::Shell;
+        use absinthe_plugins::host::{Diagnostic, Host, Severity, StatusItem};
         use std::path::{Path, PathBuf};
         use std::sync::{Arc, Barrier};
         use std::time::{Duration, Instant};
@@ -1189,6 +1296,69 @@ mod tests {
             let (window, _actions) = project.plugin_window();
             assert!(shell.plugin_instance(&project, window, "a.a", true, &Context::default()).is_ok());
             assert!(loaded(&shell).is_empty());
+        }
+
+        fn item(id: &str) -> StatusItem {
+            StatusItem { id: id.into(), text: id.into(), tooltip: None, command: None }
+        }
+
+        fn problem() -> Vec<Diagnostic> {
+            vec![Diagnostic { start_line: 2, start_character: 0, end_line: 2, end_character: 4, severity: Severity::Error, message: "boom".into(), code: None }]
+        }
+
+        /// What an extension shows goes with its instance, and an instance that stopped shows nothing more.
+        #[test]
+        fn a_stopped_instance_leaves_no_status_item_nor_problem() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            plugin(data.path(), "b.b", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            let (window, _actions) = project.plugin_window();
+            let (_other, mut other_actions) = project.plugin_window();
+            let a = shell.plugin_instance(&project, window, "a.a", false, &Context::default()).unwrap();
+            let b = shell.plugin_instance(&project, window, "b.b", false, &Context::default()).unwrap();
+            let file = root.join("x.rs");
+            for (id, i) in [("a.a", &a), ("b.b", &b)] {
+                i.host.set_status(id, item("s")).unwrap();
+                i.host.publish_diagnostics(id, &file, problem());
+            }
+            assert!(matches!(other_actions.try_recv(), Ok(super::super::Action::Status)), "every window of the project is told");
+            let shown = || (shell.plugin_status(&root).into_iter().map(|(p, _)| p).collect::<Vec<_>>(), project.diagnostics_of(&file).iter().map(|d| d["source"].as_str().unwrap().to_string()).collect::<Vec<_>>());
+            assert!(until(|| shown().1.len() == 2));
+            assert_eq!(shown().0, ["a.a", "b.b"]);
+            assert_eq!(project.diagnostics_of(&file)[0]["severity"], 1);
+            assert!(project.diagnostics_of(&file)[0].get("code").is_none());
+
+            wait(shell.plugin_change(Some(&root), Change::Enable { id: "b.b".into(), enabled: false })).unwrap().unwrap();
+            assert!(until(|| shown() == (vec!["a.a".to_string()], vec!["a.a".to_string()])), "{:?}", shown());
+            // A call it was still in.
+            b.host.set_status("b.b", item("late")).unwrap();
+            b.host.publish_diagnostics("b.b", &file, problem());
+            a.host.clear_status("a.a", "s");
+            a.host.clear_diagnostics("a.a");
+            assert!(until(|| shown() == (vec![], vec![])), "{:?}", shown());
+
+            // It failed: everything it showed goes.
+            a.host.set_status("a.a", item("s")).unwrap();
+            crash(&shell, &project, window, "a.a");
+            assert!(shell.plugin_status(&root).is_empty());
+        }
+
+        #[test]
+        fn an_extension_shows_eight_status_items_at_most() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            let (window, _actions) = project.plugin_window();
+            let a = shell.plugin_instance(&project, window, "a.a", false, &Context::default()).unwrap();
+            for n in 0..8 {
+                a.host.set_status("a.a", item(&n.to_string())).unwrap();
+            }
+            assert!(a.host.set_status("a.a", item("8")).is_err());
+            a.host.set_status("a.a", item("7")).unwrap();
+            assert_eq!(shell.plugin_status(&root).len(), 8);
         }
 
         /// A delivery scheduled for an instance that was replaced meanwhile does nothing.

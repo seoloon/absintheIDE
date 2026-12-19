@@ -10,13 +10,14 @@ use absinthe_i18n::tr;
 use absinthe_plugins::manifest::CommandDecl;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::dock::{register_panel, DockPlacement, PanelId, PanelInfo};
-use gpui_kit::component::{v_flex, ActiveTheme as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::*;
 
 use super::{add, handle, Restoring, Workbench};
 use crate::plugins::PluginPanel;
 use crate::shell::plugins::Action;
 use crate::ui::menu::Entry;
+use crate::ui::Tipped as _;
 
 type Panels = Rc<RefCell<Vec<WeakEntity<PluginPanel>>>>;
 
@@ -108,6 +109,7 @@ impl Workbench {
                 })
                 .detach();
             }
+            Action::Status => cx.notify(),
             Action::Open { path, line, character } => self.open(path, Some((line, character)), window, cx),
             Action::Ask { plugin, message, buttons, answer } => {
                 use crate::ui::dialog::{Answer, Confirm, confirm};
@@ -125,7 +127,8 @@ impl Workbench {
             }
             Action::Prompt { plugin, title, placeholder, value, answer } => {
                 use crate::ui::dialog::{Prompt, prompt};
-                let asked = prompt(Prompt { title: format!("{title} · {plugin}"), placeholder: Some(placeholder), initial: value, confirm_label: tr!("rs.app.plugins.ok").into(), ..Default::default() }, window, cx);
+                // The extension first, in Absinthe's words: what it asks cannot pass for Absinthe's.
+                let asked = prompt(Prompt { title: plugin, body: Some(title), placeholder: Some(placeholder), initial: value, confirm_label: tr!("rs.app.plugins.ok").into(), ..Default::default() }, window, cx);
                 cx.spawn(async move |_, _| {
                     let _ = answer.send(asked.await.ok().flatten());
                 })
@@ -252,6 +255,36 @@ impl Workbench {
         let Some((plugin, command)) = find(&self.project.shell().plugins_merged(Some(&self.project.root)), id) else { return };
         let (file, selection) = self.plugin_context(window, cx);
         self.run_plugin_command(plugin, command, file, selection, window, cx);
+    }
+
+    /// The extensions' texts in the status bar. They shrink first: Absinthe's own items never leave the bar for them.
+    pub(super) fn plugin_status(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let items = self.project.shell().plugin_status(&self.project.root);
+        if items.is_empty() {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        Some(h_flex().min_w_0().flex_shrink_1().gap_1().overflow_hidden().children(items.into_iter().map(|(plugin, item)| {
+            let tip = match &item.tooltip {
+                Some(t) => format!("{t} · {plugin}"),
+                None => plugin.clone(),
+            };
+            let base = h_flex()
+                .id(SharedString::from(format!("status-plugin-{plugin}-{}", item.id)))
+                .h_6()
+                .px_2()
+                .min_w_0()
+                .items_center()
+                .rounded(px(6.))
+                .text_size(px(11.5))
+                .text_color(theme.muted_foreground)
+                .tip(crate::ui::Side::Top, tip, None::<&str>)
+                .child(div().truncate().child(item.text));
+            match item.command {
+                Some(id) => base.hover(|s| s.bg(theme.list_hover).text_color(theme.foreground)).on_click(cx.listener(move |w, _, window, cx| w.run_plugin(&id, window, cx))),
+                None => base,
+            }
+        })))
     }
 
     /// « Ouvrir le panneau … »: the one already open, or a new one in the centre.
