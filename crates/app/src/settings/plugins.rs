@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use absinthe_i18n::tr;
 use absinthe_plugins::contributions::Merged;
+use absinthe_plugins::manifest::{SettingDecl, SettingKind};
 use absinthe_plugins::media::Logo;
 use absinthe_plugins::resolve::Status;
 use gpui_kit::assets::IconName;
@@ -43,6 +44,8 @@ pub struct Plugins {
     search: Entity<InputState>,
     index_url: Entity<InputState>,
     index_key: Entity<InputState>,
+    /// The fields of the settings of the plugin whose page is shown: its id, the setting's, the field.
+    fields: Vec<(String, String, Entity<InputState>, Subscription)>,
     _subs: Vec<Subscription>,
 }
 
@@ -94,7 +97,7 @@ impl Plugins {
             Ok(i) => (i, None),
             Err(e) => (Vec::new(), Some(e)),
         };
-        let mut this = Self { shell, root, browse: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, at: None, journal: None, open: None, logos: HashMap::new(), sources: false, search, index_url, index_key, _subs: subs };
+        let mut this = Self { shell, root, browse: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, at: None, journal: None, open: None, logos: HashMap::new(), sources: false, search, index_url, index_key, fields: Vec::new(), _subs: subs };
         this.load();
         this
     }
@@ -139,6 +142,7 @@ impl Plugins {
 
     fn show(&mut self, open: Option<Open>, cx: &mut Context<Self>) {
         (self.open, self.journal) = (open, None);
+        self.fields.clear();
         cx.notify();
     }
 
@@ -151,6 +155,7 @@ impl Plugins {
             | Change::Revoke { id, .. }
             | Change::Grant { id, .. }
             | Change::ForgetProgram { id, .. }
+            | Change::Setting { id, .. }
             | Change::Rollback { id }
             | Change::Uninstall { id }
             | Change::Retry { id } => Some(id.clone()),
@@ -171,6 +176,72 @@ impl Plugins {
             })
             .unwrap_or(false)
         })
+    }
+
+    /// A field for each text or number setting of the plugin whose page is shown, saved by Enter or when left.
+    fn make_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Open::Installed(open)) = &self.open else { return self.fields.clear() };
+        let Some(p) = self.list.iter().find(|p| p.id == *open) else { return };
+        self.fields.retain(|(id, ..)| *id == p.id);
+        for (decl, value) in p.settings.iter().filter(|(s, _)| matches!(s.kind, SettingKind::String | SettingKind::Number)) {
+            if self.fields.iter().any(|(_, key, ..)| *key == decl.id) {
+                continue;
+            }
+            let field = cx.new(|cx| InputState::new(window, cx).default_value(value.clone()));
+            let (id, key) = (p.id.clone(), decl.id.clone());
+            let saved = cx.subscribe(&field, move |this: &mut Self, field, ev: &InputEvent, cx| match ev {
+                InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                    let value = field.read(cx).value().to_string();
+                    this.set(&id, &key, value, cx);
+                }
+                InputEvent::Change => cx.notify(),
+                _ => {}
+            });
+            self.fields.push((p.id.clone(), decl.id.clone(), field, saved));
+        }
+    }
+
+    /// Saves a setting of the plugin `id`, unless it is not of its type or did not change.
+    fn set(&mut self, id: &str, key: &str, value: String, cx: &mut Context<Self>) {
+        let Some((decl, now)) = self.list.iter().find(|p| p.id == id).and_then(|p| p.settings.iter().find(|(s, _)| s.id == key)) else { return };
+        let value = if decl.kind == SettingKind::Number { value.trim().to_string() } else { value };
+        if decl.accepts(&value) && value != *now {
+            self.change(Change::Setting { id: id.into(), key: key.into(), value }, cx).detach();
+        }
+    }
+
+    /// One setting of the plugin `id`, on its page.
+    fn setting(&self, id: &str, decl: &SettingDecl, value: &str, first: bool, cx: &mut Context<Self>) -> Div {
+        let french = absinthe_i18n::language() == "fr";
+        let words = |en: Option<&String>, fr: &Option<String>| fr.as_ref().filter(|_| french).or(en).cloned();
+        let label = words(Some(&decl.title), &decl.title_fr).unwrap_or_default();
+        let hint = words(decl.description.as_ref(), &decl.description_fr).map(SharedString::from);
+        let name = SharedString::from(format!("pl-setting-{id}-{}", decl.id));
+        let (id, key) = (id.to_string(), decl.id.clone());
+        let mut wrong = false;
+        let control = match decl.kind {
+            SettingKind::Bool => {
+                let on = value == "true";
+                switch(name, on, cx).on_click(cx.listener(move |this, _, _, cx| this.set(&id, &key, (!on).to_string(), cx))).into_any_element()
+            }
+            SettingKind::Choice => {
+                let (choices, this) = (decl.choices.clone(), cx.weak_entity());
+                let items = move |_: &mut Window, _: &mut App| {
+                    let pick = |choice: &String| {
+                        let (this, id, key, choice) = (this.clone(), id.clone(), key.clone(), choice.clone());
+                        Entry::item(choice.clone(), move |_, cx| drop(this.update(cx, |this, cx| this.set(&id, &key, choice.clone(), cx))))
+                    };
+                    choices.iter().map(pick).collect::<Vec<_>>()
+                };
+                menu::dropdown(select(name, value.to_string(), cx), false, items).into_any_element()
+            }
+            SettingKind::String | SettingKind::Number => {
+                let Some((.., field, _)) = self.fields.iter().find(|(p, k, ..)| *p == id && *k == key) else { return div() };
+                wrong = !decl.accepts(field.read(cx).value().trim());
+                input(field, cx).into_any_element()
+            }
+        };
+        v_flex().child(super::row(label, hint, control, first, cx)).when(wrong, |s| s.child(danger(tr!("rs.app.plugins.not_a_number"), cx)))
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -380,6 +451,12 @@ fn input(state: &Entity<InputState>, cx: &App) -> Div {
         .px_2()
         .text_size(px(13.))
         .child(Input::new(state).appearance(false).px_0())
+}
+
+/// What opens a list of choices: the one chosen, and an arrow.
+fn select(id: impl Into<ElementId>, label: String, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    h_flex().id(id).h(px(30.)).items_center().gap_1().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).px_2().text_size(px(13.)).child(label).child(icon(IconName::ChevronDown, 14.).text_color(theme.muted_foreground))
 }
 
 /// A 12 px line, muted.
@@ -599,6 +676,10 @@ impl Plugins {
                 )
             })
             .child(permissions.w_full())
+            .when(!p.settings.is_empty(), |s| {
+                let rows: Vec<Div> = p.settings.iter().enumerate().map(|(n, (decl, value))| self.setting(&p.id, decl, value, n == 0, cx)).collect();
+                s.child(v_flex().w_full().child(title(tr!("rs.app.plugins.settings"))).children(rows))
+            })
             .children(keys.iter().filter(|k| k.plugin == p.id).map(|k| note(format!("{} : {} {}", k.combo.label(), k.command, tr!("pluginsPanel.editable_as", command = k.command.as_str())), cx)))
             .children(readme(&p.readme, &p.id, cx))
     }
@@ -637,7 +718,6 @@ impl Plugins {
     }
 
     fn installed(&mut self, query: &str, cx: &mut Context<Self>) -> Div {
-        let theme = cx.theme().clone();
         let merged = self.shell.plugins_merged(self.root.as_deref());
         let (_, key_problems) = crate::plugins::bindings(&merged, &crate::plugins::user_keybindings(self.shell.store.data_dir()));
         let list = std::mem::take(&mut self.list);
@@ -671,7 +751,7 @@ impl Plugins {
                 };
                 std::iter::once(pick(None, tr!("pluginsPanel.none").into())).chain(themes.iter().map(|t| pick(Some(t.0.clone()), t.1.clone()))).collect::<Vec<_>>()
             };
-            let trigger = h_flex().id("pl-theme").h(px(30.)).items_center().gap_1().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).px_2().child(theme_label).child(icon(IconName::ChevronDown, 14.).text_color(theme.muted_foreground));
+            let trigger = select("pl-theme", theme_label, cx);
             h_flex().pb_2().items_center().gap_3().text_size(px(13.)).child(tr!("pluginsPanel.plugin_theme")).child(menu::dropdown(trigger, false, items))
         });
         v_flex()
@@ -833,7 +913,8 @@ impl Plugins {
 }
 
 impl Render for Plugins {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.make_fields(window, cx);
         let page = self.page(cx);
         // In a list, what failed for a plugin shows on its row.
         let error = self.error.clone().filter(|_| page.is_some() || self.at.is_none());

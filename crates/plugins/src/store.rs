@@ -382,13 +382,9 @@ impl Store {
         })
     }
 
-    /// `None`: back to the default.
-    pub fn set_setting(&self, id: &str, key: &str, value: Option<String>) -> Result<(), String> {
+    pub fn set_setting(&self, id: &str, key: &str, value: String) -> Result<(), String> {
         self.change(id, |s| {
-            match value {
-                Some(v) => s.settings.insert(key.to_string(), v),
-                None => s.settings.remove(key),
-            };
+            s.settings.insert(key.to_string(), value);
             Ok(())
         })
     }

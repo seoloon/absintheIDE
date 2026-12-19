@@ -370,7 +370,7 @@ impl Shell {
         if memory::reconfigures(&before, &after) {
             self.apply_to_servers(&after);
         }
-        self.plugins_settings_changed();
+        self.plugins_settings_changed(None);
         after
     }
 

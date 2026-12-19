@@ -26,7 +26,7 @@ fn wasm() -> &'static Path {
 #[derive(Default)]
 struct Fake {
     root: Option<PathBuf>,
-    trusted: bool,
+    trusted: std::sync::atomic::AtomicBool,
     panels: Mutex<Vec<String>>,
     wakes: AtomicU32,
     picked: Mutex<Vec<PathBuf>>,
@@ -41,7 +41,7 @@ struct Fake {
 
 impl Fake {
     fn new(root: Option<PathBuf>, trusted: bool) -> Self {
-        Fake { root, trusted, ..Fake::default() }
+        Fake { root, trusted: trusted.into(), ..Fake::default() }
     }
 }
 
@@ -50,7 +50,7 @@ impl Host for Fake {
         self.root.clone()
     }
     fn trusted(&self) -> bool {
-        self.trusted
+        self.trusted.load(Ordering::Relaxed)
     }
     fn post_to_panel(&self, _plugin: &str, panel: &str, message: &str) {
         self.panels.lock().unwrap().push(format!("{panel}: {message}"));
@@ -930,6 +930,11 @@ fn a_plugin_types_only_in_its_own_terminals() {
     // The user closed one: its place is free.
     host.terminals.lock().unwrap().retain(|t| *t != id);
     p.run_command("term", "cargo").unwrap().unwrap();
-    let mut p = load_with(&e, Permissions { terminal: true, ..processes(&["cargo"]) }, fake(&e, false));
-    assert!(p.run_command("term", "cargo").unwrap().unwrap_err().contains("Denied"), "restricted mode");
+    // The project is no longer trusted: neither the terminals already open nor new ones.
+    host.trusted.store(false, Ordering::Relaxed);
+    let sent = host.sent.lock().unwrap().len();
+    for (command, args) in [("type", "hi"), ("term", "cargo")] {
+        assert!(p.run_command(command, args).unwrap().unwrap_err().contains("Denied"), "{command}");
+    }
+    assert_eq!(host.sent.lock().unwrap().len(), sent);
 }

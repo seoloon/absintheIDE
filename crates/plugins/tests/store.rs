@@ -177,9 +177,7 @@ fn a_setting_survives_an_update() {
     let t = tempfile::tempdir().unwrap();
     let store = Store::new(t.path().join("plugins"));
     installed_with(t.path(), &store, "v1", "1.0.0", "", &[]);
-    store.set_setting("a.b", "port", Some("8080".into())).unwrap();
+    store.set_setting("a.b", "port", "8080".into()).unwrap();
     installed_with(t.path(), &store, "v2", "2.0.0", "", &[]);
     assert_eq!(store.list()[0].settings["port"], "8080");
-    store.set_setting("a.b", "port", None).unwrap();
-    assert!(store.list()[0].settings.is_empty());
 }

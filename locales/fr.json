@@ -1521,6 +1521,8 @@
   "rs.app.plugins.message_too_large": "message trop gros",
   "rs.app.plugins.no_permission": "Ne demande aucune permission.",
   "rs.app.plugins.ok": "OK",
+  "rs.app.plugins.settings": "Réglages",
+  "rs.app.plugins.not_a_number": "Un nombre est attendu",
   "rs.app.plugins.too_many_status_items": "{n} éléments au plus dans la barre d'état",
   "rs.app.plugins.no_project": "aucun projet",
   "rs.app.plugins.open": "Ouvrir",

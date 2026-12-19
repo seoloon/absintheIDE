@@ -762,6 +762,8 @@ impl wit::absinthe::plugin::host::Host for State {
     fn terminal_send(&mut self, id: u32, text: String) -> Result<(), Error> {
         let granted = self.granted.allows_terminal();
         self.need(granted, "terminal")?;
+        let trusted = self.host.trusted();
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
         if !self.terminals.contains(&id) || !self.host.terminal_running(id) {
             return Err(failed(tr!("rs.plugins.host.no_such_terminal", id = id)));
         }

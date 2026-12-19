@@ -14,7 +14,7 @@ use absinthe_plugins::contributions::{merge, Merged, Problem};
 use absinthe_plugins::host::{append_log, Diagnostic, Host, Plugin, PluginError, Runtime, Severity, StatusItem, TextEdit};
 use absinthe_plugins::index::{self, Index};
 use absinthe_plugins::inbox::Inbox;
-use absinthe_plugins::manifest::{is_id, wanted, CommandDecl, Manifest, API_VERSION};
+use absinthe_plugins::manifest::{is_id, wanted, CommandDecl, Manifest, SettingDecl, API_VERSION};
 use absinthe_plugins::resolve::{resolve, Status};
 use absinthe_plugins::store::{Installed, Plan, Store};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
@@ -111,6 +111,8 @@ pub struct PluginInfo {
     pub full: bool,
     /// Programs the user picked for it: it may start them.
     pub programs: Vec<String>,
+    /// Its own settings, with their value now.
+    pub settings: Vec<(SettingDecl, String)>,
     pub status: Status,
     pub theme: bool,
 }
@@ -139,6 +141,8 @@ pub enum Change {
     Grant { id: String, permission: String },
     /// A program picked for it, taken back.
     ForgetProgram { id: String, path: String },
+    /// One of its own settings (`SettingDecl`): it keeps running.
+    Setting { id: String, key: String, value: String },
     Rollback { id: String },
     Uninstall { id: String },
     Retry { id: String },
@@ -384,8 +388,9 @@ impl Host for AppHost {
         Some(self.root.clone())
     }
 
+    /// Read again at each call: an instance stopped by a change of trust may still be in one.
     fn trusted(&self) -> bool {
-        self.trusted
+        self.trusted && self.shell.trust.lock().unwrap().is_trusted(&self.root)
     }
 
     fn log(&self, plugin: &str, message: &str) {
@@ -689,6 +694,7 @@ impl Shell {
                 refused: i.refused(),
                 full: i.manifest.permissions.full,
                 programs: i.programs.iter().cloned().collect(),
+                settings: i.manifest.settings.iter().filter_map(|s| Some((s.clone(), i.manifest.setting_value(&i.settings, &s.id)?))).collect(),
                 status: status[&i.manifest.id].clone(),
                 theme: i.manifest.is_theme(),
             })
@@ -822,11 +828,18 @@ impl Shell {
         let (this, project) = (self.clone(), project_key(project));
         self.spawn(async move {
             let store = this.plugin_store();
+            if let Change::Setting { id, key, value } = change {
+                let saved = id.clone();
+                tokio::task::spawn_blocking(move || store.set_setting(&saved, &key, value)).await.map_err(|e| e.to_string())??;
+                this.plugins_settings_changed(Some(&id));
+                return Ok(());
+            }
             // Dependents turned off with it stop too (`plugins_changed`); those turned on start when needed.
             let only = match &change {
                 Change::Revoke { id, .. } | Change::Grant { id, .. } | Change::ForgetProgram { id, .. } | Change::Rollback { id } | Change::Retry { id } => Some(id.clone()),
                 Change::Enable { id, .. } | Change::EnableHere { id, .. } | Change::Uninstall { id } => Some(id.clone()),
                 Change::Install { source, .. } => store.plan(source).ok().map(|p| p.id),
+                Change::Setting { .. } => unreachable!("saved above"),
             };
             this.plugins_changed(only.as_deref());
             if let Change::Retry { id } = &change {
@@ -850,7 +863,7 @@ impl Shell {
                 Change::ForgetProgram { id, path } => store.remove_program(&id, &path),
                 Change::Rollback { id } => store.rollback(&id),
                 Change::Uninstall { id } => store.uninstall(&id, true),
-                Change::Retry { .. } => Ok(()),
+                Change::Retry { .. } | Change::Setting { .. } => Ok(()),
             })
             .await
             .map_err(|e| e.to_string())?;
@@ -881,9 +894,10 @@ impl Shell {
         message
     }
 
-    /// Settings changed: the running plugins that asked are told.
-    pub fn plugins_settings_changed(&self) {
-        for instance in self.plugins.loaded.lock().unwrap().values().filter(|i| i.wants("settings-changed")) {
+    /// Absinthe's settings changed: the running plugins that asked are told. Those of the plugin `only`: it is.
+    pub fn plugins_settings_changed(&self, only: Option<&str>) {
+        let loaded = self.plugins.loaded.lock().unwrap();
+        for (_, instance) in loaded.iter().filter(|((plugin, _), i)| only.map_or_else(|| i.wants("settings-changed"), |o| o == plugin)) {
             instance.inbox.event("settings-changed", "");
         }
     }
@@ -1302,9 +1316,11 @@ mod tests {
             let project = shell.open_project(root.clone());
             project.trust(false);
             let (window, _actions) = project.plugin_window();
-            shell.plugin_instance(&project, window, "a.a", true, &Context::default()).unwrap();
+            let a = shell.plugin_instance(&project, window, "a.a", true, &Context::default()).unwrap();
+            assert!(a.host.trusted());
             shell.change_trust(&root, false).unwrap();
             assert!(loaded(&shell).is_empty());
+            assert!(!a.host.trusted(), "a call it was still in starts nothing more");
         }
 
         /// Loaded with a trust the project no longer has (it changed during the load): it serves the call, then stops.
@@ -1325,6 +1341,43 @@ mod tests {
 
         fn problem() -> Vec<Diagnostic> {
             vec![Diagnostic { start_line: 2, start_character: 0, end_line: 2, end_character: 4, severity: Severity::Error, message: "boom".into(), code: None }]
+        }
+
+        /// A setting of the extension itself: it keeps running, is told, and its page shows the new value.
+        #[test]
+        fn a_setting_change_keeps_the_plugin_running() {
+            let (data, _dir, root) = setup();
+            plugin(data.path(), "a.a", "", None);
+            plugin(data.path(), "b.b", "\"*\"", None);
+            let manifest = data.path().join("sources/a.a/absinthe-plugin.toml");
+            let declared = std::fs::read_to_string(&manifest).unwrap() + "[[setting]]\nid=\"port\"\ntype=\"number\"\ndefault=3\ntitle=\"Port\"\n";
+            std::fs::write(&manifest, declared).unwrap();
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            let (window, mut actions) = project.plugin_window();
+            let a = shell.plugin_instance(&project, window, "a.a", false, &Context::default()).unwrap();
+            shell.plugin_instance(&project, window, "b.b", false, &Context::default()).unwrap();
+            let value = || shell.plugins_list(Some(&root)).into_iter().find(|p| p.id == "a.a").unwrap().settings[0].1.clone();
+            assert_eq!((value().as_str(), a.host.setting("a.a", "port").as_deref()), ("3", Some("3")));
+            wait(shell.plugin_change(Some(&root), Change::Setting { id: "a.a".into(), key: "port".into(), value: "8080".into() })).unwrap().unwrap();
+            assert_eq!((value().as_str(), a.host.setting("a.a", "port").as_deref()), ("8080", Some("8080")));
+            assert!(Arc::ptr_eq(&a, &running(&shell, "a.a", &root).unwrap()));
+            let told = std::cell::RefCell::new(Vec::new());
+            let actions = std::cell::RefCell::new(&mut actions);
+            let told_now = || {
+                while let Ok(action) = actions.borrow_mut().try_recv() {
+                    if let super::super::Action::Panel { plugin, message, .. } = action
+                        && message.starts_with("settings-changed")
+                    {
+                        told.borrow_mut().push(format!("{plugin} {message}"));
+                    }
+                }
+                !told.borrow().is_empty()
+            };
+            assert!(until(told_now));
+            std::thread::sleep(Duration::from_millis(200));
+            told_now();
+            assert_eq!(*told.borrow(), ["a.a settings-changed "], "only the extension whose setting it is");
         }
 
         /// What an extension shows goes with its instance, and an instance that stopped shows nothing more.

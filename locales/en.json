@@ -1521,6 +1521,8 @@
   "rs.app.plugins.message_too_large": "message too large",
   "rs.app.plugins.no_permission": "Asks for no permission.",
   "rs.app.plugins.ok": "OK",
+  "rs.app.plugins.settings": "Settings",
+  "rs.app.plugins.not_a_number": "A number is expected",
   "rs.app.plugins.too_many_status_items": "{n} status bar items at most",
   "rs.app.plugins.no_project": "no project",
   "rs.app.plugins.open": "Open",
