@@ -34,6 +34,8 @@ const MEMORY: usize = 256 << 20;
 const FILE: u64 = 20 << 20;
 const OUTPUT: u64 = 1 << 20;
 const TIMERS: usize = 64;
+/// Terminals of one instance open at once.
+const TERMINALS: usize = 16;
 /// Problems of one file.
 const DIAGNOSTICS: usize = 1000;
 
@@ -105,6 +107,20 @@ pub trait Host: Send + Sync {
     /// `path`: an existing file of the project. Positions start at 0.
     fn open_file(&self, _plugin: &str, _path: &Path, _line: u32, _character: u32) -> Result<(), String> {
         Err(tr!("rs.plugins.host.no_project").into())
+    }
+    fn git_program(&self) -> Option<PathBuf> {
+        find_program("git")
+    }
+    /// `open_terminal` that answers with the terminal's id once the line is typed. Blocking.
+    fn terminal_open(&self, _plugin: &str, _program: &str, _args: &[String]) -> Result<u32, String> {
+        Err(tr!("rs.plugins.host.terminal_unavailable").into())
+    }
+    /// Whether the user has not closed it.
+    fn terminal_running(&self, _terminal: u32) -> bool {
+        false
+    }
+    fn terminal_send(&self, _terminal: u32, _text: &str) -> Result<(), String> {
+        Err(tr!("rs.plugins.host.terminal_unavailable").into())
     }
     /// `path`: a file of the project; replaces what the plugin said about it, an empty `list` clears it.
     fn publish_diagnostics(&self, _plugin: &str, _path: &Path, _list: Vec<Diagnostic>) {}
@@ -195,6 +211,8 @@ struct State {
     timers: Timers,
     programs: Programs,
     sockets: Sockets,
+    /// Opened by this instance (`terminal-open`): it types in no other.
+    terminals: Vec<u32>,
     /// A command or a panel's message is running: the user acted, a file dialog may open.
     asked: bool,
 }
@@ -459,6 +477,64 @@ impl State {
         }
     }
 
+    /// Runs `command` to its end, `timeout_ms` at most; what it wrote, `OUTPUT` at most.
+    fn execute(&mut self, mut command: std::process::Command, timeout_ms: u32) -> Result<Output, Error> {
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
+        let mut child = command.spawn().map_err(failed)?;
+        // Windows: the programs it starts end with it (they would keep its output open).
+        #[cfg(windows)]
+        let job = {
+            use std::os::windows::io::AsRawHandle;
+            absinthe_core::process::KillOnClose::holding(child.as_raw_handle())
+        };
+        // Drained on their own threads: a full pipe would block the program.
+        let drain = |r: Option<Box<dyn std::io::Read + Send>>| {
+            let (send, receive) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut kept = Vec::new();
+                if let Some(mut r) = r {
+                    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut r, OUTPUT), &mut kept);
+                    let _ = send.send(String::from_utf8_lossy(&kept).into_owned());
+                    let _ = std::io::copy(&mut r, &mut std::io::sink());
+                }
+            });
+            receive
+        };
+        let stdout = drain(child.stdout.take().map(|s| Box::new(s) as _));
+        let stderr = drain(child.stderr.take().map(|s| Box::new(s) as _));
+        self.waiting(|_| {
+            let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms.min(600_000)));
+            let status = loop {
+                if let Some(status) = child.try_wait().map_err(failed)? {
+                    break Some(status);
+                }
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            #[cfg(windows)]
+            if let Some(job) = &job {
+                job.terminate();
+            }
+            let status = status.ok_or_else(|| failed(tr!("rs.plugins.host.timed_out")))?;
+            // Elsewhere a program left behind may hold the pipe: its output is not waited for beyond this.
+            let read = |r: std::sync::mpsc::Receiver<String>| r.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+            Ok(Output { code: status.code(), stdout: read(stdout), stderr: read(stderr) })
+        })
+    }
+
+    fn may_open_terminal(&mut self, program: &str) -> Result<(), Error> {
+        let granted = self.granted.allows_process(program);
+        self.need(granted, &format!("process:{program}"))?;
+        let trusted = self.host.trusted();
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))
+    }
+
     /// An existing file of the project, named but not read by the plugin; a link cannot lead out of it.
     fn file_of_project(&mut self, path: &str) -> Result<PathBuf, Error> {
         let file = self.named_in_project(path)?;
@@ -620,10 +696,7 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn open_terminal(&mut self, program: String, args: Vec<String>) -> Result<(), Error> {
-        let granted = self.granted.allows_process(&program);
-        self.need(granted, &format!("process:{program}"))?;
-        let trusted = self.host.trusted();
-        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
+        self.may_open_terminal(&program)?;
         self.host.open_terminal(&program, &args).map_err(failed)
     }
 
@@ -657,53 +730,45 @@ impl wit::absinthe::plugin::host::Host for State {
         let exe = if self.granted.full && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
         let exe = exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
         let mut command = std::process::Command::new(exe);
-        command.args(args).current_dir(root).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = command.spawn().map_err(failed)?;
-        // Windows: the programs it starts end with it (they would keep its output open).
-        #[cfg(windows)]
-        let job = {
-            use std::os::windows::io::AsRawHandle;
-            absinthe_core::process::KillOnClose::holding(child.as_raw_handle())
-        };
-        // Drained on their own threads: a full pipe would block the program.
-        let drain = |r: Option<Box<dyn std::io::Read + Send>>| {
-            let (send, receive) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let mut kept = Vec::new();
-                if let Some(mut r) = r {
-                    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut r, OUTPUT), &mut kept);
-                    let _ = send.send(String::from_utf8_lossy(&kept).into_owned());
-                    let _ = std::io::copy(&mut r, &mut std::io::sink());
-                }
-            });
-            receive
-        };
-        let stdout = drain(child.stdout.take().map(|s| Box::new(s) as _));
-        let stderr = drain(child.stderr.take().map(|s| Box::new(s) as _));
-        self.waiting(|_| {
-            let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms.min(600_000)));
-            let status = loop {
-                if let Some(status) = child.try_wait().map_err(failed)? {
-                    break Some(status);
-                }
-                if Instant::now() > deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            };
-            #[cfg(windows)]
-            if let Some(job) = &job {
-                job.terminate();
-            }
-            let status = status.ok_or_else(|| failed(tr!("rs.plugins.host.timed_out")))?;
-            // Elsewhere a program left behind may hold the pipe: its output is not waited for beyond this.
-            let read = |r: std::sync::mpsc::Receiver<String>| r.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
-            Ok(Output { code: status.code(), stdout: read(stdout), stderr: read(stderr) })
-        })
+        command.args(args).current_dir(root);
+        self.execute(command, timeout_ms)
+    }
+
+    fn git(&mut self, args: Vec<String>, timeout_ms: u32) -> Result<Output, Error> {
+        let granted = self.granted.allows_git();
+        self.need(granted, "git")?;
+        let trusted = self.host.trusted();
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
+        let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
+        let git = self.waiting(|s| s.host.git_program()).ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = "git")))?;
+        let mut command = std::process::Command::new(git);
+        // Never a prompt or an editor nobody sees.
+        command.args(args).current_dir(root).envs([("GIT_TERMINAL_PROMPT", "0"), ("GIT_PAGER", "cat"), ("GIT_EDITOR", "true"), ("GIT_SEQUENCE_EDITOR", "true")]);
+        self.execute(command, timeout_ms)
+    }
+
+    fn terminal_open(&mut self, program: String, args: Vec<String>) -> Result<u32, Error> {
+        self.may_open_terminal(&program)?;
+        let host = self.host.clone();
+        self.terminals.retain(|t| host.terminal_running(*t));
+        if self.terminals.len() >= TERMINALS {
+            return Err(failed(tr!("rs.plugins.host.too_many_terminals", n = TERMINALS)));
+        }
+        let id = self.waiting(|s| s.host.terminal_open(&s.plugin, &program, &args)).map_err(failed)?;
+        self.terminals.push(id);
+        Ok(id)
+    }
+
+    fn terminal_send(&mut self, id: u32, text: String) -> Result<(), Error> {
+        let granted = self.granted.allows_terminal();
+        self.need(granted, "terminal")?;
+        if !self.terminals.contains(&id) || !self.host.terminal_running(id) {
+            return Err(failed(tr!("rs.plugins.host.no_such_terminal", id = id)));
+        }
+        if text.len() > 64 << 10 {
+            return Err(failed(tr!("rs.plugins.host.text_too_long")));
+        }
+        self.waiting(|s| s.host.terminal_send(id, &text)).map_err(failed)
     }
 
     fn fetch(&mut self, req: Request) -> Result<Response, Error> {
@@ -908,6 +973,7 @@ impl Runtime {
             timers: Timers::default(),
             programs: Programs::default(),
             sockets: Sockets::default(),
+            terminals: Vec::new(),
             asked: false,
         };
         let mut store = Store::new(&self.engine, state);

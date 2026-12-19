@@ -7,7 +7,7 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use absinthe_core::ids::WorkspaceId;
+use absinthe_core::ids::{TermId, WorkspaceId};
 use absinthe_i18n::tr;
 use absinthe_plugins::media::{self, Logo};
 use absinthe_plugins::contributions::{merge, Merged, Problem};
@@ -57,8 +57,8 @@ pub enum Action {
     /// At most two buttons; none: « OK ». `answer` gets the button's index, `None` when closed.
     Ask { plugin: String, message: String, buttons: Vec<String>, answer: SyncSender<Option<u32>> },
     Prompt { plugin: String, title: String, placeholder: String, value: String, answer: SyncSender<Option<String>> },
-    /// A line typed in a new terminal at the project's root.
-    Terminal { line: String },
+    /// A line typed in a new terminal at the project's root; `opened` gets its id once the line is typed.
+    Terminal { line: String, opened: Option<SyncSender<TermId>> },
     /// The user chooses a program file for the plugin; `None` when they cancel.
     PickProgram { plugin: String, title: String, answer: SyncSender<Option<PathBuf>> },
 }
@@ -417,8 +417,29 @@ impl Host for AppHost {
 
     fn open_terminal(&self, program: &str, args: &[String]) -> Result<(), String> {
         let argv: Vec<String> = std::iter::once(program.to_string()).chain(args.iter().cloned()).collect();
-        self.emit(Action::Terminal { line: terminal_line(&argv)? });
+        self.emit(Action::Terminal { line: terminal_line(&argv)?, opened: None });
         Ok(())
+    }
+
+    fn git_program(&self) -> Option<PathBuf> {
+        futures::executor::block_on(self.shell.locate_git())?.ok().map(|l| l.program)
+    }
+
+    fn terminal_open(&self, _plugin: &str, program: &str, args: &[String]) -> Result<u32, String> {
+        let argv: Vec<String> = std::iter::once(program.to_string()).chain(args.iter().cloned()).collect();
+        let (opened, wait) = std::sync::mpsc::sync_channel(1);
+        self.emit(Action::Terminal { line: terminal_line(&argv)?, opened: Some(opened) });
+        // The shell has 15 s to be ready (`open_typed`). No answer: it did not open, and the user was told why.
+        wait.recv_timeout(Duration::from_secs(20)).map(|id| id.0).map_err(|_| tr!("rs.plugins.host.terminal_unavailable").into())
+    }
+
+    fn terminal_running(&self, terminal: u32) -> bool {
+        self.shell.terminals.bytes(TermId(terminal)).is_ok()
+    }
+
+    fn terminal_send(&self, terminal: u32, text: &str) -> Result<(), String> {
+        // The Enter key is a carriage return.
+        self.shell.terminals.write(TermId(terminal), text.replace("\r\n", "\r").replace('\n', "\r").as_bytes())
     }
 
     fn pick(&self, plugin: &str, title: &str, items: &[String]) -> Option<u32> {

@@ -116,6 +116,13 @@ impl Guest for Plugin {
                 show(host::publish_diagnostics(path, &vec![one; n.parse().unwrap_or(1)]))
             }
             "undiag" => show(host::clear_diagnostics()),
+            "git" => show(host::git(&args.split(' ').map(String::from).collect::<Vec<_>>(), 10_000).map(|o| o.stdout)),
+            "term" => {
+                let id = host::terminal_open(&args, &["--version".into()]).map_err(|e| format!("{e:?}"))?;
+                let _ = host::storage_set("term", Some(&id.to_string()));
+                Ok(id.to_string())
+            }
+            "type" => show(host::terminal_send(host::storage_get("term").and_then(|t| t.parse().ok()).unwrap_or(u32::MAX), &args)),
             "send" => show(host::send(sock(), args.as_bytes())),
             "close" => show(host::close(sock())),
             other => Err(format!("unknown command {other}")),

@@ -34,6 +34,8 @@ struct Fake {
     opened: Mutex<Vec<(PathBuf, u32, u32)>>,
     asked: Mutex<Vec<String>>,
     status: Mutex<Vec<StatusItem>>,
+    terminals: Mutex<Vec<u32>>,
+    sent: Mutex<Vec<(u32, String)>>,
     diagnostics: Mutex<Vec<(PathBuf, Vec<Diagnostic>)>>,
 }
 
@@ -71,6 +73,20 @@ impl Host for Fake {
     }
     fn open_file(&self, _plugin: &str, path: &Path, line: u32, character: u32) -> Result<(), String> {
         self.opened.lock().unwrap().push((path.to_path_buf(), line, character));
+        Ok(())
+    }
+    /// Ids from 41.
+    fn terminal_open(&self, _plugin: &str, _program: &str, _args: &[String]) -> Result<u32, String> {
+        let mut all = self.terminals.lock().unwrap();
+        let id = all.last().map_or(41, |t| t + 1);
+        all.push(id);
+        Ok(id)
+    }
+    fn terminal_running(&self, terminal: u32) -> bool {
+        self.terminals.lock().unwrap().contains(&terminal)
+    }
+    fn terminal_send(&self, terminal: u32, text: &str) -> Result<(), String> {
+        self.sent.lock().unwrap().push((terminal, text.into()));
         Ok(())
     }
     fn set_status(&self, _plugin: &str, item: StatusItem) -> Result<(), String> {
@@ -873,4 +889,47 @@ fn open_file_does_not_follow_a_link_out_of_the_project() {
     let got = p.run_command("open", "link/key.txt 0 0").unwrap();
     assert!(got.clone().is_err_and(|e| e.contains("Denied")), "{got:?}");
     assert!(host.opened.lock().unwrap().is_empty());
+}
+
+#[test]
+fn git_needs_its_permission_and_a_trusted_project() {
+    let e = env();
+    let git = || Permissions { git: true, ..Permissions::default() };
+    let refused = |p: &mut Plugin| p.run_command("git", "--version").unwrap().unwrap_err();
+    assert!(refused(&mut load(&e, processes(&["git"]))).contains("Denied(\"git\")"));
+    assert!(refused(&mut load_in(&e, git(), false)).contains("Denied"));
+    if std::process::Command::new("git").arg("--version").output().is_err() {
+        eprintln!("git is not on the PATH: not run");
+        return;
+    }
+    let mut p = load(&e, git());
+    assert!(p.run_command("git", "--version").unwrap().unwrap().contains("git version"));
+    p.run_command("git", "init -q").unwrap().unwrap();
+    assert!(e.dir.path().join("project/.git").is_dir(), "runs at the project's root");
+}
+
+#[test]
+fn a_plugin_types_only_in_its_own_terminals() {
+    let e = env();
+    let host = fake(&e, true);
+    let mut p = load_with(&e, processes(&["cargo"]), host.clone());
+    p.run_command("term", "cargo").unwrap().unwrap();
+    assert!(p.run_command("type", "hi").unwrap().unwrap_err().contains("Denied(\"terminal\")"));
+    assert!(p.run_command("term", "other").unwrap().unwrap_err().contains("Denied"));
+    // A new instance: the terminals of the one before are not its own, whatever the id it kept.
+    let mut p = load_with(&e, Permissions { terminal: true, ..processes(&["cargo"]) }, host.clone());
+    assert!(p.run_command("type", "hi").unwrap().unwrap_err().contains("Failed"));
+    assert!(host.sent.lock().unwrap().is_empty());
+    let id: u32 = p.run_command("term", "cargo").unwrap().unwrap().parse().unwrap();
+    p.run_command("type", "hi").unwrap().unwrap();
+    assert_eq!(*host.sent.lock().unwrap(), [(id, "hi".to_string())]);
+    for _ in 1..16 {
+        p.run_command("term", "cargo").unwrap().unwrap();
+    }
+    assert!(p.run_command("term", "cargo").unwrap().unwrap_err().contains("16"));
+    // The user closed one: its place is free.
+    host.terminals.lock().unwrap().retain(|t| *t != id);
+    p.run_command("term", "cargo").unwrap().unwrap();
+    let mut p = load_with(&e, Permissions { terminal: true, ..processes(&["cargo"]) }, fake(&e, false));
+    assert!(p.run_command("term", "cargo").unwrap().unwrap_err().contains("Denied"), "restricted mode");
 }

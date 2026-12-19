@@ -96,9 +96,9 @@ impl Workbench {
                     p.update(cx, |p, cx| p.show(&message, window, cx));
                 }
             }
-            Action::Terminal { line } => {
+            Action::Terminal { line, opened } => {
                 let root = self.project.root.clone();
-                self.typed_terminal(&root, line, window, cx);
+                self.typed_terminal_told(&root, line, opened, window, cx);
             }
             Action::Pick { plugin, title, items, answer } => {
                 let items = items.into_iter().enumerate().map(|(i, label)| crate::ui::picker::PickItem::new(i.to_string(), label, None)).collect();

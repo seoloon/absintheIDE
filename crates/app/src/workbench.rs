@@ -1692,7 +1692,12 @@ impl Workbench {
 
     /// A new terminal in `cwd` where `line` is typed (the dependency managers' commands), shown at the bottom.
     pub(crate) fn typed_terminal(&mut self, cwd: &Path, line: String, window: &mut Window, cx: &mut Context<Self>) {
-        match TerminalPanel::open_typed(&self.project, cwd, line, cx) {
+        self.typed_terminal_told(cwd, line, None, window, cx);
+    }
+
+    /// `typed` gets the terminal's id once the line is typed.
+    fn typed_terminal_told(&mut self, cwd: &Path, line: String, typed: Option<std::sync::mpsc::SyncSender<absinthe_core::ids::TermId>>, window: &mut Window, cx: &mut Context<Self>) {
+        match TerminalPanel::open_typed(&self.project, cwd, line, typed, cx) {
             Ok(panel) => add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx),
             Err(e) => crate::ui::dialog::fail(e, window, cx),
         }

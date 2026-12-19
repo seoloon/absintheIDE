@@ -89,6 +89,13 @@ interface host {
   /// of the plugin's own (`<plugin>.<name>`), runs on a click.
   set-status: func(id: string, text: string, tooltip: option<string>, command: option<string>) -> result<_, error>;
   clear-status: func(id: string) -> result<_, error>;
+
+  /// 1.2. `git`, in a trusted project: the git Absinthe uses, at the project's root. It asks nothing (no prompt, no editor).
+  git: func(args: list<string>, timeout-ms: u32) -> result<output, error>;
+  /// 1.2. `open-terminal` that answers once the command is typed, with an id for `terminal-send`. 16 open at most.
+  terminal-open: func(program: string, args: list<string>) -> result<u32, error>;
+  /// 1.2. `terminal`: types in a terminal this plugin opened with `terminal-open`. `\n` is the Enter key. 64 KiB at most.
+  terminal-send: func(id: u32, text: string) -> result<_, error>;
 }
 
 world plugin {

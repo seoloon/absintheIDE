@@ -132,8 +132,8 @@ impl TerminalPanel {
     }
 
     /// A new terminal in `cwd` where `line` is typed once the shell waits for input (`type_when_ready`): the
-    /// dependency managers' and the tools' commands, run where the user sees them.
-    pub fn open_typed(project: &Project, cwd: &std::path::Path, line: String, cx: &mut App) -> Result<Entity<Self>, String> {
+    /// dependency managers' and the tools' commands, run where the user sees them. `typed` gets its id once it is.
+    pub fn open_typed(project: &Project, cwd: &std::path::Path, line: String, typed: Option<std::sync::mpsc::SyncSender<TermId>>, cx: &mut App) -> Result<Entity<Self>, String> {
         let (id, title) = project.spawn_shell(cwd)?;
         let typing = project.shell().terminals.clone();
         // Runs on the shell's runtime whether or not its result is awaited.
@@ -155,7 +155,10 @@ impl TerminalPanel {
             }
             // In the same write: Ctrl+Home deletes the input before the cursor in PowerShell and cmd, Ctrl+U in zsh and bash.
             let clear = if cfg!(windows) { "\x1b[1;5H" } else { "\x15" };
-            let _ = tokio::task::spawn_blocking(move || typing.write(id, format!("{clear}{line}\r").as_bytes())).await;
+            let written = tokio::task::spawn_blocking(move || typing.write(id, format!("{clear}{line}\r").as_bytes())).await;
+            if let (Ok(Ok(())), Some(typed)) = (written, typed) {
+                let _ = typed.send(id);
+            }
         }));
         Ok(cx.new(|cx| {
             let mut panel = Self::attach(project, id, cx);
