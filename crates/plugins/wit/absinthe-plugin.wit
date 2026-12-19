@@ -68,6 +68,15 @@ interface host {
   /// TCP: more of the stream; UDP: one datagram. 1 MiB at most.
   send: func(id: u32, data: list<u8>) -> result<_, error>;
   close: func(id: u32) -> result<_, error>;
+
+  /// 1.2. `editor`: shows a file of the project at a position (from 0).
+  open-file: func(path: string, line: u32, character: u32) -> result<_, error>;
+  /// 1.2. Always allowed: a question with one or two buttons (none: « OK »), always closable: `none`.
+  ask: func(message: string, buttons: list<string>) -> result<option<u32>, error>;
+  /// 1.2. Always allowed: a line of text, trimmed; `none` if cancelled or empty.
+  prompt: func(title: string, placeholder: string, value: string) -> option<string>;
+  /// 1.2. Always allowed: one of the plugin's own `[[setting]]`s as text (`true`, `8080`…), its default until changed.
+  setting-get: func(id: string) -> option<string>;
 }
 
 world plugin {

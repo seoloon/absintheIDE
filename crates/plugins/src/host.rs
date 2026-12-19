@@ -90,6 +90,22 @@ pub trait Host: Send + Sync {
     fn home(&self) -> Option<PathBuf> {
         std::env::home_dir()
     }
+    /// `path`: an existing file of the project. Positions start at 0.
+    fn open_file(&self, _plugin: &str, _path: &Path, _line: u32, _character: u32) -> Result<(), String> {
+        Err(tr!("rs.plugins.host.no_project").into())
+    }
+    /// At most two `buttons`; none: « OK ». Blocking.
+    fn ask(&self, _plugin: &str, _message: &str, _buttons: &[String]) -> Option<u32> {
+        None
+    }
+    /// Blocking.
+    fn prompt(&self, _plugin: &str, _title: &str, _placeholder: &str, _value: &str) -> Option<String> {
+        None
+    }
+    /// One of the plugin's own settings (`Manifest::setting_value`).
+    fn setting(&self, _plugin: &str, _id: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A plugin's timers: each a thread that sleeps; they end with the plugin.
@@ -175,6 +191,11 @@ impl WasiView for State {
     fn ctx(&mut self) -> WasiCtxView<'_> {
         WasiCtxView { ctx: &mut self.wasi, table: &mut self.table }
     }
+}
+
+/// `text`, cut at `max` characters.
+fn cut(text: String, max: usize) -> String {
+    if text.chars().count() <= max { text } else { text.chars().take(max - 1).chain(['…']).collect() }
 }
 
 fn failed(e: impl std::fmt::Display) -> Error {
@@ -419,6 +440,16 @@ impl State {
         }
     }
 
+    /// An existing file of the project, named but not read by the plugin.
+    fn file_of_project(&mut self, path: &str) -> Result<PathBuf, Error> {
+        let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
+        if !is_inside(path) {
+            return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
+        }
+        let file = root.join(path);
+        if file.is_file() { Ok(file) } else { Err(failed(tr!("rs.plugins.host.no_such_file", path = path))) }
+    }
+
     fn storage(&self) -> BTreeMap<String, String> {
         std::fs::read(self.data.join("storage.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
@@ -487,6 +518,30 @@ impl wit::absinthe::plugin::host::Host for State {
     fn pick(&mut self, title: String, mut items: Vec<String>) -> Option<u32> {
         items.truncate(200);
         self.waiting(|s| s.host.pick(&s.plugin, &title, &items))
+    }
+
+    fn open_file(&mut self, path: String, line: u32, character: u32) -> Result<(), Error> {
+        let granted = self.granted.allows_editor();
+        self.need(granted, "editor")?;
+        let file = self.file_of_project(&path)?;
+        self.host.open_file(&self.plugin, &file, line, character).map_err(failed)
+    }
+
+    fn ask(&mut self, message: String, buttons: Vec<String>) -> Result<Option<u32>, Error> {
+        if buttons.len() > 2 {
+            return Err(failed(tr!("rs.plugins.host.two_buttons_at_most")));
+        }
+        let (message, buttons) = (cut(message, 2000), buttons.into_iter().map(|b| cut(b, 40)).collect::<Vec<_>>());
+        Ok(self.waiting(|s| s.host.ask(&s.plugin, &message, &buttons)))
+    }
+
+    fn prompt(&mut self, title: String, placeholder: String, value: String) -> Option<String> {
+        let title = cut(title, 200);
+        self.waiting(|s| s.host.prompt(&s.plugin, &title, &placeholder, &value))
+    }
+
+    fn setting_get(&mut self, id: String) -> Option<String> {
+        self.host.setting(&self.plugin, &id)
     }
 
     fn post_to_panel(&mut self, panel: String, message: String) {

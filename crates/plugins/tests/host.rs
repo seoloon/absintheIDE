@@ -31,6 +31,8 @@ struct Fake {
     wakes: AtomicU32,
     picked: Mutex<Vec<PathBuf>>,
     home: Option<PathBuf>,
+    opened: Mutex<Vec<(PathBuf, u32, u32)>>,
+    asked: Mutex<Vec<String>>,
 }
 
 impl Fake {
@@ -64,6 +66,20 @@ impl Host for Fake {
     }
     fn home(&self) -> Option<PathBuf> {
         self.home.clone()
+    }
+    fn open_file(&self, _plugin: &str, path: &Path, line: u32, character: u32) -> Result<(), String> {
+        self.opened.lock().unwrap().push((path.to_path_buf(), line, character));
+        Ok(())
+    }
+    fn ask(&self, _plugin: &str, message: &str, buttons: &[String]) -> Option<u32> {
+        self.asked.lock().unwrap().push(format!("{message} {}", buttons.join("/")));
+        Some(1)
+    }
+    fn prompt(&self, _plugin: &str, title: &str, placeholder: &str, value: &str) -> Option<String> {
+        Some(format!("{title} {placeholder} {value}"))
+    }
+    fn setting(&self, plugin: &str, id: &str) -> Option<String> {
+        (plugin == "test.fixture" && id == "port").then(|| "8080".into())
     }
 }
 
@@ -731,4 +747,50 @@ fn editor_reads_the_active_document() {
     assert_eq!(p.run_command("context", "").unwrap().unwrap(), "None None");
     let mut p = load(&e, Permissions::default());
     assert!(p.run_command("context", "").unwrap().unwrap_err().contains("Denied"));
+}
+
+fn fake(e: &Env, trusted: bool) -> Arc<Fake> {
+    Arc::new(Fake::new(Some(e.dir.path().join("project")), trusted))
+}
+
+#[test]
+fn open_file_needs_editor_and_stays_in_the_project() {
+    let e = env();
+    let host = fake(&e, false);
+    let mut p = load_with(&e, Permissions::default(), host.clone());
+    let refused = p.run_command("open", "inside.txt 3 4").unwrap().unwrap_err();
+    assert!(refused.contains("Denied(\"editor\")"), "{refused}");
+    let mut p = load_with(&e, Permissions { editor: true, ..Permissions::default() }, host.clone());
+    p.run_command("open", "inside.txt 3 4").unwrap().unwrap();
+    assert_eq!(*host.opened.lock().unwrap(), [(e.dir.path().join("project").join("inside.txt"), 3, 4)]);
+    for outside in ["../outside.txt 0 0", "C:/Windows/win.ini 0 0"] {
+        assert!(p.run_command("open", outside).unwrap().unwrap_err().contains("Denied"), "{outside}");
+    }
+    assert!(p.run_command("open", "absent.txt 0 0").unwrap().unwrap_err().contains("Failed"));
+    // Reading is harmless: `.git/config` opens, unlike a write there.
+    std::fs::create_dir_all(e.dir.path().join("project/.git")).unwrap();
+    std::fs::write(e.dir.path().join("project/.git/config"), "").unwrap();
+    p.run_command("open", ".git/config 0 0").unwrap().unwrap();
+    assert_eq!(host.opened.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn ask_takes_one_or_two_buttons() {
+    let e = env();
+    let host = fake(&e, false);
+    let mut p = load_with(&e, Permissions::default(), host.clone());
+    assert!(p.run_command("ask", "a,b,c").unwrap().unwrap_err().contains("Failed"));
+    assert!(host.asked.lock().unwrap().is_empty());
+    assert_eq!(p.run_command("ask", "a,b").unwrap().unwrap(), "Some(1)");
+    assert_eq!(*host.asked.lock().unwrap(), ["Sure? a/b"]);
+    assert_eq!(p.run_command("prompt", "Name").unwrap().unwrap(), "Some(\"Name hint initial\")");
+    assert_eq!(p.denied(), 0);
+}
+
+#[test]
+fn a_plugin_reads_its_own_settings() {
+    let e = env();
+    let mut p = load(&e, Permissions::default());
+    assert_eq!(p.run_command("setting", "port").unwrap().unwrap(), "Some(\"8080\")");
+    assert_eq!(p.run_command("setting", "unknown").unwrap().unwrap(), "None");
 }

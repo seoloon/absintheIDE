@@ -94,6 +94,16 @@ impl Guest for Plugin {
                 let _ = host::storage_set("sock", Some(&id.to_string()));
                 Ok(id.to_string())
             }
+            "open" => {
+                let mut words = args.split(' ');
+                let path = words.next().unwrap_or_default().to_string();
+                let mut number = || words.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                let (line, character) = (number(), number());
+                show(host::open_file(&path, line, character))
+            }
+            "ask" => show(host::ask("Sure?", &args.split(',').filter(|b| !b.is_empty()).map(String::from).collect::<Vec<_>>())),
+            "prompt" => Ok(format!("{:?}", host::prompt(&args, "hint", "initial"))),
+            "setting" => Ok(format!("{:?}", host::setting_get(&args))),
             "send" => show(host::send(sock(), args.as_bytes())),
             "close" => show(host::close(sock())),
             other => Err(format!("unknown command {other}")),

@@ -48,6 +48,10 @@ pub enum Action {
     Panel { plugin: String, panel: String, message: String },
     /// The user chooses; `answer` gets the index, `None` when the list is closed.
     Pick { plugin: String, title: String, items: Vec<String>, answer: SyncSender<Option<u32>> },
+    Open { path: PathBuf, line: u32, character: u32 },
+    /// At most two buttons; none: « OK ». `answer` gets the button's index, `None` when closed.
+    Ask { plugin: String, message: String, buttons: Vec<String>, answer: SyncSender<Option<u32>> },
+    Prompt { plugin: String, title: String, placeholder: String, value: String, answer: SyncSender<Option<String>> },
     /// A line typed in a new terminal at the project's root.
     Terminal { line: String },
     /// The user chooses a program file for the plugin; `None` when they cancel.
@@ -271,6 +275,15 @@ impl AppHost {
         route(&open, *self.window.lock().unwrap(), &self.root).and_then(|id| windows.get(&id)).is_some_and(|(_, w)| w.unbounded_send(action).is_ok())
     }
 
+    /// What the user answers to `action`, for 5 minutes at most.
+    fn asked<T>(&self, action: impl FnOnce(SyncSender<Option<T>>) -> Action) -> Option<T> {
+        let (answer, wait) = std::sync::mpsc::sync_channel(1);
+        if !self.emit(action(answer)) {
+            return None;
+        }
+        wait.recv_timeout(Duration::from_secs(300)).ok().flatten()
+    }
+
     fn document(&self, path: &Path) -> Result<String, String> {
         let app = self.shell.app.lock().unwrap();
         let w = app.workspace(self.workspace).ok_or(tr!("rs.app.plugins.window_without_a_project"))?;
@@ -371,20 +384,30 @@ impl Host for AppHost {
     }
 
     fn pick(&self, plugin: &str, title: &str, items: &[String]) -> Option<u32> {
-        let (answer, wait) = std::sync::mpsc::sync_channel(1);
-        if !self.emit(Action::Pick { plugin: plugin.into(), title: title.into(), items: items.to_vec(), answer }) {
-            return None;
-        }
-        wait.recv_timeout(Duration::from_secs(300)).ok().flatten()
+        self.asked(|answer| Action::Pick { plugin: plugin.into(), title: title.into(), items: items.to_vec(), answer })
+    }
+
+    fn open_file(&self, _plugin: &str, path: &Path, line: u32, character: u32) -> Result<(), String> {
+        self.emit(Action::Open { path: path.into(), line, character });
+        Ok(())
+    }
+
+    fn ask(&self, plugin: &str, message: &str, buttons: &[String]) -> Option<u32> {
+        self.asked(|answer| Action::Ask { plugin: plugin.into(), message: message.into(), buttons: buttons.to_vec(), answer })
+    }
+
+    fn prompt(&self, plugin: &str, title: &str, placeholder: &str, value: &str) -> Option<String> {
+        self.asked(|answer| Action::Prompt { plugin: plugin.into(), title: title.into(), placeholder: placeholder.into(), value: value.into(), answer })
+    }
+
+    fn setting(&self, plugin: &str, id: &str) -> Option<String> {
+        let installed = self.shell.plugin_store().list().into_iter().find(|i| i.manifest.id == plugin)?;
+        installed.manifest.setting_value(&installed.settings, id)
     }
 
     /// The choice is the user's consent: remembered for the plugin, removable on its page.
     fn pick_program(&self, plugin: &str, title: &str) -> Option<PathBuf> {
-        let (answer, wait) = std::sync::mpsc::sync_channel(1);
-        if !self.emit(Action::PickProgram { plugin: plugin.into(), title: title.into(), answer }) {
-            return None;
-        }
-        let path = wait.recv_timeout(Duration::from_secs(300)).ok().flatten()?;
+        let path = self.asked(|answer| Action::PickProgram { plugin: plugin.into(), title: title.into(), answer })?;
         if let Err(e) = self.shell.plugin_store().add_program(plugin, &path.display().to_string()) {
             tracing::warn!("plugin {plugin} : {e}");
             return None;

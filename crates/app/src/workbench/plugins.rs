@@ -108,6 +108,29 @@ impl Workbench {
                 })
                 .detach();
             }
+            Action::Open { path, line, character } => self.open(path, Some((line, character)), window, cx),
+            Action::Ask { plugin, message, buttons, answer } => {
+                use crate::ui::dialog::{Answer, Confirm, confirm};
+                let mut buttons = buttons.into_iter();
+                let confirm_label = buttons.next().unwrap_or_else(|| tr!("rs.app.plugins.ok").into());
+                let asked = confirm(Confirm { title: plugin, body: Some(message), confirm_label, alt_label: buttons.next(), primary: true, ..Default::default() }, window, cx);
+                cx.spawn(async move |_, _| {
+                    let _ = answer.send(match asked.await {
+                        Ok(Answer::Yes) => Some(0),
+                        Ok(Answer::Alt) => Some(1),
+                        _ => None,
+                    });
+                })
+                .detach();
+            }
+            Action::Prompt { plugin, title, placeholder, value, answer } => {
+                use crate::ui::dialog::{Prompt, prompt};
+                let asked = prompt(Prompt { title: format!("{title} · {plugin}"), placeholder: Some(placeholder), initial: value, confirm_label: tr!("rs.app.plugins.ok").into(), ..Default::default() }, window, cx);
+                cx.spawn(async move |_, _| {
+                    let _ = answer.send(asked.await.ok().flatten());
+                })
+                .detach();
+            }
             Action::PickProgram { plugin, title, answer } => {
                 let prompt = tr!("rs.app.plugins.pick_program_title", plugin = plugin.as_str(), title = title.as_str());
                 let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(prompt.into()) });
