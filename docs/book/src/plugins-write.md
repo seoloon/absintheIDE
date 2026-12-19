@@ -32,6 +32,11 @@ network = ["api.example.com"]# exact HTTPS hosts, redirects are not followed; "l
 fs = ["project:read"]        # "project:write", "home:read|write", "any:read|write"
 documents = ["read"]         # and "write"
 secrets = true               # your own entries in the system keychain
+editor = true                # open files, read the active file's name and the selection
+diagnostics = true           # list problems
+status-bar = true            # texts in the status bar
+git = true                   # run Git in the project
+terminal = true              # type in the terminals you open
 # full = true                # everything, like an installed program; the user may refuse it
 
 [contributes]
@@ -45,6 +50,14 @@ keybindings = [{ command = "yourname.hello.run", key = "F8" }]
 menus = [{ where = "editor", command = "yourname.hello.run", when = "language:lua" }]
 snippets = [{ language = "lua", path = "snippets/lua.json" }]
 panels = [{ id = "main", title = "Hello" }]
+
+[[setting]]                  # optional, shown on your plugin's page
+id = "port"
+type = "number"              # bool, string, number or choice (with choices = ["a", "b"])
+default = 30120
+title = "Port"
+title_fr = "Port"            # optional, like description and description_fr
+description = "The port to listen to."
 ```
 
 Unknown keys are refused. Command ids start with your plugin id.
@@ -125,11 +138,11 @@ crashes is stopped and named to the user, with its programs.
 | `active-editor-changed` | another editor came to the front |
 | `selection-changed` | the cursor or selection moved; `selection()` gives the selected text |
 | `project-opened`, `project-closed` | the project's first window opened, its last closed (empty path) |
-| `settings-changed` | the user changed a setting (empty path) |
+| `settings-changed` | the user changed a setting of the IDE, or one of yours (empty path) |
 
 Your `activation` list says which: `language:<id>` and `file:*.<ext>` for the documents they match, `startup` for all
 documents, `project-opened` to start with the project, `*` for everything. What arrives while your code is busy waits
-for it, the same event only once.
+for it, the same event only once. A change of your own settings always reaches you.
 
 ### Background programs (1.2)
 
@@ -169,6 +182,60 @@ it too.
 
 `fetch` follows the same rule, and also takes plain `http://` to this computer with `localhost`, and any `http://` with
 full access.
+
+### Editor and IDE (1.2)
+
+Paths are relative to the project; lines and characters start at 0.
+
+**Show a file** (`editor`). It must exist, inside the project.
+
+```rust
+host::open_file("src/main.rs", 2, 0)?; // line 3
+```
+
+**Ask the user** (no permission). The dialog names your plugin, and can always be closed: that is `none`.
+
+```rust
+let choice = host::ask("Restart the server?", &["Restart".into(), "Later".into()])?; // two buttons at most; none: « OK »
+let name = host::prompt("Name of the resource", "my-resource", "");                  // a line of text
+```
+
+**List problems** (`diagnostics`). Each call replaces what you said of that file, an empty list clears it,
+`clear-diagnostics` clears every file. 1000 a file at most. They go when your plugin stops.
+
+```rust
+let problem = Diagnostic { start_line: 2, start_character: 0, end_line: 2, end_character: 4, severity: Severity::Error, message: "boom".into(), code: None };
+host::publish_diagnostics("src/main.rs", &[problem])?;
+```
+
+**Show a state** (`status-bar`). 64 characters, 8 items at most; the same id replaces, `clear-status` removes. A click runs
+the command you name, which must be one of yours, with its full id.
+
+```rust
+host::set_status("conn", "Server: on", Some("Connected to port 30120"), Some("yourname.hello.connect"))?;
+```
+
+**Run Git** (`git`). The Git the IDE uses, at the project's root, in a trusted project only. Nobody can answer it: it never
+asks for a password and opens no editor.
+
+```rust
+let status = host::git(&["status".into(), "--porcelain".into()], 10_000)?; // status.stdout, status.code
+```
+
+**Type in a terminal** (`terminal`, and `process` for the program). `terminal-open` waits until the command is typed and
+returns an id, yours only: you cannot type in the user's own terminals. `\n` is the Enter key. 16 open at most; a project
+that is not trusted gets none.
+
+```rust
+let shell = host::terminal_open("fxserver", &[])?;
+host::terminal_send(shell, "restart my-resource\n")?;
+```
+
+**Read your settings** (no permission). `setting-get("port")` gives the text of the value, `"30120"` or `"true"`, your
+default until the user changes it. Changing one does not restart your plugin: it receives the event `settings-changed`.
+
+`examples/plugins/runner` uses most of them: its port is a setting, the status bar shows the connection, and the errors the
+server says become problems.
 
 ### Files and sockets from your language's standard library
 

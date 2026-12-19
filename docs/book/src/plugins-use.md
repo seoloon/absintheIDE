@@ -26,6 +26,7 @@ refusal is remembered. Nothing is installed or updated unless you press *Install
 - A plugin may ask you to **pick a program** (a game server, a tool): the file you choose is one it may start from then
   on. It is listed with its permissions; *Remove* takes it back. A file inside the project or a command interpreter
   is not enough: those need full access.
+- **Settings**: a plugin that has some shows them on its page, under its permissions. They apply at once.
 - **Disable** a plugin everywhere or only in the current project, **uninstall** it (its data goes too) or go back to
   the **previous version**.
 - A plugin that crashed or ran too long is stopped; *Re-enable* starts it again.
@@ -46,6 +47,14 @@ you have not trusted, it runs nothing either.
 **Programs on this computer** (`network:localhost`) lets a plugin talk to servers running here: a game server, a
 database, a development server. Some local programs can do anything you can when asked (a Docker daemon, a debugger), so
 grant it to plugins you trust with them.
+
+**The editor** (`editor`) lets a plugin open files of the project in front of you, and know which file you are in and what
+you selected. **Problems** (`diagnostics`) and **the status bar** (`status-bar`) let it show things there; they go when the
+plugin stops, and the tooltip of a status bar item names its plugin.
+
+**Git** (`git`) lets it run any Git command in the project: commit, push with your accounts, delete branches. Git can also run
+other programs, so this is close to running a program. **The terminals it opens** (`terminal`) lets it type in them, never in
+yours; what it types runs as if you had typed it. Neither works in a project you have not trusted.
 
 **Your personal folder** (`fs:home:*`) and **all your disks** (`fs:any:*`) let a plugin's own code read, or change,
 files outside the project. Changing them includes the Git settings of the projects found there, which can make Git run
