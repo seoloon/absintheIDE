@@ -1061,6 +1061,7 @@
   "modulesPanel.shipped_version": "Version livrée",
   "modulesPanel.shipped_with_the_ide_update": "Livrés avec l’IDE. « Mettre à jour » installe la dernière version publiée dans le dossier des données de l’IDE ; elle remplace la version livrée jusqu’à « Revenir à la version livrée ». « Installer » télécharge un module que l’installateur ne contient pas (codelldb, pour déboguer Rust ; MinGit, quand aucun git n’est installé), toujours dans la version figée de l’IDE, vérifiée par son empreinte SHA-256 ; « Désinstaller » le retire.",
   "modulesPanel.system_path": "Système (PATH)",
+  "modulesPanel.the_plugin_will_ask_again": "L’extension devra le réinstaller pour s’en servir.",
   "modulesPanel.the_system_git_is_still": "Le git du système reste utilisé s’il y en a un ; sinon le panneau Git proposera de le réinstaller.",
   "modulesPanel.uninstall": "Désinstaller {id} ?",
   "modulesPanel.uninstall_2": "Désinstaller",

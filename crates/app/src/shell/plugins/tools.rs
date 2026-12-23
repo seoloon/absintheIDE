@@ -118,9 +118,7 @@ impl Shell {
     /// « Uninstall » of « Modules »: its servers stop, and nothing asks for it again before the user does.
     pub(crate) fn uninstall_tool(&self, plugin: &str, id: &str) -> Result<(), String> {
         self.plugins.installs.refused.lock().unwrap().insert((plugin.to_string(), id.to_string()));
-        self.plugin_store().tools().remove(plugin, id)?;
-        self.restart_tool_servers(&format!("tool:{plugin}/{id}"));
-        Ok(())
+        self.replacing_tool(&format!("tool:{plugin}/{id}"), || self.plugin_store().tools().remove(plugin, id))
     }
 
     fn install_tool(&self, plugin: &str, id: &str, asked: bool, again: bool, window: Option<u64>, root: Option<&Path>) -> Result<(), String> {
@@ -141,9 +139,7 @@ impl Shell {
             let archive = self.rt.handle().block_on(fetch_tool(&url, size))?;
             // Taken back while the card or the download were open: nothing is put in place.
             usable()?;
-            self.plugin_store().tools().install(plugin, &decl, &archive)?;
-            self.restart_tool_servers(&format!("tool:{plugin}/{id}"));
-            Ok(())
+            self.replacing_tool(&format!("tool:{plugin}/{id}"), || self.plugin_store().tools().install(plugin, &decl, &archive).map(drop))
         };
         self.plugins.installs.run(&(plugin.to_string(), id.to_string()), asked, || !again && self.tool_program(plugin, id).is_some(), ask, install)
     }

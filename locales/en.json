@@ -1061,6 +1061,7 @@
   "modulesPanel.shipped_version": "Shipped version",
   "modulesPanel.shipped_with_the_ide_update": "Shipped with the IDE. “Update” installs the latest published version in the IDE’s data folder; it replaces the shipped version until “Revert to the shipped version”. “Install” downloads a module the installer does not contain (codelldb, to debug Rust; MinGit, when no git is installed), always in the IDE’s pinned version, checked by its SHA-256 hash; “Uninstall” removes it.",
   "modulesPanel.system_path": "System (PATH)",
+  "modulesPanel.the_plugin_will_ask_again": "The extension will need it installed again to use it.",
   "modulesPanel.the_system_git_is_still": "The system git is still used if there is one; otherwise the Git panel will offer to reinstall it.",
   "modulesPanel.uninstall": "Uninstall {id}?",
   "modulesPanel.uninstall_2": "Uninstall",

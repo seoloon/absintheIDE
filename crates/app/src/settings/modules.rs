@@ -111,7 +111,13 @@ impl Modules {
 
     /// « Désinstaller » a module the installer does not ship, after a confirmation: nothing is left of it.
     fn uninstall(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let body = if id == "git" { absinthe_i18n::tr!("modulesPanel.the_system_git_is_still") } else { absinthe_i18n::tr!("modulesPanel.you_will_have_to_reinstall") };
+        let body = if id == "git" {
+            absinthe_i18n::tr!("modulesPanel.the_system_git_is_still")
+        } else if id.starts_with("plugins/") {
+            absinthe_i18n::tr!("modulesPanel.the_plugin_will_ask_again")
+        } else {
+            absinthe_i18n::tr!("modulesPanel.you_will_have_to_reinstall")
+        };
         let answer = dialog::confirm(Confirm { title: absinthe_i18n::tr!("modulesPanel.uninstall", id = id.as_str()), body: Some(body.into()), confirm_label: absinthe_i18n::tr!("modulesPanel.uninstall_2").into(), ..Default::default() }, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if answer.await == Ok(Answer::Yes) {

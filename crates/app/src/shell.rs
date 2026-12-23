@@ -539,14 +539,32 @@ impl Shell {
         }
     }
 
-    /// The servers started on tool `command` (`tool:<plugin>/<id>`) start again: it was just installed.
-    fn restart_tool_servers(&self, command: &str) {
-        for (key, _) in self.lsp.servers() {
-            if let Ok(k) = key.parse::<absinthe_lsp::ServerKey>()
-                && self.lsp.registry().server(&k.server).is_some_and(|s| s.command == command) {
-                    self.lsp.restart(&k);
-                }
+    /// The servers started on tool `command` (`tool:<plugin>/<id>`).
+    fn tool_servers(&self, command: &str) -> Vec<absinthe_lsp::ServerKey> {
+        let keys = self.lsp.servers().into_iter().filter_map(|(key, _)| key.parse::<absinthe_lsp::ServerKey>().ok());
+        keys.filter(|k| self.lsp.registry().server(&k.server).is_some_and(|s| s.command == command)).collect()
+    }
+
+    /// Runs `change` on the files of tool `command` with its servers stopped, then starts them again. Blocking, off the
+    /// async threads.
+    fn replacing_tool<T>(&self, command: &str, change: impl Fn() -> Result<T, String>) -> Result<T, String> {
+        let servers = self.tool_servers(command);
+        for k in &servers {
+            self.rt.handle().block_on(self.lsp.stop(k));
         }
+        // Windows lets go of an ended program's files a moment later.
+        let mut done = change();
+        for _ in 0..10 {
+            if done.is_ok() || servers.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            done = change();
+        }
+        for k in &servers {
+            self.lsp.restart(k);
+        }
+        done
     }
 
     /// Every running server (`id@root`) and its state.

@@ -93,6 +93,8 @@ enum Cmd {
     /// The trusted projects changed (`Lsp::retrust`): relaunch if this server's mode changes.
     Retrust,
     Shutdown(oneshot::Sender<()>),
+    /// The process ends, the server stays (`Lsp::stop`).
+    Stop(oneshot::Sender<()>),
     /// The user's settings changed (`Lsp::set_settings`): merged over the server's, then sent.
     Settings,
     /// Project closed: stop unless a document (of another project) is still open.
@@ -546,6 +548,15 @@ impl Lsp {
     /// Relaunch now, whatever the state (« Redémarrer » button).
     pub fn restart(&self, key: &ServerKey) {
         self.post(key, Cmd::Restart, false);
+    }
+
+    /// Ends its process and waits for it; its documents are kept, `restart` launches it again. For what replaces its
+    /// files (Windows holds them while it runs).
+    pub async fn stop(&self, key: &ServerKey) {
+        let (ack, done) = tokio::sync::oneshot::channel();
+        if self.post(key, Cmd::Stop(ack), false) {
+            let _ = done.await;
+        }
     }
 
     /// The trusted projects changed: each server whose mode changes (restricted or not) starts again in its new one.
@@ -1116,6 +1127,12 @@ impl Actor {
                     }
                 }
                 Cmd::Restart => self.relaunch().await,
+                Cmd::Stop(ack) => {
+                    self.restart_at = None;
+                    self.stop_process().await;
+                    self.set_state(LspState::Stopped);
+                    let _ = ack.send(());
+                }
                 Cmd::Trim if !self.idle_since.is_some_and(|t| t.elapsed() >= TRIM_GRACE) => {}
                 Cmd::StopIfIdle | Cmd::Trim => {
                     if self.mux.open_documents() == 0 && self.retire() {
@@ -1468,6 +1485,18 @@ mod tests {
         until("relancé", || fake.launches() == 2 && lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
         let uri = json!(path_to_uri(&other));
         until("ouvert dans le nouveau processus", || fake.received(2).iter().any(|m| m["method"] == "textDocument/didOpen" && m["params"]["textDocument"]["uri"] == uri)).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stopped_server_has_no_process_until_restarted() {
+        let fake = Fake::new(Behavior::Normal);
+        let (lsp, _sink) = lsp(&fake);
+        lsp.open(&key(), &file(), 1, Rope::from_str("fn main() {}"));
+        until("prêt", || lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
+        lsp.stop(&key()).await;
+        assert_eq!((lsp.state(&key()), lsp.processes().len(), fake.launches()), (Some(LspState::Stopped), 0, 1));
+        lsp.restart(&key());
+        until("relancé", || fake.launches() == 2 && lsp.state(&key()) == Some(LspState::Running { busy: false })).await;
     }
 
     #[tokio::test(start_paused = true)]
