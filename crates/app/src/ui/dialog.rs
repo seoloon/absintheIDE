@@ -40,6 +40,14 @@ pub struct Confirm {
     pub alt_label: Option<String>,
     /// Dead: nobody waits for the answer any more (`prune`).
     pub waiting: Option<Weak<()>>,
+    /// Only a click confirms: a card that shows up while the user types is not answered by their Enter.
+    pub deliberate: bool,
+}
+
+impl Confirm {
+    fn enter_answers(&self) -> bool {
+        !self.deliberate
+    }
 }
 
 #[derive(Default)]
@@ -322,12 +330,13 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
             )
         }
     };
+    let enter = !matches!(&p.kind, Kind::Confirm(o, _) if !o.enter_answers());
     let panel = div()
         .id("dialog")
         .key_context("AbDialog")
         .track_focus(&p.focus)
         .on_action(|_: &Cancel, window, cx| settle(Answer::No, window, cx))
-        .on_action(move |_: &Submit, window, cx| settle(Answer::Yes, window, cx))
+        .on_action(move |_: &Submit, window, cx| if enter { settle(Answer::Yes, window, cx) })
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .w_full()
@@ -385,9 +394,15 @@ pub fn field(input: &Entity<InputState>, window: &Window, cx: &App) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::Lines;
+    use super::{Confirm, Lines};
     use gpui_kit::{AnyWindowHandle, Empty, WindowHandle, WindowId};
     use std::sync::Arc;
+
+    #[test]
+    fn enter_never_answers_a_deliberate_question() {
+        assert!(Confirm::default().enter_answers());
+        assert!(!Confirm { deliberate: true, ..Default::default() }.enter_answers());
+    }
 
     fn window(id: u64) -> AnyWindowHandle {
         WindowHandle::<Empty>::new(WindowId::from(id)).into()

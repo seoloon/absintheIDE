@@ -85,7 +85,7 @@ impl Shell {
         let (url, size) = (source.url.clone().unwrap_or_default(), source.size.unwrap_or_default());
         let host = reqwest::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_string)).ok_or_else(unusable)?;
         let message = tr!("rs.app.plugins.wants_to_install", tool = decl.id.as_str(), version = decl.version.as_str(), size = crate::settings::modules::megabytes(size), host = host);
-        let ask = || self.ask_install(&installed.manifest.name, &message, window, root);
+        let ask = || self.ask_install(plugin, &message, window, root);
         let install = || {
             // Called from a blocking thread of the runtime.
             let archive = self.rt.handle().block_on(fetch_tool(&url, size))?;
