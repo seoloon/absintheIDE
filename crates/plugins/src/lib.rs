@@ -10,4 +10,5 @@ mod process;
 mod socket;
 pub mod resolve;
 pub mod store;
+pub mod tools;
 pub mod view;

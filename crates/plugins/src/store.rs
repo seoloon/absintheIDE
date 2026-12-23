@@ -163,6 +163,11 @@ impl Store {
         &self.root
     }
 
+    /// Their tools, beside the IDE's servers (`<data>/servers/plugins`).
+    pub fn tools(&self) -> crate::tools::Tools {
+        crate::tools::Tools::new(self.root.with_file_name("servers").join("plugins"))
+    }
+
     fn states(&self) -> BTreeMap<String, State> {
         let file = self.root.join("state.json");
         let Ok(bytes) = std::fs::read(&file) else { return BTreeMap::new() };
@@ -424,6 +429,7 @@ impl Store {
             }
         }
         let _ = std::fs::remove_dir(dir);
+        let _ = std::fs::remove_dir_all(self.tools().of(id));
         Ok(())
     }
 }
