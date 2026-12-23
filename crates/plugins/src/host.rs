@@ -142,6 +142,14 @@ pub trait Host: Send + Sync {
         None
     }
     /// One of the plugin's own settings (`Manifest::setting_value`).
+    /// `None`: not a tool the plugin declares. `Err`: declared, not installed.
+    fn tool_program(&self, _plugin: &str, _id: &str) -> Option<Result<PathBuf, String>> {
+        None
+    }
+    /// Asks the user if it must be downloaded; `asked`: during their own action.
+    fn install_tool(&self, _plugin: &str, _id: &str, _asked: bool) -> Result<(), String> {
+        Err(tr!("rs.plugins.host.tools_unavailable").into())
+    }
     fn setting(&self, _plugin: &str, _id: &str) -> Option<String> {
         None
     }
@@ -535,11 +543,29 @@ impl State {
         })
     }
 
-    fn may_open_terminal(&mut self, program: &str) -> Result<(), Error> {
-        let granted = self.granted.allows_process(program);
-        self.need(granted, &format!("process:{program}"))?;
+    /// `program` naming a declared tool is that tool: `tools` allows it, and it comes before the `PATH`.
+    fn tool(&mut self, program: &str) -> Result<Option<Result<PathBuf, String>>, Error> {
+        let tool = self.host.tool_program(&self.plugin, program);
+        if tool.is_some() {
+            let granted = self.granted.allows_tools();
+            self.need(granted, "tools")?;
+        }
+        Ok(tool)
+    }
+
+    /// The program to hand to the terminal: the name, or the path of the tool it names.
+    fn may_open_terminal(&mut self, program: String) -> Result<String, Error> {
+        let tool = self.tool(&program)?;
+        if tool.is_none() {
+            let granted = self.granted.allows_process(&program);
+            self.need(granted, &format!("process:{program}"))?;
+        }
         let trusted = self.host.trusted();
-        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
+        match tool {
+            Some(found) => Ok(found.map_err(failed)?.display().to_string()),
+            None => Ok(program),
+        }
     }
 
     /// An existing file of the project, named but not read by the plugin; a link cannot lead out of it.
@@ -705,7 +731,7 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn open_terminal(&mut self, program: String, args: Vec<String>) -> Result<(), Error> {
-        self.may_open_terminal(&program)?;
+        let program = self.may_open_terminal(program)?;
         self.host.open_terminal(&program, &args).map_err(failed)
     }
 
@@ -729,15 +755,23 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn run(&mut self, program: String, args: Vec<String>, timeout_ms: u32) -> Result<Output, Error> {
-        let granted = self.granted.allows_process(&program);
-        self.need(granted, &format!("process:{program}"))?;
+        let tool = self.tool(&program)?;
+        if tool.is_none() {
+            let granted = self.granted.allows_process(&program);
+            self.need(granted, &format!("process:{program}"))?;
+        }
         let trusted = self.host.trusted();
         self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
         let root = self.host.project_root().ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
         // Full access may name the program by its path.
         let given = Path::new(&program);
-        let exe = if self.granted.full && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
-        let exe = exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
+        let exe = match tool {
+            Some(found) => found.map_err(failed)?,
+            None => {
+                let exe = if self.granted.full && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
+                exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?
+            }
+        };
         let mut command = std::process::Command::new(exe);
         command.args(args).current_dir(root);
         self.execute(command, timeout_ms)
@@ -757,7 +791,7 @@ impl wit::absinthe::plugin::host::Host for State {
     }
 
     fn terminal_open(&mut self, program: String, args: Vec<String>) -> Result<u32, Error> {
-        self.may_open_terminal(&program)?;
+        let program = self.may_open_terminal(program)?;
         let host = self.host.clone();
         self.terminals.retain(|t| host.terminal_running(*t));
         if self.terminals.len() >= TERMINALS {
@@ -823,16 +857,24 @@ impl wit::absinthe::plugin::host::Host for State {
         let given = Path::new(&program);
         let root = self.host.project_root();
         let picked = given.is_absolute() && self.host.picked_programs(&self.plugin).iter().any(|p| p == given) && root.as_deref().is_some_and(|r| safe_pick(given, r));
-        let granted = self.granted.allows_process(&program) || picked;
-        self.need(granted, &format!("process:{program}"))?;
+        let tool = self.tool(&program)?;
+        if tool.is_none() {
+            let granted = self.granted.allows_process(&program) || picked;
+            self.need(granted, &format!("process:{program}"))?;
+        }
         // Variables such as GIT_SSH_COMMAND would run another program than the one allowed.
         let full = self.granted.full;
         self.need(env.is_empty() || full, "full")?;
         let trusted = self.host.trusted();
         self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
         let root = root.ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))?;
-        let exe = if (picked || self.granted.full) && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
-        let exe = exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?;
+        let exe = match tool {
+            Some(found) => found.map_err(failed)?,
+            None => {
+                let exe = if (picked || self.granted.full) && given.is_absolute() && given.is_file() { Some(given.to_path_buf()) } else { find_program(&program) };
+                exe.ok_or_else(|| failed(tr!("rs.plugins.host.not_found_on_the_path", program = program)))?
+            }
+        };
         let dir = match cwd {
             None => root,
             Some(c) if self.granted.full && Path::new(&c).is_absolute() => PathBuf::from(c),
@@ -878,6 +920,20 @@ impl wit::absinthe::plugin::host::Host for State {
 
     fn close(&mut self, id: u32) -> Result<(), Error> {
         if self.sockets.close(id) { Ok(()) } else { Err(failed(tr!("rs.plugins.host.no_such_connection", id = id))) }
+    }
+
+    fn tool_path(&mut self, id: String) -> Option<String> {
+        let found = self.host.tool_program(&self.plugin, &id).filter(|_| self.granted.allows_tools());
+        found?.ok().map(|p| p.display().to_string())
+    }
+
+    fn install_tool(&mut self, id: String) -> Result<(), Error> {
+        let granted = self.granted.allows_tools();
+        self.need(granted, "tools")?;
+        let trusted = self.host.trusted();
+        self.need(trusted, tr!("rs.plugins.host.untrusted_project"))?;
+        let asked = self.asked;
+        self.waiting(|s| s.host.install_tool(&s.plugin, &id, asked)).map_err(failed)
     }
 
     /// Only while the user's own action runs: never in a loop from a timer or an event.

@@ -38,6 +38,9 @@ struct Fake {
     terminals: Mutex<Vec<u32>>,
     sent: Mutex<Vec<(u32, String)>>,
     diagnostics: Mutex<Vec<(PathBuf, Vec<Diagnostic>)>>,
+    /// Declared tools: id, and where it is when installed.
+    tools: Mutex<std::collections::HashMap<String, Option<PathBuf>>>,
+    installs: Mutex<Vec<(String, bool)>>,
 }
 
 impl Fake {
@@ -79,6 +82,9 @@ impl Host for Fake {
         self.opened.lock().unwrap().push((path.to_path_buf(), line, character));
         Ok(())
     }
+    fn open_terminal(&self, _program: &str, _args: &[String]) -> Result<(), String> {
+        Ok(())
+    }
     /// Ids from 41.
     fn terminal_open(&self, _plugin: &str, _program: &str, _args: &[String]) -> Result<u32, String> {
         let mut all = self.terminals.lock().unwrap();
@@ -112,6 +118,13 @@ impl Host for Fake {
     }
     fn prompt(&self, _plugin: &str, title: &str, placeholder: &str, value: &str) -> Option<String> {
         Some(format!("{title} {placeholder} {value}"))
+    }
+    fn tool_program(&self, _plugin: &str, id: &str) -> Option<Result<PathBuf, String>> {
+        self.tools.lock().unwrap().get(id).map(|p| p.clone().ok_or_else(|| "not installed".into()))
+    }
+    fn install_tool(&self, _plugin: &str, id: &str, asked: bool) -> Result<(), String> {
+        self.installs.lock().unwrap().push((id.into(), asked));
+        Ok(())
     }
     fn setting(&self, plugin: &str, id: &str) -> Option<String> {
         (plugin == "test.fixture" && id == "port").then(|| "8080".into())
@@ -969,4 +982,58 @@ fn a_file_is_named_as_it_is_on_disk() {
     let mut p = load_with(&e, Permissions { editor: true, ..Permissions::default() }, host.clone());
     p.run_command("open", "MAIN.RS").unwrap().unwrap();
     assert_eq!(host.opened.lock().unwrap()[0].0, e.dir.path().join("project/Main.rs"));
+}
+
+/// `ls` is installed (a copy of cargo), `dap` is declared only.
+fn with_tools(e: &Env, trusted: bool) -> Arc<Fake> {
+    let ls = e.dir.path().join(format!("ls-tool{}", std::env::consts::EXE_SUFFIX));
+    if !ls.exists() {
+        std::fs::copy(env!("CARGO"), &ls).unwrap();
+    }
+    let host = Arc::new(Fake::new(Some(e.dir.path().join("project")), trusted));
+    host.tools.lock().unwrap().extend([("ls".to_string(), Some(ls)), ("dap".to_string(), None)]);
+    host
+}
+
+fn tools() -> Permissions {
+    Permissions { tools: true, ..Permissions::default() }
+}
+
+#[test]
+fn a_tool_runs_only_with_the_permission_in_a_trusted_project() {
+    let e = env();
+    let out = |p: &mut Plugin, command: &str, args: &str| format!("{:?}", p.run_command(command, args).unwrap());
+    let mut p = load_with(&e, tools(), with_tools(&e, true));
+    for command in ["run-line", "spawn", "term", "terminal"] {
+        let done = out(&mut p, command, "ls");
+        assert!(done.starts_with("Ok"), "{command} {done}");
+    }
+    assert!(out(&mut p, "tool-path", "ls").contains("ls-tool"));
+    assert!(out(&mut p, "tool-path", "dap").contains("None"));
+    assert!(out(&mut p, "run-line", "dap").contains("not installed"));
+
+    let mut p = load_with(&e, processes(&["ls"]), with_tools(&e, true));
+    for command in ["run-line", "spawn", "install-tool"] {
+        let done = out(&mut p, command, "ls");
+        assert!(done.contains("Denied(\\\"tools\\\")") || done.contains("Denied(\"tools\")"), "{command} {done}");
+    }
+    assert!(out(&mut p, "tool-path", "ls").contains("None"));
+
+    let host = with_tools(&e, false);
+    let mut p = load_with(&e, tools(), host.clone());
+    for command in ["run-line", "spawn", "install-tool"] {
+        let done = out(&mut p, command, "ls");
+        assert!(done.contains("Denied"), "{command} {done}");
+    }
+    assert!(host.installs.lock().unwrap().is_empty());
+}
+
+#[test]
+fn only_a_users_action_lets_an_install_ask_again() {
+    let e = env();
+    let host = with_tools(&e, true);
+    let mut p = load_with(&e, tools(), host.clone());
+    p.run_command("install-tool", "dap").unwrap().unwrap();
+    p.on_event("install-tool", "dap").unwrap();
+    assert_eq!(*host.installs.lock().unwrap(), [("dap".to_string(), true), ("dap".to_string(), false)]);
 }

@@ -95,6 +95,8 @@ impl Guest for Plugin {
             "stdin" => show(host::write_stdin(proc(), args.replace("\\n", "\n").as_bytes())),
             "eof" => show(host::write_stdin(proc(), &[])),
             "kill" => show(host::kill(proc())),
+            "tool-path" => Ok(format!("{:?}", host::tool_path(&args))),
+            "install-tool" => show(host::install_tool(&args)),
             "pick-program" => Ok(format!("{:?}", host::pick_program("Program"))),
             "connect" => {
                 let mut words = args.split(' ');
@@ -140,6 +142,9 @@ impl Guest for Plugin {
     }
 
     fn on_event(kind: String, path: String) {
+        if kind == "install-tool" {
+            let _ = host::install_tool(&path);
+        }
         if kind == "pick-program" {
             let _ = host::storage_set("picked", Some(&format!("{:?}", host::pick_program("Program"))));
         }

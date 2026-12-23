@@ -57,6 +57,12 @@ interface host {
   kill: func(id: u32) -> result<_, error>;
   /// 1.2. Always allowed: the user chooses a program file, which the plugin may then `spawn`. `none` if they cancel.
   pick-program: func(title: string) -> option<string>;
+  /// 1.2. `tools`: where the declared tool is (`none` until installed). `run`, `spawn` and the terminal calls also take
+  /// the id of a declared tool as their `program`.
+  tool-path: func(id: string) -> option<string>;
+  /// 1.2. `tools`, in a trusted project: installs the declared tool, asking the user before any download. Once they
+  /// refused, only a call made during their own action (a command) asks again.
+  install-tool: func(id: string) -> result<_, error>;
   /// 1.2. Always allowed: `on-timer(id)` after `ms` (at least 10), again every `ms` if `repeat`. The same id replaces.
   set-timer: func(id: u32, ms: u32, repeat: bool);
   clear-timer: func(id: u32);
