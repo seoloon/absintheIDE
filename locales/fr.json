@@ -1053,6 +1053,7 @@
   "modulesPanel.not_found": "introuvable",
   "modulesPanel.not_installed": "Non installé",
   "modulesPanel.open_module_folder": "Ouvrir le dossier du module",
+  "modulesPanel.reinstall": "Réinstaller",
   "modulesPanel.reinstall_the_ide_s_version": "Réinstaller la version de l’IDE",
   "modulesPanel.revert_to_the_shipped_version": "Revenir à la version livrée",
   "modulesPanel.reverting_to_the_shipped_version": "Retour à la version livrée…",

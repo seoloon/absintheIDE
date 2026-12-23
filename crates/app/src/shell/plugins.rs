@@ -44,6 +44,7 @@ type Instance = Arc<Loaded>;
 const STATUS_ITEMS: usize = 8;
 
 mod tools;
+pub(super) use tools::{tool_modules, tool_ref_of_module};
 
 /// What a plugin asks its window to do.
 pub enum Action {

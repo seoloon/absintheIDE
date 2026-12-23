@@ -429,6 +429,7 @@ impl Shell {
             });
             Module { id, servers: Vec::new(), version, source: if dir.is_some() { Source::Updated } else { Source::Missing }, size: dir.as_ref().map_or(0, |d| resolve::dir_size(d)), shipped: false }
         }));
+        all.extend(plugins::tool_modules(&self.plugin_store()));
         all
     }
 
@@ -480,6 +481,9 @@ impl Shell {
     /// Blocks: run it off the UI thread.
     pub fn change_module(&self, id: &str) -> Result<(), String> {
         use absinthe_i18n::tr;
+        if let Some((plugin, tool)) = plugins::tool_ref_of_module(id) {
+            return self.reinstall_tool(plugin, tool);
+        }
         let servers = self.module_servers(id)?;
         let _one = MODULE_CHANGE.lock().unwrap();
         let pinned = absinthe_dap::launch::ADAPTERS.iter().any(|a| a.module == id && !a.shipped) || id == "git";
@@ -507,6 +511,9 @@ impl Shell {
 
     /// « Revenir à la version livrée » / « Désinstaller »: the update set aside (deleted later), the servers relaunched.
     pub fn reset_module(&self, id: &str) -> Result<(), String> {
+        if let Some((plugin, tool)) = plugins::tool_ref_of_module(id) {
+            return self.uninstall_tool(plugin, tool);
+        }
         let servers = self.module_servers(id)?;
         let _one = MODULE_CHANGE.lock().unwrap();
         let updated = self.dirs.updated.clone().ok_or(absinthe_i18n::tr!("rs.app.lsp.data_folder_not_found"))?;

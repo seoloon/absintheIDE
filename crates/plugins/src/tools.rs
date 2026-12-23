@@ -89,11 +89,17 @@ impl Tools {
         done
     }
 
+    /// Moved aside first: the folder of a running program can be renamed, not deleted (Windows).
     pub fn remove(&self, plugin: &str, tool: &str) -> Result<(), String> {
-        match std::fs::remove_dir_all(self.dir(plugin, tool)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(()),
+        let old = self.of(plugin).join(format!(".old-{tool}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&old);
+        match std::fs::rename(self.dir(plugin, tool), &old) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
         }
+        // Best effort: what is still open goes with the next removal or install.
+        let _ = std::fs::remove_dir_all(old);
+        Ok(())
     }
 }
 

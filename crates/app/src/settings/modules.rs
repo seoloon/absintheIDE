@@ -153,7 +153,12 @@ impl Render for Modules {
         };
         let rows = modules.iter().enumerate().map(|(n, m)| {
             let missing = m.source == Source::Missing;
-            let update_label = if m.shipped { absinthe_i18n::tr!("modulesPanel.update") } else { absinthe_i18n::tr!("modulesPanel.reinstall_the_ide_s_version") };
+            // A plugin's tool has no « IDE's version ».
+            let update_label = match m.shipped {
+                true => absinthe_i18n::tr!("modulesPanel.update"),
+                false if m.id.starts_with("plugins/") => absinthe_i18n::tr!("modulesPanel.reinstall"),
+                false => absinthe_i18n::tr!("modulesPanel.reinstall_the_ide_s_version"),
+            };
             let source = if m.shipped || m.source != Source::Updated { source_label(m.source) } else { absinthe_i18n::tr!("modulesPanel.installed") };
             let size = if m.size > 0 { format!(" · {}", megabytes(m.size)) } else { String::new() };
             let id = m.id.clone();
@@ -228,7 +233,7 @@ impl Render for Modules {
                 let mut items = vec![if missing {
                     Entry::item(absinthe_i18n::tr!("modulesPanel.install"), on(Change::Install)).icon(IconName::PackagePlus).disabled(busy)
                 } else {
-                    Entry::item(if shipped { absinthe_i18n::tr!("modulesPanel.update") } else { absinthe_i18n::tr!("modulesPanel.reinstall_the_ide_s_version") }, on(Change::Update)).icon(IconName::CircleArrowUp).disabled(busy)
+                    Entry::item(update_label, on(Change::Update)).icon(IconName::CircleArrowUp).disabled(busy)
                 }];
                 if updated {
                     items.push(if shipped {
