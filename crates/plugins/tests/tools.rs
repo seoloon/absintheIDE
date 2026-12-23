@@ -130,3 +130,15 @@ fn an_oversized_extension_record_is_refused() {
     let archive = tarred(&[("pax", XHeader, record.as_bytes()), ("bin/ls", Regular, b"x")]);
     assert!(tools.install("a.b", &decl("1", &archive), &archive).is_err());
 }
+
+/// A pax `size` moves the next entry's boundary: the check and the extraction would not read the same archive.
+#[test]
+fn a_record_that_changes_a_size_is_refused() {
+    use tar::EntryType::{Regular, XGlobalHeader, XHeader};
+    let t = tempfile::tempdir().unwrap();
+    let tools = Store::new(t.path().join("plugins")).tools();
+    for kind in [XHeader, XGlobalHeader] {
+        let archive = tarred(&[("pax", kind, b"9 size=1\n"), ("bin/ls", Regular, b"x")]);
+        assert!(tools.install("a.b", &decl("1", &archive), &archive).is_err(), "{kind:?}");
+    }
+}

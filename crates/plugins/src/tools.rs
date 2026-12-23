@@ -122,11 +122,23 @@ fn untar(archive: &[u8], dest: &Path) -> Result<(), String> {
     let err = |e: io::Error| e.to_string();
     // The unpacked stream itself is bounded: what is skipped counts too.
     let open = || tar::Archive::new(flate2::read::GzDecoder::new(archive).take(LIMITS.bytes + LIMITS.files as u64 * 1024));
+    // This first pass must see the same entries as the second: a pax `size` would move them, a sparse file too.
     for entry in open().entries().map_err(err)?.raw(true) {
-        let entry = entry.map_err(err)?;
+        let mut entry = entry.map_err(err)?;
         let kind = entry.header().entry_type();
-        if !(kind.is_file() || kind.is_dir() || kind.is_symlink() || kind.is_hard_link()) && entry.size() > RECORD {
-            return Err(tr!("rs.plugins.store.too_large_once_unpacked").into());
+        if kind.is_file() || kind.is_dir() || kind.is_symlink() || kind.is_hard_link() {
+            continue;
+        }
+        let pax = kind.is_pax_local_extensions() || kind.is_pax_global_extensions();
+        if !(pax || kind.is_gnu_longname() || kind.is_gnu_longlink()) || entry.size() > RECORD {
+            return Err(tr!("rs.plugins.tools.unreadable_archive").into());
+        }
+        if pax {
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).map_err(err)?;
+            if tar::PaxExtensions::new(&data).any(|x| x.map_or(true, |x| x.key_bytes() == b"size")) {
+                return Err(tr!("rs.plugins.tools.unreadable_archive").into());
+            }
         }
     }
     let mut tar = open();
