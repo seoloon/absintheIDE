@@ -23,7 +23,7 @@ Le cœur sait déjà le faire quand c'est indiqué.
 
 ## Bugs connus
 
-- [ ] macOS, terminal : la touche Retour arrière (backspace) n'efface pas, elle insère un espace. À corriger (touche envoyée au PTY : `\x7f` attendu).
+- [x] macOS, terminal : la touche Retour arrière (backspace) n'efface pas, elle insère un espace. À corriger (touche envoyée au PTY : `\x7f` attendu).
 
 Les limites plus petites sont notées dans le code : `grep -rn "shortcut:" crates/app/src`.
 
