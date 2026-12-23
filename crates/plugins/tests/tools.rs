@@ -142,3 +142,52 @@ fn a_record_that_changes_a_size_is_refused() {
         assert!(tools.install("a.b", &decl("1", &archive), &archive).is_err(), "{kind:?}");
     }
 }
+
+#[test]
+fn the_version_in_place_stays_known_until_the_new_one_is() {
+    let t = tempfile::tempdir().unwrap();
+    let tools = Store::new(t.path().join("plugins")).tools();
+    let (old, new) = (zipped(&[("bin/ls", b"old")]), zipped(&[("bin/ls", b"new")]));
+    assert_eq!(tools.previous("a.b", "ls"), None);
+    let program = tools.install("a.b", &decl("1", &old), &old).unwrap();
+    assert_eq!(tools.program("a.b", t.path(), &decl("2", &new)), None);
+    assert_eq!(tools.previous("a.b", "ls"), Some(program.clone()));
+    assert_eq!(tools.installed_version("a.b", "ls").as_deref(), Some("1"));
+    // Unpacked and checked beside it, nothing in place changes until the commit.
+    let staged = tools.prepare("a.b", &decl("2", &new), &new).unwrap();
+    assert_eq!(std::fs::read(&program).unwrap(), b"old");
+    staged.commit().unwrap();
+    assert_eq!(std::fs::read(&program).unwrap(), b"new");
+    assert_eq!(tools.installed_version("a.b", "ls").as_deref(), Some("2"));
+}
+
+#[test]
+fn an_archive_cannot_bring_its_own_marker() {
+    let t = tempfile::tempdir().unwrap();
+    let tools = Store::new(t.path().join("plugins")).tools();
+    let archive = zipped(&[("bin/ls", b"x"), (".absinthe-version", b"9")]);
+    assert!(tools.install("a.b", &decl("1", &archive), &archive).is_err());
+    // A tool may well have a `version` file or folder of its own.
+    let archive = zipped(&[("bin/ls", b"x"), ("VERSION", b"mine"), ("version.d/a", b"x")]);
+    tools.install("a.b", &decl("1", &archive), &archive).unwrap();
+    assert_eq!(std::fs::read(t.path().join("servers/plugins/a.b/ls/VERSION")).unwrap(), b"mine");
+}
+
+#[test]
+fn what_an_interrupted_install_left_is_removed() {
+    let t = tempfile::tempdir().unwrap();
+    let tools = Store::new(t.path().join("plugins")).tools();
+    let of = tools.of("a.b");
+    std::fs::create_dir_all(&of).unwrap();
+    let file = |name: &str, age: u64| {
+        let f = std::fs::File::create(of.join(name)).unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
+        of.join(name)
+    };
+    let (stale, recent, other) = (file(".archive-ls-999999", 7200), file(".archive-ls-999998", 0), file(".archive-ls-x-999999", 7200));
+    let archive = zipped(&[("bin/ls", b"x")]);
+    tools.install("a.b", &decl("1", &archive), &archive).unwrap();
+    assert!(!stale.exists(), "left by a run that ended");
+    assert!(recent.exists(), "another window's install may be writing it");
+    assert!(other.exists(), "another tool's");
+}

@@ -117,6 +117,13 @@ pub fn extract(package: &Path, dest: &Path, limits: Limits) -> Result<(), String
         let mut out = std::fs::File::create(&path).map_err(|e| err(&e))?;
         let copied = io::copy(&mut (&mut entry).take(left + 1), &mut out).map_err(|e| err(&e))?;
         left = left.checked_sub(copied).ok_or_else(|| err(&tr!("rs.plugins.store.too_large_once_unpacked")))?;
+
+        // A program of an archive stays one (zips made on macOS or Linux say so).
+        #[cfg(unix)]
+        if entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0) {
+            use std::os::unix::fs::PermissionsExt as _;
+            out.set_permissions(std::fs::Permissions::from_mode(0o755)).map_err(|e| err(&e))?;
+        }
     }
     Ok(())
 }

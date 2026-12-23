@@ -59,7 +59,7 @@ pub fn tool_modules(store: &Store) -> Vec<Module> {
         for decl in i.manifest.tools.iter().filter(|t| t.platforms.get(platform()).is_some_and(|s| s.url.is_some())) {
             let plugin = i.manifest.id.as_str();
             let dir = tools.dir(plugin, &decl.id);
-            let installed = std::fs::read_to_string(dir.join("version")).ok().and_then(|m| Some(m.lines().next()?.to_string()));
+            let installed = tools.installed_version(plugin, &decl.id);
             let current = tools.program(plugin, &i.dir, decl).is_some();
             let version = match &installed {
                 Some(old) if !current => format!("{old} → {}", decl.version),
@@ -227,7 +227,7 @@ mod tests {
         let dir = store.tools().dir("a.b", "ls");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ls"), "12345").unwrap();
-        std::fs::write(dir.join("version"), format!("1\n{hash}")).unwrap();
+        std::fs::write(dir.join(".absinthe-version"), format!("1\n{hash}\nls")).unwrap();
         let m = one();
         assert_eq!((m.version.as_deref(), m.source), (Some("1 → 2"), Source::Updated), "another version is installed");
         assert!(m.size >= 5);
