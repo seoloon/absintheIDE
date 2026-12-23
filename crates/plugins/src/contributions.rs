@@ -177,7 +177,7 @@ pub fn server_ids(text: &str) -> Vec<String> {
 /// Whether a `languages.toml` text declares server `id` as running `command` with `args` and `env`.
 pub fn declares_server(text: &str, id: &str, command: &str, args: &[String], env: &BTreeMap<String, String>) -> bool {
     let doc: toml::Table = toml::from_str(text).unwrap_or_default();
-    let mut servers = doc.get("server").and_then(toml::Value::as_array).into_iter().flatten();
+    let servers = doc.get("server").and_then(toml::Value::as_array).into_iter().flatten();
     servers.filter(|s| s.get("enabled").and_then(toml::Value::as_bool) != Some(false)).any(|s| {
         let of = |key: &str| s.get(key).and_then(toml::Value::as_str);
         let given = s.get("args").and_then(toml::Value::as_array).into_iter().flatten().map(|a| a.as_str().unwrap_or_default());
