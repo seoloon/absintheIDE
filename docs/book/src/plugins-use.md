@@ -56,6 +56,11 @@ plugin stops, and the tooltip of a status bar item names its plugin.
 other programs, so this is close to running a program. **The terminals it opens** (`terminal`) lets it type in them, never in
 yours; what it types runs as if you had typed it. Neither works in a project you have not trusted.
 
+**Tools** (`tools`) lets a plugin download the programs it declares (a language server, a debugger) and run them. Such a
+program is not sandboxed: it can do anything you can. Absinthe asks before each download, with its size and where it
+comes from; only a click accepts. *Settings › Modules* lists them, to reinstall or uninstall. A program shipped inside
+the plugin's package is run without being asked for.
+
 **Your personal folder** (`fs:home:*`) and **all your disks** (`fs:any:*`) let a plugin's own code read, or change,
 files outside the project. Changing them includes the Git settings of the projects found there, which can make Git run
 commands: grant writing as you would to an installed program.

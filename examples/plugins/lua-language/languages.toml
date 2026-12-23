@@ -7,6 +7,6 @@ comment = "--"
 
 [[server]]
 id = "lua-language-server"
-command = "lua-language-server"
+tool = "lua-language-server"   # a [[tool]] of the manifest, instead of a `command` on the PATH
 languages = ["lua"]
 root_markers = [".luarc.json", ".git"]

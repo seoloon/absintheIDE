@@ -6,7 +6,7 @@ guide](plugins-guide.md) has every field and many complete recipes. Five working
 | Example | Shows |
 |---|---|
 | `night-theme` | a theme, no code |
-| `lua-language` | a language, its server, a terminal command, a menu entry and a shortcut |
+| `lua-language` | a language, its server installed as a tool, a terminal command, a menu entry and a shortcut |
 | `word-count` | WebAssembly code reading the current document |
 | `notes-panel` | a panel used for real: notes per project, Markdown preview |
 | `ui-gallery` | every panel element, components and free layout |
@@ -37,6 +37,7 @@ diagnostics = true           # list problems
 status-bar = true            # texts in the status bar
 git = true                   # run Git in the project
 terminal = true              # type in the terminals you open
+tools = true                 # install and run the [[tool]]s below
 # full = true                # everything, like an installed program; the user may refuse it
 
 [contributes]
@@ -81,7 +82,7 @@ Unknown keys are refused. Command ids start with your plugin id.
     `tcp = true`; otherwise it talks on stdin / stdout), `extensions` lists the files whose breakpoints it takes. It
     never replaces `lldb`, `node` or `chrome`. The user still approves each configuration before it runs.
   - `[[server]]`: `id`, `command`, `args`, `languages`, `root_markers`. `command` must be listed in
-    `permissions.process`; an `install` command is ignored (a plugin cannot make the IDE propose a command to run).
+    `permissions.process` (a `[[server]]` or a `[[debugger]]` may say `tool = "<id>"` instead, see [Tools](#tools-12)); an `install` command is ignored (a plugin cannot make the IDE propose a command to run).
     Completion, hover, go to definition, diagnostics, quick fixes and **formatting** come from the server.
   - Run and test: a command with a menu entry `when = "language:<id>"` runs a terminal command.
 - **Snippets**: the VS Code snippet file format (`prefix`, `body`, `description`). They appear in the completion list
@@ -254,6 +255,32 @@ Full access opens `/home` and every disk writable (`/project` stays read-only). 
 with `localhost`, use `127.0.0.1`. A read that blocks is not interrupted: your plugin waits as long as the other end
 does, and nothing else reaches it meanwhile. Keep anything that may wait (a server that answers late, a connection that
 lasts) on `connect`.
+
+### Tools (1.2)
+
+A language server, a debug adapter or a companion program of your own, declared in the manifest. It needs `tools`, which
+runs native code outside the sandbox.
+
+```toml
+[[tool]]
+id = "lua-language-server"
+version = "3.19.4"
+[tool.windows-x64]             # also macos-arm64, macos-x64, linux-x64, linux-arm64
+url = "https://github.com/…/lua-language-server-3.19.4-win32-x64.zip"
+sha256 = "…"                   # of that file
+size = 4504607                 # in bytes: shown to the user, and the most that is downloaded
+program = "bin/lua-language-server.exe"   # in the archive
+[tool.macos-arm64]
+path = "tools/my-server"       # or a program shipped in your package: nothing to download
+```
+
+Archives are `.zip` or `.tar.gz`, HTTPS only, without links. Absinthe asks the user before each download; after a
+refusal it asks again only when they do something (running one of your commands, or *Install* in *Settings › Modules*,
+where your downloaded tools are listed). Nothing is installed or started in a project that is not trusted.
+
+- `[[server]]` and `[[debugger]]`: `tool = "lua-language-server"` instead of `command`.
+- `run`, `spawn`, `open-terminal` and `terminal-open`: give the tool's id as the program.
+- `install-tool(id)` installs it ahead of time; `tool-path(id)` says where it is, `none` until then.
 
 ## Panels
 

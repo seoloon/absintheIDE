@@ -127,6 +127,7 @@ plugin whose new version asks for more is asked about again.
 | files | `fs = ["project:read"]` or `["project:write"]` | read / write files of the project through `host`. Writing under `.git`, `.absinthe`, `.vscode`, `.husky` is refused. |
 | documents | `documents = ["read"]`, `["read", "write"]` | the text of open documents; changing them in the editor (undoable, never saved for you). |
 | secrets | `secrets = true` | your own entries in the system keychain. |
+| tools | `tools = true` | install and run the `[[tool]]`s you declare. **Not sandboxed.** See [Tools](plugins-write.md#tools-12). |
 
 Always allowed: `log`, `notify`, `storage-get` / `storage-set` (your own key-value store), `pick`, `post-to-panel`.
 
@@ -166,6 +167,7 @@ all come from it: you write no other code.
 |---|---|
 | `id` | unique among all servers. |
 | `command`, `args` | the program and its arguments. `command` **must** be in `permissions.process`. |
+| `tool` | instead of `command`: the id of a `[[tool]]` of yours, which Absinthe installs when it is needed. |
 | `languages` | the language ids it serves. With several servers for one language, completions and quick fixes are merged and the rest is asked to the first one able to answer. |
 | `root_markers` | files that mark the root of a project for the server: `".luarc.json"` or `{ file = "Cargo.toml", contains = "[workspace]" }`. The nearest to the open file wins. An empty list means the project root; no marker found means no server. |
 | `workspace_markers` | the highest folder containing one becomes the root instead. |
@@ -174,7 +176,7 @@ all come from it: you write no other code.
 | `embedded` | the server knows only parts of a file (`slint! { }` in Rust): asked first for hover and go to definition. |
 
 Ignored for plugins: `install`, `module`, `package`, `restricted`. A plugin cannot make the IDE propose a command to
-run, nor start a program the IDE ships. Tell users in your `description` how to install the server.
+run, nor start a program the IDE ships. Tell users in your `description` how to install the server, or declare it as a [tool](plugins-write.md#tools-12).
 
 ### `[[debugger]]`
 
