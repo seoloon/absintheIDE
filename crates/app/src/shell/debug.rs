@@ -183,9 +183,12 @@ impl Project {
             if !this.shell.store.is_approved(&root, DEBUG_APPROVED, &hash) {
                 return Ok(DebugStart::Approve { hash, command: command_text(&arguments) });
             }
-            let mut adapter = launch::adapter(&config.kind, &this.shell.dirs, &this.plugin_debuggers())?;
-            let (kind, command) = (config.kind.clone(), adapter.program.clone());
-            let plugged = !launch::ADAPTERS.iter().any(|a| a.kinds.contains(&kind.as_str()));
+            let offered = this.owned_debuggers();
+            let list: Vec<_> = offered.iter().map(|(_, a)| a.clone()).collect();
+            let mut adapter = launch::adapter(&config.kind, &this.shell.dirs, &list)?;
+            // The plugin's adapter this one was made from: exactly it is checked again, then kept with the session.
+            let plugged = !launch::ADAPTERS.iter().any(|a| a.kinds.contains(&config.kind.as_str()));
+            let owned = offered.into_iter().find(|(_, a)| plugged && a.kind == config.kind);
             if let Some((plugin, tool)) = absinthe_plugins::contributions::tool_ref(&adapter.program) {
                 let (plugin, tool, shell, at) = (plugin.to_string(), tool.to_string(), this.shell.clone(), root.clone());
                 // The user started debugging: it may ask again.
@@ -210,12 +213,11 @@ impl Project {
             // Held until the session is listed: a change that stops sessions waits, then sees this one.
             let mut debugging = this.shell.plugins.debugging.lock().unwrap();
             // Read again: the card or the download may have been open for minutes.
-            let owned = this.owned_debuggers().into_iter().find(|(_, a)| a.kind == kind && a.program == command);
-            if plugged && owned.is_none() {
+            if owned.as_ref().is_some_and(|pair| !this.owned_debuggers().contains(pair)) {
                 return Err(tr!("rs.app.plugins.plugin_stopped").into());
             }
             let session = this.shell.dap.start(start);
-            if let Some((plugin, adapter)) = owned.filter(|_| plugged) {
+            if let Some((plugin, adapter)) = owned {
                 debugging.push(Debugging { session, root: this.root.clone(), plugin, adapter });
             }
             drop(debugging);

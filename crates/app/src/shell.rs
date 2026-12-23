@@ -339,11 +339,7 @@ impl Shell {
             registry.set_schemas_dir(&b.join("schemas"));
         }
         // What the active plugins declare (read once, like the user's file: a change applies at the next start).
-        let declared = plugins::languages_at(&data_dir);
-        let mut owners = plugins::server_owners(&data_dir);
-        owners.retain(|id, _| registry.server(id).is_none());
-        let plugin_servers = Arc::new(owners);
-        registry.add_plugins(&declared);
+        let plugin_servers = Arc::new(plugins::register_servers(&mut registry, &data_dir));
         let (snippets, langs) = plugins::coloring_at(&data_dir);
         crate::plugins::set_coloring(snippets, langs);
         // Asked at each server launch, off the async threads (`Place::of` reads the disk): a restricted project runs no server.

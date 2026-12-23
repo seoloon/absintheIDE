@@ -245,23 +245,19 @@ pub fn store_at(data: &Path) -> Store {
     Store::new(data.join("plugins"))
 }
 
-/// The `languages.toml` texts of the plugins active everywhere (read when the language registry is created).
-pub fn languages_at(data: &Path) -> Vec<String> {
-    merge_active(&active(store_at(data).list(), None)).languages.into_iter().map(|l| l.item).collect()
-}
-
 /// Turned off in a project that holds `root`.
 pub(super) fn off_at(installed: &Installed, root: &Path) -> bool {
     installed.disabled_in.iter().any(|project| root.starts_with(project))
 }
 
-/// The plugin whose declaration of each server id is the one registered (the first).
-pub fn server_owners(data: &Path) -> BTreeMap<String, String> {
+/// Adds the plugins' languages and servers to `registry`; the plugin of each server it took from them.
+pub fn register_servers(registry: &mut absinthe_lsp::config::Registry, data: &Path) -> BTreeMap<String, String> {
     let mut owners = BTreeMap::new();
     for file in merge_active(&active(store_at(data).list(), None)).languages {
-        for id in absinthe_plugins::contributions::server_ids(&file.item) {
-            owners.entry(id).or_insert_with(|| file.plugin.clone());
-        }
+        let before: HashSet<String> = registry.servers().iter().map(|s| s.id.clone()).collect();
+        registry.add_plugins(std::slice::from_ref(&file.item));
+        let added = registry.servers().iter().filter(|s| !before.contains(&s.id));
+        owners.extend(added.map(|s| (s.id.clone(), file.plugin.clone())));
     }
     owners
 }
@@ -1892,7 +1888,15 @@ mod tests {
             std::fs::write(dir.join("l.toml"), format!("[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"run\"\nargs=[\"-a\"]\nenv={{F=\"{flag}\"}}\nlanguages=[\"zz\"]\n")).unwrap();
             store.install(&dir, &["full".into()], &["full".into()]).unwrap();
         }
-        assert_eq!(super::server_owners(t.path()).get("x").map(String::as_str), Some("a.one"));
+        let owner = || super::register_servers(&mut absinthe_lsp::config::Registry::load(None).0, t.path()).remove("x");
+        assert_eq!(owner().as_deref(), Some("a.one"));
+        // A server a file turns off is not registered: it owns nothing.
+        let off = t.path().join("a.one").join("l.toml");
+        let declared = std::fs::read_to_string(&off).unwrap();
+        std::fs::write(&off, declared.replace("id=\"x\"", "id=\"x\"\nenabled=false")).unwrap();
+        assert_eq!(owner().as_deref(), Some("a.two"));
+        assert!(!super::may_run(t.path(), t.path(), "a.one", &serde_json::from_value(serde_json::json!({ "id": "x", "command": "run", "args": ["-a"], "env": { "F": "1" }, "languages": ["zz"] })).unwrap()));
+        std::fs::write(&off, declared).unwrap();
         let may = |owner: &str, command: &str, arg: &str, flag: &str| {
             let server = serde_json::json!({ "id": "x", "command": command, "args": [arg], "env": { "F": flag }, "languages": ["zz"] });
             super::may_run(t.path(), t.path(), owner, &serde_json::from_value(server).unwrap())
