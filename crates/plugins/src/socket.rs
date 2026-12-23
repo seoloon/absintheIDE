@@ -26,13 +26,13 @@ struct Open {
     /// Stops its reader: the plugin closed it or stopped.
     stop: Arc<AtomicBool>,
     /// Shut down at once when dropped (the plugin stopped); `None` once closed by the plugin, whose writes go first.
-    tcp: Option<TcpStream>,
+    tcp: Option<Arc<TcpStream>>,
     /// Its writer has finished (all sent, or it could not).
     written: Arc<AtomicBool>,
 }
 
 /// The writer's end of a TCP connection: shut down once what was sent is written (or could not be).
-struct Closer(TcpStream, Arc<AtomicBool>);
+struct Closer(Arc<TcpStream>, Arc<AtomicBool>);
 
 impl Drop for Closer {
     fn drop(&mut self) {
@@ -44,7 +44,7 @@ impl Drop for Closer {
 /// Closed by the plugin, still sending what it was given: it keeps its place among `SOCKETS` until done, `WRITE_WAIT` at
 /// most, and is shut down when the plugin stops.
 struct Draining {
-    tcp: TcpStream,
+    tcp: Arc<TcpStream>,
     written: Arc<AtomicBool>,
     since: Instant,
 }
@@ -132,17 +132,19 @@ fn reader(id: u32, join: bool, inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &En
     });
 }
 
-fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended, written: &Arc<AtomicBool>) -> std::io::Result<(SyncSender<Vec<u8>>, Option<TcpStream>)> {
+fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended, written: &Arc<AtomicBool>) -> std::io::Result<(SyncSender<Vec<u8>>, Option<Arc<TcpStream>>)> {
     let mut last = std::io::Error::from(ErrorKind::AddrNotAvailable);
     let stream = addrs.iter().find_map(|a| TcpStream::connect_timeout(a, CONNECT).map_err(|e| last = e).ok()).ok_or(last)?;
-    let (mut read, mut write) = (stream.try_clone()?, Closer(stream.try_clone()?, written.clone()));
-    write.0.set_write_timeout(Some(WRITE_WAIT))?;
+    stream.set_write_timeout(Some(WRITE_WAIT))?;
+    // One socket, shared, never a clone: on Windows a shutdown through a clone sometimes fails (`WSAENOTCONN`).
+    let stream = Arc::new(stream);
+    let (read, write) = (stream.clone(), Closer(stream.clone(), written.clone()));
     // The end of the stream ends it: `Some(0)` would mean "nothing yet" to the reader.
-    reader(id, true, inbox, stop, ended, move |buf| read.read(buf).ok().filter(|n| *n > 0));
-    Ok((writer(move |data| write.0.write_all(data)), Some(stream)))
+    reader(id, true, inbox, stop, ended, move |buf| (&*read).read(buf).ok().filter(|n| *n > 0));
+    Ok((writer(move |data| (&*write.0).write_all(data)), Some(stream)))
 }
 
-fn open_udp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended) -> std::io::Result<(SyncSender<Vec<u8>>, Option<TcpStream>)> {
+fn open_udp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended) -> std::io::Result<(SyncSender<Vec<u8>>, Option<Arc<TcpStream>>)> {
     let to = *addrs.first().ok_or(ErrorKind::AddrNotAvailable)?;
     let socket = UdpSocket::bind(if to.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
     socket.connect(to)?;
@@ -156,4 +158,31 @@ fn open_udp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>
     });
     // A datagram that cannot go is lost, as UDP's are.
     Ok((writer(move |data| write.send(data).map(|_| ()).or(Ok(()))), None))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+    use std::time::Duration;
+
+    use super::Sockets;
+    use crate::inbox::Inbox;
+
+    /// On Windows a shutdown through a cloned socket sometimes fails: once in some hundreds, hence the number.
+    #[test]
+    fn a_closed_connection_always_ends_for_the_other_side() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addrs = [listener.local_addr().unwrap()];
+        let inbox = Inbox::new(|| {});
+        let mut sockets = Sockets::default();
+        for n in 0..3000 {
+            let id = sockets.connect(false, &addrs, &inbox).unwrap().unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            server.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            assert!(sockets.close(id));
+            let read = server.read(&mut [0; 8]);
+            assert!(!matches!(&read, Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)), "connection {n} stayed open: {read:?}");
+            inbox.take();
+        }
+    }
 }
