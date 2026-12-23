@@ -43,6 +43,8 @@ type Instance = Arc<Loaded>;
 /// Texts of one plugin in a project's status bar.
 const STATUS_ITEMS: usize = 8;
 
+mod tools;
+
 /// What a plugin asks its window to do.
 pub enum Action {
     Notice { plugin: String, message: String },
@@ -58,6 +60,8 @@ pub enum Action {
     /// nobody waits for the answer any more.
     Ask { plugin: String, message: String, buttons: Vec<String>, answer: SyncSender<Option<u32>>, waiting: Weak<()> },
     Prompt { plugin: String, title: String, placeholder: String, value: String, answer: SyncSender<Option<String>>, waiting: Weak<()> },
+    /// « The plugin wants to install a tool »: `answer` gets the choice.
+    InstallTool { plugin: String, message: String, answer: SyncSender<bool>, waiting: Weak<()> },
     /// Nobody waits any more for an `Ask` or a `Prompt`: it leaves the screen.
     Stale,
     /// A line typed in a new terminal at the project's root; `opened` gets its id once the line is typed.
@@ -84,6 +88,7 @@ pub(super) struct Plugins {
     /// The instances being loaded: a change stops them too. Locked after `loaded`.
     starting: Mutex<HashMap<(String, PathBuf), Arc<AppHost>>>,
     next_window: AtomicU64,
+    installs: tools::Installs,
     /// Bumped by each change: the windows read their contributions again.
     generation: AtomicU64,
     /// The contributions by project (`None`: active everywhere), as of a generation.
@@ -352,6 +357,9 @@ impl AppHost {
     }
 }
 
+/// The most an index, a package or a `fetch` answers.
+const ANSWER: u64 = 50 << 20;
+
 /// `argv` as a terminal line: `argv[0]` a bare program name, the rest quoted.
 fn terminal_line(argv: &[String]) -> Result<String, String> {
     // PowerShell 5.1 does not escape `"` when it passes an argument to a program: it would split it.
@@ -366,13 +374,13 @@ fn terminal_line(argv: &[String]) -> Result<String, String> {
     Ok(line)
 }
 
-async fn read(request: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>), String> {
+async fn read(request: reqwest::RequestBuilder, max: u64) -> Result<(u16, Vec<u8>), String> {
     let mut response = request.send().await.map_err(|e| e.to_string())?;
     let status = response.status().as_u16();
     let mut out = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         out.extend_from_slice(&chunk);
-        if out.len() > 50 << 20 {
+        if out.len() as u64 > max {
             return Err(tr!("rs.app.plugins.answer_too_large").into());
         }
     }
@@ -389,7 +397,7 @@ async fn download(url: String) -> Result<Vec<u8>, String> {
         if attempt.previous().len() > 5 || (!local && attempt.url().scheme() != "https") { attempt.error(tr!("rs.app.plugins.redirect_refused")) } else { attempt.follow() }
     });
     let client = reqwest::Client::builder().redirect(policy).timeout(Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
-    match read(client.get(&url)).await? {
+    match read(client.get(&url), ANSWER).await? {
         (200, body) => Ok(body),
         (status, _) => Err(tr!("rs.app.plugins.answer", url = url, status = status)),
     }
@@ -541,6 +549,16 @@ impl Host for AppHost {
         installed.manifest.setting_value(&installed.settings, id)
     }
 
+    fn tool_program(&self, plugin: &str, id: &str) -> Option<Result<PathBuf, String>> {
+        self.shell.declared_tool(plugin, id)?;
+        Some(self.shell.tool_program(plugin, id).ok_or_else(|| tr!("rs.app.plugins.tool_not_installed", tool = id)))
+    }
+
+    fn install_tool(&self, plugin: &str, id: &str, asked: bool) -> Result<(), String> {
+        let window = *self.window.lock().unwrap();
+        self.shell.need_tool(plugin, id, asked, Some(window), Some(&self.root))
+    }
+
     /// The choice is the user's consent: remembered for the plugin, removable on its page.
     fn pick_program(&self, plugin: &str, title: &str) -> Option<PathBuf> {
         let path = self.asked(|answer, _| Action::PickProgram { plugin: plugin.into(), title: title.into(), answer })?;
@@ -572,7 +590,7 @@ impl Host for AppHost {
             request = request.body(body);
         }
         // Called from a blocking thread of the runtime.
-        self.shell.rt.handle().block_on(read(request))
+        self.shell.rt.handle().block_on(read(request, ANSWER))
     }
 
     /// A plugin's secret, under its own service (the plugin's), never another's. Called from a blocking thread.

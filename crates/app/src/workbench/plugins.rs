@@ -135,6 +135,16 @@ impl Workbench {
                 })
                 .detach();
             }
+            Action::InstallTool { plugin, message, answer, waiting } => {
+                use crate::ui::dialog::{Answer, Confirm, confirm};
+                let asked = confirm(Confirm { title: plugin, body: Some(message), confirm_label: tr!("rs.app.plugins.install").into(), cancel_label: Some(tr!("rs.app.plugins.refuse").into()), primary: true, waiting: Some(waiting), ..Default::default() }, window, cx);
+                cx.spawn(async move |_, _| {
+                    if let Ok(chosen) = asked.await {
+                        let _ = answer.send(chosen == Answer::Yes);
+                    }
+                })
+                .detach();
+            }
             Action::PickProgram { plugin, title, answer } => {
                 let prompt = tr!("rs.app.plugins.pick_program_title", plugin = plugin.as_str(), title = title.as_str());
                 let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(prompt.into()) });

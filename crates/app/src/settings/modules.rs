@@ -47,7 +47,7 @@ fn source_label(s: Source) -> &'static str {
     }
 }
 
-fn megabytes(bytes: u64) -> String {
+pub(crate) fn megabytes(bytes: u64) -> String {
     let v = ((bytes as f64 / 1e6) * 10.).round() / 10.;
     let s = v.to_string();
     absinthe_i18n::tr!("modulesPanel.mb", value = if absinthe_i18n::language() == "fr" { s.replace('.', ",") } else { s })

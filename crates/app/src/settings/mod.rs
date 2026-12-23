@@ -21,7 +21,7 @@ mod general;
 pub(crate) use general::decimal;
 pub mod keys;
 mod mcp;
-mod modules;
+pub(crate) mod modules;
 pub use modules::state_label;
 mod plugins;
 mod security;
