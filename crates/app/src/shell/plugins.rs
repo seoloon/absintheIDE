@@ -72,6 +72,14 @@ pub enum Action {
     PickProgram { plugin: String, title: String, answer: SyncSender<Option<PathBuf>> },
 }
 
+pub(super) struct Debugging {
+    pub session: u64,
+    pub root: PathBuf,
+    pub kind: String,
+    /// The adapter as the plugin declares it: a program, or `tool:<plugin>/<id>`.
+    pub command: String,
+}
+
 /// The plugins of the app: shared by the windows.
 #[derive(Default)]
 pub(super) struct Plugins {
@@ -91,6 +99,8 @@ pub(super) struct Plugins {
     starting: Mutex<HashMap<(String, PathBuf), Arc<AppHost>>>,
     next_window: AtomicU64,
     installs: tools::Installs,
+    /// The debug sessions started with a plugin's adapter: they stop when it may no longer run.
+    pub(super) debugging: Mutex<Vec<Debugging>>,
     /// Bumped by each change: the windows read their contributions again.
     generation: AtomicU64,
     /// The contributions by project (`None`: active everywhere), as of a generation.
@@ -239,9 +249,19 @@ pub fn languages_at(data: &Path) -> Vec<String> {
     merge_active(&active(store_at(data).list(), None)).languages.into_iter().map(|l| l.item).collect()
 }
 
-/// The language servers the plugins active everywhere may run now (their permissions read again).
-pub fn plugin_server_ids(data: &Path) -> std::collections::BTreeSet<String> {
-    languages_at(data).iter().flat_map(|t| absinthe_plugins::contributions::server_ids(t)).collect()
+/// Turned off in a project that holds `root`.
+pub(super) fn off_at(installed: &Installed, root: &Path) -> bool {
+    installed.disabled_in.iter().any(|project| root.starts_with(project))
+}
+
+/// The language servers plugins may run now (their permissions read again); at `root`, those not turned off there.
+pub fn plugin_server_ids(data: &Path, root: Option<&Path>) -> std::collections::BTreeSet<String> {
+    let mut installed = store_at(data).list();
+    for i in &mut installed {
+        i.enabled &= !root.is_some_and(|root| off_at(i, root));
+    }
+    let languages = merge_active(&active(installed, None)).languages;
+    languages.iter().flat_map(|l| absinthe_plugins::contributions::server_ids(&l.item)).collect()
 }
 
 /// The snippets and languages' editor side of the plugins active everywhere (read once, like the languages).
@@ -810,6 +830,7 @@ impl Shell {
                 for (id, reason) in all.revoked(&installed) {
                     store.set_revoked(&id, Some(reason))?;
                     this.plugins_changed(Some(&id));
+                    this.plugin_programs_changed().await;
                 }
                 out.updates.extend(all.updates(&installed).into_iter().map(|u| (source.url.clone(), u)));
                 for p in &all.plugins {
@@ -943,13 +964,51 @@ impl Shell {
                     }
                 }));
             }
-            // A server whose permission went away stops now: its launch is refused (`HostLauncher`).
-            let data = this.store.data_dir().to_path_buf();
-            if let Ok(allowed) = tokio::task::spawn_blocking(move || plugin_server_ids(&data)).await {
-                this.lsp.processes().into_iter().filter(|(k, _)| this.plugin_servers.contains(&k.server) && !allowed.contains(&k.server)).for_each(|(k, _)| this.lsp.restart(&k));
-            }
+            this.plugin_programs_changed().await;
             done
         })
+    }
+
+    /// What a plugin may no longer run stops now, and what it may again starts: its language servers (a refused launch
+    /// says why, `HostLauncher`) and its debug sessions.
+    pub(super) async fn plugin_programs_changed(self: &Arc<Self>) {
+        let this = self.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            use absinthe_core::events::LspState;
+            for (key, state) in this.lsp.servers() {
+                let Ok(key) = key.parse::<absinthe_lsp::ServerKey>() else { continue };
+                if !this.plugin_servers.contains(&key.server) {
+                    continue;
+                }
+                let allowed = plugin_server_ids(this.store.data_dir(), Some(&key.root)).contains(&key.server);
+                let up = matches!(state, LspState::Starting | LspState::Running { .. } | LspState::Restarting { .. });
+                if (!allowed && up) || (allowed && matches!(state, LspState::Failed { .. })) {
+                    this.lsp.restart(&key);
+                }
+            }
+            this.stop_debugging(|d| !this.debuggers_at(&d.root).iter().any(|a| a.kind == d.kind && a.program == d.command));
+        })
+        .await;
+    }
+
+    /// Stops the debug sessions of plugins' adapters that `gone` names.
+    pub(super) fn stop_debugging(&self, gone: impl Fn(&Debugging) -> bool) {
+        let mut debugging = self.plugins.debugging.lock().unwrap();
+        debugging.extract_if(.., |d| gone(d)).for_each(|d| self.dap.stop(d.session));
+    }
+
+    /// The debug adapters the plugins may run for the project at `root`.
+    fn debuggers_at(&self, root: &Path) -> Vec<absinthe_dap::launch::PluginAdapter> {
+        let installed = active(self.plugin_store().list(), project_key(Some(root)).as_deref());
+        self.plugins_merged(Some(root))
+            .debuggers
+            .iter()
+            .filter(|d| installed.iter().any(|i| i.manifest.id == d.plugin && match tool_ref(&d.command) {
+                Some(_) => i.granted().allows_tools(),
+                None => i.granted().allows_process(&d.command),
+            }))
+            .map(|d| absinthe_dap::launch::PluginAdapter { kind: d.kind.clone(), program: d.command.clone(), args: d.args.clone(), tcp: d.tcp, extensions: d.extensions.clone() })
+            .collect()
     }
 
     /// The plugin failed: its instances stop in every project (with their programs), it is not loaded again before
@@ -1168,17 +1227,7 @@ impl Project {
         if !self.is_trusted() {
             return Vec::new();
         }
-        let installed = active(self.shell.plugin_store().list(), project_key(Some(&self.root)).as_deref());
-        self.shell
-            .plugins_merged(Some(&self.root))
-            .debuggers
-            .iter()
-            .filter(|d| installed.iter().any(|i| i.manifest.id == d.plugin && match tool_ref(&d.command) {
-                Some(_) => i.granted().allows_tools(),
-                None => i.granted().allows_process(&d.command),
-            }))
-            .map(|d| absinthe_dap::launch::PluginAdapter { kind: d.kind.clone(), program: d.command.clone(), args: d.args.clone(), tcp: d.tcp, extensions: d.extensions.clone() })
-            .collect()
+        self.shell.debuggers_at(&self.root)
     }
 
     /// A message to the plugin's code for one of its panels (`plugin_panel_message`): its answer, if any.
@@ -1690,6 +1739,69 @@ mod tests {
             assert_eq!(shell.plugin_status(&root).len(), 8);
         }
 
+        /// A plugin whose server and debug adapter are a program that reads forever and answers nothing.
+        fn mute(data: &Path) {
+            let dir = data.join("sources").join("a.mute");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("absinthe-plugin.toml"), "id=\"a.mute\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.2\"\n[permissions]\nfull=true\n[contributes]\nlanguages=\"l.toml\"\n").unwrap();
+            std::fs::write(dir.join("l.toml"), "[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"sort\"\nlanguages=[\"zz\"]\n[[debugger]]\ntype=\"mute\"\ncommand=\"sort\"\n").unwrap();
+            super::super::store_at(data).install(&dir, &["full".into()], &["full".into()]).unwrap();
+        }
+
+        fn change(shell: &Arc<Shell>, root: &Path, change: Change) {
+            wait(shell.plugin_change(Some(root), change)).unwrap().unwrap();
+        }
+
+        #[test]
+        fn a_plugin_turned_off_in_a_project_or_withdrawn_stops_its_server_there() {
+            use absinthe_core::events::LspState;
+            let (data, _dir, root) = setup();
+            mute(data.path());
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            project.trust(false);
+            let key = absinthe_lsp::ServerKey { server: "x".into(), root: root.clone() };
+            {
+                let _inside = shell.rt.enter();
+                shell.lsp.open(&key, &root.join("a.zz"), 1, "x".into());
+            }
+            let state = || shell.server_states().into_iter().find(|(k, _)| *k == key.to_string()).map(|(_, s)| s);
+            let up = || matches!(state(), Some(LspState::Starting | LspState::Running { .. }));
+            let refused = || matches!(state(), Some(LspState::Failed { .. }));
+            assert!(until(up), "{:?}", state());
+            change(&shell, &root, Change::EnableHere { id: "a.mute".into(), enabled: false });
+            assert!(until(refused), "off in this project: {:?}", state());
+            change(&shell, &root, Change::EnableHere { id: "a.mute".into(), enabled: true });
+            assert!(until(up), "on again: {:?}", state());
+            // What an index that withdraws the version does.
+            super::super::store_at(data.path()).set_revoked("a.mute", Some("bad".into())).unwrap();
+            shell.plugins_changed(Some("a.mute"));
+            wait(shell.spawn({
+                let shell = shell.clone();
+                async move { shell.plugin_programs_changed().await }
+            }));
+            assert!(until(refused), "withdrawn: {:?}", state());
+        }
+
+        #[test]
+        fn a_plugin_turned_off_stops_its_debug_sessions() {
+            use crate::shell::debug::DebugStart;
+            let (data, _dir, root) = setup();
+            mute(data.path());
+            let config = absinthe_dap::launch::LaunchConfig { name: "m".into(), kind: "mute".into(), request: absinthe_dap::launch::Request::Launch, options: Default::default() };
+            std::fs::create_dir_all(root.join(".absinthe")).unwrap();
+            std::fs::write(root.join(absinthe_dap::launch::FILE), absinthe_dap::launch::appended("", &config).unwrap()).unwrap();
+            let shell = Shell::new(data.path().to_path_buf());
+            let project = shell.open_project(root.clone());
+            project.trust(false);
+            let Ok(DebugStart::Approve { hash, .. }) = wait(project.debug_start("m".into(), false)) else { panic!("asked first") };
+            project.debug_approve(&hash).unwrap();
+            let Ok(DebugStart::Started(id)) = wait(project.debug_start("m".into(), false)) else { panic!("starts") };
+            assert!(project.debug_sessions().iter().any(|s| s.id == id));
+            change(&shell, &root, Change::Enable { id: "a.mute".into(), enabled: false });
+            assert!(until(|| project.debug_sessions().is_empty()));
+        }
+
         /// A delivery scheduled for an instance that was replaced meanwhile does nothing.
         #[test]
         fn a_replaced_instance_is_not_delivered_to() {
@@ -1733,9 +1845,9 @@ mod tests {
         std::fs::write(dir.join("l.toml"), "[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"anything\"\nlanguages=[\"zz\"]\n").unwrap();
         let store = super::store_at(t.path());
         store.install(&dir, &["full".into()], &["full".into()]).unwrap();
-        assert!(super::plugin_server_ids(t.path()).contains("x"));
+        assert!(super::plugin_server_ids(t.path(), None).contains("x"));
         store.revoke("a.b", "full").unwrap();
-        assert!(!super::plugin_server_ids(t.path()).contains("x"));
+        assert!(!super::plugin_server_ids(t.path(), None).contains("x"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Debugging for the window: the project's breakpoints (kept here, saved with the project's
 //! state, moved with the text of every change the core accepts), `.absinthe/launch.toml`, and the sessions of
 //! `absinthe_dap::Dap`, which outlive the windows.
+use super::plugins::Debugging;
 use std::path::{Path, PathBuf};
 
 use absinthe_core::changeset::{apply, Rope};
@@ -183,6 +184,8 @@ impl Project {
                 return Ok(DebugStart::Approve { hash, command: command_text(&arguments) });
             }
             let mut adapter = launch::adapter(&config.kind, &this.shell.dirs, &this.plugin_debuggers())?;
+            let (kind, command) = (config.kind.clone(), adapter.program.clone());
+            let plugged = !launch::ADAPTERS.iter().any(|a| a.kinds.contains(&kind.as_str()));
             if let Some((plugin, tool)) = absinthe_plugins::contributions::tool_ref(&adapter.program) {
                 let (plugin, tool, shell, at) = (plugin.to_string(), tool.to_string(), this.shell.clone(), root.clone());
                 // The user started debugging: it may ask again.
@@ -199,7 +202,15 @@ impl Project {
             }
             let breakpoints = this.with_breakpoints(|b| b.clone());
             let start = Start { workspace: this.workspace, name: config.name, cwd: root, adapter, request: config.request, arguments, breakpoints };
-            Ok(DebugStart::Started(this.shell.dap.start(start)))
+            // Read again: the card or the download may have been open for minutes.
+            if plugged && !this.plugin_debuggers().iter().any(|a| a.kind == kind && a.program == command) {
+                return Err(tr!("rs.app.plugins.plugin_stopped").into());
+            }
+            let session = this.shell.dap.start(start);
+            if plugged {
+                this.shell.plugins.debugging.lock().unwrap().push(Debugging { session, root: this.root.clone(), kind, command });
+            }
+            Ok(DebugStart::Started(session))
         });
         async move { starting.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
