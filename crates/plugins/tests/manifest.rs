@@ -188,3 +188,47 @@ fn setting_value_falls_back_to_the_default() {
     assert_eq!(value("name", "").as_deref(), Some(""));
     assert_eq!(value("unknown", "1"), None);
 }
+
+fn with_tools(permissions: &str, tool: &str) -> Result<Manifest, String> {
+    parse(&format!("id = \"a.b\"\nname = \"n\"\nversion = \"1.0.0\"\npublisher = \"p\"\napi = \"^1.2\"\n[permissions]\n{permissions}\n{tool}"))
+}
+
+#[test]
+fn a_tool_is_checked() {
+    let hash = "a".repeat(64);
+    let good = format!("[[tool]]\nid = \"ls\"\nversion = \"3.13.0\"\nwindows-x64 = {{ url = \"https://github.com/x.zip\", sha256 = \"{hash}\", size = 10, program = \"bin/ls.exe\" }}\nmacos-arm64 = {{ path = \"tools/ls\" }}");
+    let m = with_tools("tools = true", &good).unwrap();
+    assert_eq!((m.tools[0].id.as_str(), m.tools[0].platforms.len()), ("ls", 2));
+    assert!(with_tools("full = true", &good).is_ok());
+    assert!(with_tools("", &good).is_err(), "a tool without the permission");
+    assert!(with_tools("tools = true", &format!("{good}\n{good}")).is_err(), "twice the same id");
+    let dl = |url: &str, sha: &str, size: &str, program: &str| format!("windows-x64 = {{ url = \"{url}\", sha256 = \"{sha}\", size = {size}, program = \"{program}\" }}");
+    let tool = |id: &str, version: &str, platform: &str| format!("[[tool]]\nid = \"{id}\"\nversion = \"{version}\"\n{platform}");
+    let ok = dl("https://h/x.zip", &hash, "10", "ls");
+    for bad in [
+        tool("L S", "1", &ok),
+        tool("ls", "", &ok),
+        tool("ls", "../1", &ok),
+        tool("ls", "1", ""),
+        tool("ls", "1", "amiga = { path = \"x\" }"),
+        tool("ls", "1", "windows-x64 = {}"),
+        tool("ls", "1", "windows-x64 = { path = \"x\", url = \"https://h/x\" }"),
+        tool("ls", "1", "windows-x64 = { path = \"../x\" }"),
+        tool("ls", "1", &dl("http://h/x.zip", &hash, "10", "ls")),
+        tool("ls", "1", &dl("https://h/x.zip", "abc", "10", "ls")),
+        tool("ls", "1", &dl("https://h/x.zip", &hash, "0", "ls")),
+        tool("ls", "1", &dl("https://h/x.zip", &hash, "600000000", "ls")),
+        tool("ls", "1", &dl("https://h/x.zip", &hash, "10", "../ls")),
+        tool("ls", "1", &format!("windows-x64 = {{ url = \"https://h/x.zip\", sha256 = \"{hash}\", size = 10 }}")),
+    ] {
+        assert!(with_tools("tools = true", &bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn tools_is_listed_and_kept() {
+    let m = with_tools("tools = true", "").unwrap();
+    assert_eq!(m.permissions.list(), ["tools"]);
+    assert!(m.permissions.only(&["tools".to_string()].into()).allows_tools());
+    assert!(!m.permissions.only(&Default::default()).allows_tools());
+}

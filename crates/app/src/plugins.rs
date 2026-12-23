@@ -36,6 +36,7 @@ pub fn permission_text(permission: &str) -> String {
         "status-bar" => tr!("permissionText.show_items_in_the_status_bar").into(),
         "git" => tr!("permissionText.run_git_not_isolated").into(),
         "terminal" => tr!("permissionText.type_in_its_terminals").into(),
+        "tools" => tr!("permissionText.install_and_run_its_tools").into(),
         _ => permission.into(),
     }
 }

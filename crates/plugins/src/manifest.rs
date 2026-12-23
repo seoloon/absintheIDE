@@ -40,6 +40,69 @@ pub struct Manifest {
     /// The plugin's own settings, shown on its page (`setting-get`).
     #[serde(default, rename = "setting")]
     pub settings: Vec<SettingDecl>,
+    /// Language tools and companion programs (`tools.rs`).
+    #[serde(default, rename = "tool")]
+    pub tools: Vec<ToolDecl>,
+}
+
+/// `[[tool]]`: an id, a version, and one source per platform (the other keys).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct ToolDecl {
+    pub id: String,
+    pub version: String,
+    #[serde(flatten)]
+    pub platforms: BTreeMap<String, ToolSource>,
+}
+
+/// Downloaded (`url`, `sha256`, `size`, and `program` in the archive) or shipped in the package (`path`).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ToolSource {
+    pub url: Option<String>,
+    pub sha256: Option<String>,
+    /// Bytes of the download: shown when asking, and the most that is read.
+    pub size: Option<u64>,
+    pub path: Option<String>,
+    pub program: Option<String>,
+}
+
+pub const PLATFORMS: [&str; 5] = ["windows-x64", "macos-arm64", "macos-x64", "linux-x64", "linux-arm64"];
+
+/// This machine's key in a `[[tool]]`.
+pub fn platform() -> &'static str {
+    let arm = cfg!(target_arch = "aarch64");
+    if cfg!(windows) {
+        "windows-x64"
+    } else if cfg!(target_os = "macos") {
+        if arm { "macos-arm64" } else { "macos-x64" }
+    } else if arm {
+        "linux-arm64"
+    } else {
+        "linux-x64"
+    }
+}
+
+impl ToolDecl {
+    fn valid(&self) -> bool {
+        let version = !self.version.is_empty() && !self.version.contains("..") && self.version.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-".contains(&b));
+        is_name(&self.id) && version && !self.platforms.is_empty() && self.platforms.iter().all(|(p, s)| PLATFORMS.contains(&p.as_str()) && s.valid())
+    }
+}
+
+impl ToolSource {
+    fn valid(&self) -> bool {
+        let inside = |p: &Option<String>| p.as_deref().is_some_and(is_inside);
+        match (&self.url, &self.path) {
+            (None, Some(_)) => inside(&self.path) && self.sha256.is_none() && self.size.is_none() && self.program.is_none(),
+            (Some(url), None) => {
+                url.starts_with("https://")
+                    && self.sha256.as_deref().is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+                    && self.size.is_some_and(|n| n > 0 && n <= crate::store::LIMITS.bytes)
+                    && inside(&self.program)
+            }
+            _ => false,
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -115,6 +178,8 @@ pub struct Permissions {
     pub git: bool,
     /// Typing in the terminals it opened.
     pub terminal: bool,
+    /// Installing and running the tools it declares: native code, not isolated.
+    pub tools: bool,
     /// Everything, like an installed program: any program, host, file of the project; still not in restricted mode.
     pub full: bool,
 }
@@ -124,7 +189,7 @@ impl Permissions {
     pub fn list(&self) -> Vec<String> {
         let named = [("process", &self.process), ("network", &self.network), ("fs", &self.fs), ("documents", &self.documents)];
         let mut all: Vec<String> = named.iter().flat_map(|(kind, v)| v.iter().map(move |x| format!("{kind}:{x}"))).collect();
-        let flags = [("secrets", self.secrets), ("editor", self.editor), ("diagnostics", self.diagnostics), ("status-bar", self.status_bar), ("git", self.git), ("terminal", self.terminal)];
+        let flags = [("secrets", self.secrets), ("editor", self.editor), ("diagnostics", self.diagnostics), ("status-bar", self.status_bar), ("git", self.git), ("terminal", self.terminal), ("tools", self.tools)];
         all.extend(flags.iter().filter(|(_, on)| *on).map(|(name, _)| name.to_string()));
         if self.full {
             all.insert(0, "full".into());
@@ -178,6 +243,10 @@ impl Permissions {
         self.full || self.terminal
     }
 
+    pub fn allows_tools(&self) -> bool {
+        self.full || self.tools
+    }
+
     /// Only what is also in `granted` (as `list` writes it).
     pub fn only(&self, granted: &std::collections::BTreeSet<String>) -> Permissions {
         let keep = |kind: &str, v: &[String]| v.iter().filter(|x| granted.contains(&format!("{kind}:{x}"))).cloned().collect();
@@ -192,6 +261,7 @@ impl Permissions {
             status_bar: self.status_bar && granted.contains("status-bar"),
             git: self.git && granted.contains("git"),
             terminal: self.terminal && granted.contains("terminal"),
+            tools: self.tools && granted.contains("tools"),
             full: self.full && granted.contains("full"),
         }
     }
@@ -377,6 +447,12 @@ fn validate(m: &Manifest) -> Result<(), String> {
     }
     if let Some((_, bad)) = m.settings.iter().enumerate().find(|(i, s)| !s.valid() || m.settings[..*i].iter().any(|o| o.id == s.id)) {
         return Err(tr!("rs.plugins.manifest.invalid_setting", id = bad.id));
+    }
+    if let Some((_, bad)) = m.tools.iter().enumerate().find(|(i, t)| !t.valid() || m.tools[..*i].iter().any(|o| o.id == t.id)) {
+        return Err(tr!("rs.plugins.manifest.invalid_tool", id = bad.id));
+    }
+    if !m.tools.is_empty() && !m.permissions.allows_tools() {
+        return Err(tr!("rs.plugins.manifest.tools_need_the_permission").into());
     }
     Ok(())
 }
