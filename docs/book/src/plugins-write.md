@@ -278,6 +278,9 @@ Archives are `.zip` or `.tar.gz`, HTTPS only, without links. Absinthe asks the u
 refusal it asks again only when they do something (running one of your commands, or *Install* in *Settings › Modules*,
 where your downloaded tools are listed). Nothing is installed or started in a project that is not trusted.
 
+When an update of your plugin declares another version, the one installed keeps running your language server and
+debugger until the user accepts the new one. `tool-path`, `run` and `spawn` only take the declared version.
+
 - `[[server]]` and `[[debugger]]`: `tool = "lua-language-server"` instead of `command`.
 - `run`, `spawn`, `open-terminal` and `terminal-open`: give the tool's id as the program.
 - `install-tool(id)` installs it ahead of time; `tool-path(id)` says where it is, `none` until then.

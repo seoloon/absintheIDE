@@ -76,9 +76,9 @@ pub enum Action {
 pub(super) struct Debugging {
     pub session: u64,
     pub root: PathBuf,
-    pub kind: String,
-    /// The adapter as the plugin declares it: a program, or `tool:<plugin>/<id>`.
-    pub command: String,
+    pub plugin: String,
+    /// As the plugin declares it: its program may be `tool:<plugin>/<id>`.
+    pub adapter: absinthe_dap::launch::PluginAdapter,
 }
 
 /// The plugins of the app: shared by the windows.
@@ -255,15 +255,26 @@ pub(super) fn off_at(installed: &Installed, root: &Path) -> bool {
     installed.disabled_in.iter().any(|project| root.starts_with(project))
 }
 
-/// Whether a plugin may run `command` with `args` as server `id` at `root` now, its permissions read again. The program,
-/// not the id alone: two plugins may use the same one, and a plugin may change its program.
-pub fn may_run(data: &Path, root: &Path, id: &str, command: &str, args: &[String]) -> bool {
+/// The plugin whose declaration of each server id is the one registered (the first).
+pub fn server_owners(data: &Path) -> BTreeMap<String, String> {
+    let mut owners = BTreeMap::new();
+    for file in merge_active(&active(store_at(data).list(), None)).languages {
+        for id in absinthe_plugins::contributions::server_ids(&file.item) {
+            owners.entry(id).or_insert_with(|| file.plugin.clone());
+        }
+    }
+    owners
+}
+
+/// Whether plugin `owner` may run `server` at `root` now: still declared by it as it is registered (program, arguments,
+/// environment), its permissions read again.
+pub fn may_run(data: &Path, root: &Path, owner: &str, server: &absinthe_lsp::config::ServerConfig) -> bool {
     let mut installed = store_at(data).list();
     for i in &mut installed {
         i.enabled &= !off_at(i, root);
     }
     let languages = merge_active(&active(installed, None)).languages;
-    languages.iter().any(|file| absinthe_plugins::contributions::declares_server(&file.item, id, command, args))
+    languages.iter().filter(|file| file.plugin == owner).any(|file| absinthe_plugins::contributions::declares_server(&file.item, &server.id, &server.command, &server.args, &server.env))
 }
 
 /// The snippets and languages' editor side of the plugins active everywhere (read once, like the languages).
@@ -980,10 +991,8 @@ impl Shell {
             use absinthe_core::events::LspState;
             for (key, state) in this.lsp.servers() {
                 let Ok(key) = key.parse::<absinthe_lsp::ServerKey>() else { continue };
-                if !this.plugin_servers.contains(&key.server) {
-                    continue;
-                }
-                let allowed = this.lsp.registry().server(&key.server).is_some_and(|s| may_run(this.store.data_dir(), &key.root, &s.id, &s.command, &s.args));
+                let Some(owner) = this.plugin_servers.get(&key.server) else { continue };
+                let allowed = this.lsp.registry().server(&key.server).is_some_and(|s| may_run(this.store.data_dir(), &key.root, owner, s));
                 let up = matches!(state, LspState::Starting | LspState::Running { .. } | LspState::Restarting { .. });
                 if (!allowed && up) || (allowed && matches!(state, LspState::Failed { .. })) {
                     this.lsp.restart(&key);
@@ -991,7 +1000,7 @@ impl Shell {
             }
             this.stop_debugging(|d| {
                 let trusted = this.trust.lock().unwrap().is_trusted(&d.root);
-                !trusted || !this.debuggers_at(&d.root).iter().any(|a| a.kind == d.kind && a.program == d.command)
+                !trusted || !this.debuggers_at(&d.root).contains(&(d.plugin.clone(), d.adapter.clone()))
             });
         })
         .await;
@@ -1004,7 +1013,7 @@ impl Shell {
     }
 
     /// The debug adapters the plugins may run for the project at `root`.
-    fn debuggers_at(&self, root: &Path) -> Vec<absinthe_dap::launch::PluginAdapter> {
+    fn debuggers_at(&self, root: &Path) -> Vec<(String, absinthe_dap::launch::PluginAdapter)> {
         let installed = active(self.plugin_store().list(), project_key(Some(root)).as_deref());
         self.plugins_merged(Some(root))
             .debuggers
@@ -1013,7 +1022,7 @@ impl Shell {
                 Some(_) => i.granted().allows_tools(),
                 None => i.granted().allows_process(&d.command),
             }))
-            .map(|d| absinthe_dap::launch::PluginAdapter { kind: d.kind.clone(), program: d.command.clone(), args: d.args.clone(), tcp: d.tcp, extensions: d.extensions.clone() })
+            .map(|d| (d.plugin.clone(), absinthe_dap::launch::PluginAdapter { kind: d.kind.clone(), program: d.command.clone(), args: d.args.clone(), tcp: d.tcp, extensions: d.extensions.clone() }))
             .collect()
     }
 
@@ -1230,6 +1239,14 @@ impl Project {
     /// The debug adapters of the plugins active in this project now, with the permission to run their program still
     /// granted; none in a project that is not trusted.
     pub fn plugin_debuggers(&self) -> Vec<absinthe_dap::launch::PluginAdapter> {
+        if !self.is_trusted() {
+            return Vec::new();
+        }
+        self.shell.debuggers_at(&self.root).into_iter().map(|(_, adapter)| adapter).collect()
+    }
+
+    /// The same with the plugin of each: what a session keeps to be stopped.
+    pub(super) fn owned_debuggers(&self) -> Vec<(String, absinthe_dap::launch::PluginAdapter)> {
         if !self.is_trusted() {
             return Vec::new();
         }
@@ -1856,28 +1873,34 @@ mod tests {
         std::fs::write(dir.join("l.toml"), "[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"anything\"\nlanguages=[\"zz\"]\n").unwrap();
         let store = super::store_at(t.path());
         store.install(&dir, &["full".into()], &["full".into()]).unwrap();
-        assert!(super::may_run(t.path(), t.path(), "x", "anything", &[]));
+        let server = serde_json::from_value(serde_json::json!({ "id": "x", "command": "anything", "languages": ["zz"] })).unwrap();
+        assert!(super::may_run(t.path(), t.path(), "a.b", &server));
         store.revoke("a.b", "full").unwrap();
-        assert!(!super::may_run(t.path(), t.path(), "x", "anything", &[]));
+        assert!(!super::may_run(t.path(), t.path(), "a.b", &server));
     }
 
-    /// Two plugins may give their server the same id: what one is allowed says nothing about the other's program.
+    /// Two plugins may give their server the same id, and the same program: only the one whose server was registered
+    /// counts, as it declares it now.
     #[test]
-    fn a_server_runs_only_the_program_that_is_allowed() {
+    fn a_server_runs_only_as_its_own_plugin_declares_it() {
         let t = tempfile::tempdir().unwrap();
         let store = super::store_at(t.path());
-        for (id, command) in [("a.one", "first"), ("a.two", "second")] {
+        for (id, flag) in [("a.one", "1"), ("a.two", "2")] {
             let dir = t.path().join(id);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("absinthe-plugin.toml"), format!("id=\"{id}\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.0\"\n[permissions]\nfull=true\n[contributes]\nlanguages=\"l.toml\"\n")).unwrap();
-            std::fs::write(dir.join("l.toml"), format!("[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"{command}\"\nargs=[\"-a\"]\nlanguages=[\"zz\"]\n")).unwrap();
+            std::fs::write(dir.join("l.toml"), format!("[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"run\"\nargs=[\"-a\"]\nenv={{F=\"{flag}\"}}\nlanguages=[\"zz\"]\n")).unwrap();
             store.install(&dir, &["full".into()], &["full".into()]).unwrap();
         }
-        let may = |command: &str, args: &[&str]| super::may_run(t.path(), Path::new("/p"), "x", command, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
-        assert!(may("first", &["-a"]) || may("second", &["-a"]));
-        assert!(!may("first", &["-b"]) && !may("third", &["-a"]), "only what is declared");
+        assert_eq!(super::server_owners(t.path()).get("x").map(String::as_str), Some("a.one"));
+        let may = |owner: &str, command: &str, arg: &str, flag: &str| {
+            let server = serde_json::json!({ "id": "x", "command": command, "args": [arg], "env": { "F": flag }, "languages": ["zz"] });
+            super::may_run(t.path(), t.path(), owner, &serde_json::from_value(server).unwrap())
+        };
+        assert!(may("a.one", "run", "-a", "1"));
+        assert!(!may("a.one", "other", "-a", "1") && !may("a.one", "run", "-b", "1") && !may("a.one", "run", "-a", "2"), "only what it declares");
         store.set_enabled("a.one", false).unwrap();
-        assert!(may("second", &["-a"]) && !may("first", &["-a"]), "the other one's id allows nothing");
+        assert!(!may("a.one", "run", "-a", "1"), "the other's same id and program allow nothing");
     }
 
     #[test]

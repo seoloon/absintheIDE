@@ -122,7 +122,7 @@ struct HostLauncher {
     local: LocalLauncher,
     data: PathBuf,
     /// Servers that come from plugins: their permission is read again at each launch.
-    plugin_servers: Arc<std::collections::BTreeSet<String>>,
+    plugin_servers: Arc<std::collections::BTreeMap<String, String>>,
     /// Set once the shell exists: it knows where the plugins' tools are.
     shell: Arc<std::sync::OnceLock<std::sync::Weak<Shell>>>,
 }
@@ -134,7 +134,7 @@ fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLaun
 
 impl absinthe_lsp::process::Launcher for HostLauncher {
     fn prepare<'a>(&'a self, cfg: &'a absinthe_lsp::config::ServerConfig, cwd: &'a Path) -> BoxFuture<'a, Result<(String, Vec<String>), absinthe_lsp::process::Missing>> {
-        if self.plugin_servers.contains(&cfg.id) && !plugins::may_run(&self.data, cwd, &cfg.id, &cfg.command, &cfg.args) {
+        if self.plugin_servers.get(&cfg.id).is_some_and(|owner| !plugins::may_run(&self.data, cwd, owner, cfg)) {
             let refused = absinthe_i18n::tr!("rs.app.plugins.permission_removed_run", program = cfg.command.as_str()).to_string();
             return Box::pin(async move { Err((refused, None)) });
         }
@@ -226,7 +226,7 @@ pub struct Shell {
     /// The language servers' memory budget (`governor.rs`), read every 3 s.
     memory: Mutex<governor::Governor>,
     /// Language servers that come from plugins (`HostLauncher`).
-    plugin_servers: Arc<std::collections::BTreeSet<String>>,
+    plugin_servers: Arc<std::collections::BTreeMap<String, String>>,
 }
 
 /// Every 3 s while the shell lives: the servers' memory measured, then held to « Mémoire des serveurs de langage »
@@ -340,7 +340,9 @@ impl Shell {
         }
         // What the active plugins declare (read once, like the user's file: a change applies at the next start).
         let declared = plugins::languages_at(&data_dir);
-        let plugin_servers: Arc<std::collections::BTreeSet<String>> = Arc::new(declared.iter().flat_map(|t| absinthe_plugins::contributions::server_ids(t)).filter(|id| registry.server(id).is_none()).collect());
+        let mut owners = plugins::server_owners(&data_dir);
+        owners.retain(|id, _| registry.server(id).is_none());
+        let plugin_servers = Arc::new(owners);
         registry.add_plugins(&declared);
         let (snippets, langs) = plugins::coloring_at(&data_dir);
         crate::plugins::set_coloring(snippets, langs);

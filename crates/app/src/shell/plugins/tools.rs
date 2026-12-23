@@ -223,7 +223,7 @@ impl Shell {
     pub(crate) fn uninstall_tool(&self, plugin: &str, id: &str) -> Result<(), String> {
         self.plugins.installs.refused.lock().unwrap().insert((plugin.to_string(), id.to_string()));
         let command = format!("tool:{plugin}/{id}");
-        self.stop_debugging(|d| d.command == command);
+        self.stop_debugging(|d| d.adapter.program == command);
         self.plugins_changed(Some(plugin));
         let done = self.replacing_tool(&command, || self.plugin_store().tools().remove(plugin, id));
         self.plugins_restart();

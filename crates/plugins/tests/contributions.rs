@@ -121,6 +121,8 @@ fn a_tool_server_is_dropped_without_the_permission_or_the_tool() {
     let merged = on_a_tool("process=[]", "");
     assert!(merged.debuggers.is_empty() && !merged.languages[0].item.contains("[[server]]"), "{}", merged.languages[0].item);
     assert_eq!(merged.problems.len(), 2);
+    // The server's refusal names what is really missing.
+    assert!(merged.problems.iter().all(|p| !p.message.contains("permissions.process")), "{:?}", merged.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
     let merged = on_a_tool("tools=true", "[[server]]\nid=\"y\"\ntool=\"absent\"\nlanguages=[\"lua\"]\n");
     assert!(!merged.languages[0].item.contains("\"y\""));
 }

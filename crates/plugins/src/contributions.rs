@@ -174,14 +174,15 @@ pub fn server_ids(text: &str) -> Vec<String> {
     doc.get("server").and_then(toml::Value::as_array).into_iter().flatten().filter_map(|s| s.get("id")?.as_str().map(str::to_string)).collect()
 }
 
-/// Whether a `languages.toml` text declares server `id` as running `command` with `args`.
-pub fn declares_server(text: &str, id: &str, command: &str, args: &[String]) -> bool {
+/// Whether a `languages.toml` text declares server `id` as running `command` with `args` and `env`.
+pub fn declares_server(text: &str, id: &str, command: &str, args: &[String], env: &BTreeMap<String, String>) -> bool {
     let doc: toml::Table = toml::from_str(text).unwrap_or_default();
     let mut servers = doc.get("server").and_then(toml::Value::as_array).into_iter().flatten();
     servers.any(|s| {
         let of = |key: &str| s.get(key).and_then(toml::Value::as_str);
         let given = s.get("args").and_then(toml::Value::as_array).into_iter().flatten().map(|a| a.as_str().unwrap_or_default());
-        of("id") == Some(id) && of("command") == Some(command) && given.eq(args.iter().map(String::as_str))
+        let set: BTreeMap<&str, &str> = s.get("env").and_then(toml::Value::as_table).into_iter().flatten().map(|(k, v)| (k.as_str(), v.as_str().unwrap_or_default())).collect();
+        of("id") == Some(id) && of("command") == Some(command) && given.eq(args.iter().map(String::as_str)) && set.into_iter().eq(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
     })
 }
 
@@ -260,7 +261,10 @@ fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Res
                 };
             if !ok {
                 let named = tool.as_deref().unwrap_or(&command);
-                problems.push(tr!("rs.plugins.contributions.server_refused_is_not_in", command = named).to_string());
+                problems.push(match &tool {
+                    Some(_) => tr!("rs.plugins.contributions.server_refused_tool", tool = named).to_string(),
+                    None => tr!("rs.plugins.contributions.server_refused_is_not_in", command = named).to_string(),
+                });
             } else if let (Some(id), Some(table)) = (tool, server.as_table_mut()) {
                 table.remove("tool");
                 table.insert("command".into(), format!("{TOOL}{}/{id}", m.id).into());

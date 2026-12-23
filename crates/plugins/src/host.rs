@@ -141,7 +141,6 @@ pub trait Host: Send + Sync {
     fn prompt(&self, _plugin: &str, _title: &str, _placeholder: &str, _value: &str) -> Option<String> {
         None
     }
-    /// One of the plugin's own settings (`Manifest::setting_value`).
     /// `None`: not a tool the plugin declares. `Err`: declared, not installed.
     fn tool_program(&self, _plugin: &str, _id: &str) -> Option<Result<PathBuf, String>> {
         None
@@ -150,6 +149,7 @@ pub trait Host: Send + Sync {
     fn install_tool(&self, _plugin: &str, _id: &str, _asked: bool) -> Result<(), String> {
         Err(tr!("rs.plugins.host.tools_unavailable").into())
     }
+    /// One of the plugin's own settings (`Manifest::setting_value`).
     fn setting(&self, _plugin: &str, _id: &str) -> Option<String> {
         None
     }

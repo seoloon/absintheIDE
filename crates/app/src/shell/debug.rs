@@ -210,12 +210,13 @@ impl Project {
             // Held until the session is listed: a change that stops sessions waits, then sees this one.
             let mut debugging = this.shell.plugins.debugging.lock().unwrap();
             // Read again: the card or the download may have been open for minutes.
-            if plugged && !this.plugin_debuggers().iter().any(|a| a.kind == kind && a.program == command) {
+            let owned = this.owned_debuggers().into_iter().find(|(_, a)| a.kind == kind && a.program == command);
+            if plugged && owned.is_none() {
                 return Err(tr!("rs.app.plugins.plugin_stopped").into());
             }
             let session = this.shell.dap.start(start);
-            if plugged {
-                debugging.push(Debugging { session, root: this.root.clone(), kind, command });
+            if let Some((plugin, adapter)) = owned.filter(|_| plugged) {
+                debugging.push(Debugging { session, root: this.root.clone(), plugin, adapter });
             }
             drop(debugging);
             Ok(DebugStart::Started(session))

@@ -58,7 +58,8 @@ yours; what it types runs as if you had typed it. Neither works in a project you
 
 **Tools** (`tools`) lets a plugin download the programs it declares (a language server, a debugger) and run them. Such a
 program is not sandboxed: it can do anything you can. Absinthe asks before each download, with its size and where it
-comes from; only a click accepts. *Settings › Modules* lists them, to reinstall or uninstall. A program shipped inside
+comes from; only a click accepts. *Settings › Modules* lists them, to reinstall or uninstall. Turning the plugin off
+(everywhere or in one project), or withdrawing its trust, stops what it runs. A program shipped inside
 the plugin's package is run without being asked for.
 
 **Your personal folder** (`fs:home:*`) and **all your disks** (`fs:any:*`) let a plugin's own code read, or change,
