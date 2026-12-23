@@ -109,3 +109,24 @@ fn uninstalling_the_plugin_removes_its_tools() {
     store.uninstall("a.b", false).unwrap();
     assert!(!t.path().join("servers/plugins/a.b").exists());
 }
+
+#[test]
+fn an_install_is_bound_to_the_declared_hash() {
+    let t = tempfile::tempdir().unwrap();
+    let tools = Store::new(t.path().join("plugins")).tools();
+    let (old, new) = (zipped(&[("bin/ls", b"old")]), zipped(&[("bin/ls", b"new")]));
+    tools.install("a.b", &decl("1", &old), &old).unwrap();
+    assert_eq!(tools.program("a.b", t.path(), &decl("1", &new)), None, "same version, another file declared");
+}
+
+/// The tar reader keeps these records in memory, whatever their size.
+#[test]
+fn an_oversized_extension_record_is_refused() {
+    use tar::EntryType::{Regular, XHeader};
+    let t = tempfile::tempdir().unwrap();
+    let tools = Store::new(t.path().join("plugins")).tools();
+    let value = "a".repeat(100_000);
+    let record = format!("{} comment={value}\n", value.len() + " comment=\n".len() + 6);
+    let archive = tarred(&[("pax", XHeader, record.as_bytes()), ("bin/ls", Regular, b"x")]);
+    assert!(tools.install("a.b", &decl("1", &archive), &archive).is_err());
+}

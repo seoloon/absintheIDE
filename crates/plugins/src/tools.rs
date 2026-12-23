@@ -40,7 +40,7 @@ impl Tools {
         }
         let dir = self.dir(plugin, &decl.id);
         let file = dir.join(source.program.as_deref()?);
-        (std::fs::read_to_string(dir.join("version")).ok()? == decl.version && file.is_file()).then_some(file)
+        (std::fs::read_to_string(dir.join("version")).ok()? == marker(decl, source.sha256.as_deref()?) && file.is_file()).then_some(file)
     }
 
     /// Puts the downloaded `archive` in place of what was installed; on any failure the old version stays.
@@ -71,7 +71,7 @@ impl Tools {
             if !entry.is_file() {
                 return Err(refused(&tr!("rs.plugins.tools.no_program_in_the_archive", program = program)));
             }
-            executable(&entry).and_then(|()| std::fs::write(staging.join("version"), &decl.version)).map_err(|e| refused(&e))?;
+            executable(&entry).and_then(|()| std::fs::write(staging.join("version"), marker(decl, sha256))).map_err(|e| refused(&e))?;
             let dest = self.dir(plugin, &decl.id);
             if dest.exists() {
                 std::fs::rename(&dest, &old).map_err(|e| refused(&e))?;
@@ -97,6 +97,14 @@ impl Tools {
     }
 }
 
+/// What `version` holds: the first line is shown, both must still be what the plugin declares.
+fn marker(decl: &ToolDecl, sha256: &str) -> String {
+    format!("{}\n{}", decl.version, sha256.to_ascii_lowercase())
+}
+
+/// The tar reader's own records (long names, pax) are read into memory: none may be large.
+const RECORD: u64 = 64 << 10;
+
 fn executable(file: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -112,7 +120,16 @@ fn executable(file: &Path) -> io::Result<()> {
 /// A `.tar.gz` into `dest`, with the refusals of a package: files and folders inside it only, within `LIMITS`.
 fn untar(archive: &[u8], dest: &Path) -> Result<(), String> {
     let err = |e: io::Error| e.to_string();
-    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(archive));
+    // The unpacked stream itself is bounded: what is skipped counts too.
+    let open = || tar::Archive::new(flate2::read::GzDecoder::new(archive).take(LIMITS.bytes + LIMITS.files as u64 * 1024));
+    for entry in open().entries().map_err(err)?.raw(true) {
+        let entry = entry.map_err(err)?;
+        let kind = entry.header().entry_type();
+        if !(kind.is_file() || kind.is_dir() || kind.is_symlink() || kind.is_hard_link()) && entry.size() > RECORD {
+            return Err(tr!("rs.plugins.store.too_large_once_unpacked").into());
+        }
+    }
+    let mut tar = open();
     let mut left = LIMITS.bytes;
     std::fs::create_dir_all(dest).map_err(err)?;
     for (n, entry) in tar.entries().map_err(err)?.enumerate() {
