@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use absinthe_core::ids::{TermId, WorkspaceId};
 use absinthe_i18n::tr;
 use absinthe_plugins::media::{self, Logo};
-use absinthe_plugins::contributions::{merge, Merged, Problem};
+use absinthe_plugins::contributions::{merge, tool_ref, Merged, Problem};
 use absinthe_plugins::host::{append_log, Diagnostic, Host, Plugin, PluginError, Runtime, Severity, StatusItem, TextEdit};
 use absinthe_plugins::index::{self, Index};
 use absinthe_plugins::inbox::Inbox;
@@ -888,6 +888,7 @@ impl Shell {
                 Change::Install { source, .. } => store.plan(source).ok().map(|p| p.id),
                 Change::Setting { .. } => unreachable!("saved above"),
             };
+            let uninstalling = matches!(change, Change::Uninstall { .. });
             this.plugins_changed(only.as_deref());
             if let Change::Retry { id } = &change {
                 this.plugins.failed.lock().unwrap().remove(id);
@@ -917,6 +918,18 @@ impl Shell {
             // Again: a call made during the change may have loaded the permissions of before.
             this.plugins_changed(only.as_deref());
             this.plugins_restart();
+            if let Some(id) = only.filter(|_| uninstalling) {
+                // Windows keeps the files of a program still stopping: tried for a few seconds.
+                let tools = this.plugin_store().tools().of(&id);
+                drop(tokio::task::spawn(async move {
+                    for _ in 0..20 {
+                        if !tools.exists() || std::fs::remove_dir_all(&tools).is_ok() {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                }));
+            }
             // A server whose permission went away stops now: its launch is refused (`HostLauncher`).
             let data = this.store.data_dir().to_path_buf();
             if let Ok(allowed) = tokio::task::spawn_blocking(move || plugin_server_ids(&data)).await {
@@ -1147,7 +1160,10 @@ impl Project {
             .plugins_merged(Some(&self.root))
             .debuggers
             .iter()
-            .filter(|d| installed.iter().any(|i| i.manifest.id == d.plugin && i.granted().allows_process(&d.command)))
+            .filter(|d| installed.iter().any(|i| i.manifest.id == d.plugin && match tool_ref(&d.command) {
+                Some(_) => i.granted().allows_tools(),
+                None => i.granted().allows_process(&d.command),
+            }))
             .map(|d| absinthe_dap::launch::PluginAdapter { kind: d.kind.clone(), program: d.command.clone(), args: d.args.clone(), tcp: d.tcp, extensions: d.extensions.clone() })
             .collect()
     }

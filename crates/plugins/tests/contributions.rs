@@ -91,3 +91,42 @@ fn a_server_with_full_access_needs_no_program_listed() {
     assert!(merged.problems.is_empty(), "{:?}", merged.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
     assert!(!merged.languages.is_empty());
 }
+
+/// A server and a debugger that name the plugin's own tool instead of a program.
+fn on_a_tool(permissions: &str, extra: &str) -> absinthe_plugins::contributions::Merged {
+    let m = format!("id=\"a.srv\"\n{HEAD}[permissions]\n{permissions}\n[contributes]\nlanguages=\"l.toml\"\n[[tool]]\nid=\"ls\"\nversion=\"1\"\nwindows-x64={{path=\"ls\"}}\n");
+    let toml = format!("[[language]]\nid=\"lua\"\nextensions=[\"lua\"]\n[[server]]\nid=\"x\"\ntool=\"ls\"\nlanguages=[\"lua\"]\n[[debugger]]\ntype=\"d\"\ntool=\"ls\"\n{extra}");
+    // Without the permission the manifest does not parse: what is left after the user refused it.
+    let mut manifest = parse(&m.replace(permissions, "tools=true")).unwrap();
+    if permissions != "tools=true" {
+        manifest.permissions = Default::default();
+        manifest.permissions.full = permissions == "full=true";
+    }
+    let (d, _) = dir_with(&format!("id=\"a.x\"\n{HEAD}"), &[("l.toml", &toml)]);
+    merge(&[(&manifest, d.path())])
+}
+
+#[test]
+fn a_server_and_a_debugger_may_name_a_tool() {
+    let merged = on_a_tool("tools=true", "");
+    assert!(merged.problems.is_empty(), "{:?}", merged.problems.iter().map(|p| &p.message).collect::<Vec<_>>());
+    assert!(merged.languages[0].item.contains("tool:a.srv/ls"), "{}", merged.languages[0].item);
+    assert_eq!(merged.debuggers[0].command, "tool:a.srv/ls");
+    assert_eq!(absinthe_plugins::contributions::tool_ref("tool:a.srv/ls"), Some(("a.srv", "ls")));
+    assert_eq!(absinthe_plugins::contributions::tool_ref("lua-language-server"), None);
+}
+
+#[test]
+fn a_tool_server_is_dropped_without_the_permission_or_the_tool() {
+    let merged = on_a_tool("process=[]", "");
+    assert!(merged.debuggers.is_empty() && !merged.languages[0].item.contains("[[server]]"), "{}", merged.languages[0].item);
+    assert_eq!(merged.problems.len(), 2);
+    let merged = on_a_tool("tools=true", "[[server]]\nid=\"y\"\ntool=\"absent\"\nlanguages=[\"lua\"]\n");
+    assert!(!merged.languages[0].item.contains("\"y\""));
+}
+
+#[test]
+fn a_written_tool_command_is_refused() {
+    let merged = on_a_tool("full=true", "[[server]]\nid=\"y\"\ncommand=\"tool:other.plugin/ls\"\nlanguages=[\"lua\"]\n");
+    assert!(!merged.languages[0].item.contains("other.plugin"), "{}", merged.languages[0].item);
+}

@@ -123,6 +123,8 @@ struct HostLauncher {
     data: PathBuf,
     /// Servers that come from plugins: their permission is read again at each launch.
     plugin_servers: Arc<std::collections::BTreeSet<String>>,
+    /// Set once the shell exists: it knows where the plugins' tools are.
+    shell: Arc<std::sync::OnceLock<std::sync::Weak<Shell>>>,
 }
 
 fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLauncher, String>> {
@@ -135,6 +137,25 @@ impl absinthe_lsp::process::Launcher for HostLauncher {
         if self.plugin_servers.contains(&cfg.id) && !plugins::plugin_server_ids(&self.data).contains(&cfg.id) {
             let refused = absinthe_i18n::tr!("rs.app.plugins.permission_removed_run", program = cfg.command.as_str()).to_string();
             return Box::pin(async move { Err((refused, None)) });
+        }
+        if let Some((plugin, tool)) = absinthe_plugins::contributions::tool_ref(&cfg.command) {
+            let (plugin, tool, cwd) = (plugin.to_string(), tool.to_string(), cwd.to_path_buf());
+            let shell = self.shell.get().and_then(std::sync::Weak::upgrade);
+            return Box::pin(async move {
+                let missing = absinthe_i18n::tr!("rs.app.plugins.tool_not_installed", tool = tool.as_str()).to_string();
+                // A tool is on this machine, never on an SSH host.
+                let Some(shell) = shell.filter(|_| split_virtual(&cwd).is_none()) else { return Err((missing, None)) };
+                if let Some(program) = shell.tool_program(&plugin, &tool) {
+                    return Ok((program.display().to_string(), cfg.args.clone()));
+                }
+                // Asked beside the launch, which fails now: the servers of the tool start again once it is there.
+                tokio::task::spawn_blocking(move || {
+                    if let Err(e) = shell.need_tool(&plugin, &tool, false, None, Some(&cwd)) {
+                        tracing::info!("plugin {plugin} : {e}");
+                    }
+                });
+                Err((missing, None))
+            });
         }
         match remote_launcher(cwd) {
             None => self.local.prepare(cfg, cwd),
@@ -323,10 +344,12 @@ impl Shell {
         let asked = trust.clone();
         let trusted = Arc::new(move |root: &Path| asked.lock().unwrap().covers(&absinthe_core::trust::Place::of(root)));
         let _inside = rt.enter();
-        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() }, data: data_dir.clone(), plugin_servers: plugin_servers.clone() }), Arc::new(NoEdits), trusted);
+        let launcher_shell = Arc::new(std::sync::OnceLock::new());
+        let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() }, data: data_dir.clone(), plugin_servers: plugin_servers.clone(), shell: launcher_shell.clone() }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
         let (service, legacy) = secrets_service();
         let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default(), memory: Mutex::default(), plugin_servers });
+        let _ = launcher_shell.set(Arc::downgrade(&shell));
         shell.apply_to_servers(&shell.store.load_settings());
         shell.rt.spawn(govern(Arc::downgrade(&shell)));
         // The saved folders are resolved on disk off the UI: until then each covers nothing (a restricted project, never the reverse).
@@ -504,6 +527,16 @@ impl Shell {
         for (key, _) in self.lsp.servers() {
             if let Ok(k) = key.parse::<absinthe_lsp::ServerKey>()
                 && servers.iter().any(|s| s.id == k.server) {
+                    self.lsp.restart(&k);
+                }
+        }
+    }
+
+    /// The servers started on tool `command` (`tool:<plugin>/<id>`) start again: it was just installed.
+    fn restart_tool_servers(&self, command: &str) {
+        for (key, _) in self.lsp.servers() {
+            if let Ok(k) = key.parse::<absinthe_lsp::ServerKey>()
+                && self.lsp.registry().server(&k.server).is_some_and(|s| s.command == command) {
                     self.lsp.restart(&k);
                 }
         }

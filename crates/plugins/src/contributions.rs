@@ -220,19 +220,40 @@ fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {
     .collect()
 }
 
+/// The command a server or a debugger on a tool gets (`tool = "<id>"`): the app finds the program at each launch.
+const TOOL: &str = "tool:";
+
+/// `tool:<plugin>/<tool>`.
+pub fn tool_ref(command: &str) -> Option<(&str, &str)> {
+    command.strip_prefix(TOOL)?.split_once('/')
+}
+
 /// A declared server is a program that runs: one whose command is not granted is left out, its languages stay. Returns
 /// the text to use and the problems (not fatal).
 fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Result<(String, Vec<String>), String> {
     let mut doc: toml::Table = toml::from_str(text).map_err(|e| format!("languages.toml : {}", e.message()))?;
     let mut problems = Vec::new();
+    let mut rewritten = false;
     for key in ["server", "debugger"] {
         let Some(toml::Value::Array(list)) = doc.get_mut(key) else { continue };
-        list.retain(|server| {
-            let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default();
+        list.retain_mut(|server| {
+            let command = server.get("command").and_then(toml::Value::as_str).unwrap_or_default().to_string();
             // `module` and `package` would run the IDE's own shipped programs: not for plugins.
-            let ok = m.permissions.allows_process(command) && server.get("module").is_none() && server.get("package").is_none();
+            let shipped = server.get("module").is_some() || server.get("package").is_some();
+            let tool = server.get("tool").and_then(toml::Value::as_str).map(str::to_string);
+            let ok = !shipped
+                && match &tool {
+                    Some(id) => command.is_empty() && m.permissions.allows_tools() && m.tools.iter().any(|t| &t.id == id),
+                    // Never written by hand: it would name another plugin's tool.
+                    None => !command.starts_with(TOOL) && m.permissions.allows_process(&command),
+                };
             if !ok {
-                problems.push(tr!("rs.plugins.contributions.server_refused_is_not_in", command = command).to_string());
+                let named = tool.as_deref().unwrap_or(&command);
+                problems.push(tr!("rs.plugins.contributions.server_refused_is_not_in", command = named).to_string());
+            } else if let (Some(id), Some(table)) = (tool, server.as_table_mut()) {
+                table.remove("tool");
+                table.insert("command".into(), format!("{TOOL}{}/{id}", m.id).into());
+                rewritten = true;
             }
             ok
         });
@@ -240,7 +261,7 @@ fn check_languages(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> Res
             doc.remove(key);
         }
     }
-    let text = if problems.is_empty() { text.to_string() } else { toml::to_string(&doc).map_err(|e| e.to_string())? };
+    let text = if problems.is_empty() && !rewritten { text.to_string() } else { toml::to_string(&doc).map_err(|e| e.to_string())? };
     let entries = |key: &str| doc.get(key).and_then(toml::Value::as_array).cloned().unwrap_or_default();
     let ids = entries("language").into_iter().filter_map(|l| l.get("id")?.as_str().map(str::to_string));
     problems.extend(ids.filter(|id| !seen.insert(id.clone())).map(|id| tr!("rs.plugins.contributions.language_already_provided_by_another", id = id).to_string()));

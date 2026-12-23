@@ -92,6 +92,7 @@ impl Shell {
             // Taken back while the card or the download were open: nothing is put in place.
             usable()?;
             self.plugin_store().tools().install(plugin, &decl, &archive)?;
+            self.restart_tool_servers(&format!("tool:{plugin}/{id}"));
             Ok(())
         };
         self.plugins.installs.run(&(plugin.to_string(), id.to_string()), asked, || self.tool_program(plugin, id).is_some(), ask, install)

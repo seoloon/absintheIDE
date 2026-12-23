@@ -182,7 +182,18 @@ impl Project {
             if !this.shell.store.is_approved(&root, DEBUG_APPROVED, &hash) {
                 return Ok(DebugStart::Approve { hash, command: command_text(&arguments) });
             }
-            let adapter = launch::adapter(&config.kind, &this.shell.dirs, &this.plugin_debuggers())?;
+            let mut adapter = launch::adapter(&config.kind, &this.shell.dirs, &this.plugin_debuggers())?;
+            if let Some((plugin, tool)) = absinthe_plugins::contributions::tool_ref(&adapter.program) {
+                let (plugin, tool, shell, at) = (plugin.to_string(), tool.to_string(), this.shell.clone(), root.clone());
+                // The user started debugging: it may ask again.
+                let program = tokio::task::spawn_blocking(move || {
+                    shell.need_tool(&plugin, &tool, true, None, Some(&at))?;
+                    shell.tool_program(&plugin, &tool).ok_or_else(|| tr!("rs.app.plugins.tool_not_installed", tool = tool.as_str()))
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                adapter.program = program.display().to_string();
+            }
             if no_debug {
                 arguments["noDebug"] = true.into();
             }
