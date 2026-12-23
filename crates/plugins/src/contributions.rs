@@ -174,6 +174,17 @@ pub fn server_ids(text: &str) -> Vec<String> {
     doc.get("server").and_then(toml::Value::as_array).into_iter().flatten().filter_map(|s| s.get("id")?.as_str().map(str::to_string)).collect()
 }
 
+/// Whether a `languages.toml` text declares server `id` as running `command` with `args`.
+pub fn declares_server(text: &str, id: &str, command: &str, args: &[String]) -> bool {
+    let doc: toml::Table = toml::from_str(text).unwrap_or_default();
+    let mut servers = doc.get("server").and_then(toml::Value::as_array).into_iter().flatten();
+    servers.any(|s| {
+        let of = |key: &str| s.get(key).and_then(toml::Value::as_str);
+        let given = s.get("args").and_then(toml::Value::as_array).into_iter().flatten().map(|a| a.as_str().unwrap_or_default());
+        of("id") == Some(id) && of("command") == Some(command) && given.eq(args.iter().map(String::as_str))
+    })
+}
+
 fn langs(text: &str, dir: &Path) -> Vec<Lang> {
     let doc: toml::Table = toml::from_str(text).unwrap_or_default();
     let str_of = |l: &toml::Value, k: &str| l.get(k).and_then(toml::Value::as_str).map(str::to_string);

@@ -207,14 +207,17 @@ impl Project {
             }
             let breakpoints = this.with_breakpoints(|b| b.clone());
             let start = Start { workspace: this.workspace, name: config.name, cwd: root, adapter, request: config.request, arguments, breakpoints };
+            // Held until the session is listed: a change that stops sessions waits, then sees this one.
+            let mut debugging = this.shell.plugins.debugging.lock().unwrap();
             // Read again: the card or the download may have been open for minutes.
             if plugged && !this.plugin_debuggers().iter().any(|a| a.kind == kind && a.program == command) {
                 return Err(tr!("rs.app.plugins.plugin_stopped").into());
             }
             let session = this.shell.dap.start(start);
             if plugged {
-                this.shell.plugins.debugging.lock().unwrap().push(Debugging { session, root: this.root.clone(), kind, command });
+                debugging.push(Debugging { session, root: this.root.clone(), kind, command });
             }
+            drop(debugging);
             Ok(DebugStart::Started(session))
         });
         async move { starting.await.unwrap_or_else(|| Err("cancelled".into())) }

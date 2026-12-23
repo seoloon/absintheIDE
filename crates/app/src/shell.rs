@@ -134,7 +134,7 @@ fn remote_launcher(cwd: &Path) -> Option<Result<absinthe_remote::lsp::RemoteLaun
 
 impl absinthe_lsp::process::Launcher for HostLauncher {
     fn prepare<'a>(&'a self, cfg: &'a absinthe_lsp::config::ServerConfig, cwd: &'a Path) -> BoxFuture<'a, Result<(String, Vec<String>), absinthe_lsp::process::Missing>> {
-        if self.plugin_servers.contains(&cfg.id) && !plugins::plugin_server_ids(&self.data, Some(cwd)).contains(&cfg.id) {
+        if self.plugin_servers.contains(&cfg.id) && !plugins::may_run(&self.data, cwd, &cfg.id, &cfg.command, &cfg.args) {
             let refused = absinthe_i18n::tr!("rs.app.plugins.permission_removed_run", program = cfg.command.as_str()).to_string();
             return Box::pin(async move { Err((refused, None)) });
         }

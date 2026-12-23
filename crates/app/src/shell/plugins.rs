@@ -255,14 +255,15 @@ pub(super) fn off_at(installed: &Installed, root: &Path) -> bool {
     installed.disabled_in.iter().any(|project| root.starts_with(project))
 }
 
-/// The language servers plugins may run now (their permissions read again); at `root`, those not turned off there.
-pub fn plugin_server_ids(data: &Path, root: Option<&Path>) -> std::collections::BTreeSet<String> {
+/// Whether a plugin may run `command` with `args` as server `id` at `root` now, its permissions read again. The program,
+/// not the id alone: two plugins may use the same one, and a plugin may change its program.
+pub fn may_run(data: &Path, root: &Path, id: &str, command: &str, args: &[String]) -> bool {
     let mut installed = store_at(data).list();
     for i in &mut installed {
-        i.enabled &= !root.is_some_and(|root| off_at(i, root));
+        i.enabled &= !off_at(i, root);
     }
     let languages = merge_active(&active(installed, None)).languages;
-    languages.iter().flat_map(|l| absinthe_plugins::contributions::server_ids(&l.item)).collect()
+    languages.iter().any(|file| absinthe_plugins::contributions::declares_server(&file.item, id, command, args))
 }
 
 /// The snippets and languages' editor side of the plugins active everywhere (read once, like the languages).
@@ -704,6 +705,7 @@ impl Shell {
 
     /// The trust of projects changed: their plugins start again in their new mode.
     pub(super) fn plugins_trust_changed(&self, trusted: impl Fn(&Path) -> bool) {
+        self.stop_debugging(|d| !trusted(&d.root));
         self.plugins_stop(true, |(_, root), host| trusted(root) != host.trusted);
         self.plugins_restart();
     }
@@ -981,13 +983,16 @@ impl Shell {
                 if !this.plugin_servers.contains(&key.server) {
                     continue;
                 }
-                let allowed = plugin_server_ids(this.store.data_dir(), Some(&key.root)).contains(&key.server);
+                let allowed = this.lsp.registry().server(&key.server).is_some_and(|s| may_run(this.store.data_dir(), &key.root, &s.id, &s.command, &s.args));
                 let up = matches!(state, LspState::Starting | LspState::Running { .. } | LspState::Restarting { .. });
                 if (!allowed && up) || (allowed && matches!(state, LspState::Failed { .. })) {
                     this.lsp.restart(&key);
                 }
             }
-            this.stop_debugging(|d| !this.debuggers_at(&d.root).iter().any(|a| a.kind == d.kind && a.program == d.command));
+            this.stop_debugging(|d| {
+                let trusted = this.trust.lock().unwrap().is_trusted(&d.root);
+                !trusted || !this.debuggers_at(&d.root).iter().any(|a| a.kind == d.kind && a.program == d.command)
+            });
         })
         .await;
     }
@@ -1801,6 +1806,11 @@ mod tests {
             assert!(project.debug_sessions().iter().any(|s| s.id == id));
             change(&shell, &root, Change::Enable { id: "a.mute".into(), enabled: false });
             assert!(until(|| project.debug_sessions().is_empty()));
+            // The project loses its trust: the adapter it ran stops too.
+            change(&shell, &root, Change::Enable { id: "a.mute".into(), enabled: true });
+            let Ok(DebugStart::Started(_)) = wait(project.debug_start("m".into(), false)) else { panic!("starts again") };
+            shell.change_trust(&root, false).unwrap();
+            assert!(until(|| project.debug_sessions().is_empty()), "no longer trusted");
         }
 
         /// A delivery scheduled for an instance that was replaced meanwhile does nothing.
@@ -1846,9 +1856,28 @@ mod tests {
         std::fs::write(dir.join("l.toml"), "[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"anything\"\nlanguages=[\"zz\"]\n").unwrap();
         let store = super::store_at(t.path());
         store.install(&dir, &["full".into()], &["full".into()]).unwrap();
-        assert!(super::plugin_server_ids(t.path(), None).contains("x"));
+        assert!(super::may_run(t.path(), t.path(), "x", "anything", &[]));
         store.revoke("a.b", "full").unwrap();
-        assert!(!super::plugin_server_ids(t.path(), None).contains("x"));
+        assert!(!super::may_run(t.path(), t.path(), "x", "anything", &[]));
+    }
+
+    /// Two plugins may give their server the same id: what one is allowed says nothing about the other's program.
+    #[test]
+    fn a_server_runs_only_the_program_that_is_allowed() {
+        let t = tempfile::tempdir().unwrap();
+        let store = super::store_at(t.path());
+        for (id, command) in [("a.one", "first"), ("a.two", "second")] {
+            let dir = t.path().join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("absinthe-plugin.toml"), format!("id=\"{id}\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.0\"\n[permissions]\nfull=true\n[contributes]\nlanguages=\"l.toml\"\n")).unwrap();
+            std::fs::write(dir.join("l.toml"), format!("[[language]]\nid=\"zz\"\nextensions=[\"zz\"]\n[[server]]\nid=\"x\"\ncommand=\"{command}\"\nargs=[\"-a\"]\nlanguages=[\"zz\"]\n")).unwrap();
+            store.install(&dir, &["full".into()], &["full".into()]).unwrap();
+        }
+        let may = |command: &str, args: &[&str]| super::may_run(t.path(), Path::new("/p"), "x", command, &args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert!(may("first", &["-a"]) || may("second", &["-a"]));
+        assert!(!may("first", &["-b"]) && !may("third", &["-a"]), "only what is declared");
+        store.set_enabled("a.one", false).unwrap();
+        assert!(may("second", &["-a"]) && !may("first", &["-a"]), "the other one's id allows nothing");
     }
 
     #[test]
