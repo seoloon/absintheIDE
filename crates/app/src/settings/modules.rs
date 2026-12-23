@@ -11,6 +11,7 @@ use gpui_kit::*;
 
 use super::section;
 use crate::shell::Shell;
+use crate::shell::plugins::tool_ref_of_module;
 use crate::ui::menu::{self, Entry};
 use crate::ui::dialog::{self, Answer, Confirm};
 use crate::ui::{button, Variant};
@@ -85,6 +86,9 @@ impl Modules {
         if self.busy.is_some() {
             return;
         }
+        if matches!(change, Change::Update | Change::Install) && tool_ref_of_module(&id).is_some() {
+            return self.offer(id, change, window, cx);
+        }
         let (label, failure) = match change {
             Change::Update => (absinthe_i18n::tr!("modulesPanel.updating"), absinthe_i18n::tr!("modulesPanel.cannot_update", id = id.as_str()).to_string()),
             Change::Install => (absinthe_i18n::tr!("modulesPanel.installing"), absinthe_i18n::tr!("modulesPanel.cannot_install", id = id.as_str()).to_string()),
@@ -96,17 +100,60 @@ impl Modules {
         let shell = self.shell.clone();
         cx.spawn_in(window, async move |this, cx| {
             let done = cx.background_executor().spawn(async move { if matches!(change, Change::Update | Change::Install) { shell.change_module(&id) } else { shell.reset_module(&id) } }).await;
-            this.update_in(cx, |this, window, cx| {
-                this.busy = None;
-                if let Err(e) = done {
-                    let shown = dialog::confirm(Confirm { title: failure, code: Some(e), confirm_label: absinthe_i18n::tr!("modulesPanel.close").into(), primary: true, ..Default::default() }, window, cx);
-                    drop(shown);
-                }
-                this.refresh(cx);
-            })
-            .ok();
+            this.update_in(cx, |this, window, cx| this.changed(done, failure, window, cx)).ok();
         })
         .detach();
+    }
+
+    /// A plugin's tool is downloaded only once its card (what, how big, from where) is accepted, here.
+    fn offer(&mut self, id: String, change: Change, window: &mut Window, cx: &mut Context<Self>) {
+        let (label, failure) = match change {
+            Change::Install => (absinthe_i18n::tr!("modulesPanel.installing"), absinthe_i18n::tr!("modulesPanel.cannot_install", id = id.as_str()).to_string()),
+            _ => (absinthe_i18n::tr!("modulesPanel.updating"), absinthe_i18n::tr!("modulesPanel.cannot_update", id = id.as_str()).to_string()),
+        };
+        self.busy = Some((id.clone(), label));
+        cx.notify();
+        let shell = self.shell.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let offered = cx
+                .background_executor()
+                .spawn({
+                    let (shell, id) = (shell.clone(), id.clone());
+                    async move {
+                        let (plugin, tool) = tool_ref_of_module(&id).unwrap_or_default();
+                        shell.tool_offer(plugin, tool)
+                    }
+                })
+                .await;
+            let done = match offered {
+                Ok(offer) => {
+                    let asked = this.update_in(cx, |_, window, cx| {
+                        let card = Confirm { title: offer.plugin.clone(), body: Some(offer.message.clone()), confirm_label: absinthe_i18n::tr!("modulesPanel.install").into(), primary: true, deliberate: true, ..Default::default() };
+                        dialog::confirm(card, window, cx)
+                    });
+                    let yes = match asked {
+                        Ok(asked) => asked.await == Ok(Answer::Yes),
+                        Err(_) => false,
+                    };
+                    match yes {
+                        true => cx.background_executor().spawn(async move { shell.install_offered(offer) }).await,
+                        false => Ok(()),
+                    }
+                }
+                Err(e) => Err(e),
+            };
+            this.update_in(cx, |this, window, cx| this.changed(done, failure, window, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn changed(&mut self, done: Result<(), String>, failure: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.busy = None;
+        if let Err(e) = done {
+            let shown = dialog::confirm(Confirm { title: failure, code: Some(e), confirm_label: absinthe_i18n::tr!("modulesPanel.close").into(), primary: true, ..Default::default() }, window, cx);
+            drop(shown);
+        }
+        self.refresh(cx);
     }
 
     /// « Désinstaller » a module the installer does not ship, after a confirmation: nothing is left of it.

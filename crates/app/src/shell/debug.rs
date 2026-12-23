@@ -190,8 +190,13 @@ impl Project {
                 let (plugin, tool, shell, at) = (plugin.to_string(), tool.to_string(), this.shell.clone(), root.clone());
                 // The user started debugging: it may ask again.
                 let program = tokio::task::spawn_blocking(move || {
-                    shell.need_tool(&plugin, &tool, true, None, Some(&at))?;
-                    shell.tool_program(&plugin, &tool).ok_or_else(|| tr!("rs.app.plugins.tool_not_installed", tool = tool.as_str()))
+                    // Refused or failed: the version in place, if any, still debugs.
+                    if let Err(e) = shell.need_tool(&plugin, &tool, true, None, Some(&at))
+                        && shell.server_tool(&plugin, &tool, Some(&at)).0.is_none()
+                    {
+                        return Err(e);
+                    }
+                    shell.server_tool(&plugin, &tool, Some(&at)).0.ok_or_else(|| tr!("rs.app.plugins.tool_not_installed", tool = tool.as_str()))
                 })
                 .await
                 .map_err(|e| e.to_string())??;

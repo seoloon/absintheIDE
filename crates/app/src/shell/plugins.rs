@@ -45,7 +45,8 @@ type Instance = Arc<Loaded>;
 const STATUS_ITEMS: usize = 8;
 
 mod tools;
-pub(super) use tools::{tool_modules, tool_ref_of_module};
+pub(super) use tools::tool_modules;
+pub(crate) use tools::tool_ref_of_module;
 
 /// What a plugin asks its window to do.
 pub enum Action {
@@ -583,8 +584,8 @@ impl Host for AppHost {
     }
 
     fn tool_program(&self, plugin: &str, id: &str) -> Option<Result<PathBuf, String>> {
-        self.shell.declared_tool(plugin, id)?;
-        Some(self.shell.tool_program(plugin, id).ok_or_else(|| tr!("rs.app.plugins.tool_not_installed", tool = id)))
+        self.shell.declared_tool(plugin, id, Some(&self.root))?;
+        Some(self.shell.tool_program(plugin, id, Some(&self.root)).ok_or_else(|| tr!("rs.app.plugins.tool_not_installed", tool = id)))
     }
 
     fn install_tool(&self, plugin: &str, id: &str, asked: bool) -> Result<(), String> {

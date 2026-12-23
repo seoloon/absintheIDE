@@ -145,16 +145,20 @@ impl absinthe_lsp::process::Launcher for HostLauncher {
                 let missing = absinthe_i18n::tr!("rs.app.plugins.tool_not_installed", tool = tool.as_str()).to_string();
                 // A tool is on this machine, never on an SSH host.
                 let Some(shell) = shell.filter(|_| split_virtual(&cwd).is_none()) else { return Err((missing, None)) };
-                if let Some(program) = shell.tool_program(&plugin, &tool) {
-                    return Ok((program.display().to_string(), cfg.args.clone()));
+                let (program, wanted) = shell.server_tool(&plugin, &tool, Some(&cwd));
+                if wanted {
+                    // Asked beside the launch: once it is there, the servers of the tool start again.
+                    let key = absinthe_lsp::ServerKey { server: cfg.id.clone(), root: cwd.clone() };
+                    tokio::task::spawn_blocking(move || match shell.need_tool(&plugin, &tool, false, None, Some(&cwd)) {
+                        // One that started while the files were being put in place missed it.
+                        Ok(()) => shell.restart_failed(&key),
+                        Err(e) => tracing::info!("plugin {plugin} : {e}"),
+                    });
                 }
-                // Asked beside the launch, which fails now: the servers of the tool start again once it is there.
-                tokio::task::spawn_blocking(move || {
-                    if let Err(e) = shell.need_tool(&plugin, &tool, false, None, Some(&cwd)) {
-                        tracing::info!("plugin {plugin} : {e}");
-                    }
-                });
-                Err((missing, None))
+                match program {
+                    Some(program) => Ok((program.display().to_string(), cfg.args.clone())),
+                    None => Err((missing, None)),
+                }
             });
         }
         match remote_launcher(cwd) {
@@ -481,9 +485,6 @@ impl Shell {
     /// Blocks: run it off the UI thread.
     pub fn change_module(&self, id: &str) -> Result<(), String> {
         use absinthe_i18n::tr;
-        if let Some((plugin, tool)) = plugins::tool_ref_of_module(id) {
-            return self.reinstall_tool(plugin, tool);
-        }
         let servers = self.module_servers(id)?;
         let _one = MODULE_CHANGE.lock().unwrap();
         let pinned = absinthe_dap::launch::ADAPTERS.iter().any(|a| a.module == id && !a.shipped) || id == "git";
@@ -536,6 +537,13 @@ impl Shell {
                 && servers.iter().any(|s| s.id == k.server) {
                     self.lsp.restart(&k);
                 }
+        }
+    }
+
+    fn restart_failed(&self, key: &absinthe_lsp::ServerKey) {
+        let failed = |(k, state): &(String, absinthe_core::events::LspState)| *k == key.to_string() && matches!(state, absinthe_core::events::LspState::Failed { .. });
+        if self.lsp.servers().iter().any(failed) {
+            self.lsp.restart(key);
         }
     }
 
