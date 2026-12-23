@@ -1,5 +1,6 @@
 //! The plugins: the store in `<data>/plugins`, their contributions, their WebAssembly run
 //! per project, and what that code asks its windows to do (`Action`).
+use absinthe_core::terminal::launch::ShellKind;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -361,13 +362,24 @@ impl AppHost {
 /// The most an index, a package or a `fetch` answers.
 const ANSWER: u64 = 50 << 20;
 
-/// `argv` as a terminal line: `argv[0]` a bare program name, the rest quoted.
+/// The first word of a terminal line: a bare name as written; a tool's path quoted, and called in PowerShell.
+fn program_word(shell: ShellKind, program: &str) -> Result<String, String> {
+    if !Path::new(program).is_absolute() {
+        return Ok(program.into());
+    }
+    let quoted = absinthe_core::quote::shell_quote_for(shell, program)?;
+    Ok(if shell == ShellKind::PowerShell { format!("& {quoted}") } else { quoted })
+}
+
+/// `argv` as a terminal line: `argv[0]` a bare program name or an absolute path, the rest quoted.
 fn terminal_line(argv: &[String]) -> Result<String, String> {
     // PowerShell 5.1 does not escape `"` when it passes an argument to a program: it would split it.
     if cfg!(windows) && argv.iter().skip(1).any(|a| a.contains('"')) {
         return Err(tr!("rs.app.plugins.an_argument_contains_a_quote").into());
     }
-    let mut line = argv.first().ok_or(tr!("rs.app.plugins.empty_command"))?.clone();
+    let program = argv.first().ok_or(tr!("rs.app.plugins.empty_command"))?;
+    let shell = ShellKind::of(&absinthe_core::terminal::default_shell_path());
+    let mut line = program_word(shell, program)?;
     for arg in &argv[1..] {
         line.push(' ');
         line.push_str(&absinthe_core::process::shell_quote(arg)?);
@@ -1232,6 +1244,15 @@ mod tests {
     use super::{kept, relative, route, terminal_line, wanted, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_tools_path_is_quoted_and_called() {
+        use absinthe_core::terminal::launch::ShellKind;
+        let path = if cfg!(windows) { r"C:\Users\John Doe\ls.exe" } else { "/home/john doe/ls" };
+        assert_eq!(super::program_word(ShellKind::PowerShell, path).unwrap(), format!("& '{path}'"));
+        assert_eq!(super::program_word(ShellKind::Bash, path).unwrap(), format!("'{path}'"));
+        assert_eq!(super::program_word(ShellKind::PowerShell, "lua").unwrap(), "lua", "a name stays as written");
+    }
 
     #[test]
     fn a_document_event_follows_activation() {
