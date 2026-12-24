@@ -1,8 +1,10 @@
 //! Partial updates of a view: a plugin sends what changed, the IDE applies it to the view it kept.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{Item, Node, TableRow, View};
+use crate::{Event, Item, Node, TableRow, View};
 
 /// A log keeps its last lines, this many at most.
 const LOG_LINES: usize = 10_000;
@@ -127,6 +129,127 @@ pub fn trim_logs(view: &mut View) {
     }
 }
 
+/// The state a node gives its component, as the IDE keeps it.
+pub fn given(node: &Node) -> Option<(&str, String)> {
+    Some(match node {
+        Node::Input { id, value: Some(v), .. } => (id, v.clone()),
+        Node::Checkbox { id, checked: Some(v), .. } | Node::Switch { id, checked: Some(v), .. } => (id, v.to_string()),
+        Node::Radio { id, selected: Some(v), .. }
+        | Node::Select { id, selected: Some(v), .. }
+        | Node::Tabs { id, selected: Some(v), .. }
+        | Node::List { id, selected: Some(v), .. }
+        | Node::Table { id, selected: Some(v), .. }
+        | Node::Tree { id, selected: Some(v), .. } => (id, v.clone()),
+        Node::Slider { id, value: Some(v), .. } => (id, v.to_string()),
+        _ => return None,
+    })
+}
+
+fn children(node: &Node) -> &[Node] {
+    match node {
+        Node::Div(d) => &d.items,
+        Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => items,
+        _ => &[],
+    }
+}
+
+/// `node` without what it holds: two containers alike but for that are compared child by child.
+fn shell(node: &Node) -> Option<Node> {
+    let mut shell = match node {
+        Node::Div(d) => Node::Div(Box::new(crate::Div { items: Vec::new(), ..(**d).clone() })),
+        Node::Row { .. } => Node::Row { items: Vec::new() },
+        Node::Column { .. } => Node::Column { items: Vec::new() },
+        Node::Split { id, vertical, sizes, .. } => Node::Split { id: id.clone(), vertical: *vertical, sizes: sizes.clone(), items: Vec::new() },
+        _ => return None,
+    };
+    inside(&mut shell)?;
+    Some(shell)
+}
+
+/// A panel as the plugin last sent it: give it each new view and it sends what changed. One per panel.
+#[derive(Default)]
+pub struct Panel {
+    last: Option<View>,
+    /// Never used twice, so another window's copy of the panel cannot take a patch made for this one.
+    // shortcut: starts again with the plugin; an old copy could then match by chance until its next `open`.
+    rev: u64,
+    /// The components' states as the IDE has them.
+    kept: BTreeMap<String, String>,
+}
+
+impl Panel {
+    pub const fn new() -> Self {
+        Panel { last: None, rev: 0, kept: BTreeMap::new() }
+    }
+
+    /// The answer to `on-panel-message`: the whole view at `open`, then what changed.
+    pub fn answer(&mut self, view: View, event: &Event) -> String {
+        self.kept = event.values.clone();
+        if event.event == "open" {
+            self.last = None;
+        }
+        self.update(view)
+    }
+
+    /// What changed, for `post-to-panel`.
+    pub fn update(&mut self, mut view: View) -> String {
+        let base = self.rev;
+        self.rev += 1;
+        view.rev = Some(self.rev);
+        let patch = self.last.as_ref().filter(|last| last.style == view.style).map(|last| {
+            let mut patch = Vec::new();
+            self.compare(&last.items, &view.items, &mut Vec::new(), &mut patch);
+            Patch { base, rev: self.rev, patch }
+        });
+        let patch = patch.and_then(|p| serde_json::to_string(&p).ok());
+        let whole = view.to_json();
+        self.remember(&view.items);
+        self.last = Some(view);
+        patch.filter(|p| p.len() < whole.len()).unwrap_or(whole)
+    }
+
+    /// `lines` at the end of the log `id`, without building the view again.
+    pub fn append(&mut self, id: &str, lines: impl IntoIterator<Item = String>) -> String {
+        let append = Op::Append { id: id.into(), lines: lines.into_iter().collect(), rows: Vec::new(), items: Vec::new() };
+        let patch = Patch { base: self.rev, rev: self.rev + 1, patch: vec![append] };
+        // Refused here (no such log): the IDE refuses it too and asks for the whole view.
+        if self.last.as_mut().is_some_and(|last| apply(last, &patch).is_ok()) {
+            self.rev += 1;
+        }
+        serde_json::to_string(&patch).unwrap_or_default()
+    }
+
+    fn remember(&mut self, items: &[Node]) {
+        for n in items {
+            if let Some((id, state)) = given(n) {
+                self.kept.insert(id.to_string(), state);
+            }
+            self.remember(children(n));
+        }
+    }
+
+    /// Whether `node` gives a state the IDE does not have: sent again even unchanged, as a whole view would set it.
+    fn sets(&self, node: &Node) -> bool {
+        given(node).is_some_and(|(id, state)| self.kept.get(id) != Some(&state)) || children(node).iter().any(|n| self.sets(n))
+    }
+
+    /// The operations that make `new` of `old`, the children of the element at `at`, rank by rank.
+    fn compare(&self, old: &[Node], new: &[Node], at: &mut Vec<usize>, ops: &mut Vec<Op>) {
+        for (i, (a, b)) in old.iter().zip(new).enumerate() {
+            at.push(i);
+            if shell(a).is_some_and(|a| Some(a) == shell(b)) {
+                self.compare(children(a), children(b), at, ops);
+            } else if a != b || self.sets(b) {
+                ops.push(Op::Replace { at: at.clone(), node: b.clone() });
+            }
+            at.pop();
+        }
+        let place = |i: usize| at.iter().copied().chain([i]).collect();
+        ops.extend(new.iter().enumerate().skip(old.len()).map(|(i, n)| Op::Insert { at: place(i), node: n.clone() }));
+        ops.extend((new.len()..old.len()).rev().map(|i| Op::Remove { at: place(i) }));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +337,81 @@ mod tests {
         trim_logs(&mut v);
         let Node::Log { lines, .. } = &v.items[0] else { unreachable!() };
         assert_eq!(lines.len(), 400);
+    }
+
+    fn event(name: &str, values: &[(&str, &str)]) -> Event {
+        Event { event: name.into(), values: values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Event::default() }
+    }
+
+    /// The IDE's side: a whole view, or the patch applied to the one it holds.
+    fn receive(held: &mut View, sent: &str) -> usize {
+        match serde_json::from_str::<Patch>(sent) {
+            Ok(p) => {
+                apply(held, &p).unwrap();
+                p.patch.len()
+            }
+            Err(_) => {
+                *held = serde_json::from_str(sent).unwrap();
+                usize::MAX
+            }
+        }
+    }
+
+    fn shown(n: usize, extra: bool) -> View {
+        let mut inner = vec![text("kept"), text(format!("count {n}"))];
+        inner.extend(extra.then(|| text("more")));
+        view([heading("A long enough heading that a patch is shorter than the whole"), column(inner), log("out", ["a line that is long enough to weigh something"])])
+    }
+
+    #[test]
+    fn applying_the_answer_gives_the_view() {
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        assert_eq!(receive(&mut held, &panel.answer(shown(0, false), &event("open", &[]))), usize::MAX);
+        for (n, extra) in [(0, true), (1, true), (1, false)] {
+            assert!(receive(&mut held, &panel.answer(shown(n, extra), &event("click", &[]))) <= 2);
+            assert_eq!(held.items, shown(n, extra).items);
+        }
+    }
+
+    #[test]
+    fn open_answers_a_whole_view() {
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.update(shown(0, false)));
+        let before = held.rev;
+        assert_eq!(receive(&mut held, &panel.answer(shown(0, false), &event("open", &[]))), usize::MAX);
+        assert!(held.rev > before, "a revision is never used twice");
+    }
+
+    #[test]
+    fn one_text_is_one_operation() {
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.update(shown(0, false)));
+        assert_eq!(receive(&mut held, &panel.update(shown(1, false))), 1);
+    }
+
+    #[test]
+    fn a_state_given_again_is_sent_again() {
+        let form = || view([heading("A long enough heading that a patch is shorter than the whole view"), input("q").value("")]);
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.answer(form(), &event("open", &[])));
+        assert_eq!(receive(&mut held, &panel.answer(form(), &event("click", &[("q", "")]))), 0);
+        assert_eq!(receive(&mut held, &panel.answer(form(), &event("click", &[("q", "typed")]))), 1);
+    }
+
+    #[test]
+    fn append_keeps_the_copy() {
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.update(shown(0, false)));
+        assert_eq!(receive(&mut held, &panel.append("out", ["b".to_string()])), 1);
+        let same = view([heading("A long enough heading that a patch is shorter than the whole"), column([text("kept"), text("count 0")]), log("out", ["a line that is long enough to weigh something", "b"])]);
+        assert_eq!(receive(&mut held, &panel.update(same)), 0);
+    }
+
+    #[test]
+    fn a_bigger_patch_is_sent_whole() {
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.update(view([text("a"), text("b")])));
+        assert_eq!(receive(&mut held, &panel.update(view([text("c"), text("d")]))), usize::MAX);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub use absinthe_plugin_ui::{apply, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+pub use absinthe_plugin_ui::{apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
 use sha2::{Digest, Sha256};
 
 /// Past this many rows, a list, a table or a tree only builds those in sight (the app draws it so).
@@ -223,19 +223,9 @@ pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
 /// The states the view gives replace the kept ones; a component without one keeps its own.
 pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>) {
     walk(nodes, &mut |n| {
-        let given = match n {
-            Node::Input { id, value: Some(v), .. } => (id, v.clone()),
-            Node::Checkbox { id, checked: Some(v), .. } | Node::Switch { id, checked: Some(v), .. } => (id, v.to_string()),
-            Node::Radio { id, selected: Some(v), .. }
-            | Node::Select { id, selected: Some(v), .. }
-            | Node::Tabs { id, selected: Some(v), .. }
-            | Node::List { id, selected: Some(v), .. }
-            | Node::Table { id, selected: Some(v), .. }
-            | Node::Tree { id, selected: Some(v), .. } => (id, v.clone()),
-            Node::Slider { id, value: Some(v), .. } => (id, v.to_string()),
-            _ => return,
-        };
-        kept.insert(given.0.clone(), given.1);
+        if let Some((id, state)) = given(n) {
+            kept.insert(id.to_string(), state);
+        }
     });
 }
 
