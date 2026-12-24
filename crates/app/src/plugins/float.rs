@@ -48,15 +48,17 @@ impl PluginPanel {
             let name = id.clone();
             // It may stand outside the panel: it says whose it is, as a dialog does.
             let from = div().flex_shrink_0().text_size(px(11.)).text_color(cx.theme().muted_foreground).child(tr!("rs.app.plugins.dialog_from", name = self.name.clone()));
+            // The plugin's elements scroll and are cut in their own box: none can be laid over the line above.
+            let body = v_flex().id(ElementId::Name(element_key(path, Some(&format!("popover-body:{id}"))))).relative().flex_1().min_h_0().overflow_y_scroll().gap_2().children(self.nodes(items, path, false, cx));
             let surface = menu::Menu::panel(cx)
                 .id(ElementId::Name(element_key(path, Some(&format!("popover:{id}")))))
                 .max_w(px(420.))
                 .max_h(px(480.))
-                .overflow_y_scroll()
+                .overflow_hidden()
                 .p_3()
                 .gap_2()
                 .child(from)
-                .children(self.nodes(items, path, false, cx))
+                .child(body)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down_out(cx.listener({
                     let name = name.clone();
