@@ -10,7 +10,7 @@ pub use absinthe_plugin_ui::{Choice, Context, Div, Item, Length, Node, Shape, St
 use sha2::{Digest, Sha256};
 
 /// Elements, list and table entries, options and shapes of one view.
-const MAX_NODES: usize = 5_000;
+const MAX_NODES: usize = 50_000;
 const MAX_DEPTH: usize = 16;
 /// The view's JSON, pictures included.
 const MAX_BYTES: usize = 4 << 20;
@@ -242,7 +242,9 @@ mod tests {
         }
         let deep = (0..30).fold(r#"{"type":"separator"}"#.to_string(), |inner, _| format!(r#"{{"type":"row","items":[{inner}]}}"#));
         assert!(parse(&format!(r#"{{"items":[{deep}]}}"#)).is_err(), "rows nested without end");
-        let many = vec![r#"{"type":"separator"}"#; 5_001].join(",");
+        let many = vec![r#"{"type":"separator"}"#; 50_001].join(",");
         assert!(parse(&format!(r#"{{"items":[{many}]}}"#)).is_err());
+        let large = vec![r#"{"type":"separator"}"#; 40_000].join(",");
+        assert!(parse(&format!(r#"{{"items":[{large}]}}"#)).is_ok());
     }
 }

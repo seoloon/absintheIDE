@@ -111,13 +111,13 @@ impl Item {
     }
 }
 pub fn list(id: impl Into<String>, items: impl IntoIterator<Item = Item>) -> Node {
-    Node::List { id: id.into(), items: items.into_iter().collect(), selected: None }
+    Node::List { id: id.into(), items: items.into_iter().collect(), selected: None, fill: false }
 }
 pub fn table<'a>(id: impl Into<String>, columns: impl IntoIterator<Item = &'a str>, rows: impl IntoIterator<Item = TableRow>) -> Node {
-    Node::Table { id: id.into(), columns: columns.into_iter().map(Into::into).collect(), rows: rows.into_iter().collect(), selected: None }
+    Node::Table { id: id.into(), columns: columns.into_iter().map(Into::into).collect(), rows: rows.into_iter().collect(), selected: None, fill: false }
 }
 pub fn tree(id: impl Into<String>, items: impl IntoIterator<Item = TreeItem>) -> Node {
-    Node::Tree { id: id.into(), items: items.into_iter().collect(), selected: None }
+    Node::Tree { id: id.into(), items: items.into_iter().collect(), selected: None, fill: false }
 }
 pub fn progress(value: f32) -> Node {
     Node::Progress { value }
@@ -183,7 +183,7 @@ impl Node {
         self
     }
     pub fn fill(mut self) -> Self {
-        if let Node::Input { fill, .. } = &mut self {
+        if let Node::Input { fill, .. } | Node::List { fill, .. } | Node::Table { fill, .. } | Node::Tree { fill, .. } = &mut self {
             *fill = true;
         }
         self

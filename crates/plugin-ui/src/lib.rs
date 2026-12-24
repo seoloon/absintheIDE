@@ -107,10 +107,11 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<f32>,
     },
-    List { id: String, items: Vec<Item>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String> },
-    Table { id: String, columns: Vec<String>, rows: Vec<TableRow>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String> },
+    /// `fill`, here and on tables and trees: past 200 rows they scroll by themselves, over the height left instead of 400 px.
+    List { id: String, items: Vec<Item>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String>, #[serde(default, skip_serializing_if = "is_false")] fill: bool },
+    Table { id: String, columns: Vec<String>, rows: Vec<TableRow>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String>, #[serde(default, skip_serializing_if = "is_false")] fill: bool },
     /// A click sends `select`; the plugin answers with the item's `open` changed to unfold or fold it.
-    Tree { id: String, items: Vec<TreeItem>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String> },
+    Tree { id: String, items: Vec<TreeItem>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String>, #[serde(default, skip_serializing_if = "is_false")] fill: bool },
     /// From 0 to 100.
     Progress { value: f32 },
     Badge { text: String, #[serde(default, skip_serializing_if = "Option::is_none")] color: Option<String> },

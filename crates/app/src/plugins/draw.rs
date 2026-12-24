@@ -34,6 +34,63 @@ impl Render for Carried {
     }
 }
 
+/// Past this, a list, a table or a tree scrolls by itself and only builds the rows in sight.
+const LONG: usize = 200;
+
+pub(super) fn scrolls(rows: usize) -> bool {
+    rows > LONG
+}
+
+/// A tree's row, its branches open above it.
+pub(super) struct TreeRow {
+    depth: usize,
+    id: String,
+    label: String,
+    icon: Option<String>,
+    open: bool,
+    parent: bool,
+}
+
+pub(super) fn flatten(items: &[TreeItem]) -> Vec<TreeRow> {
+    fn add(items: &[TreeItem], depth: usize, rows: &mut Vec<TreeRow>) {
+        for t in items {
+            rows.push(TreeRow { depth, id: t.id.clone(), label: t.label.clone(), icon: t.icon.clone(), open: t.open, parent: !t.children.is_empty() });
+            if t.open {
+                add(&t.children, depth + 1, rows);
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    add(items, 0, &mut rows);
+    rows
+}
+
+/// What keeps an element's state from one view to the next: its id, else where it is (the ranks from the root).
+pub(super) fn element_key(path: &[usize], id: Option<&str>) -> SharedString {
+    match id {
+        Some(id) => format!("plugin#{id}").into(),
+        None => format!("plugin@{}", path.iter().map(|i| format!("{i}.")).collect::<String>()).into(),
+    }
+}
+
+/// The element of the view at `path`.
+fn found<'a>(items: &'a [Node], path: &[usize]) -> Option<&'a Node> {
+    let (first, rest) = path.split_first()?;
+    let node = items.get(*first)?;
+    if rest.is_empty() {
+        return Some(node);
+    }
+    match node {
+        Node::Div(d) => found(&d.items, rest),
+        Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => found(items, rest),
+        _ => None,
+    }
+}
+
+fn child(path: &[usize], i: usize) -> Vec<usize> {
+    path.iter().copied().chain([i]).collect()
+}
+
 /// A theme's color by name, or `#rrggbb` / `#rrggbbaa`.
 fn color(name: &str, cx: &App) -> Option<Hsla> {
     let theme = cx.theme();
@@ -147,6 +204,10 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Svg> {
     crate::icons::tabler(name).map(|_| svg().path(format!("tabler/{name}.svg")).size(px(size)).flex_shrink_0().text_color(color))
 }
 
+fn cells(columns: usize, cells: &[String]) -> Vec<Div> {
+    (0..columns).map(|i| div().flex_1().min_w_0().px_2().py_1().truncate().child(cells.get(i).cloned().unwrap_or_default())).collect()
+}
+
 /// A plugin's link may only lead to a web page: no file, share or application scheme.
 fn web_link(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
@@ -194,20 +255,22 @@ impl PluginPanel {
     /// The whole view: by default a scrolling column, which its `style` may change.
     pub(super) fn draw(&self, cx: &mut Context<Self>) -> AnyElement {
         let style = self.view.style.clone().unwrap_or_default();
-        let mut at = 0;
-        let nodes: Vec<AnyElement> = self.view.items.iter().map(|n| self.node(n, &mut at, false, cx)).collect();
+        let nodes = self.nodes(&self.view.items, &[], false, cx);
         let root = v_flex().id("plugin-panel").flex_1().min_h_0().w_full().p_4().gap_3();
         let root = if style.overflow.as_deref() == Some("hidden") { root.overflow_hidden() } else { root.overflow_y_scroll() };
         styled(root, &style, cx).children(nodes).into_any_element()
     }
 
-    /// `n`; `at` numbers the elements, `in_row`: side by side with others.
-    fn node(&self, n: &Node, at: &mut usize, in_row: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn nodes(&self, items: &[Node], path: &[usize], in_row: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        items.iter().enumerate().map(|(i, n)| self.node(n, &child(path, i), in_row, cx)).collect()
+    }
+
+    /// `n`, at `path` from the root; `in_row`: side by side with others.
+    fn node(&self, n: &Node, path: &[usize], in_row: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        *at += 1;
-        let key = *at;
+        let key = element_key(path, None);
         match n {
-            Node::Div(d) => self.boxed(d, key, at, cx),
+            Node::Div(d) => self.boxed(d, path, cx),
             Node::Heading { text } => div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).child(text.clone()).into_any_element(),
             Node::Text { text, muted } => div().when(*muted, |s| s.text_color(theme.muted_foreground)).child(text.clone()).into_any_element(),
             Node::Code { text, language: None } => div()
@@ -225,9 +288,9 @@ impl PluginPanel {
                 // A fence longer than any the text holds.
                 let fence = "`".repeat(text.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1);
                 let language: String = language.chars().filter(|c| c.is_alphanumeric() || "-+#".contains(*c)).collect();
-                markdown(("plugin-code", key), format!("{fence}{language}\n{text}\n{fence}"), &self.plugin).text_size(px(12.)).into_any_element()
+                markdown(ElementId::Name(key), format!("{fence}{language}\n{text}\n{fence}"), &self.plugin).text_size(px(12.)).into_any_element()
             }
-            Node::Markdown { text } => markdown(("plugin-markdown", key), text.clone(), &self.plugin).selectable(true).text_size(px(13.)).into_any_element(),
+            Node::Markdown { text } => markdown(ElementId::Name(key), text.clone(), &self.plugin).selectable(true).text_size(px(13.)).into_any_element(),
             Node::Input { id, fill, .. } => {
                 let frame = div().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).px_2().text_size(px(13.));
                 // In a row it takes what the others leave.
@@ -250,7 +313,7 @@ impl PluginPanel {
                     (Variant::Secondary, theme.foreground)
                 };
                 let id = id.clone();
-                button(("plugin-button", key), "", variant, true, cx)
+                button(ElementId::Name(key), "", variant, true, cx)
                     .when_some(name.as_deref().and_then(|n| icon(n, 15., tint)), |b, i| b.child(i))
                     .when(!label.is_empty(), |b| b.child(label.clone()))
                     .when(label.is_empty(), |b| b.px_2())
@@ -260,65 +323,59 @@ impl PluginPanel {
             }
             Node::Checkbox { id, label, .. } => {
                 let (id, on) = (id.clone(), self.values.get(id).is_some_and(|v| v == "true"));
-                Checkbox::new(("plugin-check", key)).label(label.clone()).checked(on).on_click(cx.listener(move |this, checked: &bool, window, cx| this.choose(&id, checked.to_string(), window, cx))).into_any_element()
+                Checkbox::new(ElementId::Name(key)).label(label.clone()).checked(on).on_click(cx.listener(move |this, checked: &bool, window, cx| this.choose(&id, checked.to_string(), window, cx))).into_any_element()
             }
             Node::Switch { id, label, .. } => {
                 let (id, on) = (id.clone(), self.values.get(id).is_some_and(|v| v == "true"));
-                Switch::new(("plugin-switch", key)).label(label.clone()).checked(on).on_click(cx.listener(move |this, checked: &bool, window, cx| this.choose(&id, checked.to_string(), window, cx))).into_any_element()
+                Switch::new(ElementId::Name(key)).label(label.clone()).checked(on).on_click(cx.listener(move |this, checked: &bool, window, cx| this.choose(&id, checked.to_string(), window, cx))).into_any_element()
             }
             Node::Radio { id, options, .. } => v_flex()
                 .gap_1()
                 .children(options.iter().enumerate().map(|(i, o)| {
                     let (id, value) = (id.clone(), o.id.clone());
-                    Radio::new(("plugin-radio", key * 10_000 + i))
+                    Radio::new(ElementId::NamedInteger(key.clone(), i as u64))
                         .label(o.label.clone())
                         .checked(self.values.get(&id) == Some(&o.id))
                         .on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
                 }))
                 .into_any_element(),
-            Node::Select { id, options, placeholder, .. } => self.select(id, options, placeholder.as_deref().unwrap_or_default(), key, cx),
+            Node::Select { id, options, placeholder, .. } => self.select(id, options, placeholder.as_deref().unwrap_or_default(), ElementId::Name(key), cx),
             Node::Tabs { id, options, .. } => {
                 // The first one until another is chosen.
                 let chosen = self.values.get(id).filter(|v| options.iter().any(|o| o.id == **v)).or_else(|| options.first().map(|o| &o.id));
                 segmented(cx)
                     .children(options.iter().enumerate().map(|(i, o)| {
                         let (id, value) = (id.clone(), o.id.clone());
-                        segment(("plugin-tab", key * 10_000 + i), o.label.clone(), chosen == Some(&o.id), cx).on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
+                        segment(ElementId::NamedInteger(key.clone(), i as u64), o.label.clone(), chosen == Some(&o.id), cx).on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
                     }))
                     .into_any_element()
             }
             Node::Slider { id, .. } => div().when(in_row, |d| d.flex_1().min_w(px(120.))).when(!in_row, |d| d.w_full()).py_1().children(self.sliders.get(id).map(|s| Slider::new(&s.state))).into_any_element(),
-            Node::List { id, items, .. } => v_flex().w_full().children(items.iter().enumerate().map(|(i, item)| self.list_item(id, item, key * 10_000 + i, cx))).into_any_element(),
-            Node::Table { id, columns, rows, .. } => {
-                let cells = |cells: &[String]| (0..columns.len()).map(|i| div().flex_1().min_w_0().px_2().py_1().truncate().child(cells.get(i).cloned().unwrap_or_default())).collect::<Vec<_>>();
-                v_flex()
-                    .w_full()
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .text_size(px(12.))
-                    .child(h_flex().w_full().bg(crate::style::tokens(cx).surface_raised).font_weight(FontWeight::SEMIBOLD).children(cells(columns)))
-                    .children(rows.iter().enumerate().map(|(i, r)| {
-                        let (table, row) = (id.clone(), r.id.clone());
-                        let (hover, on) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
-                        h_flex()
-                            .id(("plugin-row", key * 10_000 + i))
-                            .w_full()
-                            .border_t_1()
-                            .border_color(theme.border)
-                            .hover(move |s| s.bg(hover))
-                            .when(self.values.get(id) == Some(&r.id), |s| s.bg(on))
-                            .children(cells(&r.cells))
-                            .on_click(cx.listener(move |this, _, window, cx| this.pick(&table, &row, window, cx)))
-                    }))
-                    .into_any_element()
+            Node::List { id, items, fill, .. } => {
+                if scrolls(items.len()) {
+                    self.long(id, path, items.len(), *fill, cx).into_any_element()
+                } else {
+                    v_flex().w_full().children((0..items.len()).map(|i| self.row(n, i, false, cx))).into_any_element()
+                }
             }
-            Node::Tree { id, items, .. } => {
-                let mut rows = Vec::new();
-                self.tree(id, items, 0, key, &mut rows, cx);
-                v_flex().w_full().children(rows).into_any_element()
+            Node::Table { id, columns, rows, fill, .. } => {
+                let frame = v_flex().w_full().rounded(px(6.)).border_1().border_color(theme.border).text_size(px(12.));
+                let head = h_flex().w_full().flex_shrink_0().bg(crate::style::tokens(cx).surface_raised).font_weight(FontWeight::SEMIBOLD).children(cells(columns.len(), columns));
+                if scrolls(rows.len()) {
+                    frame.map(|d| if *fill { d.flex_1().min_h(px(200.)) } else { d.flex_shrink_0() }).child(head).child(self.long(id, path, rows.len(), *fill, cx)).into_any_element()
+                } else {
+                    frame.child(head).children((0..rows.len()).map(|i| self.row(n, i, false, cx))).into_any_element()
+                }
             }
-            Node::Progress { value } => Progress::new(("plugin-progress", key)).value(value.clamp(0., 100.)).into_any_element(),
+            Node::Tree { id, fill, .. } => {
+                let count = self.trees.get(id).map_or(0, Vec::len);
+                if scrolls(count) {
+                    self.long(id, path, count, *fill, cx).into_any_element()
+                } else {
+                    v_flex().w_full().children((0..count).map(|i| self.row(n, i, false, cx))).into_any_element()
+                }
+            }
+            Node::Progress { value } => Progress::new(ElementId::Name(key)).value(value.clamp(0., 100.)).into_any_element(),
             Node::Badge { text, color: c } => {
                 let tint = c.as_deref().and_then(|c| color(c, cx)).unwrap_or(theme.primary);
                 div().flex_shrink_0().rounded(px(8.)).bg(tint.opacity(0.15)).text_color(tint).px_2().text_size(px(11.)).line_height(px(18.)).child(text.clone()).into_any_element()
@@ -338,7 +395,7 @@ impl PluginPanel {
                     .iter()
                     .enumerate()
                     .map(|(i, n)| {
-                        let inner = v_flex().id(("plugin-side", key * 10_000 + i)).size_full().overflow_y_scroll().p_2().gap_2().child(self.node(n, at, false, cx));
+                        let inner = v_flex().id(ElementId::NamedInteger(key.clone(), i as u64)).size_full().overflow_y_scroll().p_2().gap_2().child(self.node(n, &child(path, i), false, cx));
                         let panel = resizable_panel().child(inner);
                         match sizes.get(i) {
                             Some(v) if *v > 0. => panel.size(px(*v)),
@@ -349,18 +406,20 @@ impl PluginPanel {
                 div().w_full().flex_1().min_h(px(200.)).child(group.children(panels)).into_any_element()
             }
             Node::Canvas { id, width, height, shapes, pointer } => self.canvas(id, size(px(*width), px(*height)), shapes, *pointer, cx),
-            Node::Row { items } => h_flex().w_full().flex_wrap().items_center().gap(px(6.)).children(items.iter().map(|n| self.node(n, at, true, cx))).into_any_element(),
-            Node::Column { items } => v_flex().when(in_row, |d| d.flex_1().min_w_0()).gap_2().children(items.iter().map(|n| self.node(n, at, false, cx))).into_any_element(),
+            Node::Row { items } => h_flex().w_full().flex_wrap().items_center().gap(px(6.)).children(self.nodes(items, path, true, cx)).into_any_element(),
+            Node::Column { items } => v_flex().when(in_row, |d| d.flex_1().min_w_0()).gap_2().children(self.nodes(items, path, false, cx)).into_any_element(),
             Node::Spacer => div().flex_1().into_any_element(),
             Node::Separator => rule_h(0., cx).w_full().into_any_element(),
         }
     }
 
     /// A free box: its style, then what it answers to.
-    fn boxed(&self, d: &Boxed, key: usize, at: &mut usize, cx: &mut Context<Self>) -> AnyElement {
+    fn boxed(&self, d: &Boxed, path: &[usize], cx: &mut Context<Self>) -> AnyElement {
         let in_row = d.style.direction.as_deref() == Some("row");
-        let children: Vec<AnyElement> = d.items.iter().map(|n| self.node(n, at, in_row, cx)).collect();
-        let base = div().id(("plugin-box", key)).flex().flex_col();
+        let children = self.nodes(&d.items, path, in_row, cx);
+        // A scrolled box keeps its place by its id; the others may share one (a « delete » per line).
+        let scrolled = d.style.overflow.as_deref() == Some("scroll");
+        let base = div().id(ElementId::Name(element_key(path, d.id.as_deref().filter(|_| scrolled)))).flex().flex_col();
         let mut el = styled(base, &d.style, cx);
         el = match d.style.overflow.as_deref() {
             Some("scroll") => el.overflow_scroll(),
@@ -464,10 +523,10 @@ impl PluginPanel {
         cx.notify();
     }
 
-    fn select(&self, id: &str, options: &[Choice], placeholder: &str, key: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn select(&self, id: &str, options: &[Choice], placeholder: &str, key: ElementId, cx: &mut Context<Self>) -> AnyElement {
         let chosen = self.values.get(id).and_then(|v| options.iter().find(|o| o.id == *v));
         let label = chosen.map_or_else(|| placeholder.to_string(), |o| o.label.clone());
-        let trigger = button(("plugin-select", key), "", Variant::Secondary, true, cx).child(label).children(icon("chevron-down", 14., cx.theme().muted_foreground));
+        let trigger = button(key, "", Variant::Secondary, true, cx).child(label).children(icon("chevron-down", 14., cx.theme().muted_foreground));
         let (me, id, options, chosen) = (cx.entity().downgrade(), id.to_string(), options.to_vec(), chosen.map(|o| o.id.clone()));
         menu::dropdown(trigger, false, move |_, _| {
             options
@@ -481,16 +540,80 @@ impl PluginPanel {
         .into_any_element()
     }
 
-    fn list_item(&self, list: &str, item: &Item, key: usize, cx: &mut Context<Self>) -> AnyElement {
+    /// The `count` rows of the element at `path`, those in sight built.
+    fn long(&self, id: &str, path: &[usize], count: usize, fill: bool, cx: &mut Context<Self>) -> UniformList {
+        let (me, path) = (cx.entity().downgrade(), path.to_vec());
+        let list = uniform_list(ElementId::Name(element_key(&path, Some(id))), count, move |range, _, cx| {
+            me.update(cx, |this, cx| {
+                let Some(node) = found(&this.view.items, &path) else { return Vec::new() };
+                range.map(|i| this.row(node, i, true, cx)).collect()
+            })
+            .unwrap_or_default()
+        })
+        .w_full();
+        let list = match self.scrolls.get(id) {
+            Some(scroll) => list.track_scroll(scroll),
+            None => list,
+        };
+        // The column scrolls: without `flex_shrink_0` it would squeeze the rows away instead.
+        if fill { list.flex_1().min_h(px(200.)) } else { list.h(px(400.)).flex_shrink_0() }
+    }
+
+    /// Row `i` of a list, a table or a tree; `fixed`: every row of the same height.
+    fn row(&self, node: &Node, i: usize, fixed: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (hover, chosen) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
+        let none = || div().into_any_element();
+        match node {
+            Node::List { id, items, .. } => items.get(i).map_or_else(none, |item| self.list_item(id, item, i, fixed, cx)),
+            Node::Table { id, columns, rows, .. } => rows.get(i).map_or_else(none, |r| {
+                let (table, row) = (id.clone(), r.id.clone());
+                h_flex()
+                    .id(ElementId::NamedInteger(element_key(&[], Some(id)), i as u64))
+                    .w_full()
+                    .when(fixed, |s| s.h(px(28.)))
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .hover(move |s| s.bg(hover))
+                    .when(self.values.get(id) == Some(&r.id), |s| s.bg(chosen))
+                    .children(cells(columns.len(), &r.cells))
+                    .on_click(cx.listener(move |this, _, window, cx| this.pick(&table, &row, window, cx)))
+                    .into_any_element()
+            }),
+            Node::Tree { id, .. } => self.trees.get(id).and_then(|rows| rows.get(i)).map_or_else(none, |t| {
+                let (tree, item) = (id.clone(), t.id.clone());
+                let chevron = t.parent.then_some(if t.open { "chevron-down" } else { "chevron-right" });
+                h_flex()
+                    .id(ElementId::NamedInteger(element_key(&[], Some(id)), i as u64))
+                    .w_full()
+                    .h(px(24.))
+                    .items_center()
+                    .gap_1()
+                    .rounded(px(6.))
+                    .pl(px(6. + 14. * t.depth as f32))
+                    .hover(move |s| s.bg(hover))
+                    .when(self.values.get(id) == Some(&t.id), |s| s.bg(chosen))
+                    .child(div().w(px(14.)).flex_shrink_0().children(chevron.and_then(|c| icon(c, 14., theme.muted_foreground))))
+                    .children(t.icon.as_deref().and_then(|n| icon(n, 14., theme.muted_foreground)))
+                    .child(div().min_w_0().truncate().child(t.label.clone()))
+                    .on_click(cx.listener(move |this, _, window, cx| this.pick(&tree, &item, window, cx)))
+                    .into_any_element()
+            }),
+            _ => none(),
+        }
+    }
+
+    fn list_item(&self, list: &str, item: &Item, i: usize, fixed: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let (select_list, select_item) = (list.to_string(), item.id.clone());
         let (menu_list, menu_item, labels) = (list.to_string(), item.id.clone(), item.menu.clone());
         let on = self.values.get(list) == Some(&item.id);
         let (hover, chosen) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
         h_flex()
-            .id(("plugin-item", key))
+            .id(ElementId::NamedInteger(element_key(&[], Some(list)), i as u64))
             .w_full()
             .min_h(px(26.))
+            .when(fixed, |s| s.h(px(26.)))
             .items_center()
             .gap_2()
             .rounded(px(6.))
@@ -508,35 +631,6 @@ impl PluginPanel {
                 }))
             })
             .into_any_element()
-    }
-
-    fn tree(&self, id: &str, items: &[TreeItem], depth: usize, key: usize, rows: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
-        let theme = cx.theme().clone();
-        let (hover, chosen) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
-        for t in items {
-            let (tree, item) = (id.to_string(), t.id.clone());
-            let chevron = (!t.children.is_empty()).then_some(if t.open { "chevron-down" } else { "chevron-right" });
-            rows.push(
-                h_flex()
-                    .id(("plugin-leaf", key * 10_000 + rows.len()))
-                    .w_full()
-                    .h(px(24.))
-                    .items_center()
-                    .gap_1()
-                    .rounded(px(6.))
-                    .pl(px(6. + 14. * depth as f32))
-                    .hover(move |s| s.bg(hover))
-                    .when(self.values.get(id) == Some(&t.id), |s| s.bg(chosen))
-                    .child(div().w(px(14.)).flex_shrink_0().children(chevron.and_then(|c| icon(c, 14., theme.muted_foreground))))
-                    .children(t.icon.as_deref().and_then(|n| icon(n, 14., theme.muted_foreground)))
-                    .child(div().min_w_0().truncate().child(t.label.clone()))
-                    .on_click(cx.listener(move |this, _, window, cx| this.pick(&tree, &item, window, cx)))
-                    .into_any_element(),
-            );
-            if t.open {
-                self.tree(id, &t.children, depth + 1, key, rows, cx);
-            }
-        }
     }
 
     /// The shapes painted, the texts laid over them.
@@ -607,6 +701,28 @@ impl PluginPanel {
 
 #[cfg(test)]
 mod tests {
+    use absinthe_plugins::view::TreeItem;
+
+    #[test]
+    fn long_lists_scroll_by_themselves() {
+        assert!(!super::scrolls(200) && super::scrolls(201));
+    }
+
+    #[test]
+    fn a_closed_branch_is_not_listed() {
+        let leaf = |id: &str, open, children| TreeItem { id: id.into(), open, children, ..Default::default() };
+        let tree = [leaf("a", true, vec![leaf("b", false, vec![leaf("c", false, vec![])])])];
+        let rows: Vec<_> = super::flatten(&tree).into_iter().map(|r| (r.depth, r.id, r.parent)).collect();
+        assert_eq!(rows, [(0, "a".to_string(), true), (1, "b".to_string(), true)]);
+    }
+
+    #[test]
+    fn an_element_keeps_its_key() {
+        assert_eq!(super::element_key(&[0, 1], Some("q")), super::element_key(&[5], Some("q")));
+        assert_ne!(super::element_key(&[0, 1], None), super::element_key(&[1, 0], None));
+        assert_ne!(super::element_key(&[1], Some("2")), super::element_key(&[2], None));
+    }
+
     #[test]
     fn only_web_links_open() {
         assert!(super::web_link("https://example.com/a") && super::web_link("HTTP://example.com"));

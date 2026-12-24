@@ -20,6 +20,7 @@ use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, ImageDecoder};
 
+use super::draw::{flatten, TreeRow};
 use crate::shell::Project;
 
 pub(super) enum Field {
@@ -53,6 +54,10 @@ pub struct PluginPanel {
     pub(super) canvases: HashMap<String, Rc<Cell<Bounds<Pixels>>>>,
     /// The view's pictures, decoded once, by the hash of their data.
     pub(super) images: HashMap<u64, (Arc<Image>, u64)>,
+    /// Each tree's shown rows, made with the view.
+    pub(super) trees: HashMap<String, Vec<TreeRow>>,
+    /// Where each long list, table or tree is scrolled.
+    pub(super) scrolls: HashMap<String, UniformListScrollHandle>,
     /// An event is with the plugin; the next ones wait their turn.
     busy: bool,
     queue: VecDeque<Event>,
@@ -134,6 +139,8 @@ impl PluginPanel {
             focuses: HashMap::new(),
             canvases: HashMap::new(),
             images: HashMap::new(),
+            trees: HashMap::new(),
+            scrolls: HashMap::new(),
             busy: false,
             queue: VecDeque::new(),
             declared: true,
@@ -227,6 +234,7 @@ impl PluginPanel {
         }
         let mut images = HashMap::new();
         let mut budget = MAX_PIXELS;
+        let mut trees = HashMap::new();
         view::walk(&view.items, &mut |node| match node {
             Node::Input { id, placeholder, lines, fill, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, window, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
@@ -248,9 +256,16 @@ impl PluginPanel {
                     }
                 }
             }
+            Node::List { id, .. } | Node::Table { id, .. } => {
+                self.scrolls.entry(id.clone()).or_default();
+            }
+            Node::Tree { id, items, .. } => {
+                self.scrolls.entry(id.clone()).or_default();
+                trees.insert(id.clone(), flatten(items));
+            }
             _ => {}
         });
-        self.images = images;
+        (self.images, self.trees) = (images, trees);
         (self.view, self.error) = (view, None);
         cx.notify();
     }
@@ -383,11 +398,11 @@ impl Render for PluginPanel {
             self.send(Event::new("open", ""), window, cx);
         }
         self.declared = declared;
-        // A measure of one frame (building, layout, paint), asked for with `ABSINTHE_PANEL_TIMING`.
-        if std::env::var_os("ABSINTHE_PANEL_TIMING").is_some() {
+        // What one frame costs (building, layout, paint), asked for with `ABSINTHE_PANEL_TIMING`: painted last, so after all.
+        let timing = std::env::var_os("ABSINTHE_PANEL_TIMING").map(|_| {
             let (start, panel) = (std::time::Instant::now(), self.panel.clone());
-            window.on_next_frame(move |_, _| tracing::info!("panel {panel}: frame {:?}", start.elapsed()));
-        }
+            gpui_kit::canvas(|_, _, _| (), move |_, _, _, _| tracing::info!("panel {panel}: frame {:?}", start.elapsed())).absolute().size_0()
+        });
         let content = if declared { Some(self.draw(cx)) } else { None };
         gpui_kit::component::v_flex()
             .size_full()
@@ -398,6 +413,7 @@ impl Render for PluginPanel {
             .children(self.error.clone().filter(|_| declared).map(|e| div().px_4().pt_2().text_size(px(12.)).text_color(theme.danger).child(e)))
             // The view is the plugin's: whatever it positions or shifts stays inside the panel.
             .children(content.map(|c| gpui_kit::component::v_flex().relative().flex_1().min_h_0().overflow_hidden().child(c)))
+            .children(timing)
     }
 }
 
