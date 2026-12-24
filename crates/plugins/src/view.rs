@@ -6,7 +6,7 @@ use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub use absinthe_plugin_ui::{only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+pub use absinthe_plugin_ui::{MenuEntry, Span, only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
 use sha2::{Digest, Sha256};
 
 /// Past this many rows, a list, a table or a tree only builds those in sight (the app draws it so).
@@ -20,6 +20,9 @@ const IN_SIGHT: usize = 50;
 /// The view's JSON, pictures included.
 const MAX_BYTES: usize = 4 << 20;
 const MAX_CANVAS: f32 = 8_000.;
+/// Entries of one menu, its submenus included.
+const MAX_ENTRIES: usize = 100;
+const MAX_SPANS: usize = 1_000;
 
 /// What the user did, sent to `on-panel-message` with the components' states.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -48,10 +51,16 @@ impl Event {
         matches!(self.name, "click" | "submit" | "select" | "menu" | "drop") || (self.name == "pointer" && self.item == "down")
     }
 
-    /// Whether `next` makes this one, not sent yet, useless: only the last typed text or pointer position matters.
+    /// Something the user did: its answer may open a popover or a dialog.
+    pub fn gesture(&self) -> bool {
+        self.by_user() || matches!(self.name, "change" | "key")
+    }
+
+    /// Whether `next` makes this one, not sent yet, useless: only the last typed text, pointer position or hover matters.
     pub fn superseded_by(&self, next: &Event) -> bool {
         let repeats = self.name == "change" || (self.name == "pointer" && self.item == "move");
-        repeats && (self.name, &self.id, &self.item) == (next.name, &next.id, &next.item)
+        let hovers = self.name == "hover" && next.name == "hover" && self.id == next.id;
+        hovers || (repeats && (self.name, &self.id, &self.item) == (next.name, &next.id, &next.item))
     }
 
     pub fn json(&self, values: &BTreeMap<String, String>, context: &Context) -> String {
@@ -83,15 +92,6 @@ pub fn context(root: &Path, locale: &str, dark: bool) -> Context {
     }
 }
 
-/// The nodes a node holds.
-fn inside(node: &Node) -> &[Node] {
-    match node {
-        Node::Div(d) => &d.items,
-        Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => items,
-        _ => &[],
-    }
-}
-
 fn tree_size(items: &[TreeItem], depth: usize) -> Result<usize, String> {
     if depth > MAX_DEPTH {
         return Err(tr!("rs.plugins.view.too_deep").into());
@@ -104,12 +104,32 @@ fn shown_rows(items: &[TreeItem]) -> usize {
     items.iter().map(|i| 1 + if i.open { shown_rows(&i.children) } else { 0 }).sum()
 }
 
-fn check(nodes: &[Node], depth: usize, total: &mut usize, drawn: &mut usize) -> Result<(), String> {
+/// What an element is within: some may not hold others.
+#[derive(Clone, Copy, Default)]
+struct Within {
+    /// A popover or a dialog: neither holds another.
+    floating: bool,
+    /// A row of a virtual list: nothing that keeps a state of its own.
+    row: bool,
+}
+
+fn entries(list: &[MenuEntry], left: &mut usize) -> bool {
+    list.iter().all(|e| {
+        let fits = *left > 0 && (e.separator || (!e.id.is_empty() && !e.label.is_empty()));
+        *left = left.saturating_sub(1);
+        fits && entries(&e.entries, left)
+    })
+}
+
+fn check(nodes: &[Node], depth: usize, within: Within, total: &mut usize, drawn: &mut usize) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(tr!("rs.plugins.view.too_deep").into());
     }
     let bad = |what: &str| Err(tr!("rs.plugins.view.invalid_view", e = what));
     for n in nodes {
+        if within.row && !matches!(n, Node::Div(_) | Node::Row { .. } | Node::Column { .. } | Node::Text { .. } | Node::Heading { .. } | Node::Rich { .. } | Node::Badge { .. } | Node::Icon { .. } | Node::Button { .. } | Node::Checkbox { .. } | Node::Switch { .. } | Node::Progress { .. } | Node::Menu { .. } | Node::Spacer | Node::Separator) {
+            return bad("virtual: this element cannot be in a row");
+        }
         // What it holds, and what of it is built at once.
         let whole = |held: usize| (held, held);
         let long = |held: usize, rows: usize| (held, if rows > LONG { IN_SIGHT } else { held });
@@ -129,6 +149,17 @@ fn check(nodes: &[Node], depth: usize, total: &mut usize, drawn: &mut usize) -> 
             Node::Canvas { shapes, .. } => whole(shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum::<usize>()),
             // Full from the start: lines added in place (`Resync::take`) then never raise the count.
             Node::Log { .. } => (0, IN_SIGHT),
+            Node::Rich { spans, .. } => whole(spans.len()),
+            Node::Menu { entries: list, .. } => {
+                let mut left = MAX_ENTRIES;
+                if !entries(list, &mut left) {
+                    return bad("menu: 100 entries at most, each with an id and a label");
+                }
+                // The entries are built when it opens; the button always.
+                (MAX_ENTRIES - left, 1)
+            }
+            Node::Popover { .. } => (1, 1),
+            Node::Dialog { trigger, .. } => whole(trigger.is_some() as usize),
             _ => (0, 0),
         };
         *total = total.saturating_add(1 + held);
@@ -136,14 +167,37 @@ fn check(nodes: &[Node], depth: usize, total: &mut usize, drawn: &mut usize) -> 
         if *total > MAX_NODES || *drawn > MAX_DRAWN {
             return Err(tr!("rs.plugins.view.too_many_elements").into());
         }
+        let button = |trigger: &Node| matches!(trigger, Node::Button { .. });
         match n {
             Node::Slider { min, max, step, .. } if !(min.is_finite() && max.is_finite() && min < max && step.is_none_or(|s| s > 0.)) => return bad("slider: min < max, step > 0"),
             Node::Canvas { width, height, .. } if !(*width > 0. && *height > 0. && *width <= MAX_CANVAS && *height <= MAX_CANVAS) => return bad("canvas: width, height"),
+            Node::Virtual { row_height, .. } if !(16. ..=400.).contains(row_height) => return bad("virtual: row_height from 16 to 400"),
+            Node::Rich { spans, .. } if spans.len() > MAX_SPANS => return bad("rich: 1,000 spans at most"),
+            Node::Popover { trigger, .. } | Node::Menu { trigger, .. } if !button(trigger) => return bad("trigger: a button"),
+            Node::Dialog { trigger: Some(trigger), .. } if !button(trigger) => return bad("trigger: a button"),
+            Node::Popover { .. } | Node::Dialog { .. } if within.floating => return bad("popover, dialog: not inside one another"),
             // An event names its element.
-            Node::Div(d) if d.id.is_none() && (d.click || d.drop || !d.keys.is_empty() || !d.menu.is_empty()) => return bad("div: id"),
+            Node::Div(d) if d.id.is_none() && (d.click || d.drop || d.on_hover || d.on_focus || !d.keys.is_empty() || !d.menu.is_empty()) => return bad("div: id"),
             _ => {}
         }
-        check(inside(n), depth + 1, total, drawn)?;
+        match n {
+            // Only the rows in sight are built: each row counts whole in `total`, the largest fifty times in `drawn`.
+            Node::Virtual { rows, .. } => {
+                let mut largest = 0;
+                for row in rows {
+                    let (mut held, mut built) = (0, 0);
+                    check(std::slice::from_ref(row), depth + 1, Within { row: true, ..within }, &mut held, &mut built)?;
+                    *total = total.saturating_add(held);
+                    largest = largest.max(built);
+                }
+                *drawn = drawn.saturating_add(rows.len().min(IN_SIGHT).saturating_mul(largest));
+                if *total > MAX_NODES || *drawn > MAX_DRAWN {
+                    return Err(tr!("rs.plugins.view.too_many_elements").into());
+                }
+            }
+            Node::Popover { .. } | Node::Dialog { .. } => check(n.items(), depth + 1, Within { floating: true, ..within }, total, drawn)?,
+            _ => check(n.items(), depth + 1, within, total, drawn)?,
+        }
     }
     Ok(())
 }
@@ -154,7 +208,7 @@ pub fn parse(json: &str) -> Result<View, String> {
     }
     let mut view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
     trim_logs(&mut view);
-    check(&view.items, 0, &mut 0, &mut 0)?;
+    check(&view.items, 0, Within::default(), &mut 0, &mut 0)?;
     Ok(view)
 }
 
@@ -206,7 +260,7 @@ pub fn receive(current: &View, json: &str) -> Result<Received, Refused> {
     let patch: Patch = serde_json::from_str(json).map_err(|e| refused(&e))?;
     let mut view = current.clone();
     apply(&mut view, &patch).map_err(|e| refused(&e))?;
-    check(&view.items, 0, &mut 0, &mut 0).map_err(Refused::Resync)?;
+    check(&view.items, 0, Within::default(), &mut 0, &mut 0).map_err(Refused::Resync)?;
     // Updates one after the other must not build what no message could carry; the logs have their own budget.
     let mut logs = 0;
     walk(&view.items, &mut |n| {
@@ -288,15 +342,19 @@ impl Resync {
 pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
     for n in nodes {
         each(n);
-        walk(inside(n), each);
+        walk(n.items(), each);
     }
 }
 
-/// The states the view gives replace the kept ones; a component without one keeps its own.
-pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>) {
+/// The states the view gives replace the kept ones; a component without one keeps its own. Whether a popover or a
+/// dialog is open goes to `shown`, never kept on disk, and opens only if `gesture`: the answer to what the user did.
+pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, shown: &mut BTreeMap<String, String>, gesture: bool) {
     walk(nodes, &mut |n| {
-        if let Some((id, state)) = given(n) {
+        let Some((id, state)) = given(n) else { return };
+        if !matches!(n, Node::Popover { .. } | Node::Dialog { .. }) {
             kept.insert(id.to_string(), state);
+        } else if gesture || state == "false" {
+            shown.insert(id.to_string(), state);
         }
     });
 }
@@ -377,7 +435,7 @@ mod tests {
     fn a_state_the_view_leaves_out_is_kept() {
         let mut kept = BTreeMap::from([("text".to_string(), "typed".to_string()), ("other".to_string(), "x".to_string())]);
         let view = parse(r#"{"items":[{"type":"input","id":"text"},{"type":"div","items":[{"type":"input","id":"other","value":"set"},{"type":"checkbox","id":"c","checked":true}]}]}"#).unwrap();
-        settle(&view.items, &mut kept);
+        settle(&view.items, &mut kept, &mut BTreeMap::new(), false);
         assert_eq!((kept["text"].as_str(), kept["other"].as_str(), kept["c"].as_str()), ("typed", "set", "true"));
         let sent = Event::new("menu", "count").item("a").json(&kept, &context(Path::new("/home/me/proj"), "fr", true));
         let sent: serde_json::Value = serde_json::from_str(&sent).unwrap();
@@ -487,7 +545,7 @@ mod tests {
         let view = shown(r#"{"rev":1,"items":[{"type":"input","id":"q","value":"a"},{"type":"text","text":"t"}]}"#);
         let mut kept = BTreeMap::from([("q".to_string(), "typed".to_string())]);
         let got = receive(&view, r#"{"base":1,"rev":2,"patch":[{"op":"replace","at":[1],"node":{"type":"checkbox","id":"c","checked":true}}]}"#).ok().unwrap();
-        settle(&got.brought, &mut kept);
+        settle(&got.brought, &mut kept, &mut BTreeMap::new(), false);
         assert_eq!((kept["q"].as_str(), kept["c"].as_str()), ("typed", "true"));
     }
 
@@ -505,6 +563,94 @@ mod tests {
         assert!(parse(&view(log.clone(), 50)).is_ok() && parse(&view(log, 200)).is_err());
         // Empty ones count the same: lines added in place are not weighed again.
         assert!(parse(&view(r#"{"type":"log","id":"lID"}"#.into(), 200)).is_err());
+    }
+
+    fn view_of(items: Vec<Node>) -> Result<View, String> {
+        parse(&absinthe_plugin_ui::view(items).to_json())
+    }
+
+    #[test]
+    fn floating_content_counts_and_cannot_nest() {
+        use absinthe_plugin_ui as ui;
+        let pop = |items: Vec<Node>| ui::popover("p", ui::button("b", "B"), items);
+        let dia = |items: Vec<Node>| ui::dialog("d", "D", items);
+        assert!(view_of(vec![pop(vec![ui::text("x"); 5_001])]).is_err());
+        assert!(view_of(vec![dia(vec![ui::column([pop(vec![])])])]).is_err());
+        assert!(view_of(vec![pop(vec![dia(vec![])])]).is_err());
+        assert!(view_of(vec![pop(vec![ui::menu("m", ui::button("mb", "M"), [ui::entry("a", "A")]), ui::select("s", [ui::choice("1", "1")])])]).is_ok());
+        assert!(view_of(vec![ui::popover("p", ui::text("not a button"), [])]).is_err());
+        assert!(view_of(vec![dia(vec![(0..20).fold(ui::text("x"), |n, _| ui::column([n]))])]).is_err());
+    }
+
+    #[test]
+    fn a_virtual_list_counts_its_largest_row() {
+        use absinthe_plugin_ui as ui;
+        let rows = |n: usize, cells: usize| ui::virtual_list("v", 28., (0..n).map(|_| ui::row(vec![ui::text("c"); cells])));
+        assert!(view_of(vec![rows(10_000, 3)]).is_ok());
+        assert!(view_of(vec![rows(60, 100)]).is_err());
+        assert!(view_of(vec![rows(13_000, 3)]).is_err());
+        let held = |n: Node| view_of(vec![ui::virtual_list("v", 28., [ui::row([n])])]);
+        for bad in [ui::input("i"), ui::image("", "png"), ui::canvas("c", 1., 1., []), ui::list("l", []), ui::virtual_list("w", 28., []), ui::popover("p", ui::button("b", "B"), [])] {
+            assert!(held(bad.clone()).is_err(), "{bad:?}");
+        }
+        assert!(view_of(vec![ui::virtual_list("v", 15., [])]).is_err() && view_of(vec![ui::virtual_list("v", 401., [])]).is_err());
+        let mut current = view_of(vec![ui::virtual_list("v", 28., [])]).unwrap();
+        current.rev = Some(1);
+        let patch = r#"{"base":1,"rev":2,"patch":[{"op":"append","id":"v","nodes":[{"type":"input","id":"i"}]}]}"#;
+        assert!(matches!(receive(&current, patch), Err(Refused::Resync(_))));
+    }
+
+    #[test]
+    fn menus_and_rich_text_are_bounded() {
+        use absinthe_plugin_ui as ui;
+        let menu = |entries: Vec<absinthe_plugin_ui::MenuEntry>| view_of(vec![ui::menu("m", ui::button("b", "B"), entries)]);
+        let many = |n: usize| (0..n).map(|i| ui::entry(i.to_string(), "e")).collect::<Vec<_>>();
+        assert!(menu(many(100)).is_ok() && menu(many(101)).is_err());
+        assert!(menu(vec![ui::entry("s", "S").entries(many(100))]).is_err());
+        assert!(menu(vec![ui::entry("", "nameless")]).is_err() && menu(vec![ui::separator_entry()]).is_ok());
+        assert!(view_of(vec![ui::rich(vec![ui::span("a"); 1_001])]).is_err());
+    }
+
+    #[test]
+    fn hover_and_focus_need_an_id() {
+        use absinthe_plugin_ui as ui;
+        assert!(view_of(vec![ui::div().on_hover().into()]).is_err() && view_of(vec![ui::div().on_focus().into()]).is_err());
+        assert!(view_of(vec![ui::div().id("h").on_hover().on_focus().into()]).is_ok());
+    }
+
+    #[test]
+    fn opening_takes_a_gesture() {
+        use absinthe_plugin_ui as ui;
+        let settled = |n: Node, gesture| {
+            let (mut kept, mut shown) = (BTreeMap::new(), BTreeMap::new());
+            settle(&[n], &mut kept, &mut shown, gesture);
+            (kept, shown)
+        };
+        let dia = |open| ui::dialog("d", "D", []).open(open);
+        assert_eq!(settled(dia(true), false), (BTreeMap::new(), BTreeMap::new()));
+        assert_eq!(settled(dia(true), true).1.get("d").map(String::as_str), Some("true"));
+        assert_eq!(settled(dia(false), false).1.get("d").map(String::as_str), Some("false"));
+        assert_eq!(settled(ui::collapsible("c", "C", []).open(true), false).0.get("c").map(String::as_str), Some("true"));
+    }
+
+    #[test]
+    fn a_popover_does_not_overwrite_a_field() {
+        use absinthe_plugin_ui as ui;
+        let (mut kept, mut shown) = (BTreeMap::new(), BTreeMap::new());
+        settle(&[ui::popover("q", ui::button("b", "B"), [ui::input("q").value("x")]).open(true)], &mut kept, &mut shown, true);
+        assert_eq!(kept.get("q").map(String::as_str), Some("x"));
+    }
+
+    #[test]
+    fn waiting_hovers_replace_each_other() {
+        let hover = |item: &str| Event::new("hover", "h").item(item);
+        assert!(hover("enter").superseded_by(&hover("leave")) && !hover("enter").superseded_by(&Event::new("hover", "i").item("leave")));
+        for name in ["hover", "focus", "blur", "open"] {
+            assert!(!Event::new(name, "h").gesture(), "{name}");
+        }
+        for name in ["click", "change", "key", "menu"] {
+            assert!(Event::new(name, "h").gesture(), "{name}");
+        }
     }
 
     #[test]

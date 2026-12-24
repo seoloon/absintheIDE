@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub const MANIFEST: &str = "absinthe-plugin.toml";
 /// The version of the plugin API (`absinthe:plugin`), independent from the IDE's.
-pub const API_VERSION: Version = Version::new(1, 3, 0);
+pub const API_VERSION: Version = Version::new(1, 4, 0);
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
