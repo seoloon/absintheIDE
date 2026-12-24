@@ -93,7 +93,7 @@ impl Workbench {
             Action::Panel { plugin, panel, message } => {
                 let open: Vec<Entity<PluginPanel>> = self.plugins.panels.borrow().iter().filter_map(|p| p.upgrade()).filter(|p| p.read(cx).plugin == plugin && p.read(cx).panel == panel).collect();
                 for p in open {
-                    p.update(cx, |p, cx| p.show(&message, false, window, cx));
+                    p.update(cx, |p, cx| p.show(&message, false, false, window, cx));
                 }
             }
             Action::Terminal { line, opened } => {

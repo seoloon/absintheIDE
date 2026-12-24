@@ -1,7 +1,7 @@
 //! A plugin's panel: its view, its components' states (kept per plugin and panel, `<data>/plugins/<id>/data/panel-<panel>.json`)
 //! and the events on their way to the plugin, one at a time and in order. Drawn by `draw`.
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -50,6 +50,10 @@ pub struct PluginPanel {
     pub(super) sliders: HashMap<String, SliderField>,
     /// The focus of the boxes that take keys.
     pub(super) focuses: HashMap<String, FocusHandle>,
+    /// The boxes whose focus is already listened to.
+    watched: HashSet<String>,
+    /// Which popovers and dialogs are open (`"true"`); never kept on disk.
+    pub(super) shown: BTreeMap<String, String>,
     /// Where each canvas was last painted: what `pointer` events count from.
     pub(super) canvases: HashMap<String, Rc<Cell<Bounds<Pixels>>>>,
     /// The view's pictures, decoded once, by the hash of their data.
@@ -148,6 +152,8 @@ impl PluginPanel {
             fields: HashMap::new(),
             sliders: HashMap::new(),
             focuses: HashMap::new(),
+            watched: HashSet::new(),
+            shown: BTreeMap::new(),
             canvases: HashMap::new(),
             images: HashMap::new(),
             trees: HashMap::new(),
@@ -193,6 +199,19 @@ impl PluginPanel {
         cx.notify();
     }
 
+    /// The user opened or closed a popover or a dialog (`floating`), or a collapsible; `change`: the plugin asked to know.
+    pub(super) fn toggle(&mut self, id: &str, open: bool, floating: bool, change: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if floating {
+            self.shown.insert(id.to_string(), open.to_string());
+        } else {
+            self.keep(id, open.to_string());
+        }
+        if change {
+            self.send(Event::new("change", id).item(open.to_string()), window, cx);
+        }
+        cx.notify();
+    }
+
     /// `event` to the plugin's code, after those before it.
     pub(super) fn send(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         if event.name == "open" {
@@ -214,13 +233,17 @@ impl PluginPanel {
         self.busy = true;
         let opening = event.name == "open";
         let context = view::context(&self.project.root, absinthe_i18n::language(), cx.theme().mode.is_dark());
-        let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&self.values, &context), event.by_user());
+        // A component's own state wins over a popover's of the same id.
+        let mut values = self.shown.clone();
+        values.extend(self.values.clone());
+        let gesture = event.gesture();
+        let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&values, &context), event.by_user());
         cx.spawn_in(window, async move |this, cx| {
             let answer = asking.await;
             this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match answer {
-                    Some(Ok(Some(view))) => this.show(&view, opening, window, cx),
+                    Some(Ok(Some(view))) => this.show(&view, opening, gesture, window, cx),
                     Some(Ok(None)) | None => {
                         if opening {
                             this.sync.answered();
@@ -242,8 +265,9 @@ impl PluginPanel {
     }
 
     /// A view or a partial update from the plugin (its answer, or `post-to-panel`); a refused one leaves the panel as it
-    /// was and is written to the plugin's journal. `opening`: the answer to `open`.
-    pub fn show(&mut self, json: &str, opening: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// was and is written to the plugin's journal. `opening`: the answer to `open`; `gesture`: the answer to something
+    /// the user did, which may open a popover or a dialog.
+    pub fn show(&mut self, json: &str, opening: bool, gesture: bool, window: &mut Window, cx: &mut Context<Self>) {
         let log = |this: &Self, e: &str| absinthe_plugins::host::append_log(&this.data(), &format!("{} : {e}", this.panel));
         let view::Received { view, brought, whole: _ } = match self.sync.take(&mut self.view, json, opening) {
             Outcome::Show(received) => *received,
@@ -267,7 +291,7 @@ impl PluginPanel {
             }
         };
         let before = self.values.clone();
-        view::settle(&brought, &mut self.values);
+        view::settle(&brought, &mut self.values, &mut self.shown, gesture);
         if self.values != before {
             self.save_values();
         }
@@ -276,9 +300,14 @@ impl PluginPanel {
         view::walk(&view.items, &mut |node| match node {
             Node::Input { id, placeholder, lines, fill, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, window, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
-            Node::Div(d) if !d.keys.is_empty() => {
+            Node::Div(d) if !d.keys.is_empty() || d.on_focus => {
                 if let Some(id) = &d.id {
-                    self.focuses.entry(id.clone()).or_insert_with(|| cx.focus_handle());
+                    let focus = self.focuses.entry(id.clone()).or_insert_with(|| cx.focus_handle()).clone();
+                    if d.on_focus && self.watched.insert(id.clone()) {
+                        let (within, without) = (id.clone(), id.clone());
+                        self._subs.push(cx.on_focus_in(&focus, window, move |this, window, cx| this.send(Event::new("focus", within.clone()), window, cx)));
+                        self._subs.push(cx.on_focus_out(&focus, window, move |this, _, window, cx| this.send(Event::new("blur", without.clone()), window, cx)));
+                    }
                 }
             }
             Node::Canvas { id, .. } => {

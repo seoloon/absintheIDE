@@ -31,7 +31,7 @@ pub type Action = Rc<dyn Fn(&mut Window, &mut App)>;
 /// One row of a menu (`MenuEntry` of cscl-ui).
 #[derive(Clone)]
 pub enum Entry {
-    Item { icon: Option<IconName>, svg: Option<&'static str>, label: SharedString, shortcut: Option<SharedString>, disabled: bool, danger: bool, run: Action },
+    Item { icon: Option<IconName>, svg: Option<SharedString>, label: SharedString, shortcut: Option<SharedString>, disabled: bool, danger: bool, run: Action },
     Check { label: SharedString, checked: bool, disabled: bool, run: Action },
     Label(SharedString),
     Separator,
@@ -63,9 +63,9 @@ impl Entry {
     }
 
     /// An icon of the app's own (`brand/…`), for a Lucide icon the bundled set lacks.
-    pub fn svg(mut self, path: &'static str) -> Self {
+    pub fn svg(mut self, path: impl Into<SharedString>) -> Self {
         if let Entry::Item { svg, .. } = &mut self {
-            *svg = Some(path);
+            *svg = Some(path.into());
         }
         self
     }
@@ -266,7 +266,7 @@ impl Menu {
                         row(id("item", ix), *disabled, *danger, selected == Some(ix))
                             .when(has_check, |s| s.child(div().w_3().flex_shrink_0()))
                             .when_some(*i, |s, i| s.child(icon(i, 14.).flex_shrink_0().text_color(if *danger { theme.danger } else { theme.muted_foreground })))
-                            .when_some(*path, |s, p| s.child(svg().path(p).size(px(14.)).flex_shrink_0().text_color(if *danger { theme.danger } else { theme.muted_foreground })))
+                            .when_some(path.clone(), |s, p| s.child(svg().path(p).size(px(14.)).flex_shrink_0().text_color(if *danger { theme.danger } else { theme.muted_foreground })))
                             .child(div().min_w_0().truncate().when(shortcut.is_some(), |s| s.flex_1()).child(label.clone()))
                             .when_some(shortcut.clone(), |s, k| s.child(div().ml_4().flex_shrink_0().child(kbd(k, cx))))
                             .on_click(cx.listener(move |this, _, window, cx| this.run(&entry, window, cx)))

@@ -1,10 +1,11 @@
 //! A plugin's view drawn with the app's own components and colors (`absinthe_plugin_ui` says what each element is).
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use absinthe_plugins::view::{LONG, Choice, Div as Boxed, Event, Item, Length, Node, Shape, Style, TreeItem};
+use absinthe_plugins::view::{LONG, Choice, Div as Boxed, Event, Item, Length, MenuEntry, Node, Shape, Span, Style, TreeItem};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::checkbox::Checkbox;
@@ -71,9 +72,7 @@ pub(super) fn shown_trees(items: &[Node]) -> HashMap<Vec<usize>, Vec<TreeRow>> {
             let path = child(path, i);
             match n {
                 Node::Tree { items, .. } => drop(found.insert(path, flatten(items))),
-                Node::Div(d) => add(&d.items, &path, found),
-                Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => add(items, &path, found),
-                _ => {}
+                n => add(n.items(), &path, found),
             }
         }
     }
@@ -97,15 +96,63 @@ fn found<'a>(items: &'a [Node], path: &[usize]) -> Option<&'a Node> {
     if rest.is_empty() {
         return Some(node);
     }
-    match node {
-        Node::Div(d) => found(&d.items, rest),
-        Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => found(items, rest),
-        _ => None,
-    }
+    found(node.items(), rest)
 }
 
 fn child(path: &[usize], i: usize) -> Vec<usize> {
     path.iter().copied().chain([i]).collect()
+}
+
+/// What a click on a piece of a rich text does.
+enum Action {
+    Click(String),
+    Link(String),
+}
+
+/// A rich text in one string: the range of each piece that is not empty, and those a click answers to.
+fn pieces(spans: &[Span]) -> (String, Vec<Range<usize>>, Vec<(Range<usize>, Action)>) {
+    let (mut text, mut runs, mut clicks) = (String::new(), Vec::new(), Vec::new());
+    for s in spans {
+        let range = text.len()..text.len() + s.text.len();
+        text.push_str(&s.text);
+        if range.is_empty() {
+            continue;
+        }
+        match (&s.click, &s.link) {
+            (Some(item), _) => clicks.push((range.clone(), Action::Click(item.clone()))),
+            (None, Some(url)) => clicks.push((range.clone(), Action::Link(url.clone()))),
+            _ => {}
+        }
+        runs.push(range);
+    }
+    (text, runs, clicks)
+}
+
+/// A menu's entries as the app's menu takes them.
+fn menu_entries(list: &[MenuEntry], id: &str, me: &WeakEntity<PluginPanel>) -> Vec<Entry> {
+    list.iter()
+        .map(|e| {
+            if e.separator {
+                return Entry::Separator;
+            }
+            if !e.entries.is_empty() {
+                return Entry::submenu(e.label.clone(), None, menu_entries(&e.entries, id, me));
+            }
+            let (me, id, item) = (me.clone(), id.to_string(), e.id.clone());
+            let run = move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.send(Event::new("menu", id.clone()).item(item.clone()), window, cx)));
+            let mut entry = match e.checked {
+                Some(on) => Entry::check(e.label.clone(), on, run),
+                None => Entry::item(e.label.clone(), run),
+            };
+            if let Some(name) = e.icon.as_deref().filter(|n| crate::icons::tabler(n).is_some()) {
+                entry = entry.svg(format!("tabler/{name}.svg"));
+            }
+            if e.danger {
+                entry = entry.danger();
+            }
+            entry.disabled(e.disabled)
+        })
+        .collect()
 }
 
 /// A theme's color by name, or `#rrggbb` / `#rrggbbaa`.
@@ -319,24 +366,9 @@ impl PluginPanel {
                     None => frame.into_any_element(),
                 }
             }
-            Node::Button { id, label, primary, danger, ghost, disabled, icon: name, tooltip } => {
-                let (variant, tint) = if *primary {
-                    (Variant::Primary, theme.title_bar)
-                } else if *danger {
-                    (Variant::Destructive, theme.danger)
-                } else if *ghost {
-                    (Variant::Ghost, theme.muted_foreground)
-                } else {
-                    (Variant::Secondary, theme.foreground)
-                };
-                let id = id.clone();
-                button(ElementId::Name(key), "", variant, true, cx)
-                    .when_some(name.as_deref().and_then(|n| icon(n, 15., tint)), |b, i| b.child(i))
-                    .when(!label.is_empty(), |b| b.child(label.clone()))
-                    .when(label.is_empty(), |b| b.px_2())
-                    .when_some(tooltip.clone(), |b, t| b.tooltip(move |window, cx| Tooltip::new(t.clone()).build(window, cx)))
-                    .map(|b| if *disabled { b.opacity(0.5) } else { b.on_click(cx.listener(move |this, _, window, cx| this.send(Event::new("click", id.clone()), window, cx))) })
-                    .into_any_element()
+            Node::Button { id, disabled, .. } => {
+                let (b, id) = (self.pressable(n, key, cx), id.clone());
+                b.map(|b| if *disabled { b.opacity(0.5) } else { b.on_click(cx.listener(move |this, _, window, cx| this.send(Event::new("click", id.clone()), window, cx))) }).into_any_element()
             }
             Node::Checkbox { id, label, .. } => {
                 let (id, on) = (id.clone(), self.values.get(id).is_some_and(|v| v == "true"));
@@ -440,8 +472,89 @@ impl PluginPanel {
             Node::Row { items } => h_flex().w_full().flex_wrap().items_center().gap(px(6.)).children(self.nodes(items, path, true, cx)).into_any_element(),
             Node::Column { items } => v_flex().when(in_row, |d| d.flex_1().min_w_0()).gap_2().children(self.nodes(items, path, false, cx)).into_any_element(),
             Node::Spacer => div().flex_1().into_any_element(),
+            Node::Collapsible { id, title, items, change, .. } => self.collapsible(id, title, items, *change, path, cx),
+            Node::Rich { id, spans } => self.rich(id.as_deref(), spans, path, cx),
+            Node::Menu { id, trigger, entries } => {
+                let (me, id, entries) = (cx.entity().downgrade(), id.clone(), entries.clone());
+                menu::dropdown(self.pressable(trigger, key, cx), false, move |_, _| menu_entries(&entries, &id, &me)).into_any_element()
+            }
+            Node::Popover { .. } | Node::Dialog { .. } | Node::Virtual { .. } => div().into_any_element(),
             Node::Separator => rule_h(0., cx).w_full().into_any_element(),
         }
+    }
+
+    /// The look of a button, without what a click does: the triggers of menus, popovers and dialogs take it too.
+    fn pressable(&self, n: &Node, key: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Node::Button { label, primary, danger, ghost, icon: name, tooltip, .. } = n else { return div().id(ElementId::Name(key)) };
+        let theme = cx.theme();
+        let (variant, tint) = if *primary {
+            (Variant::Primary, theme.title_bar)
+        } else if *danger {
+            (Variant::Destructive, theme.danger)
+        } else if *ghost {
+            (Variant::Ghost, theme.muted_foreground)
+        } else {
+            (Variant::Secondary, theme.foreground)
+        };
+        button(ElementId::Name(key), "", variant, true, cx)
+            .when_some(name.as_deref().and_then(|n| icon(n, 15., tint)), |b, i| b.child(i))
+            .when(!label.is_empty(), |b| b.child(label.clone()))
+            .when(label.is_empty(), |b| b.px_2())
+            .when_some(tooltip.clone(), |b, t| b.tooltip(move |window, cx| Tooltip::new(t.clone()).build(window, cx)))
+    }
+
+    fn collapsible(&self, id: &str, title: &str, items: &[Node], change: bool, path: &[usize], cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let open = self.values.get(id).is_some_and(|v| v == "true");
+        let (id, hover) = (id.to_string(), theme.list_hover);
+        let header = h_flex()
+            .id(ElementId::Name(element_key(path, None)))
+            .w_full()
+            .h(px(26.))
+            .items_center()
+            .gap_1()
+            .rounded(px(6.))
+            .hover(move |s| s.bg(hover))
+            .font_weight(FontWeight::SEMIBOLD)
+            .children(icon(if open { "chevron-down" } else { "chevron-right" }, 14., theme.muted_foreground))
+            .child(div().min_w_0().truncate().child(title.to_string()))
+            .on_click(cx.listener(move |this, _, window, cx| this.toggle(&id, !open, false, change, window, cx)));
+        let body = open.then(|| v_flex().w_full().pl(px(18.)).gap_2().children(self.nodes(items, path, false, cx)));
+        v_flex().w_full().flex_shrink_0().gap_1().child(header).children(body).into_any_element()
+    }
+
+    fn rich(&self, id: Option<&str>, spans: &[Span], path: &[usize], cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (text, runs, clicks) = pieces(spans);
+        let shown = spans.iter().filter(|s| !s.text.is_empty());
+        let highlights: Vec<_> = runs
+            .iter()
+            .cloned()
+            .zip(shown.clone())
+            .map(|(range, s)| {
+                let tint = s.color.as_deref().and_then(|c| color(c, cx)).or_else(|| s.link.is_some().then_some(theme.primary));
+                let style = HighlightStyle {
+                    color: tint,
+                    background_color: s.bg.as_deref().and_then(|c| color(c, cx)),
+                    font_weight: s.bold.then_some(FontWeight::BOLD),
+                    font_style: s.italic.then_some(FontStyle::Italic),
+                    underline: (s.underline || s.link.is_some()).then(|| UnderlineStyle { thickness: px(1.), ..Default::default() }),
+                    strikethrough: s.strikethrough.then(|| StrikethroughStyle { thickness: px(1.), ..Default::default() }),
+                    ..Default::default()
+                };
+                (range, style)
+            })
+            .collect();
+        let mono: Vec<_> = runs.iter().cloned().zip(shown).filter(|(_, s)| s.mono).map(|(range, _)| (range, SharedString::from("JetBrains Mono"))).collect();
+        let styled = StyledText::new(text).with_highlights(highlights).with_font_family_overrides(mono);
+        let (ranges, actions): (Vec<_>, Vec<_>) = clicks.into_iter().unzip();
+        let (me, id, source) = (cx.entity().downgrade(), id.unwrap_or_default().to_string(), self.plugin.clone());
+        let text = InteractiveText::new(ElementId::Name(element_key(path, None)), styled).on_click(ranges, move |i, window, cx| match actions.get(i) {
+            Some(Action::Click(item)) => drop(me.update(cx, |p, cx| p.send(Event::new("click", id.clone()).item(item.clone()), window, cx))),
+            Some(Action::Link(url)) => open_link(url, &source, window, cx),
+            None => {}
+        });
+        div().min_w_0().child(text).into_any_element()
     }
 
     /// A free box: its style, then what it answers to.
@@ -502,7 +615,11 @@ impl PluginPanel {
                 this.send(Event::new("drop", id.clone()).item(carried.0.to_string()), window, cx);
             }));
         }
-        if let Some(focus) = self.focuses.get(&id).filter(|_| !d.keys.is_empty()) {
+        if d.on_hover {
+            let id = id.clone();
+            el = el.on_hover(cx.listener(move |this, over: &bool, window, cx| this.send(Event::new("hover", id.clone()).item(if *over { "enter" } else { "leave" }), window, cx)));
+        }
+        if let Some(focus) = self.focuses.get(&id).filter(|_| !d.keys.is_empty() || d.on_focus) {
             let keys: Vec<(Keystroke, String)> = d.keys.iter().filter_map(|k| Some((Keystroke::parse_with_os(k, if crate::keymap::MAC { OperatingSystem::Mac } else { OperatingSystem::Windows }).ok()?, k.clone()))).collect();
             let (id, clicked) = (id.clone(), focus.clone());
             el = el
@@ -740,6 +857,15 @@ mod tests {
     #[test]
     fn long_lists_scroll_by_themselves() {
         assert!(!super::scrolls(200) && super::scrolls(201));
+    }
+
+    #[test]
+    fn runs_cover_the_text() {
+        use absinthe_plugins::view::Span;
+        let span = |text: &str| Span { text: text.into(), ..Span::default() };
+        let (text, runs, clicks) = super::pieces(&[Span { click: Some("x".into()), ..span("ab") }, span(""), span("cd")]);
+        assert_eq!((text.as_str(), runs), ("abcd", vec![0..2, 2..4]));
+        assert!(matches!(&clicks[..], [(r, super::Action::Click(x))] if *r == (0..2) && x == "x"));
     }
 
     #[test]
