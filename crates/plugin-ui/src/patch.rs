@@ -6,7 +6,8 @@ use crate::{Item, Node, TableRow, View};
 
 /// A log keeps its last lines, this many at most.
 const LOG_LINES: usize = 10_000;
-/// The text all the logs of a view keep, shared between them.
+/// The lines and the text all the logs of a view keep, shared between them.
+const ALL_LINES: usize = 40_000;
 const LOG_BYTES: usize = 4 << 20;
 
 /// `base`: the revision it changes; `rev`: the one it makes.
@@ -114,10 +115,10 @@ fn logs<'a>(items: &'a mut [Node], found: &mut Vec<&'a mut Vec<String>>) {
 pub fn trim_logs(view: &mut View) {
     let mut found = Vec::new();
     logs(&mut view.items, &mut found);
-    let share = LOG_BYTES / found.len().max(1);
+    let (share, most) = (LOG_BYTES / found.len().max(1), LOG_LINES.min(ALL_LINES / found.len().max(1)));
     for lines in found {
         let mut bytes = 0;
-        let kept = lines.iter().rev().take(LOG_LINES).take_while(|l| {
+        let kept = lines.iter().rev().take(most).take_while(|l| {
             bytes += l.len();
             bytes <= share
         });
@@ -202,6 +203,17 @@ mod tests {
         trim_logs(&mut v);
         let Node::Log { lines, .. } = &v.items[0] else { unreachable!() };
         assert_eq!(lines.len(), 1);
+
+        // Empty lines weigh nothing: the logs of a view share a count too.
+        let mut v = view((0..100).map(|i| log(i.to_string(), [])).collect::<Vec<_>>());
+        for n in &mut v.items {
+            if let Node::Log { lines, .. } = n {
+                *lines = vec![String::new(); 10_000];
+            }
+        }
+        trim_logs(&mut v);
+        let Node::Log { lines, .. } = &v.items[0] else { unreachable!() };
+        assert_eq!(lines.len(), 400);
     }
 
     #[test]

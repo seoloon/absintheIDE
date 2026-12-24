@@ -568,7 +568,8 @@ impl PluginPanel {
             None => list,
         };
         // The column scrolls: without `flex_shrink_0` it would squeeze the rows away instead.
-        if fill { list.flex_1().min_h(px(200.)) } else { list.h(px(400.)).flex_shrink_0() }
+        // `fill` in a box the plugin made huge would build every row.
+        if fill { list.flex_1().min_h(px(200.)).max_h(px(2000.)) } else { list.h(px(400.)).flex_shrink_0() }
     }
 
     /// Row `i` of a list, a table or a tree; `fixed`: every row of the same height.

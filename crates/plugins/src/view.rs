@@ -15,6 +15,8 @@ pub const LONG: usize = 200;
 const MAX_DRAWN: usize = 5_000;
 /// The same with the entries and cells of the long lists, tables and trees.
 const MAX_NODES: usize = 50_000;
+/// What a long element or a log counts as drawn: the rows in sight.
+const IN_SIGHT: usize = 50;
 const MAX_DEPTH: usize = 16;
 /// The view's JSON, pictures included.
 const MAX_BYTES: usize = 4 << 20;
@@ -98,30 +100,39 @@ fn tree_size(items: &[TreeItem], depth: usize) -> Result<usize, String> {
     items.iter().try_fold(0, |total, i| Ok(total + 1 + tree_size(&i.children, depth + 1)?))
 }
 
+/// The rows a tree shows: what its open branches hold.
+fn shown_rows(items: &[TreeItem]) -> usize {
+    items.iter().map(|i| 1 + if i.open { shown_rows(&i.children) } else { 0 }).sum()
+}
+
 fn check(nodes: &[Node], depth: usize, total: &mut usize, drawn: &mut usize) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(tr!("rs.plugins.view.too_deep").into());
     }
     let bad = |what: &str| Err(tr!("rs.plugins.view.invalid_view", e = what));
     for n in nodes {
-        // What it holds, and whether only the rows in sight are built.
-        let (held, long) = match n {
-            Node::List { items, .. } => (items.len(), items.len() > LONG),
+        // What it holds, and what of it is built at once.
+        let whole = |held: usize| (held, held);
+        let long = |held: usize, rows: usize| (held, if rows > LONG { IN_SIGHT } else { held });
+        let (held, built) = match n {
+            Node::List { items, .. } => long(items.len(), items.len()),
             // Every row draws every column, the cells it left out too.
             Node::Table { columns, rows, .. } => {
                 let cells: usize = rows.iter().map(|r| 1 + r.cells.len().max(columns.len())).sum();
-                (columns.len() + cells, rows.len() > LONG)
+                long(columns.len() + cells, rows.len())
             }
             Node::Tree { items, .. } => {
                 let held = tree_size(items, depth)?;
-                (held, held > LONG)
+                let shown = shown_rows(items);
+                (held, if shown > LONG { IN_SIGHT } else { shown })
             }
-            Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } => (options.len(), false),
-            Node::Canvas { shapes, .. } => (shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum(), false),
-            _ => (0, false),
+            Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } => whole(options.len()),
+            Node::Canvas { shapes, .. } => whole(shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum::<usize>()),
+            Node::Log { lines, .. } => (0, lines.len().min(IN_SIGHT)),
+            _ => (0, 0),
         };
         *total = total.saturating_add(1 + held);
-        *drawn = drawn.saturating_add(1 + if long { 0 } else { held });
+        *drawn = drawn.saturating_add(1 + built);
         if *total > MAX_NODES || *drawn > MAX_DRAWN {
             return Err(tr!("rs.plugins.view.too_many_elements").into());
         }
@@ -143,8 +154,62 @@ pub fn parse(json: &str) -> Result<View, String> {
     }
     let mut view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
     trim_logs(&mut view);
-    check(&view.items, 0, &mut 0, &mut 0)?;
+    bounded(&view.items)?;
     Ok(view)
+}
+
+/// The bounds of a whole view.
+fn bounded(nodes: &[Node]) -> Result<(), String> {
+    check(nodes, 0, &mut 0, &mut 0)?;
+    let (mut ids, mut twice) = (std::collections::HashSet::new(), false);
+    walk(nodes, &mut |n| {
+        if let Node::Tree { id, .. } = n {
+            twice |= !ids.insert(id);
+        }
+    });
+    if twice {
+        return Err(tr!("rs.plugins.view.invalid_view", e = "tree: id").into());
+    }
+    Ok(())
+}
+
+/// What a message of a plugin makes of the panel's view.
+pub struct Received {
+    pub view: View,
+    /// The nodes this message brought: only their states replace the kept ones.
+    pub brought: Vec<Node>,
+    /// A whole view, not a partial update.
+    pub whole: bool,
+}
+
+#[derive(Debug)]
+pub enum Refused {
+    /// An update that does not fit the view: ask the plugin for a whole one.
+    Resync(String),
+    Invalid(String),
+}
+
+/// A whole view, or a [`Patch`] onto `current`; the result passes the same checks either way.
+pub fn receive(current: &View, json: &str) -> Result<Received, Refused> {
+    #[derive(serde::Deserialize)]
+    struct Probe {
+        patch: Option<serde::de::IgnoredAny>,
+    }
+    let update = json.len() <= MAX_BYTES && serde_json::from_str::<Probe>(json).is_ok_and(|p| p.patch.is_some());
+    if !update {
+        let view = parse(json).map_err(Refused::Invalid)?;
+        return Ok(Received { brought: view.items.clone(), view, whole: true });
+    }
+    let refused = |e: &dyn std::fmt::Display| Refused::Resync(tr!("rs.plugins.view.invalid_view", e = e).into());
+    let patch: Patch = serde_json::from_str(json).map_err(|e| refused(&e))?;
+    let mut view = current.clone();
+    apply(&mut view, &patch).map_err(|e| refused(&e))?;
+    bounded(&view.items).map_err(Refused::Resync)?;
+    let brought = patch.patch.into_iter().filter_map(|op| match op {
+        Op::Replace { node, .. } | Op::Insert { node, .. } => Some(node),
+        _ => None,
+    });
+    Ok(Received { brought: brought.collect(), view, whole: false })
 }
 
 /// Every node of `nodes`, depth first.
@@ -156,8 +221,8 @@ pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
 }
 
 /// The states the view gives replace the kept ones; a component without one keeps its own.
-pub fn settle(view: &View, kept: &mut BTreeMap<String, String>) {
-    walk(&view.items, &mut |n| {
+pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>) {
+    walk(nodes, &mut |n| {
         let given = match n {
             Node::Input { id, value: Some(v), .. } => (id, v.clone()),
             Node::Checkbox { id, checked: Some(v), .. } | Node::Switch { id, checked: Some(v), .. } => (id, v.to_string()),
@@ -176,7 +241,7 @@ pub fn settle(view: &View, kept: &mut BTreeMap<String, String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{context, parse, settle, walk, Event, Node};
+    use super::{context, parse, receive, settle, walk, Event, Node, Refused, View};
     use std::collections::BTreeMap;
     use std::path::Path;
 
@@ -223,13 +288,65 @@ mod tests {
     fn a_state_the_view_leaves_out_is_kept() {
         let mut kept = BTreeMap::from([("text".to_string(), "typed".to_string()), ("other".to_string(), "x".to_string())]);
         let view = parse(r#"{"items":[{"type":"input","id":"text"},{"type":"div","items":[{"type":"input","id":"other","value":"set"},{"type":"checkbox","id":"c","checked":true}]}]}"#).unwrap();
-        settle(&view, &mut kept);
+        settle(&view.items, &mut kept);
         assert_eq!((kept["text"].as_str(), kept["other"].as_str(), kept["c"].as_str()), ("typed", "set", "true"));
         let sent = Event::new("menu", "count").item("a").json(&kept, &context(Path::new("/home/me/proj"), "fr", true));
         let sent: serde_json::Value = serde_json::from_str(&sent).unwrap();
         assert_eq!((sent["event"].as_str(), sent["id"].as_str(), sent["values"]["text"].as_str()), (Some("menu"), Some("count"), Some("typed")));
         assert_eq!((sent["context"]["project"].as_str(), sent["context"]["project_key"].as_str().unwrap().len()), (Some("proj"), 16));
         assert!(!sent.to_string().contains("/home/me"), "the project's path is not told");
+    }
+
+    fn shown(json: &str) -> View {
+        receive(&View::default(), json).ok().unwrap().view
+    }
+
+    #[test]
+    fn a_patch_before_any_view_asks_again() {
+        assert!(matches!(receive(&View::default(), r#"{"base":1,"rev":2,"patch":[]}"#), Err(Refused::Resync(_))));
+        assert!(matches!(receive(&View::default(), r#"{"patch":"no"}"#), Err(Refused::Resync(_))));
+        assert!(matches!(receive(&View::default(), "not json"), Err(Refused::Invalid(_))));
+    }
+
+    #[test]
+    fn a_refused_patch_leaves_the_view() {
+        let view = shown(r#"{"rev":1,"items":[{"type":"text","text":"a"}]}"#);
+        let bad = r#"{"base":1,"rev":2,"patch":[{"op":"remove","at":[0]},{"op":"remove","at":[5]}]}"#;
+        assert!(matches!(receive(&view, bad), Err(Refused::Resync(_))));
+        assert_eq!(view.items.len(), 1);
+        let good = receive(&view, r#"{"base":1,"rev":2,"patch":[{"op":"remove","at":[0]}]}"#).ok().unwrap();
+        assert!(!good.whole && good.view.items.is_empty() && good.view.rev == Some(2));
+    }
+
+    #[test]
+    fn patches_cannot_pass_the_limits() {
+        let view = shown(r#"{"rev":1,"items":[{"type":"list","id":"l","items":[]}]}"#);
+        let items = (0..50_001).map(|i| format!(r#"{{"id":"{i}","label":""}}"#)).collect::<Vec<_>>().join(",");
+        let patch = format!(r#"{{"base":1,"rev":2,"patch":[{{"op":"append","id":"l","items":[{items}]}}]}}"#);
+        assert!(matches!(receive(&view, &patch), Err(Refused::Resync(_))));
+    }
+
+    #[test]
+    fn only_what_was_brought_sets_states() {
+        let view = shown(r#"{"rev":1,"items":[{"type":"input","id":"q","value":"a"},{"type":"text","text":"t"}]}"#);
+        let mut kept = BTreeMap::from([("q".to_string(), "typed".to_string())]);
+        let got = receive(&view, r#"{"base":1,"rev":2,"patch":[{"op":"replace","at":[1],"node":{"type":"checkbox","id":"c","checked":true}}]}"#).ok().unwrap();
+        settle(&got.brought, &mut kept);
+        assert_eq!((kept["q"].as_str(), kept["c"].as_str()), ("typed", "true"));
+    }
+
+    #[test]
+    fn what_is_drawn_whole_stays_bounded() {
+        let view = |one: String, n: usize| format!(r#"{{"items":[{}]}}"#, (0..n).map(|i| one.replace("ID", &i.to_string())).collect::<Vec<_>>().join(","));
+        let leaves = |n: usize| (0..n).map(|i| format!(r#"{{"id":"{i}","label":""}}"#)).collect::<Vec<_>>().join(",");
+        // Long by what it holds, short by what it shows: drawn whole, so counted by what it shows.
+        let tree = format!(r#"{{"type":"tree","id":"tID","items":[{{"id":"r","label":"","open":true,"children":[{}]}},{{"id":"s","label":"","children":[{}]}}]}}"#, leaves(150), leaves(100));
+        assert!(parse(&view(tree.clone(), 20)).is_ok() && parse(&view(tree, 40)).is_err());
+        // The rows of a tree are kept by its id: one id, one tree.
+        assert!(parse(&view(r#"{"type":"tree","id":"same","items":[]}"#.into(), 2)).is_err());
+        // Each log builds the lines in sight.
+        let log = format!(r#"{{"type":"log","id":"lID","lines":[{}]}}"#, vec![r#""""#; 100].join(","));
+        assert!(parse(&view(log.clone(), 50)).is_ok() && parse(&view(log, 200)).is_err());
     }
 
     #[test]

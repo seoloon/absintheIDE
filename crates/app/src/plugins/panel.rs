@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use absinthe_i18n::tr;
-use absinthe_plugins::view::{self, Event, Node, View};
+use absinthe_plugins::view::{self, Event, Node, Refused, View};
 use base64::Engine as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
@@ -60,6 +60,8 @@ pub struct PluginPanel {
     pub(super) scrolls: HashMap<String, UniformListScrollHandle>,
     /// An event is with the plugin; the next ones wait their turn.
     busy: bool,
+    /// A partial update was refused and no whole view has come since.
+    refused: bool,
     queue: VecDeque<Event>,
     /// Whether the plugin declared this panel at the last frame: back after a « Désactiver », the panel asks again.
     declared: bool,
@@ -142,6 +144,7 @@ impl PluginPanel {
             trees: HashMap::new(),
             scrolls: HashMap::new(),
             busy: false,
+            refused: false,
             queue: VecDeque::new(),
             declared: true,
             focus: cx.focus_handle(),
@@ -216,19 +219,25 @@ impl PluginPanel {
         .detach();
     }
 
-    /// A view from the plugin (its answer, or `post-to-panel`); an invalid one leaves the panel as it was and is written to
-    /// the plugin's journal.
+    /// A view or a partial update from the plugin (its answer, or `post-to-panel`); a refused one leaves the panel as it
+    /// was and is written to the plugin's journal. An update that does not fit asks for the whole view, once.
     pub fn show(&mut self, json: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let view = match view::parse(json) {
-            Ok(v) => v,
-            Err(e) => {
+        let view::Received { view, brought, whole } = match view::receive(&self.view, json) {
+            Ok(r) => r,
+            Err(Refused::Resync(e)) if !self.refused => {
+                absinthe_plugins::host::append_log(&self.data(), &format!("{} : {e}", self.panel));
+                self.refused = true;
+                return self.send(Event::new("open", ""), window, cx);
+            }
+            Err(Refused::Invalid(e) | Refused::Resync(e)) => {
                 absinthe_plugins::host::append_log(&self.data(), &format!("{} : {e}", self.panel));
                 self.error = Some(e);
                 return cx.notify();
             }
         };
+        self.refused &= !whole;
         let before = self.values.clone();
-        view::settle(&view, &mut self.values);
+        view::settle(&brought, &mut self.values);
         if self.values != before {
             self.save_values();
         }
