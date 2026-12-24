@@ -227,7 +227,8 @@ impl PluginPanel {
             self.keep(id, open.to_string());
         }
         if change {
-            self.send(Event::new("change", id).item(open.to_string()), window, cx);
+            let event = Event::new("change", id).item(open.to_string());
+            self.send(if floating && !open { event.closing() } else { event }, window, cx);
         }
         cx.notify();
     }

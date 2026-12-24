@@ -754,7 +754,8 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
 
 `examples/plugins/ui-gallery` shows every element next to its code; `examples/plugins/notes-panel` is a real tool.
 Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text`, `code`, `input`, `button`, `list`,
-`row` and `separator`. Partial updates, `log` and `fill` need `api = "^1.3"`.
+`row` and `separator`. Partial updates, `log` and `fill` need `api = "^1.3"`; popovers, menus, dialogs,
+collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`.
 
 ### How it works
 
@@ -789,6 +790,12 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 | `icon` | `name` (a [Tabler icon](https://tabler.io/icons)), `size`, `color` | |
 | `image` | `data` (base64), `format` (`png`, `jpeg`, `gif`, `webp`, `svg`), `width`, `height` | |
 | `split` | `id`, `items` (side by side, resizable), `vertical`, `sizes` | |
+| `popover` | `id`, `trigger` (a `button`), `items`, `open`, `change` | `change` when `change` is true |
+| `menu` | `id`, `trigger`, `entries`: `[{ "id", "label", "icon", "danger", "disabled", "checked", "entries" }]` or `{ "separator": true }` | `menu` (`item` is the entry) |
+| `dialog` | `id`, `title`, `items`, `trigger`, `open`, `change` | `change` when `change` is true |
+| `collapsible` | `id`, `title`, `items`, `open`, `change` | `change` when `change` is true |
+| `rich` | `id`, `spans`: `[{ "text", "color", "bg", "bold", "italic", "underline", "strikethrough", "mono", "click", "link" }]` | `click` (`item` is the span's `click`) |
+| `virtual` | `id`, `row_height` (16 to 400), `rows` (elements), `fill` | what its rows send |
 | `row`, `column` | `items` | |
 | `spacer`, `separator` | | |
 
@@ -803,6 +810,38 @@ one is chosen).
 The view stays inside its panel, whatever it positions. `markdown` loads no image (use `image`), and a link in it
 opens only if it is `http` or `https`, once the user has confirmed the address. The pictures of a view decode to at
 most 33 million pixels together (frames included), and an SVG may not embed an image or declare entities.
+
+### Popovers, menus, dialogs and folding
+
+Opening, closing and folding happen in the IDE, without a call to your code; set `change: true` to be told.
+
+```rust
+popover("more", button("more-button", "").icon("dots"), [button("rename", "Rename").ghost()]);
+menu("file", button("file-button", "File"), [entry("new", "New"), separator_entry(), entry("delete", "Delete").danger()]);
+dialog("confirm", "Delete the file?", [row([spacer(), button("yes", "Delete").danger()])]).with_trigger(button("ask", "Delete…"));
+collapsible("net", "Network", [input("host"), input("port")]);
+```
+
+- A dialog covers the window, under a line naming your extension. The user can always close it (×, Escape, a click
+  outside). One shows at a time, and it closes when its panel is hidden.
+- `open: true` only opens in the answer to something the user did (a click, a choice, a key, typing); from a timer or
+  `post_to_panel` it opens nothing, nor in the answer to the `change` of a closing: what the user closed stays closed.
+  `open: false` always closes. A collapsible takes `open` at any time.
+- Give `open` only when you mean it: it is a state like `checked`, so a view that keeps `.open(true)` after the user
+  closed the dialog opens it again at their next gesture.
+- A popover or a dialog holds neither another popover nor a dialog; menus and drop-downs are fine.
+
+### Rich text and virtual lists
+
+```rust
+rich([span("3 errors").color("danger").click("errors"), span(" in "), span("main.rs").mono()]).id("summary");
+virtual_list("hits", 28., results.iter().map(row_of)).fill();
+```
+
+A `link` is a web address, shown to the user before it opens. A `virtual` list builds only the rows in sight, each
+`row_height` px high, 400 px in all or what is left with `fill`. A row holds `div`, `row`, `column`, `text`,
+`heading`, `rich`, `badge`, `icon`, `button`, `checkbox`, `switch`, `progress`, `menu`, `spacer` and `separator`; give
+the buttons of each row their own `id`.
 
 ### Free layout
 
@@ -830,6 +869,8 @@ asking your code. What a box answers to (all but `tooltip` and `drag` need an `i
 | `drag: "text it carries"` | |
 | `drop: true` | `drop` (`item` is the carried text) |
 | `tooltip: "…"` | |
+| `on_hover: true` | `hover` (`item` is `enter` or `leave`; waiting ones are merged) |
+| `on_focus: true` | `focus`, `blur` |
 
 The view itself takes a `style` too (by default a scrolling column, 16 px of padding, 12 px apart).
 
@@ -869,8 +910,9 @@ the one they make:
 ]}
 ```
 
-`at` holds the ranks from the root, through `div`, `row`, `column` and `split`; operations apply one after the other.
-`append` takes `lines` for a `log`, `rows` for a `table`, `items` for a `list`. An update whose `base` is not the shown
+`at` holds the ranks from the root, through `div`, `row`, `column`, `split`, `popover`, `dialog`, `collapsible` (their
+`items`) and `virtual` (its `rows`); operations apply one after the other. `append` takes `lines` for a `log`, `rows`
+for a `table`, `items` for a `list`, `nodes` for a `virtual` list. An update whose `base` is not the shown
 `rev`, or that does not fit, changes nothing: the panel sends `open` again, and you answer with a whole view. A patch
 holds 5,000 operations at most, and `post_to_panel` drops a message over 1 MiB.
 
@@ -881,7 +923,7 @@ holds 5,000 operations at most, and `post_to_panel` drops a message over 1 MiB.
  "context":{"locale":"fr","dark":true,"project":"my-app","project_key":"9f2c…"}}
 ```
 
-`event` is `open`, `click`, `change`, `submit`, `select`, `menu`, `key`, `drop` or `pointer`. `context` gives the IDE's
+`event` is `open`, `click`, `change`, `submit`, `select`, `menu`, `key`, `drop`, `pointer`, `hover`, `focus` or `blur`. `context` gives the IDE's
 language and theme, the project's folder name and a key that tells projects apart without giving their path: use it to
 keep data per project. In Rust, `Event::parse`, `event.is("click", "new")`, `event.value("name")`.
 
@@ -889,7 +931,9 @@ keep data per project. In Rust, `Event::parse`, `event.is("click", "new")`, `eve
 
 A view is refused (the panel shows one error line, the plugin's log says why) when it holds an unknown element or
 field, more than 5,000 elements drawn at once (list items, table cells, options and points count; a long list, table,
-tree or log counts 50), more than 50,000 with the rows of the long ones, more than 16 levels, more than 4 MiB, or a box that sends events without an `id`. Every change
+tree or log counts 50; a virtual list 50 times its largest row), more than 50,000 with the rows of the long ones,
+more than 16 levels, more than 4 MiB, or a box that sends events without an `id`. What a closed popover, dialog or
+collapsible holds counts too. A menu holds 100 entries (submenus included), a rich text 1,000 spans. Every change
 goes through your code: fine for tools, consoles and dashboards; not for games or smooth animation.
 
 ### A to-do list

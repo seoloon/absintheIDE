@@ -34,6 +34,8 @@ pub struct Event {
     pub key: String,
     /// Of a `pointer` event, from the canvas's top left corner.
     pub at: Option<(f32, f32)>,
+    /// The closing of a popover or a dialog: its answer may open nothing.
+    pub closes: bool,
 }
 
 impl Event {
@@ -51,9 +53,14 @@ impl Event {
         matches!(self.name, "click" | "submit" | "select" | "menu" | "drop") || (self.name == "pointer" && self.item == "down")
     }
 
-    /// Something the user did: its answer may open a popover or a dialog.
+    pub fn closing(mut self) -> Self {
+        self.closes = true;
+        self
+    }
+
+    /// Something the user did, closing apart: its answer may open a popover or a dialog.
     pub fn gesture(&self) -> bool {
-        self.by_user() || matches!(self.name, "change" | "key")
+        !self.closes && (self.by_user() || matches!(self.name, "change" | "key"))
     }
 
     /// Whether `next` makes this one, not sent yet, useless: only the last typed text, pointer position or hover matters.
@@ -631,6 +638,13 @@ mod tests {
         assert_eq!(settled(dia(true), true).1.get("d").map(String::as_str), Some("true"));
         assert_eq!(settled(dia(false), false).1.get("d").map(String::as_str), Some("false"));
         assert_eq!(settled(ui::collapsible("c", "C", []).open(true), false).0.get("c").map(String::as_str), Some("true"));
+    }
+
+    #[test]
+    fn closing_is_not_a_gesture() {
+        // Else a dialog with `change` could be opened again in the answer to its closing, for ever.
+        assert!(!Event::new("change", "d").item("false").closing().gesture());
+        assert!(Event::new("change", "c").item("false").gesture(), "a box unchecked is one");
     }
 
     #[test]
