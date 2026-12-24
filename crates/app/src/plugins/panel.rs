@@ -347,7 +347,7 @@ impl PluginPanel {
                     }
                 }
             }
-            Node::List { id, .. } | Node::Table { id, .. } => {
+            Node::List { id, .. } | Node::Table { id, .. } | Node::Virtual { id, .. } => {
                 self.scrolls.entry(id.clone()).or_default();
             }
             Node::Log { id, lines, follow, .. } => follow_end(&mut self.scrolls, id, lines.len(), *follow),

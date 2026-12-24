@@ -491,7 +491,8 @@ impl PluginPanel {
                 }
                 None => div().into_any_element(),
             },
-            Node::Virtual { .. } => div().into_any_element(),
+            // Always its own rows, whatever their number: each may be anything.
+            Node::Virtual { id, rows, fill, .. } => self.long(id, path, rows.len(), *fill, cx).into_any_element(),
             Node::Separator => rule_h(0., cx).w_full().into_any_element(),
         }
     }
@@ -761,6 +762,7 @@ impl PluginPanel {
                     .on_click(cx.listener(move |this, _, window, cx| this.pick(&tree, &item, window, cx)))
                     .into_any_element()
             }),
+            Node::Virtual { rows, row_height, .. } => rows.get(i).map_or_else(none, |r| v_flex().w_full().h(px(*row_height)).overflow_hidden().child(self.node(r, &child(path, i), false, cx)).into_any_element()),
             // shortcut: a line too long is cut; no sideways scrolling.
             Node::Log { lines, .. } => div().h(px(18.)).w_full().whitespace_nowrap().overflow_hidden().child(lines.get(i).cloned().unwrap_or_default()).into_any_element(),
             _ => none(),
