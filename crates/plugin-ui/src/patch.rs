@@ -12,7 +12,10 @@ pub const MAX_DEPTH: usize = 16;
 const LOG_LINES: usize = 10_000;
 /// The lines and the text all the logs of a view keep, shared between them.
 const ALL_LINES: usize = 40_000;
-const LOG_BYTES: usize = 4 << 20;
+// Under the 4 MiB of a message: a whole view carries the logs too.
+const LOG_BYTES: usize = 3 << 20;
+/// Operations in one patch: each is applied on the UI's thread.
+pub const MAX_OPS: usize = 5_000;
 
 /// `base`: the revision it changes; `rev`: the one it makes.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -77,10 +80,26 @@ fn depth(node: &Node) -> usize {
     1 + children(node).iter().map(depth).max().unwrap_or(0)
 }
 
+/// Whether `patch` only adds lines to logs of `view`: it then applies in place and cannot fail.
+pub fn only_logs(view: &View, patch: &Patch) -> bool {
+    fn first<'a>(items: &'a [Node], id: &str) -> Option<&'a Node> {
+        items.iter().find_map(|n| match n {
+            Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } if i == id => Some(n),
+            _ => first(children(n), id),
+        })
+    }
+    view.rev == Some(patch.base)
+        && patch.patch.len() <= MAX_OPS
+        && patch.patch.iter().all(|op| matches!(op, Op::Append { id, rows, items, .. } if rows.is_empty() && items.is_empty() && matches!(first(&view.items, id), Some(Node::Log { .. }))))
+}
+
 /// `patch` onto `view`. On an error the view is half changed: apply to a copy.
 pub fn apply(view: &mut View, patch: &Patch) -> Result<(), &'static str> {
     if view.rev != Some(patch.base) {
         return Err("patch: base is not the view's rev");
+    }
+    if patch.patch.len() > MAX_OPS {
+        return Err("patch: too many operations");
     }
     for op in &patch.patch {
         // Before it goes in: a tree nested without end would exhaust the stack of whatever walks it.
@@ -134,7 +153,8 @@ pub fn trim_logs(view: &mut View) {
     for lines in found {
         let mut bytes = 0;
         let kept = lines.iter().rev().take(most).take_while(|l| {
-            bytes += l.len();
+            // As a message writes it: quotes and comma, and six characters for a control one (colored output).
+            bytes += l.len() + 3 + 5 * l.bytes().filter(|b| *b < 0x20).count();
             bytes <= share
         });
         let gone = lines.len() - kept.count();
@@ -209,11 +229,13 @@ impl Panel {
         let base = self.rev;
         self.rev += 1;
         view.rev = Some(self.rev);
+        trim_logs(&mut view);
         let patch = self.last.as_ref().filter(|last| last.style == view.style).map(|last| {
             let mut patch = Vec::new();
             self.compare(&last.items, &view.items, &mut Vec::new(), &mut patch);
             Patch { base, rev: self.rev, patch }
         });
+        let patch = patch.filter(|p| p.patch.len() <= MAX_OPS);
         let patch = patch.and_then(|p| serde_json::to_string(&p).ok());
         let whole = view.to_json();
         self.remember(&view.items);
@@ -334,7 +356,7 @@ mod tests {
         let Node::Log { lines, .. } = &v.items[0] else { unreachable!() };
         assert_eq!((lines.len(), lines[0].as_str()), (10_000, "5"));
 
-        let big = "x".repeat(3 << 20);
+        let big = "x".repeat(2 << 20);
         let mut v = view([log("out", [big.as_str(), big.as_str()])]);
         trim_logs(&mut v);
         let Node::Log { lines, .. } = &v.items[0] else { unreachable!() };
@@ -364,6 +386,27 @@ mod tests {
             !ok
         });
         assert!(refused && at.len() <= 20, "{}", at.len());
+    }
+
+    #[test]
+    fn a_patch_has_a_bounded_number_of_operations() {
+        let mut v = view([text("a")]);
+        v.rev = Some(1);
+        let ops = |n| patch(vec![Op::Replace { at: vec![0], node: text("b") }; n]);
+        assert!(apply(&mut v.clone(), &ops(MAX_OPS)).is_ok() && apply(&mut v, &ops(MAX_OPS + 1)).is_err());
+
+        let many = |t: &str| view((0..=MAX_OPS).map(|_| text(t)));
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.update(many("a long enough text that replacing all is still shorter")));
+        assert_eq!(receive(&mut held, &panel.update(many("b"))), usize::MAX);
+    }
+
+    #[test]
+    fn a_full_log_still_fits_a_whole_view() {
+        let line = format!("\u{1b}[32m{}", "x".repeat(500));
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.update(view([log("out", std::iter::repeat_n(line.as_str(), 10_000))])));
+        assert!(held.to_json().len() < 4 << 20);
     }
 
     fn event(name: &str, values: &[(&str, &str)]) -> Event {

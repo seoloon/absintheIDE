@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use absinthe_i18n::tr;
-use absinthe_plugins::view::{self, Event, Node, Refused, View};
+use absinthe_plugins::view::{self, Event, Node, Outcome, Resync, View};
 use base64::Engine as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
@@ -20,7 +20,7 @@ use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, ImageDecoder};
 
-use super::draw::{flatten, TreeRow};
+use super::draw::{shown_trees, TreeRow};
 use crate::shell::Project;
 
 pub(super) enum Field {
@@ -55,13 +55,13 @@ pub struct PluginPanel {
     /// The view's pictures, decoded once, by the hash of their data.
     pub(super) images: HashMap<u64, (Arc<Image>, u64)>,
     /// Each tree's shown rows, made with the view.
-    pub(super) trees: HashMap<String, Vec<TreeRow>>,
+    pub(super) trees: HashMap<Vec<usize>, Vec<TreeRow>>,
     /// Where each long list, table or tree is scrolled.
     pub(super) scrolls: HashMap<String, UniformListScrollHandle>,
     /// An event is with the plugin; the next ones wait their turn.
     busy: bool,
-    /// A partial update was refused and no whole view has come since.
-    refused: bool,
+    /// What happens when an update does not fit the view.
+    sync: Resync,
     queue: VecDeque<Event>,
     /// Whether the plugin declared this panel at the last frame: back after a « Désactiver », the panel asks again.
     declared: bool,
@@ -75,6 +75,15 @@ pub(super) fn hash(data: &str) -> u64 {
     let mut h = DefaultHasher::new();
     data.hash(&mut h);
     h.finish()
+}
+
+/// The log `id` stays at its end as lines arrive, unless the user scrolled up.
+fn follow_end(scrolls: &mut HashMap<String, UniformListScrollHandle>, id: &str, lines: usize, follow: bool) {
+    let scroll = scrolls.entry(id.to_string()).or_default();
+    let handle = scroll.0.borrow().base_handle.clone();
+    if follow && lines > 0 && -handle.offset().y >= handle.max_offset().y - px(2.) {
+        scroll.scroll_to_item(lines - 1, ScrollStrategy::Bottom);
+    }
 }
 
 /// The pixels one view's pictures may decode to, all together: 8,192 × 4,096 (128 MB).
@@ -144,7 +153,7 @@ impl PluginPanel {
             trees: HashMap::new(),
             scrolls: HashMap::new(),
             busy: false,
-            refused: false,
+            sync: Resync::default(),
             queue: VecDeque::new(),
             declared: true,
             focus: cx.focus_handle(),
@@ -186,6 +195,9 @@ impl PluginPanel {
 
     /// `event` to the plugin's code, after those before it.
     pub(super) fn send(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        if event.name == "open" {
+            self.sync.asked();
+        }
         match self.queue.back_mut() {
             Some(last) if last.superseded_by(&event) => *last = event,
             _ => self.queue.push_back(event),
@@ -200,6 +212,7 @@ impl PluginPanel {
         }
         let Some(event) = self.queue.pop_front() else { return };
         self.busy = true;
+        let opening = event.name == "open";
         let context = view::context(&self.project.root, absinthe_i18n::language(), cx.theme().mode.is_dark());
         let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&self.values, &context), event.by_user());
         cx.spawn_in(window, async move |this, cx| {
@@ -207,9 +220,18 @@ impl PluginPanel {
             this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match answer {
-                    Some(Ok(Some(view))) => this.show(&view, window, cx),
-                    Some(Ok(None)) | None => {}
-                    Some(Err(e)) => this.error = Some(e),
+                    Some(Ok(Some(view))) => this.show(&view, opening, window, cx),
+                    Some(Ok(None)) | None => {
+                        if opening {
+                            this.sync.answered();
+                        }
+                    }
+                    Some(Err(e)) => {
+                        if opening {
+                            this.sync.answered();
+                        }
+                        this.error = Some(e);
+                    }
                 }
                 this.next(window, cx);
                 cx.notify();
@@ -220,22 +242,30 @@ impl PluginPanel {
     }
 
     /// A view or a partial update from the plugin (its answer, or `post-to-panel`); a refused one leaves the panel as it
-    /// was and is written to the plugin's journal. An update that does not fit asks for the whole view, once.
-    pub fn show(&mut self, json: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let view::Received { view, brought, whole } = match view::receive(&self.view, json) {
-            Ok(r) => r,
-            Err(Refused::Resync(e)) if !self.refused => {
-                absinthe_plugins::host::append_log(&self.data(), &format!("{} : {e}", self.panel));
-                self.refused = true;
+    /// was and is written to the plugin's journal. `opening`: the answer to `open`.
+    pub fn show(&mut self, json: &str, opening: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let log = |this: &Self, e: &str| absinthe_plugins::host::append_log(&this.data(), &format!("{} : {e}", this.panel));
+        let view::Received { view, brought, whole: _ } = match self.sync.take(&mut self.view, json, opening) {
+            Outcome::Show(received) => *received,
+            Outcome::Appended => {
+                view::walk(&self.view.items, &mut |n| {
+                    if let Node::Log { id, lines, follow, .. } = n {
+                        follow_end(&mut self.scrolls, id, lines.len(), *follow);
+                    }
+                });
+                return cx.notify();
+            }
+            Outcome::Ask(e) => {
+                log(self, &e);
                 return self.send(Event::new("open", ""), window, cx);
             }
-            Err(Refused::Invalid(e) | Refused::Resync(e)) => {
-                absinthe_plugins::host::append_log(&self.data(), &format!("{} : {e}", self.panel));
-                self.error = Some(e);
+            Outcome::Drop => return,
+            Outcome::Error { shown, logged } => {
+                log(self, &logged);
+                self.error = Some(shown);
                 return cx.notify();
             }
         };
-        self.refused &= !whole;
         let before = self.values.clone();
         view::settle(&brought, &mut self.values);
         if self.values != before {
@@ -243,7 +273,6 @@ impl PluginPanel {
         }
         let mut images = HashMap::new();
         let mut budget = MAX_PIXELS;
-        let mut trees = HashMap::new();
         view::walk(&view.items, &mut |node| match node {
             Node::Input { id, placeholder, lines, fill, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, window, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
@@ -268,23 +297,13 @@ impl PluginPanel {
             Node::List { id, .. } | Node::Table { id, .. } => {
                 self.scrolls.entry(id.clone()).or_default();
             }
-            Node::Log { id, lines, follow, .. } => {
-                let scroll = self.scrolls.entry(id.clone()).or_default();
-                let at_end = {
-                    let handle = scroll.0.borrow().base_handle.clone();
-                    -handle.offset().y >= handle.max_offset().y - px(2.)
-                };
-                if *follow && at_end && !lines.is_empty() {
-                    scroll.scroll_to_item(lines.len() - 1, ScrollStrategy::Bottom);
-                }
-            }
-            Node::Tree { id, items, .. } => {
+            Node::Log { id, lines, follow, .. } => follow_end(&mut self.scrolls, id, lines.len(), *follow),
+            Node::Tree { id, .. } => {
                 self.scrolls.entry(id.clone()).or_default();
-                trees.insert(id.clone(), flatten(items));
             }
             _ => {}
         });
-        (self.images, self.trees) = (images, trees);
+        (self.images, self.trees) = (images, shown_trees(&view.items));
         (self.view, self.error) = (view, None);
         cx.notify();
     }

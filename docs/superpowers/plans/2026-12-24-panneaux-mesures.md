@@ -22,3 +22,8 @@ Le premier relevé (23 à 55 ms, pris à l'image suivante) comptait l'attente de
 
 Non mesuré : le temps passé dans l'extension à reconstruire sa vue et à calculer la différence ; la console à 1 000
 lignes par seconde en continu (essayée par paquets de 1 000 lignes au clic).
+
+## Après la relecture finale
+
+1 000 lignes ajoutées une par une à un journal plein (80 caractères) : 0,3 s au total (`bench_views`), soit 0,3 ms
+l’ajout. Le flux continu n’a pas été essayé dans l’application.

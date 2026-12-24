@@ -51,7 +51,8 @@ La réponse de `on-panel-message` et `post-to-panel` portent la même chaîne qu
 - `append` vise un élément par son `id` : `lines` pour un journal, `rows` pour une table, `items` pour une liste.
 - L'application applique la mise à jour sur la vue qu'elle garde, seulement si `base` est son `rev` actuel. Sinon, ou si
   une opération est invalide, elle ne change rien et envoie l'événement `open` : l'extension répond par une vue complète.
-  Pour ne pas boucler : deux refus de suite sans vue complète entre eux affichent l'erreur et l'écrivent au journal.
+  Pour ne pas boucler : un seul `open` à la fois ; les mises à jour qui arrivent entre-temps et ne conviennent pas sont
+  ignorées, et l'erreur n'est affichée que si la réponse à `open` ne convient pas elle-même.
 - Tout ou rien : le résultat passe les mêmes vérifications qu'une vue complète (limites comprises) avant de remplacer
   l'ancienne.
 - Les états (`value`, `checked`, `selected`) ne sont repris que des éléments **apportés** par le message.

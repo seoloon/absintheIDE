@@ -1805,6 +1805,7 @@
   "rs.plugins.tools.tool_refused": "outil refusé : {e}",
   "rs.plugins.tools.unreadable_archive": "archive avec des enregistrements non acceptés",
   "rs.plugins.view.invalid_view": "Vue de panneau invalide : {e}",
+  "rs.plugins.view.out_of_step": "Le panneau n’est plus à jour avec son extension. Fermez-le puis rouvrez-le.",
   "rs.plugins.view.too_deep": "rangées imbriquées trop profondément",
   "rs.plugins.view.too_many_elements": "trop d’éléments",
   "rs.project.cargo.leaves_the_range_inherited_from": "« {name} » {to} sort de l’intervalle {a0} hérité du workspace : changez-le dans [workspace.dependencies] du Cargo.toml du workspace.",

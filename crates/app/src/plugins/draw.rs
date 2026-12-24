@@ -1,5 +1,6 @@
 //! A plugin's view drawn with the app's own components and colors (`absinthe_plugin_ui` says what each element is).
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -61,6 +62,24 @@ pub(super) fn flatten(items: &[TreeItem]) -> Vec<TreeRow> {
     let mut rows = Vec::new();
     add(items, 0, &mut rows);
     rows
+}
+
+/// The rows of every tree of a view, by where it is.
+pub(super) fn shown_trees(items: &[Node]) -> HashMap<Vec<usize>, Vec<TreeRow>> {
+    fn add(items: &[Node], path: &[usize], found: &mut HashMap<Vec<usize>, Vec<TreeRow>>) {
+        for (i, n) in items.iter().enumerate() {
+            let path = child(path, i);
+            match n {
+                Node::Tree { items, .. } => drop(found.insert(path, flatten(items))),
+                Node::Div(d) => add(&d.items, &path, found),
+                Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => add(items, &path, found),
+                _ => {}
+            }
+        }
+    }
+    let mut found = HashMap::new();
+    add(items, &[], &mut found);
+    found
 }
 
 /// What keeps an element's state from one view to the next: its id, else where it is (the ranks from the root).
@@ -353,7 +372,7 @@ impl PluginPanel {
                 if scrolls(items.len()) {
                     self.long(id, path, items.len(), *fill, cx).into_any_element()
                 } else {
-                    v_flex().w_full().children((0..items.len()).map(|i| self.row(n, i, false, cx))).into_any_element()
+                    v_flex().w_full().children((0..items.len()).map(|i| self.row(n, path, i, false, cx))).into_any_element()
                 }
             }
             Node::Table { id, columns, rows, fill, .. } => {
@@ -362,15 +381,15 @@ impl PluginPanel {
                 if scrolls(rows.len()) {
                     frame.map(|d| if *fill { d.flex_1().min_h(px(200.)) } else { d.flex_shrink_0() }).child(head).child(self.long(id, path, rows.len(), *fill, cx)).into_any_element()
                 } else {
-                    frame.child(head).children((0..rows.len()).map(|i| self.row(n, i, false, cx))).into_any_element()
+                    frame.child(head).children((0..rows.len()).map(|i| self.row(n, path, i, false, cx))).into_any_element()
                 }
             }
             Node::Tree { id, fill, .. } => {
-                let count = self.trees.get(id).map_or(0, Vec::len);
+                let count = self.trees.get(path).map_or(0, Vec::len);
                 if scrolls(count) {
                     self.long(id, path, count, *fill, cx).into_any_element()
                 } else {
-                    v_flex().w_full().children((0..count).map(|i| self.row(n, i, false, cx))).into_any_element()
+                    v_flex().w_full().children((0..count).map(|i| self.row(n, path, i, false, cx))).into_any_element()
                 }
             }
             // Always its own rows: a console starts empty and fills.
@@ -558,7 +577,7 @@ impl PluginPanel {
         let list = uniform_list(ElementId::Name(element_key(&path, Some(id))), count, move |range, _, cx| {
             me.update(cx, |this, cx| {
                 let Some(node) = found(&this.view.items, &path) else { return Vec::new() };
-                range.map(|i| this.row(node, i, true, cx)).collect()
+                range.map(|i| this.row(node, &path, i, true, cx)).collect()
             })
             .unwrap_or_default()
         })
@@ -573,7 +592,7 @@ impl PluginPanel {
     }
 
     /// Row `i` of a list, a table or a tree; `fixed`: every row of the same height.
-    fn row(&self, node: &Node, i: usize, fixed: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn row(&self, node: &Node, path: &[usize], i: usize, fixed: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let (hover, chosen) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
         let none = || div().into_any_element();
@@ -593,7 +612,7 @@ impl PluginPanel {
                     .on_click(cx.listener(move |this, _, window, cx| this.pick(&table, &row, window, cx)))
                     .into_any_element()
             }),
-            Node::Tree { id, .. } => self.trees.get(id).and_then(|rows| rows.get(i)).map_or_else(none, |t| {
+            Node::Tree { id, .. } => self.trees.get(path).and_then(|rows| rows.get(i)).map_or_else(none, |t| {
                 let (tree, item) = (id.clone(), t.id.clone());
                 let chevron = t.parent.then_some(if t.open { "chevron-down" } else { "chevron-right" });
                 h_flex()

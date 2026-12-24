@@ -794,7 +794,7 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 
 Up to 200 rows a `list`, `table` or `tree` is as tall as its content. Past that it scrolls by itself, 400 px high, or
 over the height left with `fill: true`, and only the rows in sight are built. A `log` always scrolls by itself: it
-keeps its last 10,000 lines (40,000 and 4 MiB for all the logs of a view) and stays at the end as lines arrive, unless
+keeps its last 10,000 lines (40,000 and 3 MiB for all the logs of a view) and stays at the end as lines arrive, unless
 `follow` is false or the user scrolled up. A line too long for the panel is cut.
 
 The `tabs` element is the bar only: show the content of the chosen tab yourself (`values[id]`, the first option until
@@ -871,7 +871,8 @@ the one they make:
 
 `at` holds the ranks from the root, through `div`, `row`, `column` and `split`; operations apply one after the other.
 `append` takes `lines` for a `log`, `rows` for a `table`, `items` for a `list`. An update whose `base` is not the shown
-`rev`, or that does not fit, changes nothing: the panel sends `open` again, and you answer with a whole view.
+`rev`, or that does not fit, changes nothing: the panel sends `open` again, and you answer with a whole view. A patch
+holds 5,000 operations at most, and `post_to_panel` drops a message over 1 MiB.
 
 ### Events
 
@@ -888,8 +889,7 @@ keep data per project. In Rust, `Event::parse`, `event.is("click", "new")`, `eve
 
 A view is refused (the panel shows one error line, the plugin's log says why) when it holds an unknown element or
 field, more than 5,000 elements drawn at once (list items, table cells, options and points count; a long list, table,
-tree or log counts 50), more than 50,000 with the rows of the long ones, more than 16 levels, more than 4 MiB (the logs
-apart, which have their own budget), two trees with one `id`, or a box that sends events without an `id`. Every change
+tree or log counts 50), more than 50,000 with the rows of the long ones, more than 16 levels, more than 4 MiB, or a box that sends events without an `id`. Every change
 goes through your code: fine for tools, consoles and dashboards; not for games or smooth animation.
 
 ### A to-do list

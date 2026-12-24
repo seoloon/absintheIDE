@@ -6,7 +6,7 @@ use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub use absinthe_plugin_ui::{MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+pub use absinthe_plugin_ui::{only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
 use sha2::{Digest, Sha256};
 
 /// Past this many rows, a list, a table or a tree only builds those in sight (the app draws it so).
@@ -153,23 +153,8 @@ pub fn parse(json: &str) -> Result<View, String> {
     }
     let mut view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
     trim_logs(&mut view);
-    bounded(&view.items)?;
+    check(&view.items, 0, &mut 0, &mut 0)?;
     Ok(view)
-}
-
-/// The bounds of a whole view.
-fn bounded(nodes: &[Node]) -> Result<(), String> {
-    check(nodes, 0, &mut 0, &mut 0)?;
-    let (mut ids, mut twice) = (std::collections::HashSet::new(), false);
-    walk(nodes, &mut |n| {
-        if let Node::Tree { id, .. } = n {
-            twice |= !ids.insert(id);
-        }
-    });
-    if twice {
-        return Err(tr!("rs.plugins.view.invalid_view", e = "tree: id").into());
-    }
-    Ok(())
 }
 
 /// The length of `value` as JSON, without writing it.
@@ -220,7 +205,7 @@ pub fn receive(current: &View, json: &str) -> Result<Received, Refused> {
     let patch: Patch = serde_json::from_str(json).map_err(|e| refused(&e))?;
     let mut view = current.clone();
     apply(&mut view, &patch).map_err(|e| refused(&e))?;
-    bounded(&view.items).map_err(Refused::Resync)?;
+    check(&view.items, 0, &mut 0, &mut 0).map_err(Refused::Resync)?;
     // Updates one after the other must not build what no message could carry; the logs have their own budget.
     let mut logs = 0;
     walk(&view.items, &mut |n| {
@@ -236,6 +221,66 @@ pub fn receive(current: &View, json: &str) -> Result<Received, Refused> {
         _ => None,
     });
     Ok(Received { brought: brought.collect(), view, whole: false })
+}
+
+/// What to do with a message of a plugin for its panel.
+pub enum Outcome {
+    /// A new view.
+    Show(Box<Received>),
+    /// Lines added to logs of the view, where it is.
+    Appended,
+    /// It does not fit: ask for the whole view. The text goes to the plugin's journal.
+    Ask(String),
+    /// It does not fit either, and the whole view is already asked for.
+    Drop,
+    /// `shown` in the panel, `logged` in the journal.
+    Error { shown: String, logged: String },
+}
+
+/// A panel's way back when an update does not fit: one `open` at a time.
+#[derive(Default)]
+pub struct Resync {
+    asking: bool,
+}
+
+impl Resync {
+    /// An `open` is on its way to the plugin.
+    pub fn asked(&mut self) {
+        self.asking = true;
+    }
+
+    /// The `open` was answered without a view: the next update that does not fit asks again.
+    pub fn answered(&mut self) {
+        self.asking = false;
+    }
+
+    /// `json` onto `view`; `answers_open`: it is what the plugin answered to `open`.
+    pub fn take(&mut self, view: &mut View, json: &str, answers_open: bool) -> Outcome {
+        // A console adds its lines one message at a time: no copy of the view, no weighing of it.
+        if json.len() <= MAX_BYTES && serde_json::from_str::<Patch>(json).is_ok_and(|p| only_logs(view, &p) && apply(view, &p).is_ok()) {
+            return Outcome::Appended;
+        }
+        let asked = self.asking;
+        if answers_open {
+            self.asking = false;
+        }
+        match receive(view, json) {
+            Ok(received) => {
+                self.asking &= !received.whole;
+                Outcome::Show(Box::new(received))
+            }
+            Err(Refused::Invalid(e)) => {
+                self.asking = false;
+                Outcome::Error { shown: e.clone(), logged: e }
+            }
+            Err(Refused::Resync(e)) if answers_open => Outcome::Error { shown: tr!("rs.plugins.view.out_of_step").into(), logged: e },
+            Err(Refused::Resync(_)) if asked => Outcome::Drop,
+            Err(Refused::Resync(e)) => {
+                self.asking = true;
+                Outcome::Ask(e)
+            }
+        }
+    }
 }
 
 /// Every node of `nodes`, depth first.
@@ -257,7 +302,7 @@ pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{context, parse, receive, settle, walk, Event, Node, Refused, View};
+    use super::{context, parse, receive, settle, walk, Event, Node, Outcome, Refused, Resync, View};
     use std::collections::BTreeMap;
     use std::path::Path;
 
@@ -289,6 +334,21 @@ mod tests {
             receive(&current, patch).unwrap();
         }
         eprintln!("patch on 10,000 cells: {:?}", start.elapsed() / 50);
+
+        // One line at a time onto a full log.
+        let lines = vec![format!(r#""{}""#, "x".repeat(80)); 10_000].join(",");
+        let mut view = receive(&View::default(), &format!(r#"{{"rev":1,"items":[{{"type":"log","id":"l","lines":[{lines}]}}]}}"#)).unwrap().view;
+        let mut sync = Resync::default();
+        let start = std::time::Instant::now();
+        for rev in 1..=1_000 {
+            let patch = format!(r#"{{"base":{rev},"rev":{},"patch":[{{"op":"append","id":"l","lines":["y"]}}]}}"#, rev + 1);
+            match sync.take(&mut view, &patch, false) {
+                Outcome::Appended => {}
+                Outcome::Show(r) => view = r.view,
+                _ => panic!("refused"),
+            }
+        }
+        eprintln!("1,000 lines, one by one: {:?}", start.elapsed());
     }
 
     #[test]
@@ -372,6 +432,55 @@ mod tests {
         }
     }
 
+    const WHOLE: &str = r#"{"rev":1,"items":[{"type":"log","id":"l"},{"type":"text","text":"a"}]}"#;
+    const STALE: &str = r#"{"base":7,"rev":8,"patch":[]}"#;
+
+    fn take(sync: &mut Resync, view: &mut View, json: &str, answers_open: bool) -> &'static str {
+        match sync.take(view, json, answers_open) {
+            Outcome::Show(r) => {
+                *view = r.view;
+                "show"
+            }
+            Outcome::Appended => "appended",
+            Outcome::Ask(_) => "ask",
+            Outcome::Drop => "drop",
+            Outcome::Error { .. } => "error",
+        }
+    }
+
+    #[test]
+    fn patches_on_their_way_while_asking_are_dropped() {
+        let (mut sync, mut view) = (Resync::default(), View::default());
+        sync.asked();
+        assert_eq!(take(&mut sync, &mut view, STALE, false), "drop");
+        assert_eq!(take(&mut sync, &mut view, WHOLE, true), "show");
+        assert_eq!(take(&mut sync, &mut view, STALE, false), "ask");
+        assert_eq!(take(&mut sync, &mut view, STALE, false), "drop");
+        // Only the answer to `open` not fitting is the plugin's fault, said in the user's words.
+        let Outcome::Error { shown, logged } = sync.take(&mut view, STALE, true) else { panic!("an error") };
+        assert!(!shown.contains("patch") && logged.contains("patch"), "{shown} / {logged}");
+    }
+
+    #[test]
+    fn a_refused_whole_view_does_not_stop_asking() {
+        let (mut sync, mut view) = (Resync::default(), View::default());
+        assert_eq!(take(&mut sync, &mut view, WHOLE, false), "show");
+        assert_eq!(take(&mut sync, &mut view, STALE, false), "ask");
+        assert_eq!(take(&mut sync, &mut view, "not json", true), "error");
+        assert_eq!(take(&mut sync, &mut view, STALE, false), "ask");
+    }
+
+    #[test]
+    fn lines_for_a_log_change_the_view_where_it_is() {
+        let (mut sync, mut view) = (Resync::default(), View::default());
+        take(&mut sync, &mut view, WHOLE, false);
+        let append = r#"{"base":1,"rev":2,"patch":[{"op":"append","id":"l","lines":["x"]}]}"#;
+        assert_eq!(take(&mut sync, &mut view, append, false), "appended");
+        assert!(matches!(&view.items[0], Node::Log { lines, .. } if lines == &["x"]) && view.rev == Some(2));
+        let elsewhere = r#"{"base":2,"rev":3,"patch":[{"op":"append","id":"none","lines":["x"]}]}"#;
+        assert_eq!(take(&mut sync, &mut view, elsewhere, false), "ask");
+    }
+
     #[test]
     fn only_what_was_brought_sets_states() {
         let view = shown(r#"{"rev":1,"items":[{"type":"input","id":"q","value":"a"},{"type":"text","text":"t"}]}"#);
@@ -388,8 +497,8 @@ mod tests {
         // Long by what it holds, short by what it shows: drawn whole, so counted by what it shows.
         let tree = format!(r#"{{"type":"tree","id":"tID","items":[{{"id":"r","label":"","open":true,"children":[{}]}},{{"id":"s","label":"","children":[{}]}}]}}"#, leaves(150), leaves(100));
         assert!(parse(&view(tree.clone(), 20)).is_ok() && parse(&view(tree, 40)).is_err());
-        // The rows of a tree are kept by its id: one id, one tree.
-        assert!(parse(&view(r#"{"type":"tree","id":"same","items":[]}"#.into(), 2)).is_err());
+        // Two trees of one id were accepted before 1.3 and still are.
+        assert!(parse(&view(r#"{"type":"tree","id":"same","items":[]}"#.into(), 2)).is_ok());
         // Each log builds the lines in sight.
         let log = format!(r#"{{"type":"log","id":"lID","lines":[{}]}}"#, vec![r#""""#; 100].join(","));
         assert!(parse(&view(log.clone(), 50)).is_ok() && parse(&view(log, 200)).is_err());

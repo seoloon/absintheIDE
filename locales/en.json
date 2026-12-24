@@ -1805,6 +1805,7 @@
   "rs.plugins.tools.tool_refused": "tool refused: {e}",
   "rs.plugins.tools.unreadable_archive": "archive with records that are not accepted",
   "rs.plugins.view.invalid_view": "Invalid panel view: {e}",
+  "rs.plugins.view.out_of_step": "The panel is out of step with its extension. Close it and open it again.",
   "rs.plugins.view.too_deep": "rows nested too deep",
   "rs.plugins.view.too_many_elements": "too many elements",
   "rs.project.cargo.leaves_the_range_inherited_from": "“{name}” {to} leaves the {a0} range inherited from the workspace: change it in [workspace.dependencies] of the workspace Cargo.toml.",
