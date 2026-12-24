@@ -172,6 +172,18 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "a measure, not a check: run with --release --nocapture"]
+    fn bench_views() {
+        let rows: Vec<_> = (0..1_200).map(|i| format!(r#"{{"id":"{i}","cells":["row {i}","a value of some length"]}}"#)).collect();
+        let json = format!(r#"{{"items":[{{"type":"text","text":"t"}},{{"type":"table","id":"t","columns":["A","B"],"rows":[{}]}}]}}"#, rows.join(","));
+        let start = std::time::Instant::now();
+        for _ in 0..50 {
+            parse(&json).unwrap();
+        }
+        eprintln!("parse+check, {} KiB: {:?}", json.len() / 1024, start.elapsed() / 50);
+    }
+
+    #[test]
     fn every_node_parses() {
         let view = parse(
             r##"{"style":{"padding":0},"items":[{"type":"heading","text":"H"},{"type":"text","text":"t","muted":true},{"type":"code","text":"c","language":"rust"},

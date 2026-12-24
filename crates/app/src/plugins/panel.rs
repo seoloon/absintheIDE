@@ -383,6 +383,11 @@ impl Render for PluginPanel {
             self.send(Event::new("open", ""), window, cx);
         }
         self.declared = declared;
+        // A measure of one frame (building, layout, paint), asked for with `ABSINTHE_PANEL_TIMING`.
+        if std::env::var_os("ABSINTHE_PANEL_TIMING").is_some() {
+            let (start, panel) = (std::time::Instant::now(), self.panel.clone());
+            window.on_next_frame(move |_, _| tracing::info!("panel {panel}: frame {:?}", start.elapsed()));
+        }
         let content = if declared { Some(self.draw(cx)) } else { None };
         gpui_kit::component::v_flex()
             .size_full()
