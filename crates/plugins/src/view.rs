@@ -127,7 +127,8 @@ fn check(nodes: &[Node], depth: usize, total: &mut usize, drawn: &mut usize) -> 
             }
             Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } => whole(options.len()),
             Node::Canvas { shapes, .. } => whole(shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum::<usize>()),
-            Node::Log { lines, .. } => (0, lines.len().min(IN_SIGHT)),
+            // Full from the start: lines added in place (`Resync::take`) then never raise the count.
+            Node::Log { .. } => (0, IN_SIGHT),
             _ => (0, 0),
         };
         *total = total.saturating_add(1 + held);
@@ -502,6 +503,8 @@ mod tests {
         // Each log builds the lines in sight.
         let log = format!(r#"{{"type":"log","id":"lID","lines":[{}]}}"#, vec![r#""""#; 100].join(","));
         assert!(parse(&view(log.clone(), 50)).is_ok() && parse(&view(log, 200)).is_err());
+        // Empty ones count the same: lines added in place are not weighed again.
+        assert!(parse(&view(r#"{"type":"log","id":"lID"}"#.into(), 200)).is_err());
     }
 
     #[test]
