@@ -168,6 +168,56 @@ pub enum Node {
     Canvas { id: String, width: f32, height: f32, shapes: Vec<Shape>, #[serde(default, skip_serializing_if = "is_false")] pointer: bool },
     Row { items: Vec<Node> },
     Column { items: Vec<Node> },
+    /// Content floating under `trigger`, a button: its click opens and closes it, without a `click` event. `open`, here
+    /// and on dialogs, only opens in the answer to something the user did. `change`: a `change` event when the user
+    /// opens or closes it (also on dialogs and collapsibles).
+    Popover {
+        id: String,
+        trigger: Box<Node>,
+        items: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open: Option<bool>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        change: bool,
+    },
+    /// A drop-down menu under `trigger`, a button. A choice sends `menu`, with the entry's id in `item`.
+    Menu { id: String, trigger: Box<Node>, entries: Vec<MenuEntry> },
+    /// A window over the IDE, under the extension's name. The user can always close it.
+    Dialog {
+        id: String,
+        title: String,
+        items: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger: Option<Box<Node>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open: Option<bool>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        change: bool,
+    },
+    /// A header that folds and unfolds `items`; folded unless `open`.
+    Collapsible {
+        id: String,
+        title: String,
+        items: Vec<Node>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open: Option<bool>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        change: bool,
+    },
+    /// One wrapped paragraph of pieces styled apart. A clicked one sends `click`, with its `click` in `item`.
+    Rich {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        spans: Vec<Span>,
+    },
+    /// Rows of any content, all `row_height` px high, only those in sight built. 400 px high, or what is left with `fill`.
+    Virtual {
+        id: String,
+        row_height: f32,
+        rows: Vec<Node>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        fill: bool,
+    },
     /// Takes the space left in a row or a column.
     Spacer,
     Separator,
@@ -202,8 +252,83 @@ pub struct Div {
     pub drop: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<String>,
+    /// Sends `hover`, `item` `enter` or `leave`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub on_hover: bool,
+    /// Can take the focus: sends `focus` and `blur`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub on_focus: bool,
     #[serde(default)]
     pub items: Vec<Node>,
+}
+
+impl Node {
+    /// The elements it holds, in the order a patch's `at` counts them: `rows` of a virtual list. A `trigger` is a button,
+    /// part of its element, not one of these.
+    pub fn items(&self) -> &[Node] {
+        match self {
+            Node::Div(d) => &d.items,
+            Node::Row { items } | Node::Column { items } | Node::Split { items, .. } | Node::Popover { items, .. } | Node::Dialog { items, .. } | Node::Collapsible { items, .. } => items,
+            Node::Virtual { rows, .. } => rows,
+            _ => &[],
+        }
+    }
+
+    pub fn items_mut(&mut self) -> Option<&mut Vec<Node>> {
+        Some(match self {
+            Node::Div(d) => &mut d.items,
+            Node::Row { items } | Node::Column { items } | Node::Split { items, .. } | Node::Popover { items, .. } | Node::Dialog { items, .. } | Node::Collapsible { items, .. } => items,
+            Node::Virtual { rows, .. } => rows,
+            _ => return None,
+        })
+    }
+}
+
+/// An entry of a [`Node::Menu`]: a choice (`id`, `label`), a `separator`, or a submenu (`entries`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct MenuEntry {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub danger: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub disabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub separator: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<MenuEntry>,
+}
+
+/// A piece of a [`Node::Rich`]. `link`: a web address, shown to the user before it opens.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Span {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub strikethrough: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mono: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub click: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
@@ -261,12 +386,13 @@ pub enum Shape {
 /// What the user did, as `on-panel-message` receives it.
 #[derive(Deserialize, Debug, Clone, Default)]
 pub struct Event {
-    /// `open`, `click`, `change`, `submit`, `select`, `menu`, `key`, `drop`, `pointer`.
+    /// `open`, `click`, `change`, `submit`, `select`, `menu`, `key`, `drop`, `pointer`, `hover`, `focus`, `blur`.
     pub event: String,
     /// The element's id.
     #[serde(default)]
     pub id: String,
-    /// The chosen item, row or option; a drop's carried text; a pointer's `down`, `move` or `up`.
+    /// The chosen item, row, option or menu entry; a drop's carried text; a pointer's `down`, `move` or `up`; a
+    /// hover's `enter` or `leave`; `true` or `false` when a popover, dialog or collapsible is opened or closed.
     #[serde(default)]
     pub item: String,
     /// The chosen entry of a menu.
@@ -319,6 +445,20 @@ pub use patch::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_new_elements_are_read_back() {
+        let built = view([
+            popover("p", button("pb", "More"), [text("a")]).on_change(),
+            menu("m", button("mb", "File"), [entry("new", "New").icon("plus"), separator_entry(), entry("more", "More").entries([entry("x", "X").checked(true)])]),
+            dialog("d", "Delete?", [text("sure")]).with_trigger(button("db", "Delete").danger()).open(true),
+            collapsible("c", "Network", [input("host")]),
+            rich([span("3 errors").color("danger").click("errors"), span("main.rs").mono()]).id("r"),
+            virtual_list("v", 28., [row([text("1")])]).fill(),
+            div().id("h").on_hover().on_focus().into(),
+        ]);
+        assert_eq!(serde_json::from_str::<View>(&built.to_json()).unwrap(), built);
+    }
 
     #[test]
     fn what_is_built_is_read_back() {

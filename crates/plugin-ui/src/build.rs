@@ -48,6 +48,17 @@ impl Div {
     }
 }
 
+impl Div {
+    pub fn on_hover(mut self) -> Self {
+        self.on_hover = true;
+        self
+    }
+    pub fn on_focus(mut self) -> Self {
+        self.on_focus = true;
+        self
+    }
+}
+
 impl From<Div> for Node {
     fn from(d: Div) -> Node {
         Node::Div(Box::new(d))
@@ -146,6 +157,94 @@ pub fn row(items: impl IntoIterator<Item = Node>) -> Node {
 pub fn column(items: impl IntoIterator<Item = Node>) -> Node {
     Node::Column { items: items.into_iter().collect() }
 }
+pub fn popover(id: impl Into<String>, trigger: Node, items: impl IntoIterator<Item = Node>) -> Node {
+    Node::Popover { id: id.into(), trigger: Box::new(trigger), items: items.into_iter().collect(), open: None, change: false }
+}
+pub fn menu(id: impl Into<String>, trigger: Node, entries: impl IntoIterator<Item = MenuEntry>) -> Node {
+    Node::Menu { id: id.into(), trigger: Box::new(trigger), entries: entries.into_iter().collect() }
+}
+pub fn entry(id: impl Into<String>, label: impl Into<String>) -> MenuEntry {
+    MenuEntry { id: id.into(), label: label.into(), ..MenuEntry::default() }
+}
+pub fn separator_entry() -> MenuEntry {
+    MenuEntry { separator: true, ..MenuEntry::default() }
+}
+impl MenuEntry {
+    pub fn icon(mut self, name: impl Into<String>) -> Self {
+        self.icon = Some(name.into());
+        self
+    }
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+    pub fn disabled(mut self, is: bool) -> Self {
+        self.disabled = is;
+        self
+    }
+    pub fn checked(mut self, is: bool) -> Self {
+        self.checked = Some(is);
+        self
+    }
+    /// Its submenu.
+    pub fn entries(mut self, entries: impl IntoIterator<Item = MenuEntry>) -> Self {
+        self.entries = entries.into_iter().collect();
+        self
+    }
+}
+pub fn dialog(id: impl Into<String>, title: impl Into<String>, items: impl IntoIterator<Item = Node>) -> Node {
+    Node::Dialog { id: id.into(), title: title.into(), items: items.into_iter().collect(), trigger: None, open: None, change: false }
+}
+pub fn collapsible(id: impl Into<String>, title: impl Into<String>, items: impl IntoIterator<Item = Node>) -> Node {
+    Node::Collapsible { id: id.into(), title: title.into(), items: items.into_iter().collect(), open: None, change: false }
+}
+pub fn span(text: impl Into<String>) -> Span {
+    Span { text: text.into(), ..Span::default() }
+}
+impl Span {
+    pub fn color(mut self, c: impl Into<String>) -> Self {
+        self.color = Some(c.into());
+        self
+    }
+    pub fn bg(mut self, c: impl Into<String>) -> Self {
+        self.bg = Some(c.into());
+        self
+    }
+    pub fn bold(mut self) -> Self {
+        self.bold = true;
+        self
+    }
+    pub fn italic(mut self) -> Self {
+        self.italic = true;
+        self
+    }
+    pub fn underline(mut self) -> Self {
+        self.underline = true;
+        self
+    }
+    pub fn strikethrough(mut self) -> Self {
+        self.strikethrough = true;
+        self
+    }
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+    pub fn click(mut self, item: impl Into<String>) -> Self {
+        self.click = Some(item.into());
+        self
+    }
+    pub fn link(mut self, url: impl Into<String>) -> Self {
+        self.link = Some(url.into());
+        self
+    }
+}
+pub fn rich(spans: impl IntoIterator<Item = Span>) -> Node {
+    Node::Rich { id: None, spans: spans.into_iter().collect() }
+}
+pub fn virtual_list(id: impl Into<String>, row_height: f32, rows: impl IntoIterator<Item = Node>) -> Node {
+    Node::Virtual { id: id.into(), row_height, rows: rows.into_iter().collect(), fill: false }
+}
 pub fn spacer() -> Node {
     Node::Spacer
 }
@@ -186,13 +285,33 @@ impl Node {
         self
     }
     pub fn fill(mut self) -> Self {
-        if let Node::Input { fill, .. } | Node::List { fill, .. } | Node::Table { fill, .. } | Node::Tree { fill, .. } | Node::Log { fill, .. } = &mut self {
+        if let Node::Input { fill, .. } | Node::List { fill, .. } | Node::Table { fill, .. } | Node::Tree { fill, .. } | Node::Log { fill, .. } | Node::Virtual { fill, .. } = &mut self {
             *fill = true;
         }
         self
     }
+    pub fn open(mut self, is: bool) -> Self {
+        if let Node::Popover { open, .. } | Node::Dialog { open, .. } | Node::Collapsible { open, .. } = &mut self {
+            *open = Some(is);
+        }
+        self
+    }
+    /// The button that opens a dialog.
+    pub fn with_trigger(mut self, button: Node) -> Self {
+        if let Node::Dialog { trigger, .. } = &mut self {
+            *trigger = Some(Box::new(button));
+        }
+        self
+    }
+    /// The id a rich text's events carry.
+    pub fn id(mut self, name: impl Into<String>) -> Self {
+        if let Node::Rich { id, .. } = &mut self {
+            *id = Some(name.into());
+        }
+        self
+    }
     pub fn on_change(mut self) -> Self {
-        if let Node::Input { change, .. } = &mut self {
+        if let Node::Input { change, .. } | Node::Popover { change, .. } | Node::Dialog { change, .. } | Node::Collapsible { change, .. } = &mut self {
             *change = true;
         }
         self

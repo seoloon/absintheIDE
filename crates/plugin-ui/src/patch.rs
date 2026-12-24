@@ -33,7 +33,7 @@ pub enum Op {
     Replace { at: Vec<usize>, node: Node },
     Insert { at: Vec<usize>, node: Node },
     Remove { at: Vec<usize> },
-    /// More at the end of the element `id`: `lines` of a log, `rows` of a table, `items` of a list.
+    /// More at the end of the element `id`: `lines` of a log, `rows` of a table, `items` of a list, `nodes` of a virtual one.
     Append {
         id: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -42,22 +42,17 @@ pub enum Op {
         rows: Vec<TableRow>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         items: Vec<Item>,
+        /// Rows of a virtual list.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        nodes: Vec<Node>,
     },
-}
-
-fn inside(node: &mut Node) -> Option<&mut Vec<Node>> {
-    match node {
-        Node::Div(d) => Some(&mut d.items),
-        Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => Some(items),
-        _ => None,
-    }
 }
 
 /// The list holding `at`, and its rank there.
 fn parent<'a>(mut items: &'a mut Vec<Node>, at: &[usize]) -> Option<(&'a mut Vec<Node>, usize)> {
     let (last, above) = at.split_last()?;
     for i in above {
-        items = inside(items.get_mut(*i)?)?;
+        items = items.get_mut(*i)?.items_mut()?;
     }
     Some((items, *last))
 }
@@ -65,10 +60,10 @@ fn parent<'a>(mut items: &'a mut Vec<Node>, at: &[usize]) -> Option<(&'a mut Vec
 /// The first element `id` that rows, items or lines can be added to.
 fn growing<'a>(items: &'a mut [Node], id: &str) -> Option<&'a mut Node> {
     for n in items {
-        if matches!(&*n, Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } if i == id) {
+        if matches!(&*n, Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } | Node::Virtual { id: i, .. } if i == id) {
             return Some(n);
         }
-        if let Some(found) = inside(n).and_then(|items| growing(items, id)) {
+        if let Some(found) = n.items_mut().and_then(|items| growing(items, id)) {
             return Some(found);
         }
     }
@@ -77,20 +72,20 @@ fn growing<'a>(items: &'a mut [Node], id: &str) -> Option<&'a mut Node> {
 
 /// Levels of elements, this one included.
 fn depth(node: &Node) -> usize {
-    1 + children(node).iter().map(depth).max().unwrap_or(0)
+    1 + node.items().iter().map(depth).max().unwrap_or(0)
 }
 
 /// Whether `patch` only adds lines to logs of `view`: it then applies in place and cannot fail.
 pub fn only_logs(view: &View, patch: &Patch) -> bool {
     fn first<'a>(items: &'a [Node], id: &str) -> Option<&'a Node> {
         items.iter().find_map(|n| match n {
-            Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } if i == id => Some(n),
-            _ => first(children(n), id),
+            Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } | Node::Virtual { id: i, .. } if i == id => Some(n),
+            _ => first(n.items(), id),
         })
     }
     view.rev == Some(patch.base)
         && patch.patch.len() <= MAX_OPS
-        && patch.patch.iter().all(|op| matches!(op, Op::Append { id, rows, items, .. } if rows.is_empty() && items.is_empty() && matches!(first(&view.items, id), Some(Node::Log { .. }))))
+        && patch.patch.iter().all(|op| matches!(op, Op::Append { id, rows, items, nodes, .. } if rows.is_empty() && items.is_empty() && nodes.is_empty() && matches!(first(&view.items, id), Some(Node::Log { .. }))))
 }
 
 /// `patch` onto `view`. On an error the view is half changed: apply to a copy.
@@ -121,12 +116,21 @@ pub fn apply(view: &mut View, patch: &Patch) -> Result<(), &'static str> {
                 let (items, i) = parent(&mut view.items, at).filter(|(items, i)| *i < items.len()).ok_or("remove: at")?;
                 items.remove(i);
             }
-            Op::Append { id, lines, rows, items } => match growing(&mut view.items, id).ok_or("append: id")? {
-                Node::Log { lines: old, .. } if rows.is_empty() && items.is_empty() => old.extend_from_slice(lines),
-                Node::Table { rows: old, .. } if lines.is_empty() && items.is_empty() => old.extend_from_slice(rows),
-                Node::List { items: old, .. } if lines.is_empty() && rows.is_empty() => old.extend_from_slice(items),
-                _ => return Err("append: this element does not take that"),
-            },
+            Op::Append { id, lines, rows, items, nodes } => {
+                let target = growing(&mut view.items, id).ok_or("append: id")?;
+                if nodes.iter().any(|n| depth(n) > MAX_DEPTH) {
+                    return Err("patch: nested too deep");
+                }
+                let given = [!lines.is_empty(), !rows.is_empty(), !items.is_empty(), !nodes.is_empty()];
+                let only = |kind: usize| given.iter().enumerate().all(|(i, is)| i == kind || !is);
+                match target {
+                    Node::Log { lines: old, .. } if only(0) => old.extend_from_slice(lines),
+                    Node::Table { rows: old, .. } if only(1) => old.extend_from_slice(rows),
+                    Node::List { items: old, .. } if only(2) => old.extend_from_slice(items),
+                    Node::Virtual { rows: old, .. } if only(3) => old.extend_from_slice(nodes),
+                    _ => return Err("append: this element does not take that"),
+                }
+            }
         }
     }
     trim_logs(view);
@@ -138,9 +142,11 @@ fn logs<'a>(items: &'a mut [Node], found: &mut Vec<&'a mut Vec<String>>) {
     for n in items {
         match n {
             Node::Log { lines, .. } => found.push(lines),
-            Node::Div(d) => logs(&mut d.items, found),
-            Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => logs(items, found),
-            _ => {}
+            n => {
+                if let Some(items) = n.items_mut() {
+                    logs(items, found);
+                }
+            }
         }
     }
 }
@@ -173,29 +179,27 @@ pub fn given(node: &Node) -> Option<(&str, String)> {
         | Node::List { id, selected: Some(v), .. }
         | Node::Table { id, selected: Some(v), .. }
         | Node::Tree { id, selected: Some(v), .. } => (id, v.clone()),
+        Node::Popover { id, open: Some(v), .. } | Node::Dialog { id, open: Some(v), .. } | Node::Collapsible { id, open: Some(v), .. } => (id, v.to_string()),
         Node::Slider { id, value: Some(v), .. } => (id, v.to_string()),
         _ => return None,
     })
 }
 
-fn children(node: &Node) -> &[Node] {
-    match node {
-        Node::Div(d) => &d.items,
-        Node::Row { items } | Node::Column { items } | Node::Split { items, .. } => items,
-        _ => &[],
-    }
-}
-
 /// `node` without what it holds: two containers alike but for that are compared child by child.
 fn shell(node: &Node) -> Option<Node> {
+    // Cloned without its content, which may be large.
     let mut shell = match node {
         Node::Div(d) => Node::Div(Box::new(crate::Div { items: Vec::new(), ..(**d).clone() })),
         Node::Row { .. } => Node::Row { items: Vec::new() },
         Node::Column { .. } => Node::Column { items: Vec::new() },
         Node::Split { id, vertical, sizes, .. } => Node::Split { id: id.clone(), vertical: *vertical, sizes: sizes.clone(), items: Vec::new() },
+        Node::Popover { id, trigger, open, change, .. } => Node::Popover { id: id.clone(), trigger: trigger.clone(), items: Vec::new(), open: *open, change: *change },
+        Node::Dialog { id, title, trigger, open, change, .. } => Node::Dialog { id: id.clone(), title: title.clone(), items: Vec::new(), trigger: trigger.clone(), open: *open, change: *change },
+        Node::Collapsible { id, title, open, change, .. } => Node::Collapsible { id: id.clone(), title: title.clone(), items: Vec::new(), open: *open, change: *change },
+        Node::Virtual { id, row_height, fill, .. } => Node::Virtual { id: id.clone(), row_height: *row_height, rows: Vec::new(), fill: *fill },
         _ => return None,
     };
-    inside(&mut shell)?;
+    shell.items_mut()?;
     Some(shell)
 }
 
@@ -245,7 +249,7 @@ impl Panel {
 
     /// `lines` at the end of the log `id`, without building the view again.
     pub fn append(&mut self, id: &str, lines: impl IntoIterator<Item = String>) -> String {
-        let append = Op::Append { id: id.into(), lines: lines.into_iter().collect(), rows: Vec::new(), items: Vec::new() };
+        let append = Op::Append { id: id.into(), lines: lines.into_iter().collect(), rows: Vec::new(), items: Vec::new(), nodes: Vec::new() };
         let patch = Patch { base: self.rev, rev: self.rev + 1, patch: vec![append] };
         // Refused here (no such log): the IDE refuses it too and asks for the whole view.
         if self.last.as_mut().is_some_and(|last| apply(last, &patch).is_ok()) {
@@ -259,21 +263,26 @@ impl Panel {
             if let Some((id, state)) = given(n) {
                 self.kept.insert(id.to_string(), state);
             }
-            self.remember(children(n));
+            self.remember(n.items());
         }
+    }
+
+    fn sets_own(&self, node: &Node) -> bool {
+        given(node).is_some_and(|(id, state)| self.kept.get(id) != Some(&state))
     }
 
     /// Whether `node` gives a state the IDE does not have: sent again even unchanged, as a whole view would set it.
     fn sets(&self, node: &Node) -> bool {
-        given(node).is_some_and(|(id, state)| self.kept.get(id) != Some(&state)) || children(node).iter().any(|n| self.sets(n))
+        self.sets_own(node) || node.items().iter().any(|n| self.sets(n))
     }
 
     /// The operations that make `new` of `old`, the children of the element at `at`, rank by rank.
     fn compare(&self, old: &[Node], new: &[Node], at: &mut Vec<usize>, ops: &mut Vec<Op>) {
         for (i, (a, b)) in old.iter().zip(new).enumerate() {
             at.push(i);
-            if shell(a).is_some_and(|a| Some(a) == shell(b)) {
-                self.compare(children(a), children(b), at, ops);
+            // A container whose own state must be set again is sent whole.
+            if shell(a).is_some_and(|a| Some(a) == shell(b)) && !self.sets_own(b) {
+                self.compare(a.items(), b.items(), at, ops);
             } else if a != b || self.sets(b) {
                 ops.push(Op::Replace { at: at.clone(), node: b.clone() });
             }
@@ -301,7 +310,7 @@ mod tests {
     }
 
     fn append(id: &str) -> Op {
-        Op::Append { id: id.into(), lines: Vec::new(), rows: Vec::new(), items: Vec::new() }
+        Op::Append { id: id.into(), lines: Vec::new(), rows: Vec::new(), items: Vec::new(), nodes: Vec::new() }
     }
 
     #[test]
@@ -312,9 +321,9 @@ mod tests {
             Op::Replace { at: vec![0], node: text("A") },
             Op::Insert { at: vec![1, 2], node: text("d") },
             Op::Remove { at: vec![1, 0] },
-            Op::Append { id: "out".into(), lines: vec!["2".into()], rows: Vec::new(), items: Vec::new() },
-            Op::Append { id: "t".into(), lines: Vec::new(), rows: vec![row.clone()], items: Vec::new() },
-            Op::Append { id: "l".into(), lines: Vec::new(), rows: Vec::new(), items: vec![item("i", "I")] },
+            Op::Append { id: "out".into(), lines: vec!["2".into()], rows: Vec::new(), items: Vec::new(), nodes: Vec::new() },
+            Op::Append { id: "t".into(), lines: Vec::new(), rows: vec![row.clone()], items: Vec::new(), nodes: Vec::new() },
+            Op::Append { id: "l".into(), lines: Vec::new(), rows: Vec::new(), items: vec![item("i", "I")], nodes: Vec::new() },
         ]))
         .unwrap();
         let mut want = view([text("A"), column([text("c"), text("d")]), log("out", ["1", "2"]), table("t", ["A"], [row]), list("l", [item("i", "I")])]);
@@ -342,7 +351,7 @@ mod tests {
     #[test]
     fn append_needs_the_right_element() {
         assert!(apply(&mut base(), &patch(vec![append("none")])).is_err());
-        let rows = Op::Append { id: "out".into(), lines: Vec::new(), rows: vec![TableRow::default()], items: Vec::new() };
+        let rows = Op::Append { id: "out".into(), lines: Vec::new(), rows: vec![TableRow::default()], items: Vec::new(), nodes: Vec::new() };
         assert!(apply(&mut base(), &patch(vec![rows])).is_err());
     }
 
@@ -482,6 +491,58 @@ mod tests {
         let (mut panel, mut held) = (Panel::new(), View::default());
         receive(&mut held, &panel.update(view([text("a"), text("b")])));
         assert_eq!(receive(&mut held, &panel.update(view([text("c"), text("d")]))), usize::MAX);
+    }
+
+    #[test]
+    fn paths_go_through_the_new_containers() {
+        let make = |a: &str, row: &str| view([collapsible("c", "t", [text(a)]), virtual_list("v", 28., [text(row)])]);
+        let mut v = make("a", "0");
+        v.rev = Some(1);
+        apply(&mut v, &patch(vec![
+            Op::Replace { at: vec![0, 0], node: text("A") },
+            Op::Replace { at: vec![1, 0], node: text("Z") },
+            Op::Append { id: "v".into(), lines: Vec::new(), rows: Vec::new(), items: Vec::new(), nodes: vec![text("1")] },
+        ]))
+        .unwrap();
+        assert_eq!(v.items, [collapsible("c", "t", [text("A")]), virtual_list("v", 28., [text("Z"), text("1")])]);
+    }
+
+    #[test]
+    fn appended_rows_are_bounded_in_depth() {
+        let mut v = view([virtual_list("v", 28., [])]);
+        v.rev = Some(1);
+        let deep = (0..20).fold(text("x"), |n, _| column([n]));
+        let op = Op::Append { id: "v".into(), lines: Vec::new(), rows: Vec::new(), items: Vec::new(), nodes: vec![deep] };
+        assert!(apply(&mut v, &patch(vec![op])).is_err());
+    }
+
+    #[test]
+    fn panel_sends_only_the_changed_row() {
+        let make = |changed: &str| view([virtual_list("v", 28., (0..100).map(|i| text(if i == 7 { changed.to_string() } else { i.to_string() })))]);
+        let mut panel = Panel::new();
+        panel.answer(make("a"), &event("open", &[]));
+        let sent = panel.update(make("b"));
+        assert!(sent.contains(r#""op":"replace","at":[0,7]"#) && sent.len() < 200, "{sent}");
+    }
+
+    #[test]
+    fn an_open_dialog_the_user_closed_is_sent_again() {
+        let make = || view([heading("A long enough heading that a patch is shorter than the whole view"), dialog("d", "t", [text("x")]).open(true)]);
+        let (mut panel, mut held) = (Panel::new(), View::default());
+        receive(&mut held, &panel.answer(make(), &event("open", &[])));
+        assert_eq!(receive(&mut held, &panel.answer(make(), &event("click", &[("d", "true")]))), 0);
+        assert_eq!(receive(&mut held, &panel.answer(make(), &event("click", &[("d", "false")]))), 1);
+    }
+
+    #[test]
+    fn a_log_in_a_dialog_is_trimmed() {
+        let mut v = view([dialog("d", "t", [log("out", [])])]);
+        if let Node::Log { lines, .. } = &mut v.items[0].items_mut().unwrap()[0] {
+            *lines = vec!["x".into(); 10_005];
+        }
+        trim_logs(&mut v);
+        let Node::Log { lines, .. } = &v.items[0].items()[0] else { unreachable!() };
+        assert_eq!(lines.len(), 10_000);
     }
 
     #[test]
