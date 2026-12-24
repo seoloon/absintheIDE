@@ -57,13 +57,13 @@ fn parent<'a>(mut items: &'a mut Vec<Node>, at: &[usize]) -> Option<(&'a mut Vec
     Some((items, *last))
 }
 
-/// The first element `id` that rows, items or lines can be added to.
-fn growing<'a>(items: &'a mut [Node], id: &str) -> Option<&'a mut Node> {
+/// The first element `id` that rows, items or lines can be added to, and how many elements it is within.
+fn growing<'a>(items: &'a mut [Node], id: &str, above: usize) -> Option<(&'a mut Node, usize)> {
     for n in items {
         if matches!(&*n, Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } | Node::Virtual { id: i, .. } if i == id) {
-            return Some(n);
+            return Some((n, above));
         }
-        if let Some(found) = n.items_mut().and_then(|items| growing(items, id)) {
+        if let Some(found) = n.items_mut().and_then(|items| growing(items, id, above + 1)) {
             return Some(found);
         }
     }
@@ -117,8 +117,9 @@ pub fn apply(view: &mut View, patch: &Patch) -> Result<(), &'static str> {
                 items.remove(i);
             }
             Op::Append { id, lines, rows, items, nodes } => {
-                let target = growing(&mut view.items, id).ok_or("append: id")?;
-                if nodes.iter().any(|n| depth(n) > MAX_DEPTH) {
+                let (target, above) = growing(&mut view.items, id, 0).ok_or("append: id")?;
+                // Where they land, not on their own: a list appended to can itself have just been appended.
+                if nodes.iter().any(|n| above + 1 + depth(n) > MAX_DEPTH + 2) {
                     return Err("patch: nested too deep");
                 }
                 let given = [!lines.is_empty(), !rows.is_empty(), !items.is_empty(), !nodes.is_empty()];
@@ -514,6 +515,15 @@ mod tests {
         let deep = (0..20).fold(text("x"), |n, _| column([n]));
         let op = Op::Append { id: "v".into(), lines: Vec::new(), rows: Vec::new(), items: Vec::new(), nodes: vec![deep] };
         assert!(apply(&mut v, &patch(vec![op])).is_err());
+    }
+
+    #[test]
+    fn chained_appends_cannot_nest_without_end() {
+        let mut v = view([virtual_list("v0", 28., [])]);
+        v.rev = Some(1);
+        // Each list goes into the one the last operation added: every node alone is shallow.
+        let ops = (0..1_000).map(|i| Op::Append { id: format!("v{i}"), lines: Vec::new(), rows: Vec::new(), items: Vec::new(), nodes: vec![virtual_list(format!("v{}", i + 1), 28., [])] });
+        assert_eq!(apply(&mut v, &patch(ops.collect())), Err("patch: nested too deep"));
     }
 
     #[test]
