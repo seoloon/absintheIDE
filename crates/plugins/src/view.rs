@@ -6,7 +6,7 @@ use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub use absinthe_plugin_ui::{apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+pub use absinthe_plugin_ui::{MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
 use sha2::{Digest, Sha256};
 
 /// Past this many rows, a list, a table or a tree only builds those in sight (the app draws it so).
@@ -17,7 +17,6 @@ const MAX_DRAWN: usize = 5_000;
 const MAX_NODES: usize = 50_000;
 /// What a long element or a log counts as drawn: the rows in sight.
 const IN_SIGHT: usize = 50;
-const MAX_DEPTH: usize = 16;
 /// The view's JSON, pictures included.
 const MAX_BYTES: usize = 4 << 20;
 const MAX_CANVAS: f32 = 8_000.;
@@ -173,6 +172,23 @@ fn bounded(nodes: &[Node]) -> Result<(), String> {
     Ok(())
 }
 
+/// The length of `value` as JSON, without writing it.
+fn json_len(value: &impl serde::Serialize) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    let _ = serde_json::to_writer(&mut count, value);
+    count.0
+}
+
 /// What a message of a plugin makes of the panel's view.
 pub struct Received {
     pub view: View,
@@ -205,6 +221,16 @@ pub fn receive(current: &View, json: &str) -> Result<Received, Refused> {
     let mut view = current.clone();
     apply(&mut view, &patch).map_err(|e| refused(&e))?;
     bounded(&view.items).map_err(Refused::Resync)?;
+    // Updates one after the other must not build what no message could carry; the logs have their own budget.
+    let mut logs = 0;
+    walk(&view.items, &mut |n| {
+        if let Node::Log { lines, .. } = n {
+            logs += json_len(lines);
+        }
+    });
+    if json_len(&view) - logs > MAX_BYTES {
+        return Err(Refused::Resync(tr!("rs.plugins.view.too_many_elements").into()));
+    }
     let brought = patch.patch.into_iter().filter_map(|op| match op {
         Op::Replace { node, .. } | Op::Insert { node, .. } => Some(node),
         _ => None,
@@ -314,6 +340,24 @@ mod tests {
         let items = (0..50_001).map(|i| format!(r#"{{"id":"{i}","label":""}}"#)).collect::<Vec<_>>().join(",");
         let patch = format!(r#"{{"base":1,"rev":2,"patch":[{{"op":"append","id":"l","items":[{items}]}}]}}"#);
         assert!(matches!(receive(&view, &patch), Err(Refused::Resync(_))));
+    }
+
+    #[test]
+    fn updates_cannot_grow_a_view_past_a_message() {
+        let mut view = shown(r#"{"rev":1,"items":[{"type":"column","items":[]},{"type":"log","id":"l"}]}"#);
+        let text = "x".repeat(1 << 20);
+        let refused = (0..10).position(|i| {
+            let patch = format!(r#"{{"base":{},"rev":{},"patch":[{{"op":"insert","at":[0,0],"node":{{"type":"text","text":"{text}"}}}}]}}"#, i + 1, i + 2);
+            receive(&view, &patch).map(|r| view = r.view).is_err()
+        });
+        assert_eq!(refused, Some(3));
+        // A log's lines have their own budget: control characters that weigh six times more as JSON pass.
+        let line = r"".repeat(200_000);
+        for i in 0..6 {
+            let rev = view.rev.unwrap();
+            let patch = format!(r#"{{"base":{rev},"rev":{},"patch":[{{"op":"append","id":"l","lines":["{line}{i}"]}}]}}"#, rev + 1);
+            view = receive(&view, &patch).ok().expect("logs").view;
+        }
     }
 
     #[test]

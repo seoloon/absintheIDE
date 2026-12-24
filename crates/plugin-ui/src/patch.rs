@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Event, Item, Node, TableRow, View};
 
+/// How deep elements may be nested.
+pub const MAX_DEPTH: usize = 16;
 /// A log keeps its last lines, this many at most.
 const LOG_LINES: usize = 10_000;
 /// The lines and the text all the logs of a view keep, shared between them.
@@ -70,12 +72,23 @@ fn growing<'a>(items: &'a mut [Node], id: &str) -> Option<&'a mut Node> {
     None
 }
 
+/// Levels of elements, this one included.
+fn depth(node: &Node) -> usize {
+    1 + children(node).iter().map(depth).max().unwrap_or(0)
+}
+
 /// `patch` onto `view`. On an error the view is half changed: apply to a copy.
 pub fn apply(view: &mut View, patch: &Patch) -> Result<(), &'static str> {
     if view.rev != Some(patch.base) {
         return Err("patch: base is not the view's rev");
     }
     for op in &patch.patch {
+        // Before it goes in: a tree nested without end would exhaust the stack of whatever walks it.
+        if let Op::Replace { at, node } | Op::Insert { at, node } = op
+            && at.len() + depth(node) > MAX_DEPTH + 2
+        {
+            return Err("patch: nested too deep");
+        }
         match op {
             Op::Replace { at, node } => {
                 let (items, i) = parent(&mut view.items, at).ok_or("replace: at")?;
@@ -337,6 +350,20 @@ mod tests {
         trim_logs(&mut v);
         let Node::Log { lines, .. } = &v.items[0] else { unreachable!() };
         assert_eq!(lines.len(), 400);
+    }
+
+    #[test]
+    fn inserts_cannot_nest_without_end() {
+        let mut v = view([column([])]);
+        v.rev = Some(1);
+        let mut at = vec![0, 0];
+        let refused = (0..1_000).any(|_| {
+            let op = Op::Insert { at: at.clone(), node: column([]) };
+            at.push(0);
+            let ok = apply(&mut v, &Patch { base: 1, rev: 1, patch: vec![op] }).is_ok();
+            !ok
+        });
+        assert!(refused && at.len() <= 20, "{}", at.len());
     }
 
     fn event(name: &str, values: &[(&str, &str)]) -> Event {
