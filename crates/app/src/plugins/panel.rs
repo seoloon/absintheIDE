@@ -42,6 +42,11 @@ pub struct PluginPanel {
     pub plugin: String,
     pub panel: String,
     title: String,
+    /// The extension's name, on its dialogs.
+    pub(super) name: String,
+    /// The dialog or popover with the keyboard, and where it was.
+    pub(super) floating: Option<(String, Option<FocusHandle>)>,
+    pub(super) float_focus: FocusHandle,
     pub(super) view: View,
     /// Why the last answer could not be shown, or the call failed.
     error: Option<String>,
@@ -79,6 +84,17 @@ pub(super) fn hash(data: &str) -> u64 {
     let mut h = DefaultHasher::new();
     data.hash(&mut h);
     h.finish()
+}
+
+/// Forgets the popovers and dialogs the view no longer has.
+fn prune_shown(items: &[Node], shown: &mut BTreeMap<String, String>) {
+    let mut has = HashSet::new();
+    view::walk(items, &mut |n| {
+        if let Node::Popover { id, .. } | Node::Dialog { id, .. } = n {
+            has.insert(id);
+        }
+    });
+    shown.retain(|id, _| has.contains(id));
 }
 
 /// The log `id` stays at its end as lines arrive, unless the user scrolled up.
@@ -140,7 +156,11 @@ fn frames<'a>(decoder: impl ImageDecoder + AnimationDecoder<'a>, budget: u64) ->
 
 impl PluginPanel {
     pub fn new(project: Project, window_id: u64, plugin: String, panel: String, title: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name = project.shell().plugin_store().list().into_iter().find(|i| i.manifest.id == plugin).map_or_else(|| plugin.clone(), |i| i.manifest.name);
         let mut this = Self {
+            name,
+            floating: None,
+            float_focus: cx.focus_handle(),
             project,
             window_id,
             plugin,
@@ -313,6 +333,10 @@ impl PluginPanel {
             Node::Canvas { id, .. } => {
                 self.canvases.entry(id.clone()).or_default();
             }
+            // Where its button is: a press there is not « outside ».
+            Node::Popover { id, .. } => {
+                self.canvases.entry(format!("popover:{id}")).or_default();
+            }
             Node::Image { data, format, .. } => {
                 let key = hash(data);
                 let known = self.images.get(&key).cloned();
@@ -332,6 +356,7 @@ impl PluginPanel {
             }
             _ => {}
         });
+        prune_shown(&view.items, &mut self.shown);
         (self.images, self.trees) = (images, shown_trees(&view.items));
         (self.view, self.error) = (view, None);
         cx.notify();
@@ -444,6 +469,12 @@ impl BasePanel for PluginPanel {
         "plugin"
     }
 
+    fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !active {
+            self.close_floating(window, cx);
+        }
+    }
+
     fn dump(&self, _: &App) -> PanelState {
         PanelState { panel_name: "plugin".into(), children: Vec::new(), info: PanelInfo::Panel(serde_json::json!({ "plugin": self.plugin, "panel": self.panel, "title": self.title })) }
     }
@@ -465,12 +496,17 @@ impl Render for PluginPanel {
             self.send(Event::new("open", ""), window, cx);
         }
         self.declared = declared;
+        if !declared {
+            self.shown.clear();
+        }
+        self.focus_floating(window, cx);
         // What one frame costs (building, layout, paint), asked for with `ABSINTHE_PANEL_TIMING`: painted last, so after all.
         let timing = std::env::var_os("ABSINTHE_PANEL_TIMING").map(|_| {
             let (start, panel) = (std::time::Instant::now(), self.panel.clone());
             gpui_kit::canvas(|_, _, _| (), move |_, _, _, _| tracing::info!("panel {panel}: frame {:?}", start.elapsed())).absolute().size_0()
         });
         let content = if declared { Some(self.draw(cx)) } else { None };
+        let dialog = if declared { self.dialog(window, cx) } else { None };
         gpui_kit::component::v_flex()
             .size_full()
             .track_focus(&self.focus)
@@ -480,6 +516,7 @@ impl Render for PluginPanel {
             .children(self.error.clone().filter(|_| declared).map(|e| div().px_4().pt_2().text_size(px(12.)).text_color(theme.danger).child(e)))
             // The view is the plugin's: whatever it positions or shifts stays inside the panel.
             .children(content.map(|c| gpui_kit::component::v_flex().relative().flex_1().min_h_0().overflow_hidden().child(c)))
+            .children(dialog)
             .children(timing)
     }
 }
@@ -492,6 +529,14 @@ mod tests {
 
     fn b64(bytes: &[u8]) -> String {
         base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+
+    #[test]
+    fn only_known_floating_states_are_kept() {
+        let view = super::view::parse(r#"{"items":[{"type":"collapsible","id":"c","title":"C","items":[{"type":"popover","id":"p","trigger":{"type":"button","id":"b"},"items":[]}]}]}"#).unwrap();
+        let mut shown = ["p", "c", "gone"].map(|id| (id.to_string(), "true".to_string())).into();
+        super::prune_shown(&view.items, &mut shown);
+        assert_eq!(shown.keys().collect::<Vec<_>>(), ["p"]);
     }
 
     #[test]

@@ -1531,6 +1531,7 @@
   "rs.app.plugins.not_a_number": "A number is expected",
   "rs.app.plugins.too_many_status_items": "{n} status bar items at most",
   "rs.app.plugins.no_project": "no project",
+  "rs.app.plugins.dialog_from": "Extension: {name}",
   "rs.app.plugins.open": "Open",
   "rs.app.plugins.open_link": "Open this link from a plugin?",
   "rs.app.plugins.permission_removed_run": "permission removed: run {program}",

@@ -90,7 +90,7 @@ pub(super) fn element_key(path: &[usize], id: Option<&str>) -> SharedString {
 }
 
 /// The element of the view at `path`.
-fn found<'a>(items: &'a [Node], path: &[usize]) -> Option<&'a Node> {
+pub(super) fn found<'a>(items: &'a [Node], path: &[usize]) -> Option<&'a Node> {
     let (first, rest) = path.split_first()?;
     let node = items.get(*first)?;
     if rest.is_empty() {
@@ -325,7 +325,7 @@ impl PluginPanel {
         styled(root, &style, cx).children(nodes).into_any_element()
     }
 
-    fn nodes(&self, items: &[Node], path: &[usize], in_row: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn nodes(&self, items: &[Node], path: &[usize], in_row: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         items.iter().enumerate().map(|(i, n)| self.node(n, &child(path, i), in_row, cx)).collect()
     }
 
@@ -478,13 +478,26 @@ impl PluginPanel {
                 let (me, id, entries) = (cx.entity().downgrade(), id.clone(), entries.clone());
                 menu::dropdown(self.pressable(trigger, key, cx), false, move |_, _| menu_entries(&entries, &id, &me)).into_any_element()
             }
-            Node::Popover { .. } | Node::Dialog { .. } | Node::Virtual { .. } => div().into_any_element(),
+            Node::Popover { .. } => self.popover(n, path, key, cx),
+            // The dialog itself is drawn over the window (`float`); here only its button, when it has one.
+            Node::Dialog { id, trigger, change, .. } => match trigger {
+                Some(trigger) => {
+                    let (id, change) = (id.clone(), *change);
+                    div().flex().flex_shrink_0().child(self.pressable(trigger, key, cx).on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.toggle(&id, true, true, change, window, cx);
+                    })))
+                    .into_any_element()
+                }
+                None => div().into_any_element(),
+            },
+            Node::Virtual { .. } => div().into_any_element(),
             Node::Separator => rule_h(0., cx).w_full().into_any_element(),
         }
     }
 
     /// The look of a button, without what a click does: the triggers of menus, popovers and dialogs take it too.
-    fn pressable(&self, n: &Node, key: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn pressable(&self, n: &Node, key: SharedString, cx: &mut Context<Self>) -> Stateful<Div> {
         let Node::Button { label, primary, danger, ghost, icon: name, tooltip, .. } = n else { return div().id(ElementId::Name(key)) };
         let theme = cx.theme();
         let (variant, tint) = if *primary {

@@ -10,6 +10,7 @@ use gpui_kit::*;
 use crate::keymap;
 
 mod draw;
+mod float;
 mod panel;
 pub(crate) use draw::{markdown, open_link};
 pub(crate) use panel::picture;

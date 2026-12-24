@@ -320,7 +320,7 @@ impl Menu {
     }
 
     /// The menu's box: `rounded-lg border border-border bg-surface p-1 shadow-float`.
-    fn panel(cx: &App) -> Div {
+    pub fn panel(cx: &App) -> Div {
         let theme = cx.theme();
         v_flex()
             .occlude()
@@ -397,6 +397,11 @@ pub fn show(items: Vec<Entry>, at: Point<Pixels>, end: bool, window: &mut Window
     let dismiss = cx.subscribe(&menu, |_, _: &DismissEvent, cx| close(cx));
     cx.default_global::<Layer>().0 = Some(Shown { window: window.window_handle(), at, end, menu, back, size: Default::default(), _dismiss: dismiss });
     cx.refresh_windows();
+}
+
+/// Whether a menu or a drop-down is open in this window.
+pub fn is_open(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Layer>().and_then(|l| l.0.as_ref()).is_some_and(|s| s.window == window.window_handle())
 }
 
 pub fn close(cx: &mut App) {

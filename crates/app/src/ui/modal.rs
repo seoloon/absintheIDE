@@ -10,6 +10,12 @@ use crate::ui::icon;
 
 actions!(modal, [Close]);
 
+/// The modal's box, `width` wide: what a dialog drawn elsewhere (a plugin's) takes too.
+pub fn surface(width: Pixels, cx: &App) -> Div {
+    let theme = cx.theme();
+    div().relative().w(width).rounded(theme.radius_lg).border_1().border_color(theme.border).bg(theme.background).shadow(style::tokens(cx).shadow_float())
+}
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", Close, Some("AbModal"))]);
 }
@@ -91,21 +97,14 @@ pub fn overlay(window: &Window, cx: &App) -> Option<impl IntoElement + use<>> {
         .child(icon(IconName::X, 15.))
         .on_click(|_, window, cx| close(window, cx));
     let entering = o.view.entity_id().as_u64();
-    let panel = div()
+    let panel = surface(width, cx)
         .id("modal")
         .key_context("AbModal")
         .track_focus(&o.focus)
         .on_action(|_: &Close, window, cx| close(window, cx))
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .relative()
-        .w(width)
-        .rounded(theme.radius_lg)
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background)
         .p(px(o.padding))
-        .shadow(style::tokens(cx).shadow_float())
         .child(o.view.clone())
         .when(o.cross, |s| s.child(close_button));
     let panel = crate::ui::entrance(panel, ElementId::NamedInteger("modal-in".into(), entering), 200, 4.);
