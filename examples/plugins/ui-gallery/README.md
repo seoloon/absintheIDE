@@ -1,5 +1,5 @@
 # UI gallery
 
-Every element a plugin panel can show, next to its code: components, data views, and the free layout with its canvas.
+Every element a plugin panel can show, next to its code: components, data views, the free layout with its canvas, a console and a large table sent as partial updates.
 
 For plugin authors: read `src/lib.rs` with the panel open.

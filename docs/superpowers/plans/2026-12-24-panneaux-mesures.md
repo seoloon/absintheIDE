@@ -11,3 +11,14 @@ mise en page et peinture d'une image (chrono pris à la peinture, sans l'attente
 | `parse` + vérification (68 Kio, test `bench_views`) | 0,9 ms | inchangé |
 
 Le premier relevé (23 à 55 ms, pris à l'image suivante) comptait l'attente de l'écran ; il est remplacé par celui-ci.
+
+## Après les mises à jour partielles (`ui-gallery`, onglet « Large » : console et table de 2 500 × 4)
+
+| | |
+|---|---|
+| Image après un clic (un texte change) | 0,6 à 2,1 ms |
+| Traitement d'une mise à jour d'un texte à côté de 10 000 cellules (`bench_views`) | 0,6 ms |
+| Objectif de la conception (16 ms côté application) | tenu |
+
+Non mesuré : le temps passé dans l'extension à reconstruire sa vue et à calculer la différence ; la console à 1 000
+lignes par seconde en continu (essayée par paquets de 1 000 lignes au clic).

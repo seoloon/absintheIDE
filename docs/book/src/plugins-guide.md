@@ -754,7 +754,7 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
 
 `examples/plugins/ui-gallery` shows every element next to its code; `examples/plugins/notes-panel` is a real tool.
 Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text`, `code`, `input`, `button`, `list`,
-`row` and `separator`.
+`row` and `separator`. Partial updates, `log` and `fill` need `api = "^1.3"`.
 
 ### How it works
 
@@ -783,6 +783,7 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 | `list` | `id`, `selected`, `items`: `[{ "id", "label", "detail", "icon", "menu": ["…"] }]` | `select`, `menu` |
 | `table` | `id`, `columns`, `rows`: `[{ "id", "cells" }]`, `selected` | `select` |
 | `tree` | `id`, `items`: `[{ "id", "label", "icon", "open", "children" }]`, `selected` | `select`; answer with `open` changed to fold or unfold |
+| `log` | `id`, `lines`, `follow` (true by default), `fill` | |
 | `progress` | `value` (0 to 100) | |
 | `badge` | `text`, `color` | |
 | `icon` | `name` (a [Tabler icon](https://tabler.io/icons)), `size`, `color` | |
@@ -790,6 +791,11 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 | `split` | `id`, `items` (side by side, resizable), `vertical`, `sizes` | |
 | `row`, `column` | `items` | |
 | `spacer`, `separator` | | |
+
+Up to 200 rows a `list`, `table` or `tree` is as tall as its content. Past that it scrolls by itself, 400 px high, or
+over the height left with `fill: true`, and only the rows in sight are built. A `log` always scrolls by itself: it
+keeps its last 10,000 lines (40,000 and 4 MiB for all the logs of a view) and stays at the end as lines arrive, unless
+`follow` is false or the user scrolled up. A line too long for the panel is cut.
 
 The `tabs` element is the bar only: show the content of the chosen tab yourself (`values[id]`, the first option until
 one is chosen).
@@ -832,6 +838,41 @@ A `canvas` (`width`, `height`, `shapes`) draws from its top left corner: `rect` 
 `y`, `text`, `color`, `size`). With `pointer: true` it sends `pointer` events: `item` is `down`, `move` (while pressed)
 or `up`, with `x` and `y`.
 
+### Partial updates
+
+Sending the whole view for every change is fine for a form, not for a large table or a console. In Rust, keep one
+`Panel` per panel and let it send what changed:
+
+```rust
+static PANEL: std::sync::Mutex<Panel> = std::sync::Mutex::new(Panel::new());
+
+fn on_panel_message(_panel: String, message: String) -> Option<String> {
+    let event = Event::parse(&message)?;
+    // Build the whole view as before: a whole one goes at `open`, then only the differences.
+    Some(PANEL.lock().unwrap().answer(view_of(&event), &event))
+}
+```
+
+`panel.update(view)` does the same for `post_to_panel`, and `panel.append("console", lines)` adds lines to a log
+without building the view again. Elements are compared rank by rank: one inserted in the middle of a column sends the
+following ones again.
+
+In another language, give the whole view a `rev` number, then send updates naming the `rev` they change (`base`) and
+the one they make:
+
+```json
+{"base":7,"rev":8,"patch":[
+  {"op":"replace","at":[0,2],"node":{"type":"text","text":"Ready"}},
+  {"op":"insert","at":[1,0],"node":{"type":"separator"}},
+  {"op":"remove","at":[3]},
+  {"op":"append","id":"console","lines":["done"]}
+]}
+```
+
+`at` holds the ranks from the root, through `div`, `row`, `column` and `split`; operations apply one after the other.
+`append` takes `lines` for a `log`, `rows` for a `table`, `items` for a `list`. An update whose `base` is not the shown
+`rev`, or that does not fit, changes nothing: the panel sends `open` again, and you answer with a whole view.
+
 ### Events
 
 ```json
@@ -846,9 +887,10 @@ keep data per project. In Rust, `Event::parse`, `event.is("click", "new")`, `eve
 ### Limits
 
 A view is refused (the panel shows one error line, the plugin's log says why) when it holds an unknown element or
-field, more than 5,000 elements (list items, cells, options and points count), more than 16 levels, more than 4 MiB, or
-a box that sends events without an `id`. Each answer is a whole new view computed by your code: fine for tools, forms
-and dashboards; not for games or smooth animation.
+field, more than 5,000 elements drawn at once (list items, table cells, options and points count; a long list, table,
+tree or log counts 50), more than 50,000 with the rows of the long ones, more than 16 levels, more than 4 MiB (the logs
+apart, which have their own budget), two trees with one `id`, or a box that sends events without an `id`. Every change
+goes through your code: fine for tools, consoles and dashboards; not for games or smooth animation.
 
 ### A to-do list
 

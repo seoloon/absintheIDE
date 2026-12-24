@@ -1,9 +1,16 @@
 //! Every panel element, one tab per family. Read it next to the panel.
 wit_bindgen::generate!({ world: "plugin", path: "../../../crates/plugins/wit" });
 
+use std::sync::Mutex;
+
 use absinthe_plugin_ui::*;
 
 struct Gallery;
+
+/// What was sent last: the next answer is only what changed.
+static PANEL: Mutex<Panel> = Mutex::new(Panel::new());
+/// The console's lines, to build the whole view again when asked.
+static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn components(e: &Event) -> Vec<Node> {
     vec![
@@ -41,6 +48,19 @@ fn data() -> Vec<Node> {
         heading("Text"),
         markdown("**Markdown** with `code` and\n\n- a list\n- another line"),
         code("fn main() {\n    println!(\"colored\");\n}").language("rust"),
+    ]
+}
+
+/// A console and a large table: only the rows in sight are drawn, only what changes is sent.
+fn large(clicks: u32) -> Vec<Node> {
+    let lines = LINES.lock().unwrap();
+    let rows = (0..2500).map(|i| TableRow { id: i.to_string(), cells: vec![format!("row {i}"), "a".into(), "b".into(), "c".into()] });
+    vec![
+        heading("Console"),
+        row([button("add", "Add 1,000 lines").primary(), button("count", format!("Clicked {clicks} times"))]),
+        log("console", lines.iter().map(String::as_str)),
+        heading("2,500 rows"),
+        table("large", ["Name", "A", "B", "C"], rows),
     ]
 }
 
@@ -102,13 +122,24 @@ impl Guest for Gallery {
             clicks += 1;
             let _ = host::storage_set("clicks", Some(&clicks.to_string()));
         }
+        let mut panel = PANEL.lock().unwrap();
+        if e.is("click", "add") {
+            let mut lines = LINES.lock().unwrap();
+            let from = lines.last().and_then(|l| l.split(' ').nth(1)?.parse().ok()).map_or(0, |n: u32| n + 1);
+            let added: Vec<String> = (from..from + 1000).map(|n| format!("line {n} of the console")).collect();
+            lines.extend_from_slice(&added);
+            let over = lines.len().saturating_sub(10_000);
+            lines.drain(..over);
+            return Some(panel.append("console", added));
+        }
         let body = match e.value("tab") {
+            "large" => large(clicks),
             "data" => data(),
             "free" => free(&e, clicks),
             _ => components(&e),
         };
-        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout")]);
-        Some(view([tabs].into_iter().chain(body)).to_json())
+        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large")]);
+        Some(panel.answer(view([tabs].into_iter().chain(body)), &e))
     }
 }
 

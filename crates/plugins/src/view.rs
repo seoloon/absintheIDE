@@ -277,6 +277,18 @@ mod tests {
             parse(&json).unwrap();
         }
         eprintln!("parse+check, {} KiB: {:?}", json.len() / 1024, start.elapsed() / 50);
+
+        // One text changed beside 10,000 cells, as the IDE receives it.
+        let large = json.replacen(r#""items""#, r#""rev":1,"items""#, 1).replace("1_200", "");
+        let cells: Vec<_> = (0..2_500).map(|i| format!(r#"{{"id":"{i}","cells":["row {i}","a","b","c"]}}"#)).collect();
+        let large = format!("{}{}]}}]}}", &large[..large.find(r#""rows":["#).unwrap() + 8], cells.join(","));
+        let current = receive(&View::default(), &large).unwrap().view;
+        let patch = r#"{"base":1,"rev":2,"patch":[{"op":"replace","at":[0],"node":{"type":"text","text":"u"}}]}"#;
+        let start = std::time::Instant::now();
+        for _ in 0..50 {
+            receive(&current, patch).unwrap();
+        }
+        eprintln!("patch on 10,000 cells: {:?}", start.elapsed() / 50);
     }
 
     #[test]
