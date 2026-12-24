@@ -119,6 +119,9 @@ pub fn table<'a>(id: impl Into<String>, columns: impl IntoIterator<Item = &'a st
 pub fn tree(id: impl Into<String>, items: impl IntoIterator<Item = TreeItem>) -> Node {
     Node::Tree { id: id.into(), items: items.into_iter().collect(), selected: None, fill: false }
 }
+pub fn log<'a>(id: impl Into<String>, lines: impl IntoIterator<Item = &'a str>) -> Node {
+    Node::Log { id: id.into(), lines: lines.into_iter().map(Into::into).collect(), follow: true, fill: false }
+}
 pub fn progress(value: f32) -> Node {
     Node::Progress { value }
 }
@@ -183,7 +186,7 @@ impl Node {
         self
     }
     pub fn fill(mut self) -> Self {
-        if let Node::Input { fill, .. } | Node::List { fill, .. } | Node::Table { fill, .. } | Node::Tree { fill, .. } = &mut self {
+        if let Node::Input { fill, .. } | Node::List { fill, .. } | Node::Table { fill, .. } | Node::Tree { fill, .. } | Node::Log { fill, .. } = &mut self {
             *fill = true;
         }
         self

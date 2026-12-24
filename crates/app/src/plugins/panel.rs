@@ -259,6 +259,16 @@ impl PluginPanel {
             Node::List { id, .. } | Node::Table { id, .. } => {
                 self.scrolls.entry(id.clone()).or_default();
             }
+            Node::Log { id, lines, follow, .. } => {
+                let scroll = self.scrolls.entry(id.clone()).or_default();
+                let at_end = {
+                    let handle = scroll.0.borrow().base_handle.clone();
+                    -handle.offset().y >= handle.max_offset().y - px(2.)
+                };
+                if *follow && at_end && !lines.is_empty() {
+                    scroll.scroll_to_item(lines.len() - 1, ScrollStrategy::Bottom);
+                }
+            }
             Node::Tree { id, items, .. } => {
                 self.scrolls.entry(id.clone()).or_default();
                 trees.insert(id.clone(), flatten(items));

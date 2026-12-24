@@ -6,10 +6,14 @@ use absinthe_i18n::tr;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub use absinthe_plugin_ui::{Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+pub use absinthe_plugin_ui::{apply, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
 use sha2::{Digest, Sha256};
 
-/// Elements, list and table entries, options and shapes of one view.
+/// Past this many rows, a list, a table or a tree only builds those in sight (the app draws it so).
+pub const LONG: usize = 200;
+/// Elements, list and table entries, options and shapes of one view that are drawn whole.
+const MAX_DRAWN: usize = 5_000;
+/// The same with the entries and cells of the long lists, tables and trees.
 const MAX_NODES: usize = 50_000;
 const MAX_DEPTH: usize = 16;
 /// The view's JSON, pictures included.
@@ -94,21 +98,31 @@ fn tree_size(items: &[TreeItem], depth: usize) -> Result<usize, String> {
     items.iter().try_fold(0, |total, i| Ok(total + 1 + tree_size(&i.children, depth + 1)?))
 }
 
-fn check(nodes: &[Node], depth: usize, total: &mut usize) -> Result<(), String> {
+fn check(nodes: &[Node], depth: usize, total: &mut usize, drawn: &mut usize) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(tr!("rs.plugins.view.too_deep").into());
     }
     let bad = |what: &str| Err(tr!("rs.plugins.view.invalid_view", e = what));
     for n in nodes {
-        *total += 1 + match n {
-            Node::List { items, .. } => items.len(),
-            Node::Table { columns, rows, .. } => columns.len() + rows.iter().map(|r| 1 + r.cells.len()).sum::<usize>(),
-            Node::Tree { items, .. } => tree_size(items, depth)?,
-            Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } => options.len(),
-            Node::Canvas { shapes, .. } => shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum(),
-            _ => 0,
+        // What it holds, and whether only the rows in sight are built.
+        let (held, long) = match n {
+            Node::List { items, .. } => (items.len(), items.len() > LONG),
+            // Every row draws every column, the cells it left out too.
+            Node::Table { columns, rows, .. } => {
+                let cells: usize = rows.iter().map(|r| 1 + r.cells.len().max(columns.len())).sum();
+                (columns.len() + cells, rows.len() > LONG)
+            }
+            Node::Tree { items, .. } => {
+                let held = tree_size(items, depth)?;
+                (held, held > LONG)
+            }
+            Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } => (options.len(), false),
+            Node::Canvas { shapes, .. } => (shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum(), false),
+            _ => (0, false),
         };
-        if *total > MAX_NODES {
+        *total = total.saturating_add(1 + held);
+        *drawn = drawn.saturating_add(1 + if long { 0 } else { held });
+        if *total > MAX_NODES || *drawn > MAX_DRAWN {
             return Err(tr!("rs.plugins.view.too_many_elements").into());
         }
         match n {
@@ -118,7 +132,7 @@ fn check(nodes: &[Node], depth: usize, total: &mut usize) -> Result<(), String> 
             Node::Div(d) if d.id.is_none() && (d.click || d.drop || !d.keys.is_empty() || !d.menu.is_empty()) => return bad("div: id"),
             _ => {}
         }
-        check(inside(n), depth + 1, total)?;
+        check(inside(n), depth + 1, total, drawn)?;
     }
     Ok(())
 }
@@ -127,8 +141,9 @@ pub fn parse(json: &str) -> Result<View, String> {
     if json.len() > MAX_BYTES {
         return Err(tr!("rs.plugins.view.too_many_elements").into());
     }
-    let view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
-    check(&view.items, 0, &mut 0)?;
+    let mut view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
+    trim_logs(&mut view);
+    check(&view.items, 0, &mut 0, &mut 0)?;
     Ok(view)
 }
 
@@ -244,7 +259,12 @@ mod tests {
         assert!(parse(&format!(r#"{{"items":[{deep}]}}"#)).is_err(), "rows nested without end");
         let many = vec![r#"{"type":"separator"}"#; 50_001].join(",");
         assert!(parse(&format!(r#"{{"items":[{many}]}}"#)).is_err());
-        let large = vec![r#"{"type":"separator"}"#; 40_000].join(",");
-        assert!(parse(&format!(r#"{{"items":[{large}]}}"#)).is_ok());
+        // Only the rows of a long list, table or tree are built as they come in sight: the rest keeps the low limit.
+        let rows = |n: usize| (0..n).map(|i| format!(r#"{{"id":"{i}","cells":[]}}"#)).collect::<Vec<_>>().join(",");
+        let table = |columns: usize, n: usize| format!(r#"{{"items":[{{"type":"table","id":"t","columns":[{}],"rows":[{}]}}]}}"#, vec![r#""c""#; columns].join(","), rows(n));
+        assert!(parse(&table(2, 10_000)).is_ok());
+        assert!(parse(&table(2, 30_000)).is_err());
+        assert!(parse(&table(2_000, 2_000)).is_err(), "empty cells are drawn too");
+        assert!(parse(&table(60, 100)).is_err(), "a short table is drawn whole");
     }
 }

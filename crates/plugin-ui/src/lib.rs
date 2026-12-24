@@ -22,6 +22,14 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// A panel's content. `style` styles the panel itself (default: a column, 16 px of padding, 12 px apart, scrolling).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +37,9 @@ pub struct View {
     pub items: Vec<Node>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
+    /// What partial updates ([`Patch`]) name as their base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev: Option<u64>,
 }
 
 impl View {
@@ -38,7 +49,7 @@ impl View {
 }
 
 pub fn view(items: impl IntoIterator<Item = Node>) -> View {
-    View { items: items.into_iter().collect(), style: None }
+    View { items: items.into_iter().collect(), style: None, rev: None }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -114,6 +125,17 @@ pub enum Node {
     Tree { id: String, items: Vec<TreeItem>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String>, #[serde(default, skip_serializing_if = "is_false")] fill: bool },
     /// From 0 to 100.
     Progress { value: f32 },
+    /// Lines in a fixed font, only those in sight built. `follow` (the default): it stays at the end as lines arrive,
+    /// until the user scrolls up. `fill`: the height left instead of 400 px. The last 10,000 lines are kept.
+    Log {
+        id: String,
+        #[serde(default)]
+        lines: Vec<String>,
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        follow: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        fill: bool,
+    },
     Badge { text: String, #[serde(default, skip_serializing_if = "Option::is_none")] color: Option<String> },
     /// A Tabler icon of the IDE, by name.
     Icon {
@@ -291,6 +313,8 @@ impl Event {
 
 mod build;
 pub use build::*;
+mod patch;
+pub use patch::*;
 
 #[cfg(test)]
 mod tests {

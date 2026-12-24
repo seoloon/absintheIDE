@@ -3,7 +3,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use absinthe_plugins::view::{Choice, Div as Boxed, Event, Item, Length, Node, Shape, Style, TreeItem};
+use absinthe_plugins::view::{LONG, Choice, Div as Boxed, Event, Item, Length, Node, Shape, Style, TreeItem};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::checkbox::Checkbox;
@@ -34,9 +34,7 @@ impl Render for Carried {
     }
 }
 
-/// Past this, a list, a table or a tree scrolls by itself and only builds the rows in sight.
-const LONG: usize = 200;
-
+/// Past [`LONG`] rows, a list, a table or a tree scrolls by itself and only builds the rows in sight.
 pub(super) fn scrolls(rows: usize) -> bool {
     rows > LONG
 }
@@ -375,6 +373,20 @@ impl PluginPanel {
                     v_flex().w_full().children((0..count).map(|i| self.row(n, i, false, cx))).into_any_element()
                 }
             }
+            // Always its own rows: a console starts empty and fills.
+            Node::Log { id, lines, fill, .. } => div()
+                .w_full()
+                .map(|d| if *fill { d.flex_1().min_h(px(200.)).flex().flex_col() } else { d.flex_shrink_0() })
+                .rounded(px(6.))
+                .border_1()
+                .border_color(theme.border)
+                .bg(crate::style::tokens(cx).surface_raised)
+                .px_2()
+                .font_family("JetBrains Mono")
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .child(self.long(id, path, lines.len(), *fill, cx))
+                .into_any_element(),
             Node::Progress { value } => Progress::new(ElementId::Name(key)).value(value.clamp(0., 100.)).into_any_element(),
             Node::Badge { text, color: c } => {
                 let tint = c.as_deref().and_then(|c| color(c, cx)).unwrap_or(theme.primary);
@@ -599,6 +611,8 @@ impl PluginPanel {
                     .on_click(cx.listener(move |this, _, window, cx| this.pick(&tree, &item, window, cx)))
                     .into_any_element()
             }),
+            // shortcut: a line too long is cut; no sideways scrolling.
+            Node::Log { lines, .. } => div().h(px(18.)).w_full().whitespace_nowrap().overflow_hidden().child(lines.get(i).cloned().unwrap_or_default()).into_any_element(),
             _ => none(),
         }
     }

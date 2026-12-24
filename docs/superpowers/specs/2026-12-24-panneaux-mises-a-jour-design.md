@@ -77,7 +77,8 @@ tant que l'utilisateur n'a pas remonté. Garde les 10 000 dernières lignes (cho
 - L'identité GPUI d'un élément vient de son `id`, sinon de son chemin, plus d'un compteur.
 
 ### 5. Limites
-Choix : 50 000 éléments au lieu de 5 000 (une ligne de table compte 1 + ses cellules), le journal compté à part ;
+Choix : 50 000 éléments au lieu de 5 000 **pour les listes, tables et arbres de plus de 200 lignes** ; ce qui est
+dessiné en entier reste limité à 5 000 (une ligne de table compte 1 + une cellule par colonne), le journal compté à part ;
 4 Mio par message et pour le texte gardé des journaux ; `post-to-panel` reste à 1 Mio.
 
 ### 6. Mesure et réussite
