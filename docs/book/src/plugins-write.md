@@ -1,7 +1,7 @@
 # Writing plugins
 
 A plugin is a folder with an `absinthe-plugin.toml`. This page is the short tour; the [Plugin development
-guide](plugins-guide.md) has every field and many complete recipes. Five working examples are in `examples/plugins/`:
+guide](plugins-guide.md) has every field and many complete recipes. Six working examples are in `examples/plugins/`:
 
 | Example | Shows |
 |---|---|
@@ -9,7 +9,8 @@ guide](plugins-guide.md) has every field and many complete recipes. Five working
 | `lua-language` | a language, its server installed as a tool, a terminal command, a menu entry and a shortcut |
 | `word-count` | WebAssembly code reading the current document |
 | `notes-panel` | a panel used for real: notes per project, Markdown preview |
-| `ui-gallery` | every panel element, components and free layout |
+| `ui-gallery` | every panel element: components, charts, code editor and diff, free layout |
+| `runner` | background programs, timers, a connection, problems, the status bar, a setting |
 
 ## Manifest
 
@@ -117,7 +118,8 @@ keeps connections or sets timers uses `plugin-v2` (`wit_bindgen::generate!({ wor
 five exports, and declares `api = "^1.2"`. A plugin built for 1.0 keeps working unchanged. A panel that sends partial
 updates or uses a `log` declares `api = "^1.3"`; popovers, menus, dialogs, collapsibles, rich text, virtual lists and
 hover or focus events need `api = "^1.4"`; secret inputs, `number`, `date`, `color`, `combobox` and field errors need
-`api = "^1.5"` (see [Panels](plugins-guide.md#panels)).
+`api = "^1.5"`; charts need `"^1.6"`, the code editor and the diff `"^1.7"` (see [Panels](plugins-guide.md#panels)). The
+newest version is 1.7.
 
 Limits: no environment variables, and files and sockets only as your permissions open them (see *Files and sockets
 from your language's standard library*); 256 MB of memory;
@@ -291,8 +293,8 @@ debugger until the user accepts the new one. `tool-path`, `run` and `spawn` only
 ## Panels
 
 A panel is described by your code and drawn by the IDE with its own GPUI: ready-made components (fields, lists,
-tables, trees, Markdown…), or a free layout of boxes styled like GPUI elements, with a canvas. The Rust crate
-`absinthe-plugin-ui` writes the views. Everything is in the guide: [Panels](plugins-guide.md#panels).
+tables, trees, charts, a code editor, a diff, Markdown…), or a free layout of boxes styled like GPUI elements, with a
+canvas. It opens in a tab and works with the keyboard. The Rust crate `absinthe-plugin-ui` writes the views. Everything is in the guide: [Panels](plugins-guide.md#panels).
 
 ## Logo and page
 

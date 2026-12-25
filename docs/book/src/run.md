@@ -31,4 +31,6 @@ evaluates expressions. `F10` steps over, `F11` into, `Shift+F11` out, `F5` conti
 options, scripts, branches and paths; `Ctrl+Space` asks for them. Choose the shell of new terminals, and turn off the
 suggestions or the shell integration, in *Settings › General*.
 
+`Shift+Enter` starts a new line without sending, in the programs that accept it (agents, for one).
+
 When a program in the terminal uses the mouse, hold `Shift` to select text instead.

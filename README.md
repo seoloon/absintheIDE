@@ -22,7 +22,7 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 ## What you get
 
-**A real code editor.** Native and drawn by your graphics card, so it stays quick on files of 100,000 lines. And an interface you can rearrange: every panel can be moved, split, or pulled out into its own window.
+**A real code editor.** Native and drawn by your graphics card, so it stays quick on files of 100,000 lines. Several cursors and block selection. And an interface you can rearrange: every panel can be moved, split, or pulled out into its own window.
 
 **Code intelligence out of the box.** Completion, hover, go to definition, rename, quick fixes, inlay hints and formatting through language servers that ship with the app: Rust (rust-analyzer), TypeScript and JavaScript, Next.js, Tailwind CSS, ESLint, Prettier and Slint. Nothing to install first.
 
@@ -42,13 +42,13 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 **Yours to shape.** English or French interface, light and dark themes, an interface scale from ×0.5 to ×2 (Windows), and keyboard shortcuts you can change. Works on AZERTY, QWERTY and QWERTZ keyboards.
 
-**Plugins.** Themes, language servers, commands and panels of their own, sandboxed, with permissions you accept first. See [Writing plugins](docs/book/src/plugins-write.md).
+**Plugins.** Themes, language servers, commands and panels of their own (forms, tables, charts, a code editor, diffs), sandboxed, with permissions you accept first. An official catalogue is there from the start. See [Writing plugins](docs/book/src/plugins-write.md).
 
 **Stays up to date.** Signed updates on a stable or beta channel, never installed without your say.
 
 ## What is coming
 
-Several cursors in the editor, validated macOS builds, and an official plugin catalogue.
+Validated macOS builds, and more plugins in the official catalogue.
 
 ## Download
 

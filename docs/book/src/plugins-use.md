@@ -13,12 +13,18 @@ In *Browse and update*, press *Install* on a catalogue's plugin. Under *Add*, on
 - a folder, while developing one;
 - a Git repository (its highest `vX.Y.Z` tag);
 
-Another catalogue is a **signed index** (address and public key), added under *Index sources* at the bottom of
-*Browse and update*.
+The **official catalogue** of Seoloon is there from the start. Another catalogue is a **signed index** (address and
+public key), added under *Index sources* at the bottom of *Browse and update*.
 
 Absinthe lists what each plugin asks to do, dependencies included, with a box for each permission: untick what you
 refuse and the plugin is installed without it. An update only asks about permissions it has not asked for before; a
 refusal is remembered. Nothing is installed or updated unless you press *Install*. Only plugins from a signed index have a verified origin, and a publisher name alone proves nothing.
+
+## Panels
+
+A plugin's panel opens from the palette (*Open panel …*), in a tab you can move, split or detach like any other. It
+works with the keyboard: `Tab` moves through its fields and buttons, `Enter` or `Space` presses one, `Escape` closes a
+dialog or a popover, and the arrows move through a menu.
 
 ## Managing
 

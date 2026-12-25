@@ -69,5 +69,16 @@ The default shortcuts, under their names in the interface. Change them in *Setti
 | Select all | `Ctrl+A` | `⌘A` |
 | Comment line | `Ctrl+/` | `⌘/` |
 
+## Fixed
+
+These are not in *Settings › Shortcuts* and cannot be changed.
+
+| Action | Windows | macOS |
+|---|---|---|
+| Add a cursor above / below | `Ctrl+Alt+↑` / `↓` | `⌘⌥↑` / `↓` |
+| Add a cursor | `Alt`+click | `⌥`+click |
+| Select a block | `Alt+Shift`+drag | `⌥⇧`+drag |
+| New line without sending (terminal) | `Shift+Enter` | `⇧Enter` |
+
 In the terminal, `Ctrl+C` copies when text is selected and interrupts the program otherwise (on macOS, `⌘C` copies
 and `⌃C` interrupts). Select all is `⌘A` on macOS only: `Ctrl+A` belongs to the shell.

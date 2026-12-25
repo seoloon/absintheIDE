@@ -40,7 +40,7 @@ your approval before any session uses them, and asks again when they change.
 
 ## MCP servers
 
-*Settings › MCP servers* lists the tools given to the agents when a session starts. Add one by hand or import those of
+*Settings › MCP* lists the tools given to the agents when a session starts. Add one by hand or import those of
 Claude Code and Codex. A secret goes to your system's keychain, never to the file.
 
 ## Limits

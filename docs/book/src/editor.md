@@ -10,6 +10,11 @@ In the Explorer, right-click to create, rename or move to the trash, copy a path
 If a file changes on disk while you have unsaved changes, the editor says so and lets you choose: reload it, or keep your
 version.
 
+## Several cursors
+
+`Alt`+click (`⌥`+click) adds a cursor, and `Ctrl+Alt+↑` / `↓` (`⌘⌥↑` / `↓`) adds one on the line above or below.
+`Alt+Shift`+drag selects a block. What you type goes to every cursor.
+
 ## Help while you type
 
 Completion, documentation on hover, *Go to definition* (`F12`), *Find references* (`Shift+F12`), *Rename symbol* (`F2`),

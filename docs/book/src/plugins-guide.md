@@ -30,7 +30,7 @@ Start with the lowest row that does the job: no code means nothing to build, not
 | run a program on the current file (run, test, lint, build) | a terminal command + menu + shortcut | no |
 | debug a language | `[[debugger]]` (a DAP adapter) | no |
 | read or change the open document, call an API, keep state, react to saving | WebAssembly code | yes |
-| show your own side panel | a panel (described by code, drawn by the IDE) | yes |
+| show your own panel, in a tab | a panel (described by code, drawn by the IDE) | yes |
 
 ## Anatomy of a plugin
 
@@ -89,6 +89,14 @@ keybindings = [{ command = "yourname.hello.run", key = "F8" }]
 menus     = [{ where = "editor", command = "yourname.hello.run", when = "language:lua" }]
 snippets  = [{ language = "lua", path = "snippets/lua.json" }]
 panels    = [{ id = "main", title = "Hello" }]
+
+[[setting]]                      # optional, shown on your plugin's page
+id = "port"
+type = "number"                  # bool, string, number or choice (with choices = ["a", "b"])
+default = 30120
+title = "Port"
+
+# [[tool]]                       # optional, a program the IDE downloads for you: see Writing plugins
 ```
 
 | Key | Rule |
@@ -101,6 +109,8 @@ panels    = [{ id = "main", title = "Hello" }]
 | `menus[].where` | `editor`, `editor-tab`, `explorer`, `problems`. |
 | `menus[].when` | optional, `language:<id>`. The command appears only for files of that language (never for a folder). |
 | `panels[]` | `id` and `title`. |
+| `[[setting]]` | `id`, `type`, `default`, `title`; `choices` for a choice; `title_fr`, `description`, `description_fr` are optional. Read with `host::setting_get`. |
+| `[[tool]]` | a language server, debugger or companion program, downloaded or shipped in the package. Needs `tools`. See [Tools](plugins-write.md#tools-12). |
 
 ### The logo and the page
 
@@ -123,13 +133,21 @@ plugin whose new version asks for more is asked about again.
 | Permission | Written as | Gives |
 |---|---|---|
 | program | `process = ["luacheck"]` | run that program found on the `PATH` (a name, never a path): as a terminal command, with `host.run`, or as a language server or debug adapter. **Not sandboxed**: the program can do what the user can. |
-| network | `network = ["api.example.com"]` | HTTPS requests to that exact host. Redirects are not followed. |
+| network | `network = ["api.example.com"]` | HTTPS requests, and TCP or UDP connections, to that exact host. Redirects are not followed. `"localhost"`: the programs running on this computer. |
 | files | `fs = ["project:read"]` or `["project:write"]` | read / write files of the project through `host`. Writing under `.git`, `.absinthe`, `.vscode`, `.husky` is refused. |
+| files outside | `fs = ["home:read"]`, `"home:write"`, `"any:read"`, `"any:write"` | the user's personal folder, or every disk, through your language's standard library. |
 | documents | `documents = ["read"]`, `["read", "write"]` | the text of open documents; changing them in the editor (undoable, never saved for you). |
 | secrets | `secrets = true` | your own entries in the system keychain. |
+| editor | `editor = true` | open files of the project, know the active one and the selection. |
+| problems | `diagnostics = true` | list problems in *Problems*. |
+| status bar | `status-bar = true` | texts in the status bar. |
+| Git | `git = true` | run any Git command in the project. Close to running a program. |
+| terminal | `terminal = true` | type in the terminals you open (their program in `process`). |
 | tools | `tools = true` | install and run the `[[tool]]`s you declare. **Not sandboxed.** See [Tools](plugins-write.md#tools-12). |
+| full access | `full = true` | everything an installed program can do. Never ticked for the user. |
 
-Always allowed: `log`, `notify`, `storage-get` / `storage-set` (your own key-value store), `pick`, `post-to-panel`.
+Always allowed: `log`, `notify`, `storage-get` / `storage-set` (your own key-value store), `pick`, `ask`, `prompt`,
+`pick-program`, `setting-get`, timers and `post-to-panel`.
 
 In a project the user has not trusted, programs do not run: no terminal command, no `host.run`, no language server,
 no debug adapter.
@@ -537,8 +555,11 @@ What the exports receive:
 |---|---|---|---|
 | `activate` | the code is loaded (1 second) | | `ok`, or an error written to the log |
 | `run-command(id, args)` | a command with `wasm = true` runs | `id` without your plugin id; `args` is JSON `{"file": "src/main.rs", "selection": "…"}`, each `null` when there is none (`file` relative to the project) | the string shown to the user, or an error shown as such |
-| `on-event(kind, path)` | a document your `activation` matches is opened or saved | `kind` is `document-opened` or `document-saved`; `path` relative to the project | nothing |
+| `on-event(kind, path)` | something your `activation` matches happens | `kind`: see [Events](plugins-write.md#events) (with `api = "^1.0"` or `"^1.1"`, only `document-opened` and `document-saved`); `path` relative to the project, empty when there is none | nothing |
 | `on-panel-message(panel, message)` | something happens in your panel | JSON event, see Panels | a view (JSON), or `none` to leave the panel as it is |
+
+These are the exports of the `plugin` world. Programs in the background, timers and connections need `plugin-v2`, which
+adds five: see [Writing plugins](plugins-write.md#background-programs-12).
 
 Every host function that can fail returns `result<_, error>` where the error is `denied(text)` (a permission is
 missing or the project is untrusted) or `failed(text)`. The helper and the skeleton every recipe below fits in
@@ -720,7 +741,7 @@ The IDE lists the dependencies when the user installs and installs them in order
 
 ## Panels
 
-A panel is a side panel of your own. Your code **describes** it, the IDE **draws** it with its own GPUI, and sends your
+A panel is a tab of your own, which the user can move, split or detach like any other. Your code **describes** it, the IDE **draws** it with its own GPUI, and sends your
 code what the user does. Nothing of yours runs in the interface, so the sandbox and the permissions stay whole, and
 there is no page to ship: declare `panels = [{ id = "main", title = "Hello" }]` and answer.
 
@@ -756,7 +777,8 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
 Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text`, `code`, `input`, `button`, `list`,
 `row` and `separator`. Partial updates, `log` and `fill` need `api = "^1.3"`; popovers, menus, dialogs,
 collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`; secret inputs, `number`,
-`date`, `color`, `combobox` and `error` need `api = "^1.5"`.
+`date`, `color`, `combobox` and `error` need `api = "^1.5"`; `chart` needs `api = "^1.6"`; `editor` and `diff` need
+`api = "^1.7"`. The newest version is 1.7.
 
 ### How it works
 
@@ -767,8 +789,8 @@ collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^
 - `host::post_to_panel(panel, view)` replaces the view at any time while the panel is open.
 - **State** (the text of an input, a checkbox, the selected row…) is kept by the IDE under the element's `id`, across
   restarts, and sent with every event in `values`. A view that leaves the state out shows the kept one; a view that
-  gives it (`value`, `checked`, `selected`) replaces it. Leave an input's `value` out unless you mean to overwrite what
-  the user is typing.
+  gives it (`value`, `checked`, `selected`) replaces it. Leave the `value` of an input or an editor out unless you
+  mean to overwrite what the user wrote. An answer that arrives after they typed more does not take that back.
 
 ### Components
 
@@ -802,6 +824,9 @@ collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^
 | `rich` | `id`, `spans`: `[{ "text", "color", "bg", "bold", "italic", "underline", "strikethrough", "mono", "click", "link" }]` | `click` (`item` is the span's `click`) |
 | `virtual` | `id`, `row_height` (16 to 400), `rows` (elements), `fill` | what its rows send |
 | `row`, `column` | `items` | |
+| `chart` | `kind`, `labels`, `series`, `height`, `description`: see [Charts](#charts) | |
+| `editor` | `id`, `value`, `language`, `read_only`, `change`, `height`, `fill`: see [Code editor and diff](#code-editor-and-diff) | `change` when `change` is true |
+| `diff` | `id`, `before` and `after`, or `patch`; `path`, `split`, `height`, `fill` | |
 | `spacer`, `separator` | | |
 
 Up to 200 rows a `list`, `table` or `tree` is as tall as its content. Past that it scrolls by itself, 400 px high, or
@@ -857,7 +882,13 @@ if let Some(step) = event.part("pages") { /* "prev" or "next" */ }
 view([breadcrumb("path", [choice("src", "src")]), pagination("pages", 3, 12)]);
 ```
 
-Buttons in a panel do not take the keyboard focus yet: fields do, and Enter in a field sends `submit`.
+### Keyboard
+
+A panel works without a mouse, with nothing to declare. **Tab** goes through fields, buttons (the triggers of menus,
+popovers and dialogs included), tabs, folding titles and boxes with `click: true`, outlining the one it is on; **Enter**
+or **Space** presses it. Enter in a single line field sends `submit`. An open dialog keeps Tab inside it, **Escape**
+closes it or the popover, and the focus goes back where it was. The arrows move through an open menu. The rows of a
+`list`, `table` or `tree` and the links of a `rich` text are not reached by Tab: give what matters a button too.
 
 ### Charts
 
@@ -1020,7 +1051,7 @@ keep data per project. In Rust, `Event::parse`, `event.is("click", "new")`, `eve
 A view is refused (the panel shows one error line, the plugin's log says why) when it holds an unknown element or
 field, more than 5,000 elements drawn at once (list items, table cells, options and points count; a long list, table,
 tree or log counts 50; a virtual list 50 times its largest row), more than 50,000 with the rows of the long ones,
-more than 16 levels, more than 4 MiB, or a box that sends events without an `id`. What a closed popover, dialog or
+more than 16 levels, more than 4 MiB, more than 4 editors or 4 diffs, or a box that sends events without an `id`. What a closed popover, dialog or
 collapsible holds counts too. A menu holds 100 entries (submenus included), a rich text 1,000 spans. Every change
 goes through your code: fine for tools, consoles and dashboards; not for games or smooth animation.
 
@@ -1092,13 +1123,14 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
 
 ## Limits and what is not possible
 
-- Code: no direct access to files, network or environment beyond the `host` functions. 256 MB, 1 s to activate, 5 s
-  of computing per call.
+- Code: no environment variables; files and sockets only as your permissions open them, through the `host` functions
+  or [your language's standard library](plugins-write.md#files-and-sockets-from-your-languages-standard-library).
+  256 MB, 1 s to activate, 5 s of computing per call.
 - A plugin cannot replace a built-in or user language, server, theme, shortcut or command.
 - Languages, colours, icons, indentation and snippets are fixed until restart.
 - Grammars are `.sublime-syntax` files, not tree-sitter: a plugin language is coloured, and folds by braces.
-- No server `install` proposal, no variables or mirrors in snippets, no custom editor widgets, no web pages or native
-  interfaces: a panel is drawn from the elements above (ADR 0013).
+- No server `install` proposal, no variables or mirrors in snippets, no widgets inside the IDE's own editors, no web
+  pages or native interfaces: a panel is drawn from the elements above (ADR 0013).
 - Indentation is per language, not per file.
 - File icons are per extension; a file name without an extension (`Makefile`) cannot be given one.
 

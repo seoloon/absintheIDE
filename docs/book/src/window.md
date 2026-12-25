@@ -7,7 +7,8 @@
 - The **bar on the left** opens the panels: Explorer, Search, Git, Dependencies, Databases, Docker, Next.js routes, Run and
   debug, a new terminal, Agents and the settings.
 - The **status bar** shows the branch with the commits to push and pull, the state of the language servers, the problems,
-  the memory used and, when there is one, the update ready to install.
+  the memory used and, when there is one, the update ready to install. Its **bell** keeps the last notifications, with
+  the number you have not read.
 
 ## The palette
 

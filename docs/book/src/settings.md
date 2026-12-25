@@ -9,7 +9,7 @@
 | Modules | the language and debug servers that ship with Absinthe, their versions and updates |
 | Plugins | see *Using plugins* |
 | Agents | the agents installed on your computer |
-| MCP servers | the tools given to the agents |
+| MCP | the MCP servers: the tools given to the agents |
 | Security | the folders you trust |
 | Updates | the version, the channel and the automatic check |
 
@@ -41,7 +41,7 @@ left out. An import never installs plugins: it shows you the list. The last impo
 
 ## Updates
 
-Absinthe looks for a new version once a day, and tells you in the status bar. Nothing is downloaded or installed without
+Absinthe looks for a new version of itself and of your plugins once a day, and tells you in the status bar. Nothing is downloaded or installed without
 your click, now or *At next start*. Updates are signed: a package that does not carry the publisher's signature is
 refused.
 
