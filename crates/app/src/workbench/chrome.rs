@@ -5,7 +5,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{NewTerminal, Workbench};
+use super::Workbench;
 use crate::ui::menu::{self, Entry};
 use crate::ui::{self, icon, Side, Tipped as _};
 use crate::welcome::mark;
@@ -349,81 +349,6 @@ impl Workbench {
             .child(palette)
             .child(layout)
             .child(controls)
-    }
-
-    /// The 48 px bar: explorer, search, Git | dependencies, databases, Docker, Next.js routes | run and
-    /// debug, new terminal | agents; settings at the bottom. The shown tool's button sits on the accent tint.
-    /// `db`: whether the window's « Bases de données » is shown (its slot is the window's).
-    pub(super) fn activity_bar(&self, db: bool, routes: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
-        let accent_muted = style::tokens(cx).accent_muted;
-        let tool = |id: &'static str, name: IconName, label: &str, shortcut: Option<String>, active: bool| {
-            let (hover, fg) = (theme.list_hover, theme.foreground);
-            div()
-                .id(id)
-                .relative()
-                .flex()
-                .size_8()
-                // In a short window the buttons shrink: « Réglages », the last one, must stay within reach.
-                .min_h(px(16.))
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .map(|s| {
-                    if active {
-                        s.bg(accent_muted).text_color(theme.primary)
-                    } else {
-                        s.text_color(theme.muted_foreground).hover(move |s| s.bg(hover).text_color(fg))
-                    }
-                })
-                .tip(Side::Right, label.to_string(), shortcut)
-                .child(icon(name, 16.))
-        };
-        let sep = || div().my_1().child(ui::rule_h(20., cx));
-        let primary = theme.primary;
-        let (files, search, git, deps, docker) = (self.explorer_shown(cx), self.search_shown(cx), self.git_shown(cx), self.deps_shown(cx), self.docker_shown(cx));
-        v_flex()
-            .w(px(48.))
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .py_2()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .shadow(style::tokens(cx).shadow_float())
-            .child(tool("act-files", IconName::Files, absinthe_i18n::tr!("activityBar.explorer"), None, files).on_click(cx.listener(|this, _, window, cx| this.toggle_explorer(window, cx))))
-            .child(tool("act-search", IconName::Search, absinthe_i18n::tr!("activityBar.search_in_project"), Some(keymap::label("searchPanel")), search).on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))))
-            .child({
-                let changes = self.git_changes();
-                let label = match changes {
-                    0 => "Git".to_string(),
-                    1 => format!("Git, {}", absinthe_i18n::tr!("count.change_one", count = changes)),
-                    n => format!("Git, {}", absinthe_i18n::tr!("count.change_other", count = n)),
-                };
-                tool("act-git", IconName::GitBranch, &label, Some(keymap::label("gitPanel")), git)
-                    .when(changes > 0, |b| b.child(ui::badge_dot(changes, primary, cx)))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_git(window, cx)))
-            })
-            .child(sep())
-            .child(tool("act-deps", IconName::Package, absinthe_i18n::tr!("activityBar.dependencies"), Some(keymap::label("depsPanel")), deps).on_click(cx.listener(|this, _, window, cx| this.toggle_deps(window, cx))))
-            .child(tool("act-db", IconName::Database, absinthe_i18n::tr!("activityBar.databases"), Some(keymap::label("dbPanel")), db).on_click(cx.listener(|this, _, window, cx| this.toggle_db(window, cx))))
-            .child(tool("act-docker", IconName::Container, "Docker", Some(keymap::label("dockerPanel")), docker).on_click(cx.listener(|this, _, window, cx| this.toggle_docker(window, cx))))
-            .child(tool("act-routes", IconName::Route, absinthe_i18n::tr!("activityBar.next_js_routes"), None, routes).on_click(cx.listener(|this, _, window, cx| this.toggle_routes(window, cx))))
-            .child(sep())
-            .child(tool("act-debug", IconName::Play, absinthe_i18n::tr!("activityBar.run_and_debug"), None, self.debug_shown(cx)).on_click(cx.listener(|this, _, window, cx| this.toggle_debug(window, cx))))
-            .child(tool("act-terminal", IconName::SquareTerminal, absinthe_i18n::tr!("activityBar.new_terminal"), Some(keymap::label("newTerminal")), false).on_click(cx.listener(|this, _, window, cx| this.new_terminal(&NewTerminal, window, cx))))
-            .child(sep())
-            .child({
-                let (label, n, waiting) = self.agents_badge(cx);
-                let color = if waiting { style::tokens(cx).accent_2 } else { primary };
-                tool("act-agents", IconName::Sparkles, &label, Some(keymap::label("agentsDashboard")), self.agents_shown(cx))
-                    .when(n > 0, |b| b.child(ui::badge_dot(n, color, cx)))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_agents(window, cx)))
-            })
-            .child(div().flex_1())
-            .child(tool("act-settings", IconName::Settings2, absinthe_i18n::tr!("activityBar.settings"), Some(keymap::label("settings")), false).on_click(cx.listener(|this, _, window, cx| drop(this.show_settings(crate::settings::Tab::General, window, cx)))))
     }
 
     /// The status bar: 32 px, 12 px from the sides, items of 24 px, 11.5 px text in the muted color.

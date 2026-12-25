@@ -73,6 +73,10 @@ pub struct Settings {
     pub terminal_suggestions: bool,
     /// « Journal » : `error`, `warn`, `info` or `debug` (`ABSINTHE_LOG` wins).
     pub log_level: String,
+    /// The tool bar's order (`|`: a separator); empty: the first one.
+    pub toolbar_order: Vec<String>,
+    /// The tools left off the bar.
+    pub toolbar_hidden: Vec<String>,
     /// « Canal » of the IDE's updates.
     pub update_channel: UpdateChannel,
     /// « Rechercher les mises à jour automatiquement » (60 s after startup, then every 24 h); the only automatic network access.
@@ -102,6 +106,8 @@ impl Default for Settings {
             terminal_shell: None,
             terminal_suggestions: true,
             log_level: "info".into(),
+            toolbar_order: Vec::new(),
+            toolbar_hidden: Vec::new(),
             update_channel: UpdateChannel::default(),
             update_auto_check: true,
             default_agent: None,
@@ -181,7 +187,7 @@ mod tests {
     fn settings_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
-        let s = Settings { version: SETTINGS_VERSION, extra: Default::default(), language: "en".into(), theme: Theme::System, plugin_theme: Some("a.b/c".into()), ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()), lsp_memory_mb: 2048 };
+        let s = Settings { version: SETTINGS_VERSION, extra: Default::default(), language: "en".into(), theme: Theme::System, plugin_theme: Some("a.b/c".into()), ui_scale: 1.25, inlay_hints: false, clippy_check: true, format_on_save: vec!["typescript".into()], git_path: Some("C:/Git/cmd/git.exe".into()), git_fetch_minutes: 5, git_force_with_lease: true, shell_integration: false, terminal_shell: Some("C:/Program Files/Git/bin/bash.exe".into()), terminal_suggestions: false, log_level: "debug".into(), toolbar_order: vec!["git".into(), "|".into()], toolbar_hidden: vec!["db".into()], update_channel: UpdateChannel::Beta, update_auto_check: false, default_agent: Some("codex".into()), lsp_memory_mb: 2048 };
         store.save_settings(&s).unwrap();
         assert_eq!(store.load_settings(), s);
     }

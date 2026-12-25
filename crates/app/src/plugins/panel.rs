@@ -86,6 +86,10 @@ pub struct PluginPanel {
     pub plugin: String,
     pub panel: String,
     title: String,
+    /// In the left column, under a heading of its own, like the IDE's panels.
+    left: bool,
+    /// On screen: its group shows it.
+    pub active: bool,
     /// The extension's name, on its dialogs.
     pub(super) name: String,
     /// The dialog or popover with the keyboard, and where it was.
@@ -265,7 +269,10 @@ impl PluginPanel {
     pub fn new(project: Project, window_id: u64, plugin: String, panel: String, title: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let generation = project.shell().plugins_generation();
         let name = project.shell().plugin_store().list().into_iter().find(|i| i.manifest.id == plugin).map_or_else(|| plugin.clone(), |i| i.manifest.name);
+        let left = project.shell().plugins_merged(Some(&project.root)).panels.iter().any(|p| p.plugin == plugin && p.item.id == panel && p.item.left());
         let mut this = Self {
+            left,
+            active: false,
             name,
             floating: None,
             float_focus: cx.focus_handle(),
@@ -862,6 +869,8 @@ impl BasePanel for PluginPanel {
         if !active {
             self.close_floating(window, cx);
         }
+        self.active = active;
+        cx.notify();
     }
 
     fn dump(&self, _: &App) -> PanelState {
@@ -872,6 +881,32 @@ impl BasePanel for PluginPanel {
 impl Panel for PluginPanel {
     fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.title.clone()
+    }
+
+    fn title_bar(&self, _: &App) -> bool {
+        !self.left
+    }
+}
+
+impl PluginPanel {
+    /// A left panel's heading (it drags the panel), with the view's buttons and menus.
+    fn heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let actions: Vec<AnyElement> = self.view.header.iter().enumerate().map(|(i, n)| self.node(n, &[usize::MAX, i], true, cx)).collect();
+        let heading = gpui_kit::component::h_flex()
+            .id("plugin-heading")
+            .h_9()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .pl(px(14.))
+            .pr(px(10.))
+            .text_size(px(11.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.muted_foreground)
+            .child(div().flex_1().min_w_0().truncate().child(self.title.to_uppercase()))
+            .children(actions);
+        gpui_kit::component::dock::header_drag(heading, cx.entity_id(), cx)
     }
 }
 
@@ -905,6 +940,7 @@ impl Render for PluginPanel {
             let (start, panel) = (std::time::Instant::now(), self.panel.clone());
             gpui_kit::canvas(|_, _, _| (), move |_, _, _, _| tracing::info!("panel {panel}: frame {:?}", start.elapsed())).absolute().size_0()
         });
+        let heading = self.left.then(|| self.heading(cx).into_any_element());
         let content = if declared { Some(self.draw(cx)) } else { None };
         let dialog = if declared { self.dialog(window, cx) } else { None };
         gpui_kit::component::v_flex()
@@ -912,6 +948,7 @@ impl Render for PluginPanel {
             .track_focus(&self.focus)
             .bg(theme.background)
             .text_size(px(13.))
+            .children(heading)
             .children((!declared).then(|| div().p_4().text_size(px(12.)).text_color(theme.muted_foreground).child(format!("{} {} {}", tr!("pluginPanel.the_panel_of"), self.plugin, tr!("pluginPanel.is_not_available_plugin_disabled")))))
             .children(self.error.clone().filter(|_| declared).map(|e| div().px_4().pt_2().text_size(px(12.)).text_color(theme.danger).child(e)))
             // The view is the plugin's: whatever it positions or shifts stays inside the panel.

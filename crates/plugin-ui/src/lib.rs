@@ -37,6 +37,9 @@ pub struct View {
     pub items: Vec<Node>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<Style>,
+    /// Buttons and menus of the panel's heading, 4 at most.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header: Vec<Node>,
     /// What partial updates ([`Patch`]) name as their base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rev: Option<u64>,
@@ -49,7 +52,7 @@ impl View {
 }
 
 pub fn view(items: impl IntoIterator<Item = Node>) -> View {
-    View { items: items.into_iter().collect(), style: None, rev: None }
+    View { items: items.into_iter().collect(), style: None, header: Vec::new(), rev: None }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -371,6 +374,9 @@ pub struct Div {
     /// Right-click menu: sends `menu`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<String>,
+    /// The right-click menu as entries; `menu` events give the entry's id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<MenuEntry>,
     /// What it carries when dragged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drag: Option<String>,
@@ -593,6 +599,9 @@ pub struct Item {
     /// Its right-click menu's labels.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menu: Vec<String>,
+    /// Its right-click menu as entries, with icons and separators; `menu` events give the entry's id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context: Vec<MenuEntry>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]

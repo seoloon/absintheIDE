@@ -98,6 +98,15 @@ interface host {
 
   /// 1.2. `git`, in a trusted project: the git Absinthe uses, at the project's root. It asks nothing (no prompt, no editor).
   git: func(args: list<string>, timeout-ms: u32) -> result<output, error>;
+  /// 1.8. `clipboard`: puts a text on the clipboard. 1 MiB at most.
+  clipboard-write: func(text: string) -> result<_, error>;
+  /// 1.8. `editor`: shows a file or a folder of the project in the Explorer, or with `system` in the system's file manager.
+  reveal: func(path: string, system: bool) -> result<_, error>;
+  /// 1.8. `fs:project:read`: where the project is on this computer.
+  project-root: func() -> result<string, error>;
+  /// 1.8. Always allowed: a count on the tool bar icon of one of the plugin's own panels; 0 removes it.
+  set-badge: func(panel: string, count: u32);
+
   /// 1.2. `open-terminal` that answers once the command is typed, with an id for `terminal-send`. 16 open at most.
   terminal-open: func(program: string, args: list<string>) -> result<u32, error>;
   /// 1.2. `terminal`: types in a terminal this plugin opened with `terminal-open`. `\n` is the Enter key. 64 KiB at most.

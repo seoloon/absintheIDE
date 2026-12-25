@@ -67,6 +67,9 @@ pub enum Action {
     InstallTool { plugin: String, message: String, answer: SyncSender<bool>, waiting: Weak<()> },
     /// Nobody waits any more for an `Ask` or a `Prompt`: it leaves the screen.
     Stale,
+    Clipboard(String),
+    /// Shows `path` in the Explorer, or with `system` in the system's file manager.
+    Reveal { path: PathBuf, system: bool },
     /// A line typed in a new terminal at the project's root; `opened` gets its id once the line is typed.
     Terminal { line: String, opened: Option<SyncSender<TermId>> },
     /// The user chooses a program file for the plugin; `None` when they cancel.
@@ -90,6 +93,8 @@ pub(super) struct Plugins {
     loaded: Mutex<HashMap<(String, PathBuf), Instance>>,
     /// The extensions' texts in the status bar, by project root, plugin and id.
     status: Mutex<BTreeMap<(PathBuf, String, String), StatusItem>>,
+    /// The counts on the panels' tool bar icons, by project root, plugin and panel.
+    badges: Mutex<BTreeMap<(PathBuf, String, String), u32>>,
     /// Stopped by a failure: not loaded again before « Réactiver » or the next start.
     failed: Mutex<BTreeMap<String, String>>,
     /// Each window's project, and where its actions go.
@@ -353,8 +358,13 @@ impl AppHost {
         let mut status = self.shell.plugins.status.lock().unwrap();
         let before = status.len();
         status.retain(|(root, p, _), _| root != &self.root || p != plugin);
-        let changed = status.len() != before;
+        let mut changed = status.len() != before;
         drop(status);
+        let mut badges = self.shell.plugins.badges.lock().unwrap();
+        let before = badges.len();
+        badges.retain(|(root, p, _), _| root != &self.root || p != plugin);
+        changed |= badges.len() != before;
+        drop(badges);
         if changed {
             self.emit_status();
         }
@@ -574,6 +584,33 @@ impl Host for AppHost {
     fn clear_status(&self, plugin: &str, id: &str) {
         let ended = self.ended.lock().unwrap();
         if !*ended && self.shell.plugins.status.lock().unwrap().remove(&(self.root.clone(), plugin.to_string(), id.to_string())).is_some() {
+            self.emit_status();
+        }
+    }
+
+    fn clipboard_write(&self, text: &str) {
+        self.emit(Action::Clipboard(text.into()));
+    }
+
+    fn reveal(&self, path: &Path, system: bool) {
+        self.emit(Action::Reveal { path: path.into(), system });
+    }
+
+    fn set_badge(&self, plugin: &str, panel: &str, count: u32) {
+        let ended = self.ended.lock().unwrap();
+        if *ended {
+            return;
+        }
+        let key = (self.root.clone(), plugin.to_string(), panel.to_string());
+        let mut badges = self.shell.plugins.badges.lock().unwrap();
+        let before = match count {
+            0 => badges.remove(&key),
+            // shortcut: 64 panels' counts at most, whatever a plugin names.
+            _ if badges.len() >= 64 && !badges.contains_key(&key) => return,
+            _ => badges.insert(key, count),
+        };
+        drop(badges);
+        if before.unwrap_or(0) != count {
             self.emit_status();
         }
     }
@@ -1269,10 +1306,16 @@ impl Project {
         })
     }
 
+    pub fn plugin_badge(&self, plugin: &str, panel: &str) -> u32 {
+        self.shell.plugins.badges.lock().unwrap().get(&(self.root.clone(), plugin.to_string(), panel.to_string())).copied().unwrap_or(0)
+    }
+
     /// An editor event about `file` (`plugin_event`): left for the plugins whose `activation` asks for it, delivered when
     /// they are free (the same event waiting is merged). `selection` is what `selection()` gives for `selection-changed`.
     pub fn plugin_event(&self, window: u64, event: &'static str, file: &Path, language: String, selection: Option<String>) {
-        let Some(file) = relative(&self.root, Some(file)) else { return };
+        // `files-changed` names no file: the plugin reads again what it shows.
+        let file = if event == "files-changed" { Some(String::new()) } else { relative(&self.root, Some(file)) };
+        let Some(file) = file else { return };
         let wanting: Vec<String> = self.shell.plugins_activations(&self.root).iter().filter(|(_, a, api)| wanted(a, api, event, Some(&language), &file)).map(|(id, ..)| id.clone()).collect();
         for id in wanting {
             let leave = {
@@ -1329,6 +1372,9 @@ mod tests {
         assert!(wanted(&lua, &api, "document-changed", Some("lua"), "a.lua"));
         assert!(!wanted(&lua, &api, "document-changed", Some("rust"), "a.rs"));
         assert!(!wanted(&lua, &api, "project-opened", None, ""));
+        let changed = ["files-changed".to_string()];
+        assert!(wanted(&changed, &api, "files-changed", None, "") && !wanted(&changed, &api, "document-saved", None, "a"));
+        assert!(!wanted(&["language:rust".to_string()], &api, "files-changed", None, ""));
         let all = ["*".to_string()];
         assert!(wanted(&all, &api, "selection-changed", Some("rust"), "a.rs") && wanted(&all, &api, "project-opened", None, ""));
         let opened = ["project-opened".to_string()];

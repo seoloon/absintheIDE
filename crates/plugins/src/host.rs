@@ -112,6 +112,10 @@ pub trait Host: Send + Sync {
     fn open_file(&self, _plugin: &str, _path: &Path, _line: u32, _character: u32) -> Result<(), String> {
         Err(tr!("rs.plugins.host.no_project").into())
     }
+    fn clipboard_write(&self, _text: &str) {}
+    /// `path`: an existing file or folder of the project.
+    fn reveal(&self, _path: &Path, _system: bool) {}
+    fn set_badge(&self, _plugin: &str, _panel: &str, _count: u32) {}
     fn git_program(&self) -> Option<PathBuf> {
         find_program("git")
     }
@@ -665,6 +669,36 @@ impl wit::absinthe::plugin::host::Host for State {
         self.need(granted, "editor")?;
         let file = self.file_of_project(&path)?;
         self.host.open_file(&self.plugin, &file, line, character).map_err(failed)
+    }
+
+    fn clipboard_write(&mut self, text: String) -> Result<(), Error> {
+        let granted = self.granted.allows_clipboard();
+        self.need(granted, "clipboard")?;
+        self.host.clipboard_write(&cut(text, 1 << 20));
+        Ok(())
+    }
+
+    fn reveal(&mut self, path: String, system: bool) -> Result<(), Error> {
+        let granted = self.granted.allows_editor();
+        self.need(granted, "editor")?;
+        let named = self.named_in_project(&path)?;
+        let root = self.host.project_root().and_then(|r| r.canonicalize().ok());
+        // A link that leaves the project is not followed.
+        if !named.canonicalize().ok().zip(root).is_some_and(|(real, root)| real.starts_with(root)) {
+            return Err(failed(tr!("rs.plugins.host.no_such_file", path = path)));
+        }
+        self.host.reveal(&named, system);
+        Ok(())
+    }
+
+    fn project_root(&mut self) -> Result<String, Error> {
+        let granted = self.granted.allows_fs("project:read");
+        self.need(granted, "fs:project:read")?;
+        self.host.project_root().map(|r| r.display().to_string()).ok_or_else(|| failed(tr!("rs.plugins.host.no_project")))
+    }
+
+    fn set_badge(&mut self, panel: String, count: u32) {
+        self.host.set_badge(&self.plugin, &cut(panel, 64), count);
     }
 
     fn ask(&mut self, message: String, buttons: Vec<String>) -> Result<Option<u32>, Error> {

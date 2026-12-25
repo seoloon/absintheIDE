@@ -15,7 +15,7 @@ Approuvé le 2026-12-25.
 - `host.set-badge(panel, n)` : pastille sur l'icône.
 - `context: [entrées]` sur `div` et les lignes de `list` : menu du clic droit avec icônes et séparateurs ; événement `menu`.
 - `host.clipboard-write` (permission `clipboard`), `host.reveal(path, system)` (`editor`), `host.project-root`
-  (`fs:project:read`), événement `files-changed` (activation `files-changed`, `fs:project:read`).
+  (`fs:project:read`), événement `files-changed` sans nom de fichier (activation `files-changed`).
 
 ## Preuve
 `examples/plugins/next-routes` reproduit le panneau Routes. Le panneau intégré reste.

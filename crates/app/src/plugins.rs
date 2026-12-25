@@ -37,6 +37,7 @@ pub fn permission_text(permission: &str) -> String {
         "editor" => tr!("permissionText.open_files_in_the_editor").into(),
         "diagnostics" => tr!("permissionText.show_problems_in_your_files").into(),
         "status-bar" => tr!("permissionText.show_items_in_the_status_bar").into(),
+        "clipboard" => tr!("permissionText.write_the_clipboard").into(),
         "git" => tr!("permissionText.run_git_not_isolated").into(),
         "terminal" => tr!("permissionText.type_in_its_terminals").into(),
         "tools" => tr!("permissionText.install_and_run_its_tools").into(),
@@ -379,7 +380,7 @@ mod tests {
     #[test]
     fn editor_permissions_have_their_own_words() {
         use super::permission_text;
-        let own = ["editor", "diagnostics", "status-bar", "git", "terminal"].map(|p| (p, permission_text(p)));
+        let own = ["editor", "diagnostics", "status-bar", "git", "terminal", "clipboard"].map(|p| (p, permission_text(p)));
         for (i, (p, text)) in own.iter().enumerate() {
             assert!(text != p && !text.contains("permissionText"), "{p}: {text}");
             assert!(own.iter().skip(i + 1).all(|(_, other)| other != text), "{text}");

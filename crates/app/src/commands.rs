@@ -99,6 +99,8 @@ pub enum Act {
     Cargo(&'static str),
     /// « Routes Next.js ».
     Routes,
+    /// « Customize the tool bar ».
+    Toolbar,
     /// « Nouvelle session <agent> »: the agent's place in the table.
     NewSession(usize),
     /// A plugin's command (its id, `<plugin>.<name>`).
@@ -208,6 +210,7 @@ pub fn registered(ctx: &Ctx) -> Vec<Command> {
     add(true, "shortcut.problems", None, tr!("builtin.view").to_string(), L(I::CircleAlert), Some("problems"), Act::Problems);
     add(true, "view.output", Some(tr!("builtin.language_server_output").to_string()), tr!("builtin.view").to_string(), L(I::ScrollText), None, Act::Output(None));
     add(true, "view.routes", Some(tr!("builtin.next_js_routes").to_string()), tr!("builtin.view").to_string(), L(I::Route), None, Act::Routes);
+    add(true, "view.toolbar", Some(tr!("rs.app.toolbar.customize").to_string()), tr!("builtin.view").to_string(), L(I::LayoutPanelLeft), None, Act::Toolbar);
     add(true, "view.debug", Some(tr!("builtin.run_and_debug").to_string()), tr!("builtin.view").to_string(), L(I::Bug), None, Act::Debug("view"));
     add(true, "view.debugConsole", Some(tr!("builtin.debug_console").to_string()), tr!("builtin.view").to_string(), L(I::PanelBottom), None, Act::Debug("console"));
     add(ctx.cargo, "view.cargo", Some(tr!("builtin.cargo_panel").to_string()), tr!("builtin.view").to_string(), L(I::Hammer), None, Act::Cargo("panel"));

@@ -48,7 +48,19 @@ impl Div {
     }
 }
 
+impl View {
+    /// Buttons and menus of the panel's heading.
+    pub fn header(mut self, items: impl IntoIterator<Item = Node>) -> Self {
+        self.header = items.into_iter().collect();
+        self
+    }
+}
 impl Div {
+    /// The right-click menu as entries (icons, separators).
+    pub fn context(mut self, entries: impl IntoIterator<Item = MenuEntry>) -> Self {
+        self.context = entries.into_iter().collect();
+        self
+    }
     pub fn on_hover(mut self) -> Self {
         self.on_hover = true;
         self
@@ -118,6 +130,11 @@ impl Item {
     }
     pub fn menu<'a>(mut self, entries: impl IntoIterator<Item = &'a str>) -> Self {
         self.menu = entries.into_iter().map(Into::into).collect();
+        self
+    }
+    /// The right-click menu as entries (icons, separators).
+    pub fn context(mut self, entries: impl IntoIterator<Item = MenuEntry>) -> Self {
+        self.context = entries.into_iter().collect();
         self
     }
 }

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 pub const MANIFEST: &str = "absinthe-plugin.toml";
 /// The version of the plugin API (`absinthe:plugin`), independent from the IDE's.
-pub const API_VERSION: Version = Version::new(1, 7, 0);
+pub const API_VERSION: Version = Version::new(1, 8, 0);
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -167,6 +167,8 @@ pub struct Permissions {
     pub fs: Vec<String>,
     /// `read`: the text of open documents; `write`: changing them in the editor.
     pub documents: Vec<String>,
+    /// Writing the clipboard.
+    pub clipboard: bool,
     pub secrets: bool,
     /// Opening files, reading the active one and the selection.
     pub editor: bool,
@@ -189,7 +191,7 @@ impl Permissions {
     pub fn list(&self) -> Vec<String> {
         let named = [("process", &self.process), ("network", &self.network), ("fs", &self.fs), ("documents", &self.documents)];
         let mut all: Vec<String> = named.iter().flat_map(|(kind, v)| v.iter().map(move |x| format!("{kind}:{x}"))).collect();
-        let flags = [("secrets", self.secrets), ("editor", self.editor), ("diagnostics", self.diagnostics), ("status-bar", self.status_bar), ("git", self.git), ("terminal", self.terminal), ("tools", self.tools)];
+        let flags = [("secrets", self.secrets), ("editor", self.editor), ("diagnostics", self.diagnostics), ("status-bar", self.status_bar), ("git", self.git), ("terminal", self.terminal), ("tools", self.tools), ("clipboard", self.clipboard)];
         all.extend(flags.iter().filter(|(_, on)| *on).map(|(name, _)| name.to_string()));
         if self.full {
             all.insert(0, "full".into());
@@ -243,6 +245,10 @@ impl Permissions {
         self.full || self.terminal
     }
 
+    pub fn allows_clipboard(&self) -> bool {
+        self.full || self.clipboard
+    }
+
     pub fn allows_tools(&self) -> bool {
         self.full || self.tools
     }
@@ -262,6 +268,7 @@ impl Permissions {
             git: self.git && granted.contains("git"),
             terminal: self.terminal && granted.contains("terminal"),
             tools: self.tools && granted.contains("tools"),
+            clipboard: self.clipboard && granted.contains("clipboard"),
             full: self.full && granted.contains("full"),
         }
     }
@@ -314,6 +321,24 @@ pub struct PanelDecl {
     /// Not read any more: panels are declarative views (`view.rs`), an old plugin's HTML page is never shown.
     #[serde(default)]
     pub entry: Option<String>,
+    pub title_fr: Option<String>,
+    /// A Tabler icon's name, on the tool bar.
+    pub icon: Option<String>,
+    /// A button of its own on the tool bar.
+    #[serde(default)]
+    pub toolbar: bool,
+    /// `left` (beside the explorer) or `center` (a tab among the editors); `left` for a tool bar panel.
+    pub location: Option<String>,
+}
+
+impl PanelDecl {
+    pub fn label(&self, french: bool) -> &str {
+        self.title_fr.as_deref().filter(|_| french).unwrap_or(&self.title)
+    }
+
+    pub fn left(&self) -> bool {
+        self.location.as_deref().map_or(self.toolbar, |l| l == "left")
+    }
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -336,6 +361,8 @@ pub struct CommandDecl {
     /// Handled by the plugin's WebAssembly.
     #[serde(default)]
     pub wasm: bool,
+    /// Opens or closes this panel of the plugin.
+    pub panel: Option<String>,
 }
 
 impl Manifest {
@@ -368,6 +395,7 @@ pub fn wanted(activation: &[String], api: &VersionReq, event: &str, language: Op
     activation.iter().any(|a| match a.split_once(':') {
         _ if a == "*" => true,
         _ if project => a == "project-opened",
+        _ if a == "files-changed" => event == "files-changed",
         Some(("language", id)) => language == Some(id),
         Some(("file", pattern)) => pattern.strip_prefix('*').map_or(file == pattern, |end| file.ends_with(end)),
         _ => a == "startup",
@@ -420,6 +448,12 @@ fn validate(m: &Manifest) -> Result<(), String> {
     for cmd in &c.commands {
         if !cmd.id.strip_prefix(&own).is_some_and(is_name) {
             return Err(tr!("rs.plugins.manifest.the_command_must_be_named", a0 = cmd.id, own = own));
+        }
+        if let Some(panel) = &cmd.panel {
+            if cmd.terminal.is_some() || cmd.wasm || !c.panels.iter().any(|p| p.id == *panel) {
+                return Err(tr!("rs.plugins.manifest.the_command_does_nothing_terminal", a0 = cmd.id));
+            }
+            continue;
         }
         match &cmd.terminal {
             Some(argv) => {

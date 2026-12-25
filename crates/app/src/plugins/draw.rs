@@ -139,17 +139,23 @@ fn pieces(spans: &[Span]) -> (String, Vec<Range<usize>>, Vec<(Range<usize>, Acti
 }
 
 /// A menu's entries as the app's menu takes them.
-fn menu_entries(list: &[MenuEntry], id: &str, me: &WeakEntity<PluginPanel>) -> Vec<Entry> {
+/// `row`: the list's row the menu is about; the event then has it as `item` and the entry's id as `key`.
+fn menu_entries(list: &[MenuEntry], id: &str, row: Option<&str>, me: &WeakEntity<PluginPanel>) -> Vec<Entry> {
     list.iter()
         .map(|e| {
             if e.separator {
                 return Entry::Separator;
             }
             if !e.entries.is_empty() {
-                return Entry::submenu(e.label.clone(), None, menu_entries(&e.entries, id, me));
+                return Entry::submenu(e.label.clone(), None, menu_entries(&e.entries, id, row, me));
             }
             let (me, id, item) = (me.clone(), id.to_string(), e.id.clone());
-            let run = move |window: &mut Window, cx: &mut App| drop(me.update(cx, |p, cx| p.send(Event::new("menu", id.clone()).item(item.clone()), window, cx)));
+            let row = row.map(str::to_string);
+            let run = move |window: &mut Window, cx: &mut App| {
+                let mut event = Event::new("menu", id.clone()).item(row.clone().unwrap_or_else(|| item.clone()));
+                event.key = item.clone();
+                drop(me.update(cx, |p, cx| p.send(event, window, cx)))
+            };
             let mut entry = match e.checked {
                 Some(on) => Entry::check(e.label.clone(), on, run),
                 None => Entry::item(e.label.clone(), run),
@@ -369,7 +375,7 @@ impl PluginPanel {
     }
 
     /// `n`, at `path` from the root; `in_row`: side by side with others.
-    fn node(&self, n: &Node, path: &[usize], in_row: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn node(&self, n: &Node, path: &[usize], in_row: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let key = element_key(path, None);
         match n {
@@ -575,7 +581,7 @@ impl PluginPanel {
                 if disabled(trigger) {
                     return button.into_any_element();
                 }
-                menu::dropdown(button, false, move |_, _| menu_entries(&entries, &id, &me)).into_any_element()
+                menu::dropdown(button, false, move |_, _| menu_entries(&entries, &id, None, &me)).into_any_element()
             }
             Node::Popover { .. } => self.popover(n, path, key, cx),
             // The dialog itself is drawn over the window (`float`); here only its button, when it has one.
@@ -759,6 +765,13 @@ impl PluginPanel {
                 Self::entries(&id, "", &labels, e.position, window, cx);
             }));
         }
+        if !d.context.is_empty() {
+            let (id, context) = (id.clone(), d.context.clone());
+            el = el.on_mouse_down(MouseButton::Right, cx.listener(move |_, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                menu::show(menu_entries(&context, &id, None, &cx.entity().downgrade()), e.position, false, window, cx);
+            }));
+        }
         el.children(children).into_any_element()
     }
 
@@ -888,6 +901,7 @@ impl PluginPanel {
         let (select_list, select_item) = (list.to_string(), item.id.clone());
         let (menu_list, menu_item, labels) = (list.to_string(), item.id.clone(), item.menu.clone());
         let on = self.values.get(list) == Some(&item.id);
+        let (context, context_list, context_item) = (item.context.clone(), list.to_string(), item.id.clone());
         let (hover, chosen) = (theme.list_hover, crate::style::tokens(cx).accent_muted);
         h_flex()
             .id(ElementId::NamedInteger(element_key(&[], Some(list)), i as u64))
@@ -908,6 +922,12 @@ impl PluginPanel {
                 s.on_mouse_down(MouseButton::Right, cx.listener(move |_, e: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     Self::entries(&menu_list, &menu_item, &labels, e.position, window, cx);
+                }))
+            })
+            .when(!context.is_empty(), |s| {
+                s.on_mouse_down(MouseButton::Right, cx.listener(move |_, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    menu::show(menu_entries(&context, &context_list, Some(&context_item), &cx.entity().downgrade()), e.position, false, window, cx);
                 }))
             })
             .into_any_element()

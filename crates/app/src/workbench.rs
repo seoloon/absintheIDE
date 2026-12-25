@@ -44,6 +44,7 @@ pub(crate) use docker_panel::env as docker_env;
 mod git_panel;
 pub mod group;
 pub mod tab_menu;
+mod toolbar;
 
 
 /// The bottom panels' height (248 px in the design, less the gaps between groups).
@@ -718,6 +719,7 @@ impl Workbench {
                 cx.defer(move |cx| deps.update(cx, |d, cx| d.relist(cx)));
             }
         self.routes_changed(window, cx);
+        self.project.plugin_event(self.plugins.id, "files-changed", Path::new(""), String::new(), None);
         // The open documents: what is typed reaches them first, then they take their files, then the editors show them.
         let editors: Vec<Entity<EditorPanel>> = batch.iter().filter_map(|p| self.editor_of(p)).collect();
         let diffs: Vec<Entity<diff_panel::DiffPanel>> = self.diffs.borrow().iter().filter_map(|(_, d)| d.upgrade()).collect();
@@ -1088,6 +1090,7 @@ impl Workbench {
             Act::Db(what) => self.run_db(what, window, cx),
             Act::Cargo(what) => self.run_cargo(what, window, cx),
             Act::Routes => self.show_routes(window, cx),
+            Act::Toolbar => self.toolbar_menu(None, window, cx),
             Act::Plugin(id) => self.run_plugin(id, window, cx),
             Act::PluginPanel(plugin, panel) => self.show_plugin_panel(plugin, panel, window, cx),
             Act::NewSession(i) => {
@@ -2004,6 +2007,8 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &ShowDb, window, cx| this.toggle_db(window, cx)))
             .on_action(cx.listener(|this, _: &CargoBuild, window, cx| this.run_cargo("build", window, cx)))
             .on_action(cx.listener(|this, _: &AskAgent, window, cx| this.ask_agent(window, cx)))
+            // The tool bar arranges while Shift is held.
+            .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if this.plugin_key(e, window, cx) {
                     cx.stop_propagation();
@@ -2016,7 +2021,7 @@ impl Render for Workbench {
             .child(bar)
             .children(self.crash_banner(cx))
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
-            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(self.db_shown(window, cx), self.routes_shown(window, cx), cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
+            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(window, cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
             .child(self.status_bar(window, cx))
             .relative()
             .children(self.plugin_notices(cx))

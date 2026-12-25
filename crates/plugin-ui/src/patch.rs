@@ -252,7 +252,7 @@ impl Panel {
         self.rev += 1;
         view.rev = Some(self.rev);
         trim_logs(&mut view);
-        let patch = self.last.as_ref().filter(|last| last.style == view.style).map(|last| {
+        let patch = self.last.as_ref().filter(|last| last.style == view.style && last.header == view.header).map(|last| {
             let mut patch = Vec::new();
             self.compare(&last.items, &view.items, &mut Vec::new(), &mut patch);
             Patch { base, rev: self.rev, patch }

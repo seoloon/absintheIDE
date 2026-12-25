@@ -29,7 +29,7 @@ impl Global for Windows {}
 
 /// A window's plugins: its id for their code, its panels, the notices shown.
 pub(super) struct WindowPlugins {
-    id: u64,
+    pub(super) id: u64,
     panels: Panels,
     notices: Vec<(u64, String, String)>,
     next: u64,
@@ -110,6 +110,9 @@ impl Workbench {
                 .detach();
             }
             Action::Status => cx.notify(),
+            Action::Clipboard(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
+            Action::Reveal { path, system: true } => cx.reveal_path(&path),
+            Action::Reveal { path, system: false } => self.reveal_file(path, window, cx),
             Action::Stale => crate::ui::dialog::prune(window, cx),
             Action::Open { path, line, character } => self.open(path, Some((line, character)), window, cx),
             Action::Ask { plugin, message, buttons, answer, waiting } => {
@@ -223,6 +226,9 @@ impl Workbench {
 
     /// `runPluginCommand`: in a terminal, or by the plugin's code; its answer (or its failure) in a dialog.
     pub(crate) fn run_plugin_command(&mut self, plugin: String, command: CommandDecl, file: Option<PathBuf>, selection: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = &command.panel {
+            return self.toggle_plugin_panel(&plugin, panel, window, cx);
+        }
         let title = command.title.clone();
         let show = |title: String, text: String, window: &mut Window, cx: &mut App| {
             use crate::ui::dialog::{confirm, Confirm};
@@ -298,18 +304,38 @@ impl Workbench {
         })))
     }
 
-    /// « Ouvrir le panneau … »: the one already open, or a new one in the centre.
+    /// The window's panel `panel` of `plugin`, if open.
+    fn plugin_panel(&self, plugin: &str, panel: &str, cx: &App) -> Option<Entity<PluginPanel>> {
+        self.plugins.panels.borrow().iter().filter_map(|p| p.upgrade()).find(|p| p.read(cx).plugin == plugin && p.read(cx).panel == panel && self.area.read(cx).panel(PanelId::from(p.entity_id())).is_some())
+    }
+
+    pub(super) fn plugin_panel_shown(&self, plugin: &str, panel: &str, cx: &App) -> bool {
+        self.plugin_panel(plugin, panel, cx).is_some_and(|p| p.read(cx).active)
+    }
+
+    /// The tool bar's button and a command's `panel`: shown or closed.
+    pub(super) fn toggle_plugin_panel(&mut self, plugin: &str, panel: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match self.plugin_panel(plugin, panel, cx) {
+            Some(p) if p.read(cx).active => self.close_panel(p.downgrade(), window, cx),
+            _ => self.show_plugin_panel(plugin, panel, window, cx),
+        }
+    }
+
+    /// « Ouvrir le panneau … »: the one already open, or a new one where the plugin puts it.
     pub(super) fn show_plugin_panel(&mut self, plugin: &str, panel: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.plugins.panels.borrow().iter().filter_map(|p| p.upgrade()).find(|p| p.read(cx).plugin == plugin && p.read(cx).panel == panel && self.area.read(cx).panel(PanelId::from(p.entity_id())).is_some());
-        if let Some(p) = open {
+        if let Some(p) = self.plugin_panel(plugin, panel, cx) {
             return self.area.update(cx, |a, cx| a.select_panel(PanelId::from(p.entity_id()), window, cx));
         }
         let merged = self.project.shell().plugins_merged(Some(&self.project.root));
-        let Some(title) = merged.panels.iter().find(|p| p.plugin == plugin && p.item.id == panel).map(|p| p.item.title.clone()) else { return };
+        let Some(decl) = merged.panels.iter().find(|p| p.plugin == plugin && p.item.id == panel).map(|p| p.item.clone()) else { return };
+        let title = decl.label(absinthe_i18n::language() == "fr").to_string();
         let (project, id) = (self.project.clone(), self.plugins.id);
         let view = cx.new(|cx| PluginPanel::new(project, id, plugin.into(), panel.into(), title, window, cx));
         self.plugins.panels.borrow_mut().push(view.downgrade());
-        add(&self.area, view, DockPlacement::Center, None, window, cx);
+        match decl.left() {
+            true => add(&self.area, view, DockPlacement::Left, Some(px(256.)), window, cx),
+            false => add(&self.area, view, DockPlacement::Center, None, window, cx),
+        }
     }
 
     /// A plugin's shortcut (`keysMatch` on `keydown`): the built-in ones were matched before, as actions.

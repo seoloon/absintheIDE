@@ -314,6 +314,18 @@ fn ids<'a>(nodes: &'a [Node], found: &mut HashMap<&'a str, (usize, bool)>) {
 /// The limits, then what only the whole view tells: a secret's id is its own.
 fn check_view(items: &[Node]) -> Result<(), String> {
     check(items, 0, Within::default(), &mut 0, &mut 0)?;
+    let mut contexts_fit = true;
+    walk(items, &mut |n| {
+        let mut fits = |list: &[MenuEntry]| contexts_fit &= entries(list, &mut { MAX_ENTRIES });
+        match n {
+            Node::Div(d) => fits(&d.context),
+            Node::List { items, .. } => items.iter().for_each(|i| fits(&i.context)),
+            _ => {}
+        }
+    });
+    if !contexts_fit {
+        return Err(tr!("rs.plugins.view.invalid_view", e = "context: 100 entries at most, each with an id and a label").into());
+    }
     let (mut editors, mut diffs) = (0, 0);
     walk(items, &mut |n| match n {
         Node::Editor { .. } => editors += 1,
@@ -375,6 +387,10 @@ pub fn parse(json: &str) -> Result<View, String> {
     let mut view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
     trim_logs(&mut view);
     check_view(&view.items)?;
+    check_view(&view.header)?;
+    if view.header.len() > 4 || view.header.iter().any(|n| !matches!(n, Node::Button { .. } | Node::Menu { .. })) {
+        return Err(tr!("rs.plugins.view.invalid_view", e = "header: 4 buttons or menus at most").into());
+    }
     Ok(view)
 }
 
@@ -617,6 +633,19 @@ mod tests {
         assert!(!ok(one(ChartKind::Line, [1., 2.]).height(10.)) && !ok(one(ChartKind::Line, [1., 2.]).height(900.)));
         let long = |n: usize| chart(ChartKind::Line, (0..n).map(|i| i.to_string()), [series("s", vec![1.; n])]);
         assert!(ok(long(500)) && !ok(long(501)));
+    }
+
+    #[test]
+    fn a_header_holds_buttons_and_menus_and_context_menus_are_bounded() {
+        use absinthe_plugin_ui::*;
+        let ok = |v: View| parse(&v.to_json()).is_ok();
+        assert!(ok(view([text("x")]).header([button("r", "").icon("refresh"), menu("m", button("mb", "M"), [entry("a", "A")])])));
+        assert!(!ok(view([]).header([text("x")])));
+        assert!(!ok(view([]).header((0..5).map(|i| button(i.to_string(), "b")))));
+        let entries = |n: usize| (0..n).map(|i| entry(i.to_string(), "e")).collect::<Vec<_>>();
+        assert!(ok(view([list("l", [item("a", "A").context(entries(100))])])));
+        assert!(!ok(view([list("l", [item("a", "A").context(entries(101))])])));
+        assert!(!ok(view([div().id("d").context(entries(101)).into()])));
     }
 
     #[test]
