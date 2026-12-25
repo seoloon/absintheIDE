@@ -3,10 +3,10 @@
 //! untrusted, parsed with limits, only these nodes exist.
 
 use absinthe_i18n::tr;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 
-pub use absinthe_plugin_ui::{MenuEntry, Span, only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+pub use absinthe_plugin_ui::{Bound, Keep, MenuEntry, Span, only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
 use sha2::{Digest, Sha256};
 
 /// Past this many rows, a list, a table or a tree only builds those in sight (the app draws it so).
@@ -51,6 +51,11 @@ impl Event {
     /// A gesture of the user (not the panel's own `open`, a pointer's move, typing): what may open a file dialog.
     pub fn by_user(&self) -> bool {
         matches!(self.name, "click" | "submit" | "select" | "menu" | "drop") || (self.name == "pointer" && self.item == "down")
+    }
+
+    /// The only events that take what was typed in secret fields to the plugin: the user's click or Enter.
+    pub fn carries_secrets(&self) -> bool {
+        matches!(self.name, "click" | "submit")
     }
 
     pub fn closing(mut self) -> Self {
@@ -167,7 +172,7 @@ fn check(nodes: &[Node], depth: usize, within: Within, total: &mut usize, drawn:
                 let shown = shown_rows(items);
                 (held, if shown > LONG { IN_SIGHT } else { shown })
             }
-            Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } => whole(options.len()),
+            Node::Radio { options, .. } | Node::Select { options, .. } | Node::Tabs { options, .. } | Node::Combobox { options, .. } => whole(options.len()),
             Node::Canvas { shapes, .. } => whole(shapes.iter().map(|s| if let Shape::Path { points, .. } = s { points.len() } else { 1 }).sum::<usize>()),
             // Full from the start: lines added in place (`Resync::take`) then never raise the count.
             Node::Log { .. } => (0, IN_SIGHT),
@@ -198,6 +203,11 @@ fn check(nodes: &[Node], depth: usize, within: Within, total: &mut usize, drawn:
             Node::Popover { trigger, .. } | Node::Menu { trigger, .. } if !button(trigger) => return bad("trigger: a button"),
             Node::Dialog { trigger: Some(trigger), .. } if !button(trigger) => return bad("trigger: a button"),
             Node::Popover { .. } | Node::Dialog { .. } if within.floating => return bad("popover, dialog: not inside one another"),
+            // One line, hidden: nothing may send it as it is typed, nor give it but to empty it.
+            Node::Input { secret: true, value, change, lines, fill, .. } if value.as_ref().is_some_and(|v| !v.is_empty()) || *change || *fill || lines.is_some_and(|l| l > 1) => return bad("secret: one line, no value but \"\", no change"),
+            Node::Number { value, min, max, step, .. } if !number_is_sound(value.as_deref(), min.as_ref(), max.as_ref(), *step) => return bad("number: min < max, step > 0, a number"),
+            Node::Date { value, min, max, .. } if !date_is_sound(value.as_deref(), min.as_ref(), max.as_ref()) => return bad("date: YYYY-MM-DD, min <= max"),
+            Node::Color { value: Some(v), .. } if !(v.is_empty() || v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit())) => return bad("color: #rrggbb"),
             // An event names its element.
             Node::Div(d) if d.id.is_none() && (d.click || d.drop || d.on_hover || d.on_focus || !d.keys.is_empty() || !d.menu.is_empty()) => return bad("div: id"),
             _ => {}
@@ -224,13 +234,106 @@ fn check(nodes: &[Node], depth: usize, within: Within, total: &mut usize, drawn:
     Ok(())
 }
 
+/// A bound of a number: absent, or a finite one.
+fn number_bound(b: Option<&Bound>) -> Option<Option<f64>> {
+    match b {
+        None => Some(None),
+        Some(Bound::Number(v)) if v.is_finite() => Some(Some(*v)),
+        Some(_) => None,
+    }
+}
+
+fn number_is_sound(value: Option<&str>, min: Option<&Bound>, max: Option<&Bound>, step: Option<f32>) -> bool {
+    let (Some(min), Some(max)) = (number_bound(min), number_bound(max)) else { return false };
+    min.zip(max).is_none_or(|(a, b)| a < b)
+        && step.is_none_or(|s| s.is_finite() && s > 0.)
+        && value.is_none_or(|v| v.is_empty() || v.parse::<f64>().is_ok_and(f64::is_finite))
+}
+
+fn day(text: &str) -> Option<jiff::civil::Date> {
+    (text.len() == 10).then(|| text.parse().ok()).flatten()
+}
+
+fn date_is_sound(value: Option<&str>, min: Option<&Bound>, max: Option<&Bound>) -> bool {
+    let bound = |b: Option<&Bound>| match b {
+        None => Some(None),
+        Some(Bound::Date(d)) => day(d).map(Some),
+        Some(Bound::Number(_)) => None,
+    };
+    let (Some(min), Some(max)) = (bound(min), bound(max)) else { return false };
+    min.zip(max).is_none_or(|(a, b)| a <= b) && value.is_none_or(|v| v.is_empty() || day(v).is_some())
+}
+
+/// Every id of the view, triggers and rows included: how many elements carry it, and whether one is a secret.
+fn ids<'a>(nodes: &'a [Node], found: &mut HashMap<&'a str, (usize, bool)>) {
+    for n in nodes {
+        if let Some(id) = n.ident() {
+            let entry = found.entry(id).or_default();
+            entry.0 += 1;
+            entry.1 |= matches!(n.keeps(), Some((_, Keep::Secret)));
+        }
+        if let Node::Popover { trigger, .. } | Node::Menu { trigger, .. } | Node::Dialog { trigger: Some(trigger), .. } = n {
+            ids(std::slice::from_ref(&**trigger), found);
+        }
+        ids(n.items(), found);
+    }
+}
+
+/// The limits, then what only the whole view tells: a secret's id is its own.
+fn check_view(items: &[Node]) -> Result<(), String> {
+    check(items, 0, Within::default(), &mut 0, &mut 0)?;
+    let mut found = HashMap::new();
+    ids(items, &mut found);
+    if found.values().any(|(count, secret)| *secret && *count > 1) {
+        return Err(tr!("rs.plugins.view.invalid_view", e = "secret: its id is used twice").into());
+    }
+    Ok(())
+}
+
+/// The ids of the view's secret fields.
+pub fn secret_ids(items: &[Node]) -> HashSet<&str> {
+    let mut found = HashSet::new();
+    walk(items, &mut |n| {
+        if let Some((id, Keep::Secret)) = n.keeps() {
+            found.insert(id);
+        }
+    });
+    found
+}
+
+/// What was typed in a number field, as the plugin gets it: a `.` for the decimals, within the bounds, `""` when it
+/// is not a number.
+pub fn number_value(text: &str, min: Option<f64>, max: Option<f64>) -> String {
+    let text = text.trim().replace(',', ".");
+    match text.parse::<f64>() {
+        Ok(v) if v.is_finite() => match (min, max) {
+            (Some(min), _) if v < min => min.to_string(),
+            (_, Some(max)) if v > max => max.to_string(),
+            // As typed: a long integer keeps its digits.
+            _ => text,
+        },
+        _ => String::new(),
+    }
+}
+
+/// [`number_value`] over every number field of the view: a click does not wait for the field to be left.
+pub fn clamp_numbers(items: &[Node], values: &mut BTreeMap<String, String>) {
+    walk(items, &mut |n| {
+        if let Node::Number { id, min, max, .. } = n
+            && let Some(value) = values.get_mut(id)
+        {
+            *value = number_value(value, number_bound(min.as_ref()).flatten(), number_bound(max.as_ref()).flatten());
+        }
+    });
+}
+
 pub fn parse(json: &str) -> Result<View, String> {
     if json.len() > MAX_BYTES {
         return Err(tr!("rs.plugins.view.too_many_elements").into());
     }
     let mut view: View = serde_json::from_str(json).map_err(|e| tr!("rs.plugins.view.invalid_view", e = e))?;
     trim_logs(&mut view);
-    check(&view.items, 0, Within::default(), &mut 0, &mut 0)?;
+    check_view(&view.items)?;
     Ok(view)
 }
 
@@ -282,7 +385,7 @@ pub fn receive(current: &View, json: &str) -> Result<Received, Refused> {
     let patch: Patch = serde_json::from_str(json).map_err(|e| refused(&e))?;
     let mut view = current.clone();
     apply(&mut view, &patch).map_err(|e| refused(&e))?;
-    check(&view.items, 0, Within::default(), &mut 0, &mut 0).map_err(Refused::Resync)?;
+    check_view(&view.items).map_err(Refused::Resync)?;
     // Updates one after the other must not build what no message could carry; the logs have their own budget.
     let mut logs = 0;
     walk(&view.items, &mut |n| {
@@ -370,20 +473,36 @@ pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
 
 /// The states the view gives replace the kept ones; a component without one keeps its own. Whether a popover or a
 /// dialog is open goes to `shown`, never kept on disk, and opens only if `gesture`: the answer to what the user did.
-pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, shown: &mut BTreeMap<String, String>, gesture: bool) {
+/// A secret field's text is in `secrets` alone: an id that becomes one leaves `kept`, and the other way round.
+pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, secrets: &mut BTreeMap<String, String>, shown: &mut BTreeMap<String, String>, gesture: bool) {
     walk(nodes, &mut |n| {
-        let Some((id, state)) = given(n) else { return };
-        if !matches!(n, Node::Popover { .. } | Node::Dialog { .. }) {
-            kept.insert(id.to_string(), state);
-        } else if gesture || state == "false" {
-            shown.insert(id.to_string(), state);
+        let Some((id, keep)) = n.keeps() else { return };
+        let state = given(n).map(|(_, state)| state);
+        match keep {
+            Keep::Secret => {
+                kept.remove(id);
+                if state.is_some_and(|s| s.is_empty()) {
+                    secrets.remove(id);
+                }
+            }
+            Keep::Disk => {
+                secrets.remove(id);
+                if let Some(state) = state {
+                    kept.insert(id.to_string(), state);
+                }
+            }
+            Keep::Memory => {
+                if let Some(state) = state.filter(|s| gesture || s == "false") {
+                    shown.insert(id.to_string(), state);
+                }
+            }
         }
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{context, enqueue, parse, receive, settle, walk, Event, Node, Outcome, Refused, Resync, View};
+    use super::{context, enqueue, number_value, parse, receive, settle, walk, Event, Node, Outcome, Refused, Resync, View};
     use std::collections::{BTreeMap, VecDeque};
     use std::path::Path;
 
@@ -457,7 +576,7 @@ mod tests {
     fn a_state_the_view_leaves_out_is_kept() {
         let mut kept = BTreeMap::from([("text".to_string(), "typed".to_string()), ("other".to_string(), "x".to_string())]);
         let view = parse(r#"{"items":[{"type":"input","id":"text"},{"type":"div","items":[{"type":"input","id":"other","value":"set"},{"type":"checkbox","id":"c","checked":true}]}]}"#).unwrap();
-        settle(&view.items, &mut kept, &mut BTreeMap::new(), false);
+        settle(&view.items, &mut kept, &mut BTreeMap::new(), &mut BTreeMap::new(), false);
         assert_eq!((kept["text"].as_str(), kept["other"].as_str(), kept["c"].as_str()), ("typed", "set", "true"));
         let sent = Event::new("menu", "count").item("a").json(&kept, &context(Path::new("/home/me/proj"), "fr", true));
         let sent: serde_json::Value = serde_json::from_str(&sent).unwrap();
@@ -567,7 +686,7 @@ mod tests {
         let view = shown(r#"{"rev":1,"items":[{"type":"input","id":"q","value":"a"},{"type":"text","text":"t"}]}"#);
         let mut kept = BTreeMap::from([("q".to_string(), "typed".to_string())]);
         let got = receive(&view, r#"{"base":1,"rev":2,"patch":[{"op":"replace","at":[1],"node":{"type":"checkbox","id":"c","checked":true}}]}"#).ok().unwrap();
-        settle(&got.brought, &mut kept, &mut BTreeMap::new(), false);
+        settle(&got.brought, &mut kept, &mut BTreeMap::new(), &mut BTreeMap::new(), false);
         assert_eq!((kept["q"].as_str(), kept["c"].as_str()), ("typed", "true"));
     }
 
@@ -645,7 +764,7 @@ mod tests {
         use absinthe_plugin_ui as ui;
         let settled = |n: Node, gesture| {
             let (mut kept, mut shown) = (BTreeMap::new(), BTreeMap::new());
-            settle(&[n], &mut kept, &mut shown, gesture);
+            settle(&[n], &mut kept, &mut BTreeMap::new(), &mut shown, gesture);
             (kept, shown)
         };
         let dia = |open| ui::dialog("d", "D", []).open(open);
@@ -682,7 +801,7 @@ mod tests {
     fn a_popover_does_not_overwrite_a_field() {
         use absinthe_plugin_ui as ui;
         let (mut kept, mut shown) = (BTreeMap::new(), BTreeMap::new());
-        settle(&[ui::popover("q", ui::button("b", "B"), [ui::input("q").value("x")]).open(true)], &mut kept, &mut shown, true);
+        settle(&[ui::popover("q", ui::button("b", "B"), [ui::input("q").value("x")]).open(true)], &mut kept, &mut BTreeMap::new(), &mut shown, true);
         assert_eq!(kept.get("q").map(String::as_str), Some("x"));
     }
 
@@ -730,5 +849,75 @@ mod tests {
         assert!(parse(&table(2, 30_000)).is_err());
         assert!(parse(&table(2_000, 2_000)).is_err(), "empty cells are drawn too");
         assert!(parse(&table(60, 100)).is_err(), "a short table is drawn whole");
+    }
+
+    fn field(json: &str) -> bool {
+        parse(&format!(r#"{{"items":[{json}]}}"#)).is_ok()
+    }
+
+    #[test]
+    fn a_secret_stands_alone() {
+        assert!(field(r#"{"type":"input","id":"t","secret":true,"value":""}"#));
+        for more in [r#""value":"x""#, r#""change":true"#, r#""lines":2"#, r#""fill":true"#] {
+            assert!(!field(&format!(r#"{{"type":"input","id":"t","secret":true,{more}}}"#)), "{more}");
+        }
+        assert!(!field(r#"{"type":"input","id":"t","secret":true},{"type":"button","id":"t"}"#));
+        assert!(!field(r#"{"type":"input","id":"t","secret":true},{"type":"column","items":[{"type":"checkbox","id":"t"}]}"#));
+        assert!(!field(r#"{"type":"popover","id":"p","trigger":{"type":"button","id":"t"},"items":[{"type":"input","id":"t","secret":true}]}"#));
+    }
+
+    #[test]
+    fn values_that_cannot_be_read_are_refused() {
+        for bad in [
+            r#"{"type":"number","id":"n","min":2,"max":1}"#,
+            r#"{"type":"number","id":"n","step":0}"#,
+            r#"{"type":"number","id":"n","value":"abc"}"#,
+            r#"{"type":"number","id":"n","min":"1"}"#,
+            r#"{"type":"date","id":"d","value":"2026-02-30"}"#,
+            r#"{"type":"date","id":"d","value":"2026-1-5"}"#,
+            r#"{"type":"date","id":"d","min":3}"#,
+            r#"{"type":"date","id":"d","min":"2026-02-01","max":"2026-01-01"}"#,
+            r#"{"type":"color","id":"c","value":"red"}"#,
+            r#"{"type":"virtual","id":"v","row_height":28,"rows":[{"type":"date","id":"d"}]}"#,
+        ] {
+            assert!(!field(bad), "{bad}");
+        }
+        assert!(field(r##"{"type":"number","id":"n","value":""},{"type":"date","id":"d","value":"2026-12-25"},{"type":"color","id":"c","value":"#aaBB00"}"##));
+    }
+
+    #[test]
+    fn a_secret_never_stays_in_what_is_kept() {
+        let (mut kept, mut secrets, mut shown) = (BTreeMap::from([("t".to_string(), "clear".to_string())]), BTreeMap::new(), BTreeMap::new());
+        let secret = parse(r#"{"items":[{"type":"input","id":"t","secret":true}]}"#).unwrap();
+        settle(&secret.items, &mut kept, &mut secrets, &mut shown, true);
+        assert!(kept.is_empty());
+        secrets.insert("t".to_string(), "s3cret".to_string());
+        let emptied = parse(r#"{"items":[{"type":"input","id":"t","secret":true,"value":""}]}"#).unwrap();
+        settle(&emptied.items, &mut kept, &mut secrets, &mut shown, false);
+        assert!(secrets.is_empty() && kept.is_empty());
+        secrets.insert("t".to_string(), "s3cret".to_string());
+        let plain = parse(r#"{"items":[{"type":"input","id":"t"}]}"#).unwrap();
+        settle(&plain.items, &mut kept, &mut secrets, &mut shown, true);
+        assert!(secrets.is_empty() && kept.is_empty());
+    }
+
+    #[test]
+    fn secrets_go_with_a_click_or_a_submit_only() {
+        for name in ["click", "submit"] {
+            assert!(Event::new(name, "x").carries_secrets());
+        }
+        for name in ["open", "change", "select", "menu", "key", "drop", "pointer", "hover", "focus", "blur"] {
+            assert!(!Event::new(name, "x").carries_secrets(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_typed_number_is_read() {
+        assert_eq!(number_value("1,5", None, None), "1.5");
+        assert_eq!(number_value("70000", Some(1.), Some(65535.)), "65535");
+        assert_eq!(number_value(" -3 ", Some(0.), None), "0");
+        for bad in ["", "abc", "inf", "NaN"] {
+            assert_eq!(number_value(bad, Some(0.), Some(1.)), "");
+        }
     }
 }
