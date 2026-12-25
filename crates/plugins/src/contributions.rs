@@ -229,8 +229,9 @@ pub(crate) fn safe_svg(text: &str) -> bool {
 fn small_raster(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim_start();
     let no_text = usvg::roxmltree::Document::parse(text).is_ok_and(|d| d.descendants().all(|n| n.tag_name().name() != "text"));
-    let mut options = usvg::Options::default();
-    options.image_href_resolver = usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) };
+    // Nothing to resolve: not a data URL, not a path.
+    let nothing = usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) };
+    let options = usvg::Options { image_href_resolver: nothing, ..Default::default() };
     text.starts_with("<svg") && no_text && usvg::Tree::from_str(text, &options).is_ok_and(|t| t.size().width() <= 1024.0 && t.size().height() <= 1024.0)
 }
 

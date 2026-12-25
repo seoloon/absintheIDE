@@ -199,7 +199,7 @@ impl Render for SettingsTabs {
             .gap_1()
             .overflow_x_scroll()
             .track_scroll(&self.strip)
-            .on_scroll_wheel({
+            .on_scroll({
                 let strip = self.strip.clone();
                 move |e, window, cx| {
                     // Sideways only; a page that scrolls under a tab list that overflows is what this stops.

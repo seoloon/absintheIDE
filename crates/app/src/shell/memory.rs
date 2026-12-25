@@ -20,9 +20,9 @@ fn sized(mb: u32) -> Value {
     }
     let (lru, threads) = match mb {
         ..=2048 => (32, 2),
-        ..=3072 => (64, 3),
-        ..=4096 => (128, 4),
-        ..=6144 => (256, 6),
+        2049..=3072 => (64, 3),
+        3073..=4096 => (128, 4),
+        4097..=6144 => (256, 6),
         _ => (512, 8),
     };
     json!({ "lru": { "capacity": lru }, "numThreads": threads, "cachePriming": { "enable": mb > 4096, "numThreads": threads / 2 }, "check": { "extraArgs": ["-j", threads.to_string()] } })

@@ -132,7 +132,10 @@ fn reader(id: u32, join: bool, inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &En
     });
 }
 
-fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended, written: &Arc<AtomicBool>) -> std::io::Result<(SyncSender<Vec<u8>>, Option<Arc<TcpStream>>)> {
+/// What writes to a socket, and the stream to shut down with it.
+type Writer = (SyncSender<Vec<u8>>, Option<Arc<TcpStream>>);
+
+fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended, written: &Arc<AtomicBool>) -> std::io::Result<Writer> {
     let mut last = std::io::Error::from(ErrorKind::AddrNotAvailable);
     let stream = addrs.iter().find_map(|a| TcpStream::connect_timeout(a, CONNECT).map_err(|e| last = e).ok()).ok_or(last)?;
     stream.set_write_timeout(Some(WRITE_WAIT))?;
@@ -144,7 +147,7 @@ fn open_tcp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>
     Ok((writer(move |data| (&*write.0).write_all(data)), Some(stream)))
 }
 
-fn open_udp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended) -> std::io::Result<(SyncSender<Vec<u8>>, Option<Arc<TcpStream>>)> {
+fn open_udp(id: u32, addrs: &[SocketAddr], inbox: &Inbox, stop: &Arc<AtomicBool>, ended: &Ended) -> std::io::Result<Writer> {
     let to = *addrs.first().ok_or(ErrorKind::AddrNotAvailable)?;
     let socket = UdpSocket::bind(if to.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" })?;
     socket.connect(to)?;

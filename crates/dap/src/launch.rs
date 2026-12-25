@@ -348,7 +348,7 @@ port = 9229
         assert!(adapter("python", &dirs, &[]).unwrap_err().contains("inconnu"));
         // A plugin's adapter is the one the caller found active; it never takes an IDE type.
         let own = PluginAdapter { kind: "lua".into(), program: "lua-dap".into(), args: vec![], tcp: false, extensions: vec!["lua".into()] };
-        assert_eq!(adapter("lua", &dirs, &[own.clone()]).unwrap().program, "lua-dap");
+        assert_eq!(adapter("lua", &dirs, std::slice::from_ref(&own)).unwrap().program, "lua-dap");
         assert!(adapter("lua", &dirs, &[]).is_err());
         assert!(takes(&own.extensions, Path::new("a.LUA")) && !takes(&own.extensions, Path::new("a.rs")));
         assert_eq!((modules(&dirs)[0].source, modules(&dirs)[0].size), (Source::Missing, 0), "« Installer » in Modules");

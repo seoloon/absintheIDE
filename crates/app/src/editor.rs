@@ -490,7 +490,7 @@ impl EditorPanel {
         }
         let hit = {
             let offered = self.snip.offered.borrow();
-            offered.iter().find(|o| o.grows == delta && cursor >= o.expansion.text.len() && text.slice(cursor - o.expansion.text.len()..cursor).to_string() == o.expansion.text).map(|o| (o.expansion.clone(), cursor - o.expansion.text.len()))
+            offered.iter().find(|o| o.grows == delta && cursor >= o.expansion.text.len() && text.slice(cursor - o.expansion.text.len()..cursor) == o.expansion.text).map(|o| (o.expansion.clone(), cursor - o.expansion.text.len()))
         };
         let Some((e, start)) = hit else { return };
         self.snip.offered.borrow_mut().clear();

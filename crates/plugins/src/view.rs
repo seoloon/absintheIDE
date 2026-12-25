@@ -324,7 +324,7 @@ fn check_view(items: &[Node]) -> Result<(), String> {
         }
     });
     if !contexts_fit {
-        return Err(tr!("rs.plugins.view.invalid_view", e = "context: 100 entries at most, each with an id and a label").into());
+        return Err(tr!("rs.plugins.view.invalid_view", e = "context: 100 entries at most, each with an id and a label"));
     }
     let (mut editors, mut diffs) = (0, 0);
     walk(items, &mut |n| match n {
@@ -333,12 +333,12 @@ fn check_view(items: &[Node]) -> Result<(), String> {
         _ => {}
     });
     if editors > MAX_EDITORS || diffs > MAX_EDITORS {
-        return Err(tr!("rs.plugins.view.invalid_view", e = "editor, diff: 4 of each at most").into());
+        return Err(tr!("rs.plugins.view.invalid_view", e = "editor, diff: 4 of each at most"));
     }
     let mut found = HashMap::new();
     ids(items, &mut found);
     if found.values().any(|(count, secret)| *secret && *count > 1) {
-        return Err(tr!("rs.plugins.view.invalid_view", e = "secret: its id is used twice").into());
+        return Err(tr!("rs.plugins.view.invalid_view", e = "secret: its id is used twice"));
     }
     Ok(())
 }
@@ -389,7 +389,7 @@ pub fn parse(json: &str) -> Result<View, String> {
     check_view(&view.items)?;
     check_view(&view.header)?;
     if view.header.len() > 4 || view.header.iter().any(|n| !matches!(n, Node::Button { .. } | Node::Menu { .. })) {
-        return Err(tr!("rs.plugins.view.invalid_view", e = "header: 4 buttons or menus at most").into());
+        return Err(tr!("rs.plugins.view.invalid_view", e = "header: 4 buttons or menus at most"));
     }
     Ok(view)
 }
@@ -438,7 +438,7 @@ pub fn receive(current: &View, json: &str) -> Result<Received, Refused> {
         let view = parse(json).map_err(Refused::Invalid)?;
         return Ok(Received { brought: view.items.clone(), view, whole: true });
     }
-    let refused = |e: &dyn std::fmt::Display| Refused::Resync(tr!("rs.plugins.view.invalid_view", e = e).into());
+    let refused = |e: &dyn std::fmt::Display| Refused::Resync(tr!("rs.plugins.view.invalid_view", e = e));
     let patch: Patch = serde_json::from_str(json).map_err(|e| refused(&e))?;
     let mut view = current.clone();
     apply(&mut view, &patch).map_err(|e| refused(&e))?;
@@ -789,7 +789,7 @@ mod tests {
         for i in 0..6 {
             let rev = view.rev.unwrap();
             let patch = format!(r#"{{"base":{rev},"rev":{},"patch":[{{"op":"append","id":"l","lines":["{line}{i}"]}}]}}"#, rev + 1);
-            view = receive(&view, &patch).ok().expect("logs").view;
+            view = receive(&view, &patch).expect("logs").view;
         }
     }
 
