@@ -512,6 +512,16 @@ pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
     }
 }
 
+/// What was typed after the event this answers (its `change` still waits in `queue`) stays, whatever the view gave:
+/// else a slow answer would take the text back, and the cursor with it.
+pub fn keep_newer(queue: &VecDeque<Event>, before: &BTreeMap<String, String>, kept: &mut BTreeMap<String, String>) {
+    for e in queue.iter().filter(|e| e.name == "change") {
+        if let Some(value) = before.get(&e.id) {
+            kept.insert(e.id.clone(), value.clone());
+        }
+    }
+}
+
 /// The states the view gives replace the kept ones; a component without one keeps its own. Whether a popover or a
 /// dialog is open goes to `shown`, never kept on disk, and opens only if `gesture`: the answer to what the user did.
 /// A secret field's text is in `secrets` alone: an id that becomes one leaves `kept`, and the other way round.
@@ -550,6 +560,17 @@ mod tests {
     use super::{context, enqueue, number_value, parse, receive, settle, walk, Event, Node, Outcome, Refused, Resync, View};
     use std::collections::{BTreeMap, VecDeque};
     use std::path::Path;
+
+    #[test]
+    fn a_late_answer_does_not_take_back_what_was_typed_since() {
+        let map = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
+        // "ab" was sent; "abc" is waiting its turn when the answer to "ab" arrives.
+        let queue = VecDeque::from([Event::new("change", "typed"), Event::new("click", "other")]);
+        let before = map(&[("typed", "abc"), ("other", "x")]);
+        let mut kept = map(&[("typed", "ab"), ("other", "given")]);
+        super::keep_newer(&queue, &before, &mut kept);
+        assert_eq!(kept, map(&[("typed", "abc"), ("other", "given")]));
+    }
 
     #[test]
     fn settle_says_which_states_the_view_gave() {

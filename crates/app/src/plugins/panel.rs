@@ -426,6 +426,7 @@ impl PluginPanel {
         };
         let before = self.values.clone();
         let gave = view::settle(&brought, &mut self.values, &mut self.secrets, &mut self.shown, gesture);
+        view::keep_newer(&self.queue, &before, &mut self.values);
         if self.values != before {
             self.save_values();
         }

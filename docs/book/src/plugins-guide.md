@@ -879,6 +879,26 @@ Every series has one value per label. 500 labels at most, finite values within Â
 donut, `height` from 80 to 600 pixels (200 by default). A view that breaks one of these is refused. A chart takes no
 event, and cannot be in a virtual list's row. `description` is what screen readers say (the series' names otherwise).
 
+### Code editor and diff
+
+Both need `api = "^1.7"`.
+
+```rust
+editor("source").value(text).language("rust").on_change().height(240.);
+editor("shown").value(text).language("json").read_only();
+diff("changes", before, after).path("src/main.rs").split();
+patch_diff("review", output_of_git_diff).fill();
+```
+
+`editor` is the IDE's code editor: highlighting, line numbers, search. Its text is in `values`, like an input's, and is
+kept on disk; `on_change` sends a `change` event as the user types. 256 KiB at most: a longer `value` is refused with
+the view, and typing past it does nothing. It has no completion or diagnostics.
+
+`diff` compares two texts, or shows a `patch_diff` as `git diff` writes it, read only, side by side with `.split()`.
+`path` names the file and picks its highlighting. 256 KiB for each text, 512 KiB for a patch.
+
+4 editors and 4 diffs at most in a view, 80 to 800 pixels high (300 by default), and not in a virtual list's row.
+
 ### Popovers, menus, dialogs and folding
 
 Opening, closing and folding happen in the IDE, without a call to your code; set `change: true` to be told.

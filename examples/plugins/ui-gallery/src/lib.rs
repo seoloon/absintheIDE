@@ -207,6 +207,32 @@ fn charts() -> Vec<Node> {
     ]
 }
 
+/// The IDE's editor and its comparison view, in a panel.
+fn code_elements(e: &Event) -> Vec<Node> {
+    const BEFORE: &str = "fn main() {\n    let name = \"world\";\n    println!(\"hello {name}\");\n}\n";
+    let after = e.values.get("source").map(String::as_str).unwrap_or(BEFORE);
+    let split = e.values.get("split").is_some_and(|v| v == "true");
+    let mut compared = diff("changes", BEFORE, after).path("main.rs").height(220.);
+    if split {
+        compared = compared.split();
+    }
+    vec![
+        heading("Editor"),
+        editor("source").value(after).language("rust").on_change().height(160.),
+        text(format!("{} bytes", after.len())).muted(),
+        heading("What you changed"),
+        switch("split", "Side by side"),
+        compared,
+        heading("Read only"),
+        editor("locked").value("{\n  \"locked\": true\n}\n").language("json").read_only().height(120.),
+        heading("From a patch"),
+        patch_diff("patch", "diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1,2 +1,2 @@\n # Notes\n-old line\n+new line\n").height(140.),
+        heading("Same texts, and a broken patch"),
+        diff("same", "a\n", "a\n").height(80.),
+        patch_diff("broken", "not a patch").height(80.),
+    ]
+}
+
 /// Free layout: boxes styled as in GPUI, and a canvas.
 fn free(e: &Event, clicks: u32) -> Vec<Node> {
     let card = |id: &str, label: &str| {
@@ -280,6 +306,7 @@ impl Guest for Gallery {
         }
         let body = match e.value("tab") {
             "charts" => charts(),
+            "code" => code_elements(&e),
             "composed" => composed(&e),
             "fields" => fields(&e),
             "overlays" => overlays(&e, *ROWS.lock().unwrap()),
@@ -288,7 +315,7 @@ impl Guest for Gallery {
             "free" => free(&e, clicks),
             _ => components(&e),
         };
-        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays"), choice("fields", "Fields"), choice("composed", "Composed"), choice("charts", "Charts")]);
+        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays"), choice("fields", "Fields"), choice("composed", "Composed"), choice("charts", "Charts"), choice("code", "Code")]);
         Some(panel.answer(view([tabs].into_iter().chain(body)), &e))
     }
 }
