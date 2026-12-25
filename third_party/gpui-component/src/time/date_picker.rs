@@ -442,6 +442,11 @@ impl DatePickerState {
         }
     }
 
+    /// Absinthe: a popover or a dialog holding it must not close on a press in its calendar.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
     fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !open {
             self.focus_back_if_need(window, cx);

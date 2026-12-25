@@ -30,6 +30,8 @@ impl PluginPanel {
     pub(super) fn popover(&self, node: &Node, path: &[usize], key: SharedString, cx: &mut Context<Self>) -> AnyElement {
         let Node::Popover { id, trigger, items, change, .. } = node else { return div().into_any_element() };
         let (id, change, open) = (id.clone(), *change, is_open(&self.shown, id));
+        // As drawn: the widget closes itself on the same press, before this box hears of it.
+        let held = self.widget_open(cx);
         let bounds = self.canvases.get(&format!("popover:{id}")).cloned().unwrap_or_default();
         let seen = bounds.clone();
         let button = div().flex().on_children_prepainted(move |b, _, _| {
@@ -68,7 +70,7 @@ impl PluginPanel {
                     let name = name.clone();
                     move |this, e: &MouseDownEvent, window, cx| {
                         // Its button closes it itself; a menu or a drop-down opened from it is part of it.
-                        if !bounds.get().contains(&e.position) && !menu::is_open(window, cx) {
+                        if !bounds.get().contains(&e.position) && !menu::is_open(window, cx) && !held {
                             this.toggle(&name, false, true, change, window, cx);
                         }
                     }
@@ -95,6 +97,7 @@ impl PluginPanel {
             move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| this.toggle(&id, false, true, change, window, cx)
         };
         let (by_cross, by_key, by_backdrop) = (close.clone(), close.clone(), close);
+        let held = self.widget_open(cx);
         let cross = div()
             .id("plugin-dialog-close")
             .size_7()
@@ -139,7 +142,11 @@ impl PluginPanel {
             .justify_center()
             .bg(gpui_kit::black().opacity(0.6))
             .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| by_backdrop(this, window, cx)))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                if !held {
+                    by_backdrop(this, window, cx)
+                }
+            }))
             .child(surface);
         Some(deferred(anchored().position(point(px(0.), px(0.))).child(backdrop)).with_priority(19))
     }

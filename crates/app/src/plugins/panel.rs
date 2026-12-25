@@ -9,11 +9,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use absinthe_i18n::tr;
-use absinthe_plugins::view::{self, Bound, Event, Node, Outcome, Resync, View};
+use absinthe_plugins::view::{self, Bound, Choice, Event, Node, Outcome, Resync, View};
 use base64::Engine as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction, TextareaState};
 use gpui_kit::component::calendar::{Date, Matcher};
+use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState};
+use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
+use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::date_picker::{DateTime, DatePickerEvent, DatePickerState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::ActiveTheme as _;
@@ -35,6 +39,32 @@ pub(super) enum Field {
     Number(Entity<InputState>, String),
     /// With the bounds and the format it was made with.
     Date(Entity<DatePickerState>, (Option<Bound>, Option<Bound>, String)),
+    Color(Entity<ColorPickerState>),
+    /// With the options it was made with.
+    Combobox(Entity<ComboboxState<SearchableVec<Picked>>>, Vec<Choice>),
+}
+
+/// A choice as the searched list takes it: shown by its label, found by its id.
+#[derive(Clone)]
+pub(super) struct Picked(Choice);
+
+impl SearchableListItem for Picked {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.0.label.clone().into()
+    }
+
+    fn value(&self) -> &String {
+        &self.0.id
+    }
+}
+
+/// `#rrggbb`; the alpha is dropped.
+fn hex_of(color: Hsla) -> String {
+    let c = Rgba::from(color);
+    let byte = |v: f32| (v * 255.).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
 }
 
 pub(super) struct SliderField {
@@ -124,7 +154,7 @@ fn step_number(text: &str, step: f32, up: bool, min: Option<f64>, max: Option<f6
     let text = view::number_value(text, None, None);
     let by = step.to_string();
     let decimals = |s: &str| s.split_once('.').map_or(0, |(_, d)| d.len());
-    let places = decimals(&text).max(decimals(&by));
+    let places = decimals(&text).max(decimals(&by)).min(17);
     // From the step's text: an `f32`'s 0.1 is not an `f64`'s.
     let by: f64 = by.parse().unwrap_or(1.);
     let from: f64 = text.parse().unwrap_or(0.);
@@ -377,6 +407,8 @@ impl PluginPanel {
             Node::Input { id, placeholder, lines, fill, secret, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, *secret, window, cx),
             Node::Number { id, placeholder, .. } => self.number(id, placeholder.as_deref().unwrap_or_default(), window, cx),
             Node::Date { id, min, max, .. } => self.date(id, (min.clone(), max.clone()), window, cx),
+            Node::Color { id, .. } => self.color(id, window, cx),
+            Node::Combobox { id, options, .. } => self.combobox(id, options, window, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
             Node::Div(d) if !d.keys.is_empty() || d.on_focus => {
                 if let Some(id) = &d.id {
@@ -601,6 +633,65 @@ impl PluginPanel {
         self.fields.insert(id.to_string(), Field::Date(state, with));
     }
 
+    /// The picker of color `id`, with the kept one.
+    fn color(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self.values.get(id).and_then(|v| crate::style::hex(v));
+        let set = |state: &Entity<ColorPickerState>, window: &mut Window, cx: &mut Context<Self>| {
+            state.update(cx, |s, cx| match chosen {
+                Some(c) if s.value().map(hex_of) != Some(hex_of(c)) => s.set_value(c, window, cx),
+                None if s.value().is_some() => s.clear_value(window, cx),
+                _ => {}
+            });
+        };
+        if let Some(Field::Color(state)) = self.fields.get(id) {
+            return set(&state.clone(), window, cx);
+        }
+        let state = cx.new(|cx| ColorPickerState::new(window, cx));
+        set(&state, window, cx);
+        let name = id.to_string();
+        self._subs.push(cx.subscribe_in(&state, window, move |this, _, ev: &ColorPickerEvent, window, cx| {
+            let ColorPickerEvent::Change(color) = ev;
+            this.choose(&name, color.map(hex_of).unwrap_or_default(), window, cx);
+        }));
+        self.fields.insert(id.to_string(), Field::Color(state));
+    }
+
+    /// The searched list `id`, with the kept choice.
+    fn combobox(&mut self, id: &str, options: &[Choice], window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = self.values.get(id).filter(|v| options.iter().any(|o| o.id == **v)).cloned();
+        if let Some(Field::Combobox(state, was)) = self.fields.get(id)
+            && was == options
+        {
+            state.clone().update(cx, |s, cx| {
+                if s.selected_value() != chosen {
+                    s.set_selected_values(chosen.as_slice(), window, cx);
+                }
+            });
+            return;
+        }
+        let at = chosen.and_then(|v| options.iter().position(|o| o.id == v));
+        let items = SearchableVec::new(options.iter().cloned().map(Picked).collect::<Vec<_>>());
+        let state = cx.new(|cx| ComboboxState::new(items, at.map(IndexPath::new).into_iter().collect(), window, cx).searchable(true));
+        let name = id.to_string();
+        self._subs.push(cx.subscribe_in(&state, window, move |this, _, ev: &ComboboxEvent<SearchableVec<Picked>>, window, cx| {
+            // `Confirm` also comes when the list is only closed.
+            if let ComboboxEvent::Change(values) = ev {
+                this.choose(&name, values.first().cloned().unwrap_or_default(), window, cx);
+            }
+        }));
+        self.fields.insert(id.to_string(), Field::Combobox(state, options.to_vec()));
+    }
+
+    /// Whether a calendar, a palette or a searched list is open: a press in it is not « outside » what holds it.
+    pub(super) fn widget_open(&self, cx: &App) -> bool {
+        self.fields.values().any(|f| match f {
+            Field::Date(s, _) => s.read(cx).is_open(),
+            Field::Color(s) => s.read(cx).is_open(),
+            Field::Combobox(s, _) => s.read(cx).is_open(),
+            Field::Line(_) | Field::Lines(..) | Field::Secret(_) | Field::Number(..) => false,
+        })
+    }
+
     fn slider(&mut self, id: &str, range: (f32, f32, f32), window: &mut Window, cx: &mut Context<Self>) {
         let (min, max, step) = range;
         let value = self.values.get(id).and_then(|v| v.parse::<f32>().ok()).unwrap_or(min).clamp(min, max);
@@ -712,6 +803,9 @@ mod tests {
         assert_eq!(step("10", 1., true), "10");
         assert_eq!(step("", 1., true), "1");
         assert_eq!(step("", 1., false), "0");
+        // A plugin may give any number of decimals: the precision asked of `format!` is bounded.
+        let long = format!("1.{}", "0".repeat(70_000));
+        assert_eq!(step(long.as_str(), 1., true).parse(), Ok(2.0_f64));
     }
 
     #[test]

@@ -10,6 +10,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, NumberInput, Textarea};
+use gpui_kit::component::color_picker::ColorPicker;
+use gpui_kit::component::combobox::Combobox;
 use gpui_kit::component::date_picker::DatePicker;
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::progress::Progress;
@@ -432,7 +434,20 @@ impl PluginPanel {
                 };
                 self.framed(control, error.as_deref(), in_row, &key, cx)
             }
-            Node::Color { .. } | Node::Combobox { .. } => div().into_any_element(),
+            Node::Color { id, error, .. } => {
+                let control = match self.fields.get(id) {
+                    Some(Field::Color(s)) => Some(div().px_1().child(ColorPicker::new(s))),
+                    _ => None,
+                };
+                self.framed(control, error.as_deref(), in_row, &key, cx)
+            }
+            Node::Combobox { id, placeholder, error, .. } => {
+                let control = match self.fields.get(id) {
+                    Some(Field::Combobox(s, _)) => Some(Combobox::new(s).appearance(false).placeholder(placeholder.clone().unwrap_or_default())),
+                    _ => None,
+                };
+                self.framed(control, error.as_deref(), in_row, &key, cx)
+            }
             Node::Tabs { id, options, .. } => {
                 // The first one until another is chosen.
                 let chosen = self.values.get(id).filter(|v| options.iter().any(|o| o.id == **v)).or_else(|| options.first().map(|o| &o.id));

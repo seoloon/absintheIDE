@@ -557,6 +557,11 @@ where
         cx.notify();
     }
 
+    /// Absinthe: a popover or a dialog holding it must not close on a press in its list.
+    pub fn is_open(&self) -> bool {
+        self.state.open
+    }
+
     fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         if self.state.open && !open {
             self.state.menu_side.reset();
