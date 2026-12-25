@@ -193,6 +193,14 @@ pub fn file_type(name: &str, t: &Tokens, muted: Hsla, accent: Hsla) -> Option<(&
         "dockerfile" | ".dockerignore" => return Some(("tabler/brand-docker.svg", t.syntax_type)),
         n if n.starts_with("license.") || n.starts_with("licence.") => return Some(("tabler/license.svg", t.syntax_function)),
         n if n == ".env" || n.starts_with(".env.") || n.ends_with(".env") => return Some(("tabler/key.svg", t.syntax_function)),
+        "package.json" | "package-lock.json" | ".npmrc" => return Some(("tabler/brand-npm.svg", t.syntax_number)),
+        "pnpm-lock.yaml" | "pnpm-workspace.yaml" => return Some(("tabler/brand-pnpm.svg", t.swatch_orange)),
+        "yarn.lock" | ".yarnrc" | ".yarnrc.yml" => return Some(("tabler/brand-yarn.svg", t.syntax_type)),
+        "cargo.toml" | "cargo.lock" => return Some(("tabler/brand-rust.svg", muted)),
+        n if n.starts_with("docker-compose.") || n == "compose.yaml" || n == "compose.yml" => return Some(("tabler/brand-docker.svg", t.syntax_type)),
+        n if n.starts_with("vite.config.") => return Some(("tabler/brand-vite.svg", t.syntax_keyword)),
+        n if n.starts_with("next.config.") => return Some(("tabler/brand-nextjs.svg", muted)),
+        n if n.starts_with("tailwind.config.") => return Some(("tabler/brand-tailwind.svg", t.syntax_type)),
         _ => {}
     }
     let ext = lower.rsplit_once('.')?.1;
@@ -201,18 +209,22 @@ pub fn file_type(name: &str, t: &Tokens, muted: Hsla, accent: Hsla) -> Option<(&
         return Some((icon, accent));
     }
     Some(match ext {
-        "rs" => ("tabler/file-type-rs.svg", t.swatch_orange),
-        "ts" | "mts" | "cts" => ("tabler/file-type-ts.svg", t.syntax_type),
-        "tsx" => ("tabler/file-type-tsx.svg", t.syntax_type),
-        "js" | "mjs" | "cjs" => ("tabler/file-type-js.svg", t.syntax_function),
-        "jsx" => ("tabler/file-type-jsx.svg", t.syntax_function),
+        "rs" => ("tabler/brand-rust.svg", t.swatch_orange),
+        "ts" | "mts" | "cts" => ("tabler/brand-typescript.svg", t.syntax_type),
+        "tsx" => ("tabler/brand-react.svg", t.syntax_type),
+        "js" | "mjs" | "cjs" => ("tabler/brand-javascript.svg", t.syntax_function),
+        "jsx" => ("tabler/brand-react.svg", t.syntax_function),
         "json" | "jsonc" => ("tabler/json.svg", t.syntax_type),
         "toml" => ("tabler/toml.svg", muted),
         "yaml" | "yml" => ("tabler/file-settings.svg", muted),
         "md" | "mdx" => ("tabler/markdown.svg", muted),
-        "css" | "scss" | "sass" | "less" => ("tabler/file-type-css.svg", t.syntax_keyword),
-        "html" | "htm" => ("tabler/file-type-html.svg", t.syntax_number),
-        "sh" | "bash" | "zsh" | "fish" | "ps1" | "bat" | "cmd" => ("tabler/terminal-2.svg", t.syntax_function),
+        "css" => ("tabler/brand-css3.svg", t.syntax_keyword),
+        "scss" | "sass" => ("tabler/brand-sass.svg", t.syntax_keyword),
+        "less" => ("tabler/file-type-css.svg", t.syntax_keyword),
+        "html" | "htm" => ("tabler/brand-html5.svg", t.syntax_number),
+        "sh" | "bash" | "zsh" | "fish" => ("tabler/terminal-2.svg", t.syntax_function),
+        "ps1" | "psm1" | "psd1" => ("tabler/brand-powershell.svg", t.syntax_type),
+        "bat" | "cmd" => ("tabler/brand-windows.svg", muted),
         "sql" => ("tabler/file-type-sql.svg", t.syntax_keyword),
         "svg" => ("tabler/file-type-svg.svg", t.syntax_number),
         "png" => ("tabler/file-type-png.svg", t.syntax_number),
@@ -225,10 +237,17 @@ pub fn file_type(name: &str, t: &Tokens, muted: Hsla, accent: Hsla) -> Option<(&
         "csv" => ("tabler/file-type-csv.svg", muted),
         "pdf" => ("tabler/file-type-pdf.svg", t.syntax_number),
         "zip" | "gz" | "tgz" | "tar" | "7z" | "xz" => ("tabler/file-zip.svg", muted),
-        "vue" => ("tabler/file-type-vue.svg", accent),
-        "php" => ("tabler/file-type-php.svg", t.syntax_type),
+        "vue" => ("tabler/brand-vue.svg", accent),
+        "php" => ("tabler/brand-php.svg", t.syntax_type),
         "py" => ("tabler/brand-python.svg", t.syntax_type),
         "go" => ("tabler/brand-golang.svg", t.syntax_type),
+        "svelte" => ("tabler/brand-svelte.svg", t.swatch_orange),
+        "astro" => ("tabler/brand-astro.svg", t.swatch_orange),
+        "kt" | "kts" => ("tabler/brand-kotlin.svg", t.syntax_keyword),
+        "swift" => ("tabler/brand-swift.svg", t.swatch_orange),
+        "cpp" | "cc" | "cxx" | "hpp" => ("tabler/brand-cpp.svg", t.syntax_type),
+        "cs" => ("tabler/brand-c-sharp.svg", t.syntax_keyword),
+        "tf" | "tfvars" => ("tabler/brand-terraform.svg", t.syntax_keyword),
         "lock" => ("tabler/lock.svg", muted),
         "slint" => ("tabler/file-code.svg", accent),
         _ => return crate::plugins::icon_of_ext(ext).map(|icon| (icon, accent)),
@@ -243,6 +262,14 @@ mod theme_tests {
 
     fn colors(list: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
         list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn every_file_icon_is_one_that_ships() {
+        let t = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/style.rs")).unwrap();
+        for path in t.split("\"tabler/").skip(1).filter_map(|s| s.split_once(".svg\"")).map(|(n, _)| n).filter(|n| !n.contains(['{', ' '])) {
+            assert!(crate::icons::tabler(path).is_some(), "{path}");
+        }
     }
 
     #[test]
