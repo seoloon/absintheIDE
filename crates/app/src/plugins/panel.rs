@@ -14,7 +14,7 @@ use base64::Engine as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
 use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction, TextareaState};
 use gpui_kit::component::calendar::{Date, Matcher};
-use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState};
+use gpui_kit::component::color_picker::{ColorPickerState};
 use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::IndexPath;
@@ -39,7 +39,8 @@ pub(super) enum Field {
     Number(Entity<InputState>, String),
     /// With the bounds and the format it was made with.
     Date(Entity<DatePickerState>, (Option<Bound>, Option<Bound>, String)),
-    Color(Entity<ColorPickerState>),
+    /// With the color the plugin knows.
+    Color(Entity<ColorPickerState>, String),
     /// With the options it was made with.
     Combobox(Entity<ComboboxState<SearchableVec<Picked>>>, Vec<Choice>),
 }
@@ -86,6 +87,8 @@ pub struct PluginPanel {
     pub(super) floating: Option<(String, Option<FocusHandle>)>,
     pub(super) float_focus: FocusHandle,
     pub(super) view: View,
+    /// Of the installed plugins, as last drawn: a secret does not outlive a change to them.
+    generation: u64,
     /// Why the last answer could not be shown, or the call failed.
     error: Option<String>,
     pub(super) values: BTreeMap<String, String>,
@@ -135,6 +138,24 @@ fn prune_shown(items: &[Node], shown: &mut BTreeMap<String, String>) {
         }
     });
     shown.retain(|id, _| has.contains(id));
+}
+
+/// The ids of the elements on screen: what a closed popover or dialog holds is not.
+fn drawn<'a>(items: &'a [Node], shown: &BTreeMap<String, String>) -> HashSet<&'a str> {
+    let mut found = HashSet::new();
+    for n in items {
+        found.extend(n.ident());
+        let closed = matches!(n, Node::Popover { id, .. } | Node::Dialog { id, .. } if shown.get(id).map(String::as_str) != Some("true"));
+        if !closed {
+            found.extend(drawn(n.items(), shown));
+        }
+    }
+    found
+}
+
+/// A color is told once chosen: not while the palette is open (its sliders move), and only if it is another one.
+fn color_to_tell(open: bool, now: &str, known: &str) -> bool {
+    !open && now != known
 }
 
 /// The states an event takes to the plugin: the open popovers and dialogs, the components' own (which win over a
@@ -237,6 +258,7 @@ fn frames<'a>(decoder: impl ImageDecoder + AnimationDecoder<'a>, budget: u64) ->
 
 impl PluginPanel {
     pub fn new(project: Project, window_id: u64, plugin: String, panel: String, title: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let generation = project.shell().plugins_generation();
         let name = project.shell().plugin_store().list().into_iter().find(|i| i.manifest.id == plugin).map_or_else(|| plugin.clone(), |i| i.manifest.name);
         let mut this = Self {
             name,
@@ -253,6 +275,7 @@ impl PluginPanel {
             secrets: BTreeMap::new(),
             fields: HashMap::new(),
             sliders: HashMap::new(),
+            generation,
             focuses: HashMap::new(),
             watched: HashSet::new(),
             shown: BTreeMap::new(),
@@ -397,19 +420,26 @@ impl PluginPanel {
             }
         };
         let before = self.values.clone();
-        view::settle(&brought, &mut self.values, &mut self.secrets, &mut self.shown, gesture);
+        let gave = view::settle(&brought, &mut self.values, &mut self.secrets, &mut self.shown, gesture);
         if self.values != before {
             self.save_values();
         }
         // A secret goes with its field.
         let secret = view::secret_ids(&view.items);
         self.secrets.retain(|id, _| secret.contains(id.as_str()));
-        self.fields.retain(|id, f| !matches!(f, Field::Secret(_)) || secret.contains(id.as_str()));
+        // A picker goes with its element: left open, it would hold its popover or dialog open.
+        let mut here = HashSet::new();
+        view::walk(&view.items, &mut |n| here.extend(n.ident()));
+        self.fields.retain(|id, f| match f {
+            Field::Secret(_) => secret.contains(id.as_str()),
+            Field::Date(..) | Field::Color(..) | Field::Combobox(..) => here.contains(id.as_str()),
+            Field::Line(_) | Field::Lines(..) | Field::Number(..) => true,
+        });
         let mut images = HashMap::new();
         let mut budget = MAX_PIXELS;
         view::walk(&view.items, &mut |node| match node {
             Node::Input { id, placeholder, lines, fill, secret, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, *secret, window, cx),
-            Node::Number { id, placeholder, .. } => self.number(id, placeholder.as_deref().unwrap_or_default(), window, cx),
+            Node::Number { id, placeholder, .. } => self.number(id, placeholder.as_deref().unwrap_or_default(), gave.contains(id), window, cx),
             Node::Date { id, min, max, .. } => self.date(id, (min.clone(), max.clone()), window, cx),
             Node::Color { id, .. } => self.color(id, window, cx),
             Node::Combobox { id, options, .. } => self.combobox(id, options, window, cx),
@@ -546,11 +576,14 @@ impl PluginPanel {
     }
 
     /// The field of number `id`, with the kept text.
-    fn number(&mut self, id: &str, placeholder: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn number(&mut self, id: &str, placeholder: &str, gave: bool, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.values.get(id).cloned().unwrap_or_default();
         if let Some(Field::Number(s, known)) = self.fields.get_mut(id) {
             let s = s.clone();
-            *known = text.clone();
+            // What the user typed and has not validated is still news to the plugin.
+            if gave {
+                *known = text.clone();
+            }
             if s.read(cx).value().as_ref() != text {
                 s.update(cx, |s, cx| s.set_value(text, window, cx));
             }
@@ -562,11 +595,7 @@ impl PluginPanel {
         self._subs.push(cx.subscribe_in(&state, window, move |this, s, ev: &InputEvent, window, cx| match ev {
             InputEvent::Change => {
                 let typed = s.read(cx).value().to_string();
-                // The keypad's and the French keyboard's decimal mark.
-                if typed.contains(',') {
-                    s.update(cx, |s, cx| s.set_value(typed.replace(',', "."), window, cx));
-                }
-                this.keep(&name, typed.replace(',', "."));
+                this.keep(&name, typed);
             }
             InputEvent::Blur | InputEvent::PressEnter { .. } => {
                 let (min, max, _) = number_of(&this.view.items, &name);
@@ -642,7 +671,9 @@ impl PluginPanel {
             _ => None,
         };
         let (min, max) = (bound(&with.0), bound(&with.1));
-        let state = cx.new(|cx| DatePickerState::new(window, cx).date_format(with.2.clone()).disabled_matcher(Matcher::custom(move |d| min.is_some_and(|m| *d < m) || max.is_some_and(|m| *d > m))));
+        // The week starts as the language has it: a Monday or a Sunday, of the picker's own type.
+        let first = day(if absinthe_i18n::language() == "fr" { "2024-01-01" } else { "2023-12-31" }).unwrap().weekday();
+        let state = cx.new(|cx| DatePickerState::new(window, cx).first_day_of_week(first).date_format(with.2.clone()).disabled_matcher(Matcher::custom(move |d| min.is_some_and(|m| *d < m) || max.is_some_and(|m| *d > m))));
         state.update(cx, |s, cx| s.set_date(chosen, window, cx));
         let name = id.to_string();
         self._subs.push(cx.subscribe_in(&state, window, move |this, _, ev: &DatePickerEvent, window, cx| {
@@ -666,17 +697,30 @@ impl PluginPanel {
                 _ => {}
             });
         };
-        if let Some(Field::Color(state)) = self.fields.get(id) {
-            return set(&state.clone(), window, cx);
+        let kept = chosen.map(hex_of).unwrap_or_default();
+        if let Some(Field::Color(state, known)) = self.fields.get_mut(id) {
+            let state = state.clone();
+            // Not under the user's hand.
+            if !state.read(cx).is_open() {
+                *known = kept;
+                set(&state, window, cx);
+            }
+            return;
         }
         let state = cx.new(|cx| ColorPickerState::new(window, cx));
         set(&state, window, cx);
         let name = id.to_string();
-        self._subs.push(cx.subscribe_in(&state, window, move |this, _, ev: &ColorPickerEvent, window, cx| {
-            let ColorPickerEvent::Change(color) = ev;
-            this.choose(&name, color.map(hex_of).unwrap_or_default(), window, cx);
+        // Not on `ColorPickerEvent::Change`: it also comes at each move of a slider.
+        self._subs.push(cx.observe_in(&state, window, move |this, s, window, cx| {
+            let picker = s.read(cx);
+            let (open, now) = (picker.is_open(), picker.value().map(hex_of).unwrap_or_default());
+            let Some(Field::Color(_, known)) = this.fields.get_mut(&name) else { return };
+            if color_to_tell(open, &now, known) {
+                *known = now.clone();
+                this.choose(&name, now, window, cx);
+            }
         }));
-        self.fields.insert(id.to_string(), Field::Color(state));
+        self.fields.insert(id.to_string(), Field::Color(state, kept));
     }
 
     /// The searched list `id`, with the kept choice.
@@ -707,9 +751,10 @@ impl PluginPanel {
 
     /// Whether a calendar, a palette or a searched list is open: a press in it is not « outside » what holds it.
     pub(super) fn widget_open(&self, cx: &App) -> bool {
-        self.fields.values().any(|f| match f {
+        let drawn = drawn(&self.view.items, &self.shown);
+        self.fields.iter().filter(|(id, _)| drawn.contains(id.as_str())).any(|(_, f)| match f {
             Field::Date(s, _) => s.read(cx).is_open(),
-            Field::Color(s) => s.read(cx).is_open(),
+            Field::Color(s, _) => s.read(cx).is_open(),
             Field::Combobox(s, _) => s.read(cx).is_open(),
             Field::Line(_) | Field::Lines(..) | Field::Secret(_) | Field::Number(..) => false,
         })
@@ -783,8 +828,17 @@ impl Render for PluginPanel {
         self.declared = declared;
         if !declared {
             self.shown.clear();
+        }
+        // Not only when seen disabled: a tab in the background misses an extension turned off then on again.
+        let generation = self.project.shell().plugins_generation();
+        if !declared || generation != self.generation {
+            self.generation = generation;
             self.secrets.clear();
-            self.fields.retain(|_, f| !matches!(f, Field::Secret(_)));
+            for field in self.fields.values() {
+                if let Field::Secret(state) = field {
+                    state.update(cx, |s, cx| s.set_value("", window, cx));
+                }
+            }
         }
         self.focus_floating(window, cx);
         // What one frame costs (building, layout, paint), asked for with `ABSINTHE_PANEL_TIMING`: painted last, so after all.
@@ -841,6 +895,26 @@ mod tests {
         assert_eq!(of("click").get("t").map(String::as_str), Some("s3cret"));
         assert_eq!(of("click")["n"], "10");
         assert!(!of("change").contains_key("t"));
+    }
+
+    #[test]
+    fn a_picker_in_a_closed_dialog_is_not_drawn() {
+        let view = super::view::parse(r#"{"items":[{"type":"date","id":"a"},{"type":"dialog","id":"d","title":"D","items":[{"type":"color","id":"c"}]}]}"#).unwrap();
+        let of = |open: &str| {
+            let mut ids: Vec<String> = super::drawn(&view.items, &[("d".to_string(), open.to_string())].into()).into_iter().map(String::from).collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(of("false"), ["a", "d"]);
+        assert_eq!(of("true"), ["a", "c", "d"]);
+    }
+
+    #[test]
+    fn a_color_is_told_once_its_palette_closes() {
+        let tell = |open, now: &str, known: &str| super::color_to_tell(open, now, known);
+        assert!(!tell(true, "#112233", ""), "a drag in the sliders");
+        assert!(tell(false, "#112233", ""));
+        assert!(!tell(false, "#112233", "#112233"), "the alpha alone moved");
     }
 
     #[test]

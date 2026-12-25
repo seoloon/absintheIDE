@@ -345,6 +345,10 @@ impl CalendarState {
         }
     }
     pub fn prev_month(&mut self) {
+        // Absinthe: `jiff` stops at these years; past them, drawing the month panics.
+        if (self.current_year, self.current_month) <= (1, 1) {
+            return;
+        }
         if self.current_month == 1 {
             self.current_year -= 1;
             self.current_month = 12;
@@ -353,6 +357,10 @@ impl CalendarState {
         }
     }
     pub fn next_month(&mut self) {
+        // Absinthe: see `prev_month`.
+        if (self.current_year, self.current_month) >= (9999, 12) {
+            return;
+        }
         if self.current_month == 12 {
             self.current_year += 1;
             self.current_month = 1;

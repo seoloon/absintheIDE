@@ -4562,11 +4562,15 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// A single-line input drops line breaks and tabs: a one-line field has
     /// no line to break and no column to indent, and a tab in it is invisible.
     pub(super) fn normalize_input<'a>(&self, new_text: &'a str) -> Cow<'a, str> {
-        let normalized = if matches!(self.mask_pattern, MaskPattern::Number { .. }) {
+        let mut normalized = if matches!(self.mask_pattern, MaskPattern::Number { .. }) {
             normalize_number_input(new_text)
         } else {
             Cow::Borrowed(new_text)
         };
+        // Absinthe: with no group separator, a comma is the decimal mark (the French keyboard's keypad and `,` key).
+        if matches!(self.mask_pattern, MaskPattern::Number { separator: None, .. }) && normalized.contains(',') {
+            normalized = Cow::Owned(normalized.replace(',', "."));
+        }
 
         if self.is_single_line() && normalized.contains(['\n', '\r', '\t']) {
             Cow::Owned(normalized.replace(['\n', '\r', '\t'], ""))

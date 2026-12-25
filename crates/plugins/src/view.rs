@@ -474,7 +474,9 @@ pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
 /// The states the view gives replace the kept ones; a component without one keeps its own. Whether a popover or a
 /// dialog is open goes to `shown`, never kept on disk, and opens only if `gesture`: the answer to what the user did.
 /// A secret field's text is in `secrets` alone: an id that becomes one leaves `kept`, and the other way round.
-pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, secrets: &mut BTreeMap<String, String>, shown: &mut BTreeMap<String, String>, gesture: bool) {
+/// Returns the ids whose kept state the view gave.
+pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, secrets: &mut BTreeMap<String, String>, shown: &mut BTreeMap<String, String>, gesture: bool) -> HashSet<String> {
+    let mut gave = HashSet::new();
     walk(nodes, &mut |n| {
         let Some((id, keep)) = n.keeps() else { return };
         let state = given(n).map(|(_, state)| state);
@@ -489,6 +491,7 @@ pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, secrets: &mut
                 secrets.remove(id);
                 if let Some(state) = state {
                     kept.insert(id.to_string(), state);
+                    gave.insert(id.to_string());
                 }
             }
             Keep::Memory => {
@@ -498,6 +501,7 @@ pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, secrets: &mut
             }
         }
     });
+    gave
 }
 
 #[cfg(test)]
@@ -505,6 +509,15 @@ mod tests {
     use super::{context, enqueue, number_value, parse, receive, settle, walk, Event, Node, Outcome, Refused, Resync, View};
     use std::collections::{BTreeMap, VecDeque};
     use std::path::Path;
+
+    #[test]
+    fn settle_says_which_states_the_view_gave() {
+        let view = parse(r#"{"items":[{"type":"number","id":"a","value":"5"},{"type":"number","id":"b"}]}"#).unwrap();
+        let mut kept = [("a".to_string(), "5".to_string()), ("b".to_string(), "80".to_string())].into();
+        let gave = settle(&view.items, &mut kept, &mut Default::default(), &mut Default::default(), false);
+        // `a` is the plugin's, even unchanged; `b` is what the user typed, which the plugin was never told.
+        assert_eq!(gave.into_iter().collect::<Vec<_>>(), ["a"]);
+    }
 
     #[test]
     fn only_a_gesture_is_the_user_s() {
