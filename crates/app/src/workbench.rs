@@ -24,7 +24,6 @@ use crate::windows;
 mod agents;
 mod cargo;
 mod db;
-mod routes;
 mod preview;
 pub mod detach;
 mod plugins;
@@ -44,6 +43,7 @@ pub(crate) use docker_panel::env as docker_env;
 mod git_panel;
 pub mod group;
 pub mod tab_menu;
+mod retired;
 mod toolbar;
 
 
@@ -372,7 +372,6 @@ pub fn init(cx: &mut App) {
     agents::register(cx);
     db::register(cx);
     cargo::register(cx);
-    routes::register(cx);
     preview::register(cx);
     plugins::register(cx);
     register_panel(cx, "welcome", |_, _, cx| handle(cx.new(Welcome::new)));
@@ -528,7 +527,11 @@ impl Workbench {
         let plugins = plugins::WindowPlugins::new(&project, window, cx);
         cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), diffs: Rc::clone(&diffs), media: Rc::clone(&media), workbench: cx.weak_entity(), profile: profile.clone() });
 
-        let saved = if moved.is_some() { None } else { project.shell().store.load_project::<DockAreaState>(&project.root, absinthe_core::persist::LAYOUTS) };
+        let saved = if moved.is_some() { None } else { project.shell().store.load_project::<serde_json::Value>(&project.root, absinthe_core::persist::LAYOUTS) };
+        let saved = saved.and_then(|mut layout| {
+            retired::retire(&mut layout);
+            serde_json::from_value::<DockAreaState>(layout).ok()
+        });
         let restored = moved.is_some() || saved.is_some_and(|state| area.update(cx, |a, cx| a.load(state, window, cx)).is_ok());
         if !restored {
             default_layout(&area, &project, &open_file, &profile, &explorer, window, cx);
@@ -718,7 +721,6 @@ impl Workbench {
                 // It reads the workbench, which is being updated here.
                 cx.defer(move |cx| deps.update(cx, |d, cx| d.relist(cx)));
             }
-        self.routes_changed(window, cx);
         self.project.plugin_event(self.plugins.id, "files-changed", Path::new(""), String::new(), None);
         // The open documents: what is typed reaches them first, then they take their files, then the editors show them.
         let editors: Vec<Entity<EditorPanel>> = batch.iter().filter_map(|p| self.editor_of(p)).collect();
@@ -1089,7 +1091,6 @@ impl Workbench {
             Act::Agents(what) => self.run_agents(what, window, cx),
             Act::Db(what) => self.run_db(what, window, cx),
             Act::Cargo(what) => self.run_cargo(what, window, cx),
-            Act::Routes => self.show_routes(window, cx),
             Act::Toolbar => self.toolbar_menu(None, window, cx),
             Act::Plugin(id) => self.run_plugin(id, window, cx),
             Act::PluginPanel(plugin, panel) => self.show_plugin_panel(plugin, panel, window, cx),

@@ -785,7 +785,8 @@ collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^
 
 ### Native panels (1.8)
 
-A panel can sit where the IDE's own do. `examples/plugins/next-routes` rebuilds the Next.js *Routes* panel this way.
+A panel can sit where the IDE's own do. *Next.js routes*, in the
+[official catalogue](https://github.com/seoloon/absinthe-plugins/tree/main/plugins/next-routes), is built this way.
 
 ```toml
 activation = ["files-changed"]

@@ -5,7 +5,6 @@
 pub mod complete;
 pub mod deps;
 pub mod detect;
-pub mod next_routes;
 pub mod run_config;
 pub mod tasks;
 pub mod url;

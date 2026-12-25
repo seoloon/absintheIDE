@@ -4,7 +4,7 @@
 
 - The **title bar** holds the project, the branch, the search box, the run button and the layout switch. You can drag the
   window by any empty part of it.
-- The **bar on the left** opens the panels: Explorer, Search, Git, Dependencies, Databases, Docker, Next.js routes, Run and
+- The **bar on the left** opens the panels: Explorer, Search, Git, Dependencies, Databases, Docker, Run and
   debug, a new terminal, Agents, the extensions' own panels and the settings.
   - **Arrange it**: hold `Shift` and drag an icon onto another one.
   - **Choose what it shows**: right-click it, or run *Customize the tool bar* from the palette. *Original order* puts

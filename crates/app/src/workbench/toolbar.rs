@@ -16,7 +16,7 @@ use crate::{keymap, style};
 pub(super) const SEP: &str = "|";
 
 /// The IDE's tools in their first order.
-const BUILTIN: [&str; 14] = ["files", "search", "git", SEP, "deps", "db", "docker", "routes", SEP, "debug", "terminal", SEP, "agents", SEP];
+const BUILTIN: [&str; 13] = ["files", "search", "git", SEP, "deps", "db", "docker", SEP, "debug", "terminal", SEP, "agents", SEP];
 
 /// `stored`, with the tools it does not know yet: after the tool that precedes them in `default`, or in a group of
 /// their own at the end. Ids `default` no longer has stay: a plugin turned off keeps its place.
@@ -120,7 +120,6 @@ impl Workbench {
             tool("deps", IconName::Package, tr!("activityBar.dependencies").to_string(), Some("depsPanel"), self.deps_shown(cx)),
             tool("db", IconName::Database, tr!("activityBar.databases").to_string(), Some("dbPanel"), self.db_shown(window, cx)),
             tool("docker", IconName::Container, "Docker".into(), Some("dockerPanel"), self.docker_shown(cx)),
-            tool("routes", IconName::Route, tr!("activityBar.next_js_routes").to_string(), None, self.routes_shown(window, cx)),
             tool("debug", IconName::Play, tr!("activityBar.run_and_debug").to_string(), None, self.debug_shown(cx)),
             tool("terminal", IconName::SquareTerminal, tr!("activityBar.new_terminal").to_string(), Some("newTerminal"), false),
             Tool { badge: (n > 0).then_some((n, if waiting { accent_2 } else { primary })), ..tool("agents", IconName::Sparkles, agents, Some("agentsDashboard"), self.agents_shown(cx)) },
@@ -156,7 +155,6 @@ impl Workbench {
             "deps" => self.toggle_deps(window, cx),
             "db" => self.toggle_db(window, cx),
             "docker" => self.toggle_docker(window, cx),
-            "routes" => self.toggle_routes(window, cx),
             "debug" => self.toggle_debug(window, cx),
             "terminal" => self.new_terminal(&NewTerminal, window, cx),
             "agents" => self.toggle_agents(window, cx),
