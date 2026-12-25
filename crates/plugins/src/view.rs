@@ -520,6 +520,22 @@ mod tests {
     }
 
     #[test]
+    fn the_assembled_components_pass_the_guard() {
+        use absinthe_plugin_ui::*;
+        let levels = || [choice("a", "A"), choice("b", "B")];
+        let built = view([
+            card("T", [alert(Tone::Info, "i"), alert(Tone::Success, "s"), alert(Tone::Warning, "w"), alert(Tone::Danger, "d")], [button("ok", "OK")]),
+            toolbar([button("x", "").icon("trash"), separator()]),
+            accordion([collapsible("c", "C", [text("t")])]),
+            breadcrumb("crumbs", levels()),
+            pagination("pages", 2, 3),
+            steps("steps", levels(), "a"),
+            form([("Token", input("token").secret())], button("send", "Send")),
+        ]);
+        parse(&built.to_json()).unwrap();
+    }
+
+    #[test]
     fn only_a_gesture_is_the_user_s() {
         assert!(Event::new("click", "b").by_user() && Event::new("pointer", "c").item("down").by_user());
         assert!(!Event::new("open", "").by_user() && !Event::new("pointer", "c").item("move").by_user() && !Event::new("change", "q").by_user());

@@ -670,3 +670,5 @@ mod tests {
         assert!(event.is("select", "l") && event.item == "1" && event.value("note") == "x" && event.value("none").is_empty());
     }
 }
+mod compose;
+pub use compose::*;
