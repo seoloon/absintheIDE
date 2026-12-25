@@ -26,7 +26,7 @@
 1. Calendrier, palette ou liste d'une `combobox` ouverts depuis un **dialogue** ou un **popover** : ils s'affichent au-dessus, et y choisir ne ferme rien (tâche 5, à l'écran).
 2. Clic sur un bouton sans avoir quitté le champ nombre : l'extension reçoit la valeur tapée, ramenée dans les bornes (tâche 2, test ; tâche 4, à l'écran).
 3. Virgule décimale au clavier français (`1,5`) : devient `1.5`, pas vide (tâche 2, test).
-4. Un champ secret dans un dialogue fermé puis rouvert sans quitter la vue garde son texte ; le panneau d'une extension désactivée puis réactivée ne le garde pas (tâche 3).
+4. Un champ secret dans un dialogue fermé puis rouvert sans quitter la vue garde son texte ; le panneau d'une extension désactivée puis réactivée ne le garde pas (tâche 6, à l’écran).
 5. Une mise à jour qui change les `options` d'une `combobox` ou les bornes d'une `date` pendant que sa liste est ouverte : pas de panique, le nouveau contenu s'affiche (tâche 5, à l'écran).
 
 ---
