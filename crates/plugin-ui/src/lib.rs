@@ -276,9 +276,42 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// Data drawn by the IDE, as wide as what holds it, with a tooltip under the pointer. Every series has one value per
+    /// label. `Line` and `Area` take up to 5 series; `Bar`, `Pie` and `Donut` one.
+    Chart {
+        kind: ChartKind,
+        labels: Vec<String>,
+        series: Vec<Series>,
+        /// In pixels, 80 to 600; 200 when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        /// What it shows, for screen readers; the series' names when left out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
     /// Takes the space left in a row or a column.
     Spacer,
     Separator,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ChartKind {
+    Line,
+    Area,
+    Bar,
+    Pie,
+    Donut,
+}
+
+/// The values of a [`Node::Chart`] under one name. `color`: a theme's or `#rrggbb`; one of its own when left out.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Series {
+    pub name: String,
+    pub values: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// A free box.
@@ -390,6 +423,7 @@ impl Node {
             | Node::Image { .. }
             | Node::Row { .. }
             | Node::Column { .. }
+            | Node::Chart { .. }
             | Node::Spacer
             | Node::Separator => None,
         }
@@ -433,6 +467,7 @@ impl Node {
             | Node::Menu { .. }
             | Node::Rich { .. }
             | Node::Virtual { .. }
+            | Node::Chart { .. }
             | Node::Spacer
             | Node::Separator => None,
         }
@@ -645,6 +680,15 @@ mod tests {
             combobox("branch", [choice("main", "main")]).selected("main").placeholder("Branch"),
         ]);
         assert_eq!(serde_json::from_str::<View>(&built.to_json()).unwrap(), built);
+    }
+
+    #[test]
+    fn a_chart_is_read_back() {
+        let built = view([chart(ChartKind::Line, ["a", "b"], [series("Built", [1., -2.5]).color("danger")]).height(120.).description("Builds")]);
+        let json = built.to_json();
+        assert!(json.contains(r#""kind":"line""#));
+        assert_eq!(serde_json::from_str::<View>(&json).unwrap(), built);
+        assert!(built.items[0].keeps().is_none() && built.items[0].ident().is_none());
     }
 
     #[test]

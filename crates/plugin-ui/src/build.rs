@@ -257,6 +257,18 @@ pub fn color(id: impl Into<String>) -> Node {
 pub fn combobox(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -> Node {
     Node::Combobox { id: id.into(), options: options.into_iter().collect(), selected: None, placeholder: None, error: None }
 }
+pub fn chart<L: Into<String>>(kind: ChartKind, labels: impl IntoIterator<Item = L>, series: impl IntoIterator<Item = Series>) -> Node {
+    Node::Chart { kind, labels: labels.into_iter().map(Into::into).collect(), series: series.into_iter().collect(), height: None, description: None }
+}
+pub fn series(name: impl Into<String>, values: impl IntoIterator<Item = f64>) -> Series {
+    Series { name: name.into(), values: values.into_iter().collect(), color: None }
+}
+impl Series {
+    pub fn color(mut self, c: impl Into<String>) -> Self {
+        self.color = Some(c.into());
+        self
+    }
+}
 pub fn spacer() -> Node {
     Node::Spacer
 }
@@ -433,6 +445,20 @@ impl Node {
     pub fn max(mut self, bound: impl Into<Bound>) -> Self {
         if let Node::Number { max, .. } | Node::Date { max, .. } = &mut self {
             *max = Some(bound.into());
+        }
+        self
+    }
+    /// Of a chart, in pixels.
+    pub fn height(mut self, px: f32) -> Self {
+        if let Node::Chart { height, .. } = &mut self {
+            *height = Some(px);
+        }
+        self
+    }
+    /// What a chart shows, for screen readers.
+    pub fn description(mut self, text: impl Into<String>) -> Self {
+        if let Node::Chart { description, .. } = &mut self {
+            *description = Some(text.into());
         }
         self
     }

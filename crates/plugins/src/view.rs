@@ -6,7 +6,7 @@ use absinthe_i18n::tr;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::Path;
 
-pub use absinthe_plugin_ui::{Bound, Keep, MenuEntry, Span, only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
+pub use absinthe_plugin_ui::{Bound, Keep, MenuEntry, Span, only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View, ChartKind, Series};
 use sha2::{Digest, Sha256};
 
 /// Past this many rows, a list, a table or a tree only builds those in sight (the app draws it so).
@@ -23,6 +23,8 @@ const MAX_CANVAS: f32 = 8_000.;
 /// Entries of one menu, its submenus included.
 const MAX_ENTRIES: usize = 100;
 const MAX_SPANS: usize = 1_000;
+/// The labels of a chart.
+const MAX_POINTS: usize = 500;
 
 /// What the user did, sent to `on-panel-message` with the components' states.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -186,6 +188,7 @@ fn check(nodes: &[Node], depth: usize, within: Within, total: &mut usize, drawn:
                 (MAX_ENTRIES - left, 1)
             }
             Node::Popover { .. } => (1, 1),
+            Node::Chart { labels, series, .. } => whole(labels.len().saturating_mul(series.len())),
             Node::Dialog { trigger, .. } => whole(trigger.is_some() as usize),
             _ => (0, 0),
         };
@@ -208,6 +211,7 @@ fn check(nodes: &[Node], depth: usize, within: Within, total: &mut usize, drawn:
             Node::Number { value, min, max, step, .. } if !number_is_sound(value.as_deref(), min.as_ref(), max.as_ref(), *step) => return bad("number: min < max, step > 0, a number"),
             Node::Date { value, min, max, .. } if !date_is_sound(value.as_deref(), min.as_ref(), max.as_ref()) => return bad("date: YYYY-MM-DD, min <= max"),
             Node::Color { value: Some(v), .. } if !(v.is_empty() || v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit())) => return bad("color: #rrggbb"),
+            Node::Chart { kind, labels, series, height, .. } if !chart_is_sound(*kind, labels.len(), series, *height) => return bad("chart: 1 to 5 series (1 for bar, pie, donut), one value per label, 500 labels, |value| <= 1e15, pie >= 0, height 80 to 600"),
             // An event names its element.
             Node::Div(d) if d.id.is_none() && (d.click || d.drop || d.on_hover || d.on_focus || !d.keys.is_empty() || !d.menu.is_empty()) => return bad("div: id"),
             _ => {}
@@ -262,6 +266,16 @@ fn date_is_sound(value: Option<&str>, min: Option<&Bound>, max: Option<&Bound>) 
     };
     let (Some(min), Some(max)) = (bound(min), bound(max)) else { return false };
     min.zip(max).is_none_or(|(a, b)| a <= b) && value.is_none_or(|v| v.is_empty() || day(v).is_some())
+}
+
+fn chart_is_sound(kind: ChartKind, labels: usize, series: &[Series], height: Option<f32>) -> bool {
+    let several = matches!(kind, ChartKind::Line | ChartKind::Area);
+    let slices = matches!(kind, ChartKind::Pie | ChartKind::Donut);
+    (1..=if several { 5 } else { 1 }).contains(&series.len())
+        && labels <= MAX_POINTS
+        // Past this the axis arithmetic loses its meaning.
+        && series.iter().all(|s| s.values.len() == labels && s.values.iter().all(|v| v.abs() <= 1e15 && (!slices || *v >= 0.)))
+        && height.is_none_or(|h| (80. ..=600.).contains(&h))
 }
 
 /// Every id of the view, triggers and rows included: how many elements carry it, and whether one is a secret.
@@ -533,6 +547,23 @@ mod tests {
             form([("Token", input("token").secret())], button("send", "Send")),
         ]);
         parse(&built.to_json()).unwrap();
+    }
+
+    #[test]
+    fn a_chart_is_bounded() {
+        use absinthe_plugin_ui::*;
+        let ok = |n: Node| parse(&view([n]).to_json()).is_ok();
+        let many = |n: usize| (0..n).map(|i| series(i.to_string(), [1.])).collect::<Vec<_>>();
+        let one = |kind, values: [f64; 2]| chart(kind, ["a", "b"], [series("s", values)]);
+        assert!(ok(chart(ChartKind::Area, ["a"], many(5))) && ok(one(ChartKind::Bar, [-1., 1.])) && ok(one(ChartKind::Pie, [0., 0.])));
+        assert!(ok(chart(ChartKind::Line, Vec::<String>::new(), [series("s", [])])));
+        assert!(!ok(chart(ChartKind::Line, ["a"], many(6))) && !ok(chart(ChartKind::Line, ["a"], many(0))));
+        assert!(!ok(chart(ChartKind::Bar, ["a"], many(2))) && !ok(chart(ChartKind::Donut, ["a"], many(2))));
+        assert!(!ok(chart(ChartKind::Line, ["a", "b"], [series("s", [1.])])));
+        assert!(!ok(one(ChartKind::Pie, [-1., 1.])) && !ok(one(ChartKind::Line, [1e16, 0.])));
+        assert!(!ok(one(ChartKind::Line, [1., 2.]).height(10.)) && !ok(one(ChartKind::Line, [1., 2.]).height(900.)));
+        let long = |n: usize| chart(ChartKind::Line, (0..n).map(|i| i.to_string()), [series("s", vec![1.; n])]);
+        assert!(ok(long(500)) && !ok(long(501)));
     }
 
     #[test]
