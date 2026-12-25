@@ -9,10 +9,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use absinthe_i18n::tr;
-use absinthe_plugins::view::{self, Event, Node, Outcome, Resync, View};
+use absinthe_plugins::view::{self, Bound, Event, Node, Outcome, Resync, View};
 use base64::Engine as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
-use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction, TextareaState};
+use gpui_kit::component::calendar::{Date, Matcher};
+use gpui_kit::component::date_picker::{DateTime, DatePickerEvent, DatePickerState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
@@ -29,6 +31,10 @@ pub(super) enum Field {
     Lines(Entity<TextareaState>, bool),
     /// Typed hidden: its text is in `secrets`, never in `values`.
     Secret(Entity<InputState>),
+    /// With the value the plugin last knew: typing is kept, `change` waits for the field to be validated.
+    Number(Entity<InputState>, String),
+    /// With the bounds and the format it was made with.
+    Date(Entity<DatePickerState>, (Option<Bound>, Option<Bound>, String)),
 }
 
 pub(super) struct SliderField {
@@ -111,6 +117,35 @@ fn event_values(event: &Event, items: &[Node], shown: &BTreeMap<String, String>,
         values.extend(secrets.clone());
     }
     values
+}
+
+/// One step up or down from what a number field holds (nothing counts as 0), within its bounds.
+fn step_number(text: &str, step: f32, up: bool, min: Option<f64>, max: Option<f64>) -> String {
+    let text = view::number_value(text, None, None);
+    let by = step.to_string();
+    let decimals = |s: &str| s.split_once('.').map_or(0, |(_, d)| d.len());
+    let places = decimals(&text).max(decimals(&by));
+    // From the step's text: an `f32`'s 0.1 is not an `f64`'s.
+    let by: f64 = by.parse().unwrap_or(1.);
+    let from: f64 = text.parse().unwrap_or(0.);
+    view::number_value(&format!("{:.places$}", if up { from + by } else { from - by }), min, max)
+}
+
+/// The bounds and the step of the number field `id`.
+fn number_of(items: &[Node], id: &str) -> (Option<f64>, Option<f64>, f32) {
+    let mut found = (None, None, 1.);
+    let bound = |b: &Option<Bound>| match b {
+        Some(Bound::Number(v)) => Some(*v),
+        _ => None,
+    };
+    view::walk(items, &mut |n| {
+        if let Node::Number { id: i, min, max, step, .. } = n
+            && i == id
+        {
+            found = (bound(min), bound(max), step.unwrap_or(1.));
+        }
+    });
+    found
 }
 
 /// The log `id` stays at its end as lines arrive, unless the user scrolled up.
@@ -340,6 +375,8 @@ impl PluginPanel {
         let mut budget = MAX_PIXELS;
         view::walk(&view.items, &mut |node| match node {
             Node::Input { id, placeholder, lines, fill, secret, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, *secret, window, cx),
+            Node::Number { id, placeholder, .. } => self.number(id, placeholder.as_deref().unwrap_or_default(), window, cx),
+            Node::Date { id, min, max, .. } => self.date(id, (min.clone(), max.clone()), window, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
             Node::Div(d) if !d.keys.is_empty() || d.on_focus => {
                 if let Some(id) = &d.id {
@@ -472,6 +509,98 @@ impl PluginPanel {
         }
     }
 
+    /// The field of number `id`, with the kept text.
+    fn number(&mut self, id: &str, placeholder: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.values.get(id).cloned().unwrap_or_default();
+        if let Some(Field::Number(s, known)) = self.fields.get_mut(id) {
+            let s = s.clone();
+            *known = text.clone();
+            if s.read(cx).value().as_ref() != text {
+                s.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+            return;
+        }
+        let state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.to_string()));
+        state.update(cx, |s, cx| s.set_value(text.clone(), window, cx));
+        let name = id.to_string();
+        self._subs.push(cx.subscribe_in(&state, window, move |this, s, ev: &InputEvent, window, cx| match ev {
+            InputEvent::Change => {
+                let typed = s.read(cx).value().to_string();
+                // The keypad's and the French keyboard's decimal mark.
+                if typed.contains(',') {
+                    s.update(cx, |s, cx| s.set_value(typed.replace(',', "."), window, cx));
+                }
+                this.keep(&name, typed.replace(',', "."));
+            }
+            InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                let (min, max, _) = number_of(&this.view.items, &name);
+                let value = view::number_value(s.read(cx).value().as_ref(), min, max);
+                this.commit_number(&name, value, window, cx);
+            }
+            _ => {}
+        }));
+        let name = id.to_string();
+        self._subs.push(cx.subscribe_in(&state, window, move |this, s, ev: &NumberInputEvent, window, cx| {
+            let NumberInputEvent::Step(action) = ev;
+            let (min, max, step) = number_of(&this.view.items, &name);
+            let value = step_number(s.read(cx).value().as_ref(), step, *action == StepAction::Increment, min, max);
+            this.commit_number(&name, value, window, cx);
+        }));
+        self.fields.insert(id.to_string(), Field::Number(state, text));
+    }
+
+    /// The number is validated: shown as the plugin gets it, and told if it changed.
+    fn commit_number(&mut self, id: &str, value: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Field::Number(state, known)) = self.fields.get_mut(id) else { return };
+        let (state, changed) = (state.clone(), *known != value);
+        *known = value.clone();
+        state.update(cx, |s, cx| {
+            if s.value().as_ref() != value {
+                s.set_value(value.clone(), window, cx);
+            }
+        });
+        if changed {
+            self.choose(id, value, window, cx);
+        } else {
+            self.keep(id, value);
+        }
+    }
+
+    /// The picker of date `id`, with the kept day.
+    fn date(&mut self, id: &str, bounds: (Option<Bound>, Option<Bound>), window: &mut Window, cx: &mut Context<Self>) {
+        // The picker's own `jiff` (1.x, not the app's): the type comes from where the day goes.
+        let day = |s: &str| s.parse().ok();
+        let chosen = Date::Single(self.values.get(id).and_then(|v| day(v)));
+        let with = (bounds.0, bounds.1, tr!("rs.app.plugins.date_format").to_string());
+        if let Some(Field::Date(state, was)) = self.fields.get(id)
+            && *was == with
+        {
+            state.clone().update(cx, |s, cx| {
+                if s.date() != chosen {
+                    s.set_date(chosen, window, cx);
+                }
+            });
+            return;
+        }
+        let bound = |b: &Option<Bound>| match b {
+            Some(Bound::Date(d)) => day(d),
+            _ => None,
+        };
+        let (min, max) = (bound(&with.0), bound(&with.1));
+        let state = cx.new(|cx| DatePickerState::new(window, cx).date_format(with.2.clone()).disabled_matcher(Matcher::custom(move |d| min.is_some_and(|m| *d < m) || max.is_some_and(|m| *d > m))));
+        state.update(cx, |s, cx| s.set_date(chosen, window, cx));
+        let name = id.to_string();
+        self._subs.push(cx.subscribe_in(&state, window, move |this, _, ev: &DatePickerEvent, window, cx| {
+            let DatePickerEvent::Change(at) = ev;
+            let value = match at {
+                DateTime::Single(Some(at)) => at.date().to_string(),
+                _ => String::new(),
+            };
+            this.choose(&name, value, window, cx);
+        }));
+        self.fields.insert(id.to_string(), Field::Date(state, with));
+    }
+
     fn slider(&mut self, id: &str, range: (f32, f32, f32), window: &mut Window, cx: &mut Context<Self>) {
         let (min, max, step) = range;
         let value = self.values.get(id).and_then(|v| v.parse::<f32>().ok()).unwrap_or(min).clamp(min, max);
@@ -573,6 +702,16 @@ mod tests {
 
     fn b64(bytes: &[u8]) -> String {
         base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+
+    #[test]
+    fn a_number_steps_without_float_noise() {
+        let step = |text, by, up| super::step_number(text, by, up, Some(0.), Some(10.));
+        assert_eq!(step("0.2", 0.1, true), "0.3");
+        assert_eq!(step("1,5", 1., false), "0.5");
+        assert_eq!(step("10", 1., true), "10");
+        assert_eq!(step("", 1., true), "1");
+        assert_eq!(step("", 1., false), "0");
     }
 
     #[test]

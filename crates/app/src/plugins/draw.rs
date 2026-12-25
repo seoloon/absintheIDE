@@ -9,7 +9,8 @@ use absinthe_plugins::view::{LONG, Choice, Div as Boxed, Event, Item, Length, Me
 use gpui_kit::assets::IconName;
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::input::{Input, NumberInput, Textarea};
+use gpui_kit::component::date_picker::DatePicker;
 use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::radio::Radio;
@@ -383,7 +384,7 @@ impl PluginPanel {
                     Some(Field::Secret(s)) => frame.h(px(30.)).flex().items_center().child(Input::new(s).appearance(false).px_0().mask_toggle()),
                     Some(Field::Lines(s, _)) if *fill => frame.flex_1().min_h(px(80.)).py(px(6.)).child(Textarea::new(s).appearance(false).small().h(relative(1.))),
                     Some(Field::Lines(s, _)) => frame.py(px(6.)).child(Textarea::new(s).appearance(false).small()),
-                    None => frame,
+                    _ => frame,
                 };
                 with_error(control, error, in_row, *fill, &key, cx)
             }
@@ -417,7 +418,21 @@ impl PluginPanel {
                     None => control,
                 }
             }
-            Node::Number { .. } | Node::Date { .. } | Node::Color { .. } | Node::Combobox { .. } => div().into_any_element(),
+            Node::Number { id, placeholder, error, .. } => {
+                let control = match self.fields.get(id) {
+                    Some(Field::Number(s, _)) => Some(NumberInput::new(s).appearance(false).placeholder(placeholder.clone().unwrap_or_default())),
+                    _ => None,
+                };
+                self.framed(control, error.as_deref(), in_row, &key, cx)
+            }
+            Node::Date { id, placeholder, error, .. } => {
+                let control = match self.fields.get(id) {
+                    Some(Field::Date(s, _)) => Some(DatePicker::new(s).appearance(false).cleanable(true).placeholder(placeholder.clone().unwrap_or_default())),
+                    _ => None,
+                };
+                self.framed(control, error.as_deref(), in_row, &key, cx)
+            }
+            Node::Color { .. } | Node::Combobox { .. } => div().into_any_element(),
             Node::Tabs { id, options, .. } => {
                 // The first one until another is chosen.
                 let chosen = self.values.get(id).filter(|v| options.iter().any(|o| o.id == **v)).or_else(|| options.first().map(|o| &o.id));
@@ -717,6 +732,15 @@ impl PluginPanel {
         self.keep(id, item.to_string());
         self.send(Event::new("select", id).item(item), window, cx);
         cx.notify();
+    }
+
+    /// A one-line field in the app's frame, with its message.
+    fn framed(&self, control: Option<impl IntoElement>, error: Option<&str>, in_row: bool, key: &SharedString, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let error = error.filter(|e| !e.is_empty());
+        let frame = div().h(px(30.)).flex().items_center().rounded(px(8.)).border_1().border_color(if error.is_some() { theme.danger } else { theme.border }).bg(theme.background).text_size(px(13.));
+        let frame = if in_row && error.is_none() { frame.flex_1().min_w(px(140.)) } else { frame.w_full() };
+        with_error(frame.children(control), error, in_row, false, key, cx)
     }
 
     fn select(&self, id: &str, options: &[Choice], placeholder: &str, key: ElementId, wrong: bool, cx: &mut Context<Self>) -> AnyElement {

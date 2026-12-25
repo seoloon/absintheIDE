@@ -1531,6 +1531,7 @@
   "rs.app.plugins.not_a_number": "Un nombre est attendu",
   "rs.app.plugins.too_many_status_items": "{n} éléments au plus dans la barre d'état",
   "rs.app.plugins.no_project": "aucun projet",
+  "rs.app.plugins.date_format": "%d/%m/%Y",
   "rs.app.plugins.dialog_from": "Extension : {name}",
   "rs.app.plugins.open": "Ouvrir",
   "rs.app.plugins.open_link": "Ouvrir ce lien venant d’un plugin ?",
