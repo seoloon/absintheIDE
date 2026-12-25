@@ -150,3 +150,23 @@ panels = [{ id = "good", title = "G", icon = "good.svg" }, { id = "bad", title =
     assert_eq!(merged.panel_icons.keys().collect::<Vec<_>>(), ["a.b/good"]);
     assert_eq!(merged.panel_icons["a.b/good"], svg);
 }
+
+#[test]
+fn an_icon_that_asks_for_a_huge_raster_is_dropped() {
+    let manifest = format!("id=\"a.big\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\n");
+    let toml = "[[language]]\nid=\"x\"\nextensions=[\"x\"]\nicon_file=\"i.svg\"\n";
+    let cases = [
+        (r#"<svg viewBox="0 0 947 947"/>"#, true),
+        (r#"<svg width="128px" height="100%" viewBox="0 0 8 8"><rect width="9999"/></svg>"#, true),
+        (r#"<svg width="100000" height="100000"/>"#, false),
+        (r#"<svg a=">" width='9999'/>"#, false),
+        (r#"<svg width="900mm" height="900mm"/>"#, false),
+        (r#"<svg width="1e9"/>"#, false),
+        (r#"<svg viewBox="0 0 100000 100000"/>"#, false),
+        (r#"GIF89a<svg/>"#, false),
+    ];
+    for (svg, kept) in cases {
+        let (d, m) = dir_with(&manifest, &[("l.toml", toml), ("i.svg", svg)]);
+        assert_eq!(merge(&[(&m, d.path())]).langs[0].icon_svg.is_some(), kept, "{svg}");
+    }
+}

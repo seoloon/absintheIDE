@@ -218,7 +218,27 @@ fn langs(text: &str, dir: &Path) -> Vec<Lang> {
 pub(crate) fn safe_svg(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
     let urls_local = t.match_indices("url(").all(|(i, _)| t[i + 4..].trim_start_matches(['\'', '"', ' ']).starts_with('#'));
-    text.len() <= 64 * 1024 && t.contains("<svg") && urls_local && !["&", "\\", "<!", "<?", "<image", "feimage", "href", "<script", "foreignobject", "style", "@import"].iter().any(|bad| t.contains(bad))
+    text.len() <= 64 * 1024 && small_raster(&t) && urls_local && !["&", "\\", "<!", "<?", "<image", "feimage", "href", "<script", "foreignobject", "style", "@import"].iter().any(|bad| t.contains(bad))
+}
+
+/// The IDE rasterizes an icon at the size it declares: it starts with `<svg` (nothing sniffed as another image) and its
+/// root asks for 1024 px at most. `t` is lowercase.
+fn small_raster(t: &str) -> bool {
+    static ROOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^<svg((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*/?>"#).unwrap());
+    static ATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
+    let Some(root) = ROOT.captures(t.trim_start_matches('\u{feff}').trim_start()) else { return false };
+    let small = |v: &str, max: f64| v.trim().parse::<f64>().is_ok_and(|n| n <= max);
+    ATTR.captures_iter(&root[1]).all(|a| {
+        let value = a.get(2).or(a.get(3)).map_or("", |v| v.as_str()).trim();
+        match &a[1] {
+            "width" | "height" => match value.strip_suffix('%') {
+                Some(share) => small(share, 100.0),
+                None => small(value.strip_suffix("px").unwrap_or(value), 1024.0),
+            },
+            "viewbox" => value.split([' ', ',']).filter(|n| !n.is_empty()).skip(2).all(|n| small(n, 1024.0)),
+            _ => true,
+        }
+    })
 }
 
 fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {

@@ -169,7 +169,7 @@ One file per plugin, declared by `languages = "languages.toml"`, with three kind
 | `highlight` | string | the name of a grammar the IDE has (about 200: `lua`, `php`, `zig`, `kotlin`, `haskell`…). |
 | `grammar` | path | a `.sublime-syntax` file of the plugin. Wins over `highlight`. For a language the IDE does not know. |
 | `icon` | string | the name of one of the IDE's built-in Tabler icons (`file-code`, `brand-python`, `terminal-2`, `json`…). |
-| `icon_file` | path | an `.svg` of the plugin, 64 KB at most, drawn in its own colors (tinted with the accent if it uses `currentColor`). Used when `icon` is not a built-in name. Must be self-contained: an SVG with `<image>`, `href`, `url()` to anything but `#id`, `style`, scripts, entities or escapes is refused. |
+| `icon_file` | path | an `.svg` of the plugin, 64 KB at most, drawn in its own colors (tinted with the accent if it uses `currentColor`). Used when `icon` is not a built-in name. Its root `<svg>` asks for 1024 px at most (`width`, `height`, `viewBox`). Must be self-contained: an SVG with `<image>`, `href`, `url()` to anything but `#id`, `style`, scripts, entities or escapes is refused. |
 | `tab_size` | 1 to 16 | width of an indent level. Default 2. |
 | `hard_tabs` | bool | Tab inserts a tab character. Default `false`. |
 | `enabled` | bool | `false` ignores the entry. |
