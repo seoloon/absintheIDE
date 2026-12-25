@@ -19,6 +19,8 @@ pub struct Merged {
     pub keybindings: Vec<Owned<Keybinding>>,
     pub menus: Vec<Owned<Menu>>,
     pub panels: Vec<Owned<PanelDecl>>,
+    /// The SVG of the panels whose `icon` is a file of their plugin, by `plugin/panel`.
+    pub panel_icons: BTreeMap<String, String>,
     pub snippets: Vec<Snippet>,
     /// What each declared language gives the editor besides a server.
     pub langs: Vec<Lang>,
@@ -164,6 +166,10 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
         out.keybindings.extend(c.keybindings.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
         out.menus.extend(c.menus.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
         out.panels.extend(c.panels.iter().map(|x| Owned { plugin: m.id.clone(), item: x.clone() }));
+        for panel in &c.panels {
+            let svg = panel.icon.as_ref().filter(|i| i.ends_with(".svg")).and_then(|i| read(dir, i).ok()).filter(|t| safe_svg(t));
+            out.panel_icons.extend(svg.map(|svg| (format!("{}/{}", m.id, panel.id), svg)));
+        }
     }
     out
 }

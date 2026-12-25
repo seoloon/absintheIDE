@@ -132,3 +132,21 @@ fn a_written_tool_command_is_refused() {
     let merged = on_a_tool("full=true", "[[server]]\nid=\"y\"\ncommand=\"tool:other.plugin/ls\"\nlanguages=[\"lua\"]\n");
     assert!(!merged.languages[0].item.contains("other.plugin"), "{}", merged.languages[0].item);
 }
+
+#[test]
+fn a_panel_may_bring_its_own_tool_bar_icon_if_the_svg_is_safe() {
+    let manifest = r#"
+id = "a.b"
+name = "B"
+version = "1.0.0"
+publisher = "A"
+api = "^1.8"
+[contributes]
+panels = [{ id = "good", title = "G", icon = "good.svg" }, { id = "bad", title = "B", icon = "bad.svg" }, { id = "named", title = "N", icon = "notes" }]
+"#;
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path d="M0 0h8v8z"/></svg>"#;
+    let (dir, m) = dir_with(manifest, &[("good.svg", svg), ("bad.svg", r#"<svg><image href="C:/x.png"/></svg>"#)]);
+    let merged = absinthe_plugins::contributions::merge(&[(&m, dir.path())]);
+    assert_eq!(merged.panel_icons.keys().collect::<Vec<_>>(), ["a.b/good"]);
+    assert_eq!(merged.panel_icons["a.b/good"], svg);
+}

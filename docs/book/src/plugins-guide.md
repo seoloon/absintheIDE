@@ -108,7 +108,7 @@ title = "Port"
 | `keybindings[].key` | `Ctrl+Shift+K`, `F8`, `Alt+Left`… A key alone (except `F1`–`F24`) is refused, `Ctrl+Alt` is refused (AltGr types characters on many keyboards), a built-in shortcut always wins. On macOS `Cmd` is its own key; elsewhere it means `Ctrl`. The user can move or disable it in `keybindings.json` (`"plugin.<command id>"`). |
 | `menus[].where` | `editor`, `editor-tab`, `explorer`, `problems`. |
 | `menus[].when` | optional, `language:<id>`. The command appears only for files of that language (never for a folder). |
-| `panels[]` | `id` and `title`. Since 1.8: `title_fr`, `icon` (a Tabler icon's name), `toolbar = true` (a button on the tool bar), `location` = `left` or `center` (`left` when on the tool bar). |
+| `panels[]` | `id` and `title`. Since 1.8: `title_fr`, `icon` (a Tabler icon's name, or an `.svg` of the plugin in one color: only its shape is used, tinted like the others), `toolbar = true` (a button on the tool bar), `location` = `left` or `center` (`left` when on the tool bar). |
 | `commands[].panel` | 1.8: instead of `terminal` or `wasm`, the command shows or closes that panel; give it a `keybindings` entry for a shortcut. |
 | `[[setting]]` | `id`, `type`, `default`, `title`; `choices` for a choice; `title_fr`, `description`, `description_fr` are optional. Read with `host::setting_get`. |
 | `[[tool]]` | a language server, debugger or companion program, downloaded or shipped in the package. Needs `tools`. See [Tools](plugins-write.md#tools-12). |
@@ -169,7 +169,7 @@ One file per plugin, declared by `languages = "languages.toml"`, with three kind
 | `highlight` | string | the name of a grammar the IDE has (about 200: `lua`, `php`, `zig`, `kotlin`, `haskell`…). |
 | `grammar` | path | a `.sublime-syntax` file of the plugin. Wins over `highlight`. For a language the IDE does not know. |
 | `icon` | string | the name of one of the IDE's built-in Tabler icons (`file-code`, `brand-python`, `terminal-2`, `json`…). |
-| `icon_file` | path | an `.svg` of the plugin, 64 KB at most. Used when `icon` is not a built-in name. Must be self-contained: an SVG with `<image>`, `href`, `url()` to anything but `#id`, `style`, scripts, entities or escapes is refused. |
+| `icon_file` | path | an `.svg` of the plugin, 64 KB at most, drawn in its own colors (tinted with the accent if it uses `currentColor`). Used when `icon` is not a built-in name. Must be self-contained: an SVG with `<image>`, `href`, `url()` to anything but `#id`, `style`, scripts, entities or escapes is refused. |
 | `tab_size` | 1 to 16 | width of an indent level. Default 2. |
 | `hard_tabs` | bool | Tab inserts a tab character. Default `false`. |
 | `enabled` | bool | `false` ignores the entry. |

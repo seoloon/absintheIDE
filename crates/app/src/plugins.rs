@@ -1,5 +1,6 @@
 //! What the windows show of the plugins: permissions as the user reads them, the plugins' shortcuts,
 //! a file's language for `when = "language:<id>"`, and the plugins' panels (`panel`, drawn by `draw`).
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -86,6 +87,23 @@ static ICON_SVGS: std::sync::OnceLock<HashMap<String, String>> = std::sync::Once
 /// The SVG of a plugin's own file icon (`plugin-icons/<id>.svg`).
 pub fn plugin_icon_svg(id: &str) -> Option<&'static [u8]> {
     ICON_SVGS.get()?.get(id).map(|s| s.as_bytes())
+}
+
+/// The panels' own tool bar icons seen so far, by their content.
+static PANEL_ICONS: std::sync::Mutex<BTreeMap<u64, String>> = std::sync::Mutex::new(BTreeMap::new());
+
+/// The asset path of a panel's own icon (`panel-icons/<hash>.svg`): another content, another path.
+pub fn panel_icon(svg: &str) -> String {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let mut h = DefaultHasher::new();
+    svg.hash(&mut h);
+    let key = h.finish();
+    PANEL_ICONS.lock().unwrap().entry(key).or_insert_with(|| svg.to_string());
+    format!("panel-icons/{key}.svg")
+}
+
+pub fn panel_icon_svg(key: &str) -> Option<Vec<u8>> {
+    PANEL_ICONS.lock().unwrap().get(&key.parse().ok()?).map(|s| s.clone().into_bytes())
 }
 
 /// The file icon the plugin of `ext` (an extension, lowercase) gives.

@@ -163,9 +163,23 @@ impl Tokens {
 
 /// A file's icon (`file_type`) centered in a box of `width` px; `""`: the box only.
 pub fn badge(icon: &'static str, color: Hsla, width: f32) -> gpui_kit::Div {
-    use gpui_kit::prelude::FluentBuilder as _;
-    use gpui_kit::{div, px, svg, ParentElement as _, Styled as _};
-    div().w(px(width)).flex_shrink_0().flex().items_center().justify_center().when(!icon.is_empty(), |d| d.child(svg().path(icon).size(px(14.)).flex_shrink_0().text_color(color)))
+    use gpui_kit::{IntoElement as _, div, img, px, svg, ParentElement as _, Styled as _};
+    let slot = div().w(px(width)).flex_shrink_0().flex().items_center().justify_center();
+    if icon.is_empty() {
+        return slot;
+    }
+    // An extension's icon keeps its own colors, unless it asks to be tinted (`currentColor`).
+    let id = icon.strip_prefix("plugin-icons/").and_then(|n| n.strip_suffix(".svg"));
+    let colored = id.and_then(crate::plugins::plugin_icon_svg).is_some_and(|s| !tinted(s));
+    slot.child(match colored {
+        true => img(icon).size(px(14.)).flex_shrink_0().into_any_element(),
+        false => svg().path(icon).size(px(14.)).flex_shrink_0().text_color(color).into_any_element(),
+    })
+}
+
+/// Whether an SVG is drawn in the text's color.
+fn tinted(svg: &[u8]) -> bool {
+    svg.windows(12).any(|w| w.eq_ignore_ascii_case(b"currentColor"))
 }
 
 /// The icon before a file name (tree, tabs), a Tabler one (`tabler/<icon>.svg`, for `badge`), and its tint; `None`: the
@@ -182,6 +196,10 @@ pub fn file_type(name: &str, t: &Tokens, muted: Hsla, accent: Hsla) -> Option<(&
         _ => {}
     }
     let ext = lower.rsplit_once('.')?.1;
+    // An extension that draws this kind of file itself comes before the built-in icon.
+    if let Some(icon) = crate::plugins::icon_of_ext(ext).filter(|i| i.starts_with("plugin-icons/")) {
+        return Some((icon, accent));
+    }
     Some(match ext {
         "rs" => ("tabler/file-type-rs.svg", t.swatch_orange),
         "ts" | "mts" | "cts" => ("tabler/file-type-ts.svg", t.syntax_type),
@@ -225,6 +243,12 @@ mod theme_tests {
 
     fn colors(list: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
         list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn only_an_icon_that_asks_for_it_is_tinted() {
+        assert!(super::tinted(br#"<svg fill="currentColor"/>"#));
+        assert!(!super::tinted(br##"<svg fill="#00ADD8"/>"##));
     }
 
     #[test]

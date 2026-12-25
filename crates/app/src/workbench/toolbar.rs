@@ -82,7 +82,7 @@ impl Render for Ghost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         div().flex().size_8().items_center().justify_center().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).text_color(theme.foreground).map(|d| match &self.1 {
-            Some(name) => d.child(svg().path(format!("tabler/{name}.svg")).size(px(16.)).text_color(theme.foreground)),
+            Some(path) => d.child(svg().path(path.clone()).size(px(16.)).text_color(theme.foreground)),
             None => d.child(icon(self.0, 16.)),
         })
     }
@@ -92,7 +92,7 @@ impl Render for Ghost {
 struct Tool {
     id: String,
     icon: IconName,
-    /// A Tabler icon by name instead: a plugin's.
+    /// The asset path of an icon instead: a plugin's (a Tabler one, or its own).
     named: Option<SharedString>,
     label: String,
     shortcut: Option<String>,
@@ -131,7 +131,10 @@ impl Workbench {
             tools.push(Tool {
                 id: format!("plugin:{}/{}", p.plugin, p.item.id),
                 icon: IconName::LayoutDashboard,
-                named: p.item.icon.clone().filter(|n| crate::icons::tabler(n).is_some()).map(Into::into),
+                named: p.item.icon.as_ref().and_then(|icon| match icon.ends_with(".svg") {
+                    true => merged.panel_icons.get(&format!("{}/{}", p.plugin, p.item.id)).map(|svg| crate::plugins::panel_icon(svg).into()),
+                    false => crate::icons::tabler(icon).map(|_| format!("tabler/{icon}.svg").into()),
+                }),
                 label: p.item.label(french).to_string(),
                 shortcut: None,
                 active: self.plugin_panel_shown(&p.plugin, &p.item.id, cx),
@@ -231,7 +234,7 @@ impl Workbench {
             let b = button(SharedString::from(format!("act-{id}")), t.active)
                 .tip(Side::Right, t.label.clone(), t.shortcut)
                 .map(|b| match &t.named {
-                    Some(n) => b.child(svg().path(format!("tabler/{n}.svg")).size(px(16.)).text_color(if t.active { theme.primary } else { theme.muted_foreground })),
+                    Some(path) => b.child(svg().path(path.clone()).size(px(16.)).text_color(if t.active { theme.primary } else { theme.muted_foreground })),
                     None => b.child(icon(t.icon, 16.)),
                 })
                 .when_some(t.badge, |b, (n, color)| b.child(ui::badge_dot(n, color, cx)))
