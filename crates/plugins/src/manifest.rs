@@ -391,11 +391,14 @@ pub fn wanted(activation: &[String], api: &VersionReq, event: &str, language: Op
     if !matches!(event, "document-opened" | "document-saved") && api.matches(&Version::new(1, 1, 0)) {
         return false;
     }
+    // Asked for by name only: it says nothing to a plugin written without it.
+    if event == "files-changed" {
+        return activation.iter().any(|a| a == "files-changed");
+    }
     let project = matches!(event, "project-opened" | "project-closed");
     activation.iter().any(|a| match a.split_once(':') {
         _ if a == "*" => true,
         _ if project => a == "project-opened",
-        _ if a == "files-changed" => event == "files-changed",
         Some(("language", id)) => language == Some(id),
         Some(("file", pattern)) => pattern.strip_prefix('*').map_or(file == pattern, |end| file.ends_with(end)),
         _ => a == "startup",

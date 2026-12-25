@@ -87,7 +87,7 @@ pub struct PluginPanel {
     pub panel: String,
     title: String,
     /// In the left column, under a heading of its own, like the IDE's panels.
-    left: bool,
+    pub(super) left: bool,
     /// On screen: its group shows it.
     pub active: bool,
     /// The extension's name, on its dialogs.

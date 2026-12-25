@@ -718,7 +718,11 @@ impl PluginPanel {
             });
         }
         if let Some(text) = d.tooltip.clone() {
-            el = el.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
+            // In the left column, beside the panel as the IDE's own: clear of the row's menu.
+            el = match self.left {
+                true => crate::ui::Tipped::tip(el, crate::ui::Side::Right, text, None::<&str>),
+                false => el.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx)),
+            };
         }
         if let Some(carried) = d.drag.clone() {
             el = el.on_drag(Carried(carried.into()), |carried, _, _, cx| cx.new(|_| carried.clone()));

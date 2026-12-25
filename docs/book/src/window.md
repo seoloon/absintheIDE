@@ -5,7 +5,11 @@
 - The **title bar** holds the project, the branch, the search box, the run button and the layout switch. You can drag the
   window by any empty part of it.
 - The **bar on the left** opens the panels: Explorer, Search, Git, Dependencies, Databases, Docker, Next.js routes, Run and
-  debug, a new terminal, Agents and the settings.
+  debug, a new terminal, Agents, the extensions' own panels and the settings.
+  - **Arrange it**: hold `Shift` and drag an icon onto another one.
+  - **Choose what it shows**: right-click it, or run *Customize the tool bar* from the palette. *Original order* puts
+    everything back.
+  - When the window is too short for every icon, the bar scrolls; the settings stay at the bottom.
 - The **status bar** shows the branch with the commits to push and pull, the state of the language servers, the problems,
   the memory used and, when there is one, the update ready to install. Its **bell** keeps the last notifications, with
   the number you have not read.

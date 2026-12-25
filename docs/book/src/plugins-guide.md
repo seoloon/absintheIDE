@@ -108,7 +108,8 @@ title = "Port"
 | `keybindings[].key` | `Ctrl+Shift+K`, `F8`, `Alt+Left`… A key alone (except `F1`–`F24`) is refused, `Ctrl+Alt` is refused (AltGr types characters on many keyboards), a built-in shortcut always wins. On macOS `Cmd` is its own key; elsewhere it means `Ctrl`. The user can move or disable it in `keybindings.json` (`"plugin.<command id>"`). |
 | `menus[].where` | `editor`, `editor-tab`, `explorer`, `problems`. |
 | `menus[].when` | optional, `language:<id>`. The command appears only for files of that language (never for a folder). |
-| `panels[]` | `id` and `title`. |
+| `panels[]` | `id` and `title`. Since 1.8: `title_fr`, `icon` (a Tabler icon's name), `toolbar = true` (a button on the tool bar), `location` = `left` or `center` (`left` when on the tool bar). |
+| `commands[].panel` | 1.8: instead of `terminal` or `wasm`, the command shows or closes that panel; give it a `keybindings` entry for a shortcut. |
 | `[[setting]]` | `id`, `type`, `default`, `title`; `choices` for a choice; `title_fr`, `description`, `description_fr` are optional. Read with `host::setting_get`. |
 | `[[tool]]` | a language server, debugger or companion program, downloaded or shipped in the package. Needs `tools`. See [Tools](plugins-write.md#tools-12). |
 
@@ -141,6 +142,7 @@ plugin whose new version asks for more is asked about again.
 | editor | `editor = true` | open files of the project, know the active one and the selection. |
 | problems | `diagnostics = true` | list problems in *Problems*. |
 | status bar | `status-bar = true` | texts in the status bar. |
+| clipboard | `clipboard = true` | put text on the clipboard. |
 | Git | `git = true` | run any Git command in the project. Close to running a program. |
 | terminal | `terminal = true` | type in the terminals you open (their program in `process`). |
 | tools | `tools = true` | install and run the `[[tool]]`s you declare. **Not sandboxed.** See [Tools](plugins-write.md#tools-12). |
@@ -778,7 +780,29 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 `row` and `separator`. Partial updates, `log` and `fill` need `api = "^1.3"`; popovers, menus, dialogs,
 collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`; secret inputs, `number`,
 `date`, `color`, `combobox` and `error` need `api = "^1.5"`; `chart` needs `api = "^1.6"`; `editor` and `diff` need
-`api = "^1.7"`. The newest version is 1.7.
+`api = "^1.7"`; the panel fields, header, `context` menus and calls of [Native panels](#native-panels-18) need
+`api = "^1.8"`. The newest version is 1.8.
+
+### Native panels (1.8)
+
+A panel can sit where the IDE's own do. `examples/plugins/next-routes` rebuilds the Next.js *Routes* panel this way.
+
+```toml
+activation = ["files-changed"]
+
+[contributes]
+panels = [{ id = "routes", title = "Routes", icon = "route", toolbar = true }]
+```
+
+- **Tool bar and left column**: the button shows and closes the panel. The user can hide or move the button.
+- **Heading**: the title, then `view.header`: up to 4 buttons or menus. Their events come like any other.
+- **Right-click**: `context` on a `div` or a list item takes menu entries (icons, separators, submenus). The event is
+  `menu`; `key` is the entry's id, and `item` is the row's id for a list, the entry's id for a `div`.
+- **Count on the icon**: `host::set_badge("routes", 3)`; 0 removes it.
+- **Files changed**: with `files-changed` in `activation`, `on-event` gets `files-changed` (no file name) after files of
+  the project change on disk. Wait for the changes to stop with `set_timer`, then `post_to_panel`.
+- **Host calls**: `clipboard_write` (`clipboard`), `reveal(path, system)` (`editor`), `project_root`
+  (`fs:project:read`).
 
 ### How it works
 

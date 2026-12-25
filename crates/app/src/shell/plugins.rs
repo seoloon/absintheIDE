@@ -1374,7 +1374,8 @@ mod tests {
         assert!(!wanted(&lua, &api, "project-opened", None, ""));
         let changed = ["files-changed".to_string()];
         assert!(wanted(&changed, &api, "files-changed", None, "") && !wanted(&changed, &api, "document-saved", None, "a"));
-        assert!(!wanted(&["language:rust".to_string()], &api, "files-changed", None, ""));
+        // Only who names it: a plugin that asked for `startup` or `*` before 1.8 does not meet a new event.
+        assert!(!["language:rust", "startup", "*"].iter().any(|a| wanted(&[a.to_string()], &api, "files-changed", None, "")));
         let all = ["*".to_string()];
         assert!(wanted(&all, &api, "selection-changed", Some("rust"), "a.rs") && wanted(&all, &api, "project-opened", None, ""));
         let opened = ["project-opened".to_string()];
