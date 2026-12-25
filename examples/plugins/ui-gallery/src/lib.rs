@@ -149,6 +149,40 @@ fn fields(e: &Event) -> Vec<Node> {
     ]
 }
 
+/// The level, the page and the step last chosen: the extension's to keep, unlike what folds.
+static PLACE: Mutex<(String, usize, String)> = Mutex::new((String::new(), 1, String::new()));
+
+/// The components assembled from the elements by the SDK.
+fn composed(e: &Event) -> Vec<Node> {
+    let mut place = PLACE.lock().unwrap();
+    let (level, page, step) = &mut *place;
+    if let Some(part) = e.part("crumbs") {
+        *level = part.into();
+    }
+    match e.part("pages") {
+        Some("prev") => *page = page.saturating_sub(1).max(1),
+        Some("next") => *page = (*page + 1).min(12),
+        _ => {}
+    }
+    if let Some(part) = e.part("steps") {
+        *step = part.into();
+    }
+    let step = if step.is_empty() { "account" } else { step.as_str() };
+    vec![
+        breadcrumb("crumbs", [choice("project", "Project"), choice("src", "src"), choice("main", "main.rs")]),
+        toolbar([button("new", "").icon("plus").ghost().tooltip("New"), button("save", "").icon("device-floppy").ghost().tooltip("Save"), separator(), button("remove", "").icon("trash").ghost().tooltip("Remove")]),
+        alert(Tone::Info, format!("Level: {} · page {page} · step {step}", if level.is_empty() { "none" } else { level.as_str() })),
+        alert(Tone::Success, "Saved."),
+        alert(Tone::Warning, "This message is long on purpose, to see how it wraps beside its icon in a narrow panel, over two or three lines."),
+        alert(Tone::Danger, "The build failed."),
+        card("A card", [text("Its content."), text("Any element.").muted()], [spacer(), button("later", "Later").ghost(), button("apply", "Apply").primary()]),
+        accordion([collapsible("net", "Network", [input("host").placeholder("Host")]), collapsible("adv", "Advanced", [switch("verbose", "Verbose")])]),
+        pagination("pages", *page, 12),
+        steps("steps", [choice("account", "Account"), choice("options", "Options"), choice("done", "Done")], step),
+        form([("Host", input("form-host")), ("Port", number("form-port").min(1.).max(65535.))], button("connect", "Connect").primary()),
+    ]
+}
+
 /// Free layout: boxes styled as in GPUI, and a canvas.
 fn free(e: &Event, clicks: u32) -> Vec<Node> {
     let card = |id: &str, label: &str| {
@@ -221,6 +255,7 @@ impl Guest for Gallery {
             *ROWS.lock().unwrap() += 100;
         }
         let body = match e.value("tab") {
+            "composed" => composed(&e),
             "fields" => fields(&e),
             "overlays" => overlays(&e, *ROWS.lock().unwrap()),
             "large" => large(clicks),
@@ -228,7 +263,7 @@ impl Guest for Gallery {
             "free" => free(&e, clicks),
             _ => components(&e),
         };
-        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays"), choice("fields", "Fields")]);
+        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays"), choice("fields", "Fields"), choice("composed", "Composed")]);
         Some(panel.answer(view([tabs].into_iter().chain(body)), &e))
     }
 }

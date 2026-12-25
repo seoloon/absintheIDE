@@ -1,6 +1,6 @@
 id = "absinthe.ui-gallery"
 name = "UI gallery"
-version = "1.3.0"
+version = "1.4.0"
 publisher = "Seoloon"
 description = "Every panel element, in both ways: ready-made components and free layout."
 api = "^1.5"

@@ -39,7 +39,8 @@ pub enum Tone {
 /// A message set apart, with the icon and the color of its tone.
 pub fn alert(tone: Tone, message: impl Into<String>) -> Node {
     let (name, color) = match tone {
-        Tone::Info => ("info-circle", "accent"),
+        // Not the accent: it is the green of success.
+        Tone::Info => ("info-circle", "muted"),
         Tone::Success => ("circle-check", "success"),
         Tone::Warning => ("alert-triangle", "warning"),
         Tone::Danger => ("circle-x", "danger"),
@@ -51,7 +52,7 @@ pub fn alert(tone: Tone, message: impl Into<String>) -> Node {
         .p(10.)
         .rounded(8.)
         .border_1()
-        .border_color(color)
+        .border_color(if tone == Tone::Info { "border" } else { color })
         .child(icon(name).color(color))
         .child(div().flex_1().min_w(0.).child(text(message)))
         .into()

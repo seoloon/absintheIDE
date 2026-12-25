@@ -834,6 +834,31 @@ view or the panel closes.
 What the IDE cannot guarantee is what your code does next. To keep a secret, use `host::secret_set` (the system
 keychain, permission `secrets`), never `storage_set` or a file, and do not send it back in a view.
 
+### Assembled components
+
+The Rust SDK puts the elements together into the usual pieces. They are ordinary elements: nothing more to declare.
+
+| Function | What it shows |
+|---|---|
+| `card(title, body, footer)` | A framed block; an empty title or footer is left out |
+| `alert(Tone::Info, message)` | A message with the icon and color of its tone: `Info`, `Success`, `Warning`, `Danger` |
+| `toolbar(items)` | Buttons side by side; a `separator()` stands upright between them |
+| `accordion([collapsible(…)])` | Framed sections, any number open |
+| `breadcrumb(id, choices)` | The way to where one is, each level a button |
+| `pagination(id, page, pages)` | `‹ 3 / 12 ›`, pages counted from 1 |
+| `steps(id, choices, current)` | The numbered steps of a task |
+| `form([(label, field)], submit)` | Fields under their labels, and the button that sends them |
+
+A click on a part of a breadcrumb, a pagination or the steps comes with the id `{id}:{part}`; `event.part(id)` gives
+the part (`prev` and `next` for a pagination). Which page or step is the current one is yours to keep.
+
+```rust
+if let Some(step) = event.part("pages") { /* "prev" or "next" */ }
+view([breadcrumb("path", [choice("src", "src")]), pagination("pages", 3, 12)]);
+```
+
+Buttons in a panel do not take the keyboard focus yet: fields do, and Enter in a field sends `submit`.
+
 ### Popovers, menus, dialogs and folding
 
 Opening, closing and folding happen in the IDE, without a call to your code; set `change: true` to be told.
