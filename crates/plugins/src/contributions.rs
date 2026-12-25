@@ -218,14 +218,20 @@ fn langs(text: &str, dir: &Path) -> Vec<Lang> {
 pub(crate) fn safe_svg(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
     let urls_local = t.match_indices("url(").all(|(i, _)| t[i + 4..].trim_start_matches(['\'', '"', ' ']).starts_with('#'));
-    text.len() <= 64 * 1024 && small_raster(text) && urls_local && !["&", "\\", "<!", "<?", "<image", "feimage", "href", "<script", "foreignobject", "style", "@import"].iter().any(|bad| t.contains(bad))
+    text.len() <= 64 * 1024 && urls_local && !["&", "\\", "<!", "<?", "<image", "feimage", "href", "<script", "foreignobject", "style", "@import"].iter().any(|bad| t.contains(bad))
+        // Last: only what the filter accepted reaches a parser.
+        && small_raster(text)
 }
 
 /// The IDE rasterizes an icon at its size: it starts with `<svg` (nothing sniffed as another image) and the renderer's
-/// own parser measures it at 1024 px at most. Guessing the size from the text missed how that parser reads it.
+/// own parser measures it at 1024 px at most. No `<text>`: the renderer has fonts and this measure none, so a drawing
+/// without a size would not be measured the same. The parser reaches no file.
 fn small_raster(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim_start();
-    text.starts_with("<svg") && usvg::Tree::from_str(text, &usvg::Options::default()).is_ok_and(|t| t.size().width() <= 1024.0 && t.size().height() <= 1024.0)
+    let no_text = usvg::roxmltree::Document::parse(text).is_ok_and(|d| d.descendants().all(|n| n.tag_name().name() != "text"));
+    let mut options = usvg::Options::default();
+    options.image_href_resolver = usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) };
+    text.starts_with("<svg") && no_text && usvg::Tree::from_str(text, &options).is_ok_and(|t| t.size().width() <= 1024.0 && t.size().height() <= 1024.0)
 }
 
 fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {

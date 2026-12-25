@@ -164,6 +164,8 @@ fn an_icon_that_asks_for_a_huge_raster_is_dropped() {
         (r#"<svg xmlns="http://www.w3.org/2000/svg" width="1e9"/>"#, false),
         (r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100000 100000"/>"#, false),
         (r#"GIF89a<svg/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/><text x="100000" y="100000">a</text></svg>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg"><rect width="8" height="8"/><s:text x="100000" y="100000">a</s:text></svg>"#, false),
         (r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#, true),
         (r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="100000" height="100000"/></svg>"#, false),
         (r#"<svg xmlns="http://www.w3.org/2000/svg" width="8"><rect width="8" height="100000"/></svg>"#, false),
