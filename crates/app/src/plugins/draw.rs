@@ -10,6 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, Textarea};
+use gpui_kit::component::live_region::LiveRegion;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
@@ -273,6 +274,18 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Svg> {
     crate::icons::tabler(name).map(|_| svg().path(format!("tabler/{name}.svg")).size(px(size)).flex_shrink_0().text_color(color))
 }
 
+/// A field with its message under it, announced by screen readers; without one, the field alone.
+fn with_error(control: Div, error: Option<&str>, in_row: bool, fill: bool, key: &SharedString, cx: &App) -> AnyElement {
+    let Some(error) = error else { return control.into_any_element() };
+    v_flex()
+        .gap_1()
+        .map(|d| if in_row { d.flex_1().min_w(px(140.)) } else { d.w_full() })
+        .when(fill, |d| d.flex_1())
+        .child(control)
+        .child(LiveRegion::new(ElementId::Name(format!("{key}:error").into()), error.to_string()).text_size(px(11.)).text_color(cx.theme().danger))
+        .into_any_element()
+}
+
 fn cells(columns: usize, cells: &[String]) -> Vec<Div> {
     (0..columns).map(|i| div().flex_1().min_w_0().px_2().py_1().truncate().child(cells.get(i).cloned().unwrap_or_default())).collect()
 }
@@ -360,16 +373,19 @@ impl PluginPanel {
                 markdown(ElementId::Name(key), format!("{fence}{language}\n{text}\n{fence}"), &self.plugin).text_size(px(12.)).into_any_element()
             }
             Node::Markdown { text } => markdown(ElementId::Name(key), text.clone(), &self.plugin).selectable(true).text_size(px(13.)).into_any_element(),
-            Node::Input { id, fill, .. } => {
-                let frame = div().rounded(px(8.)).border_1().border_color(theme.border).bg(theme.background).px_2().text_size(px(13.));
-                // In a row it takes what the others leave.
-                let frame = if in_row { frame.flex_1().min_w(px(140.)) } else { frame.w_full() };
-                match self.fields.get(id) {
-                    Some(Field::Line(s)) => frame.h(px(30.)).flex().items_center().child(Input::new(s).appearance(false).px_0()).into_any_element(),
-                    Some(Field::Lines(s, _)) if *fill => frame.flex_1().min_h(px(80.)).py(px(6.)).child(Textarea::new(s).appearance(false).small().h(relative(1.))).into_any_element(),
-                    Some(Field::Lines(s, _)) => frame.py(px(6.)).child(Textarea::new(s).appearance(false).small()).into_any_element(),
-                    None => frame.into_any_element(),
-                }
+            Node::Input { id, fill, error, .. } => {
+                let error = error.as_deref().filter(|e| !e.is_empty());
+                let frame = div().rounded(px(8.)).border_1().border_color(if error.is_some() { theme.danger } else { theme.border }).bg(theme.background).px_2().text_size(px(13.));
+                // In a row it takes what the others leave; with a message, `with_error`'s column does.
+                let frame = if in_row && error.is_none() { frame.flex_1().min_w(px(140.)) } else { frame.w_full() };
+                let control = match self.fields.get(id) {
+                    Some(Field::Line(s)) => frame.h(px(30.)).flex().items_center().child(Input::new(s).appearance(false).px_0()),
+                    Some(Field::Secret(s)) => frame.h(px(30.)).flex().items_center().child(Input::new(s).appearance(false).px_0().mask_toggle()),
+                    Some(Field::Lines(s, _)) if *fill => frame.flex_1().min_h(px(80.)).py(px(6.)).child(Textarea::new(s).appearance(false).small().h(relative(1.))),
+                    Some(Field::Lines(s, _)) => frame.py(px(6.)).child(Textarea::new(s).appearance(false).small()),
+                    None => frame,
+                };
+                with_error(control, error, in_row, *fill, &key, cx)
             }
             Node::Button { id, .. } => {
                 let (b, id) = (self.pressable(n, key, cx), id.clone());
@@ -393,7 +409,15 @@ impl PluginPanel {
                         .on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
                 }))
                 .into_any_element(),
-            Node::Select { id, options, placeholder, .. } => self.select(id, options, placeholder.as_deref().unwrap_or_default(), ElementId::Name(key), cx),
+            Node::Select { id, options, placeholder, error, .. } => {
+                let error = error.as_deref().filter(|e| !e.is_empty());
+                let control = self.select(id, options, placeholder.as_deref().unwrap_or_default(), ElementId::Name(key.clone()), error.is_some(), cx);
+                match error {
+                    Some(_) => with_error(div().child(control), error, in_row, false, &key, cx),
+                    None => control,
+                }
+            }
+            Node::Number { .. } | Node::Date { .. } | Node::Color { .. } | Node::Combobox { .. } => div().into_any_element(),
             Node::Tabs { id, options, .. } => {
                 // The first one until another is chosen.
                 let chosen = self.values.get(id).filter(|v| options.iter().any(|o| o.id == **v)).or_else(|| options.first().map(|o| &o.id));
@@ -695,10 +719,11 @@ impl PluginPanel {
         cx.notify();
     }
 
-    fn select(&self, id: &str, options: &[Choice], placeholder: &str, key: ElementId, cx: &mut Context<Self>) -> AnyElement {
+    fn select(&self, id: &str, options: &[Choice], placeholder: &str, key: ElementId, wrong: bool, cx: &mut Context<Self>) -> AnyElement {
         let chosen = self.values.get(id).and_then(|v| options.iter().find(|o| o.id == *v));
         let label = chosen.map_or_else(|| placeholder.to_string(), |o| o.label.clone());
-        let trigger = button(key, "", Variant::Secondary, true, cx).child(label).children(icon("chevron-down", 14., cx.theme().muted_foreground));
+        let trigger = button(key, "", Variant::Secondary, true, cx).child(label).children(icon("chevron-down", 14., cx.theme().muted_foreground))
+            .when(wrong, |b| b.border_color(cx.theme().danger));
         let (me, id, options, chosen) = (cx.entity().downgrade(), id.to_string(), options.to_vec(), chosen.map(|o| o.id.clone()));
         menu::dropdown(trigger, false, move |_, _| {
             options

@@ -27,6 +27,8 @@ pub(super) enum Field {
     Line(Entity<InputState>),
     /// Several lines; its height follows the space (`true`) or its `lines`.
     Lines(Entity<TextareaState>, bool),
+    /// Typed hidden: its text is in `secrets`, never in `values`.
+    Secret(Entity<InputState>),
 }
 
 pub(super) struct SliderField {
@@ -51,6 +53,8 @@ pub struct PluginPanel {
     /// Why the last answer could not be shown, or the call failed.
     error: Option<String>,
     pub(super) values: BTreeMap<String, String>,
+    /// What the secret fields hold. Never written anywhere: `save_values` does not see it.
+    secrets: BTreeMap<String, String>,
     pub(super) fields: HashMap<String, Field>,
     pub(super) sliders: HashMap<String, SliderField>,
     /// The focus of the boxes that take keys.
@@ -95,6 +99,18 @@ fn prune_shown(items: &[Node], shown: &mut BTreeMap<String, String>) {
         }
     });
     shown.retain(|id, _| has.contains(id));
+}
+
+/// The states an event takes to the plugin: the open popovers and dialogs, the components' own (which win over a
+/// popover's of the same id), numbers within their bounds, and the secrets on a click or a submit only.
+fn event_values(event: &Event, items: &[Node], shown: &BTreeMap<String, String>, kept: &BTreeMap<String, String>, secrets: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut values = shown.clone();
+    values.extend(kept.clone());
+    view::clamp_numbers(items, &mut values);
+    if event.carries_secrets() {
+        values.extend(secrets.clone());
+    }
+    values
 }
 
 /// The log `id` stays at its end as lines arrive, unless the user scrolled up.
@@ -169,6 +185,7 @@ impl PluginPanel {
             view: View::default(),
             error: None,
             values: BTreeMap::new(),
+            secrets: BTreeMap::new(),
             fields: HashMap::new(),
             sliders: HashMap::new(),
             focuses: HashMap::new(),
@@ -206,6 +223,10 @@ impl PluginPanel {
 
     /// Keeps a component's new state.
     pub(super) fn keep(&mut self, id: &str, value: String) {
+        // A secret field's text never comes here; this holds it if something else tries.
+        if view::secret_ids(&self.view.items).contains(id) {
+            return;
+        }
         if self.values.get(id) != Some(&value) {
             self.values.insert(id.to_string(), value);
             self.save_values();
@@ -251,9 +272,7 @@ impl PluginPanel {
         self.busy = true;
         let opening = event.name == "open";
         let context = view::context(&self.project.root, absinthe_i18n::language(), cx.theme().mode.is_dark());
-        // A component's own state wins over a popover's of the same id.
-        let mut values = self.shown.clone();
-        values.extend(self.values.clone());
+        let values = event_values(&event, &self.view.items, &self.shown, &self.values, &self.secrets);
         let gesture = event.gesture();
         let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&values, &context), event.by_user());
         cx.spawn_in(window, async move |this, cx| {
@@ -309,14 +328,18 @@ impl PluginPanel {
             }
         };
         let before = self.values.clone();
-        view::settle(&brought, &mut self.values, &mut self.shown, gesture);
+        view::settle(&brought, &mut self.values, &mut self.secrets, &mut self.shown, gesture);
         if self.values != before {
             self.save_values();
         }
+        // A secret goes with its field.
+        let secret = view::secret_ids(&view.items);
+        self.secrets.retain(|id, _| secret.contains(id.as_str()));
+        self.fields.retain(|id, f| !matches!(f, Field::Secret(_)) || secret.contains(id.as_str()));
         let mut images = HashMap::new();
         let mut budget = MAX_PIXELS;
         view::walk(&view.items, &mut |node| match node {
-            Node::Input { id, placeholder, lines, fill, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, window, cx),
+            Node::Input { id, placeholder, lines, fill, secret, .. } => self.input(id, placeholder.as_deref().unwrap_or_default(), lines.unwrap_or(1), *fill, *secret, window, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
             Node::Div(d) if !d.keys.is_empty() || d.on_focus => {
                 if let Some(id) = &d.id {
@@ -361,12 +384,20 @@ impl PluginPanel {
     }
 
     /// The field of input `id`, with the kept text.
-    fn input(&mut self, id: &str, placeholder: &str, lines: u32, fill: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.values.get(id).cloned().unwrap_or_default();
+    #[allow(clippy::too_many_arguments)]
+    fn input(&mut self, id: &str, placeholder: &str, lines: u32, fill: bool, secret: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let text = if secret { &self.secrets } else { &self.values }.get(id).cloned().unwrap_or_default();
         let several = fill || lines > 1;
         match self.fields.get(id) {
             // The same kind of field as before: only its text may change.
-            Some(Field::Line(s)) if !several => {
+            Some(Field::Line(s)) if !several && !secret => {
+                let s = s.clone();
+                if s.read(cx).value().as_ref() != text {
+                    s.update(cx, |s, cx| s.set_value(text, window, cx));
+                }
+                return;
+            }
+            Some(Field::Secret(s)) if secret => {
                 let s = s.clone();
                 if s.read(cx).value().as_ref() != text {
                     s.update(cx, |s, cx| s.set_value(text, window, cx));
@@ -384,7 +415,20 @@ impl PluginPanel {
         }
         let id = id.to_string();
         let (placeholder, rows) = (placeholder.to_string(), lines.clamp(1, 60) as usize);
-        let field = if several {
+        let field = if secret {
+            let state = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(placeholder));
+            state.update(cx, |s, cx| s.set_value(text, window, cx));
+            let name = id.clone();
+            self._subs.push(cx.subscribe_in(&state, window, move |this, s, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => {
+                    let value = s.read(cx).value().to_string();
+                    this.secrets.insert(name.clone(), value);
+                }
+                InputEvent::PressEnter { .. } => this.send(Event::new("submit", name.clone()), window, cx),
+                _ => {}
+            }));
+            Field::Secret(state)
+        } else if several {
             let state = cx.new(|cx| {
                 let state = TextareaState::new(window, cx).placeholder(placeholder);
                 if fill { state } else { state.auto_grow(rows, rows) }
@@ -496,6 +540,8 @@ impl Render for PluginPanel {
         self.declared = declared;
         if !declared {
             self.shown.clear();
+            self.secrets.clear();
+            self.fields.retain(|_, f| !matches!(f, Field::Secret(_)));
         }
         self.focus_floating(window, cx);
         // What one frame costs (building, layout, paint), asked for with `ABSINTHE_PANEL_TIMING`: painted last, so after all.
@@ -527,6 +573,18 @@ mod tests {
 
     fn b64(bytes: &[u8]) -> String {
         base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+
+    #[test]
+    fn a_secret_goes_with_a_click_only() {
+        use super::view::Event;
+        let view = super::view::parse(r#"{"items":[{"type":"input","id":"t","secret":true},{"type":"number","id":"n","max":10}]}"#).unwrap();
+        let kept = [("n".to_string(), "99".to_string())].into();
+        let secrets = [("t".to_string(), "s3cret".to_string())].into();
+        let of = |name| super::event_values(&Event::new(name, "x"), &view.items, &Default::default(), &kept, &secrets);
+        assert_eq!(of("click").get("t").map(String::as_str), Some("s3cret"));
+        assert_eq!(of("click")["n"], "10");
+        assert!(!of("change").contains_key("t"));
     }
 
     #[test]
