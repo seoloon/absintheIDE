@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "absinthe-agents"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-git",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-app"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-agents",
  "absinthe-core",
@@ -81,7 +81,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-core"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-i18n",
  "async-trait",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-dap"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-i18n",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-db"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-i18n",
  "async-trait",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-docker"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-i18n",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-git"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-i18n",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-i18n"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "serde_json",
  "sys-locale",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-lsp"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-i18n",
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-plugin-ui"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-plugins"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-i18n",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-project"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-i18n",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-remote"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-core",
  "absinthe-git",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "absinthe-search"
-version = "0.2.0-beta.5"
+version = "0.2.0-beta.6"
 dependencies = [
  "absinthe-i18n",
  "grep-matcher",

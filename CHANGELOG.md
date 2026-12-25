@@ -1,5 +1,141 @@
 # Journal des modifications
 
+## 0.2.0-beta.6 — 2026-12-25
+
+- chore: lint propre (clippy -D warnings)
+- fix(plugins): filtrer un SVG avant de l'analyser, sans acces aux fichiers ni texte
+- fix(plugins): mesurer un SVG d'extension avec l'analyseur qui le dessine
+- fix(plugins): un SVG d'extension doit declarer une taille lisible
+- feat(explorateur): les icones de fichiers prennent les logos brand-
+- fix(plugins): borner la taille de rendu des SVG d'extension
+- feat(plugins): icones d'extension en couleur, et symbole propre dans la barre d'outils
+- feat(plugins): les commandes d'une extension lancent son outil installe ; icones des panneaux de langage
+- feat(icons): icones des panneaux d'extension (C#, Swift, C++, Zig, FiveM, Notes, tests)
+- feat!: le panneau Routes Next.js devient une extension du catalogue
+- feat(plugins): extension d'exemple next-routes, documentation et ajustements
+- feat(toolbar): barre d'outils reglable et panneaux d'extension natifs (API 1.8)
+- docs(specs): barre d'outils reglable et panneaux d'extension natifs
+- docs: mise a jour du guide et du README
+- fix(plugins): les boutons des panneaux prennent le focus clavier
+- fix(plugins): un champ devenu secret ne revient pas sur disque avec la saisie en attente
+- docs(plugins): galerie et guide de l'editeur et de la comparaison
+- feat(plugins): editeur de code et comparaison dans les panneaux, API 1.7
+- docs(specs): toolkit, lot 5 : editeur de code et comparaison
+- docs(plugins): galerie et guide des graphiques
+- feat(plugins): graphiques dessines dans les panneaux
+- feat(plugins): element chart, controle et API 1.6
+- docs(specs): toolkit, lot 4 : les graphiques
+- docs(plugins): galerie et guide des composants assembles ; alerte info neutre
+- feat(plugin-ui): composants assembles (carte, alerte, barre d'outils, accordeon, fil d'Ariane, pagination, etapes, formulaire)
+- docs(specs): toolkit, lot 3 : composants assembles
+- fix(plugins): relecture du lot 2 : calendrier sans panique, secret oublie avec l'extension, virgule dans les nombres, couleur envoyee une fois
+- docs(plugins): galerie et guide de la saisie ; calendrier en francais, nombres ramenes dans leurs bornes au clic
+- feat(plugins): couleur et liste a recherche, ouvrables dans un dialogue ; pas de panique sur un long nombre
+- feat(plugins): saisie de nombre et de date
+- feat(plugins): champs secrets et messages d'erreur dans les panneaux
+- feat(plugins): API 1.5 ; secrets hors des valeurs gardees, saisies verifiees
+- feat(plugin-ui): secret, nombre, date, couleur, liste a recherche, erreur de champ
+- docs(plans): point 4 verifie a l'ecran
+- docs(plans): toolkit, lot 2 (la saisie)
+- docs(specs): toolkit de composants, lot 2 : la saisie
+- fix(plugins): relecture du socle : champ cliquable sous on_focus, focus rendu, declencheurs desactives, survols et patchs bornes
+- docs(plugins): galerie et guide du socle du toolkit ; le popover s'ouvre sous son bouton
+- fix(plugins): le contenu d'un popover ne peut pas couvrir le nom de l'extension
+- fix(plugins): fermer n'autorise pas a rouvrir ; un popover dit de quelle extension il vient
+- feat(plugins): liste virtualisee a contenu libre
+- feat(plugins): popovers et dialogues des panneaux
+- feat(plugins): repli, texte riche, menus, survol et focus dans les panneaux
+- fix(plugin-ui): la profondeur d'un ajout compte la ou il arrive
+- feat(plugins): API 1.4 ; limites et ouverture des nouveaux elements
+- feat(plugin-ui): popover, menu, dialogue, repli, texte riche, liste virtuelle
+- docs(plans): toolkit, lot 1 (le socle)
+- docs(specs): toolkit de composants, lot 1 : le socle
+- fix(plugins): un journal compte plein des sa creation, l'ajout sur place ne passe pas la limite
+- fix(plugins): relecture des panneaux - reprise sans blocage ni fausse erreur, patch borne, journal ajoute sur place, arbres de meme id
+- docs(plugins): mises a jour partielles et journal ; galerie et mesures
+- fix(plugins): une suite de mises a jour ne depasse ni la taille ni la profondeur d'une vue
+- feat(plugins): Panel envoie les differences
+- feat(plugins): mises a jour partielles des panneaux (API 1.3) ; arbres, journaux et hauteur bornes
+- feat(plugins): journal et operations de mise a jour des vues ; les cellules dessinees comptent dans les limites
+- feat(plugins): listes virtualisees et identites stables dans les panneaux
+- test(plugins): mesure des vues de panneaux
+- docs(plans): panneaux d'extension, mises a jour partielles
+- docs(specs): panneaux d'extension, mises a jour partielles et dessin borne
+- chore(plugins): mut inutile
+- fix(plugins): le proprietaire d'un serveur vient de son enregistrement, le debogueur reverifie est celui lance
+- fix(plugins): serveurs et debogueurs ne tournent que tels que leur extension les declare
+- fix(plugins): retirer la confiance arrete le debogage, un serveur est autorise sur son programme
+- fix(plugins): outils - echec annonce, une seule carte, bonne fenetre, ancienne version en service
+- fix(plugins): ce qu'une extension n'a plus le droit de lancer s'arrete
+- fix(plugins): l'ancien outil reste connu jusqu'au nouveau, archive verifiee avant la mise en place, restes nettoyes
+- docs: le retour arriere du terminal macOS est corrige
+- fix(plugins): une connexion fermee se ferme toujours sous Windows
+- fix(plugins): le chemin d'un outil est cite dans la ligne du terminal
+- fix(plugins): les serveurs d'un outil s'arretent avant qu'on remplace ou retire ses fichiers
+- docs(plugins): outils de langage
+- feat(plugins): outils d'extension dans Modules
+- fix(plugins): la carte d'installation ne repond pas a Entree et nomme l'identifiant
+- feat(plugins): serveurs et debogueurs d'un outil
+- feat(plugins): accord et telechargement des outils
+- feat(plugins): tool-path, install-tool, outils lances
+- fix(plugins): un enregistrement pax ne deplace plus les entrees entre les deux passes
+- fix(plugins): outil lie au hash declare, enregistrements tar bornes
+- feat(plugins): installation verifiee des outils
+- feat(plugins): outils declares et leur autorisation
+- docs(plans): extensions, outils de langage
+- fix(plugins): une extension retiree s'arrete vraiment
+- docs(plugins): editeur et IDE
+- feat(exemples): Runner montre son etat, ses erreurs et son port
+- feat(plugins): reglages d'une extension sur sa page
+- feat(plugins): git et terminaux d'une extension
+- feat(plugins): barre d'etat et diagnostics
+- feat(plugins): ouvrir un fichier, demander, lire ses reglages
+- feat(plugins): autorisations editeur et reglages declares
+- docs(plans): extensions, etape 4 : editeur et IDE
+- fix(plugins): connexions fermees encore en envoi comptees, adresses publiques en IPv6
+- fix(plugins): relecture finale de l'etape 3
+- docs(plugins): connexions, disque et reseau
+- fix(plugins): 0.0.0.0/8 et ::127.0.0.1 menent aussi a cet ordinateur
+- feat(exemples): Runner se connecte a un port local
+- fix(plugins): une adresse IPv6 qui enveloppe 127.0.0.1 est cet ordinateur
+- feat(plugins): connexions tcp et udp
+- feat(plugins): disque et sockets locales par WASI
+- feat(plugins): reseau local et disque au-dela du projet
+- docs(plans): extensions, connexions, reseau et disque
+- feat(plugins): liens absinthe://plugins/install/<id> depuis le site
+- fix(plugins): une extension chargee pendant un changement de confiance n'est pas gardee
+- fix(plugins): cycle de vie des instances, confiance, anciennes extensions, cout a la frappe
+- fix(plugins): boite fermee a l'arret, cout par morceau, choix de programme sur action, plus d'interpreteurs
+- docs(plugins): API 1.2
+- feat(plugins): nouveaux evenements de l'editeur
+- fix(plugins): un programme choisi dans le projet ou un interpreteur demande l'acces complet
+- feat(plugins): un programme choisi par l'utilisateur
+- feat(plugins): une instance d'extension par projet
+- fix(plugins): une ecriture vers un programme est limitee a 1 Mio
+- fix(plugins): l'environnement d'un programme demande l'acces complet, son entree ne bloque pas l'extension
+- feat(exemples): extension Runner
+- feat(plugins): programmes en arriere-plan
+- feat(plugins): API 1.2, boite de livraison et minuteries
+- docs(plans): extensions, vie par projet, processus et minuteries
+- fix(lsp): un serveur d'extension dont l'autorisation est retiree s'arrete
+- fix(plugins): une liste de serveurs videe ne reste pas dans le texte
+- fix(plugins): un serveur refuse est ecarte, ses langages restent
+- fix(plugins): un paquet qui demande plus que la fenetre affichee est refuse
+- fix(plugins): les libelles des cases passent a la ligne
+- feat(plugins): autorisations a la carte et acces complet
+- fix(plugins): l'acces complet n'ecrit pas dans .git d'un projet non approuve
+- feat(plugins): les refus d'autorisation sont retenus
+- feat(plugins): acces complet et controles par allows
+- docs(plans): extensions, consentement a la carte et acces complet
+- docs(specs): acces etendus et acces complet des extensions
+- fix(lsp): le budget garde les erreurs de cargo check et l'index des serveurs
+- feat(reglages): budget memoire des serveurs en curseur
+- feat(statut): avis quand les serveurs depassent leur budget
+- feat(lsp): Absinthe tient le budget memoire des serveurs
+- feat(lsp): decision du budget memoire des serveurs
+- docs(plans): budget memoire des serveurs de langage
+- docs(specs): budget memoire des serveurs de langage
+
 ## 0.2.0-beta.5 — 2026-12-13
 
 - feat(plugins): plugins et themes separes, recherche, ajout et progression sur la ligne
