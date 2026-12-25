@@ -238,10 +238,7 @@ impl PluginPanel {
         if event.name == "open" {
             self.sync.asked();
         }
-        match self.queue.back_mut() {
-            Some(last) if last.superseded_by(&event) => *last = event,
-            _ => self.queue.push_back(event),
-        }
+        view::enqueue(&mut self.queue, event);
         self.next(window, cx);
     }
 

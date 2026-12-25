@@ -115,7 +115,8 @@ cargo build --release --target wasm32-wasip2   # then copy the .wasm to plugin.w
 A plugin that only answers commands and events uses the `plugin` world. One that runs programs in the background,
 keeps connections or sets timers uses `plugin-v2` (`wit_bindgen::generate!({ world: "plugin-v2", … })`), which adds
 five exports, and declares `api = "^1.2"`. A plugin built for 1.0 keeps working unchanged. A panel that sends partial
-updates or uses a `log` declares `api = "^1.3"` (see [Panels](plugins-guide.md#panels)).
+updates or uses a `log` declares `api = "^1.3"`; popovers, menus, dialogs, collapsibles, rich text, virtual lists and
+hover or focus events need `api = "^1.4"` (see [Panels](plugins-guide.md#panels)).
 
 Limits: no environment variables, and files and sockets only as your permissions open them (see *Files and sockets
 from your language's standard library*); 256 MB of memory;

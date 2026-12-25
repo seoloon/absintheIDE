@@ -16,6 +16,8 @@ const ALL_LINES: usize = 40_000;
 const LOG_BYTES: usize = 3 << 20;
 /// Operations in one patch: each is applied on the UI's thread.
 pub const MAX_OPS: usize = 5_000;
+/// Elements the inserts and removals of one patch push along, together: a virtual list may hold tens of thousands.
+const MAX_MOVED: usize = 2_000_000;
 
 /// `base`: the revision it changes; `rev`: the one it makes.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -63,6 +65,10 @@ fn growing<'a>(items: &'a mut [Node], id: &str, above: usize) -> Option<(&'a mut
         if matches!(&*n, Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } | Node::Virtual { id: i, .. } if i == id) {
             return Some((n, above));
         }
+        // The rows of a virtual list hold nothing that grows: not searched, however many there are.
+        if matches!(&*n, Node::Virtual { .. }) {
+            continue;
+        }
         if let Some(found) = n.items_mut().and_then(|items| growing(items, id, above + 1)) {
             return Some(found);
         }
@@ -80,6 +86,7 @@ pub fn only_logs(view: &View, patch: &Patch) -> bool {
     fn first<'a>(items: &'a [Node], id: &str) -> Option<&'a Node> {
         items.iter().find_map(|n| match n {
             Node::Log { id: i, .. } | Node::Table { id: i, .. } | Node::List { id: i, .. } | Node::Virtual { id: i, .. } if i == id => Some(n),
+            Node::Virtual { .. } => None,
             _ => first(n.items(), id),
         })
     }
@@ -96,6 +103,7 @@ pub fn apply(view: &mut View, patch: &Patch) -> Result<(), &'static str> {
     if patch.patch.len() > MAX_OPS {
         return Err("patch: too many operations");
     }
+    let mut moved = 0;
     for op in &patch.patch {
         // Before it goes in: a tree nested without end would exhaust the stack of whatever walks it.
         if let Op::Replace { at, node } | Op::Insert { at, node } = op
@@ -110,10 +118,18 @@ pub fn apply(view: &mut View, patch: &Patch) -> Result<(), &'static str> {
             }
             Op::Insert { at, node } => {
                 let (items, i) = parent(&mut view.items, at).filter(|(items, i)| *i <= items.len()).ok_or("insert: at")?;
+                moved += items.len() - i;
+                if moved > MAX_MOVED {
+                    return Err("patch: too much to move");
+                }
                 items.insert(i, node.clone());
             }
             Op::Remove { at } => {
                 let (items, i) = parent(&mut view.items, at).filter(|(items, i)| *i < items.len()).ok_or("remove: at")?;
+                moved += items.len() - i - 1;
+                if moved > MAX_MOVED {
+                    return Err("patch: too much to move");
+                }
                 items.remove(i);
             }
             Op::Append { id, lines, rows, items, nodes } => {
@@ -523,7 +539,19 @@ mod tests {
         v.rev = Some(1);
         // Each list goes into the one the last operation added: every node alone is shallow.
         let ops = (0..1_000).map(|i| Op::Append { id: format!("v{i}"), lines: Vec::new(), rows: Vec::new(), items: Vec::new(), nodes: vec![virtual_list(format!("v{}", i + 1), 28., [])] });
-        assert_eq!(apply(&mut v, &patch(ops.collect())), Err("patch: nested too deep"));
+        // A row is not searched: the second operation already finds no `v1`.
+        assert_eq!(apply(&mut v, &patch(ops.collect())), Err("append: id"));
+    }
+
+    #[test]
+    fn a_patch_moves_a_bounded_number_of_elements() {
+        let mut v = view([virtual_list("v", 28., (0..1_000).map(|_| text("r")))]);
+        v.rev = Some(1);
+        let at_the_top = patch(vec![Op::Insert { at: vec![0, 0], node: text("x") }; MAX_OPS]);
+        assert_eq!(apply(&mut v.clone(), &at_the_top), Err("patch: too much to move"));
+        // At the end nothing moves: what `Panel` sends is never refused for this.
+        let at_the_end = patch((0..MAX_OPS).map(|i| Op::Insert { at: vec![0, 1_000 + i], node: text("x") }).collect());
+        assert!(apply(&mut v, &at_the_end).is_ok());
     }
 
     #[test]

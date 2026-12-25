@@ -9,7 +9,7 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::draw::{element_key, found};
+use super::draw::{disabled, element_key, found};
 use super::panel::PluginPanel;
 use crate::ui::{icon, menu, modal};
 
@@ -37,13 +37,15 @@ impl PluginPanel {
                 seen.set(*b);
             }
         });
-        let button = button.child(self.pressable(trigger, key, cx).on_click(cx.listener({
-            let name = id.clone();
-            move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.toggle(&name, !open, true, change, window, cx);
-            }
-        })));
+        let button = button.child(self.pressable(trigger, key, cx).when(!disabled(trigger), |b| {
+            b.on_click(cx.listener({
+                let name = id.clone();
+                move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.toggle(&name, !open, true, change, window, cx);
+                }
+            }))
+        }));
         let content = open.then(|| {
             let name = id.clone();
             // It may stand outside the panel: it says whose it is, as a dialog does.
@@ -165,7 +167,7 @@ impl PluginPanel {
             }
             // A click elsewhere already moved it.
             None => {
-                if let Some(before) = before.filter(|_| window.focused(cx).is_none_or(|f| f == self.float_focus)) {
+                if let Some(before) = before.filter(|_| window.focused(cx).is_none() || self.float_focus.contains_focused(window, cx)) {
                     window.focus(&before, cx);
                 }
             }

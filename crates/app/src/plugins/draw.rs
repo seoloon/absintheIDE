@@ -103,6 +103,11 @@ fn child(path: &[usize], i: usize) -> Vec<usize> {
     path.iter().copied().chain([i]).collect()
 }
 
+/// A button the plugin turned off: it does nothing, as a trigger too.
+pub(super) fn disabled(n: &Node) -> bool {
+    matches!(n, Node::Button { disabled: true, .. })
+}
+
 /// What a click on a piece of a rich text does.
 enum Action {
     Click(String),
@@ -366,9 +371,9 @@ impl PluginPanel {
                     None => frame.into_any_element(),
                 }
             }
-            Node::Button { id, disabled, .. } => {
+            Node::Button { id, .. } => {
                 let (b, id) = (self.pressable(n, key, cx), id.clone());
-                b.map(|b| if *disabled { b.opacity(0.5) } else { b.on_click(cx.listener(move |this, _, window, cx| this.send(Event::new("click", id.clone()), window, cx))) }).into_any_element()
+                b.when(!disabled(n), |b| b.on_click(cx.listener(move |this, _, window, cx| this.send(Event::new("click", id.clone()), window, cx)))).into_any_element()
             }
             Node::Checkbox { id, label, .. } => {
                 let (id, on) = (id.clone(), self.values.get(id).is_some_and(|v| v == "true"));
@@ -476,17 +481,21 @@ impl PluginPanel {
             Node::Rich { id, spans } => self.rich(id.as_deref(), spans, path, cx),
             Node::Menu { id, trigger, entries } => {
                 let (me, id, entries) = (cx.entity().downgrade(), id.clone(), entries.clone());
-                menu::dropdown(self.pressable(trigger, key, cx), false, move |_, _| menu_entries(&entries, &id, &me)).into_any_element()
+                let button = self.pressable(trigger, key, cx);
+                if disabled(trigger) {
+                    return button.into_any_element();
+                }
+                menu::dropdown(button, false, move |_, _| menu_entries(&entries, &id, &me)).into_any_element()
             }
             Node::Popover { .. } => self.popover(n, path, key, cx),
             // The dialog itself is drawn over the window (`float`); here only its button, when it has one.
             Node::Dialog { id, trigger, change, .. } => match trigger {
                 Some(trigger) => {
                     let (id, change) = (id.clone(), *change);
-                    div().flex().flex_shrink_0().child(self.pressable(trigger, key, cx).on_click(cx.listener(move |this, _, window, cx| {
+                    div().flex().flex_shrink_0().child(self.pressable(trigger, key, cx).when(!disabled(trigger), |b| b.on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.toggle(&id, true, true, change, window, cx);
-                    })))
+                    }))))
                     .into_any_element()
                 }
                 None => div().into_any_element(),
@@ -511,6 +520,7 @@ impl PluginPanel {
             (Variant::Secondary, theme.foreground)
         };
         button(ElementId::Name(key), "", variant, true, cx)
+            .when(disabled(n), |b| b.opacity(0.5))
             .when_some(name.as_deref().and_then(|n| icon(n, 15., tint)), |b, i| b.child(i))
             .when(!label.is_empty(), |b| b.child(label.clone()))
             .when(label.is_empty(), |b| b.px_2())
@@ -635,10 +645,10 @@ impl PluginPanel {
         }
         if let Some(focus) = self.focuses.get(&id).filter(|_| !d.keys.is_empty() || d.on_focus) {
             let keys: Vec<(Keystroke, String)> = d.keys.iter().filter_map(|k| Some((Keystroke::parse_with_os(k, if crate::keymap::MAC { OperatingSystem::Mac } else { OperatingSystem::Windows }).ok()?, k.clone()))).collect();
-            let (id, clicked) = (id.clone(), focus.clone());
+            let id = id.clone();
+            // `track_focus` takes the focus on a press, unless a field inside took it first.
             el = el
                 .track_focus(focus)
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&clicked, cx))
                 .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
                     let pressed = &ev.keystroke;
                     let Some((_, name)) = keys.iter().find(|(k, _)| k.key == pressed.key && k.modifiers == pressed.modifiers) else { return };

@@ -3,7 +3,7 @@
 //! untrusted, parsed with limits, only these nodes exist.
 
 use absinthe_i18n::tr;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
 pub use absinthe_plugin_ui::{MenuEntry, Span, only_logs, MAX_DEPTH, apply, given, trim_logs, Patch, Op, Choice, Context, Div, Item, Length, Node, Shape, Style, TableRow, TreeItem, View};
@@ -63,11 +63,10 @@ impl Event {
         !self.closes && (self.by_user() || matches!(self.name, "change" | "key"))
     }
 
-    /// Whether `next` makes this one, not sent yet, useless: only the last typed text, pointer position or hover matters.
+    /// Whether `next` makes this one, not sent yet, useless: only the last typed text or pointer position matters.
     pub fn superseded_by(&self, next: &Event) -> bool {
         let repeats = self.name == "change" || (self.name == "pointer" && self.item == "move");
-        let hovers = self.name == "hover" && next.name == "hover" && self.id == next.id;
-        hovers || (repeats && (self.name, &self.id, &self.item) == (next.name, &next.id, &next.item))
+        repeats && (self.name, &self.id, &self.item) == (next.name, &next.id, &next.item)
     }
 
     pub fn json(&self, values: &BTreeMap<String, String>, context: &Context) -> String {
@@ -85,6 +84,22 @@ impl Event {
             (out["x"], out["y"]) = (json!(x), json!(y));
         }
         out.to_string()
+    }
+}
+
+/// `event` to wait after those of `queue`: what a later one makes useless goes.
+pub fn enqueue(queue: &mut VecDeque<Event>, event: Event) {
+    // Enter and leave alternate: a waiting one and the one after it cancel out, wherever it waits. Else a pointer
+    // sweeping boxes would pile up events without end.
+    if event.name == "hover"
+        && let Some(i) = queue.iter().position(|e| e.name == "hover" && e.id == event.id)
+    {
+        queue.remove(i);
+        return;
+    }
+    match queue.back_mut() {
+        Some(last) if last.superseded_by(&event) => *last = event,
+        _ => queue.push_back(event),
     }
 }
 
@@ -368,8 +383,8 @@ pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, shown: &mut B
 
 #[cfg(test)]
 mod tests {
-    use super::{context, parse, receive, settle, walk, Event, Node, Outcome, Refused, Resync, View};
-    use std::collections::BTreeMap;
+    use super::{context, enqueue, parse, receive, settle, walk, Event, Node, Outcome, Refused, Resync, View};
+    use std::collections::{BTreeMap, VecDeque};
     use std::path::Path;
 
     #[test]
@@ -641,6 +656,22 @@ mod tests {
     }
 
     #[test]
+    fn a_sweeping_pointer_does_not_pile_up_events() {
+        let hover = |id: String, item: &str| Event::new("hover", id).item(item);
+        let mut queue = VecDeque::new();
+        enqueue(&mut queue, Event::new("click", "b"));
+        for i in 0..200 {
+            enqueue(&mut queue, hover(format!("row{i}"), "enter"));
+            enqueue(&mut queue, hover(format!("row{i}"), "leave"));
+        }
+        assert_eq!(queue.len(), 1, "an enter and the leave that follows cancel out");
+        enqueue(&mut queue, hover("a".into(), "leave"));
+        enqueue(&mut queue, Event::new("click", "c"));
+        enqueue(&mut queue, hover("a".into(), "enter"));
+        assert_eq!(queue.iter().map(|e| e.name).collect::<Vec<_>>(), ["click", "click"]);
+    }
+
+    #[test]
     fn closing_is_not_a_gesture() {
         // Else a dialog with `change` could be opened again in the answer to its closing, for ever.
         assert!(!Event::new("change", "d").item("false").closing().gesture());
@@ -656,9 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn waiting_hovers_replace_each_other() {
-        let hover = |item: &str| Event::new("hover", "h").item(item);
-        assert!(hover("enter").superseded_by(&hover("leave")) && !hover("enter").superseded_by(&Event::new("hover", "i").item("leave")));
+    fn only_what_the_user_does_is_a_gesture() {
         for name in ["hover", "focus", "blur", "open"] {
             assert!(!Event::new(name, "h").gesture(), "{name}");
         }
