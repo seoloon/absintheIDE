@@ -530,6 +530,9 @@ impl PluginPanel {
             Node::Canvas { id, width, height, shapes, pointer } => self.canvas(id, size(px(*width), px(*height)), shapes, *pointer, cx),
             Node::Row { items } => h_flex().w_full().flex_wrap().items_center().gap(px(6.)).children(self.nodes(items, path, true, cx)).into_any_element(),
             Node::Column { items } => v_flex().when(in_row, |d| d.flex_1().min_w_0()).gap_2().children(self.nodes(items, path, false, cx)).into_any_element(),
+            Node::Chart { kind, labels, series, height, description } => super::chart::chart(*kind, labels, series, *height, description.as_deref(), key, |name| color(name, cx), cx)
+                .when(in_row, |d| d.flex_1().min_w(px(220.)))
+                .into_any_element(),
             Node::Spacer => div().flex_1().into_any_element(),
             Node::Collapsible { id, title, items, change, .. } => self.collapsible(id, title, items, *change, path, cx),
             Node::Rich { id, spans } => self.rich(id.as_deref(), spans, path, cx),
