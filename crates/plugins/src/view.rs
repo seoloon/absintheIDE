@@ -23,6 +23,10 @@ const MAX_CANVAS: f32 = 8_000.;
 /// Entries of one menu, its submenus included.
 const MAX_ENTRIES: usize = 100;
 const MAX_SPANS: usize = 1_000;
+/// The bytes of an editor's text, and of each side of a diff; a patch holds both.
+pub const MAX_CODE: usize = 256 << 10;
+/// The editors, and the diffs, of a view: each is a whole editor.
+const MAX_EDITORS: usize = 4;
 /// The labels of a chart.
 const MAX_POINTS: usize = 500;
 
@@ -212,6 +216,8 @@ fn check(nodes: &[Node], depth: usize, within: Within, total: &mut usize, drawn:
             Node::Date { value, min, max, .. } if !date_is_sound(value.as_deref(), min.as_ref(), max.as_ref()) => return bad("date: YYYY-MM-DD, min <= max"),
             Node::Color { value: Some(v), .. } if !(v.is_empty() || v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit())) => return bad("color: #rrggbb"),
             Node::Chart { kind, labels, series, height, .. } if !chart_is_sound(*kind, labels.len(), series, *height) => return bad("chart: 1 to 5 series (1 for bar, pie, donut), one value per label, 500 labels, |value| <= 1e15, pie >= 0, height 80 to 600"),
+            Node::Editor { value, height, .. } if value.as_ref().is_some_and(|v| v.len() > MAX_CODE) || !code_height(*height) => return bad("editor: 256 KiB at most, height 80 to 800"),
+            Node::Diff { before, after, patch, height, .. } if !diff_is_sound(before.as_deref(), after.as_deref(), patch.as_deref()) || !code_height(*height) => return bad("diff: before and after (256 KiB each), or patch (512 KiB), height 80 to 800"),
             // An event names its element.
             Node::Div(d) if d.id.is_none() && (d.click || d.drop || d.on_hover || d.on_focus || !d.keys.is_empty() || !d.menu.is_empty()) => return bad("div: id"),
             _ => {}
@@ -278,6 +284,18 @@ fn chart_is_sound(kind: ChartKind, labels: usize, series: &[Series], height: Opt
         && height.is_none_or(|h| (80. ..=600.).contains(&h))
 }
 
+fn code_height(height: Option<f32>) -> bool {
+    height.is_none_or(|h| (80. ..=800.).contains(&h))
+}
+
+fn diff_is_sound(before: Option<&str>, after: Option<&str>, patch: Option<&str>) -> bool {
+    match (before, after, patch) {
+        (Some(a), Some(b), None) => a.len() <= MAX_CODE && b.len() <= MAX_CODE,
+        (None, None, Some(p)) => p.len() <= 2 * MAX_CODE,
+        _ => false,
+    }
+}
+
 /// Every id of the view, triggers and rows included: how many elements carry it, and whether one is a secret.
 fn ids<'a>(nodes: &'a [Node], found: &mut HashMap<&'a str, (usize, bool)>) {
     for n in nodes {
@@ -296,6 +314,15 @@ fn ids<'a>(nodes: &'a [Node], found: &mut HashMap<&'a str, (usize, bool)>) {
 /// The limits, then what only the whole view tells: a secret's id is its own.
 fn check_view(items: &[Node]) -> Result<(), String> {
     check(items, 0, Within::default(), &mut 0, &mut 0)?;
+    let (mut editors, mut diffs) = (0, 0);
+    walk(items, &mut |n| match n {
+        Node::Editor { .. } => editors += 1,
+        Node::Diff { .. } => diffs += 1,
+        _ => {}
+    });
+    if editors > MAX_EDITORS || diffs > MAX_EDITORS {
+        return Err(tr!("rs.plugins.view.invalid_view", e = "editor, diff: 4 of each at most").into());
+    }
     let mut found = HashMap::new();
     ids(items, &mut found);
     if found.values().any(|(count, secret)| *secret && *count > 1) {
@@ -564,6 +591,25 @@ mod tests {
         assert!(!ok(one(ChartKind::Line, [1., 2.]).height(10.)) && !ok(one(ChartKind::Line, [1., 2.]).height(900.)));
         let long = |n: usize| chart(ChartKind::Line, (0..n).map(|i| i.to_string()), [series("s", vec![1.; n])]);
         assert!(ok(long(500)) && !ok(long(501)));
+    }
+
+    #[test]
+    fn code_elements_are_bounded() {
+        use absinthe_plugin_ui::*;
+        let ok = |n: Vec<Node>| parse(&view(n).to_json()).is_ok();
+        let big = |n: usize| "x".repeat(n);
+        assert!(ok(vec![editor("e").value(big(256 << 10))]) && !ok(vec![editor("e").value(big((256 << 10) + 1))]));
+        assert!(!ok(vec![editor("e").height(10.)]) && !ok(vec![editor("e").height(900.)]));
+        let editors = |n: usize| (0..n).map(|i| editor(i.to_string())).collect::<Vec<_>>();
+        assert!(ok(editors(4)) && !ok(editors(5)));
+        let diffs = |n: usize| (0..n).map(|i| diff(i.to_string(), "a", "b")).collect::<Vec<_>>();
+        assert!(ok(diffs(4)) && !ok(diffs(5)));
+        assert!(!ok(vec![diff("d", big((256 << 10) + 1), "")]) && !ok(vec![patch_diff("d", big((512 << 10) + 1))]));
+        // One way to give it, whole.
+        let none = r#"{"items":[{"type":"diff","id":"d"}]}"#;
+        let half = r#"{"items":[{"type":"diff","id":"d","before":"a"}]}"#;
+        let both = r#"{"items":[{"type":"diff","id":"d","before":"a","after":"b","patch":"p"}]}"#;
+        assert!(parse(none).is_err() && parse(half).is_err() && parse(both).is_err());
     }
 
     #[test]

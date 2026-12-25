@@ -269,6 +269,16 @@ impl Series {
         self
     }
 }
+pub fn editor(id: impl Into<String>) -> Node {
+    Node::Editor { id: id.into(), value: None, language: None, read_only: false, change: false, height: None, fill: false }
+}
+pub fn diff(id: impl Into<String>, before: impl Into<String>, after: impl Into<String>) -> Node {
+    Node::Diff { id: id.into(), before: Some(before.into()), after: Some(after.into()), patch: None, path: None, split: false, height: None, fill: false }
+}
+/// A [`diff`] given as a patch.
+pub fn patch_diff(id: impl Into<String>, patch: impl Into<String>) -> Node {
+    Node::Diff { id: id.into(), before: None, after: None, patch: Some(patch.into()), path: None, split: false, height: None, fill: false }
+}
 pub fn spacer() -> Node {
     Node::Spacer
 }
@@ -285,13 +295,13 @@ impl Node {
         self
     }
     pub fn language(mut self, name: impl Into<String>) -> Self {
-        if let Node::Code { language, .. } = &mut self {
+        if let Node::Code { language, .. } | Node::Editor { language, .. } = &mut self {
             *language = Some(name.into());
         }
         self
     }
     pub fn value(mut self, v: impl Into<String>) -> Self {
-        if let Node::Input { value, .. } | Node::Number { value, .. } | Node::Date { value, .. } | Node::Color { value, .. } = &mut self {
+        if let Node::Input { value, .. } | Node::Number { value, .. } | Node::Date { value, .. } | Node::Color { value, .. } | Node::Editor { value, .. } = &mut self {
             *value = Some(v.into());
         }
         self
@@ -309,7 +319,7 @@ impl Node {
         self
     }
     pub fn fill(mut self) -> Self {
-        if let Node::Input { fill, .. } | Node::List { fill, .. } | Node::Table { fill, .. } | Node::Tree { fill, .. } | Node::Log { fill, .. } | Node::Virtual { fill, .. } = &mut self {
+        if let Node::Input { fill, .. } | Node::List { fill, .. } | Node::Table { fill, .. } | Node::Tree { fill, .. } | Node::Log { fill, .. } | Node::Virtual { fill, .. } | Node::Editor { fill, .. } | Node::Diff { fill, .. } = &mut self {
             *fill = true;
         }
         self
@@ -335,7 +345,7 @@ impl Node {
         self
     }
     pub fn on_change(mut self) -> Self {
-        if let Node::Input { change, .. } | Node::Popover { change, .. } | Node::Dialog { change, .. } | Node::Collapsible { change, .. } = &mut self {
+        if let Node::Input { change, .. } | Node::Popover { change, .. } | Node::Dialog { change, .. } | Node::Collapsible { change, .. } | Node::Editor { change, .. } = &mut self {
             *change = true;
         }
         self
@@ -448,9 +458,9 @@ impl Node {
         }
         self
     }
-    /// Of a chart, in pixels.
+    /// Of a chart, an editor or a diff, in pixels.
     pub fn height(mut self, px: f32) -> Self {
-        if let Node::Chart { height, .. } = &mut self {
+        if let Node::Chart { height, .. } | Node::Editor { height, .. } | Node::Diff { height, .. } = &mut self {
             *height = Some(px);
         }
         self
@@ -459,6 +469,27 @@ impl Node {
     pub fn description(mut self, text: impl Into<String>) -> Self {
         if let Node::Chart { description, .. } = &mut self {
             *description = Some(text.into());
+        }
+        self
+    }
+    /// An editor whose text can only be selected and copied.
+    pub fn read_only(mut self) -> Self {
+        if let Node::Editor { read_only, .. } = &mut self {
+            *read_only = true;
+        }
+        self
+    }
+    /// A diff side by side.
+    pub fn split(mut self) -> Self {
+        if let Node::Diff { split, .. } = &mut self {
+            *split = true;
+        }
+        self
+    }
+    /// The file a diff compares: its name, and its language.
+    pub fn path(mut self, name: impl Into<String>) -> Self {
+        if let Node::Diff { path, .. } = &mut self {
+            *path = Some(name.into());
         }
         self
     }

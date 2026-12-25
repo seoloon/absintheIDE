@@ -1147,6 +1147,8 @@
   "pluginHost.open_to_edit_it": "Open {path} to edit it.",
   "pluginHost.update_s_available_settings_plugins": "{payload} update(s) available: Settings › Plugins.",
   "pluginPanel.is_not_available_plugin_disabled": "” is not available (plugin disabled or uninstalled).",
+  "pluginPanel.no_difference": "No difference",
+  "pluginPanel.unreadable_patch": "Unreadable patch: {e}",
   "pluginPanel.the_panel_of": "The panel of “",
   "pluginsPanel.active_in_this_project": "Active in this project",
   "pluginsPanel.add_index": "Add index",

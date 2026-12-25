@@ -10,6 +10,7 @@ use gpui_kit::*;
 use crate::keymap;
 
 mod chart;
+mod code;
 mod draw;
 mod float;
 mod panel;

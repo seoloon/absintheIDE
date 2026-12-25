@@ -9,7 +9,8 @@ use absinthe_plugins::view::{LONG, Choice, Div as Boxed, Event, Item, Length, Me
 use gpui_kit::assets::IconName;
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, NumberInput, Textarea};
+use gpui_kit::component::diff::Diff;
+use gpui_kit::component::input::{Editor, Input, NumberInput, Textarea};
 use gpui_kit::component::color_picker::ColorPicker;
 use gpui_kit::component::combobox::Combobox;
 use gpui_kit::component::date_picker::DatePicker;
@@ -277,6 +278,17 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Svg> {
     crate::icons::tabler(name).map(|_| svg().path(format!("tabler/{name}.svg")).size(px(size)).flex_shrink_0().text_color(color))
 }
 
+/// The box of an editor or a diff: `height` (300 px), or what is left with `fill`.
+fn code_frame(height: Option<f32>, fill: bool, in_row: bool, cx: &App) -> Div {
+    div()
+        .map(|d| if fill { d.flex_1().min_h(px(200.)) } else { d.h(px(height.unwrap_or(300.))).flex_shrink_0() })
+        .map(|d| if in_row { d.flex_1().min_w(px(220.)) } else { d.w_full() })
+        .overflow_hidden()
+        .rounded(px(7.))
+        .border_1()
+        .border_color(cx.theme().border)
+}
+
 /// A field with its message under it, announced by screen readers; without one, the field alone.
 fn with_error(control: Div, error: Option<&str>, in_row: bool, fill: bool, key: &SharedString, cx: &App) -> AnyElement {
     let Some(error) = error else { return control.into_any_element() };
@@ -533,6 +545,21 @@ impl PluginPanel {
             Node::Chart { kind, labels, series, height, description } => super::chart::chart(*kind, labels, series, *height, description.as_deref(), key, |name| color(name, cx), cx)
                 .when(in_row, |d| d.flex_1().min_w(px(220.)))
                 .into_any_element(),
+            Node::Editor { id, read_only, height, fill, .. } => {
+                let editor = match self.fields.get(id) {
+                    Some(Field::Code(state, _)) => Some(Editor::new(state).appearance(false).readonly(*read_only).size_full().text_size(px(12.5)).line_height(px(21.))),
+                    _ => None,
+                };
+                code_frame(*height, *fill, in_row, cx).children(editor).into_any_element()
+            }
+            Node::Diff { id, height, fill, .. } => {
+                let inside = match self.fields.get(id) {
+                    Some(Field::Diff(Ok(state), _)) => Diff::new(state).size_full().into_any_element(),
+                    Some(Field::Diff(Err(why), _)) => div().p_3().text_size(px(12.)).text_color(cx.theme().muted_foreground).child(why.clone()).into_any_element(),
+                    _ => div().into_any_element(),
+                };
+                code_frame(*height, *fill, in_row, cx).child(inside).into_any_element()
+            }
             Node::Spacer => div().flex_1().into_any_element(),
             Node::Collapsible { id, title, items, change, .. } => self.collapsible(id, title, items, *change, path, cx),
             Node::Rich { id, spans } => self.rich(id.as_deref(), spans, path, cx),

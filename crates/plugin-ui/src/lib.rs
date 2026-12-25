@@ -289,6 +289,42 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
     },
+    /// Code with highlighting, line numbers and search. Its text is kept and sent like an input's, 256 KiB at most;
+    /// `change`: a `change` event follows the typing. 300 px high, or what is left with `fill`.
+    Editor {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        read_only: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        change: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        fill: bool,
+    },
+    /// Two texts compared, read only: `before` and `after`, or a `patch` as `git diff` writes it. `path` names the file
+    /// and gives its language; `split`: side by side.
+    Diff {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        patch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        split: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        fill: bool,
+    },
     /// Takes the space left in a row or a column.
     Spacer,
     Separator,
@@ -412,6 +448,8 @@ impl Node {
             | Node::Number { id, .. }
             | Node::Date { id, .. }
             | Node::Color { id, .. }
+            | Node::Editor { id, .. }
+            | Node::Diff { id, .. }
             | Node::Combobox { id, .. } => Some(id),
             Node::Heading { .. }
             | Node::Text { .. }
@@ -448,6 +486,7 @@ impl Node {
             | Node::Number { id, .. }
             | Node::Date { id, .. }
             | Node::Color { id, .. }
+            | Node::Editor { id, .. }
             | Node::Combobox { id, .. } => Some((id, Keep::Disk)),
             Node::Div(_)
             | Node::Heading { .. }
@@ -467,6 +506,7 @@ impl Node {
             | Node::Menu { .. }
             | Node::Rich { .. }
             | Node::Virtual { .. }
+            | Node::Diff { .. }
             | Node::Chart { .. }
             | Node::Spacer
             | Node::Separator => None,
@@ -689,6 +729,19 @@ mod tests {
         assert!(json.contains(r#""kind":"line""#));
         assert_eq!(serde_json::from_str::<View>(&json).unwrap(), built);
         assert!(built.items[0].keeps().is_none() && built.items[0].ident().is_none());
+    }
+
+    #[test]
+    fn code_elements_are_read_back() {
+        let built = view([
+            editor("e").value("fn main() {}").language("rust").read_only().on_change().height(120.),
+            diff("d", "a\n", "b\n").path("main.rs").split().fill(),
+            patch_diff("p", "--- a\n+++ b\n"),
+        ]);
+        assert_eq!(serde_json::from_str::<View>(&built.to_json()).unwrap(), built);
+        assert!(matches!(built.items[0].keeps(), Some(("e", Keep::Disk))));
+        assert!(built.items[1].keeps().is_none() && built.items[1].ident() == Some("d"));
+        assert_eq!(given(&built.items[0]), Some(("e", "fn main() {}".to_string())));
     }
 
     #[test]

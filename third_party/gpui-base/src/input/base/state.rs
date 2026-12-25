@@ -794,6 +794,12 @@ impl<M: InputModeKind> EventEmitter<InputEvent> for InputBaseState<M> {}
 impl<M: InputModeKind> EventEmitter<InputEditsEvent> for InputBaseState<M> {}
 
 impl<M: InputModeKind> InputBaseState<M> {
+    /// Absinthe: typing past `max` bytes is refused, in any mode (a plugin's editor).
+    pub fn byte_limit(mut self, max: usize) -> Self {
+        self.validate = Some(Box::new(move |text, _| text.len() <= max));
+        self
+    }
+
     #[doc(hidden)]
     pub fn cursor_layout(&self) -> Option<(Bounds<Pixels>, Pixels)> {
         let layout = self.last_layout.as_ref()?;
@@ -5323,6 +5329,17 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         // True if the mask has changed the text, e.g. regrouping the
         // separators or completing a leading dot.
         let mut mask_changed = false;
+
+        // Absinthe: a validator holds on several lines too (a plugin editor's size limit).
+        if !self.is_single_line()
+            && self.validate.is_some()
+            && !self.replaying_history
+            && !self.is_valid_input(&self.text.to_string(), cx)
+            && self.is_valid_input(&old_text.to_string(), cx)
+        {
+            self.text = old_text;
+            return;
+        }
 
         if self.is_single_line() {
             let pending_text = self.text.to_string();

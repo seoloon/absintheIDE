@@ -188,7 +188,7 @@ pub fn trim_logs(view: &mut View) {
 /// The state a node gives its component, as the IDE keeps it.
 pub fn given(node: &Node) -> Option<(&str, String)> {
     Some(match node {
-        Node::Input { id, value: Some(v), .. } | Node::Number { id, value: Some(v), .. } | Node::Date { id, value: Some(v), .. } | Node::Color { id, value: Some(v), .. } => (id, v.clone()),
+        Node::Input { id, value: Some(v), .. } | Node::Number { id, value: Some(v), .. } | Node::Date { id, value: Some(v), .. } | Node::Color { id, value: Some(v), .. } | Node::Editor { id, value: Some(v), .. } => (id, v.clone()),
         Node::Checkbox { id, checked: Some(v), .. } | Node::Switch { id, checked: Some(v), .. } => (id, v.to_string()),
         Node::Radio { id, selected: Some(v), .. }
         | Node::Select { id, selected: Some(v), .. }

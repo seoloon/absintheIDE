@@ -12,7 +12,8 @@ use absinthe_i18n::tr;
 use absinthe_plugins::view::{self, Bound, Choice, Event, Node, Outcome, Resync, View};
 use base64::Engine as _;
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent, PanelInfo, PanelState};
-use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction, TextareaState};
+use gpui_kit::component::diff::{DiffFile, DiffMode, DiffState};
+use gpui_kit::component::input::{EditorState, InputEvent, InputState, NumberInputEvent, StepAction, TextareaState};
 use gpui_kit::component::calendar::{Date, Matcher};
 use gpui_kit::component::color_picker::{ColorPickerState};
 use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
@@ -41,6 +42,10 @@ pub(super) enum Field {
     Date(Entity<DatePickerState>, (Option<Bound>, Option<Bound>, String)),
     /// With the color the plugin knows.
     Color(Entity<ColorPickerState>, String),
+    /// With its language.
+    Code(Entity<EditorState>, String),
+    /// The view made of a plugin's `diff`, or why there is none; with the hash of what it was made from.
+    Diff(Result<Entity<DiffState>, SharedString>, u64),
     /// With the options it was made with.
     Combobox(Entity<ComboboxState<SearchableVec<Picked>>>, Vec<Choice>),
 }
@@ -432,7 +437,7 @@ impl PluginPanel {
         view::walk(&view.items, &mut |n| here.extend(n.ident()));
         self.fields.retain(|id, f| match f {
             Field::Secret(_) => secret.contains(id.as_str()),
-            Field::Date(..) | Field::Color(..) | Field::Combobox(..) => here.contains(id.as_str()),
+            Field::Date(..) | Field::Color(..) | Field::Combobox(..) | Field::Code(..) | Field::Diff(..) => here.contains(id.as_str()),
             Field::Line(_) | Field::Lines(..) | Field::Number(..) => true,
         });
         let mut images = HashMap::new();
@@ -443,6 +448,8 @@ impl PluginPanel {
             Node::Date { id, min, max, .. } => self.date(id, (min.clone(), max.clone()), window, cx),
             Node::Color { id, .. } => self.color(id, window, cx),
             Node::Combobox { id, options, .. } => self.combobox(id, options, window, cx),
+            Node::Editor { id, language, .. } => self.editor(id, language.as_deref().unwrap_or("text"), window, cx),
+            Node::Diff { id, before, after, patch, path, split, .. } => self.diff(id, (before.as_deref(), after.as_deref(), patch.as_deref()), path.as_deref().unwrap_or("file"), *split, cx),
             Node::Slider { id, min, max, step, .. } => self.slider(id, (*min, *max, step.unwrap_or(1.)), window, cx),
             Node::Div(d) if !d.keys.is_empty() || d.on_focus => {
                 if let Some(id) = &d.id {
@@ -569,10 +576,61 @@ impl PluginPanel {
         }
         self.keep(id, value);
         let mut follows = false;
-        view::walk(&self.view.items, &mut |n| follows |= matches!(n, Node::Input { id: i, change: true, .. } if i == id));
+        view::walk(&self.view.items, &mut |n| follows |= matches!(n, Node::Input { id: i, change: true, .. } | Node::Editor { id: i, change: true, .. } if i == id));
         if follows {
             self.send(Event::new("change", id), window, cx);
         }
+    }
+
+    /// The editor `id`, with the kept text.
+    fn editor(&mut self, id: &str, language: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.values.get(id).cloned().unwrap_or_default();
+        if let Some(Field::Code(state, was)) = self.fields.get(id)
+            && was == language
+        {
+            let state = state.clone();
+            if state.read(cx).value().as_ref() != text {
+                state.update(cx, |s, cx| s.set_value(text, window, cx));
+            }
+            return;
+        }
+        let state = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(language.to_string())
+                .soft_wrap(false)
+                .folding(false)
+                .indent_guides(false)
+                .active_line_only_when_focused(true)
+                .scroll_beyond_last_line(Some(0))
+                .searchable(true)
+                .byte_limit(view::MAX_CODE)
+        });
+        state.update(cx, |s, cx| s.set_value(text, window, cx));
+        let name = id.to_string();
+        self._subs.push(cx.subscribe_in(&state, window, move |this, s, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::Change) {
+                let value = s.read(cx).value().to_string();
+                this.typed(&name, value, window, cx);
+            }
+        }));
+        self.fields.insert(id.to_string(), Field::Code(state, language.to_string()));
+    }
+
+    /// The comparison `id`, made again only when what it compares changes.
+    fn diff(&mut self, id: &str, (before, after, patch): (Option<&str>, Option<&str>, Option<&str>), path: &str, split: bool, cx: &mut Context<Self>) {
+        let mut h = DefaultHasher::new();
+        (before, after, patch, path, split).hash(&mut h);
+        let key = h.finish();
+        if matches!(self.fields.get(id), Some(Field::Diff(_, was)) if *was == key) {
+            return;
+        }
+        let patch = patch.map_or_else(|| super::code::patch_of(before.unwrap_or_default(), after.unwrap_or_default(), path), str::to_string);
+        let made = match DiffFile::parse(&patch) {
+            _ if patch.trim().is_empty() => Err(tr!("pluginPanel.no_difference").into()),
+            Ok(files) => Ok(cx.new(|cx| DiffState::new(files, cx).with_mode(if split { DiffMode::Split } else { DiffMode::Unified }))),
+            Err(e) => Err(tr!("pluginPanel.unreadable_patch", e = e).into()),
+        };
+        self.fields.insert(id.to_string(), Field::Diff(made, key));
     }
 
     /// The field of number `id`, with the kept text.
@@ -756,7 +814,7 @@ impl PluginPanel {
             Field::Date(s, _) => s.read(cx).is_open(),
             Field::Color(s, _) => s.read(cx).is_open(),
             Field::Combobox(s, _) => s.read(cx).is_open(),
-            Field::Line(_) | Field::Lines(..) | Field::Secret(_) | Field::Number(..) => false,
+            Field::Line(_) | Field::Lines(..) | Field::Secret(_) | Field::Number(..) | Field::Code(..) | Field::Diff(..) => false,
         })
     }
 
