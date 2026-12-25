@@ -337,6 +337,10 @@ impl PluginPanel {
         self.busy = true;
         let opening = event.name == "open";
         let context = view::context(&self.project.root, absinthe_i18n::language(), cx.theme().mode.is_dark());
+        // A click or Enter does not leave the number fields: what they show is what goes.
+        if event.by_user() {
+            self.settle_numbers(window, cx);
+        }
         let values = event_values(&event, &self.view.items, &self.shown, &self.values, &self.secrets);
         let gesture = event.gesture();
         let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&values, &context), event.by_user());
@@ -595,6 +599,25 @@ impl PluginPanel {
             self.choose(id, value, window, cx);
         } else {
             self.keep(id, value);
+        }
+    }
+
+    /// Every number field within its bounds, shown so.
+    fn settle_numbers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.values.clone();
+        view::clamp_numbers(&self.view.items, &mut self.values);
+        if self.values == before {
+            return;
+        }
+        self.save_values();
+        for (id, field) in &mut self.fields {
+            if let Field::Number(state, known) = field
+                && let Some(value) = self.values.get(id)
+                && before.get(id) != Some(value)
+            {
+                *known = value.clone();
+                state.update(cx, |s, cx| s.set_value(value.clone(), window, cx));
+            }
         }
     }
 

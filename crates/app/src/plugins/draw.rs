@@ -436,7 +436,7 @@ impl PluginPanel {
             }
             Node::Color { id, error, .. } => {
                 let control = match self.fields.get(id) {
-                    Some(Field::Color(s)) => Some(div().px_1().child(ColorPicker::new(s))),
+                    Some(Field::Color(s)) => Some(h_flex().px_1().gap_2().child(ColorPicker::new(s)).children(self.values.get(id).map(|v| div().font_family("JetBrains Mono").text_size(px(12.)).child(v.clone())))),
                     _ => None,
                 };
                 self.framed(control, error.as_deref(), in_row, &key, cx)

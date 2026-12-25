@@ -755,7 +755,8 @@ fn on_panel_message(_panel: String, message: String) -> Option<String> {
 `examples/plugins/ui-gallery` shows every element next to its code; `examples/plugins/notes-panel` is a real tool.
 Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text`, `code`, `input`, `button`, `list`,
 `row` and `separator`. Partial updates, `log` and `fill` need `api = "^1.3"`; popovers, menus, dialogs,
-collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`.
+collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`; secret inputs, `number`,
+`date`, `color`, `combobox` and `error` need `api = "^1.5"`.
 
 ### How it works
 
@@ -776,11 +777,15 @@ collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^
 | `heading`, `text` | `text`; `text` also `muted` | |
 | `code` | `text`, `language` (colors it) | |
 | `markdown` | `text` | |
-| `input` | `id`, `value`, `placeholder`, `lines` (above 1: several), `fill` (takes the height left), `change` | `submit` (Enter, single line), `change` (when `change` is true) |
+| `input` | `id`, `value`, `placeholder`, `lines` (above 1: several), `fill` (takes the height left), `change`, `secret`, `error` | `submit` (Enter, single line), `change` (when `change` is true) |
 | `button` | `id`, `label`, `icon`, `tooltip`, `primary`, `danger`, `ghost`, `disabled` | `click` |
 | `checkbox`, `switch` | `id`, `label`, `checked` | `change` (`item` is `true` or `false`) |
-| `radio`, `select`, `tabs` | `id`, `options`: `[{ "id", "label" }]`, `selected`; `select` also `placeholder` | `change` (`item` is the option's id) |
+| `radio`, `select`, `tabs` | `id`, `options`: `[{ "id", "label" }]`, `selected`; `select` also `placeholder` and `error` | `change` (`item` is the option's id) |
 | `slider` | `id`, `min`, `max`, `step`, `value` | `change` when released |
+| `number` | `id`, `value`, `min`, `max`, `step`, `placeholder`, `error` | `change` on Enter, on leaving the field and on each step |
+| `date` | `id`, `value`, `min`, `max` (all `YYYY-MM-DD`), `placeholder`, `error` | `change` |
+| `color` | `id`, `value` (`#rrggbb`), `error` | `change` |
+| `combobox` | `id`, `options`, `selected`, `placeholder`, `error` | `change` (`item` is the option's id) |
 | `list` | `id`, `selected`, `items`: `[{ "id", "label", "detail", "icon", "menu": ["…"] }]` | `select`, `menu` |
 | `table` | `id`, `columns`, `rows`: `[{ "id", "cells" }]`, `selected` | `select` |
 | `tree` | `id`, `items`: `[{ "id", "label", "icon", "open", "children" }]`, `selected` | `select`; answer with `open` changed to fold or unfold |
@@ -810,6 +815,24 @@ one is chosen).
 The view stays inside its panel, whatever it positions. `markdown` loads no image (use `image`), and a link in it
 opens only if it is `http` or `https`, once the user has confirmed the address. The pictures of a view decode to at
 most 33 million pixels together (frames included), and an SVG may not embed an image or declare entities.
+
+### Field messages and secrets
+
+`error: "…"` turns a field red and shows the text under it, on `input`, `number`, `date`, `color`, `select` and
+`combobox`. Your code decides what is wrong and in which language (`context.locale`); send the field without `error`
+to clear it. A number is given to you with a `.` and within its `min` and `max`; empty means nothing was typed.
+
+```rust
+input("token").secret().error("Token refused")
+```
+
+A `secret` input hides what is typed. What the IDE guarantees: it never writes it to disk, and it sends it in `values`
+**only with `click` and `submit`** events. The view is refused if the field has a `value` other than `""` (which
+empties it), `change`, `lines` above 1, `fill`, or an `id` used elsewhere. It is forgotten when the field leaves the
+view or the panel closes.
+
+What the IDE cannot guarantee is what your code does next. To keep a secret, use `host::secret_set` (the system
+keychain, permission `secrets`), never `storage_set` or a file, and do not send it back in a view.
 
 ### Popovers, menus, dialogs and folding
 

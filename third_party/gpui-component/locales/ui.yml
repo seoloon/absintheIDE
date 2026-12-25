@@ -2,6 +2,7 @@ _version: 2
 Attachment:
   Remove:
     en: Remove
+    fr: "Retirer"
     ja: "削除"
     pt-BR: "Remover"
     ru: "Удалить"
@@ -10,6 +11,7 @@ Attachment:
     zh-TW: 移除
   Retry:
     en: Retry
+    fr: "Réessayer"
     ja: "再試行"
     pt-BR: "Tentar de novo"
     ru: "Повторить"
@@ -19,6 +21,7 @@ Attachment:
 Calendar:
   week.0:
     en: Su
+    fr: "di"
     ja: "日"
     pt-BR: "Do"
     ru: "Вс"
@@ -28,6 +31,7 @@ Calendar:
     it: Do
   week.1:
     en: Mo
+    fr: "lu"
     ja: "月"
     pt-BR: "Se"
     ru: "Пн"
@@ -37,6 +41,7 @@ Calendar:
     it: Lu
   week.2:
     en: Tu
+    fr: "ma"
     ja: "火"
     pt-BR: "Te"
     ru: "Вт"
@@ -46,6 +51,7 @@ Calendar:
     it: Ma
   week.3:
     en: We
+    fr: "me"
     ja: "水"
     pt-BR: "Qa"
     ru: "Ср"
@@ -55,6 +61,7 @@ Calendar:
     it: Me
   week.4:
     en: Th
+    fr: "je"
     ja: "木"
     pt-BR: "Qi"
     ru: "Чт"
@@ -64,6 +71,7 @@ Calendar:
     it: Gi
   week.5:
     en: Fr
+    fr: "ve"
     ja: "金"
     pt-BR: "Sx"
     ru: "Пт"
@@ -73,6 +81,7 @@ Calendar:
     it: Ve
   week.6:
     en: Sa
+    fr: "sa"
     ja: "土"
     pt-BR: "Sá"
     ru: "Сб"
@@ -82,6 +91,7 @@ Calendar:
     it: Sa
   month.January:
     en: January
+    fr: "janvier"
     ja: "1月"
     pt-BR: "Janeiro"
     ru: "Январь"
@@ -91,6 +101,7 @@ Calendar:
     it: Gennaio
   month.February:
     en: February
+    fr: "février"
     ja: "2月"
     pt-BR: "Fevereiro"
     ru: "Февраль"
@@ -100,6 +111,7 @@ Calendar:
     it: Febbraio
   month.March:
     en: March
+    fr: "mars"
     ja: "3月"
     pt-BR: "Março"
     ru: "Март"
@@ -109,6 +121,7 @@ Calendar:
     it: Marzo
   month.April:
     en: April
+    fr: "avril"
     ja: "4月"
     pt-BR: "Abril"
     ru: "Апрель"
@@ -118,6 +131,7 @@ Calendar:
     it: Aprile
   month.May:
     en: May
+    fr: "mai"
     ja: "5月"
     pt-BR: "Maio"
     ru: "Май"
@@ -127,6 +141,7 @@ Calendar:
     it: Maggio
   month.June:
     en: June
+    fr: "juin"
     ja: "6月"
     pt-BR: "Junho"
     ru: "Июнь"
@@ -136,6 +151,7 @@ Calendar:
     it: Giugno
   month.July:
     en: July
+    fr: "juillet"
     ja: "7月"
     pt-BR: "Julho"
     ru: "Июль"
@@ -145,6 +161,7 @@ Calendar:
     it: Luglio
   month.August:
     en: August
+    fr: "août"
     ja: "8月"
     pt-BR: "Agosto"
     ru: "Август"
@@ -154,6 +171,7 @@ Calendar:
     it: Agosto
   month.September:
     en: September
+    fr: "septembre"
     ja: "9月"
     pt-BR: "Setembro"
     ru: "Сентябрь"
@@ -163,6 +181,7 @@ Calendar:
     it: Settembre
   month.October:
     en: October
+    fr: "octobre"
     ja: "10月"
     pt-BR: "Outubro"
     ru: "Октябрь"
@@ -172,6 +191,7 @@ Calendar:
     it: Ottobre
   month.November:
     en: November
+    fr: "novembre"
     ja: "11月"
     pt-BR: "Novembro"
     ru: "Ноябрь"
@@ -181,6 +201,7 @@ Calendar:
     it: Novembre
   month.December:
     en: December
+    fr: "décembre"
     ja: "12月"
     pt-BR: "Dezembro"
     ru: "Декабрь"
@@ -191,6 +212,7 @@ Calendar:
 DatePicker:
   placeholder:
     en: "Select date"
+    fr: "Choisir une date"
     ja: "日付を選択"
     pt-BR: "Escolha uma data"
     ru: "Выберите дату"
@@ -200,6 +222,7 @@ DatePicker:
     it: "Seleziona data"
   time:
     en: Time
+    fr: "Heure"
     ja: "時刻"
     pt-BR: "Hora"
     ru: "Время"
@@ -208,6 +231,7 @@ DatePicker:
 Select:
   placeholder:
     en: "Please select"
+    fr: "Choisir"
     ja: "選択してください"
     pt-BR: "Escolha"
     ru: "Выберите"
@@ -218,6 +242,7 @@ Select:
 ComboBox:
   placeholder:
     en: "Please select"
+    fr: "Choisir"
     ja: "選択してください"
     pt-BR: "Escolha"
     ru: "Выберите"
@@ -227,6 +252,7 @@ ComboBox:
     it: Seleziona
   search_placeholder:
     en: "Search..."
+    fr: "Rechercher…"
     ja: "検索..."
     pt-BR: "Buscar…"
     ru: "Поиск…"
@@ -236,6 +262,7 @@ ComboBox:
     it: "Cerca..."
   empty:
     en: "No results"
+    fr: "Aucun résultat"
     ja: "結果はありません"
     pt-BR: "Nada encontrado"
     ru: "Ничего не найдено"
@@ -246,6 +273,7 @@ ComboBox:
 DropdownButton:
   more_options:
     en: More options
+    fr: "Plus d’options"
     ja: "その他のオプション"
     pt-BR: "Mais opções"
     ru: "Другие действия"
@@ -255,6 +283,7 @@ DropdownButton:
 Dock:
   Unnamed:
     en: Unnamed
+    fr: "Sans nom"
     ja: "名前なし"
     pt-BR: "Sem nome"
     ru: "Без названия"
@@ -264,6 +293,7 @@ Dock:
     it: "Senza nome"
   Close:
     en: Close
+    fr: "Fermer"
     ja: "閉じる"
     pt-BR: "Fechar"
     ru: "Закрыть"
@@ -273,6 +303,7 @@ Dock:
     it: Chiudi
   Zoom In:
     en: Zoom In
+    fr: "Agrandir"
     ja: "最大化"
     pt-BR: "Ampliar"
     ru: "Увеличить"
@@ -282,6 +313,7 @@ Dock:
     it: Zoom In
   Zoom Out:
     en: Zoom Out
+    fr: "Réduire"
     ja: "最大化解除"
     pt-BR: "Reduzir"
     ru: "Уменьшить"
@@ -291,6 +323,7 @@ Dock:
     it: Zoom Out
   Collapse:
     en: Collapse
+    fr: "Replier"
     ja: "折りたたむ"
     pt-BR: "Recolher"
     ru: "Свернуть"
@@ -300,6 +333,7 @@ Dock:
     it: Nascondi
   Expand:
     en: Expand
+    fr: "Déplier"
     ja: "展開"
     pt-BR: "Expandir"
     ru: "Развернуть"
@@ -309,6 +343,7 @@ Dock:
     it: Espandi
   Unavailable Panel:
     en: This panel isn’t available in this version.
+    fr: "Ce panneau n’est pas disponible dans cette version."
     ja: "このパネルはこのバージョンでは利用できません。"
     pt-BR: "Este painel não está disponível nesta versão."
     ru: "Эта панель недоступна в текущей версии."
@@ -319,6 +354,7 @@ Dock:
 ColorPicker:
   Palette:
     en: Palette
+    fr: "Palette"
     ja: "パレット"
     pt-BR: "Paleta"
     ru: "Палитра"
@@ -328,6 +364,7 @@ ColorPicker:
     it: Tavolozza
   HSLA:
     en: HSLA
+    fr: "TSLA"
     ja: "HSLA"
     pt-BR: "HSLA"
     ru: "HSLA"
@@ -337,6 +374,7 @@ ColorPicker:
     it: HSLA
   Hue:
     en: Hue
+    fr: "Teinte"
     ja: "色相"
     pt-BR: "Matiz"
     ru: "Оттенок"
@@ -346,6 +384,7 @@ ColorPicker:
     it: Tonalità
   Saturation:
     en: Saturation
+    fr: "Saturation"
     ja: "彩度"
     pt-BR: "Saturação"
     ru: "Насыщенность"
@@ -355,6 +394,7 @@ ColorPicker:
     it: Saturazione
   Lightness:
     en: Lightness
+    fr: "Luminosité"
     ja: "明度"
     pt-BR: "Luminosidade"
     ru: "Светлота"
@@ -364,6 +404,7 @@ ColorPicker:
     it: Luminosità
   Alpha:
     en: Alpha
+    fr: "Alpha"
     ja: "アルファ"
     pt-BR: "Opacidade"
     ru: "Непрозрачность"
@@ -374,6 +415,7 @@ ColorPicker:
 Dialog:
   ok:
     en: OK
+    fr: "OK"
     ja: "OK"
     pt-BR: "OK"
     ru: "ОК"
@@ -383,6 +425,7 @@ Dialog:
     it: OK
   cancel:
     en: Cancel
+    fr: "Annuler"
     ja: "キャンセル"
     pt-BR: "Cancelar"
     ru: "Отмена"
@@ -393,6 +436,7 @@ Dialog:
 Command:
   placeholder:
     en: Type a command or search...
+    fr: "Saisir une commande ou rechercher…"
     ja: "コマンドを入力、または検索..."
     pt-BR: "Digite um comando ou busque…"
     ru: "Введите команду или запрос…"
@@ -402,6 +446,7 @@ Command:
     it: Digita un comando o cerca...
   empty:
     en: No results found.
+    fr: "Aucun résultat."
     ja: "結果はありません。"
     pt-BR: "Nada encontrado."
     ru: "Ничего не найдено."
@@ -412,6 +457,7 @@ Command:
 List:
   search_placeholder:
     en: Search...
+    fr: "Rechercher…"
     ja: "検索..."
     pt-BR: "Buscar…"
     ru: "Поиск…"
@@ -558,6 +604,7 @@ Input:
 Settings:
   search_placeholder:
     en: Search...
+    fr: "Rechercher…"
     ja: "検索..."
     pt-BR: "Buscar…"
     ru: "Поиск…"
@@ -567,6 +614,7 @@ Settings:
     it: Ricerca...
   no_results:
     en: No matching settings
+    fr: "Aucun réglage trouvé"
     ja: "一致する設定がありません"
     pt-BR: "Nenhuma configuração encontrada"
     ru: "Подходящих настроек нет"
@@ -576,6 +624,7 @@ Settings:
     it: Nessuna impostazione corrispondente
   no_results_description:
     en: Try a different keyword.
+    fr: "Essayez un autre mot."
     ja: "別のキーワードをお試しください。"
     pt-BR: "Tente outra palavra-chave."
     ru: "Попробуйте другое ключевое слово."
@@ -585,6 +634,7 @@ Settings:
     it: Prova con un'altra parola chiave.
   Reset All:
     en: Reset All
+    fr: "Tout réinitialiser"
     ja: "すべてリセット"
     pt-BR: "Restaurar tudo"
     ru: "Сбросить все"
@@ -595,6 +645,7 @@ Settings:
 Pagination:
   previous:
     en: Previous
+    fr: "Précédent"
     ja: "前へ"
     pt-BR: "Anterior"
     ru: "Назад"
@@ -603,6 +654,7 @@ Pagination:
     zh-TW: 上一頁
   next:
     en: Next
+    fr: "Suivant"
     ja: "次へ"
     pt-BR: "Próxima"
     ru: "Вперёд"
@@ -612,6 +664,7 @@ Pagination:
 Carousel:
   label:
     en: Carousel
+    fr: "Carrousel"
     ja: "カルーセル"
     pt-BR: "Carrossel"
     ru: "Карусель"
@@ -620,6 +673,7 @@ Carousel:
     zh-TW: 輪播
   previous:
     en: Previous slide
+    fr: "Diapositive précédente"
     ja: "前のスライド"
     pt-BR: "Slide anterior"
     ru: "Предыдущий слайд"
@@ -628,6 +682,7 @@ Carousel:
     zh-TW: 上一張
   next:
     en: Next slide
+    fr: "Diapositive suivante"
     ja: "次のスライド"
     pt-BR: "Próximo slide"
     ru: "Следующий слайд"
@@ -636,6 +691,7 @@ Carousel:
     zh-TW: 下一張
   slide:
     en: Slide %{current} of %{total}
+    fr: "Diapositive %{current} sur %{total}"
     ja: "スライド %{current}/%{total}"
     pt-BR: "Slide %{current} de %{total}"
     ru: "Слайд %{current} из %{total}"
@@ -644,6 +700,7 @@ Carousel:
     zh-TW: 第 %{current} 張，共 %{total} 張
   pagination:
     en: Carousel pagination
+    fr: "Pagination du carrousel"
     ja: "カルーセルのページネーション"
     pt-BR: "Páginas do carrossel"
     ru: "Страницы карусели"
@@ -652,6 +709,7 @@ Carousel:
     zh-TW: 輪播分頁
   go_to_slide:
     en: Go to slide %{current}
+    fr: "Aller à la diapositive %{current}"
     ja: "スライド %{current} へ移動"
     pt-BR: "Ir para o slide %{current}"
     ru: "Перейти к слайду %{current}"
@@ -661,6 +719,7 @@ Carousel:
 Table:
   SortBy:
     en: Sort by %{column}
+    fr: "Trier par %{column}"
     ja: "%{column} で並べ替え"
     pt-BR: "Ordenar por %{column}"
     ru: "Сортировать по: %{column}"
@@ -669,11 +728,13 @@ Table:
     zh-TW: 依 %{column} 排序
   SortPriority:
     en: "Sort by %{column}, priority %{priority}"
+    fr: "Trier par %{column}, priorité %{priority}"
     zh-CN: "按 %{column} 排序，优先级 %{priority}"
     zh-HK: "按 %{column} 排序，優先級 %{priority}"
 Chart:
   open:
     en: Open
+    fr: "Ouverture"
     ja: "始値"
     pt-BR: "Abertura"
     ru: "Открытие"
@@ -682,6 +743,7 @@ Chart:
     zh-TW: 開盤
   high:
     en: High
+    fr: "Haut"
     ja: "高値"
     pt-BR: "Máxima"
     ru: "Максимум"
@@ -690,6 +752,7 @@ Chart:
     zh-TW: 最高
   low:
     en: Low
+    fr: "Bas"
     ja: "安値"
     pt-BR: "Mínima"
     ru: "Минимум"
@@ -698,6 +761,7 @@ Chart:
     zh-TW: 最低
   close:
     en: Close
+    fr: "Clôture"
     ja: "終値"
     pt-BR: "Fechamento"
     ru: "Закрытие"
@@ -707,6 +771,7 @@ Chart:
 Questionnaire:
   progress:
     en: Question %{current} of %{total}
+    fr: "Question %{current} sur %{total}"
     ja: "質問 %{current}/%{total}"
     pt-BR: "Pergunta %{current} de %{total}"
     ru: "Вопрос %{current} из %{total}"
@@ -715,6 +780,7 @@ Questionnaire:
     zh-TW: 第 %{current} 題，共 %{total} 題
   previous:
     en: Previous
+    fr: "Précédent"
     ja: "前へ"
     pt-BR: "Anterior"
     ru: "Назад"
@@ -723,6 +789,7 @@ Questionnaire:
     zh-TW: 上一題
   next:
     en: Next
+    fr: "Suivant"
     ja: "次へ"
     pt-BR: "Próxima"
     ru: "Далее"
@@ -731,6 +798,7 @@ Questionnaire:
     zh-TW: 下一題
   skip:
     en: Skip
+    fr: "Passer"
     ja: "スキップ"
     pt-BR: "Pular"
     ru: "Пропустить"
@@ -739,6 +807,7 @@ Questionnaire:
     zh-TW: 跳過
   submit:
     en: Submit
+    fr: "Envoyer"
     ja: "送信"
     pt-BR: "Enviar"
     ru: "Отправить"
@@ -747,6 +816,7 @@ Questionnaire:
     zh-TW: 提交
   error.required:
     en: Choose an answer to continue.
+    fr: "Choisissez une réponse pour continuer."
     ja: "続行するには回答を選択してください。"
     pt-BR: "Escolha uma resposta para continuar."
     ru: "Выберите ответ, чтобы продолжить."
@@ -755,6 +825,7 @@ Questionnaire:
     zh-TW: 請選擇一個答案後繼續。
   error.optional:
     en: Choose an answer or skip this question.
+    fr: "Choisissez une réponse ou passez la question."
     ja: "回答を選択するか、この質問をスキップしてください。"
     pt-BR: "Escolha uma resposta ou pule esta pergunta."
     ru: "Выберите ответ или пропустите этот вопрос."
@@ -764,6 +835,7 @@ Questionnaire:
 Speech:
   Start:
     en: Dictate
+    fr: "Dicter"
     ja: "音声入力"
     pt-BR: "Ditar"
     ru: "Диктовать"
@@ -772,6 +844,7 @@ Speech:
     zh-TW: 語音輸入
   Stop:
     en: Stop dictation
+    fr: "Arrêter la dictée"
     ja: "音声入力を停止"
     pt-BR: "Parar o ditado"
     ru: "Остановить диктовку"
@@ -780,6 +853,7 @@ Speech:
     zh-TW: 停止語音輸入
   Unavailable:
     en: Dictation unavailable
+    fr: "Dictée indisponible"
     ja: "音声入力は利用できません"
     pt-BR: "Ditado indisponível"
     ru: "Диктовка недоступна"
@@ -789,6 +863,7 @@ Speech:
 Diff:
   BinaryChanges:
     en: Binary file changed
+    fr: "Fichier binaire modifié"
     ja: "バイナリ ファイルが変更されました"
     pt-BR: "Arquivo binário alterado"
     ru: "Двоичный файл изменён"
@@ -796,6 +871,7 @@ Diff:
     zh-HK: 二進位檔案已變更
   NoTextChanges:
     en: No text changes in this patch
+    fr: "Aucun changement de texte dans ce correctif"
     ja: "このパッチにはテキストの変更がありません"
     pt-BR: "Nenhuma mudança de texto neste patch"
     ru: "В этом патче нет изменений текста"
@@ -803,6 +879,7 @@ Diff:
     zh-HK: 此 patch 沒有文字變更
   NoChanges:
     en: No changes
+    fr: "Aucun changement"
     ja: "変更なし"
     pt-BR: "Sem alterações"
     ru: "Изменений нет"
@@ -810,6 +887,7 @@ Diff:
     zh-HK: 沒有變更
   EmptyFile:
     en: Empty file
+    fr: "Fichier vide"
     ja: "空のファイル"
     pt-BR: "Arquivo vazio"
     ru: "Пустой файл"
@@ -817,6 +895,7 @@ Diff:
     zh-HK: 空檔案
   AddedFile:
     en: Added file
+    fr: "Fichier ajouté"
     ja: "追加されたファイル"
     pt-BR: "Arquivo novo"
     ru: "Файл добавлен"
@@ -824,6 +903,7 @@ Diff:
     zh-HK: 新增檔案
   DeletedFile:
     en: Deleted file
+    fr: "Fichier supprimé"
     ja: "削除されたファイル"
     pt-BR: "Arquivo apagado"
     ru: "Файл удалён"
@@ -831,6 +911,7 @@ Diff:
     zh-HK: 已刪除檔案
   RenamedFile:
     en: Renamed
+    fr: "Renommé"
     ja: "名前変更済み"
     pt-BR: "Renomeado"
     ru: "Переименован"
@@ -838,6 +919,7 @@ Diff:
     zh-HK: 已重新命名
   CopiedFile:
     en: Copied
+    fr: "Copié"
     ja: "コピー済み"
     pt-BR: "Copiado"
     ru: "Скопирован"
@@ -845,6 +927,7 @@ Diff:
     zh-HK: 已複製
   HiddenLines:
     en: "%{count} lines not in patch"
+    fr: "%{count} lignes absentes du correctif"
     ja: "パッチに含まれない %{count} 行"
     pt-BR: "%{count} linhas fora do patch"
     ru: "Строк вне патча: %{count}"
@@ -852,6 +935,7 @@ Diff:
     zh-HK: "patch 中未包含 %{count} 行"
   ExpandAbove:
     en: Show %{count} lines above
+    fr: "Afficher %{count} lignes au-dessus"
     ja: "上の %{count} 行を表示"
     pt-BR: "Mostrar %{count} linhas acima"
     ru: "Показать строки выше: %{count}"
@@ -859,6 +943,7 @@ Diff:
     zh-HK: 顯示上方 %{count} 行
   ExpandBelow:
     en: Show %{count} lines below
+    fr: "Afficher %{count} lignes en dessous"
     ja: "下の %{count} 行を表示"
     pt-BR: "Mostrar %{count} linhas abaixo"
     ru: "Показать строки ниже: %{count}"
@@ -866,6 +951,7 @@ Diff:
     zh-HK: 顯示下方 %{count} 行
   CollapseFile:
     en: Collapse %{name}
+    fr: "Replier %{name}"
     ja: "%{name} を折りたたむ"
     pt-BR: "Recolher %{name}"
     ru: "Свернуть %{name}"
@@ -873,6 +959,7 @@ Diff:
     zh-HK: 收起 %{name}
   ExpandFile:
     en: Expand %{name}
+    fr: "Déplier %{name}"
     ja: "%{name} を展開"
     pt-BR: "Expandir %{name}"
     ru: "Развернуть %{name}"
@@ -880,6 +967,7 @@ Diff:
     zh-HK: 展開 %{name}
   AddAnnotation:
     en: Add annotation to line %{line}
+    fr: "Annoter la ligne %{line}"
     ja: "%{line} 行目に注釈を追加"
     pt-BR: "Anotar a linha %{line}"
     ru: "Добавить примечание к строке %{line}"
@@ -887,6 +975,7 @@ Diff:
     zh-HK: 為第 %{line} 行新增批註
   ConflictedFile:
     en: Conflicts
+    fr: "Conflits"
     ja: "競合"
     pt-BR: "Conflitos"
     ru: "Конфликты"
@@ -894,6 +983,7 @@ Diff:
     zh-HK: 有衝突
   CurrentChange:
     en: Current change
+    fr: "Version actuelle"
     ja: "現在の変更"
     pt-BR: "Alteração atual"
     ru: "Текущее изменение"
@@ -901,6 +991,7 @@ Diff:
     zh-HK: 目前變更
   IncomingChange:
     en: Incoming change
+    fr: "Version entrante"
     ja: "入力側の変更"
     pt-BR: "Alteração que chega"
     ru: "Входящее изменение"
@@ -908,6 +999,7 @@ Diff:
     zh-HK: 傳入的變更
   BaseChange:
     en: Common ancestor
+    fr: "Ancêtre commun"
     ja: "共通の祖先"
     pt-BR: "Ancestral comum"
     ru: "Общий предок"
@@ -915,6 +1007,7 @@ Diff:
     zh-HK: 共同祖先
   AcceptCurrent:
     en: Accept Current
+    fr: "Garder l’actuelle"
     ja: "現在の変更を取り込む"
     pt-BR: "Aceitar a atual"
     ru: "Принять текущее"
@@ -922,6 +1015,7 @@ Diff:
     zh-HK: 採用目前變更
   AcceptIncoming:
     en: Accept Incoming
+    fr: "Garder l’entrante"
     ja: "入力側の変更を取り込む"
     pt-BR: "Aceitar a que chega"
     ru: "Принять входящее"
@@ -929,6 +1023,7 @@ Diff:
     zh-HK: 採用傳入的變更
   AcceptBoth:
     en: Accept Both
+    fr: "Garder les deux"
     ja: "両方の変更を取り込む"
     pt-BR: "Aceitar as duas"
     ru: "Принять оба"
@@ -936,6 +1031,7 @@ Diff:
     zh-HK: 保留雙方變更
   AcceptedCurrent:
     en: Accepted current change
+    fr: "Version actuelle gardée"
     ja: "現在の変更を取り込みました"
     pt-BR: "Atual aceita"
     ru: "Принято текущее изменение"
@@ -943,6 +1039,7 @@ Diff:
     zh-HK: 已採用目前變更
   AcceptedIncoming:
     en: Accepted incoming change
+    fr: "Version entrante gardée"
     ja: "入力側の変更を取り込みました"
     pt-BR: "A que chega foi aceita"
     ru: "Принято входящее изменение"
@@ -950,6 +1047,7 @@ Diff:
     zh-HK: 已採用傳入的變更
   AcceptedBoth:
     en: Accepted both changes
+    fr: "Les deux versions gardées"
     ja: "両方の変更を取り込みました"
     pt-BR: "As duas aceitas"
     ru: "Приняты оба изменения"
@@ -957,6 +1055,7 @@ Diff:
     zh-HK: 已保留雙方變更
   UndoResolution:
     en: Undo
+    fr: "Annuler"
     ja: "元に戻す"
     pt-BR: "Desfazer"
     ru: "Отменить"
@@ -964,6 +1063,7 @@ Diff:
     zh-HK: 復原
   Original:
     en: Original
+    fr: "Original"
     ja: "オリジナル"
     pt-BR: "Original"
     ru: "Исходная"
@@ -971,6 +1071,7 @@ Diff:
     zh-HK: 原版
   Modified:
     en: Modified
+    fr: "Modifié"
     ja: "変更済み"
     pt-BR: "Alterado"
     ru: "Изменённая"
@@ -978,6 +1079,7 @@ Diff:
     zh-HK: 新版
   ExpandLines:
     en: Expand %{count} unchanged lines
+    fr: "Afficher %{count} lignes inchangées"
     ja: "変更されていない %{count} 行を展開"
     pt-BR: "Expandir %{count} linhas sem mudança"
     ru: "Развернуть неизменённые строки: %{count}"
@@ -985,6 +1087,7 @@ Diff:
     zh-HK: 展開 %{count} 行未變更內容
   SourceLine:
     en: "%{side} line %{line}"
+    fr: "%{side}, ligne %{line}"
     ja: "%{side} %{line} 行目"
     pt-BR: "%{side} linha %{line}"
     ru: "%{side} строка %{line}"
@@ -992,6 +1095,7 @@ Diff:
     zh-HK: "%{side}第 %{line} 行"
   AddedLine:
     en: "%{side} line %{line}, added"
+    fr: "%{side}, ligne %{line}, ajoutée"
     ja: "%{side} %{line} 行目、追加"
     pt-BR: "%{side} linha %{line}, adicionada"
     ru: "%{side} строка %{line}, добавлена"
@@ -999,6 +1103,7 @@ Diff:
     zh-HK: "%{side}第 %{line} 行，新增"
   RemovedLine:
     en: "%{side} line %{line}, removed"
+    fr: "%{side}, ligne %{line}, supprimée"
     ja: "%{side} %{line} 行目、削除"
     pt-BR: "%{side} linha %{line}, removida"
     ru: "%{side} строка %{line}, удалена"
@@ -1006,6 +1111,7 @@ Diff:
     zh-HK: "%{side}第 %{line} 行，刪除"
   UnchangedLines:
     en: "%{count} unchanged lines"
+    fr: "%{count} lignes inchangées"
     ja: "変更されていない %{count} 行"
     pt-BR: "%{count} linhas sem mudança"
     ru: "Неизменённых строк: %{count}"
@@ -1013,6 +1119,7 @@ Diff:
     zh-HK: "%{count} 行未變更內容"
   SelectLine:
     en: Select %{side} line %{line}
+    fr: "Sélectionner la ligne %{line} (%{side})"
     ja: "%{side} %{line} 行目を選択"
     pt-BR: "Selecionar %{side} linha %{line}"
     ru: "Выбрать: %{side} строка %{line}"
@@ -1020,6 +1127,7 @@ Diff:
     zh-HK: 選擇%{side}第 %{line} 行
   NoNewline:
     en: No newline at end of file
+    fr: "Pas de saut de ligne à la fin du fichier"
     ja: "ファイル末尾に改行がありません"
     pt-BR: "Sem quebra de linha no fim do arquivo"
     ru: "Нет перевода строки в конце файла"
@@ -1027,6 +1135,7 @@ Diff:
     zh-HK: 檔案末尾沒有換行
   Viewer:
     en: Diff for %{name}
+    fr: "Différences de %{name}"
     ja: "%{name} の差分"
     pt-BR: "Diff de %{name}"
     ru: "Изменения в %{name}"
@@ -1034,6 +1143,7 @@ Diff:
     zh-HK: "%{name} 的差異"
   ViewerFiles:
     en: Diff for %{count} files
+    fr: "Différences de %{count} fichiers"
     ja: "%{count} 個のファイルの差分"
     pt-BR: "Diff de %{count} arquivos"
     ru: "Изменения в файлах: %{count}"

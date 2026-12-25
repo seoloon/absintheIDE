@@ -13,6 +13,8 @@ static PANEL: Mutex<Panel> = Mutex::new(Panel::new());
 static ROWS: Mutex<usize> = Mutex::new(0);
 /// The console's lines, to build the whole view again when asked.
 static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Whether « Check » was pressed, and how long the secret was then: its text is neither kept nor shown.
+static CHECKED: Mutex<(bool, usize)> = Mutex::new((false, 0));
 
 fn components(e: &Event) -> Vec<Node> {
     vec![
@@ -113,6 +115,40 @@ fn overlays(e: &Event, extra: usize) -> Vec<Node> {
     ]
 }
 
+/// Every way to type a value, each with its message once « Check » finds it empty.
+fn fields(e: &Event) -> Vec<Node> {
+    let mut checked = CHECKED.lock().unwrap();
+    // The secret only comes with a click or a submit.
+    if e.event == "submit" || e.event == "click" {
+        checked.1 = e.value("token").chars().count();
+        checked.0 |= e.is("click", "check");
+    }
+    let (on, secret) = *checked;
+    let must = |node: Node, empty: bool| if on && empty { node.error("Required") } else { node };
+    let empty = |id: &str| e.value(id).is_empty();
+    let branches = || ["main", "develop", "feature/fields", "release/1.5"].map(|b| choice(b, b));
+    vec![
+        heading("Secret"),
+        must(input("token").secret().placeholder("Token (never written by the IDE)"), secret == 0),
+        text(format!("{secret} characters at the last click")).muted(),
+        heading("Number, date, color"),
+        must(number("port").min(1.).max(65535.).placeholder("Port (1 to 65535)"), empty("port")),
+        number("ratio").step(0.1).placeholder("Ratio, by tenths"),
+        must(date("since").min("2026-01-01").placeholder("Since"), empty("since")),
+        must(color("accent"), empty("accent")),
+        heading("Searched list and drop-down"),
+        must(combobox("branch", branches()).placeholder("Branch…"), empty("branch")),
+        must(select("kind2", [choice("a", "First"), choice("b", "Second")]).placeholder("Kind"), empty("kind2")),
+        row([button("check", "Check").primary()]),
+        heading("In a popover and a dialog"),
+        row([
+            popover("pop", button("pop-button", "In a popover"), [date("pop-date"), color("pop-color"), combobox("pop-branch", branches())]),
+            dialog("dlg", "Fields in a dialog", [date("dlg-date"), color("dlg-color"), combobox("dlg-branch", branches()), number("dlg-port")]).with_trigger(button("dlg-button", "In a dialog")),
+        ]),
+        text(format!("port {} · ratio {} · since {} · accent {} · branch {}", e.value("port"), e.value("ratio"), e.value("since"), e.value("accent"), e.value("branch"))).muted(),
+    ]
+}
+
 /// Free layout: boxes styled as in GPUI, and a canvas.
 fn free(e: &Event, clicks: u32) -> Vec<Node> {
     let card = |id: &str, label: &str| {
@@ -185,13 +221,14 @@ impl Guest for Gallery {
             *ROWS.lock().unwrap() += 100;
         }
         let body = match e.value("tab") {
+            "fields" => fields(&e),
             "overlays" => overlays(&e, *ROWS.lock().unwrap()),
             "large" => large(clicks),
             "data" => data(),
             "free" => free(&e, clicks),
             _ => components(&e),
         };
-        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays")]);
+        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays"), choice("fields", "Fields")]);
         Some(panel.answer(view([tabs].into_iter().chain(body)), &e))
     }
 }
