@@ -19,7 +19,7 @@ function main() {
   const notes = changelogSection(root, version);
   if (!notes || notes === "-") fail(`La section ${version} de CHANGELOG.md est vide : écrivez les notes de version d'abord.`);
   const dir = releaseDir(root, version);
-  const files = readdirSync(dir).filter((f) => !f.startsWith("latest-")).map((f) => join(dir, f));
+  const files = readdirSync(dir).filter((f) => !f.startsWith("latest-") && !f.startsWith(".")).map((f) => join(dir, f));
   const fragments = readdirSync(dir).filter((f) => f.startsWith("latest-")).map((f) => join(dir, f));
   let exists = true;
   try { gh(root, "release", "view", `v${version}`, "--repo", REPO); } catch { exists = false; }

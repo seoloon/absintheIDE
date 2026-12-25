@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { htmlScriptLibs, install, installNpm, installNpmModule, latestAsset, offlineSchema, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
+import { agentModules, htmlScriptLibs, install, installNpm, installNpmModule, latestAsset, offlineSchema, parseManifest, PLATFORMS } from "./fetch-servers.mjs";
 
 const quiet = () => {};
 
@@ -105,6 +105,13 @@ test("an npm module is installed whole from its shipped lockfile, or not at all"
   assert.deepEqual(seen, ["lock 1"], "npm ci runs on the shipped lockfile");
   assert.equal(readFileSync(join(dest, "version"), "utf8"), "0.115.0");
   assert.deepEqual(readdirSync(dir), [".nouveau-claude-agent-acp"]);
+});
+
+test("a file beside the agents' folders (macOS .DS_Store) is not a module", () => {
+  const dir = mkdtempSync(join(tmpdir(), "absinthe-agents-"));
+  mkdirSync(join(dir, "codex-acp"));
+  writeFileSync(join(dir, ".DS_Store"), "");
+  assert.deepEqual(agentModules(dir), ["codex-acp"]);
 });
 
 test("shipped schemas never point at the network", () => {

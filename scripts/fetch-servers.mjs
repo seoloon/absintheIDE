@@ -191,6 +191,11 @@ export function installNpm(prefix, packageJson, lock, ci, log = say) {
   writeFileSync(done, hashOf(lock));
 }
 
+/** The modules of servers/agents: its folders only (macOS's Finder leaves a `.DS_Store` file there). */
+export function agentModules(dir) {
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+}
+
 async function build() {
   const root = dirname(dirname(SCRIPT));
   const plat = platform();
@@ -198,7 +203,7 @@ async function build() {
   const out = join(root, "crates", "app", "resources", "servers", plat);
   const [manifestText, packageJson, lock] = ["manifest.toml", "package.json", "package-lock.json"].map((f) => readFileSync(join(root, "servers", f), "utf8"));
   // The npm modules' files (agents' adapters), installed on demand from the app's resources.
-  const agentFiles = readdirSync(join(root, "servers", "agents")).flatMap((id) => ["package.json", "package-lock.json"].map((f) => [join("agents", id, f), readFileSync(join(root, "servers", "agents", id, f), "utf8")]));
+  const agentFiles = agentModules(join(root, "servers", "agents")).flatMap((id) => ["package.json", "package-lock.json"].map((f) => [join("agents", id, f), readFileSync(join(root, "servers", "agents", id, f), "utf8")]));
   const schemas = readdirSync(join(root, "servers", "schemas")).filter((f) => f.endsWith(".json")).map((f) => [f, readFileSync(join(root, "servers", "schemas", f), "utf8")]);
   const stamp = hashOf([manifestText, packageJson, lock, readFileSync(SCRIPT, "utf8"), ...agentFiles.flat(), ...schemas.flat()].join("\0"));
   // `optional` modules are not shipped: installed on demand (« Installer »).
