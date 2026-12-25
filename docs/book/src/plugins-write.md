@@ -288,6 +288,8 @@ debugger until the user accepts the new one. `tool-path`, `run` and `spawn` only
 
 - `[[server]]` and `[[debugger]]`: `tool = "lua-language-server"` instead of `command`.
 - `run`, `spawn`, `open-terminal` and `terminal-open`: give the tool's id as the program.
+- A `terminal` command of the manifest whose program is the tool's id runs the installed tool, or the `PATH`'s program
+  until it is installed.
 - `install-tool(id)` installs it ahead of time; `tool-path(id)` says where it is, `none` until then.
 
 ## Panels

@@ -1266,6 +1266,13 @@ impl Project {
         }
         let values = [("${projectRoot}", self.root.display().to_string()), ("${file}", file.map(|f| f.display().to_string()).unwrap_or_default()), ("${selection}", selection.unwrap_or_default().to_string())];
         let argv: Vec<String> = argv.into_iter().map(|a| values.iter().fold(a, |a, (name, value)| a.replace(name, value))).collect();
+        let mut argv = argv;
+        // A program that is one of the plugin's installed tools runs from there; else the `PATH`'s.
+        if let Some(tool) = installed.manifest.tools.iter().find(|t| t.id == argv[0] && installed.granted().allows_tools()) {
+            if let Some(path) = self.shell.plugin_store().tools().program(plugin, &installed.dir, tool) {
+                argv[0] = path.display().to_string();
+            }
+        }
         terminal_line(&argv)
     }
 
