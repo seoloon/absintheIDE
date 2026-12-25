@@ -278,6 +278,12 @@ fn icon(name: &str, size: f32, color: Hsla) -> Option<Svg> {
     crate::icons::tabler(name).map(|_| svg().path(format!("tabler/{name}.svg")).size(px(size)).flex_shrink_0().text_color(color))
 }
 
+/// In the Tab order, outlined while the keyboard is on it; GPUI clicks it on Enter and Space. A press with the pointer
+/// leaves the focus where it was.
+pub(super) fn reachable(el: Stateful<Div>, outline: Hsla) -> Stateful<Div> {
+    el.tab_index(0).focus_visible(move |s| s.border_1().border_color(outline)).on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
 /// The box of an editor or a diff: `height` (300 px), or what is left with `fill`.
 fn code_frame(height: Option<f32>, fill: bool, in_row: bool, cx: &App) -> Div {
     div()
@@ -466,7 +472,7 @@ impl PluginPanel {
                 segmented(cx)
                     .children(options.iter().enumerate().map(|(i, o)| {
                         let (id, value) = (id.clone(), o.id.clone());
-                        segment(ElementId::NamedInteger(key.clone(), i as u64), o.label.clone(), chosen == Some(&o.id), cx).on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
+                        reachable(segment(ElementId::NamedInteger(key.clone(), i as u64), o.label.clone(), chosen == Some(&o.id), cx), cx.theme().ring).on_click(cx.listener(move |this, _, window, cx| this.choose(&id, value.clone(), window, cx)))
                     }))
                     .into_any_element()
             }
@@ -603,8 +609,11 @@ impl PluginPanel {
         } else {
             (Variant::Secondary, theme.foreground)
         };
+        // The ring's color does not show on the accent.
+        let outline = if *primary { theme.foreground } else { theme.ring };
         button(ElementId::Name(key), "", variant, true, cx)
             .when(disabled(n), |b| b.opacity(0.5))
+            .when(!disabled(n), |b| reachable(b, outline))
             .when_some(name.as_deref().and_then(|n| icon(n, 15., tint)), |b, i| b.child(i))
             .when(!label.is_empty(), |b| b.child(label.clone()))
             .when(label.is_empty(), |b| b.px_2())
@@ -627,6 +636,7 @@ impl PluginPanel {
             .children(icon(if open { "chevron-down" } else { "chevron-right" }, 14., theme.muted_foreground))
             .child(div().min_w_0().truncate().child(title.to_string()))
             .on_click(cx.listener(move |this, _, window, cx| this.toggle(&id, !open, false, change, window, cx)));
+        let header = reachable(header, theme.ring);
         let body = open.then(|| v_flex().w_full().pl(px(18.)).gap_2().children(self.nodes(items, path, false, cx)));
         v_flex().w_full().flex_shrink_0().gap_1().child(header).children(body).into_any_element()
     }
@@ -710,7 +720,7 @@ impl PluginPanel {
         let Some(id) = d.id.clone() else { return el.children(children).into_any_element() };
         if d.click {
             let id = id.clone();
-            el = el.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
+            el = reachable(el, cx.theme().ring).cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.send(Event::new("click", id.clone()), window, cx);
             }));

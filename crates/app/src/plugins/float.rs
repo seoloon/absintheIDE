@@ -1,5 +1,7 @@
 //! What floats over a panel: popovers (the menus' surface) and dialogs (the modal's), drawn by the panel so they go
 //! with it. Opening and closing is the IDE's own business; the plugin hears of it only with `change`.
+use gpui_kit::base::FocusTrapElement as _;
+use super::draw::reachable;
 use std::collections::BTreeMap;
 
 use absinthe_i18n::tr;
@@ -98,8 +100,7 @@ impl PluginPanel {
         };
         let (by_cross, by_key, by_backdrop) = (close.clone(), close.clone(), close);
         let held = self.widget_open(cx);
-        let cross = div()
-            .id("plugin-dialog-close")
+        let cross = reachable(div().id("plugin-dialog-close"), cx.theme().ring)
             .size_7()
             .flex_shrink_0()
             .flex()
@@ -132,7 +133,9 @@ impl PluginPanel {
             .gap_3()
             .text_size(px(13.))
             .child(header)
-            .child(body);
+            .child(body)
+            // Tab goes round the dialog, never to the panel behind it.
+            .focus_trap("plugin-dialog", &self.float_focus);
         let backdrop = div()
             .id("plugin-dialog-backdrop")
             .w(viewport.width)
