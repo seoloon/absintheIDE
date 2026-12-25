@@ -221,35 +221,11 @@ pub(crate) fn safe_svg(text: &str) -> bool {
     text.len() <= 64 * 1024 && small_raster(text) && urls_local && !["&", "\\", "<!", "<?", "<image", "feimage", "href", "<script", "foreignobject", "style", "@import"].iter().any(|bad| t.contains(bad))
 }
 
-/// The IDE rasterizes an icon at the size it declares, or at its drawing's bounds when it declares none: it starts with
-/// `<svg` (nothing sniffed as another image) and its root has a `viewBox`, or both `width` and `height`, of 1024 px at
-/// most. Whatever cannot be read is refused.
+/// The IDE rasterizes an icon at its size: it starts with `<svg` (nothing sniffed as another image) and the renderer's
+/// own parser measures it at 1024 px at most. Guessing the size from the text missed how that parser reads it.
 fn small_raster(text: &str) -> bool {
-    static ROOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^<svg((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*/?>"#).unwrap());
-    static ATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
-    let Some(root) = ROOT.captures(text.trim_start_matches('\u{feff}').trim_start()) else { return false };
-    let number = |v: &str| v.parse::<f64>().ok().filter(|n| n.is_finite());
-    let size = |n: f64| n > 0.0 && n <= 1024.0;
-    let (mut view_box, mut absolute) = (false, 0);
-    for a in ATTR.captures_iter(&root[1]) {
-        let value = a.get(2).or(a.get(3)).map_or("", |v| v.as_str()).trim();
-        match &a[1] {
-            "width" | "height" => match value.strip_suffix('%') {
-                Some(share) if number(share).is_some_and(|n| n > 0.0 && n <= 100.0) => {}
-                None if number(value.strip_suffix("px").unwrap_or(value)).is_some_and(size) => absolute += 1,
-                _ => return false,
-            },
-            "viewBox" => {
-                let n: Vec<_> = value.split(|c: char| c.is_ascii_whitespace() || c == ',').filter(|n| !n.is_empty()).map(number).collect();
-                view_box = matches!(n[..], [Some(_), Some(_), Some(w), Some(h)] if size(w) && size(h));
-                if !view_box {
-                    return false;
-                }
-            }
-            _ => {}
-        }
-    }
-    view_box || absolute == 2
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    text.starts_with("<svg") && usvg::Tree::from_str(text, &usvg::Options::default()).is_ok_and(|t| t.size().width() <= 1024.0 && t.size().height() <= 1024.0)
 }
 
 fn debuggers(plugin: &str, text: &str) -> Vec<Debugger> {

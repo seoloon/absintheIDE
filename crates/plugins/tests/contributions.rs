@@ -156,23 +156,22 @@ fn an_icon_that_asks_for_a_huge_raster_is_dropped() {
     let manifest = format!("id=\"a.big\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\n");
     let toml = "[[language]]\nid=\"x\"\nextensions=[\"x\"]\nicon_file=\"i.svg\"\n";
     let cases = [
-        (r#"<svg viewBox="0 0 947 947"/>"#, true),
-        (r#"<svg width="128px" height="100%" viewBox="0 0 8 8"><rect width="9999"/></svg>"#, true),
-        (r#"<svg width="100000" height="100000"/>"#, false),
-        (r#"<svg a=">" width='9999'/>"#, false),
-        (r#"<svg width="900mm" height="900mm"/>"#, false),
-        (r#"<svg width="1e9"/>"#, false),
-        (r#"<svg viewBox="0 0 100000 100000"/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 947 947"/>"#, true),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" width="128px" height="100%" viewBox="0 0 8 8"><rect width="9999"/></svg>"#, true),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" width="100000" height="100000"/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" a=">" width='9999'/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" width="900mm" height="900mm"/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" width="1e9"/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100000 100000"/>"#, false),
         (r#"GIF89a<svg/>"#, false),
-        (r#"<svg width="8" height="8"/>"#, true),
-        (r#"<svg><rect width="100000" height="100000"/></svg>"#, false),
-        (r#"<svg width="8"><rect height="100000"/></svg>"#, false),
-        (r#"<svg width="100%" height="100%"/>"#, false),
-        (r#"<svg viewbox="0 0 8 8"/>"#, false),
-        ("<svg viewBox=\"0\t0\t100000\t100000\"/>", false),
-        ("<svg viewBox=\"0 0\n100000 100000\"/>", false),
-        (r#"<svg viewBox="0 0 8"/>"#, false),
-        (r#"<svg viewBox="0 0 -inf 8"/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#, true),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="100000" height="100000"/></svg>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" width="8"><rect width="8" height="100000"/></svg>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" xml:width="100000" xml:height="100000" viewBox="0 0 8 8"/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" s:width="100000" s:height="100000" viewBox="0 0 8 8"/>"#, false),
+        ("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0\t0\t100000\t100000\"/>", false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" width="1024" viewBox="0 0 1 100000"/>"#, false),
+        (r#"<svg xmlns="http://www.w3.org/2000/svg" viewbox="0 0 8 8"><rect width="100000" height="100000"/></svg>"#, false),
     ];
     for (svg, kept) in cases {
         let (d, m) = dir_with(&manifest, &[("l.toml", toml), ("i.svg", svg)]);
