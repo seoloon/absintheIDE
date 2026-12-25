@@ -194,3 +194,12 @@ pub fn settle(nodes: &[Node], kept: &mut BTreeMap<String, String>, shown: &mut B
 - [ ] **Step 5:** Guide : une section par brique avec l'exemple SDK de la spec, les limites, la règle d'ouverture (`open` ne s'applique qu'en réponse à un geste ; le donner seulement quand on le veut : une vue qui garde `.open(true)` rouvre au geste suivant).
 - [ ] **Step 6:** `cargo test -j 4 --workspace --no-fail-fast` → seul échec admis : `shells_start_with_the_default`. Restaurer `notes-panel/Cargo.lock`.
 - [ ] **Step 7:** `git commit -am "docs(plugins): galerie et guide du socle du toolkit"`
+
+## Mesures et vérification (release)
+
+Liste virtuelle de 10 000 lignes libres, en la faisant défiler (75 images) : médiane 2,0 ms, p90 3,0 ms, maximum
+16,4 ms. Les lignes font 4 éléments (`row`, `text`, `badge`, `button`) : à 5, les 10 000 dépassent les 50 000.
+
+Vu dans l'application, en sombre et en clair (français) : chaque brique, les points 1, 2, 4 et 5 de « Review Focus »
+(ajout de lignes, liste remontée : la position ne bouge pas), Échap, menus au clavier, un contenu de popover qui
+tente de couvrir le nom de l'extension (découpé).

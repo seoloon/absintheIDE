@@ -52,6 +52,8 @@ impl PluginPanel {
             let body = v_flex().id(ElementId::Name(element_key(path, Some(&format!("popover-body:{id}"))))).relative().flex_1().min_h_0().overflow_y_scroll().gap_2().children(self.nodes(items, path, false, cx));
             let surface = menu::Menu::panel(cx)
                 .id(ElementId::Name(element_key(path, Some(&format!("popover:{id}")))))
+                .mt_1()
+                .min_w(px(220.))
                 .max_w(px(420.))
                 .max_h(px(480.))
                 .overflow_hidden()
@@ -72,7 +74,8 @@ impl PluginPanel {
                 .key_context("AbModal")
                 .on_action(cx.listener(move |this, _: &modal::Close, window, cx| this.toggle(&name, false, true, change, window, cx)))
                 .when(self.floating_id() == Some(id.as_str()), |s| s.track_focus(&self.float_focus));
-            deferred(anchored().snap_to_window_with_margin(px(8.)).child(surface)).with_priority(10)
+            // `anchored` stands at its parent's corner: in a box of its own after the button, that is under it.
+            div().child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(surface)).with_priority(10))
         });
         v_flex().flex_shrink_0().items_start().child(button).children(content).into_any_element()
     }

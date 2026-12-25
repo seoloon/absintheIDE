@@ -9,6 +9,8 @@ struct Gallery;
 
 /// What was sent last: the next answer is only what changed.
 static PANEL: Mutex<Panel> = Mutex::new(Panel::new());
+/// Rows added to the virtual list.
+static ROWS: Mutex<usize> = Mutex::new(0);
 /// The console's lines, to build the whole view again when asked.
 static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -61,6 +63,53 @@ fn large(clicks: u32) -> Vec<Node> {
         log("console", lines.iter().map(String::as_str)),
         heading("2,500 rows"),
         table("large", ["Name", "A", "B", "C"], rows),
+    ]
+}
+
+/// What floats, folds and mixes styles. Opening and closing stays in the IDE: only the choices come here.
+fn overlays(e: &Event, extra: usize) -> Vec<Node> {
+    // Given only in the answer to what opens or closes it: a view that kept it would open it again at the next gesture.
+    let mut asked = dialog("asked", "Opened by the plugin", [text("The answer to your click opened this."), row([spacer(), button("done", "Done").primary()])]);
+    if e.is("click", "ask") {
+        asked = asked.open(true);
+    } else if e.is("click", "done") {
+        asked = asked.open(false);
+    }
+    let hits = (0..10_000 + extra).map(|i| row([text(format!("hit {i}")), badge("rs").color("accent"), button(format!("open-{i}"), "Open").ghost()]));
+    vec![
+        heading("Popover and menu"),
+        row([
+            popover("more", button("more-button", "More").icon("dots"), [select("kind", [choice("a", "First kind"), choice("b", "Second kind")]).placeholder("Kind"), input("filter").placeholder("Filter"), button("apply", "Apply").primary()]),
+            menu(
+                "file",
+                button("file-button", "File").icon("file"),
+                [
+                    entry("new", "New").icon("plus"),
+                    entry("wrap", "Wrap lines").checked(true),
+                    entry("recent", "Recent").entries([entry("one", "one.rs"), entry("two", "two.rs")]),
+                    entry("off", "Unavailable").disabled(true),
+                    separator_entry(),
+                    entry("delete", "Delete").icon("trash").danger(),
+                ],
+            ),
+        ]),
+        heading("Dialogs"),
+        row([
+            dialog("confirm", "Delete the file?", [text("This cannot be undone."), input("reason").placeholder("Why (kept while the dialog is open)")]).with_trigger(button("confirm-button", "Delete…").danger()),
+            dialog("tall", "A tall one", (0..80).map(|n| text(format!("line {n}")))).with_trigger(button("tall-button", "Tall dialog")),
+            button("ask", "Ask the plugin for one"),
+            asked,
+        ]),
+        heading("Folding"),
+        collapsible("net", "Network", [input("host").placeholder("Host"), input("port").placeholder("Port")]),
+        heading("Rich text"),
+        rich([span("3 errors").color("danger").bold().click("errors"), span(" in "), span("main.rs").mono().bg("surface"), span(", see "), span("the guide").link("https://github.com/seoloon/absintheIDE"), span(". "), span("old").strikethrough(), span(" new").italic()]).id("summary"),
+        heading("Hover and focus"),
+        div().id("watched").on_hover().on_focus().on_keys(["enter"]).p(12.).rounded(8.).border_1().border_color("border").child(text("Point at me, or click me")).into(),
+        text(format!("Last event: {} {} {}", e.event, e.id, e.item)).muted(),
+        heading("10,000 free rows"),
+        row([button("more-rows", "Add 100 rows")]),
+        virtual_list("hits", 28., hits),
     ]
 }
 
@@ -132,13 +181,17 @@ impl Guest for Gallery {
             lines.drain(..over);
             return Some(panel.append("console", added));
         }
+        if e.is("click", "more-rows") {
+            *ROWS.lock().unwrap() += 100;
+        }
         let body = match e.value("tab") {
+            "overlays" => overlays(&e, *ROWS.lock().unwrap()),
             "large" => large(clicks),
             "data" => data(),
             "free" => free(&e, clicks),
             _ => components(&e),
         };
-        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large")]);
+        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays")]);
         Some(panel.answer(view([tabs].into_iter().chain(body)), &e))
     }
 }
