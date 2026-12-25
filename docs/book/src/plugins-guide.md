@@ -859,6 +859,26 @@ view([breadcrumb("path", [choice("src", "src")]), pagination("pages", 3, 12)]);
 
 Buttons in a panel do not take the keyboard focus yet: fields do, and Enter in a field sends `submit`.
 
+### Charts
+
+`chart(kind, labels, series)` is drawn by the IDE: as wide as what holds it, in the theme's colors, numbers written as
+the user's language does, with a tooltip under the pointer. It needs `api = "^1.6"`.
+
+```rust
+chart(ChartKind::Line, ["Mon", "Tue"], [series("Passed", [12., 18.]), series("Failed", [3., 1.]).color("danger")])
+    .height(160.)
+    .description("Test results of the week");
+```
+
+| Kind | Series |
+|---|---|
+| `Line`, `Area` | 1 to 5 |
+| `Bar`, `Pie`, `Donut` | 1 |
+
+Every series has one value per label. 500 labels at most, finite values within ±1e15, none below zero on a pie or a
+donut, `height` from 80 to 600 pixels (200 by default). A view that breaks one of these is refused. A chart takes no
+event, and cannot be in a virtual list's row. `description` is what screen readers say (the series' names otherwise).
+
 ### Popovers, menus, dialogs and folding
 
 Opening, closing and folding happen in the IDE, without a call to your code; set `change: true` to be told.

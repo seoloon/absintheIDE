@@ -183,6 +183,30 @@ fn composed(e: &Event) -> Vec<Node> {
     ]
 }
 
+/// Data drawn by the IDE: it follows the panel's width, the theme and the language.
+fn charts() -> Vec<Node> {
+    let days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+    let two = || [series("Passed", [12., 18., 9., 22.5, 17.]), series("Failed", [3., 1., 6., 0., 2.]).color("danger")];
+    vec![
+        heading("Lines"),
+        chart(ChartKind::Line, days, two()),
+        heading("Areas"),
+        chart(ChartKind::Area, days, two()).height(160.),
+        heading("Bars, below zero and with a label twice"),
+        chart(ChartKind::Bar, ["a", "b", "a", "c"], [series("Change", [5., -3., 8., 1.5])]),
+        heading("Pie and donut"),
+        row([
+            chart(ChartKind::Pie, ["Rust", "TypeScript", "CSS"], [series("Lines", [70., 22., 8.])]),
+            chart(ChartKind::Donut, ["Rust", "TypeScript", "CSS"], [series("Lines", [70., 22., 8.])]),
+        ]),
+        heading("500 points"),
+        chart(ChartKind::Line, (0..500).map(|i| i.to_string()), [series("Wave", (0..500).map(|i| (f64::from(i) / 20.).sin() * 100.))]),
+        heading("Nothing to draw"),
+        chart(ChartKind::Line, Vec::<String>::new(), [series("Empty", [])]).height(80.),
+        chart(ChartKind::Pie, ["a"], [series("Zero", [0.])]).height(80.),
+    ]
+}
+
 /// Free layout: boxes styled as in GPUI, and a canvas.
 fn free(e: &Event, clicks: u32) -> Vec<Node> {
     let card = |id: &str, label: &str| {
@@ -255,6 +279,7 @@ impl Guest for Gallery {
             *ROWS.lock().unwrap() += 100;
         }
         let body = match e.value("tab") {
+            "charts" => charts(),
             "composed" => composed(&e),
             "fields" => fields(&e),
             "overlays" => overlays(&e, *ROWS.lock().unwrap()),
@@ -263,7 +288,7 @@ impl Guest for Gallery {
             "free" => free(&e, clicks),
             _ => components(&e),
         };
-        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays"), choice("fields", "Fields"), choice("composed", "Composed")]);
+        let tabs = tabs("tab", [choice("components", "Components"), choice("data", "Data"), choice("free", "Free layout"), choice("large", "Large"), choice("overlays", "Overlays"), choice("fields", "Fields"), choice("composed", "Composed"), choice("charts", "Charts")]);
         Some(panel.answer(view([tabs].into_iter().chain(body)), &e))
     }
 }
