@@ -68,7 +68,7 @@ fn an_icon_file_that_reaches_outside_itself_is_dropped() {
     let manifest = format!("id=\"a.ico\"\n{HEAD}[contributes]\nlanguages=\"l.toml\"\n");
     let toml = |f: &str| format!("[[language]]\nid=\"x\"\nextensions=[\"x\"]\nicon_file=\"{f}\"\n");
     let files: [(&str, &str); 6] = [
-        ("good.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><path fill=\"url(#g)\" d=\"M0 0\"/></svg>"),
+        ("good.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><path fill=\"url(#g)\" d=\"M0 0\"/></svg>"),
         ("img.svg", "<svg><image href=\"\\\\\\\\host\\\\share\\\\a.png\"/></svg>"),
         ("url.svg", "<svg><rect fill=\"url(file:///c:/x)\"/></svg>"),
         ("esc.svg", "<svg><rect fill=\"u&#114;l(file:///c:/x)\"/></svg>"),
@@ -164,6 +164,15 @@ fn an_icon_that_asks_for_a_huge_raster_is_dropped() {
         (r#"<svg width="1e9"/>"#, false),
         (r#"<svg viewBox="0 0 100000 100000"/>"#, false),
         (r#"GIF89a<svg/>"#, false),
+        (r#"<svg width="8" height="8"/>"#, true),
+        (r#"<svg><rect width="100000" height="100000"/></svg>"#, false),
+        (r#"<svg width="8"><rect height="100000"/></svg>"#, false),
+        (r#"<svg width="100%" height="100%"/>"#, false),
+        (r#"<svg viewbox="0 0 8 8"/>"#, false),
+        ("<svg viewBox=\"0\t0\t100000\t100000\"/>", false),
+        ("<svg viewBox=\"0 0\n100000 100000\"/>", false),
+        (r#"<svg viewBox="0 0 8"/>"#, false),
+        (r#"<svg viewBox="0 0 -inf 8"/>"#, false),
     ];
     for (svg, kept) in cases {
         let (d, m) = dir_with(&manifest, &[("l.toml", toml), ("i.svg", svg)]);

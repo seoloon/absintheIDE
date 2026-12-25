@@ -101,7 +101,7 @@ fn the_index_carries_the_logo_and_the_readme() {
     std::fs::write(dir.join("absinthe-plugin.toml"), "id=\"a.b\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.1\"\nicon=\"icon.svg\"\n").unwrap();
     let out = root.path().join("a.absplugin");
     assert!(pack(&dir, &out).is_err(), "a declared logo that is missing");
-    std::fs::write(dir.join("icon.svg"), "<svg/>").unwrap();
+    std::fs::write(dir.join("icon.svg"), r#"<svg viewBox="0 0 8 8"/>"#).unwrap();
     std::fs::write(dir.join("README.md"), "# Hello").unwrap();
     pack(&dir, &out).unwrap();
     let mut all = Index::default();
