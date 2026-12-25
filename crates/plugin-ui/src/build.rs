@@ -78,7 +78,7 @@ pub fn markdown(text: impl Into<String>) -> Node {
     Node::Markdown { text: text.into() }
 }
 pub fn input(id: impl Into<String>) -> Node {
-    Node::Input { id: id.into(), value: None, placeholder: None, lines: None, fill: false, change: false }
+    Node::Input { id: id.into(), value: None, placeholder: None, lines: None, fill: false, change: false, secret: false, error: None }
 }
 pub fn button(id: impl Into<String>, label: impl Into<String>) -> Node {
     Node::Button { id: id.into(), label: label.into(), primary: false, danger: false, ghost: false, disabled: false, icon: None, tooltip: None }
@@ -96,7 +96,7 @@ pub fn radio(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -
     Node::Radio { id: id.into(), options: options.into_iter().collect(), selected: None }
 }
 pub fn select(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -> Node {
-    Node::Select { id: id.into(), options: options.into_iter().collect(), selected: None, placeholder: None }
+    Node::Select { id: id.into(), options: options.into_iter().collect(), selected: None, placeholder: None, error: None }
 }
 pub fn tabs(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -> Node {
     Node::Tabs { id: id.into(), options: options.into_iter().collect(), selected: None }
@@ -245,6 +245,18 @@ pub fn rich(spans: impl IntoIterator<Item = Span>) -> Node {
 pub fn virtual_list(id: impl Into<String>, row_height: f32, rows: impl IntoIterator<Item = Node>) -> Node {
     Node::Virtual { id: id.into(), row_height, rows: rows.into_iter().collect(), fill: false }
 }
+pub fn number(id: impl Into<String>) -> Node {
+    Node::Number { id: id.into(), value: None, min: None, max: None, step: None, placeholder: None, error: None }
+}
+pub fn date(id: impl Into<String>) -> Node {
+    Node::Date { id: id.into(), value: None, min: None, max: None, placeholder: None, error: None }
+}
+pub fn color(id: impl Into<String>) -> Node {
+    Node::Color { id: id.into(), value: None, error: None }
+}
+pub fn combobox(id: impl Into<String>, options: impl IntoIterator<Item = Choice>) -> Node {
+    Node::Combobox { id: id.into(), options: options.into_iter().collect(), selected: None, placeholder: None, error: None }
+}
 pub fn spacer() -> Node {
     Node::Spacer
 }
@@ -267,13 +279,13 @@ impl Node {
         self
     }
     pub fn value(mut self, v: impl Into<String>) -> Self {
-        if let Node::Input { value, .. } = &mut self {
+        if let Node::Input { value, .. } | Node::Number { value, .. } | Node::Date { value, .. } | Node::Color { value, .. } = &mut self {
             *value = Some(v.into());
         }
         self
     }
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        if let Node::Input { placeholder, .. } | Node::Select { placeholder, .. } = &mut self {
+        if let Node::Input { placeholder, .. } | Node::Select { placeholder, .. } | Node::Number { placeholder, .. } | Node::Date { placeholder, .. } | Node::Combobox { placeholder, .. } = &mut self {
             *placeholder = Some(text.into());
         }
         self
@@ -359,7 +371,7 @@ impl Node {
         self
     }
     pub fn selected(mut self, id: impl Into<String>) -> Self {
-        if let Node::Radio { selected, .. } | Node::Select { selected, .. } | Node::Tabs { selected, .. } | Node::List { selected, .. } | Node::Table { selected, .. } | Node::Tree { selected, .. } = &mut self {
+        if let Node::Radio { selected, .. } | Node::Select { selected, .. } | Node::Tabs { selected, .. } | Node::List { selected, .. } | Node::Table { selected, .. } | Node::Tree { selected, .. } | Node::Combobox { selected, .. } = &mut self {
             *selected = Some(id.into());
         }
         self
@@ -389,10 +401,38 @@ impl Node {
         }
         self
     }
-    /// A step of a slider.
+    /// A step of a slider or of a number.
     pub fn step(mut self, s: f32) -> Self {
-        if let Node::Slider { step, .. } = &mut self {
+        if let Node::Slider { step, .. } | Node::Number { step, .. } = &mut self {
             *step = Some(s);
+        }
+        self
+    }
+    /// Hides what is typed in an input, and keeps it off the disk.
+    pub fn secret(mut self) -> Self {
+        if let Node::Input { secret, .. } = &mut self {
+            *secret = true;
+        }
+        self
+    }
+    /// The message under a field.
+    pub fn error(mut self, text: impl Into<String>) -> Self {
+        if let Node::Input { error, .. } | Node::Select { error, .. } | Node::Number { error, .. } | Node::Date { error, .. } | Node::Color { error, .. } | Node::Combobox { error, .. } = &mut self {
+            *error = Some(text.into());
+        }
+        self
+    }
+    /// The lowest of a number or a date.
+    pub fn min(mut self, bound: impl Into<Bound>) -> Self {
+        if let Node::Number { min, .. } | Node::Date { min, .. } = &mut self {
+            *min = Some(bound.into());
+        }
+        self
+    }
+    /// The highest of a number or a date.
+    pub fn max(mut self, bound: impl Into<Bound>) -> Self {
+        if let Node::Number { max, .. } | Node::Date { max, .. } = &mut self {
+            *max = Some(bound.into());
         }
         self
     }

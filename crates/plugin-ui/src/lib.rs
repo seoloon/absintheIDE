@@ -76,6 +76,13 @@ pub enum Node {
         fill: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         change: bool,
+        /// Typed hidden, never written by the IDE, sent with `click` and `submit` only. One line, no `value` but `""`
+        /// (which empties it), no `change`, an `id` of its own.
+        #[serde(default, skip_serializing_if = "is_false")]
+        secret: bool,
+        /// Shown under the field, which turns red.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     /// An `icon` (a Tabler icon's name) without a `label` makes an icon button.
     Button {
@@ -106,6 +113,8 @@ pub enum Node {
         selected: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     /// The tab bar only: the plugin draws what the chosen tab shows.
     Tabs { id: String, options: Vec<Choice>, #[serde(default, skip_serializing_if = "Option::is_none")] selected: Option<String> },
@@ -218,6 +227,55 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "is_false")]
         fill: bool,
     },
+    /// A number, as text with a `.`; kept within `min` and `max` once typed. Sends `change`, as the three below.
+    Number {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<Bound>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<Bound>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placeholder: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// A day, `YYYY-MM-DD`, chosen in a calendar.
+    Date {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<Bound>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<Bound>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placeholder: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// A color, `#rrggbb`.
+    Color {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// A drop-down list that is searched by typing.
+    Combobox {
+        id: String,
+        options: Vec<Choice>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selected: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placeholder: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// Takes the space left in a row or a column.
     Spacer,
     Separator,
@@ -262,7 +320,124 @@ pub struct Div {
     pub items: Vec<Node>,
 }
 
+/// The `min` or `max` of a number (a number) or of a date (`YYYY-MM-DD`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(untagged)]
+pub enum Bound {
+    Number(f64),
+    Date(String),
+}
+
+impl From<f64> for Bound {
+    fn from(v: f64) -> Self {
+        Bound::Number(v)
+    }
+}
+
+impl From<&str> for Bound {
+    fn from(v: &str) -> Self {
+        Bound::Date(v.into())
+    }
+}
+
+/// Where the IDE keeps an element's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keep {
+    /// Across restarts.
+    Disk,
+    /// While the panel is there.
+    Memory,
+    /// In memory, apart from the other states, and sent only when the user clicks or submits.
+    Secret,
+}
+
 impl Node {
+    /// The `id` it carries, whatever the element.
+    pub fn ident(&self) -> Option<&str> {
+        match self {
+            Node::Div(d) => d.id.as_deref(),
+            Node::Rich { id, .. } => id.as_deref(),
+            Node::Input { id, .. }
+            | Node::Button { id, .. }
+            | Node::Checkbox { id, .. }
+            | Node::Switch { id, .. }
+            | Node::Radio { id, .. }
+            | Node::Select { id, .. }
+            | Node::Tabs { id, .. }
+            | Node::Slider { id, .. }
+            | Node::List { id, .. }
+            | Node::Table { id, .. }
+            | Node::Tree { id, .. }
+            | Node::Log { id, .. }
+            | Node::Split { id, .. }
+            | Node::Canvas { id, .. }
+            | Node::Popover { id, .. }
+            | Node::Menu { id, .. }
+            | Node::Dialog { id, .. }
+            | Node::Collapsible { id, .. }
+            | Node::Virtual { id, .. }
+            | Node::Number { id, .. }
+            | Node::Date { id, .. }
+            | Node::Color { id, .. }
+            | Node::Combobox { id, .. } => Some(id),
+            Node::Heading { .. }
+            | Node::Text { .. }
+            | Node::Code { .. }
+            | Node::Markdown { .. }
+            | Node::Progress { .. }
+            | Node::Badge { .. }
+            | Node::Icon { .. }
+            | Node::Image { .. }
+            | Node::Row { .. }
+            | Node::Column { .. }
+            | Node::Spacer
+            | Node::Separator => None,
+        }
+    }
+
+    /// Its state's `id` and place. Every element is named: a new one does not compile until it has its place.
+    pub fn keeps(&self) -> Option<(&str, Keep)> {
+        match self {
+            Node::Popover { id, .. } | Node::Dialog { id, .. } => Some((id, Keep::Memory)),
+            Node::Input { id, secret: true, .. } => Some((id, Keep::Secret)),
+            Node::Input { id, secret: false, .. }
+            | Node::Checkbox { id, .. }
+            | Node::Switch { id, .. }
+            | Node::Radio { id, .. }
+            | Node::Select { id, .. }
+            | Node::Tabs { id, .. }
+            | Node::Slider { id, .. }
+            | Node::List { id, .. }
+            | Node::Table { id, .. }
+            | Node::Tree { id, .. }
+            | Node::Collapsible { id, .. }
+            | Node::Number { id, .. }
+            | Node::Date { id, .. }
+            | Node::Color { id, .. }
+            | Node::Combobox { id, .. } => Some((id, Keep::Disk)),
+            Node::Div(_)
+            | Node::Heading { .. }
+            | Node::Text { .. }
+            | Node::Code { .. }
+            | Node::Markdown { .. }
+            | Node::Button { .. }
+            | Node::Log { .. }
+            | Node::Progress { .. }
+            | Node::Badge { .. }
+            | Node::Icon { .. }
+            | Node::Image { .. }
+            | Node::Split { .. }
+            | Node::Canvas { .. }
+            | Node::Row { .. }
+            | Node::Column { .. }
+            | Node::Menu { .. }
+            | Node::Rich { .. }
+            | Node::Virtual { .. }
+            | Node::Spacer
+            | Node::Separator => None,
+        }
+    }
+
     /// The elements it holds, in the order a patch's `at` counts them: `rows` of a virtual list. A `trigger` is a button,
     /// part of its element, not one of these.
     pub fn items(&self) -> &[Node] {
@@ -458,6 +633,26 @@ mod tests {
             div().id("h").on_hover().on_focus().into(),
         ]);
         assert_eq!(serde_json::from_str::<View>(&built.to_json()).unwrap(), built);
+    }
+
+    #[test]
+    fn the_fields_are_read_back() {
+        let built = view([
+            input("token").secret().error("Refused"),
+            number("port").min(1.).max(65535.).step(1.).value("80"),
+            date("since").min("2026-01-01").value("2026-12-25"),
+            color("accent").value("#ff8800"),
+            combobox("branch", [choice("main", "main")]).selected("main").placeholder("Branch"),
+        ]);
+        assert_eq!(serde_json::from_str::<View>(&built.to_json()).unwrap(), built);
+    }
+
+    #[test]
+    fn each_state_has_its_place() {
+        assert!(matches!(input("a").keeps(), Some(("a", Keep::Disk))));
+        assert!(matches!(input("a").secret().keeps(), Some(("a", Keep::Secret))));
+        assert!(matches!(dialog("d", "t", []).keeps(), Some(("d", Keep::Memory))));
+        assert!(button("b", "").keeps().is_none() && button("b", "").ident() == Some("b"));
     }
 
     #[test]

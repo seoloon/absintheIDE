@@ -188,14 +188,15 @@ pub fn trim_logs(view: &mut View) {
 /// The state a node gives its component, as the IDE keeps it.
 pub fn given(node: &Node) -> Option<(&str, String)> {
     Some(match node {
-        Node::Input { id, value: Some(v), .. } => (id, v.clone()),
+        Node::Input { id, value: Some(v), .. } | Node::Number { id, value: Some(v), .. } | Node::Date { id, value: Some(v), .. } | Node::Color { id, value: Some(v), .. } => (id, v.clone()),
         Node::Checkbox { id, checked: Some(v), .. } | Node::Switch { id, checked: Some(v), .. } => (id, v.to_string()),
         Node::Radio { id, selected: Some(v), .. }
         | Node::Select { id, selected: Some(v), .. }
         | Node::Tabs { id, selected: Some(v), .. }
         | Node::List { id, selected: Some(v), .. }
         | Node::Table { id, selected: Some(v), .. }
-        | Node::Tree { id, selected: Some(v), .. } => (id, v.clone()),
+        | Node::Tree { id, selected: Some(v), .. }
+        | Node::Combobox { id, selected: Some(v), .. } => (id, v.clone()),
         Node::Popover { id, open: Some(v), .. } | Node::Dialog { id, open: Some(v), .. } | Node::Collapsible { id, open: Some(v), .. } => (id, v.to_string()),
         Node::Slider { id, value: Some(v), .. } => (id, v.to_string()),
         _ => return None,
@@ -483,6 +484,15 @@ mod tests {
         let (mut panel, mut held) = (Panel::new(), View::default());
         receive(&mut held, &panel.update(shown(0, false)));
         assert_eq!(receive(&mut held, &panel.update(shown(1, false))), 1);
+    }
+
+    #[test]
+    fn a_secret_cleared_again_is_sent_again() {
+        let mut panel = Panel::new();
+        let shown = || view([input("t").secret().value(""), text("x".repeat(500))]);
+        panel.answer(shown(), &event("open", &[]));
+        let sent = panel.answer(shown(), &event("change", &[]));
+        assert!(sent.contains(r#""op":"replace""#), "{sent}");
     }
 
     #[test]
