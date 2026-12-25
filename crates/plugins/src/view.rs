@@ -516,8 +516,9 @@ pub fn walk<'a>(nodes: &'a [Node], each: &mut impl FnMut(&'a Node)) {
 /// else a slow answer would take the text back, and the cursor with it.
 pub fn keep_newer(queue: &VecDeque<Event>, before: &BTreeMap<String, String>, kept: &mut BTreeMap<String, String>) {
     for e in queue.iter().filter(|e| e.name == "change") {
-        if let Some(value) = before.get(&e.id) {
-            kept.insert(e.id.clone(), value.clone());
+        // Only what `settle` left there: a field that became secret is gone from `kept`, and must not come back to disk.
+        if let (Some(value), Some(slot)) = (before.get(&e.id), kept.get_mut(&e.id)) {
+            slot.clone_from(value);
         }
     }
 }
@@ -570,6 +571,10 @@ mod tests {
         let mut kept = map(&[("typed", "ab"), ("other", "given")]);
         super::keep_newer(&queue, &before, &mut kept);
         assert_eq!(kept, map(&[("typed", "abc"), ("other", "given")]));
+        // A field that became secret meanwhile: `settle` dropped its text, and it stays dropped.
+        let mut kept = BTreeMap::new();
+        super::keep_newer(&queue, &before, &mut kept);
+        assert!(kept.is_empty(), "{kept:?}");
     }
 
     #[test]
