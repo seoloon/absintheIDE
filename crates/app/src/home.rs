@@ -121,13 +121,13 @@ impl Home {
     }
 
     fn read_stacks(&mut self, cx: &mut Context<Self>) {
-        let (fs, paths) = (self.shell.fs.clone(), self.recent.iter().map(|r| r.path.clone()).collect::<Vec<_>>());
+        let (shell, paths) = (self.shell.clone(), self.recent.iter().map(|r| r.path.clone()).collect::<Vec<_>>());
         let reading = self.shell.spawn(async move {
             let mut out = HashMap::new();
             for path in paths {
                 let root = PathBuf::from(&path);
                 if root.is_dir() {
-                    let p = absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await;
+                    let p = shell.detect_profile(root).await;
                     out.insert(path, p.technologies.into_iter().filter(|t| t.id != "compose").take(2).map(|t| t.label).collect());
                 }
             }
@@ -149,14 +149,14 @@ impl Home {
     fn detect(&mut self, cx: &mut Context<Self>) {
         self.found = None;
         let Some(path) = self.selected.clone() else { return };
-        let fs = self.shell.fs.clone();
+        let shell = self.shell.clone();
         let reading = self.shell.spawn(async move {
             let root = PathBuf::from(path);
             if !root.is_dir() {
                 return None;
             }
             let t = Instant::now();
-            let profile = absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await;
+            let profile = shell.detect_profile(root).await;
             let ms = t.elapsed().as_millis();
             let docker_running = if profile.services.is_empty() { None } else { Some(matches!(absinthe_docker::detect::detect(&crate::workbench::docker_env()).await, absinthe_docker::DockerState::Running { .. })) };
             Some(Found { profile, ms, docker_running })
@@ -526,7 +526,7 @@ impl Home {
         let t = style::tokens(cx);
         let p = &found.profile;
         let muted = theme.muted_foreground;
-        let pm = p.package_managers.iter().find(|m| !matches!(m.kind, absinthe_project::detect::PmKind::Cargo)).or(p.package_managers.first()).map(|m| m.kind.name());
+        let pm = p.package_managers.iter().find(|m| !matches!(m.kind, absinthe_project::detect::PmKind::Cargo)).or(p.package_managers.first()).map(|m| m.name.as_str());
         let stack: Vec<_> = p.technologies.iter().filter(|t| t.id != "compose").collect();
         let rows: Vec<String> = stack
             .chunks(2)

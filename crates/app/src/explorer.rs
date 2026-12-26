@@ -638,7 +638,7 @@ impl Explorer {
             let summary = p.technologies.iter().map(|t| t.version.as_ref().map_or_else(|| t.label.clone(), |v| format!("{} {v}", t.label))).collect::<Vec<_>>().join(" · ");
             let managers = p.package_managers.iter().map(|m| {
                 let at = if m.dir.is_empty() { tr!("detectedProject.root").to_string() } else { m.dir.clone() };
-                h_flex().gap_2().child(m.kind.name()).child(muted(m.lockfile.as_ref().map_or(at.clone(), |l| format!("{at} · {l}")))).into_any_element()
+                h_flex().gap_2().child(m.name.clone()).child(muted(m.lockfile.as_ref().map_or(at.clone(), |l| format!("{at} · {l}")))).into_any_element()
             });
             let services = p.services.iter().map(|s| h_flex().gap_2().child(s.name.clone()).child(muted(s.image.clone().unwrap_or_else(|| tr!("detectedProject.built_locally").into()))).into_any_element());
             let scripts = p.scripts.iter().map(|s| {
@@ -808,7 +808,8 @@ fn chips(profile: Option<&ProjectProfile>, t: &style::Tokens, theme: &gpui_kit::
             (Some(v), _) => format!("{} {v}", tech.label),
             (None, _) => tech.label.clone(),
         };
-        let color: Hsla = match tech.id.as_str() {
+        let declared = tech.color.as_deref().and_then(|c| gpui::Rgba::try_from(c).ok());
+        let color: Hsla = declared.map(Hsla::from).unwrap_or_else(|| match tech.id.as_str() {
             "rust" => rgb(0xf97316).into(),
             "tauri" => rgb(0xfacc15).into(),
             "next" => theme.foreground,
@@ -816,11 +817,11 @@ fn chips(profile: Option<&ProjectProfile>, t: &style::Tokens, theme: &gpui_kit::
             "python" => rgb(0x3b82f6).into(),
             "compose" => rgb(0x1d63ed).into(),
             _ => t.syntax_type,
-        };
+        });
         out.push((label, color, tech.id.clone()));
     }
     for m in &profile.package_managers {
-        let kind = serde_json::to_value(m.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+        let kind = m.name.clone();
         if kind != "cargo" && m.dir.is_empty() && !out.iter().any(|c| c.2 == kind) {
             out.push((kind.clone(), theme.muted_foreground, kind));
         }

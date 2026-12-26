@@ -638,6 +638,16 @@ impl Shell {
     }
 
     /// Runs `fut` on the core's runtime (its file access is tokio's); awaiting the result works from any executor.
+    /// The project at `root`: the built-in detectors and the stacks of the plugins active there. The only call of
+    /// `detect` in the app. The plugins are read when the future runs, not when it is made.
+    pub fn detect_profile(self: &Arc<Self>, root: PathBuf) -> impl std::future::Future<Output = absinthe_project::detect::ProjectProfile> + Send + use<> {
+        let shell = self.clone();
+        async move {
+            let plugins = shell.plugins_merged(Some(&root));
+            absinthe_project::detect::detect(shell.fs.as_ref(), &root, &plugins.stacks).await
+        }
+    }
+
     pub fn spawn<T: Send + 'static, F: std::future::Future<Output = T> + Send + 'static>(&self, fut: F) -> impl std::future::Future<Output = Option<T>> + use<T, F> {
         let handle = self.rt.spawn(fut);
         async move { handle.await.ok() }
@@ -846,8 +856,7 @@ impl Project {
 
     /// What the project is made of (technologies, scripts…): the « Projet détecté » block and the run configuration.
     pub fn detect(&self) -> impl std::future::Future<Output = Option<absinthe_project::detect::ProjectProfile>> + use<> {
-        let (fs, root) = (self.shell.fs.clone(), self.root.clone());
-        self.shell.spawn(async move { absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await })
+        self.shell.spawn(self.shell.detect_profile(self.root.clone()))
     }
 
     /// `.absinthe/run.toml`'s configurations (`project_profile`'s `runs`), a name written twice listed once.
@@ -1015,11 +1024,12 @@ impl Project {
     /// The project's dependencies (`deps_list`, no network): refused in restricted mode (listing runs the managers).
     pub fn deps_list(&self) -> impl std::future::Future<Output = Result<Vec<absinthe_project::deps::Section>, String>> + use<> {
         let (fs, root, trusted) = (self.shell.fs.clone(), self.root.clone(), self.is_trusted());
+        let detecting = self.shell.detect_profile(self.root.clone());
         let listing = self.shell.spawn(async move {
             if !trusted {
                 return Err(absinthe_i18n::tr!("projectStore.trust_the_project_to_run").to_string());
             }
-            let profile = absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await;
+            let profile = detecting.await;
             Ok(absinthe_project::deps::list(fs.as_ref(), &root, &profile).await)
         });
         async move { listing.await.unwrap_or_else(|| Err("cancelled".into())) }

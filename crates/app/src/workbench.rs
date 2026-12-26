@@ -480,6 +480,8 @@ pub struct Workbench {
     _palette: Option<Subscription>,
     /// The plugins' link to this window: their panels, their notices.
     plugins: plugins::WindowPlugins,
+    /// The plugins' state the profile was read with: a change of theirs reads it again.
+    stack_generation: u64,
     /// Opened for a moved tab: its layout is not the project's to save.
     moved_window: bool,
 }
@@ -629,7 +631,8 @@ impl Workbench {
                 }
             })
         });
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh, inbox: Default::default() };
+        let stack_generation = project.shell().plugins_generation();
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), stack_generation, git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh, inbox: Default::default() };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -712,8 +715,13 @@ impl Workbench {
         if let Some(explorer) = self.explorer.borrow().as_ref().and_then(|(_, e)| e.upgrade()) {
             explorer.update(cx, |e, cx| e.files_changed(&batch, cx));
         }
-        if batch.iter().any(|p| crate::shell::is_manifest(p)) {
+        let manifests = batch.iter().any(|p| crate::shell::is_manifest(p));
+        let stacks = self.project.shell().plugins_merged(Some(&self.project.root));
+        let found = self.profile.read(cx).clone().unwrap_or_default();
+        if manifests || batch.iter().any(|p| absinthe_project::detect::stack::concerns(&stacks.stacks, &found, p)) {
             detect(&self.project, &self.profile, cx);
+        }
+        if manifests {
             self.read_runs(cx);
         }
         if batch.iter().any(|p| crate::shell::is_dep_file(p))
@@ -1970,6 +1978,10 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::windows::remember_bounds(window, cx);
         self.plugin_watch(window, cx);
+        let generation = self.project.shell().plugins_generation();
+        if std::mem::replace(&mut self.stack_generation, generation) != generation {
+            detect(&self.project, &self.profile, cx);
+        }
         let bar = self.title_row(window, cx);
         v_flex()
             .key_context("Workbench")

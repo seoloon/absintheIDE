@@ -1928,6 +1928,28 @@ mod tests {
         assert!(!super::may_run(t.path(), t.path(), "a.b", &server));
     }
 
+    #[test]
+    fn detect_profile_lists_the_stacks_of_the_project_s_plugins() {
+        let (t, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(project.path().join("a.lua"), "").unwrap();
+        let dir = t.path().join("lua");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("absinthe-plugin.toml"), "id=\"a.lua\"\nname=\"n\"\nversion=\"1.0.0\"\npublisher=\"p\"\napi=\"^1.9\"\n[contributes]\nlanguages=\"l.toml\"\n").unwrap();
+        std::fs::write(dir.join("l.toml"), "[[stack]]\nid=\"lua\"\nlabel=\"Lua\"\nfiles=[\"*.lua\"]\n").unwrap();
+        let store = super::store_at(t.path());
+        store.install(&dir, &[], &[]).unwrap();
+        let shell = crate::shell::Shell::new(t.path().to_path_buf());
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let found = || -> Vec<String> {
+            let profile = runtime.block_on(shell.spawn(shell.detect_profile(project.path().to_path_buf()))).unwrap();
+            profile.technologies.into_iter().map(|t| t.id).collect()
+        };
+        assert_eq!(found(), ["lua"]);
+        store.set_enabled_in("a.lua", &project.path().display().to_string(), false).unwrap();
+        shell.plugins_changed(None);
+        assert!(found().is_empty(), "turned off for this project");
+    }
+
     /// Two plugins may give their server the same id, and the same program: only the one whose server was registered
     /// counts, as it declares it now.
     #[test]
