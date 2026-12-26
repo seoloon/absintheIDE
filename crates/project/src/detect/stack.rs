@@ -127,12 +127,11 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile, decls: &[StackD
                 p.package_managers.push(PackageManager { kind: PmKind::Other, name: m.name.clone(), dir, lockfile });
             }
         }
-        let mut n = 0;
-        for script in &decl.script {
+        // `n` is the declaration's: another script appearing renames none.
+        for (n, script) in decl.script.iter().enumerate() {
             for dir in dirs(s, std::slice::from_ref(&script.when)) {
                 let Some(command) = line(p, &script.run) else { continue };
                 p.scripts.push(Script { id: format!("stack:{}:{dir}:{n}", decl.id), label: script.run.join(" "), command, cwd: dir, source: ScriptSource::Stack });
-                n += 1;
             }
         }
         for tool in &decl.tool {
@@ -146,13 +145,15 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile, decls: &[StackD
     }
 }
 
-/// Whether a change of `path` can change what `decls` find. A `*.ext` file of a stack already found changes nothing.
+/// Whether a change of `path` can change what `decls` find. A `*.ext` marker of a stack already found changes nothing
+/// (a manager's or a script's own still does).
 pub fn concerns(decls: &[StackDecl], profile: &ProjectProfile, path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return false };
     decls.iter().any(|d| {
         let found = profile.technologies.iter().any(|t| t.id == d.id);
-        let patterns = d.files.iter().chain(d.package_manager.iter().flat_map(|m| m.files.iter().chain(&m.lockfiles))).chain(d.script.iter().map(|s| &s.when)).chain(d.version.iter().map(|v| &v.file));
-        patterns.into_iter().any(|p| matches(p, name) && !(found && p.starts_with('*')))
+        let marker = d.files.iter().any(|p| matches(p, name) && !(found && p.starts_with('*')));
+        let others = d.package_manager.iter().flat_map(|m| m.files.iter().chain(&m.lockfiles)).chain(d.script.iter().map(|s| &s.when)).chain(d.version.iter().map(|v| &v.file));
+        marker || others.into_iter().any(|p| matches(p, name))
     })
 }
 
@@ -262,6 +263,28 @@ mod tests {
             let p = detect(&LocalFs, &dir.path().join("p"), std::slice::from_ref(&d)).await;
             assert_eq!(p.technologies[0].version, None, "{file}");
         }
+    }
+
+    #[test]
+    fn a_new_manager_or_script_file_of_a_found_stack_is_seen() {
+        let mut d = lua();
+        d.script[0].when = "*.test".into();
+        let mut found = ProjectProfile::default();
+        found.tech("lua", "Lua", None);
+        for name in ["p/x.rockspec", "p/a.test"] {
+            assert!(concerns(std::slice::from_ref(&d), &found, Path::new(name)), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_script_keeps_its_id_when_another_appears() {
+        let mut d = lua();
+        d.script.push(ScriptDecl { when: "test.lua".into(), run: vec!["lua".into(), "test.lua".into()] });
+        let dir = project(&[("test.lua", "")]);
+        let id = |p: &ProjectProfile| p.scripts.iter().find(|s| s.label == "lua test.lua").unwrap().id.clone();
+        let before = id(&detect(&LocalFs, dir.path(), std::slice::from_ref(&d)).await);
+        std::fs::write(dir.path().join("main.lua"), "").unwrap();
+        assert_eq!(id(&detect(&LocalFs, dir.path(), std::slice::from_ref(&d)).await), before);
     }
 
     #[test]

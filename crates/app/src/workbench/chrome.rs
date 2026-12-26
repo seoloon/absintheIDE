@@ -822,9 +822,7 @@ impl Workbench {
             }
             items.push(Entry::label(tr!("runWidget.detected_scripts")));
             items.extend(others.iter().filter(|s| s.cwd.is_empty()).map(|s| entry(s, display(s))));
-            let mut folders: Vec<&str> = others.iter().map(|s| s.cwd.as_str()).filter(|c| !c.is_empty()).collect();
-            folders.dedup();
-            for f in folders {
+            for f in once(others.iter().map(|s| s.cwd.as_str()).filter(|c| !c.is_empty())) {
                 let sub = others.iter().filter(|s| s.cwd == f).map(|s| entry(s, s.label.clone())).collect();
                 items.push(Entry::submenu(f.to_string(), Some(IconName::Folder), sub));
             }
@@ -940,5 +938,19 @@ mod task_tests {
         assert_eq!(port_of("https://127.0.0.1:1420/app/x:y"), Some("1420"));
         assert_eq!(port_of("http://[::1]:3000"), Some("3000"));
         assert_eq!(port_of("http://localhost/"), None);
+    }
+}
+
+/// Each folder once, in the order first seen: the scripts of one are not always side by side.
+fn once<'a>(folders: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut seen = std::collections::HashSet::new();
+    folders.filter(|f| seen.insert(*f)).collect()
+}
+
+#[cfg(test)]
+mod folder_tests {
+    #[test]
+    fn each_folder_has_one_submenu() {
+        assert_eq!(super::once(["a", "b", "a", "b"].into_iter()), ["a", "b"]);
     }
 }

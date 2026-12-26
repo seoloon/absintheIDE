@@ -156,7 +156,7 @@ no debug adapter.
 
 ## `languages.toml` reference
 
-One file per plugin, declared by `languages = "languages.toml"`, with three kinds of tables.
+One file per plugin, declared by `languages = "languages.toml"`, with four kinds of tables.
 
 ### `[[language]]`
 
@@ -195,8 +195,13 @@ all come from it: you write no other code.
 | `init_options`, `settings` | sent as `initializationOptions` and as answers to `workspace/configuration`. `{root}` and `{root_uri}` are replaced by the server's root. |
 | `embedded` | the server knows only parts of a file (`slint! { }` in Rust): asked first for hover and go to definition. |
 
-Ignored for plugins: `install`, `module`, `package`, `restricted`. A plugin cannot make the IDE propose a command to
-run, nor start a program the IDE ships. Tell users in your `description` how to install the server, or declare it as a [tool](plugins-write.md#tools-12).
+Ignored for plugins: `install`, `module`, `package`, `restricted`. A server cannot make the IDE propose a command to
+run (only a [stack tool](#stack) can, shown and confirmed), nor start a program the IDE ships. Tell users in your `description` how to install the server, or declare it as a [tool](plugins-write.md#tools-12).
+
+### `[[stack]]`
+
+Since 1.9: what the project analysis also looks for (technology, version, package manager, scripts, tools). Only files
+are read. Every field and rule: [Writing plugins](plugins-write.md#what-you-can-contribute-without-code).
 
 ### `[[debugger]]`
 
@@ -781,7 +786,7 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`; secret inputs, `number`,
 `date`, `color`, `combobox` and `error` need `api = "^1.5"`; `chart` needs `api = "^1.6"`; `editor` and `diff` need
 `api = "^1.7"`; the panel fields, header, `context` menus and calls of [Native panels](#native-panels-18) need
-`api = "^1.8"`. The newest version is 1.8.
+`api = "^1.8"`. a `[[stack]]` needs `api = "^1.9"`. The newest version is 1.9.
 
 ### Native panels (1.8)
 
