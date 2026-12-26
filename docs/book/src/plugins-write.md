@@ -83,13 +83,43 @@ Unknown keys are refused. Command ids start with your plugin id.
     `tcp = true`; otherwise it talks on stdin / stdout), `extensions` lists the files whose breakpoints it takes. It
     never replaces `lldb`, `node` or `chrome`. The user still approves each configuration before it runs.
   - `[[server]]`: `id`, `command`, `args`, `languages`, `root_markers`. `command` must be listed in
-    `permissions.process` (a `[[server]]` or a `[[debugger]]` may say `tool = "<id>"` instead, see [Tools](#tools-12)); an `install` command is ignored (a plugin cannot make the IDE propose a command to run).
+    `permissions.process` (a `[[server]]` or a `[[debugger]]` may say `tool = "<id>"` instead, see [Tools](#tools-12)); an `install` command on a `[[server]]` is ignored (the only install command a plugin can propose is a stack tool's, below).
     Completion, hover, go to definition, diagnostics, quick fixes and **formatting** come from the server.
+  - `[[stack]]` (1.9): what the project analysis (the home screen, « Detected project » under the explorer) also looks
+    for. Only files are read; no plugin code runs, so it applies in restricted mode too.
+
+    ```toml
+    [[stack]]
+    id = "lua"                                  # a built-in id (rust, python…) wins over yours
+    label = "Lua"
+    color = "#6b7fd7"                           # optional, hex: the explorer's chip
+    files = ["*.lua", ".luarc.json", "*.rockspec"]   # one is enough
+    version = [{ file = ".lua-version", regex = "([0-9.]+)" }]   # a root file, 256 KB at most; the first group
+
+    [[stack.package_manager]]
+    name = "luarocks"
+    files = ["*.rockspec"]
+    lockfiles = ["luarocks.lock"]
+
+    [[stack.script]]
+    when = "main.lua"
+    run = ["lua", "main.lua"]                   # the program, then its arguments
+
+    [[stack.tool]]
+    program = "luarocks"
+    label = "LuaRocks"
+    install = { macos = ["brew", "install", "luarocks"] }    # windows, macos, linux
+    ```
+
+    A pattern is an exact file name or `*.ext`, looked for in the root and two folders down (dependencies and build
+    folders skipped); a manager and a script count once per folder where they are found, and the script runs there.
+    The program of `run` and of `install` must be in `permissions.process`. Each argument is passed as one word, never
+    as a line of shell. Running a script still needs a trusted project, and an install command is shown and confirmed.
   - Run and test: a command with a menu entry `when = "language:<id>"` runs a terminal command.
 - **Snippets**: the VS Code snippet file format (`prefix`, `body`, `description`). They appear in the completion list
   of the language while its prefix is typed. Tab stops work: after inserting, `$1` (or `${1:name}`, selected) is
   active, Tab goes to the next one and `$0` ends it. Variables (`$TM_FILENAME`) and mirrored stops are not supported.
-  A language, its colours, its server and its snippets are read when the app starts; a debugger is read at each launch.
+  A language, its colours, its server and its snippets are read when the app starts (a stack at each analysis); a debugger is read at each launch.
 - **Terminal commands** run in a visible terminal, in a trusted project. `${file}`, `${projectRoot}` and
   `${selection}` are each passed as one argument.
 - **Menus**: `where` is `editor`, `editor-tab`, `explorer` or `problems`; `when` is optional (`language:<id>`).

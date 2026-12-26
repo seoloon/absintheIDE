@@ -10,3 +10,24 @@ id = "lua-language-server"
 tool = "lua-language-server"   # a [[tool]] of the manifest, instead of a `command` on the PATH
 languages = ["lua"]
 root_markers = [".luarc.json", ".git"]
+
+# What the project analysis also looks for (API 1.9).
+[[stack]]
+id = "lua"
+label = "Lua"
+files = ["*.lua", ".luarc.json", "*.rockspec"]
+version = [{ file = ".lua-version", regex = "([0-9.]+)" }]
+
+[[stack.package_manager]]
+name = "luarocks"
+files = ["*.rockspec"]
+lockfiles = ["luarocks.lock"]
+
+[[stack.script]]
+when = "main.lua"
+run = ["lua", "main.lua"]
+
+[[stack.tool]]
+program = "luarocks"
+label = "LuaRocks"
+install = { macos = ["brew", "install", "luarocks"] }

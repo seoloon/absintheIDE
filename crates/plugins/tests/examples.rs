@@ -94,6 +94,7 @@ fn every_example_packs_installs_and_works() {
     let merged = merge(&installed.iter().map(|i| (&i.manifest, i.dir.as_path())).collect::<Vec<_>>());
     assert!(merged.problems.is_empty(), "{:?}", merged.problems);
     assert_eq!((merged.themes.len(), merged.commands.len(), merged.languages.len(), merged.panels.len()), (1, 5, 1, 1));
+    assert_eq!(merged.stacks.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["lua"]);
     // Its server is the tool it declares, for this system.
     assert!(merged.languages[0].item.contains("tool:seoloon.lua/lua-language-server"), "{}", merged.languages[0].item);
     let lua = installed.iter().find(|i| i.manifest.id == "seoloon.lua").unwrap();
