@@ -6,10 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
+use absinthe_project::detect::stack::{is_program, StackDecl};
 use regex::Regex;
 use serde::Serialize;
 
-use crate::manifest::{CommandDecl, Keybinding, Manifest, Menu, PanelDecl};
+use crate::manifest::{is_name, CommandDecl, Keybinding, Manifest, Menu, PanelDecl};
 
 #[derive(Serialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +26,8 @@ pub struct Merged {
     /// What each declared language gives the editor besides a server.
     pub langs: Vec<Lang>,
     pub debuggers: Vec<Debugger>,
+    /// `[[stack]]`: what project analysis also looks for.
+    pub stacks: Vec<StackDecl>,
     /// `languages.toml` texts, one per plugin, in merge order.
     pub languages: Vec<Owned<String>>,
     pub problems: Vec<Problem>,
@@ -136,6 +139,7 @@ fn read(dir: &Path, file: &str) -> Result<String, String> {
 pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
     let mut out = Merged::default();
     let mut languages = BTreeSet::<String>::new();
+    let mut seen_stacks = BTreeSet::<String>::new();
     for (m, dir) in active {
         let mut problem = |message: String| out.problems.push(Problem { plugin: m.id.clone(), message });
         let c = &m.contributes;
@@ -157,6 +161,9 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
                     warnings.into_iter().for_each(&mut problem);
                     out.langs.extend(langs(&text, dir));
                     out.debuggers.extend(debuggers(&m.id, &text));
+                    let (found, refused) = stacks(m, &text, &mut seen_stacks);
+                    out.stacks.extend(found);
+                    refused.into_iter().for_each(&mut problem);
                     out.languages.push(Owned { plugin: m.id.clone(), item: text });
                 }
                 Err(e) => problem(e),
@@ -190,6 +197,72 @@ pub fn declares_server(text: &str, id: &str, command: &str, args: &[String], env
         let set: BTreeMap<&str, &str> = s.get("env").and_then(toml::Value::as_table).into_iter().flatten().map(|(k, v)| (k.as_str(), v.as_str().unwrap_or_default())).collect();
         of("id") == Some(id) && of("command") == Some(command) && given.eq(args.iter().map(String::as_str)) && set.into_iter().eq(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
     })
+}
+
+/// An exact file name or `*.ext`: never a path.
+fn is_pattern(p: &str) -> bool {
+    let name = p.strip_prefix("*.").unwrap_or(p);
+    !name.is_empty() && name != ".." && !name.contains(['/', '\\', ':', '*', '\0'])
+}
+
+/// The `[[stack]]` entries of a `languages.toml`, one by one: a bad entry, or a bad part of one, is left out and said.
+fn stacks(m: &Manifest, text: &str, seen: &mut BTreeSet<String>) -> (Vec<StackDecl>, Vec<String>) {
+    let doc: toml::Table = toml::from_str(text).unwrap_or_default();
+    let (mut out, mut problems) = (Vec::new(), Vec::new());
+    for entry in doc.get("stack").and_then(toml::Value::as_array).into_iter().flatten() {
+        let named = entry.get("id").and_then(toml::Value::as_str).unwrap_or_default().to_string();
+        let invalid = |error: &str| tr!("rs.plugins.contributions.stack_invalid", id = named, error = error).to_string();
+        let mut stack: StackDecl = match entry.clone().try_into() {
+            Ok(s) => s,
+            Err(e) => {
+                problems.push(invalid(e.message()));
+                continue;
+            }
+        };
+        if !is_name(&stack.id) {
+            problems.push(invalid("id"));
+            continue;
+        }
+        if !seen.insert(stack.id.clone()) {
+            problems.push(tr!("rs.plugins.contributions.stack_already_provided", id = stack.id).to_string());
+            continue;
+        }
+        // Whether the part named `what` is kept; says it when not.
+        let mut keep = |ok: bool, what: &str| {
+            if !ok {
+                problems.push(invalid(what));
+            }
+            ok
+        };
+        if let Some(c) = &stack.color
+            && !keep(COLOR.is_match(c), c)
+        {
+            stack.color = None;
+        }
+        stack.files.retain(|p| keep(is_pattern(p), p));
+        stack.version.retain(|v| keep(is_pattern(&v.file) && !v.file.starts_with('*') && Regex::new(&v.regex).is_ok_and(|r| r.captures_len() > 1), &v.regex));
+        for manager in &mut stack.package_manager {
+            manager.files.retain(|p| keep(is_pattern(p), p));
+            manager.lockfiles.retain(|p| keep(is_pattern(p) && !p.starts_with('*'), p));
+        }
+        stack.script.retain(|s| keep(is_pattern(&s.when), &s.when));
+        stack.tool.retain(|t| keep(is_program(&t.program), &t.program));
+        // A command runs a program: asked for and granted, like a plugin's own commands.
+        let mut granted = |argv: &[String]| {
+            let program = argv.first().map(String::as_str).unwrap_or_default();
+            let ok = is_program(program) && m.permissions.allows_process(program);
+            if !ok {
+                problems.push(tr!("rs.plugins.contributions.stack_command_refused", command = program).to_string());
+            }
+            ok
+        };
+        stack.script.retain(|s| granted(&s.run));
+        for tool in &mut stack.tool {
+            tool.install.retain(|_, argv| granted(argv));
+        }
+        out.push(stack);
+    }
+    (out, problems)
 }
 
 fn langs(text: &str, dir: &Path) -> Vec<Lang> {

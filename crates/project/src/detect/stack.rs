@@ -77,9 +77,17 @@ fn dirs(s: &Scan<'_>, patterns: &[String]) -> Vec<String> {
     s.dirs.iter().filter(|(_, e)| e.iter().any(|e| !e.is_dir && patterns.iter().any(|p| matches(p, &e.name)))).map(|(d, _)| d.clone()).collect()
 }
 
-/// `argv` as a line for the shell, each argument one word. The program is a plain name (checked with the permissions).
+/// A program's name, looked up on the `PATH`: never a path, nothing a shell reads.
+pub fn is_program(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+}
+
+/// `argv` as a line for the shell: a plain program name, then each argument as one word.
 fn line(p: &mut ProjectProfile, argv: &[String]) -> Option<String> {
     let (program, args) = argv.split_first()?;
+    if !is_program(program) {
+        return None;
+    }
     let mut out = program.clone();
     for a in args {
         out = format!("{out} {}", word(p, "Script", a)?);
@@ -89,6 +97,10 @@ fn line(p: &mut ProjectProfile, argv: &[String]) -> Option<String> {
 
 async fn version(s: &Scan<'_>, decl: &StackDecl) -> Option<String> {
     for v in &decl.version {
+        // Only a file the scan listed at the root: no path, and no link leading out of the project.
+        if !s.dirs.iter().any(|(d, e)| d.is_empty() && e.iter().any(|e| e.name == v.file && !e.is_dir && !e.is_symlink)) {
+            continue;
+        }
         let Some(text) = s.read(&v.file).await.filter(|t| t.len() <= VERSION_MAX) else { continue };
         let found = regex::Regex::new(&v.regex).ok().and_then(|r| r.captures(&text)?.get(1).map(|m| m.as_str().to_string()));
         if found.is_some() {
@@ -229,6 +241,27 @@ mod tests {
         let p = detect(&LocalFs, dir.path(), &[with("a\nb")]).await;
         assert!(p.scripts.is_empty());
         assert_eq!(p.warnings.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_program_that_is_not_a_name_is_not_run() {
+        let dir = project(&[("main.lua", "")]);
+        for program in ["lua; calc", "$(calc)", "/bin/lua", ""] {
+            let mut d = lua();
+            d.script[0].run = vec![program.into()];
+            assert!(detect(&LocalFs, dir.path(), &[d]).await.scripts.is_empty(), "{program}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_version_comes_from_a_plain_file_of_the_root() {
+        let dir = project(&[("main.lua", ""), ("v", "1.0"), ("p/main.lua", ""), ("p/sub/v", "2.0")]);
+        let mut d = lua();
+        for file in ["../v", "sub/v"] {
+            d.version[0].file = file.into();
+            let p = detect(&LocalFs, &dir.path().join("p"), std::slice::from_ref(&d)).await;
+            assert_eq!(p.technologies[0].version, None, "{file}");
+        }
     }
 
     #[test]

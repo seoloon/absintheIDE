@@ -1,6 +1,7 @@
 //! `absinthe-plugin.toml`.
 
 use absinthe_i18n::tr;
+use absinthe_project::detect::stack::is_program;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
@@ -9,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub const MANIFEST: &str = "absinthe-plugin.toml";
 /// The version of the plugin API (`absinthe:plugin`), independent from the IDE's.
-pub const API_VERSION: Version = Version::new(1, 8, 0);
+pub const API_VERSION: Version = Version::new(1, 9, 0);
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -435,7 +436,7 @@ fn validate(m: &Manifest) -> Result<(), String> {
     if let Some(bad) = files.into_iter().find(|f| !is_inside(f)) {
         return Err(tr!("rs.plugins.manifest.path_outside_the_plugin", bad = bad));
     }
-    if let Some(bad) = m.permissions.process.iter().find(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))) {
+    if let Some(bad) = m.permissions.process.iter().find(|p| !is_program(p)) {
         return Err(tr!("rs.plugins.manifest.program_to_name_without_a", bad = bad));
     }
     if let Some(bad) = m.permissions.network.iter().find(|h| h.is_empty() || !h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')) {

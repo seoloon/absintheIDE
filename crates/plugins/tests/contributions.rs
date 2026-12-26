@@ -180,3 +180,65 @@ fn an_icon_that_asks_for_a_huge_raster_is_dropped() {
         assert_eq!(merge(&[(&m, d.path())]).langs[0].icon_svg.is_some(), kept, "{svg}");
     }
 }
+
+fn stack_plugin(id: &str, stacks: &str) -> (tempfile::TempDir, absinthe_plugins::manifest::Manifest) {
+    let manifest = format!("id=\"{id}\"\n{HEAD}[permissions]\nprocess=[\"lua\",\"brew\"]\n[contributes]\nlanguages=\"l.toml\"\n");
+    dir_with(&manifest, &[("l.toml", stacks)])
+}
+
+fn stack_merged(stacks: &str) -> absinthe_plugins::contributions::Merged {
+    let (d, m) = stack_plugin("a.lua", stacks);
+    merge(&[(&m, d.path())])
+}
+
+fn says(merged: &absinthe_plugins::contributions::Merged, what: &str) -> bool {
+    merged.problems.iter().any(|p| p.message.contains(what))
+}
+
+const STACK: &str = "[[stack]]\nid=\"lua\"\nlabel=\"Lua\"\ncolor=\"#6b7fd7\"\nfiles=[\"*.lua\",\".luarc.json\"]\nversion=[{file=\".lua-version\",regex=\"([0-9.]+)\"}]\nscript=[{when=\"main.lua\",run=[\"lua\",\"main.lua\"]}]\ntool=[{program=\"luarocks\",install={macos=[\"brew\",\"install\",\"luarocks\"]}}]\n";
+
+#[test]
+fn a_stack_is_merged() {
+    let merged = stack_merged(STACK);
+    assert!(merged.problems.is_empty(), "{:?}", merged.problems);
+    let s = &merged.stacks[0];
+    assert_eq!((merged.stacks.len(), s.script.len(), s.version.len(), s.color.as_deref()), (1, 1, 1, Some("#6b7fd7")));
+}
+
+#[test]
+fn a_stack_command_needs_its_program() {
+    for run in ["[\"evil\"]", "[]", "[\"/bin/lua\"]"] {
+        let merged = stack_merged(&format!("[[stack]]\nid=\"lua\"\nlabel=\"Lua\"\nfiles=[\"*.lua\"]\nscript=[{{when=\"main.lua\",run={run}}}]\n"));
+        assert!(merged.stacks[0].script.is_empty() && merged.problems.len() == 1, "{run}: {:?}", merged.problems);
+    }
+    let merged = stack_merged("[[stack]]\nid=\"lua\"\nlabel=\"Lua\"\nfiles=[\"*.lua\"]\nscript=[{when=\"main.lua\",run=[\"evil\"]}]\ntool=[{program=\"luarocks\",install={macos=[\"curl\",\"x\"]}}]\n");
+    assert!(merged.stacks[0].tool[0].install.is_empty());
+    assert!(says(&merged, "evil") && says(&merged, "curl"), "{:?}", merged.problems);
+}
+
+#[test]
+fn a_bad_stack_is_refused() {
+    let head = "[[stack]]\nid=\"lua\"\nlabel=\"Lua\"\nfiles=[\"*.lua\"]\n";
+    for regex in ["(", "[0-9]+"] {
+        let merged = stack_merged(&format!("{head}version=[{{file=\"v\",regex=\"{regex}\"}}]\n"));
+        assert!(merged.stacks[0].version.is_empty() && merged.problems.len() == 1, "{regex}: {:?}", merged.problems);
+    }
+    let merged = stack_merged(&format!("{head}color=\"red;}}\"\n"));
+    assert!(merged.stacks[0].color.is_none() && merged.problems.len() == 1, "{:?}", merged.problems);
+    for pattern in ["../x", "a*", "*", "a\\\\b", "C:x"] {
+        let merged = stack_merged(&format!("[[stack]]\nid=\"lua\"\nlabel=\"Lua\"\nfiles=[\"*.lua\",\"{pattern}\"]\n"));
+        assert!(merged.stacks[0].files == ["*.lua"] && merged.problems.len() == 1, "{pattern}: {:?}", merged.problems);
+    }
+    // One bad entry does not lose the others.
+    let merged = stack_merged(&format!("[[stack]]\nid=\"Lua!\"\nlabel=\"x\"\n[[stack]]\nid=\"x\"\nnope=1\n{head}"));
+    assert_eq!(merged.stacks.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["lua"]);
+    assert_eq!(merged.problems.len(), 2, "{:?}", merged.problems);
+}
+
+#[test]
+fn the_first_stack_wins() {
+    let ((d1, m1), (d2, m2)) = (stack_plugin("a.one", STACK), stack_plugin("a.two", STACK));
+    let merged = merge(&[(&m1, d1.path()), (&m2, d2.path())]);
+    assert_eq!(merged.stacks.len(), 1);
+    assert!(merged.problems.len() == 1 && merged.problems[0].plugin == "a.two", "{:?}", merged.problems);
+}
