@@ -20,7 +20,7 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
         p.tech("python", "Python", pinned.or(requires).filter(|v| !v.is_empty()));
         let uv = s.has(&dir, "uv.lock") || project.as_ref().is_some_and(|t| t.get("tool").and_then(|t| t.get("uv")).is_some());
         if uv {
-            p.package_managers.push(PackageManager { kind: PmKind::Uv, dir: dir.clone(), lockfile: s.has(&dir, "uv.lock").then(|| "uv.lock".into()) });
+            p.package_managers.push(PackageManager::new(PmKind::Uv, dir.clone(), s.has(&dir, "uv.lock").then(|| "uv.lock".into())));
             p.tool("uv");
             let scripts = project.as_ref().and_then(|t| t.get("project")?.get("scripts")?.as_table().cloned()).unwrap_or_default();
             for name in scripts.keys() {
@@ -29,7 +29,7 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
                 p.scripts.push(Script { id: format!("uv:{dir}:{name}"), label: command.clone(), command, cwd: dir.clone(), source: ScriptSource::Uv });
             }
         } else {
-            p.package_managers.push(PackageManager { kind: PmKind::Pip, dir: dir.clone(), lockfile: s.has(&dir, "requirements.txt").then(|| "requirements.txt".into()) });
+            p.package_managers.push(PackageManager::new(PmKind::Pip, dir.clone(), s.has(&dir, "requirements.txt").then(|| "requirements.txt".into())));
             p.tool("python");
         }
     }

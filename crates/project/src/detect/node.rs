@@ -149,7 +149,7 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile, all: &[(String,
             p.warnings.push(tr!("rs.project.node.several_lockfiles_scripts_use_delete", place = place, a0 = names.join(", "), chosen = chosen));
         }
         for (kind, lockfile) in kinds {
-            p.package_managers.push(PackageManager { kind, dir: dir.clone(), lockfile: lockfile.map(str::to_string) });
+            p.package_managers.push(PackageManager::new(kind, dir.clone(), lockfile.map(str::to_string)));
             p.tool(if kind == PmKind::Npm { "node" } else { kind.name() });
         }
     }

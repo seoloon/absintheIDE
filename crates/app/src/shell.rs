@@ -847,7 +847,7 @@ impl Project {
     /// What the project is made of (technologies, scripts…): the « Projet détecté » block and the run configuration.
     pub fn detect(&self) -> impl std::future::Future<Output = Option<absinthe_project::detect::ProjectProfile>> + use<> {
         let (fs, root) = (self.shell.fs.clone(), self.root.clone());
-        self.shell.spawn(async move { absinthe_project::detect::detect(fs.as_ref(), &root).await })
+        self.shell.spawn(async move { absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await })
     }
 
     /// `.absinthe/run.toml`'s configurations (`project_profile`'s `runs`), a name written twice listed once.
@@ -1019,7 +1019,7 @@ impl Project {
             if !trusted {
                 return Err(absinthe_i18n::tr!("projectStore.trust_the_project_to_run").to_string());
             }
-            let profile = absinthe_project::detect::detect(fs.as_ref(), &root).await;
+            let profile = absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await;
             Ok(absinthe_project::deps::list(fs.as_ref(), &root, &profile).await)
         });
         async move { listing.await.unwrap_or_else(|| Err("cancelled".into())) }

@@ -77,6 +77,8 @@ fn page(manager: PmKind, name: &str) -> (Option<String>, &'static str) {
         PmKind::Npm | PmKind::Pnpm | PmKind::Yarn | PmKind::Bun => (Some(format!("https://www.npmjs.com/package/{name}")), "npmjs"),
         PmKind::Uv => (Some(format!("https://pypi.org/project/{name}/")), "PyPI"),
         PmKind::Pip => (None, "PyPI"),
+        // Never listed: `deps::list` skips a declared manager.
+        PmKind::Other => (None, ""),
     }
 }
 

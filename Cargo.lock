@@ -231,6 +231,7 @@ dependencies = [
  "absinthe-i18n",
  "nucleo-matcher",
  "portable-pty",
+ "regex",
  "reqwest",
  "semver",
  "serde",

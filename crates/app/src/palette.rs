@@ -138,6 +138,7 @@ fn rank_scripts(query: &str, items: &[Script]) -> Vec<Script> {
         ScriptSource::Tauri => 2,
         ScriptSource::Uv => 3,
         ScriptSource::PackageJson => 4,
+        ScriptSource::Stack => 5,
     };
     let hits = fuzzy(query, items, |s| format!("{} {}", s.label, s.command));
     let mut turn: HashMap<(u32, u8), usize> = HashMap::new();
@@ -414,6 +415,7 @@ impl Palette {
                         ScriptSource::Tauri => "Tauri".to_string(),
                         ScriptSource::Uv => "uv".to_string(),
                         ScriptSource::PackageJson => "npm".to_string(),
+                        ScriptSource::Stack => s.id.split(':').nth(1).unwrap_or_default().to_string(),
                     };
                     let detail = [tool, s.cwd.clone()].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
                     let command = s.command.clone();

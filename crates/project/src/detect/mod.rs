@@ -6,6 +6,7 @@ use absinthe_i18n::tr;
 mod cargo;
 pub mod compose;
 pub(crate) mod node;
+pub mod stack;
 mod python;
 mod slint;
 mod tauri;
@@ -34,6 +35,8 @@ pub struct Tech {
     pub id: String,
     pub label: String,
     pub version: Option<String>,
+    /// A declared stack's own chip color.
+    pub color: Option<String>,
 }
 
 #[derive(Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,6 +49,8 @@ pub enum PmKind {
     Bun,
     Uv,
     Pip,
+    /// A declared stack's manager: only `PackageManager::name` names it.
+    Other,
 }
 
 impl PmKind {
@@ -58,6 +63,7 @@ impl PmKind {
             PmKind::Bun => "bun",
             PmKind::Uv => "uv",
             PmKind::Pip => "pip",
+            PmKind::Other => "other",
         }
     }
 }
@@ -66,8 +72,15 @@ impl PmKind {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct PackageManager {
     pub kind: PmKind,
+    pub name: String,
     pub dir: String,
     pub lockfile: Option<String>,
+}
+
+impl PackageManager {
+    pub fn new(kind: PmKind, dir: String, lockfile: Option<String>) -> Self {
+        PackageManager { kind, name: kind.name().into(), dir, lockfile }
+    }
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +90,8 @@ pub enum ScriptSource {
     Cargo,
     Tauri,
     Uv,
+    /// Declared by a stack: `stack:<stack id>:<folder>:<n>`.
+    Stack,
 }
 
 /// A task found in the manifests. `id` is stable (`npm:ui:test`, `cargo:test:absinthe-core`); `cwd` relative to the root.
@@ -187,7 +202,7 @@ impl<'a> Scan<'a> {
 impl ProjectProfile {
     pub(crate) fn tech(&mut self, id: &str, label: &str, version: Option<String>) {
         if !self.technologies.iter().any(|t| t.id == id) {
-            self.technologies.push(Tech { id: id.into(), label: label.into(), version });
+            self.technologies.push(Tech { id: id.into(), label: label.into(), version, color: None });
         }
     }
 
@@ -258,7 +273,7 @@ pub(crate) fn tool_hint(id: &str) -> ToolHint {
 
 /// What the project at `root` is made of. Only reads (through `fs`); a manifest that cannot be read or parsed is
 /// skipped, or reported in `warnings`.
-pub async fn detect(fs: &dyn Fs, root: &Path) -> ProjectProfile {
+pub async fn detect(fs: &dyn Fs, root: &Path, stacks: &[stack::StackDecl]) -> ProjectProfile {
     let scan = Scan::new(fs, root).await;
     let mut p = ProjectProfile::default();
     // Read once for the three detectors that look at `package.json`.
@@ -269,6 +284,7 @@ pub async fn detect(fs: &dyn Fs, root: &Path) -> ProjectProfile {
     slint::detect(&scan, &mut p, &packages).await;
     python::detect(&scan, &mut p).await;
     compose::detect(&scan, &mut p).await;
+    stack::detect(&scan, &mut p, stacks).await;
     if scan.has("", ".env.example") && !scan.has("", ".env") {
         p.warnings.push(tr!("rs.project.detect.env_example_without_env_copy").into());
     }
@@ -278,6 +294,7 @@ pub async fn detect(fs: &dyn Fs, root: &Path) -> ProjectProfile {
         ScriptSource::PackageJson => 1,
         ScriptSource::Uv => 2,
         ScriptSource::Cargo => 3,
+        ScriptSource::Stack => 4,
     };
     p.scripts.sort_by_key(rank);
     p
@@ -293,7 +310,7 @@ mod tests {
     }
 
     async fn profile(name: &str) -> ProjectProfile {
-        detect(&LocalFs, &fixture(name)).await
+        detect(&LocalFs, &fixture(name), &[]).await
     }
 
     fn techs(p: &ProjectProfile) -> Vec<(&str, Option<&str>)> {
@@ -328,7 +345,7 @@ mod tests {
     async fn next_pnpm() {
         let p = profile("next-pnpm").await;
         assert_eq!(techs(&p), [("next", Some("15")), ("react", None), ("tailwind", None)]);
-        assert_eq!(p.package_managers, [PackageManager { kind: PmKind::Pnpm, dir: "".into(), lockfile: Some("pnpm-lock.yaml".into()) }]);
+        assert_eq!(p.package_managers, [PackageManager::new(PmKind::Pnpm, "".into(), Some("pnpm-lock.yaml".into()))]);
         let labels: Vec<&str> = p.scripts.iter().map(|s| s.label.as_str()).collect();
         assert_eq!(labels, ["pnpm dev", "pnpm build", "pnpm start", "pnpm lint"], "in package.json's order");
         assert_eq!(script(&p, "pnpm start"), &Script { id: "npm::start".into(), label: "pnpm start".into(), command: "pnpm run start".into(), cwd: "".into(), source: ScriptSource::PackageJson });
@@ -353,7 +370,7 @@ mod tests {
     async fn uv_project() {
         let p = profile("uv-project").await;
         assert_eq!(techs(&p), [("python", Some("3.12"))]);
-        assert_eq!(p.package_managers, [PackageManager { kind: PmKind::Uv, dir: "".into(), lockfile: Some("uv.lock".into()) }]);
+        assert_eq!(p.package_managers, [PackageManager::new(PmKind::Uv, "".into(), Some("uv.lock".into()))]);
         assert_eq!(p.scripts, [Script { id: "uv::api".into(), label: "uv run api".into(), command: "uv run api".into(), cwd: "".into(), source: ScriptSource::Uv }]);
         assert_eq!(tools(&p), ["uv"]);
     }
@@ -403,7 +420,7 @@ mod tests {
         w("app/src/bin/multi/main.rs", "");
         w("app/examples/tour.rs", "");
 
-        let p = detect(&LocalFs, dir.path()).await;
+        let p = detect(&LocalFs, dir.path(), &[]).await;
         let cargo = p.cargo.unwrap();
         assert_eq!(cargo.members, ["demo-core", "demo"], "globs expanded, excluded folder and folders without Cargo.toml skipped");
         let targets: Vec<(&str, &str, &str)> = cargo.targets.iter().map(|t| (t.package.as_str(), t.kind.as_str(), t.name.as_str())).collect();
@@ -419,8 +436,8 @@ mod tests {
                 ("demo", "example", "tour"),
             ]
         );
-        assert_eq!(p.technologies, [Tech { id: "rust".into(), label: "Rust".into(), version: Some("1.91".into()) }], "the toolchain file wins");
-        assert_eq!(p.package_managers, [PackageManager { kind: PmKind::Cargo, dir: "".into(), lockfile: Some("Cargo.lock".into()) }]);
+        assert_eq!(p.technologies, [Tech { id: "rust".into(), label: "Rust".into(), version: Some("1.91".into()), color: None }], "the toolchain file wins");
+        assert_eq!(p.package_managers, [PackageManager::new(PmKind::Cargo, "".into(), Some("Cargo.lock".into()))]);
         let labels: Vec<&str> = p.scripts.iter().map(|s| s.label.as_str()).collect();
         assert_eq!(
             labels,
@@ -452,7 +469,7 @@ mod tests {
         w("package.json", r#"{ "scripts": { "dev": "vite", "build; calc": "x", "x$(calc)": "x", "fix l’erreur": "x", "a\nb": "x" } }"#);
         w("Cargo.toml", "[package]\nname = \"demo\"\n");
         w("src/bin/x$(calc).rs", "");
-        let p = detect(&LocalFs, dir.path()).await;
+        let p = detect(&LocalFs, dir.path(), &[]).await;
         let command = |id: &str| p.scripts.iter().find(|s| s.id == id).map(|s| s.command.clone()).unwrap_or_else(|| panic!("no {id}: {:#?}", p.scripts));
         assert_eq!(command("npm::dev"), "npm run dev", "a plain name stays as it is");
         for key in ["build; calc", "x$(calc)", "fix l’erreur"] {

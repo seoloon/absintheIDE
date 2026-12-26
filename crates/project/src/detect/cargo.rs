@@ -172,7 +172,7 @@ pub(super) async fn detect(s: &Scan<'_>, p: &mut ProjectProfile) {
     }
     p.tech("rust", "Rust", toolchain.or_else(|| rust_versions.into_iter().next()));
     for dir in &managers {
-        p.package_managers.push(PackageManager { kind: PmKind::Cargo, dir: dir.clone(), lockfile: s.has(dir, "Cargo.lock").then(|| "Cargo.lock".into()) });
+        p.package_managers.push(PackageManager::new(PmKind::Cargo, dir.clone(), s.has(dir, "Cargo.lock").then(|| "Cargo.lock".into())));
     }
     p.tool("cargo");
 

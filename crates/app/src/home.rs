@@ -127,7 +127,7 @@ impl Home {
             for path in paths {
                 let root = PathBuf::from(&path);
                 if root.is_dir() {
-                    let p = absinthe_project::detect::detect(fs.as_ref(), &root).await;
+                    let p = absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await;
                     out.insert(path, p.technologies.into_iter().filter(|t| t.id != "compose").take(2).map(|t| t.label).collect());
                 }
             }
@@ -156,7 +156,7 @@ impl Home {
                 return None;
             }
             let t = Instant::now();
-            let profile = absinthe_project::detect::detect(fs.as_ref(), &root).await;
+            let profile = absinthe_project::detect::detect(fs.as_ref(), &root, &[]).await;
             let ms = t.elapsed().as_millis();
             let docker_running = if profile.services.is_empty() { None } else { Some(matches!(absinthe_docker::detect::detect(&crate::workbench::docker_env()).await, absinthe_docker::DockerState::Running { .. })) };
             Some(Found { profile, ms, docker_running })
