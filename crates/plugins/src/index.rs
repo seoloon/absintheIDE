@@ -148,10 +148,12 @@ impl Index {
         Ok(out)
     }
 
-    pub fn updates(&self, installed: &[Installed]) -> Vec<Update> {
+    /// Newer versions of what was installed from `source` (this index): another index listing the same id does not
+    /// take a plugin over.
+    pub fn updates(&self, installed: &[Installed], source: &str) -> Vec<Update> {
         installed
             .iter()
-            .filter(|i| !i.dev)
+            .filter(|i| !i.dev && i.origin.as_deref() == Some(source))
             .filter_map(|i| {
                 let best = self.find(&i.manifest.id)?.best(&VersionReq::STAR).filter(|v| v.version > i.manifest.version)?;
                 let have = i.manifest.permissions.list();

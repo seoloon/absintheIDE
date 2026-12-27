@@ -45,7 +45,10 @@ fn updates_dependencies_and_revocations_come_from_the_index() {
 
     let store = Store::new(t.path().join("plugins"));
     store.install(&old, &[], &[]).unwrap();
-    let updates = all.updates(&store.list());
+    assert!(all.updates(&store.list(), "https://a.example/index.json").is_empty(), "installed by hand: no index may replace it");
+    store.set_origin("a.top", Some("https://a.example/index.json".into())).unwrap();
+    assert!(all.updates(&store.list(), "https://b.example/index.json").is_empty(), "another index does not take it over");
+    let updates = all.updates(&store.list(), "https://a.example/index.json");
     assert_eq!((updates[0].to.as_str(), updates[0].new_permissions.as_slice()), ("1.1.0", ["network:x.example".to_string()].as_slice()));
 
     all.plugins.iter_mut().find(|p| p.id == "a.top").unwrap().versions.iter_mut().for_each(|v| v.revoked = Some("unsafe".into()));

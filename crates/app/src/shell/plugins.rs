@@ -905,7 +905,7 @@ impl Shell {
                     this.plugins_changed(Some(&id));
                     this.plugin_programs_changed().await;
                 }
-                out.updates.extend(all.updates(&installed).into_iter().map(|u| (source.url.clone(), u)));
+                out.updates.extend(all.updates(&installed, &source.url).into_iter().map(|u| (source.url.clone(), u)));
                 for p in &all.plugins {
                     if let Some(best) = p.best(&semver::VersionReq::STAR) {
                         out.entries.push(Entry {
