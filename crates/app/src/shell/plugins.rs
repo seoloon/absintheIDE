@@ -304,6 +304,15 @@ struct Context {
     selection: Option<String>,
 }
 
+impl Context {
+    /// A file outside the project is not told, and neither is the text selected in it.
+    fn new(root: &Path, file: Option<&Path>, selection: Option<String>) -> Self {
+        let file = relative(root, file);
+        let selection = selection.filter(|_| file.is_some());
+        Self { file, selection }
+    }
+}
+
 struct AppHost {
     shell: Arc<Shell>,
     workspace: WorkspaceId,
@@ -1259,11 +1268,11 @@ impl Project {
     /// its answer to show.
     pub fn plugin_run_command(&self, window: u64, plugin: String, command: String, file: Option<PathBuf>, selection: Option<String>) -> impl std::future::Future<Output = Option<Result<String, String>>> + use<> {
         let this = self.clone();
-        let file = relative(&self.root, file.as_deref());
+        let context = Context::new(&self.root, file.as_deref(), selection);
         self.shell.spawn(async move {
-            let args = serde_json::json!({ "file": file, "selection": selection }).to_string();
+            let args = serde_json::json!({ "file": context.file, "selection": context.selection }).to_string();
             let shell = this.shell.clone();
-            tokio::task::spawn_blocking(move || shell.with_plugin(&this, window, &plugin, Context { file, selection }, |p| p.run_command(&command, &args))?)
+            tokio::task::spawn_blocking(move || shell.with_plugin(&this, window, &plugin, context, |p| p.run_command(&command, &args))?)
                 .await
                 .map_err(|e| e.to_string())?
         })
@@ -1312,7 +1321,7 @@ impl Project {
     /// A message to the plugin's code for one of its panels (`plugin_panel_message`): its answer, if any.
     pub fn plugin_panel_message(&self, window: u64, plugin: String, panel: String, message: String, by_user: bool, file: Option<PathBuf>, selection: Option<String>) -> impl std::future::Future<Output = Option<Result<Option<String>, String>>> + use<> {
         let this = self.clone();
-        let file = relative(&self.root, file.as_deref());
+        let context = Context::new(&self.root, file.as_deref(), selection);
         self.shell.spawn(async move {
             if message.len() > 1 << 20 {
                 return Err(tr!("rs.app.plugins.message_too_large").into());
@@ -1323,7 +1332,7 @@ impl Project {
                 if !shell.plugin_store().list().iter().any(|i| i.manifest.id == plugin && i.manifest.wasm.is_some()) {
                     return Ok(None);
                 }
-                shell.with_plugin(&this, window, &plugin, Context { file, selection }, |p| p.panel_message(&panel, &message, by_user))
+                shell.with_plugin(&this, window, &plugin, context, |p| p.panel_message(&panel, &message, by_user))
             })
             .await
             .map_err(|e| e.to_string())?
@@ -1379,6 +1388,15 @@ mod tests {
     use super::{kept, relative, route, terminal_line, wanted, with_official_index, IndexSource, OFFICIAL_INDEX_KEY, OFFICIAL_INDEX_URL};
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn nothing_of_a_file_outside_the_project_is_told() {
+        let root = std::path::Path::new("project");
+        let inside = super::Context::new(root, Some(&root.join("src").join("a.rs")), Some("text".into()));
+        assert_eq!((inside.file.as_deref(), inside.selection.as_deref()), (Some("src/a.rs"), Some("text")));
+        let outside = super::Context::new(root, Some(std::path::Path::new("elsewhere/.env")), Some("secret".into()));
+        assert_eq!((outside.file, outside.selection), (None, None));
+    }
 
     #[test]
     fn a_tools_path_is_quoted_and_called() {

@@ -562,7 +562,7 @@ What the exports receive:
 | Export | When | Arguments | Return |
 |---|---|---|---|
 | `activate` | the code is loaded (1 second) | | `ok`, or an error written to the log |
-| `run-command(id, args)` | a command with `wasm = true` runs | `id` without your plugin id; `args` is JSON `{"file": "src/main.rs", "selection": "…"}`, each `null` when there is none (`file` relative to the project) | the string shown to the user, or an error shown as such |
+| `run-command(id, args)` | a command with `wasm = true` runs | `id` without your plugin id; `args` is JSON `{"file": "src/main.rs", "selection": "…"}`, each `null` when there is none (`file` relative to the project; both `null` for a file outside it) | the string shown to the user, or an error shown as such |
 | `on-event(kind, path)` | something your `activation` matches happens | `kind`: see [Events](plugins-write.md#events) (with `api = "^1.0"` or `"^1.1"`, only `document-opened` and `document-saved`); `path` relative to the project, empty when there is none | nothing |
 | `on-panel-message(panel, message)` | something happens in your panel | JSON event, see Panels | a view (JSON), or `none` to leave the panel as it is |
 
