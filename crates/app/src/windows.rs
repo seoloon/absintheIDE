@@ -2,11 +2,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use absinthe_i18n::tr;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 use crate::home::Home;
 use crate::shell::Shell;
+use crate::ui::dialog::{confirm, Answer, Confirm};
 use crate::workbench::{Benches, Workbench};
 
 /// Where and how the window last active stood (its size and place, maximized or full screen): the next window opened
@@ -166,6 +168,26 @@ pub fn open_recent(shell: &Arc<Shell>, path: String, closing: Option<AnyWindowHa
         return crate::home_dialogs::connect_remote(shell.clone(), path, closing, window, cx);
     }
     open_then_close(shell, PathBuf::from(path), closing, cx);
+}
+
+/// A recent project picked from a project's window: asks whether it takes that window or gets its own.
+pub fn ask_where(shell: Arc<Shell>, path: String, name: String, window: &mut Window, cx: &mut App) {
+    let asked = confirm(
+        Confirm { title: tr!("rs.app.windows.open_where", name = name.as_str()).to_string(), confirm_label: tr!("home.this_window").into(), alt_label: Some(tr!("home.new_window").into()), primary: true, ..Default::default() },
+        window,
+        cx,
+    );
+    let here = window.window_handle();
+    window
+        .spawn(cx, async move |cx| {
+            let closing = match asked.await {
+                Ok(Answer::Yes) => Some(here),
+                Ok(Answer::Alt) => None,
+                _ => return,
+            };
+            cx.update(|window, cx| open_recent(&shell, path, closing, window, cx)).ok();
+        })
+        .detach();
 }
 
 /// Asks for a folder, then opens it as a project in a new window (and closes `closing`, if any).

@@ -644,9 +644,9 @@ impl Workbench {
             items.push(Entry::Separator);
             items.push(Entry::label(tr!("titleRow.recent_projects")));
             for r in others.iter().take(8) {
-                let (shell, path) = (shell.clone(), r.path.clone());
+                let (shell, path, name) = (shell.clone(), r.path.clone(), r.name.clone());
                 items.push(
-                    Entry::item(r.name.clone(), move |window, cx| windows::open_recent(&shell, path.clone(), Some(window.window_handle()), window, cx))
+                    Entry::item(r.name.clone(), move |window, cx| windows::ask_where(shell.clone(), path.clone(), name.clone(), window, cx))
                         .icon(IconName::FolderClock),
                 );
             }

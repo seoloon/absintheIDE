@@ -2329,5 +2329,6 @@
   "rs.app.memory.background": "Stop the servers of background projects",
   "rs.app.memory.background_hint": "The project used last keeps its servers. They start again when you come back to the others.",
   "rs.app.memory.never": "Never",
-  "rs.app.memory.minutes": "{count} min"
+  "rs.app.memory.minutes": "{count} min",
+  "rs.app.windows.open_where": "Open {name}"
 }

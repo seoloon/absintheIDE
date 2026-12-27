@@ -753,6 +753,7 @@ impl Render for TabGroup {
                         this.children(renderer.render_drop_indicator(indicator, window, cx))
                     }),
             )
+            .children(renderer.render_overlay(&context, window, cx))
     }
 }
 
@@ -911,6 +912,11 @@ pub trait TabGroupRenderer: 'static {
     /// here and identify the group with [`TabGroupContext::node`].
     fn frame(&self, group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Stateful<Div> {
         div().id("tab-group")
+    }
+
+    /// Absinthe: painted over the whole group, after the tab bar and the content.
+    fn render_overlay(&self, _: &TabGroupContext, _: &mut Window, _: &mut App) -> Option<AnyElement> {
+        None
     }
 
     /// The region below the tab bar, which base installs drop handling on.

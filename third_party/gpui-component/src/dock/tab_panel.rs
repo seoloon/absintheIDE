@@ -866,6 +866,17 @@ impl TabGroupRenderer for TabGroupSkin {
             })
     }
 
+    // Absinthe: GPUI clips children to a rectangle, so their backgrounds show square past the rounded corners: the
+    // window's background is painted back there, by a border whose inner edge is the panel's curve. The frame's own
+    // border is painted after it.
+    fn render_overlay(&self, _: &TabGroupContext, _: &mut Window, cx: &mut App) -> Option<gpui::AnyElement> {
+        let radius = cx.theme().radius_lg;
+        // Past the frame's 1 px border and the mask's own width.
+        let out = -(radius + px(1.));
+        let mask = div().absolute().top(out).left(out).right(out).bottom(out).border(radius).border_color(cx.theme().title_bar).rounded(radius * 2.);
+        Some(mask.into_any_element())
+    }
+
     fn content_frame(
         &self,
         group: &TabGroupContext,
