@@ -34,8 +34,8 @@ and tells you how many commits it would replace.
 
 During a merge, a rebase or a cherry-pick, a banner shows where you are, with *Continue*, *Skip* and *Abort*. Open each
 file listed under *Conflicts*: each conflict is tinted, your side and theirs, and above it *Keep ours*, *Keep theirs* and
-*Keep both* replace the whole conflict with that text. This is an ordinary edit: nothing is written until you save. You
-can also edit the lines between the `<<<<<<<` and `>>>>>>>` marks by hand. Then click the ✓ on the file's line under
+*Keep both* replace the whole conflict with that text. This is an ordinary edit: it is saved like anything you type, and
+`Ctrl+Z` undoes it. You can also edit the lines between the `<<<<<<<` and `>>>>>>>` marks by hand. Then click the ✓ on the file's line under
 *Conflicts* (*Mark as resolved*): a file with unsaved changes is saved first.
 
 ## History

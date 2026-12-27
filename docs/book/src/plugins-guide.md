@@ -102,6 +102,7 @@ title = "Port"
 | Key | Rule |
 |---|---|
 | `activation` | `startup` (every document), `language:<id>`, `file:*.<ext>`. Commands and panels load the code on demand whatever this says; `activation` is only for `on-event`. |
+| `requires` | 1.10: programs the user installs themselves, by name (`requires = ["uv"]`, before the first `[table]`). Looked for in the `PATH` when a project opens; each one missing is told in a notification. `java` is also satisfied by `JAVA_HOME`. |
 | `themes[].kind` | `dark` or `light`. |
 | `commands[]` | `terminal = [program, args…]` **or** `wasm = true`. A terminal command's program must be in `permissions.process`. Every command is listed in the command palette under its `title`. |
 | `commands[].terminal` | `${file}` (active file), `${projectRoot}`, `${selection}`: each replaced inside **one** argument, never split, never run by a shell. |
@@ -305,7 +306,7 @@ included, so a theme made of these alone is already complete for the interface:
 | `--color-border` | borders and scrollbars |
 | `--color-text` | text, variables |
 | `--color-text-muted` | secondary text |
-| `--color-accent` | buttons, caret, links, focus, selection |
+| `--color-accent` | buttons, caret, links, focus, selection; the hover and pressed shades of buttons and links follow it |
 | `--color-accent-muted` | selected rows, active tools |
 
 **States and details.** They win over the base colours.
@@ -789,7 +790,7 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`; secret inputs, `number`,
 `date`, `color`, `combobox` and `error` need `api = "^1.5"`; `chart` needs `api = "^1.6"`; `editor` and `diff` need
 `api = "^1.7"`; the panel fields, header, `context` menus and calls of [Native panels](#native-panels-18) need
-`api = "^1.8"`. a `[[stack]]` needs `api = "^1.9"`. `requires = ["uv"]` (programs the user installs, checked when a project opens) needs `api = "^1.10"`. The newest version is 1.10.
+`api = "^1.8"`. a `[[stack]]` needs `api = "^1.9"`. `requires = ["uv"]` (programs the user installs, checked when a project opens) needs `api = "^1.10"`. `insert-text` and a canvas with `zoom` need `api = "^1.11"`. The newest version is 1.11.
 
 ### Native panels (1.8)
 

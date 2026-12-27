@@ -13,6 +13,8 @@
 - The **status bar** shows the branch with the commits to push and pull, the state of the language servers, the problems,
   the memory used and, when there is one, the update ready to install. Its **bell** keeps the last notifications, with
   the number you have not read.
+- The **memory** figure counts Absinthe, all its windows included, and every program it started. Its tooltip splits it by
+  kind of program and, when some belong to a project, by project.
 
 ## The palette
 
@@ -44,5 +46,5 @@ layouts, in the title bar, switch between your editors and the agents' conversat
 ## Windows
 
 `Ctrl+Shift+N` opens another window on the same project: what you type in one shows in the other at once. When you open
-a different project, choose between this window and a new one.
-Closing a window with unsaved files or a running command asks first.
+a different project (from the home screen, the palette or the project's menu in the title bar), you choose between this
+window and a new one. Closing a window with a file that could not be saved or a running command asks first.

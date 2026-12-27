@@ -149,7 +149,8 @@ five exports, and declares `api = "^1.2"`. A plugin built for 1.0 keeps working 
 updates or uses a `log` declares `api = "^1.3"`; popovers, menus, dialogs, collapsibles, rich text, virtual lists and
 hover or focus events need `api = "^1.4"`; secret inputs, `number`, `date`, `color`, `combobox` and field errors need
 `api = "^1.5"`; charts need `"^1.6"`, the code editor and the diff `"^1.7"` (see [Panels](plugins-guide.md#panels)). The
-newest version is 1.7.
+native panels (the panel fields, header, context menus and calls) `"^1.8"`, `[[stack]]` `"^1.9"`, `requires`
+`"^1.10"`, and `insert-text` and a zoomable canvas `"^1.11"`. The newest version is 1.11.
 
 Limits: no environment variables, and files and sockets only as your permissions open them (see *Files and sockets
 from your language's standard library*); 256 MB of memory;
@@ -170,7 +171,7 @@ for is stopped, a question it asked leaves the screen. A plugin that crashes is 
 
 | Event | When |
 |---|---|
-| `document-opened`, `document-saved`, `document-closed` | a document of the project |
+| `document-opened`, `document-saved`, `document-closed` | a document of the project (`document-saved` also after each automatic save) |
 | `document-changed` | its text changed; while your code is busy, changes are merged into one event |
 | `active-editor-changed` | another editor came to the front |
 | `selection-changed` | the cursor or selection moved; `selection()` gives the selected text |

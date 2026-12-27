@@ -16,13 +16,24 @@ Git is used for everything about repositories. If it is missing, the Git panel o
 
 ## Your first project
 
-1. On the home screen, choose *Open a folder*, *Clone a repository* or *Connect over SSH*. Your recent projects are
-   listed there too, and you can group them in folders.
+1. On the home screen, choose *Open a folder*, *Clone a repository* or *Connect over SSH* (see *The home screen*
+   below).
 2. If you have never opened this folder, Absinthe opens it in **restricted mode**: nothing from the project runs. Read
    it, then choose *Trust* in the banner when you are ready.
 3. Press `Ctrl+K` (`⌘K` on macOS) and type what you want: a file, a command, a script, another project.
 
 `F1` opens this guide, even without a network.
+
+## The home screen
+
+Without a project, Absinthe shows all your recent projects. Each line gives the branch, the changes waiting, the commits
+to push or pull, the technologies found and when you last opened it. A project you have not trusted shows its branch
+only.
+
+- The field above the list filters by name, path, folder or branch.
+- Tick several projects to put them in a new folder, move them to another one or take them off the list. The folders on
+  disk are never touched.
+- Select a project to see what was detected in it and its last commit, then open it in this window or a new one.
 
 ## Restricted mode
 

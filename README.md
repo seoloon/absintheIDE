@@ -24,7 +24,7 @@ Most IDEs make you choose: the polish of a JetBrains IDE, the openness of VS Cod
 
 **A real code editor.** Native and drawn by your graphics card, so it stays quick on files of 100,000 lines. Several cursors and block selection. And an interface you can rearrange: every panel can be moved, split, or pulled out into its own window.
 
-**Code intelligence out of the box.** Completion, hover, go to definition, rename, quick fixes, inlay hints and formatting through language servers that ship with the app: Rust (rust-analyzer), TypeScript and JavaScript, Next.js, Tailwind CSS, ESLint, Prettier and Slint. Nothing to install first.
+**Code intelligence out of the box.** Completion, hover, go to definition, rename, quick fixes, inlay hints and formatting through language servers that ship with the app: Rust (rust-analyzer), TypeScript and JavaScript, Next.js, Tailwind CSS, ESLint and Slint. Nothing to install first.
 
 **Git you can see.** Stage block by block, resolve merge conflicts in the editor, review diffs side by side, browse a history graph, manage branches, remotes and worktrees, and follow your pull requests, all without leaving the window.
 

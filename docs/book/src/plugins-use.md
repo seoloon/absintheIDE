@@ -20,6 +20,11 @@ Absinthe lists what each plugin asks to do, dependencies included, with a box fo
 refuse and the plugin is installed without it. An update only asks about permissions it has not asked for before; a
 refusal is remembered. Nothing is installed or updated unless you press *Install*. Only plugins from a signed index have a verified origin, and a publisher name alone proves nothing.
 
+A plugin that brings a language or snippets applies at the next start: a notification offers to *Restart*. A plugin may
+also need programs you install yourself (`uv`, `go`…): when you open a project, Absinthe tells you which are missing.
+
+When updates are waiting, a notification offers *Update…*, which opens *Browse and update*.
+
 ## Panels
 
 A plugin's panel opens from the palette (*Open panel …*), in a tab you can move, split or detach like any other. It
@@ -64,7 +69,7 @@ yours; what it types runs as if you had typed it. Neither works in a project you
 
 **Tools** (`tools`) lets a plugin download the programs it declares (a language server, a debugger) and run them. Such a
 program is not sandboxed: it can do anything you can. Absinthe asks before each download, with its size and where it
-comes from; only a click accepts. *Settings › Modules* lists them, to reinstall or uninstall. Turning the plugin off
+comes from; only a click accepts. The progress of the download shows at the bottom right of the window. *Settings › Modules* lists them, to reinstall or uninstall. Turning the plugin off
 (everywhere or in one project), or withdrawing its trust, stops what it runs. A program shipped inside
 the plugin's package is run without being asked for.
 

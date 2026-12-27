@@ -4,7 +4,7 @@
 
 | Tab | What it holds |
 |---|---|
-| General | language, theme (a plugin theme chosen in *Plugins* wins over it), interface size, editor, terminal, Git, export and import, log level |
+| General | language, theme (a plugin theme chosen in *Plugins* wins over it), interface size, editor, terminal, language server memory, Git, Discord, export and import, log level |
 | Shortcuts | every shortcut, with its conflicts |
 | Modules | the language and debug servers that ship with Absinthe, their versions and updates |
 | Plugins | see *Using plugins* |
@@ -26,7 +26,16 @@ included), from 0.5 to 16 GB, or *None*. Absinthe measures them every 3 seconds 
 85 %, a server with no file open for a minute stops instead of after 10 minutes; past the budget, `cargo check` runs on
 one core (still on save, so its errors stay), until memory falls back under 85 %. If that is not enough, the memory in the status bar turns
 orange and its menu offers to restart the biggest server or to raise the budget. Absinthe never restarts a server by
-itself, so completion and errors stay.
+itself to hold the budget, so completion and errors stay.
+
+*Stop the servers of background projects* (General; 10 minutes by default, or *Never*) stops the language servers of a
+project whose window you have left for that long. They start again when you come back to it. The project you used last
+keeps its servers, even while another program is in front.
+
+## Discord
+
+*Show my activity on Discord* (General, off by default) shows the name of the project and the language of the file as
+your Discord activity. File names are never sent. Discord's desktop app has to be running.
 
 ## Modules
 
@@ -41,9 +50,10 @@ left out. An import never installs plugins: it shows you the list. The last impo
 
 ## Updates
 
-Absinthe looks for a new version of itself and of your plugins once a day, and tells you in the status bar. Nothing is downloaded or installed without
-your click, now or *At next start*. Updates are signed: a package that does not carry the publisher's signature is
-refused.
+Absinthe looks for a new version of itself and of your plugins once a day. A new version of the IDE shows in the status
+bar; plugin updates show as a notification whose *Update…* button opens the list. Nothing is downloaded or installed
+without your click, now or *At next start*. Updates are signed: a package that does not carry the publisher's signature
+is refused.
 
 The **Beta** channel also receives trial versions. Going back to *Stable* does not reinstall an older version; you get the
 next stable one.

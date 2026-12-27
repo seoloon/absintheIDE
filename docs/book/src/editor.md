@@ -7,8 +7,9 @@ in the project that holds it, or its folder becomes the project.
 
 In the Explorer, right-click to create, rename or move to the trash, copy a path or open a terminal there.
 
-If a file changes on disk while you have unsaved changes, the editor says so and lets you choose: reload it, or keep your
-version.
+There is nothing to save: a file is written shortly after you stop typing. `Ctrl+S` still writes it at once. If a file
+changes on disk before your changes are written, the editor says so, stops writing it and lets you choose: reload it, or
+keep your version.
 
 ## Several cursors
 
@@ -30,8 +31,7 @@ About two hundred other languages are coloured without a server. You can add a s
 files*, or install a plugin, which can also bring a grammar, snippets, a file icon, indentation and a debugger for a
 language (*Plugin development guide*).
 
-*Settings › General › Editor* turns inlay hints on or off and chooses the languages formatted when you save. A project
-that uses Prettier is formatted with it.
+*Settings › General › Editor* turns inlay hints on or off. *Format document* formats with the file's language server.
 
 ## Problems
 
