@@ -1,7 +1,9 @@
-//! « Bienvenue »: the centre of a window with no file open: the sign and how to start.
+//! The centre of a window with no file open, in « Bienvenue » or once every tab is closed: the sign and how to start.
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
-use gpui_kit::component::{v_flex, ActiveTheme as _};
+use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::*;
+
+use crate::{keymap, workbench as w};
 
 pub struct Welcome(FocusHandle);
 
@@ -29,16 +31,40 @@ pub fn mark(size: Pixels, color: Hsla, accent: Hsla) -> Div {
         .child(svg().path("brand/mark-drop.svg").size_full().absolute().text_color(accent))
 }
 
-impl Render for Welcome {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
+/// The ways in: each with its keys, and run by a click.
+fn shortcuts(cx: &App) -> Div {
+    let theme = cx.theme();
+    let (hover, fg, muted) = (theme.list_hover, theme.foreground, theme.muted_foreground);
+    let ways: [(&'static str, Box<dyn Action>); 4] =
+        [("quickOpen", Box::new(w::QuickOpen)), ("palette", Box::new(w::CommandPalette)), ("searchPanel", Box::new(w::ShowSearch)), ("newTerminal", Box::new(w::NewTerminal))];
+    v_flex().w(px(320.)).max_w_full().gap_1().children(ways.into_iter().map(|(id, action)| {
+        h_flex()
+            .id(id)
+            .h(px(30.))
+            .px_2()
             .gap_3()
-            .bg(theme.background)
-            .child(mark(px(40.), theme.muted_foreground, theme.primary))
+            .items_center()
+            .justify_between()
+            .rounded(px(8.))
+            .text_size(px(13.))
+            .text_color(muted)
+            .hover(move |s| s.bg(hover).text_color(fg))
+            .child(keymap::title(id))
+            .child(crate::ui::kbd(keymap::label(id), cx))
+            .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
+    }))
+}
+
+/// The sign, what to do, and the shortcuts.
+pub fn empty(cx: &App) -> Div {
+    let theme = cx.theme();
+    v_flex()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .overflow_hidden()
+        .child(mark(px(40.), theme.muted_foreground, theme.primary))
             .child(
                 div()
                     .max_w(px(384.))
@@ -48,6 +74,12 @@ impl Render for Welcome {
                     .text_color(theme.muted_foreground)
                     .child(absinthe_i18n::tr!("workbench.open_a_file_from_the")),
             )
+        .child(shortcuts(cx))
+}
+
+impl Render for Welcome {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        empty(cx).bg(cx.theme().background)
     }
 }
 

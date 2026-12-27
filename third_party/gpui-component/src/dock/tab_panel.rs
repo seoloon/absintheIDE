@@ -827,9 +827,10 @@ impl TabGroupRenderer for TabGroupSkin {
             .border_color(cx.theme().border)
             .rounded(cx.theme().radius_lg)
             .overflow_hidden()
-            // --shadow-card of cscl-ui.
-            .shadow({
-                let (a, b) = if cx.theme().mode.is_dark() { (0.4, 0.5) } else { (0.06, 0.08) };
+            // --shadow-card of cscl-ui, in light only: the region clips it to a rectangle, so on a dark background
+            // that is not black (a plugin's theme) it shows as square corners; on black it was invisible.
+            .shadow(if cx.theme().mode.is_dark() { Vec::new() } else {
+                let (a, b) = (0.06, 0.08);
                 let black = |a: f32| gpui::Hsla { h: 0., s: 0., l: 0., a };
                 vec![
                     gpui::BoxShadow { color: black(a), offset: gpui::point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false },

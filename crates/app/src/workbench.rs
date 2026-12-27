@@ -2035,7 +2035,7 @@ impl Render for Workbench {
             .child(bar)
             .children(self.crash_banner(cx))
             .children((self.restricted && !self.dismissed).then(|| self.banner(cx)))
-            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(window, cx)).child(div().flex_1().min_w_0().h_full().child(self.area.clone())))
+            .child(h_flex().flex_1().min_h_0().items_stretch().gap_2().px_3().pt_2().child(self.activity_bar(window, cx)).child(div().flex_1().min_w_0().h_full().relative().child(self.area.clone()).children(self.empty_centre(cx))))
             .child(self.status_bar(window, cx))
             .relative()
             .children(self.plugin_notices(cx))
@@ -2044,6 +2044,18 @@ impl Render for Workbench {
             .children(crate::ui::menu::overlay(window, cx))
             .children(crate::ui::modal::overlay(window, cx))
             .children(crate::ui::dialog::overlay(window, cx))
+    }
+}
+
+impl Workbench {
+    /// Every tab of the centre closed: the ways in, over the dock's empty centre.
+    fn empty_centre(&self, cx: &App) -> Option<Div> {
+        let area = self.area.read(cx);
+        if !area.is_empty(DockPlacement::Center, cx) {
+            return None;
+        }
+        let side = |p| area.dock_size(p).filter(|_| area.is_dock_open(p)).unwrap_or_default();
+        Some(div().absolute().top_0().left(side(DockPlacement::Left)).right(side(DockPlacement::Right)).bottom(side(DockPlacement::Bottom)).child(crate::welcome::empty(cx)))
     }
 }
 

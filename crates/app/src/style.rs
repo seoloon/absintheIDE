@@ -21,6 +21,8 @@ pub struct Tokens {
     pub syntax_comment: Hsla,
     pub syntax_macro: Hsla,
     dark: bool,
+    /// A plugin's theme colours the window.
+    themed: bool,
 }
 
 /// The colors a plugin's theme sets (name → `#rrggbb`) and whether it is a dark one (its `kind`); empty and `None` when
@@ -163,13 +165,20 @@ pub fn tokens(cx: &App) -> Tokens {
         syntax_comment: plugin("--syntax-comment", c(0x6e6e74, 0x6b7280)),
         syntax_macro: plugin("--syntax-macro", c(0xf9a8d4, 0xbe185d)),
         dark,
+        themed: cx.try_global::<PluginTheme>().is_some_and(|t| !t.0.is_empty()),
     }
 }
 
 impl Tokens {
     /// `--shadow-float`, under the title row's islands and the activity bar.
     pub fn shadow_float(&self) -> Vec<BoxShadow> {
-        let (a, b) = if self.dark { (0.55, 0.65) } else { (0.08, 0.12) };
+        // The design's dark shadow is made for a black window, where it barely shows: on a theme's coloured
+        // background it is a heavy halo.
+        let (a, b) = match (self.dark, self.themed) {
+            (true, false) => (0.55, 0.65),
+            (true, true) => (0.2, 0.22),
+            (false, _) => (0.08, 0.12),
+        };
         let black = |a: f32| Hsla { h: 0., s: 0., l: 0., a };
         vec![
             BoxShadow { color: black(a), offset: point(px(0.), px(8.)), blur_radius: px(16.), spread_radius: px(-4.), inset: false },

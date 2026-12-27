@@ -17,6 +17,9 @@
 - The **memory** figure counts Absinthe, all its windows included, and every program it started. Its tooltip splits it by
   kind of program and, when some belong to a project, by project.
 
+Once every tab of the middle is closed, it shows the main shortcuts; click one to run it. Git's `.git` folder is not
+listed in the explorer.
+
 ## The palette
 
 `Ctrl+K` searches everything at once. Its first character narrows it:

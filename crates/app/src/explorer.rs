@@ -376,6 +376,8 @@ impl Explorer {
         let read = self.project.read_dir(&dir);
         cx.spawn(async move |this, cx| {
             if let Some(Ok(mut list)) = read.await {
+                // Git's own folder (a file in a worktree): not part of the project.
+                list.retain(|e| e.name != ".git");
                 sort_entries(&mut list);
                 this.update(cx, |this, cx| {
                     this.entries.insert(dir, list);
