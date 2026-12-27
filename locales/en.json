@@ -1142,6 +1142,7 @@
   "planColumn.review_diff": "Review diff",
   "pluginHost.close": "Close",
   "pluginHost.open_panel": "Open panel {title}",
+  "pluginHost.open_to_insert": "Open a file to insert into it.",
   "pluginHost.open_to_edit_it": "Open {path} to edit it.",
   "pluginHost.update_s_available_settings_plugins": "{payload} update(s) available: Settings › Plugins.",
   "pluginPanel.is_not_available_plugin_disabled": "” is not available (plugin disabled or uninstalled).",

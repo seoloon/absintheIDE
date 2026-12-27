@@ -26,6 +26,9 @@ interface host {
   selection: func() -> result<option<string>, error>;
   /// `documents:write`: applied in the editor, undoable, never saved to disk. Lines and characters start at 0.
   apply-edits: func(path: string, edits: list<text-edit>) -> result<_, error>;
+  /// 1.11. `documents:write`: at the cursor of the editor the user last worked in, in place of its selection;
+  /// undoable, never saved. An error when no editor is open.
+  insert-text: func(text: string) -> result<_, error>;
 
   /// Always allowed: the user chooses in a list; `none` if they close it.
   pick: func(title: string, items: list<string>) -> option<u32>;

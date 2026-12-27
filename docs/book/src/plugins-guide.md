@@ -649,6 +649,9 @@ Lines and characters start at 0; give the edits against the text you read.
 }
 ```
 
+`insert-text` (1.11, `documents:write`) writes at the cursor of the editor the user last worked in, in place of the
+selection: a panel that picks something needs no position.
+
 For a small change give small edits (one per line, or per match): the cursor and the undo history stay where the user
 expects.
 

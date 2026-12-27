@@ -803,6 +803,15 @@ impl EditorPanel {
     }
 
     /// A server's edits of this file, applied as the user's own (Ctrl+Z undoes them).
+    /// `text` at the cursor, in place of the selection, as if typed.
+    pub fn insert_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            s.replace(text.to_string(), window, cx);
+            s.focus(window, cx);
+        });
+        self.sync_soon(window, cx);
+    }
+
     pub fn apply_lsp_edits(&mut self, edits: &[lsp_types::TextEdit], window: &mut Window, cx: &mut Context<Self>) {
         let edits = crate::lsp_actions::from_the_end(edits);
         self.state.update(cx, |s, cx| s.apply_lsp_edits(&edits, window, cx));

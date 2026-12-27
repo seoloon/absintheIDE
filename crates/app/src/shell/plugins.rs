@@ -53,6 +53,8 @@ pub enum Action {
     Notice { plugin: String, message: String },
     /// `path` relative to the project: an open editor's text changed as the user's own edit.
     Edit { path: String, edits: Vec<TextEdit> },
+    /// At the cursor of the editor last worked in.
+    Insert { text: String },
     Panel { plugin: String, panel: String, message: String },
     /// The user chooses; `answer` gets the index, `None` when the list is closed.
     Pick { plugin: String, title: String, items: Vec<String>, answer: SyncSender<Option<u32>> },
@@ -508,6 +510,12 @@ impl Host for AppHost {
         // Only an open document: the window applies the change as a local, undoable one.
         self.document(&self.root.join(path))?;
         self.emit(Action::Edit { path: path.into(), edits });
+        Ok(())
+    }
+
+    fn insert_text(&self, text: &str) -> Result<(), String> {
+        // The window says it when no editor is open.
+        self.emit(Action::Insert { text: text.into() });
         Ok(())
     }
 

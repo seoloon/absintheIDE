@@ -180,6 +180,10 @@ impl Workbench {
                 })
                 .detach();
             }
+            Action::Insert { text } => match self.last_editor(window, cx) {
+                Some(editor) => editor.update(cx, |e, cx| e.insert_text(&text, window, cx)),
+                None => self.notice("Plugin".into(), tr!("pluginHost.open_to_insert").to_string(), cx),
+            },
             Action::Edit { path, edits } => {
                 // Only an open editor: the change is a local one, undone by Ctrl+Z, saved by the user.
                 let file = self.project.root.join(&path);
@@ -335,10 +339,14 @@ impl Workbench {
 
     /// The active editor's file and selected text, as a command gets them.
     fn plugin_context(&self, window: &Window, cx: &App) -> (Option<PathBuf>, Option<String>) {
-        // The last editor focused: the palette or a menu has the focus when a command runs.
-        let last = cx.try_global::<super::group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
-        let editor = last.filter(|p| self.area.read(cx).panel(p.panel_id(cx)).is_some()).and_then(|p| p.view().downcast::<crate::editor::EditorPanel>().ok());
+        let editor = self.last_editor(window, cx);
         editor.map(|e| (Some(e.read(cx).path().to_path_buf()), e.read(cx).selection(cx))).unwrap_or_default()
+    }
+
+    /// The last editor focused: a panel, the palette or a menu may have the focus now.
+    fn last_editor(&self, window: &Window, cx: &App) -> Option<Entity<crate::editor::EditorPanel>> {
+        let last = cx.try_global::<super::group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
+        last.filter(|p| self.area.read(cx).panel(p.panel_id(cx)).is_some()).and_then(|p| p.view().downcast::<crate::editor::EditorPanel>().ok())
     }
 
     /// The palette's or a shortcut's command `id`.

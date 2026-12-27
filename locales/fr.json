@@ -1142,6 +1142,7 @@
   "planColumn.review_diff": "Relire le diff",
   "pluginHost.close": "Fermer",
   "pluginHost.open_panel": "Ouvrir le panneau {title}",
+  "pluginHost.open_to_insert": "Ouvrez un fichier pour y insérer.",
   "pluginHost.open_to_edit_it": "Ouvrez {path} pour le modifier.",
   "pluginHost.update_s_available_settings_plugins": "{payload} mise(s) à jour disponible(s) : Réglages › Plugins.",
   "pluginPanel.is_not_available_plugin_disabled": "» n’est pas disponible (plugin désactivé ou désinstallé).",

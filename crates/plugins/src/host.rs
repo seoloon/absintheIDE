@@ -74,6 +74,10 @@ pub trait Host: Send + Sync {
     fn apply_edits(&self, _path: &str, _edits: Vec<TextEdit>) -> Result<(), String> {
         Err("documents indisponibles".into())
     }
+    /// At the cursor of the editor the user last worked in.
+    fn insert_text(&self, _text: &str) -> Result<(), String> {
+        Err("documents indisponibles".into())
+    }
     fn open_terminal(&self, _program: &str, _args: &[String]) -> Result<(), String> {
         Err(tr!("rs.plugins.host.terminal_unavailable").into())
     }
@@ -657,6 +661,14 @@ impl wit::absinthe::plugin::host::Host for State {
             return self.deny(&tr!("rs.plugins.host.path_outside_the_project", path = path));
         }
         self.host.apply_edits(&path, edits).map_err(failed)
+    }
+
+    fn insert_text(&mut self, text: String) -> Result<(), Error> {
+        self.documents("write")?;
+        if text.len() > 64 << 10 {
+            return Err(failed(tr!("rs.plugins.host.text_too_long")));
+        }
+        self.host.insert_text(&text).map_err(failed)
     }
 
     fn pick(&mut self, title: String, mut items: Vec<String>) -> Option<u32> {
