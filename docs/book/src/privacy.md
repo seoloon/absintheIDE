@@ -3,7 +3,7 @@
 Absinthe has no telemetry, no account, and sends no crash report.
 
 On its own it makes one kind of request: the **update check**, once a day, to GitHub, for the IDE and for the official
-plugin catalogue, and to the plugin indexes you added. You can turn it off in *Settings › Updates*. If you set *Fetch automatically* for Git, it also fetches your repositories.
+plugin catalogue, and to the plugin indexes you added. You can turn it off in *Settings › Updates*. If you set *Look for new remote commits* for Git, it also fetches your repositories.
 
 If you turn on *Show my activity on Discord*, Absinthe gives the name of your project and the language of your file to
 the Discord app on your computer, which shows them to others.

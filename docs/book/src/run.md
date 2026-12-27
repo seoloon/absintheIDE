@@ -29,7 +29,7 @@ evaluates expressions. `F10` steps over, `F11` into, `Shift+F11` out, `F5` conti
 
 `` Ctrl+` `` (the key left of `1`) opens a terminal in the project's folder. As you type, Absinthe suggests subcommands,
 options, scripts, branches and paths; `Ctrl+Space` asks for them. Choose the shell of new terminals, and turn off the
-suggestions or the shell integration, in *Settings › General*.
+suggestions or the shell integration, in *Settings › Terminal*.
 
 `Shift+Enter` starts a new line without sending, in the programs that accept it (agents, for one).
 

@@ -1,7 +1,7 @@
 # Git
 
 Absinthe runs the `git` of your computer: your settings, your credentials and your hooks apply. It needs version 2.40 or
-newer. Another one can be chosen in *Settings › General › Git path*.
+newer. Another one can be chosen in *Settings › Git › git program*.
 
 ## Changes
 

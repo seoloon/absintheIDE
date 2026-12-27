@@ -37,6 +37,12 @@ impl Keys {
         Self { shell, query, recording: None, refused: None, _typing: typing }
     }
 
+    /// The list narrowed to `query` (a result of the settings' search).
+    pub fn filter(&mut self, query: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.query.update(cx, |q, cx| q.set_value(query, window, cx));
+        cx.notify();
+    }
+
     fn file(&self) -> std::path::PathBuf {
         file(&self.shell)
     }

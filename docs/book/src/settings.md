@@ -2,16 +2,24 @@
 
 `Ctrl+,` opens the settings. Changes apply at once; there is nothing to save.
 
-| Tab | What it holds |
+The pages are listed on the left. The search field above them finds a setting whatever its page, with or without
+accents, and lets you change it in the results.
+
+| Page | What it holds |
 |---|---|
-| General | language, theme (a plugin theme chosen in *Plugins* wins over it), interface size, editor, terminal, language server memory, Git, Discord, export and import, log level |
+| General | language, theme (a plugin theme chosen in *Plugins* wins over it), interface size, Discord |
+| Editor | types shown in the code, format on save |
 | Shortcuts | every shortcut, with its conflicts |
-| Modules | the language and debug servers that ship with Absinthe, their versions and updates |
+| Languages | Clippy, the memory of the language servers |
+| Git | automatic fetch, replacing remote commits, the git program |
+| Terminal | the shell, shell integration, command suggestions |
 | Plugins | see *Using plugins* |
+| Modules | the language and debug servers that ship with Absinthe, their versions and updates |
 | Agents | the agents installed on your computer |
 | MCP | the MCP servers: the tools given to the agents |
 | Security | the folders you trust |
 | Updates | the version, the channel and the automatic check |
+| Data | export and import, the logs and the diagnostic bundle, the log level |
 
 ## Shortcuts
 
@@ -21,14 +29,14 @@ QWERTZ.
 
 ## Language server memory
 
-*Language server memory* (General) is one budget for every language server and what it starts (`cargo check`
+*Memory limit for code analysis* (Languages) is one budget for every language server and what it starts (`cargo check`
 included), from 0.5 to 16 GB, or *None*. Absinthe measures them every 3 seconds and holds the budget step by step: past
 85 %, a server with no file open for a minute stops instead of after 10 minutes; past the budget, `cargo check` runs on
 one core (still on save, so its errors stay), until memory falls back under 85 %. If that is not enough, the memory in the status bar turns
 orange and its menu offers to restart the biggest server or to raise the budget. Absinthe never restarts a server by
 itself to hold the budget, so completion and errors stay.
 
-*Stop the servers of background projects* (General; 10 minutes by default, or *Never*) stops the language servers of a
+*Free the memory of projects in the background* (Languages; 10 minutes by default, or *Never*) stops the language servers of a
 project whose window you have left for that long. They start again when you come back to it. The project you used last
 keeps its servers, even while another program is in front.
 

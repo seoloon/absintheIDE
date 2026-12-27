@@ -578,7 +578,7 @@ impl Workbench {
                     let this = this.clone();
                     vec![
                         Entry::item(absinthe_i18n::tr!("rs.app.memory.restart_server", server = notice.biggest.server.as_str()), move |_, _| project.restart_server(&key)).icon(IconName::RotateCw),
-                        Entry::item(absinthe_i18n::tr!("rs.app.memory.raise_budget"), move |window, cx| drop(this.update(cx, |w, cx| w.show_settings(crate::settings::Tab::General, window, cx)))).icon(IconName::Settings2),
+                        Entry::item(absinthe_i18n::tr!("rs.app.memory.raise_budget"), move |window, cx| drop(this.update(cx, |w, cx| w.show_settings(crate::settings::Tab::Languages, window, cx)))).icon(IconName::Settings2),
                     ]
                 })
                 .into_any_element()

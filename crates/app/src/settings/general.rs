@@ -1,4 +1,4 @@
-//! « Général »: appearance, editor, format on save, Git, terminal, old data.
+//! The pages « Général », « Éditeur », « Langages », « Git », « Terminal » and « Données », and the search over them.
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -10,11 +10,29 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{current, row, section, update};
+use super::{current, matches, row, section, update, Tab};
 use crate::shell::Shell;
 use crate::style;
 use crate::ui::dialog::{self, Answer, Confirm};
 use crate::ui::{button, checkbox, segment, segmented, switch, Variant};
+
+/// Another page was picked among the search results.
+pub struct Jump(pub Tab);
+
+impl EventEmitter<Jump> for General {}
+
+/// One setting: where it is, what it says, its control.
+struct Item {
+    tab: Tab,
+    section: &'static str,
+    label: String,
+    hint: Option<String>,
+    control: AnyElement,
+}
+
+fn item(tab: Tab, section: &'static str, label: impl Into<String>, hint: Option<String>, control: impl IntoElement) -> Item {
+    Item { tab, section, label: label.into(), hint, control: control.into_any_element() }
+}
 
 const UI_SCALES: [f64; 7] = [0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 
@@ -52,8 +70,9 @@ pub(crate) fn decimal(v: f64) -> String {
 
 pub struct General {
     shell: Arc<Shell>,
+    /// The page drawn, or what is searched and the other pages that answer.
+    view: (Tab, String, Vec<Tab>),
     git_path: Entity<InputState>,
-    minutes: Entity<InputState>,
     /// « Mémoire des serveurs de langage », in MiB (0: no budget).
     memory: Entity<SliderState>,
     /// « Utilisé : … », once git was looked for.
@@ -74,7 +93,6 @@ impl General {
         let git_path = cx.new(|cx| {
             InputState::new(window, cx).placeholder(absinthe_i18n::tr!("settingsForm.git_from_the_path")).default_value(s.git_path.clone().unwrap_or_default())
         });
-        let minutes = cx.new(|cx| InputState::new(window, cx).default_value(s.git_fetch_minutes.to_string()));
         let memory = cx.new(|_| SliderState::new().min(0.).max(16384.).step(512.).default_value(s.lsp_memory_mb as f32));
         let subs = vec![
             // Saved on release: each save reconfigures the servers.
@@ -90,17 +108,12 @@ impl General {
                     this.save_path(window, cx);
                 }
             }),
-            cx.subscribe_in(&minutes, window, |this, _, ev: &InputEvent, window, cx| {
-                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.save_minutes(window, cx);
-                }
-            }),
         ];
         let legacy = absinthe_core::migrate::legacy(shell.store.data_dir());
         let mut this = Self {
             shell,
+            view: (Tab::General, String::new(), Vec::new()),
             git_path,
-            minutes,
             memory,
             found: "…".into(),
             shells: absinthe_core::terminal::launch::shells(),
@@ -112,6 +125,11 @@ impl General {
         };
         this.locate_git(cx);
         this
+    }
+
+    pub(super) fn set_view(&mut self, tab: Tab, query: String, others: Vec<Tab>, cx: &mut Context<Self>) {
+        self.view = (tab, query, others);
+        cx.notify();
     }
 
     fn set(&self, change: impl FnOnce(&mut Settings), cx: &mut App) {
@@ -150,16 +168,6 @@ impl General {
         if path != current(&self.shell, cx).git_path {
             self.set(|s| s.git_path = path, cx);
             self.locate_git(cx);
-        }
-    }
-
-    /// 0 to 1440 minutes, rounded; the field shows what was kept.
-    fn save_minutes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.minutes.read(cx).value().trim().replace(',', ".");
-        let n = typed.parse::<f64>().map_or(0, |v| v.round().clamp(0., 1440.) as u32);
-        self.minutes.update(cx, |m, cx| m.set_value(n.to_string(), window, cx));
-        if n != current(&self.shell, cx).git_fetch_minutes {
-            self.set(|s| s.git_fetch_minutes = n, cx);
         }
     }
 
@@ -372,10 +380,10 @@ impl Render for General {
         }));
         let nearest = UI_SCALES.into_iter().fold(1., |a, b| if (b - s.ui_scale).abs() < (a - s.ui_scale).abs() { b } else { a });
         let scale = segmented(cx).children(UI_SCALES.into_iter().map(|v| {
-            segment(SharedString::from(format!("scale-{v}")), format!("×{}", decimal(v)), v == nearest, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.ui_scale = v, cx)))
+            segment(SharedString::from(format!("scale-{v}")), absinthe_i18n::tr!("rs.app.settings.percent", value = (v * 100.).round() as u32), v == nearest, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.ui_scale = v, cx)))
         }));
 
-        // Éditeur
+        // Données
         let chosen = self.chosen.clone();
         let part_boxes = h_flex().flex_wrap().gap_x_4().gap_y_2().children(parts().into_iter().map(|(id, label)| {
             let on = chosen.contains(&id);
@@ -442,40 +450,39 @@ impl Render for General {
                 )
         }));
         let levels = [("error", absinthe_i18n::tr!("settingsForm.errors")), ("warn", absinthe_i18n::tr!("settingsForm.warnings")), ("info", "Infos"), ("debug", absinthe_i18n::tr!("settingsForm.debug"))];
-        // The buttons sit 8 px below the choice, 6 px apart, on the right.
-        let log = v_flex()
-            .items_end()
-            .gap_2()
-            .child(segmented(cx).children(levels.into_iter().map(|(id, label)| {
-                segment(SharedString::from(format!("log-{id}")), label, s.log_level == id, cx).on_click(cx.listener(move |this, _, _, cx| {
-                    crate::logs::set_level(id);
-                    this.set(|s| s.log_level = id.into(), cx)
-                }))
-            })))
-            .child(
-                h_flex()
-                    .gap(px(6.))
-                    .child(button("logs-folder", absinthe_i18n::tr!("settingsForm.open_folder"), Variant::Secondary, true, cx).on_click(|_, _, cx| crate::logs::open_folder(cx)))
-                    .child(button("diagnostics", absinthe_i18n::tr!("settingsForm.diagnostic_bundle"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| super::diagnostics::open(this.shell.clone(), window, cx)))),
-            );
+        let log = segmented(cx).children(levels.into_iter().map(|(id, label)| {
+            segment(SharedString::from(format!("log-{id}")), label, s.log_level == id, cx).on_click(cx.listener(move |this, _, _, cx| {
+                crate::logs::set_level(id);
+                this.set(|s| s.log_level = id.into(), cx)
+            }))
+        }));
+        let support = h_flex()
+            .flex_wrap()
+            .gap(px(6.))
+            .child(button("logs-folder", absinthe_i18n::tr!("settingsForm.open_folder"), Variant::Secondary, true, cx).on_click(|_, _, cx| crate::logs::open_folder(cx)))
+            .child(button("diagnostics", absinthe_i18n::tr!("settingsForm.diagnostic_bundle"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| super::diagnostics::open(this.shell.clone(), window, cx))));
 
         // « Mémoire des serveurs de langage »: the budget `shell::governor` holds; the value follows the drag.
         let budget = self.memory.read(cx).value().end();
         let shown = if budget < 1. { absinthe_i18n::tr!("rs.app.memory.no_ceiling").to_string() } else { absinthe_i18n::tr!("rs.app.memory.gb", value = decimal(f64::from(budget) / 1024.)) };
         let ceiling = h_flex().gap_3().items_center().child(div().w(px(220.)).child(Slider::new(&self.memory))).child(div().min_w(px(80.)).child(shown));
         let format = crate::keymap::label("format");
-        let format_rows = format_languages().into_iter().enumerate().map(|(n, (id, label))| {
-            let hint = if ["typescript", "css", "html", "json"].contains(&id) {
-                absinthe_i18n::tr!("settingsForm.the_project_s_prettier_if", value = format.clone())
-            } else {
-                absinthe_i18n::tr!("settingsForm.the_language_server_like", value = format.clone())
-            };
+        let formats = h_flex().flex_wrap().max_w(px(440.)).gap_x_4().gap_y_2().children(format_languages().into_iter().map(|(id, label)| {
             let on = s.format_on_save.iter().any(|l| l == id);
-            let control = div().h(px(31.)).child(switch(SharedString::from(format!("fmt-{id}")), on, cx).on_click(cx.listener(move |this, _, _, cx| {
+            checkbox(SharedString::from(format!("fmt-{id}")), on, label, cx).on_click(cx.listener(move |this, _, _, cx| {
                 this.set(|s| if on { s.format_on_save.retain(|l| l != id) } else { s.format_on_save.push(id.into()) }, cx)
-            })));
-            row(label, Some(hint.into()), control, n == 0, cx)
-        }).collect::<Vec<_>>();
+            }))
+        }));
+        // The usual delays, and the one set by hand in the file if it is another.
+        let mut delays = vec![0u32, 5, 15, 30, 60];
+        if !delays.contains(&s.git_fetch_minutes) {
+            delays.push(s.git_fetch_minutes);
+            delays.sort_unstable();
+        }
+        let fetch = segmented(cx).children(delays.into_iter().map(|m| {
+            let label = if m == 0 { absinthe_i18n::tr!("rs.app.memory.never").to_string() } else { absinthe_i18n::tr!("rs.app.memory.minutes", count = m).to_string() };
+            segment(SharedString::from(format!("fetch-{m}")), label, s.git_fetch_minutes == m, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.git_fetch_minutes = m, cx)))
+        }));
 
         let fallback = self.shells.first().map(|x| x.path.clone()).unwrap_or_default();
         let shell_now = s.terminal_shell.clone().unwrap_or_else(|| fallback.clone());
@@ -493,97 +500,71 @@ impl Render for General {
         }));
         let suggest = crate::keymap::label("terminalSuggest");
 
-        let legacy = self.legacy.as_ref().map(|l| {
-            let mb = mb(l.bytes);
-            let failed = (!l.failed.is_empty()).then(|| {
-                let why = l.failed.iter().take(5).map(|(p, why)| format!("{} : {why}", p.display())).collect::<Vec<_>>().join(" · ");
-                row(absinthe_i18n::tr!("settingsForm.file_s_not_copied", length = l.failed.len()), Some(why.into()), div(), false, cx)
-            });
-            v_flex()
-                .child(section(absinthe_i18n::tr!("settingsForm.old_data"), false, cx))
-                .child(row(
-                    absinthe_i18n::tr!("settingsForm.old_data_folder"),
-                    Some(absinthe_i18n::tr!("settingsForm.copied_to_the_current_folder", path = l.path.display(), mb = mb).into()),
-                    button("legacy-delete", absinthe_i18n::tr!("settingsForm.delete"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| this.delete_legacy(window, cx))),
-                    true,
-                    cx,
-                ))
-                .children(failed)
-        });
+        let spoken = absinthe_i18n::tr!("rs.app.settings.language");
+        let appearance = absinthe_i18n::tr!("settingsForm.appearance");
+        let writing = absinthe_i18n::tr!("settingsForm.editor");
+        let analysis = absinthe_i18n::tr!("rs.app.settings.analysis");
+        let memory = absinthe_i18n::tr!("rs.app.settings.memory");
+        let backup = absinthe_i18n::tr!("rs.app.settings.backup");
+        let support_title = absinthe_i18n::tr!("rs.app.settings.support");
+        let tr_string = |t: &str| Some(t.to_string());
 
-        v_flex()
-            .text_color(theme.foreground)
-            .child(section(absinthe_i18n::tr!("settingsForm.appearance"), true, cx))
-            .child(row("Langue / Language", None, language, true, cx))
-            .child(row(absinthe_i18n::tr!("settingsForm.theme"), Some(absinthe_i18n::tr!("settingsForm.system_follows_the_computer_s").into()), theme_choice, false, cx))
-            .when(cfg!(windows), |s| s.child(row(absinthe_i18n::tr!("settingsForm.interface_size"), Some(absinthe_i18n::tr!("settingsForm.enlarges_or_shrinks_the_whole").into()), scale, false, cx)))
-            .child(section(absinthe_i18n::tr!("settingsForm.editor"), false, cx))
-            .child(row(absinthe_i18n::tr!("importExport.export_and_import"), Some(self.status.clone().into()), import_export, true, cx))
-            .child(row(absinthe_i18n::tr!("settingsForm.log"), Some(absinthe_i18n::tr!("settingsForm.files_kept_on_this_machine").into()), log, false, cx))
-            .child(row(
-                absinthe_i18n::tr!("settingsForm.inlay_hints"),
-                Some(absinthe_i18n::tr!("settingsForm.types_and_parameter_names_shown").into()),
-                toggle("inlay-hints", s.inlay_hints, cx, |s, v| s.inlay_hints = v),
-                false,
-                cx,
-            ))
-            .child(row(
-                absinthe_i18n::tr!("settingsForm.check_with_clippy"),
-                Some(absinthe_i18n::tr!("settingsForm.rust_analyzer_checks_rust_code").into()),
-                toggle("clippy", s.clippy_check, cx, |s, v| s.clippy_check = v),
-                false,
-                cx,
-            ))
-            .child(row(absinthe_i18n::tr!("rs.app.memory.ceiling"), Some(absinthe_i18n::tr!("rs.app.memory.ceiling_hint").into()), ceiling, false, cx))
-            .child(row(absinthe_i18n::tr!("rs.app.memory.background"), Some(absinthe_i18n::tr!("rs.app.memory.background_hint").into()), background, true, cx))
-            .child(section(absinthe_i18n::tr!("settingsForm.format_on_save"), false, cx))
-            .children(format_rows)
-            .child(section("Git", false, cx))
-            .child(row(
-                absinthe_i18n::tr!("settingsForm.git_path"),
-                Some(absinthe_i18n::tr!("settingsForm.empty_the_git_on_the", found = self.found.clone()).into()),
-                text_field(&self.git_path, 288., true, None, window, cx),
-                true,
-                cx,
-            ))
-            .child(row(
-                absinthe_i18n::tr!("settingsForm.fetch_automatically"),
-                Some(absinthe_i18n::tr!("settingsForm.git_fetch_every_n_minutes").into()),
-                text_field(&self.minutes, 96., false, Some("min"), window, cx),
-                false,
-                cx,
-            ))
-            .child(row(
-                "Toujours --force-with-lease",
-                Some(absinthe_i18n::tr!("settingsForm.push_replaces_remote_commits_if").into()),
-                toggle("force-with-lease", s.git_force_with_lease, cx, |s, v| s.git_force_with_lease = v),
-                false,
-                cx,
-            ))
-            .child(section("Terminal", false, cx))
-            .child(row("Shell", Some(absinthe_i18n::tr!("settingsForm.the_one_of_new_terminals").into()), shells, true, cx))
-            .child(row(
-                absinthe_i18n::tr!("settingsForm.shell_integration"),
-                Some(absinthe_i18n::tr!("settingsForm.marks_the_prompt_the_input").into()),
-                toggle("shell-integration", s.shell_integration, cx, |s, v| s.shell_integration = v),
-                false,
-                cx,
-            ))
-            .child(row(
-                "Suggestions",
-                Some(absinthe_i18n::tr!("settingsForm.suggests_subcommands_options_project_scripts", value = suggest).into()),
-                toggle("terminal-suggestions", s.terminal_suggestions, cx, |s, v| s.terminal_suggestions = v),
-                false,
-                cx,
-            ))
-            .child(section("Discord", false, cx))
-            .child(row(
-                absinthe_i18n::tr!("rs.app.discord.presence"),
-                Some(absinthe_i18n::tr!("rs.app.discord.presence_hint").into()),
-                toggle("discord-presence", s.discord_presence, cx, |s, v| s.discord_presence = v),
-                false,
-                cx,
-            ))
-            .children(legacy)
+        let mut items = vec![
+            item(Tab::General, spoken, "Langue / Language", None, language),
+            item(Tab::General, appearance, absinthe_i18n::tr!("settingsForm.theme"), tr_string(absinthe_i18n::tr!("settingsForm.system_follows_the_computer_s")), theme_choice),
+        ];
+        if cfg!(windows) {
+            items.push(item(Tab::General, appearance, absinthe_i18n::tr!("settingsForm.interface_size"), tr_string(absinthe_i18n::tr!("settingsForm.enlarges_or_shrinks_the_whole")), scale));
+        }
+        items.extend([
+            item(Tab::General, "Discord", absinthe_i18n::tr!("rs.app.discord.presence"), tr_string(absinthe_i18n::tr!("rs.app.discord.presence_hint")), toggle("discord-presence", s.discord_presence, cx, |s, v| s.discord_presence = v)),
+            item(Tab::Editor, writing, absinthe_i18n::tr!("settingsForm.inlay_hints"), tr_string(absinthe_i18n::tr!("settingsForm.types_and_parameter_names_shown")), toggle("inlay-hints", s.inlay_hints, cx, |s, v| s.inlay_hints = v)),
+            item(Tab::Editor, writing, absinthe_i18n::tr!("settingsForm.format_on_save"), Some(absinthe_i18n::tr!("rs.app.settings.format_hint", value = format)), formats),
+            item(Tab::Languages, analysis, absinthe_i18n::tr!("settingsForm.check_with_clippy"), tr_string(absinthe_i18n::tr!("settingsForm.rust_analyzer_checks_rust_code")), toggle("clippy", s.clippy_check, cx, |s, v| s.clippy_check = v)),
+            item(Tab::Languages, memory, absinthe_i18n::tr!("rs.app.memory.ceiling"), tr_string(absinthe_i18n::tr!("rs.app.memory.ceiling_hint")), ceiling),
+            item(Tab::Languages, memory, absinthe_i18n::tr!("rs.app.memory.background"), tr_string(absinthe_i18n::tr!("rs.app.memory.background_hint")), background),
+            item(Tab::Git, absinthe_i18n::tr!("rs.app.settings.sync"), absinthe_i18n::tr!("settingsForm.fetch_automatically"), tr_string(absinthe_i18n::tr!("settingsForm.git_fetch_every_n_minutes")), fetch),
+            item(Tab::Git, absinthe_i18n::tr!("rs.app.settings.sync"), absinthe_i18n::tr!("rs.app.settings.force_push"), tr_string(absinthe_i18n::tr!("settingsForm.push_replaces_remote_commits_if")), toggle("force-with-lease", s.git_force_with_lease, cx, |s, v| s.git_force_with_lease = v)),
+            item(Tab::Git, absinthe_i18n::tr!("rs.app.settings.program"), absinthe_i18n::tr!("settingsForm.git_path"), Some(absinthe_i18n::tr!("settingsForm.empty_the_git_on_the", found = self.found.clone())), text_field(&self.git_path, 288., true, None, window, cx)),
+            item(Tab::Terminal, "Shell", absinthe_i18n::tr!("rs.app.settings.shell"), tr_string(absinthe_i18n::tr!("settingsForm.the_one_of_new_terminals")), shells),
+            item(Tab::Terminal, absinthe_i18n::tr!("rs.app.settings.typing_help"), absinthe_i18n::tr!("settingsForm.shell_integration"), tr_string(absinthe_i18n::tr!("settingsForm.marks_the_prompt_the_input")), toggle("shell-integration", s.shell_integration, cx, |s, v| s.shell_integration = v)),
+            item(Tab::Terminal, absinthe_i18n::tr!("rs.app.settings.typing_help"), absinthe_i18n::tr!("rs.app.settings.suggestions"), Some(absinthe_i18n::tr!("settingsForm.suggests_subcommands_options_project_scripts", value = suggest)), toggle("terminal-suggestions", s.terminal_suggestions, cx, |s, v| s.terminal_suggestions = v)),
+            item(Tab::Data, backup, absinthe_i18n::tr!("importExport.export_and_import"), Some(self.status.clone()), import_export),
+            item(Tab::Data, support_title, absinthe_i18n::tr!("settingsForm.log"), tr_string(absinthe_i18n::tr!("settingsForm.files_kept_on_this_machine")), support),
+            item(Tab::Data, support_title, absinthe_i18n::tr!("rs.app.settings.log_level"), tr_string(absinthe_i18n::tr!("rs.app.settings.log_level_hint")), log),
+        ]);
+        if let Some(l) = &self.legacy {
+            let old = absinthe_i18n::tr!("settingsForm.old_data");
+            let delete = button("legacy-delete", absinthe_i18n::tr!("settingsForm.delete"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| this.delete_legacy(window, cx)));
+            items.push(item(Tab::Data, old, absinthe_i18n::tr!("settingsForm.old_data_folder"), Some(absinthe_i18n::tr!("settingsForm.copied_to_the_current_folder", path = l.path.display(), mb = mb(l.bytes))), delete));
+            if !l.failed.is_empty() {
+                let why = l.failed.iter().take(5).map(|(p, why)| format!("{} : {why}", p.display())).collect::<Vec<_>>().join(" · ");
+                items.push(item(Tab::Data, old, absinthe_i18n::tr!("settingsForm.file_s_not_copied", length = l.failed.len()), Some(why), div()));
+            }
+        }
+
+        let (page, query, others) = self.view.clone();
+        items.retain(|i| if query.is_empty() { i.tab == page } else { matches(&query, &[i.tab.label(), i.section, &i.label, i.hint.as_deref().unwrap_or_default()]) });
+        let nothing_found = !query.is_empty() && items.is_empty() && others.is_empty();
+        let mut under = None;
+        let mut body = v_flex().text_color(theme.foreground);
+        for (n, i) in items.into_iter().enumerate() {
+            // A title when the section changes; in results, with the page it is on.
+            let new = under != Some((i.tab, i.section));
+            if new {
+                under = Some((i.tab, i.section));
+                let title = if query.is_empty() || i.tab.label() == i.section { i.section.to_string() } else { format!("{} · {}", i.tab.label(), i.section) };
+                body = body.child(section(&title, n == 0, cx));
+            }
+            body = body.child(row(i.label, i.hint.map(Into::into), i.control, new, cx));
+        }
+        if !others.is_empty() {
+            body = body.child(section(absinthe_i18n::tr!("rs.app.settings.other_pages"), under.is_none(), cx));
+            for (n, tab) in others.into_iter().enumerate() {
+                let open = button(SharedString::from(format!("jump-{tab:?}")), absinthe_i18n::tr!("rs.app.settings.open"), Variant::Secondary, true, cx).on_click(cx.listener(move |_, _, _, cx| cx.emit(Jump(tab))));
+                body = body.child(row(tab.label(), None, open, n == 0, cx));
+            }
+        }
+        body.when(nothing_found, |s| s.child(div().py_3().text_size(px(13.)).text_color(theme.muted_foreground).child(absinthe_i18n::tr!("rs.app.settings.nothing"))))
     }
 }
