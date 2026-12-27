@@ -1,5 +1,6 @@
 //! A picture or a video opened from the project. A picture is drawn by GPUI (PNG, JPEG, GIF, WebP, BMP, ICO, TIFF, TGA,
-//! QOI…; an `.icns` by its largest PNG), never larger than it is; a video is opened with the system's player.
+//! QOI…; an `.icns` by its largest PNG), never larger than it is (an SVG fills the tab and can be opened as text); a video
+//! is opened with the system's player.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::*;
 
 use crate::ui::{button, Variant};
+use crate::workbench::Workbench;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -17,11 +19,15 @@ pub enum Kind {
     Video,
 }
 
-/// What a file is shown as, by its extension; `None`: text, in an editor. An SVG stays text (it is edited).
+pub fn is_svg(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
+/// What a file is shown as, by its extension; `None`: text, in an editor.
 pub fn kind(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_str()?.to_lowercase();
     match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "icns" | "tif" | "tiff" | "tga" | "qoi" | "pnm" | "pbm" | "pgm" | "ppm" | "dds" | "hdr" | "exr" => Some(Kind::Picture),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "icns" | "tif" | "tiff" | "tga" | "qoi" | "pnm" | "pbm" | "pgm" | "ppm" | "dds" | "hdr" | "exr" | "svg" => Some(Kind::Picture),
         "mp4" | "m4v" | "webm" | "mov" | "mkv" | "avi" | "wmv" | "flv" | "mpg" | "mpeg" | "ogv" => Some(Kind::Video),
         _ => None,
     }
@@ -62,8 +68,9 @@ pub struct MediaPanel {
     name: SharedString,
     kind: Kind,
     size: Option<u64>,
-    /// An `.icns`' picture, once read (`None` for the others: GPUI reads them from the path).
-    icns: Option<Arc<Image>>,
+    /// The picture of an `.icns` or an SVG, once read (`None` for the others: GPUI reads them from the path).
+    read: Option<Arc<Image>>,
+    wb: WeakEntity<Workbench>,
     focus: FocusHandle,
 }
 
@@ -76,27 +83,30 @@ impl Focusable for MediaPanel {
 }
 
 impl MediaPanel {
-    pub fn new(path: PathBuf, kind: Kind, cx: &mut Context<Self>) -> Self {
+    pub fn new(path: PathBuf, kind: Kind, wb: WeakEntity<Workbench>, cx: &mut Context<Self>) -> Self {
         let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned()).into();
         let reading = {
             let path = path.clone();
             cx.background_spawn(async move {
                 let size = std::fs::metadata(&path).ok().map(|m| m.len());
                 let icns = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("icns")).then(|| std::fs::read(&path).ok()).flatten();
-                (size, icns.and_then(|b| icns_png(&b).map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png.to_vec())))))
+                let icns = icns.and_then(|b| icns_png(&b).map(|png| Image::from_bytes(ImageFormat::Png, png.to_vec())));
+                // By content, not by path: GPUI would keep showing an SVG as it was before an edit.
+                let svg = is_svg(&path).then(|| std::fs::read(&path).ok()).flatten().map(|b| Image::from_bytes(ImageFormat::Svg, b));
+                (size, icns.or(svg).map(Arc::new))
             })
         };
         cx.spawn(async move |this, cx| {
-            let (size, icns) = reading.await;
+            let (size, read) = reading.await;
             this.update(cx, |this, cx| {
                 this.size = size;
-                this.icns = icns;
+                this.read = read;
                 cx.notify();
             })
             .ok();
         })
         .detach();
-        Self { path, name, kind, size: None, icns: None, focus: cx.focus_handle() }
+        Self { path, name, kind, size: None, read: None, wb, focus: cx.focus_handle() }
     }
 
     pub fn path(&self) -> &Path {
@@ -130,6 +140,11 @@ impl Render for MediaPanel {
         let theme = cx.theme().clone();
         let muted = theme.muted_foreground;
         let path = self.path.clone();
+        let svg = is_svg(&self.path);
+        let as_text = svg.then(|| {
+            let (wb, path, panel) = (self.wb.clone(), self.path.clone(), cx.weak_entity());
+            button("media-text", tr!("rs.app.media.open_as_text"), Variant::Secondary, true, cx).h_7().on_click(move |_, window, cx| drop(wb.update(cx, |w, cx| w.open_as_text(panel.clone(), path.clone(), window, cx))))
+        });
         let header = h_flex()
             .h_11()
             .flex_shrink_0()
@@ -143,18 +158,21 @@ impl Render for MediaPanel {
             .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(self.name.clone()))
             .children(self.size.map(|s| div().flex_shrink_0().font_family("JetBrains Mono").text_size(px(12.)).text_color(muted).child(size_label(s))))
             .child(div().flex_1())
+            .children(as_text)
             .child(button("media-open", tr!("rs.app.media.open_with_system"), Variant::Secondary, true, cx).h_7().on_click(move |_, _, cx| cx.open_with_system(&path)));
         let notice = |text: &'static str| v_flex().items_center().gap_3().text_size(px(13.)).text_color(muted).child(crate::ui::icon(if self.kind == Kind::Video { IconName::Film } else { IconName::Image }, 40.)).child(text);
         let body = match self.kind {
             Kind::Video => notice(tr!("rs.app.media.videos_play_outside")).into_any_element(),
             Kind::Picture => {
-                let source: ImageSource = match &self.icns {
+                let source: ImageSource = match &self.read {
                     Some(image) => image.clone().into(),
+                    // Still being read: not by path, which GPUI would cache.
+                    None if svg => return v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(header).into_any_element(),
                     None => self.path.clone().into(),
                 };
                 img(source)
                     .size_full()
-                    .object_fit(ObjectFit::ScaleDown)
+                    .object_fit(if svg { ObjectFit::Contain } else { ObjectFit::ScaleDown })
                     .with_fallback(move || {
                         v_flex().size_full().items_center().justify_center().text_size(px(13.)).text_color(muted).child(tr!("rs.app.media.cannot_show")).into_any_element()
                     })
@@ -167,6 +185,7 @@ impl Render for MediaPanel {
             .track_focus(&self.focus)
             .child(header)
             .child(div().flex().flex_1().min_h_0().items_center().justify_center().p_6().child(body))
+            .into_any_element()
     }
 }
 

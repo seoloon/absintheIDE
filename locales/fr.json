@@ -2330,5 +2330,6 @@
   "rs.app.memory.background_hint": "Le projet utilisé en dernier garde ses serveurs. Ils repartent quand vous revenez sur les autres.",
   "rs.app.memory.never": "Jamais",
   "rs.app.memory.minutes": "{count} min",
-  "rs.app.windows.open_where": "Ouvrir {name}"
+  "rs.app.windows.open_where": "Ouvrir {name}",
+  "rs.app.media.open_as_text": "Ouvrir en texte"
 }

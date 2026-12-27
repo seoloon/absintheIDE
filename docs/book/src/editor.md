@@ -57,5 +57,5 @@ In a single file, `Ctrl+F` finds and replaces.
 Slint preview window.
 
 A picture opens in a viewer instead of the editor: PNG, JPEG, GIF, WebP, BMP, ICO, ICNS and the other common formats, shown
-at its own size or smaller to fit. SVG files open as text. A video shows its size and *Open with the default app*: it
+at its own size or smaller to fit. An SVG file also opens as a picture, filling the tab; *Open as text* replaces it with the editor. A video shows its size and *Open with the default app*: it
 plays in your system's player. The same button is on pictures.

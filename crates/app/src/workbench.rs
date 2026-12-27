@@ -332,9 +332,10 @@ pub fn init(cx: &mut App) {
             PanelInfo::Panel(v) => v.get("path").and_then(|p| p.as_str()).map(PathBuf::from),
             _ => None,
         };
+        let wb = cx.global::<Restoring>().workbench.clone();
         match path.and_then(|p| crate::media::kind(&p).map(|k| (p, k))) {
             Some((path, kind)) => {
-                let panel = cx.new(|cx| crate::media::MediaPanel::new(path, kind, cx));
+                let panel = cx.new(|cx| crate::media::MediaPanel::new(path, kind, wb, cx));
                 media.borrow_mut().push((PanelId::from(panel.entity_id()), panel.downgrade()));
                 handle(panel)
             }
@@ -1701,7 +1702,8 @@ impl Workbench {
         match open {
             Some(id) => self.area.update(cx, |a, cx| a.select_panel(id, window, cx)),
             None => {
-                let panel = cx.new(|cx| crate::media::MediaPanel::new(path.clone(), kind, cx));
+                let wb = cx.weak_entity();
+                let panel = cx.new(|cx| crate::media::MediaPanel::new(path.clone(), kind, wb, cx));
                 self.media.borrow_mut().push((PanelId::from(panel.entity_id()), panel.downgrade()));
                 add(&self.area, panel, DockPlacement::Center, None, window, cx);
             }
@@ -1954,9 +1956,24 @@ impl Workbench {
             }
             return;
         }
-        if let Some(kind) = crate::media::kind(&path) {
+        // A place to go to in an SVG (a search result, a problem) is in its text.
+        if let Some(kind) = crate::media::kind(&path).filter(|_| at.is_none() || !crate::media::is_svg(&path)) {
             return self.open_media(path, kind, window, cx);
         }
+        self.open_editor(path, at, beside, window, cx);
+    }
+
+    /// The SVG shown by `picture`, its tab replaced by an editor.
+    pub(crate) fn open_as_text(&mut self, picture: WeakEntity<crate::media::MediaPanel>, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.editors.borrow().get(&path).map(|(id, _)| *id).filter(|id| self.area.read(cx).panel(*id).is_some());
+        match shown {
+            Some(id) => self.area.update(cx, |a, cx| a.select_panel(id, window, cx)),
+            None => self.open_editor(path, None, false, window, cx),
+        }
+        self.close_panel(picture, window, cx);
+    }
+
+    fn open_editor(&mut self, path: PathBuf, at: Option<(u32, u32)>, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
         let opening = self.project.open_doc(path.clone());
         cx.spawn_in(window, async move |this, cx| {
             let snapshot = match opening.await {
