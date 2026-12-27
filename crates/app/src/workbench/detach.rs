@@ -83,7 +83,6 @@ impl Workbench {
             search: self.search.clone(),
             problems: self.problems.clone(),
             explorer: self.explorer.clone(),
-            settings: self.settings.clone(),
             output: self.output.clone(),
             git: self.git_panel.clone(),
             deps: self.deps_panel.clone(),

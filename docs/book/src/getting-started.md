@@ -27,7 +27,8 @@ Git is used for everything about repositories. If it is missing, the Git panel o
 ## The home screen
 
 Without a project, Absinthe shows all your recent projects. Each line gives the branch, the changes waiting, the commits
-to push or pull, the technologies found and when you last opened it. A project you have not trusted shows its branch
+to push or pull, the technologies found and when you last opened it. Opening a folder, cloning a repository,
+connecting over SSH and the settings are at the top, beside the window controls. A project you have not trusted shows its branch
 only.
 
 - The field above the list filters by name, path, folder or branch.

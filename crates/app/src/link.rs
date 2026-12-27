@@ -43,7 +43,7 @@ pub fn open(shell: &Arc<Shell>, link: &str, cx: &mut App) {
                 let bench = cx.try_global::<crate::workbench::Benches>().and_then(|b| b.0.get(&window.window_handle())?.upgrade());
                 let tabs = match bench {
                     Some(bench) => bench.update(cx, |w, cx| w.show_settings(crate::settings::Tab::Plugins, window, cx)),
-                    None => crate::settings::HomeSettings::open(shell, window, cx),
+                    None => crate::settings::SettingsDialog::open(shell, crate::settings::Tab::Plugins, None, window, cx),
                 };
                 tabs.update(cx, |t, cx| t.show_store(id, cx));
             })

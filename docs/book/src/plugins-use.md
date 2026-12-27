@@ -3,7 +3,9 @@
 Open *Settings › Plugins* (`Ctrl+Shift+X`, `Cmd+Shift+X` on macOS).
 
 The page has two tabs, *Installed* and *Browse and update*, each with a search and two lists: **Plugins**, and
-**Themes** (a plugin that brings colours and nothing else).
+**Themes** (a plugin that brings colours and nothing else), shown as cards: click one to open its page.
+
+*Update all* installs every waiting update after a single question, with the new permissions they ask for.
 
 ## Installing
 
@@ -18,7 +20,7 @@ public key), added under *Index sources* at the bottom of *Browse and update*.
 
 Absinthe lists what each plugin asks to do, dependencies included, with a box for each permission: untick what you
 refuse and the plugin is installed without it. An update only asks about permissions it has not asked for before; a
-refusal is remembered. Nothing is installed or updated unless you press *Install*. Only plugins from a signed index have a verified origin, and a publisher name alone proves nothing.
+refusal is remembered. Nothing is installed or updated unless you press *Install*, *Update* or *Update all*. Only plugins from a signed index have a verified origin, and a publisher name alone proves nothing.
 
 A plugin that brings a language or snippets applies at the next start: a notification offers to *Restart*. A plugin may
 also need programs you install yourself (`uv`, `go`…): when you open a project, Absinthe tells you which are missing.

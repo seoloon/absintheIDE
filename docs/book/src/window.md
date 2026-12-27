@@ -9,6 +9,7 @@
   - **Arrange it**: hold `Shift` and drag an icon onto another one.
   - **Choose what it shows**: right-click it, or run *Customize the tool bar* from the palette. *Original order* puts
     everything back.
+  - **Separators**: right-click an icon to add a separator below it; right-click a separator to remove it.
   - When the window is too short for every icon, the bar scrolls; the settings stay at the bottom.
 - The **status bar** shows the branch with the commits to push and pull, the state of the language servers, the problems,
   the memory used and, when there is one, the update ready to install. Its **bell** keeps the last notifications, with

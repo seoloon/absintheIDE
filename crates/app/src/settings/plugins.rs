@@ -15,7 +15,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::plugins::{markdown, open_link, permission_text, picture};
-use crate::shell::plugins::{Browse, Change, Entry as Listed, IndexSource, PluginInfo, Source, OFFICIAL_INDEX_URL};
+use crate::shell::plugins::{Browse, Change, Entry as Listed, IndexSource, PluginInfo, Planned, Source, OFFICIAL_INDEX_URL};
 use crate::shell::Shell;
 use crate::ui::dialog::{choose, confirm, prompt, Answer, Choice, Choose, Confirm, Prompt};
 use crate::ui::menu::{self, Entry};
@@ -31,6 +31,8 @@ pub struct Plugins {
     indexes: Vec<IndexSource>,
     error: Option<String>,
     busy: bool,
+    /// « Tout mettre à jour » is running.
+    updating: bool,
     /// The plugin being installed or changed: its row says so, and shows what failed.
     at: Option<String>,
     /// The plugin whose journal is open, and its text.
@@ -97,7 +99,7 @@ impl Plugins {
             Ok(i) => (i, None),
             Err(e) => (Vec::new(), Some(e)),
         };
-        let mut this = Self { shell, root, browse: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, at: None, journal: None, open: None, logos: HashMap::new(), sources: false, search, index_url, index_key, fields: Vec::new(), _subs: subs };
+        let mut this = Self { shell, root, browse: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, updating: false, at: None, journal: None, open: None, logos: HashMap::new(), sources: false, search, index_url, index_key, fields: Vec::new(), _subs: subs };
         this.load();
         this
     }
@@ -296,33 +298,60 @@ impl Plugins {
         self.open = Some(Open::Store(OFFICIAL_INDEX_URL.into(), id));
     }
 
-    /// `install`: what it would do, confirmed, then each plugin installed.
+    /// Every plugin an index has a newer version of, once.
+    fn updatable(&self) -> Vec<Source> {
+        let mut seen = std::collections::HashSet::new();
+        self.catalogue.iter().flat_map(|b| &b.updates).filter(|(_, u)| seen.insert(u.id.clone())).map(|(index, u)| Source::Index { index: index.clone(), id: u.id.clone() }).collect()
+    }
+
     fn install(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
+        self.install_all(vec![source], false, window, cx);
+    }
+
+    /// `install`: what it would do, confirmed once, then each plugin installed. `updating`: « Tout mettre à jour »,
+    /// where one that fails does not stop the others.
+    fn install_all(&mut self, sources: Vec<Source>, updating: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         self.busy = true;
+        self.updating = updating;
         self.error = None;
-        self.at = match &source {
-            Source::Index { id, .. } => Some(id.clone()),
+        self.at = match sources.as_slice() {
+            [Source::Index { id, .. }] if !updating => Some(id.clone()),
             _ => None,
         };
         cx.notify();
-        let planning = self.shell.plugin_plan(source);
         let shell = self.shell.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let planned = match planning.await {
-                Some(Ok(p)) if !p.is_empty() => p,
-                other => {
-                    this.update(cx, |this, cx| {
-                        this.busy = false;
-                        if let Some(Err(e)) = other {
-                            this.error = Some(e);
+            let (mut planned, mut failed) = (Vec::<Planned>::new(), Vec::new());
+            for source in sources {
+                match shell.plugin_plan(source).await {
+                    // Two updates may bring the same dependency.
+                    Some(Ok(more)) => {
+                        for p in more {
+                            if !planned.iter().any(|q| q.plan.id == p.plan.id) {
+                                planned.push(p);
+                            }
                         }
-                        cx.notify();
-                    })
-                    .ok();
-                    return;
+                    }
+                    Some(Err(e)) => failed.push(e),
+                    None => {}
                 }
-            };
+            }
+            if planned.is_empty() {
+                this.update(cx, |this, cx| {
+                    (this.busy, this.updating) = (false, false);
+                    if !failed.is_empty() {
+                        this.error = Some(failed.join("\n"));
+                    }
+                    cx.notify();
+                })
+                .ok();
+                return;
+            }
             let title = match planned.as_slice() {
+                _ if updating => absinthe_i18n::trn!("rs.app.plugins.update_title_one", "rs.app.plugins.update_title_other", planned.len()).to_string(),
                 [one] => tr!("pluginsPanel.install", name = one.plan.name.as_str(), version = one.plan.version.as_str()),
                 _ => tr!("pluginsPanel.install_plugins", length = planned.len()),
             };
@@ -346,7 +375,7 @@ impl Plugins {
                     Choice { label, checked: g != "full", danger: g == "full" }
                 })
                 .collect();
-            let Ok(chosen) = cx.update(|window, cx| choose(Choose { title, body: Some(body), items, confirm_label: tr!("pluginsPanel.install_2").into() }, window, cx)) else { return };
+            let Ok(chosen) = cx.update(|window, cx| choose(Choose { title, body: Some(body), items, confirm_label: if updating { tr!("pluginsPanel.update") } else { tr!("pluginsPanel.install_2") }.into() }, window, cx)) else { return };
             if let Some(mut checks) = chosen.await.ok().flatten() {
                 if asked.iter().zip(&checks).any(|((_, g), on)| *on && g == "full") && !matches!(full_access(&mut *cx).await, Some(Answer::Yes)) {
                     // Cancelled: installed without it.
@@ -358,14 +387,21 @@ impl Plugins {
                     let change = Change::Install { source: p.source, shown: p.plan.new_permissions, accepted, origin: p.origin };
                     let Ok(done) = this.update(cx, |this, cx| this.change(change, cx)) else { return };
                     if !done.await {
-                        break;
+                        if !updating {
+                            break;
+                        }
+                        failed.extend(this.update(cx, |this, _| this.error.take()).ok().flatten());
+                        continue;
                     }
                     cx.update(|window, cx| offer_restart(&shell, &id, window, cx)).ok();
                 }
             }
             this.update(cx, |this, cx| {
-                this.busy = false;
-                if this.browse {
+                (this.busy, this.updating) = (false, false);
+                if !failed.is_empty() {
+                    this.error = Some(failed.join("\n"));
+                }
+                if this.browse || this.catalogue.is_some() {
                     this.refresh(cx);
                 }
                 cx.notify();
@@ -438,6 +474,11 @@ impl Plugins {
 /// Whether the search keeps a plugin of these words.
 fn matches(query: &str, words: [&str; 3]) -> bool {
     words.iter().any(|w| w.to_lowercase().contains(query))
+}
+
+/// The catalogue's three columns.
+fn grid(cards: Vec<Stateful<Div>>) -> Div {
+    div().grid().grid_cols(3).gap_2().children(cards)
 }
 
 /// The panel's plain `input`: 13 px, 8 px inside, 30 px high, on the surface, 224 px at least.
@@ -538,42 +579,41 @@ impl Plugins {
             .collect()
     }
 
-    /// A list's row: the logo and the words open the plugin's page, `action` stays beside.
-    fn row(&self, n: usize, logo: Option<&Logo>, name: &str, detail: String, description: &str, mut issues: Vec<String>, open: Open, action: AnyElement, cx: &mut Context<Self>) -> Div {
+    /// A catalogue's card: the logo, the name and the words; the card opens the plugin's page, `action` stays apart.
+    fn card(&self, n: usize, logo: Option<&Logo>, name: &str, publisher: &str, detail: String, description: &str, full: bool, mut issues: Vec<String>, open: Open, action: AnyElement, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = match &open {
             Open::Installed(id) | Open::Store(_, id) => id,
         };
         issues.extend(self.error.clone().filter(|_| self.at.as_ref() == Some(id)));
         let theme = cx.theme().clone();
-        let hover = theme.list_hover;
-        let words = v_flex()
+        let edge = theme.primary.opacity(0.5);
+        let head = h_flex().gap_3().items_center().child(self.avatar(logo, name, 40., cx)).child(
+            v_flex()
+                .min_w_0()
+                .flex_1()
+                .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(name.to_string()))
+                .child(note(publisher.to_string(), cx).truncate()),
+        );
+        // The action takes its own clicks: it does not open the page.
+        let action = div().flex_shrink_0().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(action);
+        v_flex()
+            .id(("pl-card", n))
             .min_w_0()
-            .flex_1()
-            .gap(px(2.))
-            .child(h_flex().flex_wrap().gap(px(6.)).text_size(px(13.)).child(div().font_weight(FontWeight::MEDIUM).child(name.to_string())).child(div().text_color(theme.muted_foreground).child(detail)))
-            .when(!description.is_empty(), |s| s.child(note(description.to_string(), cx).truncate()))
-            .children(issues.into_iter().map(|m| danger(m, cx)));
-        h_flex()
             .gap_2()
-            .items_center()
-            .py_1()
-            .when(n > 0, |s| s.border_t_1().border_color(theme.border))
-            .child(
-                h_flex()
-                    .id(("pl-open", n))
-                    .min_w_0()
-                    .flex_1()
-                    .gap_3()
-                    .items_center()
-                    .p_2()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
-                    .child(self.avatar(logo, name, 40., cx))
-                    .child(words)
-                    .on_click(cx.listener(move |this, _, _, cx| this.show(Some(open.clone()), cx))),
-            )
-            .child(action)
+            .p_3()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(crate::style::tokens(cx).surface_raised)
+            .cursor_pointer()
+            .hover(move |s| s.border_color(edge))
+            .child(head)
+            .child(note(description.to_string(), cx).h(px(48.)).line_clamp(3).text_ellipsis())
+            .when(full, |s| s.child(full_badge(cx)))
+            .children(issues.into_iter().map(|m| danger(m, cx)))
+            .child(div().flex_1())
+            .child(h_flex().gap_2().items_center().justify_between().child(note(detail, cx).min_w_0().flex_1().truncate()).child(action))
+            .on_click(cx.listener(move |this, _, _, cx| this.show(Some(open.clone()), cx)))
     }
 
     /// The head of a plugin's page: the way back, the logo, the name and what it is.
@@ -738,13 +778,10 @@ impl Plugins {
         for (n, p) in list.iter().enumerate().filter(|(_, p)| matches(query, [&p.name, &p.description, &p.id])) {
             let (id, enabled) = (p.id.clone(), !p.enabled);
             let toggle = switch(SharedString::from(format!("pl-on-{id}")), p.enabled, cx).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Enable { id: id.clone(), enabled }, cx).detach()));
-            let detail = format!("{} · {} · {}", p.version, p.publisher, badge(p));
-            let mut issues = self.issues(p, &merged, &key_problems);
-            issues.extend(p.full.then(|| tr!("rs.app.plugins.full_access").to_string()));
+            let detail = format!("{} · {}", p.version, badge(p));
+            let issues = self.issues(p, &merged, &key_problems);
             let into = if p.theme { &mut colors } else { &mut plugins };
-            // `n` numbers the row's element; the line above is for all but the first of its section.
-            let row = self.row(n, p.logo.as_ref(), &p.name, detail, &p.description, issues, Open::Installed(p.id.clone()), toggle.into_any_element(), cx);
-            into.push(if into.is_empty() { row.border_t_0() } else { row });
+            into.push(self.card(n, p.logo.as_ref(), &p.name, &p.publisher, detail, &p.description, p.full, issues, Open::Installed(p.id.clone()), toggle.into_any_element(), cx));
         }
         self.list = list;
         let nothing = plugins.is_empty() && colors.is_empty();
@@ -770,9 +807,9 @@ impl Plugins {
         v_flex()
             .when(self.list.is_empty(), |s| s.child(note(tr!("pluginsPanel.no_plugin_installed"), cx)))
             .when(nothing && !self.list.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_result"), cx)))
-            .when(!plugins.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.plugins"), true, cx)).children(plugins).child(note(tr!("pluginsPanel.added_languages_take_effect_at"), cx).pt_2()))
+            .when(!plugins.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.plugins"), true, cx)).child(grid(plugins)).child(note(tr!("pluginsPanel.added_languages_take_effect_at"), cx).pt_2()))
             // The chooser stays with the themes, whatever the search hides.
-            .when(!colors.is_empty() || chooser.is_some(), |s| s.child(super::section(tr!("rs.app.plugins.themes"), false, cx)).children(chooser).children(colors))
+            .when(!colors.is_empty() || chooser.is_some(), |s| s.child(super::section(tr!("rs.app.plugins.themes"), false, cx)).children(chooser).child(grid(colors)))
     }
 
     fn catalogues(&mut self, query: &str, cx: &mut Context<Self>) -> Div {
@@ -783,16 +820,15 @@ impl Plugins {
         let (mut plugins, mut colors) = (Vec::new(), Vec::new());
         for (k, e) in catalogue.iter().flat_map(|b| &b.entries).enumerate().filter(|(_, e)| matches(query, [&e.name, &e.description, &e.id])) {
             let update = catalogue.as_ref().and_then(|b| b.updates.iter().find(|(i, u)| *i == e.index && u.id == e.id)).map(|(_, u)| u);
-            let mut issues: Vec<String> = update.filter(|u| !u.new_permissions.is_empty()).map(|_| tr!("pluginsPanel.asks_for_a_new_permission").to_string()).into_iter().collect();
-            issues.extend(e.permissions.iter().any(|g| g == "full").then(|| tr!("rs.app.plugins.full_access").to_string()));
+            let issues: Vec<String> = update.filter(|u| !u.new_permissions.is_empty()).map(|_| tr!("pluginsPanel.asks_for_a_new_permission").to_string()).into_iter().collect();
+            let full = e.permissions.iter().any(|g| g == "full");
             let detail = match update {
-                Some(u) => format!("{} → {} · {}", u.from, u.to, e.publisher),
-                None => format!("{} · {}", e.version, e.publisher),
+                Some(u) => format!("{} › {}", u.from, u.to),
+                None => e.version.clone(),
             };
             let action = self.install_button(k, e, update.is_some(), cx);
             let into = if e.theme { &mut colors } else { &mut plugins };
-            let row = self.row(k, e.logo.as_ref(), &e.name, detail, &e.description, issues, Open::Store(e.index.clone(), e.id.clone()), action, cx);
-            into.push(if into.is_empty() { row.border_t_0() } else { row });
+            into.push(self.card(k, e.logo.as_ref(), &e.name, &e.publisher, detail, &e.description, full, issues, Open::Store(e.index.clone(), e.id.clone()), action, cx));
         }
         self.catalogue = catalogue;
         let nothing = plugins.is_empty() && colors.is_empty();
@@ -804,8 +840,8 @@ impl Plugins {
             .when(self.busy && catalogue.is_none(), |s| s.child(note(tr!("pluginsPanel.working"), cx)))
             .children(catalogue.into_iter().flat_map(|b| b.errors.iter().map(|e| danger(e.clone(), cx))))
             .when(nothing && catalogue.is_some_and(|b| !b.entries.is_empty()), |s| s.child(note(tr!("rs.app.plugins.no_result"), cx)))
-            .when(!plugins.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.plugins"), true, cx)).children(plugins))
-            .when(!colors.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.themes"), false, cx)).children(colors))
+            .when(!plugins.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.plugins"), true, cx)).child(grid(plugins)))
+            .when(!colors.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.themes"), false, cx)).child(grid(colors)))
             .child(
                 h_flex()
                     .id("pl-sources")
@@ -892,7 +928,13 @@ impl Plugins {
         let tab = |id: &'static str, label: String, browse: bool, cx: &mut Context<Self>| {
             button(id, label, if self.browse == browse { Variant::Primary } else { Variant::Ghost }, true, cx).on_click(cx.listener(move |this, _, _, cx| this.show_tab(browse, cx)))
         };
-        let updates = self.catalogue.as_ref().map_or(0, |b| b.updates.len());
+        let updates = self.updatable().len();
+        let update_all = (updates > 0).then(|| {
+            let label = if self.updating { tr!("rs.app.plugins.updating").to_string() } else { format!("{} ({updates})", tr!("rs.app.plugins.update_all")) };
+            button("pl-update-all", label, Variant::Primary, true, cx)
+                .when(self.busy, |b| b.opacity(0.5))
+                .on_click(cx.listener(|this, _, window, cx| this.install_all(this.updatable(), true, window, cx)))
+        });
         let installed = format!("{} ({})", tr!("pluginsPanel.installed"), self.list.len());
         let mut browse = tr!("pluginsPanel.browse_and_update").to_string();
         if updates > 0 {
@@ -901,7 +943,7 @@ impl Plugins {
         v_flex()
             .gap_3()
             .child(h_flex().gap_2().items_center().child(input(&self.search, cx)).child(right))
-            .child(h_flex().gap(px(6.)).child(tab("plugins-installed", installed, false, cx)).child(tab("plugins-browse", browse, true, cx)))
+            .child(h_flex().gap(px(6.)).child(tab("plugins-installed", installed, false, cx)).child(tab("plugins-browse", browse, true, cx)).child(div().flex_1()).children(update_all))
     }
 }
 

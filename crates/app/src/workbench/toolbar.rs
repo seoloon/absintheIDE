@@ -72,6 +72,26 @@ pub(super) fn moved(order: &[String], dragged: &str, target: &str) -> Vec<String
     out
 }
 
+/// Whether a separator is shown right under `tool`, and whether a tool is shown further down.
+fn below(shown: &[String], tool: &str) -> Option<bool> {
+    let at = shown.iter().position(|s| s == tool)?;
+    shown.get(at + 1).map(|next| next == SEP)
+}
+
+/// `order` with a separator under `tool`, or without those between `tool` and the next shown one.
+fn toggled_separator(order: &[String], shown: &[String], tool: &str) -> Vec<String> {
+    let mut out = order.to_vec();
+    let (Some(at), Some(separated)) = (order.iter().position(|o| o == tool), below(shown, tool)) else { return out };
+    if !separated {
+        out.insert(at + 1, SEP.into());
+        return out;
+    }
+    let end = order[at + 1..].iter().position(|o| o != SEP && shown.contains(o)).map_or(order.len(), |n| at + 1 + n);
+    let kept: Vec<String> = out.drain(at + 1..end).filter(|o| o != SEP).collect();
+    out.splice(at + 1..at + 1, kept);
+    out
+}
+
 /// A tool's button, as a dragged one is known.
 #[derive(Clone)]
 struct DraggedTool(String);
@@ -169,11 +189,25 @@ impl Workbench {
         }
     }
 
-    /// The list of tools, ticked when shown; `at` where it opens.
-    pub(super) fn toolbar_menu(&mut self, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The list of tools, ticked when shown; `at` where it opens, `under` the tool it was opened on.
+    pub(super) fn toolbar_menu(&mut self, at: Option<Point<Pixels>>, under: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let shell = self.project.shell().clone();
         let settings = crate::settings::current(&shell, cx);
-        let mut items: Vec<Entry> = self.tools(window, cx).into_iter().map(|t| {
+        let tools = self.tools(window, cx);
+        let default = Self::default_order(&tools);
+        let shown = arrange(&default, &settings.toolbar_order, &settings.toolbar_hidden);
+        let mut items: Vec<Entry> = Vec::new();
+        if let Some((tool, separated)) = under.and_then(|t| below(&shown, &t).map(|s| (t, s))) {
+            let (shell, me) = (shell.clone(), cx.weak_entity());
+            let label = if separated { tr!("rs.app.toolbar.remove_separator") } else { tr!("rs.app.toolbar.add_separator") };
+            items.push(Entry::item(label, move |_, cx| {
+                let (default, shown, tool) = (default.clone(), shown.clone(), tool.clone());
+                crate::settings::update(&shell, move |s| s.toolbar_order = toggled_separator(&full(&default, &s.toolbar_order), &shown, &tool), cx);
+                me.update(cx, |_, cx| cx.notify()).ok();
+            }));
+            items.push(Entry::Separator);
+        }
+        items.extend(tools.into_iter().map(|t| {
             let (shell, me) = (shell.clone(), cx.weak_entity());
             let shown = !settings.toolbar_hidden.contains(&t.id);
             // The Git and agents labels carry a count: the list names the tool alone.
@@ -192,7 +226,7 @@ impl Workbench {
                 }, cx);
                 me.update(cx, |_, cx| cx.notify()).ok();
             })
-        }).collect();
+        }));
         let me = cx.weak_entity();
         items.push(Entry::Separator);
         items.push(Entry::item(tr!("rs.app.toolbar.reset"), move |_, cx| {
@@ -223,11 +257,19 @@ impl Workbench {
             })
         };
         let mut list = gpui_kit::component::v_flex().id("toolbar").w_full().flex_1().min_h_0().overflow_y_scroll().items_center().gap_1();
+        // The last tool drawn: what a right click on a separator acts on.
+        let mut above = None;
         for (i, id) in shown.into_iter().enumerate() {
             if id == SEP {
-                list = list.child(div().id(("toolbar-sep", i)).flex_shrink_0().my_1().child(ui::rule_h(20., cx)));
+                let under = above.clone();
+                list = list.child(div().id(("toolbar-sep", i)).flex().w_full().justify_center().flex_shrink_0().py_1().child(ui::rule_h(20., cx)).on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.toolbar_menu(Some(e.position), under.clone(), window, cx);
+                })));
                 continue;
             }
+            above = Some(id.clone());
+            let under = id.clone();
             let Some(at) = tools.iter().position(|t| t.id == id) else { continue };
             let t = tools.swap_remove(at);
             let (icon_name, named, press, drop_on) = (t.icon, t.named.clone(), id.clone(), id.clone());
@@ -239,6 +281,10 @@ impl Workbench {
                 })
                 .when_some(t.badge, |b, (n, color)| b.child(ui::badge_dot(n, color, cx)))
                 .on_click(cx.listener(move |this, _, window, cx| this.press_tool(&press, window, cx)))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.toolbar_menu(Some(e.position), Some(under.clone()), window, cx);
+                }))
                 // Shift+drag arranges; without Shift a press stays a click, however the pointer moves.
                 .when(arranging, |b| b.cursor_grab().on_drag(DraggedTool(id.clone()), move |_, _, _, cx| cx.new(|_| Ghost(icon_name, named.clone()))))
                 .drag_over::<DraggedTool>(move |s, _, _, _| s.bg(accent_muted))
@@ -265,7 +311,7 @@ impl Workbench {
             .shadow(style::tokens(cx).shadow_float())
             .on_mouse_down(MouseButton::Right, cx.listener(|this, e: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                this.toolbar_menu(Some(e.position), window, cx);
+                this.toolbar_menu(Some(e.position), None, window, cx);
             }))
             .child(list)
             .child(
@@ -279,7 +325,7 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{arrange, moved, SEP};
+    use super::{arrange, moved, toggled_separator, SEP};
 
     fn v(s: &str) -> Vec<String> {
         s.split_whitespace().map(str::to_string).collect()
@@ -304,6 +350,19 @@ mod tests {
         assert_eq!(arrange(&default, &[], &v("deps db")), v("files git | term"));
         assert_eq!(arrange(&default, &[], &v("files git")), v("deps db | term"));
         assert!(arrange(&default, &[], &v("files git deps db term")).is_empty());
+    }
+
+    #[test]
+    fn a_separator_is_added_or_removed_under_a_tool() {
+        let order = v("files git | deps db");
+        let shown = order.clone();
+        assert_eq!(toggled_separator(&order, &shown, "files"), v("files | git | deps db"));
+        assert_eq!(toggled_separator(&order, &shown, "git"), v("files git deps db"));
+        // Nothing to separate under the last tool.
+        assert_eq!(toggled_separator(&order, &shown, "db"), order);
+        // Separators around a hidden tool show as one: both go, the tool keeps its place.
+        let order = v("files | deps | git");
+        assert_eq!(toggled_separator(&order, &v("files | git"), "files"), v("files deps git"));
     }
 
     #[test]

@@ -841,12 +841,14 @@ impl GitPanel {
         menu::dropdown(
             small("git-branch", false, cx)
                 .flex_1()
+                .min_w_0()
+                .overflow_hidden()
                 .h(px(34.))
                 .justify_start()
                 .gap_2()
                 .child(icon(IconName::GitBranch, 14.).flex_shrink_0())
                 .child(div().min_w_0().flex_1().truncate().text_size(px(12.5)).child(name))
-                .children(remote.map(|r| div().font_family("JetBrains Mono").text_size(px(11.)).text_color(muted).child(r)))
+                .children(remote.map(|r| div().max_w(px(72.)).truncate().font_family("JetBrains Mono").text_size(px(11.)).text_color(muted).child(r)))
                 .child(icon(IconName::ChevronDown, 14.).flex_shrink_0().text_color(muted)),
             false,
             move |_, cx| wb.update(cx, |w, cx| w.branch_items(cx)).unwrap_or_default(),

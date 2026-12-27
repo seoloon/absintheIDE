@@ -75,8 +75,6 @@ fn drop_empty_docks(area: &Entity<DockArea>, window: &mut Window, cx: &mut App) 
 
 actions!(workbench, [NewTerminal, OpenFolder, CommandPalette, QuickOpen, ShowCommands, GoToLine, ShowSearch, ShowExplorer, ShowSettings, ShowGit, ShowDeps, ShowDocker, ShowHistory, RunTask, StopTask, NextTab, PrevTab, DebugStart, DebugRun, DebugStop, DebugPause, StepOver, StepInto, StepOut, ShowAgents, AskAgent, ShowDb, CargoBuild, Preview, CloseTab, NewWindow, ShowProblems, ShowPlugins]);
 
-/// The settings panel of a window, once there is one.
-type SettingsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<crate::settings::SettingsPanel>)>>>;
 
 /// The dependencies panel of a window, once there is one.
 type DepsSlot = Rc<RefCell<Option<(PanelId, WeakEntity<deps_panel::DepsPanel>)>>>;
@@ -116,7 +114,6 @@ struct Restoring {
     search: SearchSlot,
     problems: Rc<RefCell<Option<PanelId>>>,
     explorer: ExplorerSlot,
-    settings: SettingsSlot,
     output: OutputSlot,
     git: GitSlot,
     deps: DepsSlot,
@@ -263,15 +260,6 @@ pub fn init(cx: &mut App) {
         *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
         handle(panel)
     });
-    register_panel(cx, "settings", |_, window, cx| {
-        let (shell, root, slot) = {
-            let r = cx.global::<Restoring>();
-            (r.project.shell().clone(), r.project.root.clone(), r.settings.clone())
-        };
-        let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, crate::settings::Tab::General, root, window, cx));
-        *slot.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
-        handle(panel)
-    });
     register_panel(cx, "git", |_, window, cx| {
         let (workbench, slot) = {
             let r = cx.global::<Restoring>();
@@ -399,7 +387,6 @@ pub struct Workbench {
     problems: Rc<RefCell<Option<PanelId>>>,
     search: SearchSlot,
     explorer: ExplorerSlot,
-    settings: SettingsSlot,
     output: OutputSlot,
     git_panel: GitSlot,
     deps_panel: DepsSlot,
@@ -529,7 +516,7 @@ impl Workbench {
         let open_file: OpenFile = Rc::new(move |path, at, window, cx| {
             weak.update(cx, |this, cx| this.open(path, at, window, cx)).ok();
         });
-        let (search, problems, explorer, settings, output, git_panel): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, SettingsSlot, OutputSlot, GitSlot) = Default::default();
+        let (search, problems, explorer, output, git_panel): (SearchSlot, Rc<RefCell<Option<PanelId>>>, ExplorerSlot, OutputSlot, GitSlot) = Default::default();
         let deps_panel = DepsSlot::default();
         let docker_panel = DockerSlot::default();
         let history_panel = HistorySlot::default();
@@ -538,7 +525,7 @@ impl Workbench {
         let (debug_panel, debug_console) = (DebugSlot::default(), ConsoleSlot::default());
         let plugins = plugins::WindowPlugins::new(&project, window, cx);
         plugins::check_requires(&project, cx);
-        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), diffs: Rc::clone(&diffs), media: Rc::clone(&media), workbench: cx.weak_entity(), profile: profile.clone() });
+        cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), diffs: Rc::clone(&diffs), media: Rc::clone(&media), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = if moved.is_some() { None } else { project.shell().store.load_project::<serde_json::Value>(&project.root, absinthe_core::persist::LAYOUTS) };
         let saved = saved.and_then(|mut layout| {
@@ -645,7 +632,7 @@ impl Workbench {
             })
         });
         let stack_generation = project.shell().plugins_generation();
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, settings, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), stack_generation, git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh, inbox: Default::default() };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), stack_generation, git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh, inbox: Default::default() };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -1112,7 +1099,7 @@ impl Workbench {
             Act::Agents(what) => self.run_agents(what, window, cx),
             Act::Db(what) => self.run_db(what, window, cx),
             Act::Cargo(what) => self.run_cargo(what, window, cx),
-            Act::Toolbar => self.toolbar_menu(None, window, cx),
+            Act::Toolbar => self.toolbar_menu(None, None, window, cx),
             Act::Plugin(id) => self.run_plugin(id, window, cx),
             Act::PluginPanel(plugin, panel) => self.show_plugin_panel(plugin, panel, window, cx),
             Act::NewSession(i) => {
@@ -1240,25 +1227,10 @@ impl Workbench {
         });
     }
 
-    /// « Réglages » (one per window, in the centre), on `tab` (`askSettingsTab`).
+    /// « Réglages », on `tab` (`askSettingsTab`).
     pub(super) fn show_settings(&mut self, tab: crate::settings::Tab, window: &mut Window, cx: &mut Context<Self>) -> Entity<crate::settings::SettingsTabs> {
-        let shown = self.settings.borrow().clone().filter(|(id, _)| self.area.read(cx).panel(*id).is_some()).and_then(|(id, p)| Some((id, p.upgrade()?)));
-        match shown {
-            Some((id, panel)) => {
-                self.area.update(cx, |a, cx| a.select_panel(id, window, cx));
-                let tabs = panel.read(cx).tabs.clone();
-                tabs.update(cx, |t, cx| t.show(tab, cx));
-                tabs
-            }
-            None => {
-                let (shell, root) = (self.project.shell().clone(), self.project.root.clone());
-                let panel = cx.new(|cx| crate::settings::SettingsPanel::new(shell, tab, root, window, cx));
-                *self.settings.borrow_mut() = Some((PanelId::from(panel.entity_id()), panel.downgrade()));
-                let tabs = panel.read(cx).tabs.clone();
-                add(&self.area, panel, DockPlacement::Center, None, window, cx);
-                tabs
-            }
-        }
+        let (shell, root) = (self.project.shell().clone(), self.project.root.clone());
+        crate::settings::SettingsDialog::open(shell, tab, Some(root), window, cx)
     }
 
     /// The project's debugging asks: a stopped frame's file opens here (in the window that started the session, else

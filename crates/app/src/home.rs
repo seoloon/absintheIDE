@@ -1,6 +1,6 @@
 //! The window without a project: a dashboard of the projects, over a dotted background whose light spot wanders. The
-//! brand and its actions on the left, every recent project (in folders, with its Git state) in the middle, what was
-//! detected in the selected one on the right. Several can be picked and filed or removed at once.
+//! brand and its actions in an island beside the window controls, every recent project (in folders, with its Git state)
+//! below, what was detected in the selected one on the right. Several can be picked and filed or removed at once.
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,7 +21,7 @@ use crate::shell::{GitInfo, Shell};
 use crate::style;
 use crate::ui::dialog::{self, Prompt};
 use crate::ui::menu::{self, Entry};
-use crate::ui::{button, checkbox, icon, kbd, Side, Tipped as _, Variant};
+use crate::ui::{button, checkbox, icon, Side, Tipped as _, Variant};
 use crate::welcome::mark;
 use crate::windows;
 use crate::workbench::Workbench;
@@ -425,23 +425,24 @@ impl Home {
         ]
     }
 
-    /// One of the left column's actions: 40 px, its icon, its label, its keys.
-    fn action(id: &'static str, name: IconName, accent: bool, label: String, keys: Option<&'static str>, cx: &App) -> Stateful<Div> {
+    /// One of the title island's actions: its icon and, when there is room, its label; the keys in its tooltip.
+    fn action(id: &'static str, name: IconName, accent: bool, label: &'static str, key: Option<&'static str>, wide: bool, cx: &App) -> Stateful<Div> {
         let theme = cx.theme();
         let hover = theme.list_hover;
+        let keys = key.map(|k| format!("{}+{k}", if crate::keymap::MAC { "⌘" } else { "Ctrl" }));
         h_flex()
             .id(id)
-            .h(px(40.))
+            .h_7()
+            .flex_shrink_0()
             .items_center()
-            .gap_3()
-            .rounded(px(6.))
-            .pl(px(10.))
-            .pr_2()
-            .text_size(px(13.5))
+            .gap(px(6.))
+            .rounded(px(8.))
+            .px_2()
+            .text_size(px(12.5))
             .hover(move |s| s.bg(hover))
-            .child(icon(name, 16.).flex_shrink_0().text_color(if accent { theme.primary } else { theme.muted_foreground }))
-            .child(div().flex_1().child(label))
-            .children(keys.map(|k| h_flex().gap(px(3.)).child(kbd(if crate::keymap::MAC { "⌘" } else { "Ctrl" }, cx)).child(kbd(k, cx))))
+            .child(icon(name, 14.).flex_shrink_0().text_color(if accent { theme.primary } else { theme.muted_foreground }))
+            .when(wide, |s| s.child(label))
+            .tip(Side::Bottom, label, keys)
     }
 
     /// One project: its box and initials, then on two lines its name and path, its branch and Git state, its stack and
@@ -760,55 +761,52 @@ impl Render for Home {
         // Under 900 px the columns stack; under 1100 px the detail goes below the list.
         let narrow = width < px(900.);
         let side = width >= px(1100.);
-        let left = v_flex()
-            .flex_shrink_0()
-            .border_color(theme.border)
-            .map(|s| if narrow { s.w_full().gap_4().border_b_1().p_6() } else { s.w(px(260.)).gap_7().border_r_1().px_5().py_8() })
-            .child(
-                v_flex()
-                    .gap(px(14.))
-                    .when(!narrow, |s| s.child(div().m(px(-6.)).child(mark(px(64.), theme.foreground, theme.primary))))
-                    .child(
-                        h_flex()
-                            .items_end()
-                            .gap(px(10.))
-                            .child(
-                                div()
-                                    .relative()
-                                    .w(px(118.))
-                                    .h(px(38.))
-                                    .child(svg().path("brand/wordmark-text.svg").size_full().absolute().text_color(theme.foreground))
-                                    .child(svg().path("brand/wordmark-drop.svg").size_full().absolute().text_color(theme.primary)),
-                            )
-                            .child(div().mb(px(5.)).text_size(px(12.)).line_height(px(16.)).text_color(muted).child(tr!("home.version", version = env!("CARGO_PKG_VERSION")))),
-                    )
-                    .when(!narrow, |s| s.child(div().text_size(px(14.)).line_height(px(20.)).text_color(muted).child(tr!("home.code_distilled")))),
-            )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(Self::action("open-folder", IconName::FolderOpen, true, tr!("home.open_a_folder").into(), Some("O"), cx).on_click(cx.listener(|this, _, window, cx| this.open_folder(window, cx))))
-                    .child(Self::action("clone", IconName::GitBranch, false, tr!("home.clone_a_repository").into(), None, cx).on_click(cx.listener(|this, _, window, cx| {
-                        let home = cx.entity().downgrade();
-                        crate::home_dialogs::CloneDialog::open(this.shell.clone(), move |path, window, cx| drop(home.update(cx, |h, cx| h.open(path, window, cx))), window, cx)
-                    })))
-                    .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh").into(), None, cx).on_click(cx.listener(|this, _, window, cx| {
-                        let home = cx.entity().downgrade();
-                        crate::home_dialogs::SshDialog::open(this.shell.clone(), move |uri, window, cx| drop(home.update(cx, |h, cx| h.open(PathBuf::from(uri), window, cx))), window, cx)
-                    })))
-                    .child(Self::action("settings", IconName::Settings2, false, tr!("home.settings").into(), Some(","), cx).on_click(cx.listener(|this, _, window, cx| drop(crate::settings::HomeSettings::open(this.shell.clone(), window, cx))))),
-            )
-            .when(!narrow, |s| s.child(div().flex_1()))
-            .child(
-                h_flex().items_center().gap_2().whitespace_nowrap().text_size(px(12.)).text_color(muted).child(div().flex_1()).child(
+        // Under 900 px the actions are their icons alone.
+        let wide = !narrow;
+        let brand = Workbench::island(cx)
+            .pl(px(10.))
+            .pr(px(6.))
+            .gap(px(2.))
+            .child(mark(px(24.), theme.foreground, theme.primary))
+            .when(wide, |s| {
+                s.child(
                     div()
-                        .id("by")
-                        .rounded(px(6.))
-                        .px_1()
-                        .hover(|s| s.text_color(theme.foreground).underline())
-                        .on_click(|_, _, cx| cx.open_url("https://github.com/seoloon"))
-                        .child("by Seoloon"),
-                ),
+                        .relative()
+                        .flex_shrink_0()
+                        .ml(px(4.))
+                        .mr_2()
+                        .w(px(75.))
+                        .h(px(24.))
+                        .child(svg().path("brand/wordmark-text.svg").size_full().absolute().text_color(theme.foreground))
+                        .child(svg().path("brand/wordmark-drop.svg").size_full().absolute().text_color(theme.primary)),
+                )
+            })
+            .child(div().flex_shrink_0().mx_1().w(px(1.)).h(px(20.)).bg(theme.border))
+            .child(Self::action("open-folder", IconName::FolderOpen, true, tr!("home.open_a_folder"), Some("O"), wide, cx).on_click(cx.listener(|this, _, window, cx| this.open_folder(window, cx))))
+            .child(Self::action("clone", IconName::GitBranch, false, tr!("home.clone_a_repository"), None, wide, cx).on_click(cx.listener(|this, _, window, cx| {
+                let home = cx.entity().downgrade();
+                crate::home_dialogs::CloneDialog::open(this.shell.clone(), move |path, window, cx| drop(home.update(cx, |h, cx| h.open(path, window, cx))), window, cx)
+            })))
+            .child(Self::action("ssh", IconName::Server, false, tr!("home.connect_over_ssh"), None, wide, cx).on_click(cx.listener(|this, _, window, cx| {
+                let home = cx.entity().downgrade();
+                crate::home_dialogs::SshDialog::open(this.shell.clone(), move |uri, window, cx| drop(home.update(cx, |h, cx| h.open(PathBuf::from(uri), window, cx))), window, cx)
+            })))
+            .child(Self::action("settings", IconName::Settings2, false, tr!("home.settings"), Some(","), wide, cx).on_click(cx.listener(|this, _, window, cx| drop(crate::settings::SettingsDialog::open(this.shell.clone(), crate::settings::Tab::General, None, window, cx)))));
+        let about = h_flex()
+            .occlude()
+            .flex_shrink_0()
+            .gap_2()
+            .mr_3()
+            .whitespace_nowrap()
+            .text_size(px(12.))
+            .text_color(muted)
+            .child(tr!("home.version", version = env!("CARGO_PKG_VERSION")))
+            .child(
+                div()
+                    .id("by")
+                    .hover(|s| s.text_color(theme.foreground).underline())
+                    .on_click(|_, _, cx| cx.open_url("https://github.com/seoloon"))
+                    .child("by Seoloon"),
             );
 
         let mut list: Vec<AnyElement> = Vec::new();
@@ -932,7 +930,7 @@ impl Render for Home {
             }))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(window, cx)))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| windows::open_home(this.shell.clone(), cx)))
-            .on_action(cx.listener(|this, _: &Settings, window, cx| drop(crate::settings::HomeSettings::open(this.shell.clone(), window, cx))))
+            .on_action(cx.listener(|this, _: &Settings, window, cx| drop(crate::settings::SettingsDialog::open(this.shell.clone(), crate::settings::Tab::General, None, window, cx))))
             .on_action(|_: &crate::help::ShowHelp, window, cx| crate::help::open(window, cx))
             .relative()
             .size_full()
@@ -955,7 +953,9 @@ impl Render for Home {
                     .px_3()
                     .pt(px(10.))
                     .map(Workbench::drags_window)
+                    .child(brand)
                     .child(div().flex_1())
+                    .when(side, |s| s.child(about))
                     .child(Workbench::window_controls(window, cx)),
             )
             .child(
@@ -971,7 +971,6 @@ impl Render for Home {
                         .border_color(theme.border)
                         .bg(theme.background)
                         .shadow(t.shadow_float())
-                        .child(left)
                         .child(right),
                 ),
             )

@@ -1,13 +1,10 @@
-//! « Réglages »: a dock panel in a project window, the same tabs in a dialog on the
-//! home (without « Agents »). Changes apply at once to every window.
-use std::cell::Cell;
+//! « Réglages »: a modal, in a project window as on the home (without « Agents » there). Changes apply at once to
+//! every window.
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use absinthe_core::settings::Settings;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -274,86 +271,6 @@ fn slide(strip: &ScrollHandle, by: Pixels) {
     strip.set_offset(at);
 }
 
-/// « Réglages » in the dock (one per window, in the centre like an editor).
-pub struct SettingsPanel {
-    pub tabs: Entity<SettingsTabs>,
-    scroll: ScrollHandle,
-    /// The panel's width at the last frame: `px-8` from 560 px (`@min-[560px]`), else `px-4`.
-    width: Rc<Cell<Pixels>>,
-    focus: FocusHandle,
-}
-
-impl SettingsPanel {
-    pub fn new(shell: Arc<Shell>, tab: Tab, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let tabs = cx.new(|cx| SettingsTabs::new(shell, tab, false, Some(root), window, cx));
-        cx.observe(&tabs, |_, _, cx| cx.notify()).detach();
-        Self { tabs, scroll: ScrollHandle::new(), width: Rc::new(Cell::new(px(1000.))), focus: cx.focus_handle() }
-    }
-}
-
-impl EventEmitter<PanelEvent> for SettingsPanel {}
-
-impl Focusable for SettingsPanel {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-
-impl Render for SettingsPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let width = self.width.clone();
-        let wide = width.get() >= px(560.);
-        // 10 px for the scrollbar when the page overflows (GPUI draws it over the page).
-        let overflows = self.scroll.max_offset().y > px(0.);
-        // The overflow is known after layout: a tab whose height crosses the panel's draws again with the right margin.
-        let (scroll, view) = (self.scroll.clone(), cx.entity().downgrade());
-        let recheck = canvas(
-            move |_, _, cx| {
-                if (scroll.max_offset().y > px(0.)) != overflows {
-                    view.update(cx, |_, cx| cx.notify()).ok();
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_0();
-        div()
-            .size_full()
-            .relative()
-            .bg(theme.background)
-            .track_focus(&self.focus)
-            .child(canvas(move |b, _, _| width.set(b.size.width), |_, _, _, _| {}).absolute().size_full())
-            .child(
-                div().id("settings").size_full().overflow_y_scroll().track_scroll(&self.scroll).when(overflows, |s| s.pr(px(10.))).child(
-                    v_flex()
-                        .mx_auto()
-                        .w_full()
-                        .max_w(px(672.))
-                        .px(px(if wide { 32. } else { 16. }))
-                        .py_6()
-                        .child(div().pb_3().text_size(px(18.)).line_height(px(28.)).font_weight(FontWeight::SEMIBOLD).child(absinthe_i18n::tr!("settingsPanel.settings")))
-                        .child(self.tabs.clone()),
-                ),
-            )
-            .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll))
-            .child(recheck)
-    }
-}
-
-impl BasePanel for SettingsPanel {
-    fn panel_name(&self) -> &'static str {
-        "settings"
-    }
-}
-
-impl Panel for SettingsPanel {
-    /// The `Settings2` icon, then « Réglages ».
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        h_flex().gap_2().child(icon(gpui_kit::assets::IconName::Settings2, 14.).flex_shrink_0()).child(absinthe_i18n::tr!("settingsPanel.settings"))
-    }
-}
-
 /// A section title (`h2`): 11 px medium capitals, muted, 4 px under; 24 px above but for the first.
 pub fn section(title: &str, first: bool, cx: &App) -> Div {
     div()
@@ -388,23 +305,24 @@ pub fn row(label: impl Into<SharedString>, hint: Option<SharedString>, control: 
         .child(div().max_w_full().child(control))
 }
 
-/// « Réglages » of the home: the tabs without « Agents », in a modal 760 px wide at most, 90 % of the
-/// window high at most, scrolled inside.
-pub struct HomeSettings {
+/// « Réglages »: the tabs in a modal 760 px wide at most, 90 % of the window high at most, scrolled inside.
+pub struct SettingsDialog {
     tabs: Entity<SettingsTabs>,
     scroll: ScrollHandle,
 }
 
-impl HomeSettings {
-    /// Already open on top: that one.
-    pub fn open(shell: Arc<Shell>, window: &mut Window, cx: &mut App) -> Entity<SettingsTabs> {
-        if let Some(open) = crate::ui::modal::top(window, cx).and_then(|v| v.downcast::<HomeSettings>().ok()) {
-            return open.read(cx).tabs.clone();
+impl SettingsDialog {
+    /// On `tab`; `root` is the window's project (none on the home: no « Agents »). Already open on top: that one.
+    pub fn open(shell: Arc<Shell>, tab: Tab, root: Option<PathBuf>, window: &mut Window, cx: &mut App) -> Entity<SettingsTabs> {
+        if let Some(open) = crate::ui::modal::top(window, cx).and_then(|v| v.downcast::<SettingsDialog>().ok()) {
+            let tabs = open.read(cx).tabs.clone();
+            tabs.update(cx, |t, cx| t.show(tab, cx));
+            return tabs;
         }
         let view = cx.new(|cx| {
-            let tabs = cx.new(|cx| SettingsTabs::new(shell, Tab::General, true, None, window, cx));
+            let tabs = cx.new(|cx| SettingsTabs::new(shell, tab, root.is_none(), root, window, cx));
             cx.observe(&tabs, |_, _, cx| cx.notify()).detach();
-            HomeSettings { tabs, scroll: ScrollHandle::new() }
+            SettingsDialog { tabs, scroll: ScrollHandle::new() }
         });
         let tabs = view.read(cx).tabs.clone();
         crate::ui::modal::open(view.into(), 760., 0., window, cx);
@@ -412,18 +330,18 @@ impl HomeSettings {
     }
 }
 
-impl Render for HomeSettings {
+impl Render for SettingsDialog {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .relative()
             .child(
                 div()
-                    .id("home-settings")
+                    .id("settings")
                     .max_h(window.viewport_size().height * 0.9)
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .p_6()
-                    .child(div().pb_4().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).child(absinthe_i18n::tr!("home.settings")))
+                    .child(div().pb_4().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).child(absinthe_i18n::tr!("settingsPanel.settings")))
                     .child(self.tabs.clone()),
             )
             .child(gpui_kit::component::scroll::Scrollbar::vertical(&self.scroll))

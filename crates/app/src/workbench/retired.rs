@@ -2,8 +2,8 @@
 
 use serde_json::Value;
 
-/// The `panel_name`s of the panels taken out: `routes` is an extension now.
-const RETIRED: [&str; 1] = ["routes"];
+/// The `panel_name`s of the panels taken out: `routes` is an extension now, `settings` a modal.
+const RETIRED: [&str; 2] = ["routes", "settings"];
 
 /// `false`: nothing of this panel or group is left.
 fn kept(panel: &mut Value) -> bool {
