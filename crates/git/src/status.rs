@@ -86,6 +86,13 @@ pub enum ConflictKind {
 }
 
 impl Repo {
+    /// The branch, ahead/behind and the changed paths, without what only the panel needs (ignored files, every
+    /// untracked file): cheap enough for the home to ask of every project.
+    pub async fn summary(&self) -> Result<Status, GitError> {
+        let out = self.read(&["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal", "--ignore-submodules=dirty"]).await?;
+        Ok(parse_porcelain_v2(&out, &self.git_dir))
+    }
+
     /// Never two at once for a work tree (conception §2.3), whoever asks (the refresh, a loss to name): the second
     /// waits for the first.
     pub async fn status(&self) -> Result<Status, GitError> {

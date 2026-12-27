@@ -233,7 +233,10 @@ impl Render for Modules {
                     .text_size(px(12.))
                     .text_color(muted)
                     .child(crate::db::spinner("mod-spin"))
-                    .child(*label),
+                    .child(match self.shell.downloads().into_iter().find(|(p, t, ..)| id == format!("plugins/{p}/{t}")) {
+                        Some((.., done, total)) if done < total => format!("{label} {} %", done * 100 / total),
+                        _ => label.to_string(),
+                    }),
                 _ => h_flex()
                     .flex_shrink_0()
                     .gap_2()

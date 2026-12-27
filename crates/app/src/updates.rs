@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use crate::shell::{update::Phase, Shell};
 use crate::ui::dialog::{confirm, Answer, Confirm};
-use crate::workbench::{Benches, Workbench};
+use crate::workbench::{Benches, Offer, Workbench};
 
 /// At startup: every window follows the update's state, an installation asked for « Au prochain démarrage » runs, and
 /// the channel is asked once a day (the only automatic network access, never during the first minute).
@@ -31,6 +31,13 @@ pub fn start(shell: &Arc<Shell>, cx: &mut App) {
     let mut changed = shell.update_changed();
     cx.spawn(async move |cx| {
         while changed.next().await.is_some() {
+            cx.update(|cx| cx.refresh_windows());
+        }
+    })
+    .detach();
+    let mut downloads = shell.downloads_changed();
+    cx.spawn(async move |cx| {
+        while downloads.next().await.is_some() {
             cx.update(|cx| cx.refresh_windows());
         }
     })
@@ -70,7 +77,7 @@ pub fn start(shell: &Arc<Shell>, cx: &mut App) {
                     Some(Ok(found)) if !found.updates.is_empty() => cx.update(|cx| {
                         let text = tr!("pluginHost.update_s_available_settings_plugins", payload = found.updates.len());
                         for w in benches(cx) {
-                            w.update(cx, |w, cx| w.notice("Plugins".into(), text.clone(), cx));
+                            w.update(cx, |w, cx| w.ask_notice("Plugins".into(), text.clone(), Offer::Updates, cx));
                         }
                     }),
                     Some(Err(e)) => tracing::warn!("mises à jour des plugins : {e}"),
@@ -139,6 +146,26 @@ pub fn quit(shell: Arc<Shell>, cx: &mut App) {
         cx.update(|cx| cx.quit());
     })
     .detach();
+}
+
+/// « Restart » of a notice: asks first when closing would lose something.
+pub fn restart(shell: Arc<Shell>, window: &mut Window, cx: &mut App) {
+    let risk = risk(&shell, cx);
+    window
+        .spawn(cx, async move |cx| {
+            let risk = risk.await;
+            if !risk.is_empty() {
+                let c = Confirm { title: tr!("rs.app.notice.restart").into(), body: Some(risk.join("\n")), confirm_label: tr!("updatesPanel.restart_anyway").into(), ..Default::default() };
+                let Ok(asked) = cx.update(|window, cx| confirm(c, window, cx)) else { return };
+                if asked.await != Ok(Answer::Yes) {
+                    return;
+                }
+            }
+            cx.update(|_, cx| benches(cx).iter().for_each(|w| w.read(cx).save_layout(cx))).ok();
+            shell.stop_all().await;
+            cx.update(|_, cx| cx.restart()).ok();
+        })
+        .detach();
 }
 
 /// « Redémarrer pour mettre à jour » (`useInstallUpdate`): asks first when closing would lose something.

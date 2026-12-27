@@ -571,6 +571,14 @@ impl Render for General {
                 false,
                 cx,
             ))
+            .child(section("Discord", false, cx))
+            .child(row(
+                absinthe_i18n::tr!("rs.app.discord.presence"),
+                Some(absinthe_i18n::tr!("rs.app.discord.presence_hint").into()),
+                toggle("discord-presence", s.discord_presence, cx, |s, v| s.discord_presence = v),
+                false,
+                cx,
+            ))
             .children(legacy)
     }
 }

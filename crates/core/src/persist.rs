@@ -11,7 +11,6 @@ use sha2::{Digest, Sha256};
 
 /// The folder of the projects' layouts (`Store::save_project`).
 pub const LAYOUTS: &str = "workbench";
-const MAX_RECENT: usize = 20;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -139,14 +138,12 @@ impl Store {
         })
     }
 
-    /// Most recent first, one entry per path, at most 20 outside folders (a filed project is never dropped).
+    /// Most recent first, one entry per path; none is dropped (the home searches them all).
     pub fn push_recent(&self, p: RecentProject) -> io::Result<()> {
         let mut v = self.load_recent();
         let folder = v.iter().find(|r| r.path == p.path).and_then(|r| r.folder.clone());
         v.retain(|r| r.path != p.path);
         v.insert(0, RecentProject { folder, ..p });
-        let mut loose = 0;
-        v.retain(|r| r.folder.is_some() || { loose += 1; loose <= MAX_RECENT });
         self.write_recent(&v)
     }
 
@@ -185,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn a_filed_project_keeps_its_folder_and_is_never_dropped() {
+    fn a_filed_project_keeps_its_folder() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
         let project = |path: String| RecentProject { name: path.clone(), path, opened_at: 1, folder: None };
@@ -194,7 +191,7 @@ mod tests {
         for i in 0..25 {
             store.push_recent(project(format!("/p{i}"))).unwrap();
         }
-        assert_eq!(store.load_recent().len(), 21);
+        assert_eq!(store.load_recent().len(), 26);
         store.push_recent(project("/kept".into())).unwrap();
         assert_eq!(store.load_recent()[0].folder.as_deref(), Some("CoreSys"));
         store.set_recent_folder(&["/kept".into()], Some("  ".into())).unwrap();
@@ -202,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn recent_dedupes_and_caps_at_20() {
+    fn recent_dedupes_and_keeps_them_all() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf());
         for i in 0..25 {
@@ -210,7 +207,7 @@ mod tests {
         }
         store.push_recent(RecentProject { path: "/p10".into(), name: "p10".into(), opened_at: 99 , folder: None }).unwrap();
         let r = store.load_recent();
-        assert_eq!(r.len(), 20);
+        assert_eq!(r.len(), 25);
         assert_eq!(r[0].path, "/p10");
         assert_eq!(r.iter().filter(|p| p.path == "/p10").count(), 1);
     }

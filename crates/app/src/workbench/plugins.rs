@@ -17,7 +17,7 @@ use super::{add, handle, Restoring, Workbench};
 use crate::plugins::PluginPanel;
 use crate::shell::plugins::Action;
 use crate::ui::menu::Entry;
-use crate::ui::Tipped as _;
+use crate::ui::{button, Tipped as _, Variant};
 
 type Panels = Rc<RefCell<Vec<WeakEntity<PluginPanel>>>>;
 
@@ -27,11 +27,19 @@ struct Windows(HashMap<AnyWindowHandle, (u64, Panels)>);
 
 impl Global for Windows {}
 
+/// What a notice offers to do; with one, it stays until answered.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Offer {
+    /// The plugins' updates, in Settings.
+    Updates,
+    Restart,
+}
+
 /// A window's plugins: its id for their code, its panels, the notices shown.
 pub(super) struct WindowPlugins {
     pub(super) id: u64,
     panels: Panels,
-    notices: Vec<(u64, String, String)>,
+    notices: Vec<(u64, String, String, Option<Offer>)>,
     next: u64,
     /// The shortcuts as of a plugins generation and a `keybindings.json` time.
     bindings: Option<((u64, Option<std::time::SystemTime>), Rc<Vec<crate::plugins::Binding>>)>,
@@ -79,6 +87,21 @@ impl WindowPlugins {
         });
         Self { id, panels, notices: Vec::new(), next: 0, bindings: None, seen: Seen::default(), _actions: listening }
     }
+}
+
+/// Tells the programs the active plugins `require` that are not found; looked for off the UI.
+pub(super) fn check_requires(project: &crate::shell::Project, cx: &mut Context<Workbench>) {
+    let merged = project.shell().plugins_merged(Some(&project.root));
+    let wanted: Vec<(String, String)> = merged.requires.iter().map(|r| (r.plugin.clone(), r.item.clone())).collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let missing = cx.background_spawn(async move { wanted.into_iter().filter(|(_, program)| absinthe_project::detect::which(program).is_none() && !(program == "java" && std::env::var_os("JAVA_HOME").is_some())).collect::<Vec<_>>() });
+    cx.spawn(async move |this, cx| {
+        let missing = missing.await;
+        this.update(cx, |w, cx| missing.into_iter().for_each(|(plugin, name)| w.notice(plugin, tr!("rs.app.notice.program_missing", name = name.as_str()).to_string(), cx))).ok();
+    })
+    .detach();
 }
 
 /// The command `id` (`<plugin>.<name>`) and its plugin, among the active ones.
@@ -175,14 +198,29 @@ impl Workbench {
 
     /// A notice at the bottom right for 8 s; the last four are shown.
     pub(crate) fn notice(&mut self, plugin: String, message: String, cx: &mut Context<Self>) {
+        self.push_notice(plugin, message, None, cx);
+    }
+
+    /// A notice with a button, kept until it is used or closed; the same offer is not stacked twice.
+    pub(crate) fn ask_notice(&mut self, plugin: String, message: String, offer: Offer, cx: &mut Context<Self>) {
+        self.plugins.notices.retain(|n| n.3 != Some(offer));
+        self.push_notice(plugin, message, Some(offer), cx);
+    }
+
+    fn push_notice(&mut self, plugin: String, message: String, offer: Option<Offer>, cx: &mut Context<Self>) {
         self.plugins.next += 1;
         let id = self.plugins.next;
         let notices = &mut self.plugins.notices;
         if notices.len() > 3 {
-            notices.remove(0);
+            // An offer is not pushed out by passing messages.
+            let oldest = notices.iter().position(|n| n.3.is_none()).unwrap_or(0);
+            notices.remove(oldest);
         }
-        notices.push((id, plugin, message));
+        notices.push((id, plugin, message, offer));
         cx.notify();
+        if offer.is_some() {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(8)).await;
             this.update(cx, |w, cx| {
@@ -195,33 +233,62 @@ impl Workbench {
     }
 
     /// The notices (`fixed bottom-10 right-3 w-72`): « plugin · message ».
-    pub(super) fn plugin_notices(&self, cx: &App) -> Option<Div> {
-        if self.plugins.notices.is_empty() {
+    pub(super) fn plugin_notices(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let downloads = self.project.shell().downloads();
+        if self.plugins.notices.is_empty() && downloads.is_empty() {
             return None;
         }
-        let theme = cx.theme();
+        let theme = cx.theme().clone();
         let raised = crate::style::tokens(cx).surface_raised;
         let shadow = crate::style::tokens(cx).shadow_float();
-        Some(
-            v_flex().absolute().bottom(px(40.)).right(px(12.)).w(px(288.)).gap_2().children(self.plugins.notices.iter().map(|(id, plugin, message)| {
-                let notice = div()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(raised)
-                    .shadow(shadow.clone())
-                    .px_3()
-                    .py_2()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .child({
-                        let head = format!("{plugin} · ");
-                        let muted = HighlightStyle { color: Some(theme.muted_foreground), ..Default::default() };
-                        StyledText::new(format!("{head}{message}")).with_highlights([(0..head.len(), muted)])
-                    });
-                crate::ui::entrance(notice, ElementId::NamedInteger("notice-in".into(), *id), 200, 6.)
-            })),
-        )
+        let card = || div().rounded(px(8.)).border_1().border_color(theme.border).bg(raised).shadow(shadow.clone()).px_3().py_2().text_size(px(12.)).line_height(px(16.));
+        let line = |head: String, message: String| {
+            let head = format!("{head} · ");
+            let muted = HighlightStyle { color: Some(theme.muted_foreground), ..Default::default() };
+            StyledText::new(format!("{head}{message}")).with_highlights([(0..head.len(), muted)])
+        };
+        let downloading = downloads.into_iter().map(|(plugin, tool, done, total)| {
+            let ratio = (done as f32 / total.max(1) as f32).min(1.);
+            let message = if done >= total && total > 0 {
+                tr!("rs.app.notice.installing", name = tool.as_str())
+            } else {
+                tr!("rs.app.notice.downloading", name = tool.as_str(), percent = (ratio * 100.) as u64, size = crate::settings::modules::megabytes(total))
+            };
+            card().child(line(plugin, message)).child(div().mt_2().h(px(4.)).rounded_full().bg(theme.border).child(div().h_full().rounded_full().bg(theme.primary).w(relative(ratio))))
+        });
+        let notices = self.plugins.notices.iter().map(|(id, plugin, message, offer)| {
+            let (id, offer) = (*id, *offer);
+            let notice = card().child(line(plugin.clone(), message.clone())).children(offer.map(|offer| {
+                let label = match offer {
+                    Offer::Updates => tr!("rs.app.notice.show_updates"),
+                    Offer::Restart => tr!("rs.app.notice.restart"),
+                };
+                let later = button(("notice-later", id), tr!("rs.app.notice.later"), Variant::Ghost, true, cx);
+                let act = button(("notice-act", id), label, Variant::Primary, true, cx);
+                h_flex()
+                    .mt_2()
+                    .gap_2()
+                    .justify_end()
+                    .child(later.on_click(cx.listener(move |w, _, _, cx| w.drop_notice(id, cx))))
+                    .child(act.on_click(cx.listener(move |w, _, window, cx| {
+                        w.drop_notice(id, cx);
+                        match offer {
+                            Offer::Updates => {
+                                w.show_settings(crate::settings::Tab::Plugins, window, cx).update(cx, |t, cx| t.show_updates(cx));
+                            }
+                            Offer::Restart => crate::updates::restart(w.project.shell().clone(), window, cx),
+                        }
+                    })))
+            }));
+            crate::ui::entrance(notice, ElementId::NamedInteger("notice-in".into(), id), 200, 6.)
+        });
+        let notices: Vec<_> = notices.collect();
+        Some(v_flex().absolute().bottom(px(40.)).right(px(12.)).w(px(288.)).gap_2().children(downloading).children(notices))
+    }
+
+    fn drop_notice(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.plugins.notices.retain(|n| n.0 != id);
+        cx.notify();
     }
 
     /// `runPluginCommand`: in a terminal, or by the plugin's code; its answer (or its failure) in a dialog.
@@ -257,6 +324,13 @@ impl Workbench {
             }
         })
         .detach();
+    }
+
+    /// What Discord shows of this window: the project, and the language of its last editor.
+    pub(crate) fn presence(&self, window: AnyWindowHandle, cx: &App) -> (String, Option<String>) {
+        let last = cx.try_global::<super::group::LastEditor>().and_then(|l| l.0.get(&window).cloned());
+        let editor = last.filter(|p| self.area.read(cx).panel(p.panel_id(cx)).is_some()).and_then(|p| p.view().downcast::<crate::editor::EditorPanel>().ok());
+        (self.project.name.to_string(), editor.map(|e| crate::editor::language_name(e.read(cx).path())))
     }
 
     /// The active editor's file and selected text, as a command gets them.

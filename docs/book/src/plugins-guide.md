@@ -786,7 +786,7 @@ Panels need `api = "^1.1"` as soon as they use something beyond `heading`, `text
 collapsibles, rich text, virtual lists, `on_hover` and `on_focus` need `api = "^1.4"`; secret inputs, `number`,
 `date`, `color`, `combobox` and `error` need `api = "^1.5"`; `chart` needs `api = "^1.6"`; `editor` and `diff` need
 `api = "^1.7"`; the panel fields, header, `context` menus and calls of [Native panels](#native-panels-18) need
-`api = "^1.8"`. a `[[stack]]` needs `api = "^1.9"`. The newest version is 1.9.
+`api = "^1.8"`. a `[[stack]]` needs `api = "^1.9"`. `requires = ["uv"]` (programs the user installs, checked when a project opens) needs `api = "^1.10"`. The newest version is 1.10.
 
 ### Native panels (1.8)
 

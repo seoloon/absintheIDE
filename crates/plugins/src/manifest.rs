@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub const MANIFEST: &str = "absinthe-plugin.toml";
 /// The version of the plugin API (`absinthe:plugin`), independent from the IDE's.
-pub const API_VERSION: Version = Version::new(1, 9, 0);
+pub const API_VERSION: Version = Version::new(1, 10, 0);
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +44,9 @@ pub struct Manifest {
     /// Language tools and companion programs (`tools.rs`).
     #[serde(default, rename = "tool")]
     pub tools: Vec<ToolDecl>,
+    /// Programs the user installs themselves (`uv`), looked for when a project opens. Since 1.10.
+    #[serde(default)]
+    pub requires: Vec<String>,
 }
 
 /// `[[tool]]`: an id, a version, and one source per platform (the other keys).
@@ -447,6 +450,13 @@ fn validate(m: &Manifest) -> Result<(), String> {
     }
     if let Some(bad) = m.permissions.documents.iter().find(|a| !["read", "write"].contains(&a.as_str())) {
         return Err(tr!("rs.plugins.manifest.unknown_document_permission", bad = bad));
+    }
+    if let Some(bad) = m.requires.iter().find(|p| !is_program(p)) {
+        return Err(tr!("rs.plugins.manifest.program_to_name_without_a", bad = bad));
+    }
+    // An IDE before 1.10 refuses the unknown key: the range must not offer it the plugin.
+    if !m.requires.is_empty() && m.api.matches(&Version::new(1, 9, 0)) {
+        return Err(tr!("rs.plugins.manifest.requires_needs_api").to_string());
     }
     let own = format!("{}.", m.id);
     for cmd in &c.commands {

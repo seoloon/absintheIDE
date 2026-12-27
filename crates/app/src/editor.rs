@@ -19,6 +19,8 @@ use crate::shell::Project;
 actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint, SlintPreview, SignatureHelp]);
 
 /// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base): a 16 px breakpoints column.
+/// Quiet time after the last change before the file is written.
+pub(crate) const AUTOSAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 const GUTTER_ICONS: f32 = 21. * 0.8;
 
 /// « Afficher dans l'Explorateur », « dans le Finder ».
@@ -124,6 +126,8 @@ pub struct EditorPanel {
     _diagnostics: Option<Task<()>>,
     /// The core gets the text once typing pauses (copying a 10 MB text per keystroke cost ~15 ms).
     syncing: Option<Task<()>>,
+    /// The pending automatic save; typing again drops it.
+    autosave: Option<Task<()>>,
     /// "LF" or "CRLF", as the file is written (the status bar).
     line_ending: &'static str,
     /// Maj+F12's list under the code (`referencesPanel`), the selected row.
@@ -332,7 +336,7 @@ fn file_state(language: &'static str, path: &Path, window: &mut Window, cx: &mut
 }
 
 /// `languageName`: the language's name for the status bar.
-fn language_name(path: &Path) -> String {
+pub(crate) fn language_name(path: &Path) -> String {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
     let name = match ext.as_str() {
         "rs" => "Rust",
@@ -451,7 +455,7 @@ impl EditorPanel {
                     let text = this.state.read(cx).value();
                     this.read_merge(&text, cx);
                 }
-                this.sync_soon(cx);
+                this.sync_soon(window, cx);
                 this.signature_on_typing(window, cx);
                 crate::workbench::plugin_document_event("document-changed", &this.path, window, cx);
             }
@@ -461,7 +465,7 @@ impl EditorPanel {
         let (signature, offered) = attach_servers(&state, &project, path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, path, cx);
         let merge = merge_marks(&state, cx);
-        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, conflict: snapshot.conflict, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, snip: Snip { offered, active: None, len: snapshot_len }, key_at: Rc::default() };
+        let mut this = Self { project, doc: Some(snapshot.id), shared_doc, path: path.to_path_buf(), name: name.into(), dirty: snapshot.dirty, conflict: snapshot.conflict, state, merge, _change: change, _diagnostics: None, syncing: None, autosave: None, line_ending: snapshot.line_ending, references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, snip: Snip { offered, active: None, len: snapshot_len }, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -514,10 +518,29 @@ impl EditorPanel {
     }
 
     /// The editor's text becomes the core document's after a pause in typing (the servers and the search read the core).
-    fn sync_soon(&mut self, cx: &mut Context<Self>) {
-        self.syncing = Some(cx.spawn(async move |this, cx| {
+    /// The file is written too, once typing pauses a little longer: nothing to press.
+    fn sync_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.autosave = None;
+        self.syncing = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
-            this.update(cx, |this, cx| this.sync_now(cx)).ok();
+            this.update_in(cx, |this, window, cx| {
+                this.sync_now(cx);
+                this.autosave_soon(window, cx);
+            })
+            .ok();
+        }));
+    }
+
+    fn autosave_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.autosave = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(AUTOSAVE_AFTER).await;
+            this.update_in(cx, |this, window, cx| {
+                // A file changed on disk meanwhile waits for the banner's answer.
+                if this.dirty && !this.conflict {
+                    this.save(&Save, window, cx);
+                }
+            })
+            .ok();
         }));
     }
 
@@ -645,7 +668,7 @@ impl EditorPanel {
                     let text = this.state.read(cx).value();
                     this.read_merge(&text, cx);
                 }
-                this.sync_soon(cx);
+                this.sync_soon(window, cx);
                 this.signature_on_typing(window, cx);
                 crate::workbench::plugin_document_event("document-changed", &this.path, window, cx);
             }
@@ -687,7 +710,7 @@ impl EditorPanel {
         let (signature, offered) = attach_servers(&state, &project, &path, &shared_doc, cx);
         let debug = debug_marks(&state, &project, &path, cx);
         let merge = merge_marks(&state, cx);
-        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, conflict: false, state, merge, _change: change, _diagnostics: None, syncing: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, snip: Snip { offered, active: None, len: 0 }, key_at: Rc::default() };
+        let mut this = Self { project, doc: None, shared_doc, path, name: name.into(), dirty: false, conflict: false, state, merge, _change: change, _diagnostics: None, syncing: None, autosave: None, line_ending: "LF", references: None, ref_selected: 0, ref_focus: cx.focus_handle(), ref_scroll: ScrollHandle::new(), _debug: debug, signature, snip: Snip { offered, active: None, len: 0 }, key_at: Rc::default() };
         this.follow_diagnostics(cx);
         this
     }
@@ -783,7 +806,7 @@ impl EditorPanel {
     pub fn apply_lsp_edits(&mut self, edits: &[lsp_types::TextEdit], window: &mut Window, cx: &mut Context<Self>) {
         let edits = crate::lsp_actions::from_the_end(edits);
         self.state.update(cx, |s, cx| s.apply_lsp_edits(&edits, window, cx));
-        self.sync_soon(cx);
+        self.sync_soon(window, cx);
     }
 
     /// The text the servers must know before a request, and where the cursor is (LSP position).

@@ -143,6 +143,12 @@ impl SettingsTabs {
         self.plugins.update(cx, |p, cx| p.show_official(id, cx));
     }
 
+    /// « Plugins », on the catalogue with what can be updated.
+    pub fn show_updates(&mut self, cx: &mut Context<Self>) {
+        self.show(Tab::Plugins, cx);
+        self.plugins.update(cx, |p, cx| p.show_tab(true, cx));
+    }
+
     fn tabs(&self) -> impl Iterator<Item = Tab> + use<> {
         let home = self.home;
         Tab::ALL.into_iter().filter(move |t| !(home && *t == Tab::Agents))

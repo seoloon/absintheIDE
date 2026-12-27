@@ -654,6 +654,69 @@ impl Shell {
     }
 }
 
+/// What the home shows of a project's repository.
+pub struct GitInfo {
+    pub branch: String,
+    /// `None` in restricted mode or without git: only the branch is read.
+    pub state: Option<GitState>,
+}
+
+pub struct GitState {
+    pub changed: usize,
+    pub ahead: u32,
+    pub behind: u32,
+    /// The last commit's subject and Unix time.
+    pub commit: Option<(String, i64)>,
+}
+
+/// The checked-out branch of the repository holding `root`, from `.git/HEAD` (a worktree's `.git` file points to its
+/// own folder). Runs no program.
+fn head_branch(root: &Path) -> Option<String> {
+    let mut dir = Some(root);
+    while let Some(d) = dir {
+        let dot = d.join(".git");
+        let git_dir = if dot.is_dir() {
+            dot
+        } else if let Ok(text) = std::fs::read_to_string(&dot) {
+            d.join(text.strip_prefix("gitdir:")?.trim())
+        } else {
+            dir = d.parent();
+            continue;
+        };
+        let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
+        return Some(match head.trim().strip_prefix("ref: refs/heads/") {
+            Some(branch) => branch.to_string(),
+            None => head.trim().chars().take(7).collect(),
+        });
+    }
+    None
+}
+
+impl Shell {
+    /// A local project's repository for the home. Git itself only runs on a trusted project (a repository's config can
+    /// name programs), and never fetches.
+    pub fn git_overview(self: &Arc<Self>, root: PathBuf) -> impl std::future::Future<Output = Option<GitInfo>> + Send + use<> {
+        let shell = self.clone();
+        async move {
+            let branch = head_branch(&root)?;
+            let trusted = shell.trust.lock().unwrap().is_trusted(&root);
+            let state = async {
+                if !trusted {
+                    return None;
+                }
+                let user = shell.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+                let found = absinthe_git::locate::find_git(user.as_deref(), &shell.store.data_dir().join("servers")).await.ok()?;
+                let repo = absinthe_git::Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program }), &root).await.ok()??;
+                let status = repo.summary().await.ok()?;
+                let log = repo.log(absinthe_git::log::LogQuery { skip: 0, limit: 1, all: false, path: None }).await.ok().unwrap_or_default();
+                Some(GitState { changed: status.entries.len(), ahead: status.ahead, behind: status.behind, commit: log.into_iter().next().map(|c| (c.subject, c.time)) })
+            }
+            .await;
+            Some(GitInfo { branch, state })
+        }
+    }
+}
+
 impl Project {
     /// Whether the project may run its own code (language servers, tasks…): `false` is restricted mode.
     pub fn is_trusted(&self) -> bool {
@@ -931,27 +994,9 @@ impl Project {
         }
     }
 
-    /// The checked-out branch, from `.git/HEAD` (a worktree's `.git` file points to its own folder).
-    /// shortcut: reads HEAD once and knows nothing else of Git, until the Git panel brings the core's status (step 3).
+    /// The checked-out branch, from `.git/HEAD`.
     pub fn branch(&self) -> Option<String> {
-        let mut dir = Some(self.root.as_path());
-        while let Some(d) = dir {
-            let dot = d.join(".git");
-            let git_dir = if dot.is_dir() {
-                dot
-            } else if let Ok(text) = std::fs::read_to_string(&dot) {
-                d.join(text.strip_prefix("gitdir:")?.trim())
-            } else {
-                dir = d.parent();
-                continue;
-            };
-            let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
-            return Some(match head.trim().strip_prefix("ref: refs/heads/") {
-                Some(branch) => branch.to_string(),
-                None => head.trim().chars().take(7).collect(),
-            });
-        }
-        None
+        head_branch(&self.root)
     }
 
     /// The repository's status (`git status`): none in restricted mode (a repository's config

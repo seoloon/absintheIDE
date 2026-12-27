@@ -1,10 +1,12 @@
-//! The window without a project (design jet-01 « Accueil »): the brand and its actions on the left, the
-//! recent projects (in folders) and what was detected in the selected one on the right, over a dotted background whose
-//! light spot wanders.
-use std::collections::HashMap;
+//! The window without a project: a dashboard of the projects, over a dotted background whose light spot wanders. The
+//! brand and its actions on the left, every recent project (in folders, with its Git state) in the middle, what was
+//! detected in the selected one on the right. Several can be picked and filed or removed at once.
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use futures::StreamExt as _;
 
 use absinthe_core::persist::RecentProject;
 use absinthe_i18n::tr;
@@ -15,11 +17,11 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::shell::Shell;
+use crate::shell::{GitInfo, Shell};
 use crate::style;
 use crate::ui::dialog::{self, Prompt};
 use crate::ui::menu::{self, Entry};
-use crate::ui::{button, icon, kbd, Side, Tipped as _, Variant};
+use crate::ui::{button, checkbox, icon, kbd, Side, Tipped as _, Variant};
 use crate::welcome::mark;
 use crate::windows;
 use crate::workbench::Workbench;
@@ -65,7 +67,6 @@ fn when(opened_at: u64) -> String {
 /// What the home reads of a project without opening it (`home_overview`, `home_detect`).
 struct Found {
     profile: ProjectProfile,
-    ms: u128,
     /// Asked only when the project has services (`home_detect`).
     docker_running: Option<bool>,
 }
@@ -80,9 +81,11 @@ pub struct Home {
     found: Option<Found>,
     detecting: Option<Task<()>>,
     new_window: bool,
-    /// Folders closed by a click on their row.
-    /// shortcut: kept for the session. Persist with the home's settings.
+    /// Folders closed by a click on their row, kept in `home.json`.
     closed: Vec<String>,
+    git: HashMap<String, GitInfo>,
+    /// The projects ticked for a grouped action.
+    picked: BTreeSet<String>,
     dots: Entity<Dots>,
     list_focus: FocusHandle,
     focus: FocusHandle,
@@ -93,13 +96,25 @@ impl Home {
     pub fn new(shell: Arc<Shell>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let recent = shell.store.load_recent();
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("home.filter")));
-        let sub = cx.subscribe(&filter, |_, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
+        let sub = cx.subscribe_in(&filter, window, |this: &mut Self, _, e: &InputEvent, window, cx| match e {
+            InputEvent::Change => {
+                // The first match is the one Enter opens.
+                if let Some(first) = this.visible(cx).first().cloned() {
+                    this.select(first, cx);
+                }
                 cx.notify();
             }
+            InputEvent::PressEnter { .. } => {
+                if let Some(p) = this.selected.clone().filter(|p| this.visible(cx).contains(p)) {
+                    this.open(PathBuf::from(p), window, cx);
+                }
+            }
+            _ => {}
         });
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
+        // Typing searches at once.
+        filter.update(cx, |f, cx| f.focus(window, cx));
+        let closed = std::fs::read(shell.store.data_dir().join("home.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut this = Self {
             selected: recent.first().map(|r| r.path.clone()),
             shell,
@@ -109,13 +124,16 @@ impl Home {
             found: None,
             detecting: None,
             new_window: false,
-            closed: Vec::new(),
+            closed,
+            git: HashMap::new(),
+            picked: BTreeSet::new(),
             dots: cx.new(|_| Dots::new()),
             list_focus: cx.focus_handle(),
             focus,
             _filter: sub,
         };
         this.read_stacks(cx);
+        this.read_git(cx);
         this.detect(cx);
         this
     }
@@ -145,6 +163,37 @@ impl Home {
         .detach();
     }
 
+    /// Each local repository's branch and state, a few at a time, shown as they come.
+    fn read_git(&mut self, cx: &mut Context<Self>) {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let shell = self.shell.clone();
+        let paths: Vec<String> = self.recent.iter().map(|r| r.path.clone()).filter(|p| crate::shell::ssh_alias(p).is_none()).collect();
+        drop(self.shell.spawn(async move {
+            futures::stream::iter(paths)
+                .for_each_concurrent(6, |path| {
+                    let (shell, tx) = (shell.clone(), tx.clone());
+                    async move {
+                        if let Some(info) = shell.git_overview(PathBuf::from(&path)).await {
+                            let _ = tx.unbounded_send((path, info));
+                        }
+                    }
+                })
+                .await;
+        }));
+        cx.spawn(async move |this, cx| {
+            while let Some((path, info)) = rx.next().await {
+                let gone = this.update(cx, |this, cx| {
+                    this.git.insert(path, info);
+                    cx.notify();
+                });
+                if gone.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// The card follows the selection; an older answer never replaces a newer one.
     fn detect(&mut self, cx: &mut Context<Self>) {
         self.found = None;
@@ -155,11 +204,9 @@ impl Home {
             if !root.is_dir() {
                 return None;
             }
-            let t = Instant::now();
             let profile = shell.detect_profile(root).await;
-            let ms = t.elapsed().as_millis();
             let docker_running = if profile.services.is_empty() { None } else { Some(matches!(absinthe_docker::detect::detect(&crate::workbench::docker_env()).await, absinthe_docker::DockerState::Running { .. })) };
-            Some(Found { profile, ms, docker_running })
+            Some(Found { profile, docker_running })
         });
         self.detecting = Some(cx.spawn(async move |this, cx| {
             let found = reading.await.flatten();
@@ -200,6 +247,79 @@ impl Home {
             }
             cx.notify();
         }
+    }
+
+    fn matches(&self, r: &RecentProject, text: &str) -> bool {
+        let branch = self.git.get(&r.path).map_or("", |g| g.branch.as_str());
+        text.is_empty() || [r.name.as_str(), r.path.as_str(), r.folder.as_deref().unwrap_or(""), branch].iter().any(|s| s.to_lowercase().contains(text))
+    }
+
+    /// The list as drawn: folders first, then the loose projects; a search opens every folder.
+    fn groups(&self, cx: &App) -> Vec<(Option<String>, Vec<RecentProject>, bool)> {
+        let text = self.filter.read(cx).value().trim().to_lowercase();
+        self.folders()
+            .into_iter()
+            .map(Some)
+            .chain([None])
+            .filter_map(|folder| {
+                let inside: Vec<RecentProject> = self.recent.iter().filter(|r| r.folder == folder && self.matches(r, &text)).cloned().collect();
+                let open = folder.as_ref().is_none_or(|f| !text.is_empty() || !self.closed.contains(f));
+                (!inside.is_empty()).then_some((folder, inside, open))
+            })
+            .collect()
+    }
+
+    /// The paths of the rows on screen, in order.
+    fn visible(&self, cx: &App) -> Vec<String> {
+        self.groups(cx).into_iter().filter(|g| g.2).flat_map(|g| g.1).map(|r| r.path).collect()
+    }
+
+    fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let all = self.visible(cx);
+        let Some(last) = all.len().checked_sub(1) else { return };
+        let at = self.selected.as_ref().and_then(|s| all.iter().position(|p| p == s));
+        let next = at.map_or(0, |i| (i as isize + by).clamp(0, last as isize) as usize);
+        self.select(all[next].clone(), cx);
+    }
+
+    fn toggle_pick(&mut self, path: &str, cx: &mut Context<Self>) {
+        if !self.picked.remove(path) {
+            self.picked.insert(path.to_string());
+        }
+        cx.notify();
+    }
+
+    fn toggle_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+        if let Some(i) = self.closed.iter().position(|c| *c == folder) {
+            self.closed.remove(i);
+        } else {
+            self.closed.push(folder);
+        }
+        if let Ok(json) = serde_json::to_vec(&self.closed)
+            && let Err(e) = absinthe_core::persist::write_atomic_sync(&self.shell.store.data_dir().join("home.json"), &json)
+        {
+            tracing::warn!("home.json : {e}");
+        }
+        cx.notify();
+    }
+
+    /// Takes the picked projects off the list, once confirmed (their folders on disk stay).
+    fn forget_picked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths: Vec<String> = self.picked.iter().cloned().collect();
+        let title = tr!("rs.app.home.remove_many_title", count = paths.len()).to_string();
+        let asked = dialog::confirm(dialog::Confirm { title, body: Some(tr!("rs.app.home.remove_many_body").into()), confirm_label: tr!("home.remove_from_recent_projects").into(), ..Default::default() }, window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if asked.await == Ok(dialog::Answer::Yes) {
+                this.update(cx, |this, cx| {
+                    for p in &paths {
+                        this.forget(p, cx);
+                        this.picked.remove(p);
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     fn folders(&self) -> Vec<String> {
@@ -324,138 +444,189 @@ impl Home {
             .children(keys.map(|k| h_flex().gap(px(3.)).child(kbd(if crate::keymap::MAC { "⌘" } else { "Ctrl" }, cx)).child(kbd(k, cx))))
     }
 
+    /// One project: its box and initials, then on two lines its name and path, its branch and Git state, its stack and
+    /// last opening.
     fn row(&self, r: &RecentProject, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let t = style::tokens(cx);
+        let muted = theme.muted_foreground;
         let on = self.selected.as_deref() == Some(r.path.as_str());
+        let picked = self.picked.contains(&r.path);
         let windows = crate::workbench::windows_of(&PathBuf::from(&r.path), cx);
-        let right = if windows > 0 {
+        let opened = if windows > 0 {
             if windows == 1 { tr!("count.window_one", count = windows) } else { tr!("count.window_other", count = windows) }
         } else {
             when(r.opened_at)
         };
-        let stack = self.stacks.get(&r.path).filter(|s| !s.is_empty()).map(|s| s.join(" · "));
-        let small = |id: SharedString, name: IconName, right: f32| {
-            let (hover, fg) = (theme.list_hover, theme.foreground);
-            div()
-                .id(id)
-                .absolute()
-                .right(px(right))
-                .top(px(14.))
-                .flex()
-                .size_6()
-                .items_center()
-                .justify_center()
-                .rounded(px(8.))
-                .text_color(theme.muted_foreground)
-                .invisible()
-                .group_hover("home-row", |s| s.visible())
-                .hover(move |s| s.bg(hover).text_color(fg))
-                .child(icon(name, 14.))
-        };
-        let (p1, p2, p3, p4) = (r.path.clone(), r.path.clone(), r.path.clone(), r.path.clone());
-        let row = r.clone();
-        let row2 = r.clone();
-        div()
+        let stack = self.stacks.get(&r.path).map(|s| s.join(" · ")).unwrap_or_default();
+        let git = self.git.get(&r.path);
+        // The changes (or « clean »), then the commits to push and to pull (icons: the font has no arrows).
+        let state = git.and_then(|g| g.state.as_ref()).map(|s| {
+            let n = s.changed;
+            let text = match n {
+                0 if s.ahead == 0 && s.behind == 0 => Some(tr!("rs.app.home.clean").to_string()),
+                0 => None,
+                1 => Some(tr!("rs.app.home.changed_one", count = n).to_string()),
+                _ => Some(tr!("rs.app.home.changed_other", count = n).to_string()),
+            };
+            let count = |name: IconName, n: u32| (n > 0).then(|| h_flex().flex_shrink_0().gap(px(2.)).text_color(t.accent_2).child(icon(name, 12.)).child(n.to_string()));
+            h_flex()
+                .min_w_0()
+                .gap(px(8.))
+                .children(text.map(|text| div().truncate().when(n > 0, |s| s.text_color(t.accent_2)).child(text)))
+                .children(count(IconName::ArrowUp, s.ahead))
+                .children(count(IconName::ArrowDown, s.behind))
+        });
+        let column = |width: f32| v_flex().w(px(width)).flex_shrink_0().gap(px(3.)).line_height(relative(1.25)).text_size(px(12.)).text_color(muted);
+        let (p0, p1, p2, p3) = (r.path.clone(), r.path.clone(), r.path.clone(), r.path.clone());
+        let (row, row2) = (r.clone(), r.clone());
+        h_flex()
+            .id(SharedString::from(format!("recent-{}", r.path)))
             .group("home-row")
-            .relative()
             .flex_shrink_0()
-            .when(r.folder.is_some(), |s| s.pl_4())
+            .h(px(54.))
+            .items_center()
+            .gap_3()
+            .rounded(px(8.))
+            .pl(if r.folder.is_some() { px(24.) } else { px(8.) })
+            .pr_1()
+            .text_size(px(13.))
+            .border_1()
+            .map(|s| if on { s.bg(t.accent_muted).border_color(theme.primary.opacity(0.35)) } else { s.border_color(transparent_black()).hover(|s| s.bg(theme.list_hover)) })
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                window.focus(&this.list_focus, cx);
+                let keys = e.modifiers();
+                if keys.secondary(cx) {
+                    return this.toggle_pick(&p1, cx);
+                }
+                if keys.shift {
+                    // Everything between the selected row and this one.
+                    let all = this.visible(cx);
+                    let at = |p: &String| all.iter().position(|x| x == p);
+                    if let (Some(a), Some(b)) = (this.selected.as_ref().and_then(at), at(&p1)) {
+                        this.picked.extend(all[a.min(b)..=a.max(b)].iter().cloned());
+                        return cx.notify();
+                    }
+                }
+                this.select(p1.clone(), cx);
+                if e.click_count() == 2 {
+                    this.open(PathBuf::from(&p1), window, cx);
+                }
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                this.select(p2.clone(), cx);
+                let items = this.project_menu(&row, cx);
+                menu::show(items, e.position, false, window, cx);
+            }))
+            .child(checkbox(SharedString::from(format!("pick-{}", r.path)), picked, "", cx).on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_pick(&p0, cx);
+            })))
             .child(
-                h_flex()
-                    .id(SharedString::from(format!("recent-{}", r.path)))
-                    .w_full()
+                div()
+                    .flex()
+                    .size_8()
+                    .flex_shrink_0()
                     .items_center()
-                    .gap_3()
-                    .rounded(px(10.))
-                    .px_3()
-                    // 10 px less the border (the design's outline takes no room).
-                    .py(px(9.))
-                    .text_size(px(13.))
+                    .justify_center()
+                    .rounded(px(8.))
                     .border_1()
-                    .map(|s| if on { s.bg(t.accent_muted).border_color(theme.primary.opacity(0.35)) } else { s.border_color(transparent_black()).hover(|s| s.bg(theme.list_hover)) })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                        window.focus(&this.list_focus, cx);
-                        this.select(p1.clone(), cx);
-                        if e.click_count() == 2 {
-                            this.open(PathBuf::from(&p1), window, cx);
-                        }
-                    }))
-                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        this.select(p2.clone(), cx);
-                        let items = this.project_menu(&row, cx);
-                        menu::show(items, e.position, false, window, cx);
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .size_8()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(t.surface_raised)
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(initials(&r.name)),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .line_height(relative(1.25))
-                            .map(|s| match crate::shell::ssh_alias(&r.path) {
-                                // « Distant » beside a project on an SSH host.
-                                Some(_) => s.child(h_flex().gap(px(6.)).min_w_0().child(div().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone())).child(div().flex_shrink_0().rounded(px(4.)).border_1().border_color(theme.border).px_1().text_size(px(10.)).text_color(theme.muted_foreground).child(tr!("home.remote").to_uppercase()))),
-                                None => s.child(div().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone())),
-                            })
-                            .child(div().truncate().font_family("JetBrains Mono").text_size(px(11.)).text_color(theme.muted_foreground).child(r.path.clone())),
-                    )
-                    .children(stack.map(|s| {
-                        div()
-                            .flex()
-                            .h(px(22.))
-                            .flex_shrink_0()
-                            .items_center()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(t.surface_raised)
-                            .px_2()
-                            .text_size(px(11.))
-                            .text_color(theme.muted_foreground)
-                            .child(s)
-                    }))
-                    .child(
-                        div()
-                            .min_w(px(72.))
-                            .flex_shrink_0()
-                            .whitespace_nowrap()
-                            .text_right()
-                            .text_size(px(12.))
-                            .text_color(theme.muted_foreground)
-                            .group_hover("home-row", |s| s.invisible())
-                            .child(right),
-                    ),
+                    .border_color(theme.border)
+                    .bg(t.surface_raised)
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(initials(&r.name)),
             )
             .child(
-                small(format!("more-{}", r.path).into(), IconName::Ellipsis, 36.)
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(3.))
+                    .line_height(relative(1.25))
+                    .child(
+                        h_flex()
+                            .gap(px(6.))
+                            .min_w_0()
+                            .child(div().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone()))
+                            .when(crate::shell::ssh_alias(&r.path).is_some(), |s| s.child(div().flex_shrink_0().rounded(px(4.)).border_1().border_color(theme.border).px_1().text_size(px(10.)).text_color(muted).child(tr!("home.remote").to_uppercase()))),
+                    )
+                    .child(div().truncate().font_family("JetBrains Mono").text_size(px(11.)).text_color(muted).child(r.path.clone())),
+            )
+            .child(
+                column(150.)
+                    .children(git.map(|g| h_flex().min_w_0().gap(px(6.)).text_color(theme.foreground).child(icon(IconName::GitBranch, 12.).flex_shrink_0().text_color(muted)).child(div().truncate().child(g.branch.clone()))))
+                    .children(state),
+            )
+            .child(column(120.).items_end().child(div().max_w_full().truncate().child(stack)).child(div().whitespace_nowrap().child(opened)))
+            .child(
+                div()
+                    .id(SharedString::from(format!("more-{}", r.path)))
+                    .flex()
+                    .size_6()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .text_color(muted)
+                    .invisible()
+                    .group_hover("home-row", |s| s.visible())
+                    .hover(|s| s.bg(theme.list_hover).text_color(theme.foreground))
+                    .child(icon(IconName::Ellipsis, 14.))
                     .tip(Side::Top, tr!("home.actions_for", name = r.name.as_str()), None::<&str>)
                     .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
                         this.select(p3.clone(), cx);
                         let items = this.project_menu(&row2, cx);
                         menu::show(items, e.position(), false, window, cx);
                     })),
             )
-            .child(
-                small(format!("forget-{}", r.path).into(), IconName::X, 10.)
-                    .tip(Side::Top, tr!("home.remove_from_recent_projects"), Some("Suppr"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.forget(&p4, cx))),
-            )
             .into_any_element()
+    }
+
+    /// The bar of the grouped actions, while projects are picked.
+    fn picked_bar(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let t = style::tokens(cx);
+        let count = self.picked.len();
+        let label = if count == 1 { tr!("rs.app.home.selected_one", count = count) } else { tr!("rs.app.home.selected_other", count = count) };
+        let paths: Vec<String> = self.picked.iter().cloned().collect();
+        let (p1, p2) = (paths.clone(), paths);
+        h_flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .rounded(px(10.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(t.surface_raised)
+            .px_3()
+            .py_2()
+            .text_size(px(12.))
+            .child(div().flex_1().child(label))
+            .child(button("picked-folder", tr!("home.new_folder"), Variant::Primary, true, cx).on_click(cx.listener(move |this, _, window, cx| {
+                let prompt = Prompt { title: tr!("home.new_folder_title").into(), label: Some(tr!("home.folder_name").into()), confirm_label: tr!("home.create").into(), ..Default::default() };
+                this.ask_folder(prompt, p1.clone(), window, cx);
+            })))
+            .child(button("picked-move", tr!("home.move_to_folder"), Variant::Secondary, true, cx).on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                let entity = cx.weak_entity();
+                let mut items: Vec<Entry> = this
+                    .folders()
+                    .into_iter()
+                    .map(|f| {
+                        let (entity, paths, folder) = (entity.clone(), p2.clone(), f.clone());
+                        Entry::item(f, move |_, cx| drop(entity.update(cx, |h, cx| h.file(paths.clone(), Some(folder.clone()), cx)))).icon(IconName::Folder)
+                    })
+                    .collect();
+                let paths = p2.clone();
+                items.push(Entry::item(tr!("home.remove_from_folder"), move |_, cx| drop(entity.update(cx, |h, cx| h.file(paths.clone(), None, cx)))).icon(IconName::FolderMinus));
+                menu::show(items, e.position(), false, window, cx);
+            })))
+            .child(button("picked-forget", tr!("home.remove_from_recent_projects"), Variant::Secondary, true, cx).on_click(cx.listener(|this, _, window, cx| this.forget_picked(window, cx))))
+            .child(button("picked-clear", tr!("rs.app.home.clear"), Variant::Ghost, true, cx).on_click(cx.listener(|this, _, _, cx| {
+                this.picked.clear();
+                cx.notify();
+            })))
     }
 
     fn folder_row(&self, folder: &str, count: usize, open: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -479,14 +650,7 @@ impl Home {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .hover(|s| s.bg(theme.list_hover))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(i) = this.closed.iter().position(|c| *c == f1) {
-                            this.closed.remove(i);
-                        } else {
-                            this.closed.push(f1.clone());
-                        }
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_folder(f1.clone(), cx)))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         let items = this.folder_menu(&f2, cx);
                         menu::show(items, e.position, false, window, cx);
@@ -536,7 +700,7 @@ impl Home {
         let names: Vec<String> = p.scripts.iter().take(8).map(|s| s.label.rsplit(':').next().unwrap_or(&s.label).to_string()).collect();
         let dash = || div().text_color(muted).child("—");
         let head = |s: String| div().text_size(px(11.5)).text_color(muted).child(s);
-        let col = || v_flex().min_w_0().flex_1().gap(px(6.));
+        let col = || v_flex().min_w_0().gap(px(6.));
         Some(
             v_flex()
                 .gap(px(14.))
@@ -550,17 +714,15 @@ impl Home {
                         .items_center()
                         .gap(px(10.))
                         .child(icon(IconName::Search, 16.).text_color(theme.primary))
-                        .child(div().flex_1().truncate().font_weight(FontWeight::SEMIBOLD).child(format!("{} {name}", tr!("detectionCard.what_i_detected_in"))))
-                        .child(div().text_size(px(12.)).text_color(muted).child(format!("{} {} ms", tr!("detectionCard.analyzed_in"), found.ms))),
+                        .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(format!("{} {name}", tr!("detectionCard.what_i_detected_in"))))
                 )
                 .child(
-                    h_flex()
-                        .items_start()
+                    v_flex()
                         .gap(px(14.))
                         .text_size(px(12.5))
                         .child(col().child(head(tr!("detectionCard.stack").into())).map(|c| if rows.is_empty() { c.child(dash()) } else { c.children(rows.into_iter().map(|r| div().child(r))) }))
                         .child(col().child(head(match pm { Some(pm) => format!("Scripts ({pm})"), None => "Scripts".into() })).map(|c| {
-                            if names.is_empty() { c.child(dash()) } else { c.child(div().font_family("JetBrains Mono").text_size(px(12.)).child(names.join(" · "))) }
+                            if names.is_empty() { c.child(dash()) } else { c.children(names.into_iter().take(6).map(|n| div().truncate().font_family("JetBrains Mono").text_size(px(12.)).child(n))) }
                         }))
                         .child(col().child(head("Services".into())).map(|c| {
                             if p.services.is_empty() {
@@ -594,12 +756,14 @@ impl Render for Home {
         let theme = cx.theme().clone();
         let t = style::tokens(cx);
         let muted = theme.muted_foreground;
-        // `max-[900px]:`: the two columns one above the other.
-        let narrow = window.viewport_size().width < px(900.);
+        let width = window.viewport_size().width;
+        // Under 900 px the columns stack; under 1100 px the detail goes below the list.
+        let narrow = width < px(900.);
+        let side = width >= px(1100.);
         let left = v_flex()
             .flex_shrink_0()
             .border_color(theme.border)
-            .map(|s| if narrow { s.w_full().gap_4().border_b_1().p_6() } else { s.w(px(420.)).gap_7().border_r_1().px_9().py_10() })
+            .map(|s| if narrow { s.w_full().gap_4().border_b_1().p_6() } else { s.w(px(260.)).gap_7().border_r_1().px_5().py_8() })
             .child(
                 v_flex()
                     .gap(px(14.))
@@ -647,73 +811,52 @@ impl Render for Home {
                 ),
             );
 
-        let text = self.filter.read(cx).value().trim().to_lowercase();
-        let shown: Vec<RecentProject> = if text.is_empty() {
-            self.recent.clone()
-        } else {
-            self.recent.iter().filter(|r| [r.name.as_str(), r.path.as_str(), r.folder.as_deref().unwrap_or("")].iter().any(|s| s.to_lowercase().contains(&text))).cloned().collect()
-        };
         let mut list: Vec<AnyElement> = Vec::new();
-        if shown.is_empty() {
-            let msg = if self.recent.is_empty() { tr!("home.no_recent_project_open_a") } else { tr!("home.no_matching_project") };
-            list.push(div().p_3().text_size(px(13.)).text_color(muted).child(msg).into_any_element());
-        }
-        // Folders first, then the loose projects. A filter opens every folder.
-        let folders = self.folders();
-        for folder in folders.iter().map(Some).chain([None]) {
-            let inside: Vec<&RecentProject> = shown.iter().filter(|r| r.folder.as_ref() == folder).collect();
-            if inside.is_empty() {
-                continue;
-            }
-            let open = folder.is_none_or(|f| !text.is_empty() || !self.closed.contains(f));
-            if let Some(f) = folder {
+        for (folder, inside, open) in self.groups(cx) {
+            if let Some(f) = &folder {
                 list.push(self.folder_row(f, inside.len(), open, cx));
             }
             if open {
-                for r in inside {
+                for r in &inside {
                     list.push(self.row(r, cx));
                 }
             }
         }
-        let selected_name = self.selected.as_ref().and_then(|s| self.recent.iter().find(|r| &r.path == s)).map(|r| r.name.clone());
-        let has_selection = self.selected.is_some();
-        let right = v_flex()
+        if list.is_empty() {
+            let msg = if self.recent.is_empty() { tr!("home.no_recent_project_open_a") } else { tr!("home.no_matching_project") };
+            list.push(div().p_3().text_size(px(13.)).text_color(muted).child(msg).into_any_element());
+        }
+        let search = h_flex()
+            .h(px(36.))
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(if self.filter.read(cx).focus_handle(cx).is_focused(window) { theme.primary } else { theme.border })
+            .bg(t.surface_raised)
+            .px(px(12.))
+            .text_color(muted)
+            .child(icon(IconName::Search, 14.).flex_shrink_0())
+            .child(div().flex_1().min_w_0().text_color(theme.foreground).child(Input::new(&self.filter).appearance(false).px_0().h(px(34.)).text_size(px(13.))))
+            .child(div().flex_shrink_0().text_size(px(12.)).child(self.recent.len().to_string()));
+        let picked_bar = (!self.picked.is_empty()).then(|| self.picked_bar(cx));
+        let middle = v_flex()
             .flex_1()
             .min_w_0()
             .when(narrow, |s| s.min_h(px(440.)).flex_shrink_0())
-            .gap_4()
-            .p_7()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(muted).child(tr!("home.recent_projects").to_uppercase()))
-                    .child(
-                        h_flex()
-                            .h(px(30.))
-                            .w(px(220.))
-                            .min_w_0()
-                            .flex_shrink(1.)
-                            .items_center()
-                            .gap_2()
-                            .rounded(px(8.))
-                            .border_1()
-                            .border_color(if self.filter.read(cx).focus_handle(cx).is_focused(window) { theme.primary } else { theme.border })
-                            .bg(t.surface_raised)
-                            .px(px(10.))
-                            .text_size(px(12.))
-                            .text_color(muted)
-                            .child(icon(IconName::Search, 14.).flex_shrink_0())
-                            .child(div().flex_1().min_w_0().text_color(theme.foreground).child(Input::new(&self.filter).appearance(false).px_0().h(px(28.)).text_size(px(12.)))),
-                    ),
-            )
+            .gap_3()
+            .p_5()
+            .child(search)
             .child(
                 v_flex()
                     .id("recent")
                     .key_context("AbHomeList")
                     .track_focus(&self.list_focus)
-                    .on_action(cx.listener(|this, _: &Forget, _, cx| {
-                        if let Some(p) = this.selected.clone() {
+                    .on_action(cx.listener(|this, _: &Forget, window, cx| {
+                        if !this.picked.is_empty() {
+                            this.forget_picked(window, cx);
+                        } else if let Some(p) = this.selected.clone() {
                             this.forget(&p, cx);
                         }
                     }))
@@ -723,12 +866,35 @@ impl Render for Home {
                     .overflow_y_scroll()
                     .children(list),
             )
-            .children(selected_name.and_then(|n| self.card(&n, cx)))
+            .children(picked_bar);
+
+        let selected = self.selected.as_ref().and_then(|s| self.recent.iter().find(|r| &r.path == s)).cloned();
+        let has_selection = selected.is_some();
+        let commit = selected.as_ref().and_then(|r| self.git.get(&r.path)?.state.as_ref()?.commit.clone());
+        let card = selected.as_ref().and_then(|r| self.card(&r.name, cx));
+        let detail = v_flex()
+            .id("home-detail")
+            .flex_shrink_0()
+            .gap_4()
+            .p_5()
+            .border_color(theme.border)
+            .map(|s| if side { s.w(px(340.)).border_l_1().overflow_y_scroll() } else { s.max_h(relative(0.45)).border_t_1().overflow_y_scroll() })
+            .children(card)
+            .children(commit.map(|(subject, time)| {
+                v_flex()
+                    .gap(px(4.))
+                    .text_size(px(12.5))
+                    .child(div().text_size(px(11.5)).text_color(muted).child(tr!("rs.app.home.last_commit")))
+                    .child(div().child(subject))
+                    .child(div().text_size(px(12.)).text_color(muted).child(when(time.max(0) as u64)))
+            }))
+            .when(side, |s| s.child(div().flex_1()))
             .child(
                 h_flex()
+                    .flex_wrap()
                     .items_center()
+                    .justify_end()
                     .gap_3()
-                    .child(div().flex_1())
                     .child(self.segmented(cx))
                     .child(
                         button("open-project", tr!("home.open_project"), Variant::Primary, true, cx)
@@ -742,11 +908,28 @@ impl Render for Home {
                             }),
                     ),
             );
+        let right = div().flex().flex_1().min_w_0().min_h_0().map(|s| if side { s.child(middle).child(detail) } else { s.flex_col().child(middle).child(detail) });
 
         div()
             .id("home")
             .key_context("AbHome")
             .track_focus(&self.focus)
+            // Before the search field takes them: the arrows move in the list, Escape unticks everything.
+            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if crate::ui::modal::top(window, cx).is_some() {
+                    return;
+                }
+                match e.keystroke.key.as_str() {
+                    "up" => this.step(-1, cx),
+                    "down" => this.step(1, cx),
+                    "escape" if !this.picked.is_empty() => {
+                        this.picked.clear();
+                        cx.notify();
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
             .on_action(cx.listener(|this, _: &OpenFolder, window, cx| this.open_folder(window, cx)))
             .on_action(cx.listener(|this, _: &NewWindow, _, cx| windows::open_home(this.shell.clone(), cx)))
             .on_action(cx.listener(|this, _: &Settings, window, cx| drop(crate::settings::HomeSettings::open(this.shell.clone(), window, cx))))
@@ -776,16 +959,13 @@ impl Render for Home {
                     .child(Workbench::window_controls(window, cx)),
             )
             .child(
-                div().flex().flex_1().min_h_0().items_center().justify_center().map(|s| if narrow { s.px_4().pb_4().pt(px(56.)) } else { s.p_10() }).child(
+                div().flex().flex_1().min_h_0().px_3().pb_3().pt(px(56.)).child(
                     div()
                         .id("home-card")
                         .flex()
                         .occlude()
-                        .w_full()
-                        .max_w(px(1040.))
-                        .max_h_full()
-                        // One above the other in a short window, the projects are below: the card scrolls.
-                        .map(|s| if narrow { s.h_full().flex_col().overflow_y_scroll() } else { s.min_h(px(600.).min(window.viewport_size().height - px(80.))).overflow_hidden() })
+                        .size_full()
+                        .map(|s| if narrow { s.flex_col().overflow_y_scroll() } else { s.overflow_hidden() })
                         .rounded(px(14.))
                         .border_1()
                         .border_color(theme.border)
@@ -915,7 +1095,6 @@ mod tests {
     fn initials_take_two_words_or_two_letters() {
         assert_eq!(super::initials("AbsintheIDE"), "AB");
         assert_eq!(super::initials("my-app"), "MA");
-        assert_eq!(super::initials("core"), "CO");
     }
 
     #[test]

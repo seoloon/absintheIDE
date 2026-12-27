@@ -278,7 +278,7 @@ impl Plugins {
         cx.notify();
     }
 
-    fn show_tab(&mut self, browse: bool, cx: &mut Context<Self>) {
+    pub(super) fn show_tab(&mut self, browse: bool, cx: &mut Context<Self>) {
         self.browse = browse;
         (self.open, self.journal) = (None, None);
         // The catalogues are read when asked for: opening the tab is asking.
@@ -306,6 +306,7 @@ impl Plugins {
         };
         cx.notify();
         let planning = self.shell.plugin_plan(source);
+        let shell = self.shell.clone();
         cx.spawn_in(window, async move |this, cx| {
             let planned = match planning.await {
                 Some(Ok(p)) if !p.is_empty() => p,
@@ -353,11 +354,13 @@ impl Plugins {
                 }
                 for (k, p) in planned.into_iter().enumerate() {
                     let accepted = asked.iter().zip(&checks).filter(|((o, _), on)| *o == k && **on).map(|((_, g), _)| g.clone()).collect();
+                    let id = p.plan.id.clone();
                     let change = Change::Install { source: p.source, shown: p.plan.new_permissions, accepted, origin: p.origin };
                     let Ok(done) = this.update(cx, |this, cx| this.change(change, cx)) else { return };
                     if !done.await {
                         break;
                     }
+                    cx.update(|window, cx| offer_restart(&shell, &id, window, cx)).ok();
                 }
             }
             this.update(cx, |this, cx| {
@@ -473,6 +476,16 @@ fn danger(text: impl Into<SharedString>, cx: &App) -> Div {
 fn full_badge(cx: &App) -> Div {
     let d = cx.theme().danger;
     h_flex().child(div().rounded(px(6.)).border_1().border_color(d.opacity(0.4)).bg(d.opacity(0.1)).px_2().py(px(2.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(d).child(tr!("rs.app.plugins.full_access")))
+}
+
+/// A language, a server or snippets only fully apply after a restart: offered in the window.
+fn offer_restart(shell: &Shell, id: &str, window: &mut Window, cx: &mut App) {
+    let needs = shell.plugin_store().list().into_iter().any(|p| p.manifest.id == id && (p.manifest.contributes.languages.iter().next().is_some() || !p.manifest.contributes.snippets.is_empty()));
+    let bench = cx.try_global::<crate::workbench::Benches>().and_then(|b| b.0.get(&window.window_handle())?.upgrade());
+    if let (true, Some(bench)) = (needs, bench) {
+        let message = tr!("rs.app.notice.restart_needed").to_string();
+        bench.update(cx, |w, cx| w.ask_notice(id.to_string(), message, crate::workbench::Offer::Restart, cx));
+    }
 }
 
 /// The second confirmation before full access is granted.

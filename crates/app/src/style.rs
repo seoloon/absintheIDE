@@ -84,6 +84,15 @@ pub fn hex(text: &str) -> Option<Hsla> {
     Some(if h.len() == 6 { rgb(v).into() } else { rgba(v).into() })
 }
 
+const ACCENT_SHADES: &[&str] = &["/colors/primary.hover.background", "/colors/primary.active.background", "/colors/button.primary.hover.background", "/colors/button.primary.active.background", "/colors/link.hover", "/colors/link.active"];
+
+/// `#rrggbb` a step lighter on a dark theme, darker on a light one (what the built-in lime does).
+fn shade(color: &str, dark: bool) -> Option<String> {
+    let v = u32::from_str_radix(color.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
+    let step = |c: u32| if dark { c + (255 - c) / 5 } else { c * 84 / 100 };
+    Some(format!("#{:02x}{:02x}{:02x}", step(v >> 16), step((v >> 8) & 255), step(v & 255)))
+}
+
 /// The dark or light theme of `set` (`absinthe.json`'s text) with the colors of a plugin's theme in it.
 pub fn theme_json(set: &str, dark: bool, colors: &std::collections::BTreeMap<String, String>) -> Option<Value> {
     let set: Value = serde_json::from_str(set).ok()?;
@@ -110,6 +119,14 @@ pub fn theme_json(set: &str, dark: bool, colors: &std::collections::BTreeMap<Str
     }
     replace(&mut theme["colors"], dark, colors);
     replace(&mut theme["highlight"], dark, colors);
+    // The hover and pressed shades of the accent have no token of their own: they follow it.
+    if let Some(shade) = colors.get("--color-accent").and_then(|c| shade(c, dark)) {
+        for place in ACCENT_SHADES {
+            if let Some(slot) = theme.pointer_mut(place) {
+                *slot = shade.clone().into();
+            }
+        }
+    }
     for (name, places) in PLACES {
         let Some(color) = colors.get(*name).filter(|c| hex(c).is_some()) else { continue };
         for place in *places {
@@ -303,5 +320,15 @@ mod theme_tests {
         let theme = theme_json(SET, true, &colors(&[("--color-surface", "#1e1e2e"), ("--color-editor-bg", "#000001")])).unwrap();
         assert_eq!(theme["highlight"]["editor.background"], "#000001");
         assert_eq!(theme["colors"]["background"], "#1e1e2e");
+    }
+}
+
+#[cfg(test)]
+mod shade_tests {
+    #[test]
+    fn the_accent_s_shade_is_the_built_in_one() {
+        assert_eq!(super::shade("#b4e061", true).as_deref(), Some("#c3e680"));
+        assert_eq!(super::shade("#4f7a12", false).as_deref(), Some("#42660f"));
+        assert_eq!(super::shade("red", true), None);
     }
 }

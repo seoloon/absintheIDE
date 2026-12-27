@@ -27,6 +27,7 @@ mod db;
 mod preview;
 pub mod detach;
 mod plugins;
+pub(crate) use plugins::Offer;
 pub(crate) use plugins::{document_event as plugin_document_event, menu as plugin_menu};
 mod branches;
 pub(crate) mod inbox;
@@ -527,6 +528,7 @@ impl Workbench {
         let media = Media::default();
         let (debug_panel, debug_console) = (DebugSlot::default(), ConsoleSlot::default());
         let plugins = plugins::WindowPlugins::new(&project, window, cx);
+        plugins::check_requires(&project, cx);
         cx.set_global(Restoring { project: project.clone(), open_file: open_file.clone(), editors: editors.clone(), search: Rc::clone(&search), problems: Rc::clone(&problems), explorer: Rc::clone(&explorer), settings: Rc::clone(&settings), output: Rc::clone(&output), git: Rc::clone(&git_panel), deps: Rc::clone(&deps_panel), docker: Rc::clone(&docker_panel), history: Rc::clone(&history_panel), debug: Rc::clone(&debug_panel), console: Rc::clone(&debug_console), diffs: Rc::clone(&diffs), media: Rc::clone(&media), workbench: cx.weak_entity(), profile: profile.clone() });
 
         let saved = if moved.is_some() { None } else { project.shell().store.load_project::<serde_json::Value>(&project.root, absinthe_core::persist::LAYOUTS) };

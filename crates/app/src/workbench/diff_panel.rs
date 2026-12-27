@@ -460,6 +460,8 @@ struct Bound {
     dirty: bool,
     /// The text reaches the document once typing pauses (as `EditorPanel` does).
     syncing: Option<Task<()>>,
+    /// The pending automatic save (no editor tab open).
+    autosave: Option<Task<()>>,
     /// The file's editor tab, while one is open: it holds the document's text and saves it; both show the same text.
     editor: Option<(WeakEntity<EditorPanel>, Subscription)>,
 }
@@ -669,7 +671,7 @@ impl DiffPanel {
             match read {
                 Some((c, doc)) => {
                     if let (Some((id, dirty)), DiffSide::Worktree { path }) = (doc, if i == 0 { &self.left } else { &self.right }) {
-                        self.bound[i] = Some(Bound { doc: id, path: path.clone(), dirty, syncing: None, editor: None });
+                        self.bound[i] = Some(Bound { doc: id, path: path.clone(), dirty, syncing: None, autosave: None, editor: None });
                     }
                     // A bound side is the document's text as is; the others in the editor's line breaks.
                     fresh[i] = Some(if self.bound[i].is_some() { c.raw.clone() } else { c.raw.replace("\r\n", "\n") });
@@ -875,6 +877,13 @@ impl DiffPanel {
         let (Some(bound), Some(project), Some(p)) = (self.bound[i].as_mut(), &self.project, &self.panes) else { return };
         bound.syncing = None;
         bound.dirty = project.set_text(bound.doc, &p.get(pane_of(i)).read(cx).value());
+        // With an editor tab open, the tab saves.
+        bound.autosave = (bound.dirty && bound.editor().is_none()).then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(crate::editor::AUTOSAVE_AFTER).await;
+                this.update(cx, |this, cx| this.save(i, cx).detach()).ok();
+            })
+        });
         cx.notify();
     }
 

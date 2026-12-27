@@ -105,6 +105,9 @@ pub(super) struct Plugins {
     starting: Mutex<HashMap<(String, PathBuf), Arc<AppHost>>>,
     next_window: AtomicU64,
     installs: tools::Installs,
+    /// The tools being downloaded, by plugin and tool: bytes read and expected.
+    downloads: Mutex<BTreeMap<(String, String), (u64, u64)>>,
+    download_listeners: Mutex<Vec<UnboundedSender<()>>>,
     /// The debug sessions started with a plugin's adapter: they stop when it may no longer run.
     pub(super) debugging: Mutex<Vec<Debugging>>,
     /// Bumped by each change: the windows read their contributions again.
@@ -427,6 +430,11 @@ fn terminal_line(argv: &[String]) -> Result<String, String> {
 }
 
 async fn read(request: reqwest::RequestBuilder, max: u64) -> Result<(u16, Vec<u8>), String> {
+    read_with(request, max, |_| {}).await
+}
+
+/// `read`, `progress` told the bytes so far at each chunk.
+async fn read_with(request: reqwest::RequestBuilder, max: u64, mut progress: impl FnMut(u64)) -> Result<(u16, Vec<u8>), String> {
     let mut response = request.send().await.map_err(|e| e.to_string())?;
     let status = response.status().as_u16();
     let mut out = Vec::new();
@@ -435,6 +443,7 @@ async fn read(request: reqwest::RequestBuilder, max: u64) -> Result<(u16, Vec<u8
         if out.len() as u64 > max {
             return Err(tr!("rs.app.plugins.answer_too_large").into());
         }
+        progress(out.len() as u64);
     }
     Ok((status, out))
 }

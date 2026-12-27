@@ -232,3 +232,10 @@ fn tools_is_listed_and_kept() {
     assert!(m.permissions.only(&["tools".to_string()].into()).allows_tools());
     assert!(!m.permissions.only(&Default::default()).allows_tools());
 }
+
+#[test]
+fn requires_needs_an_api_range_older_ides_cannot_take() {
+    let text = |api: &str| format!("id = \"a.b\"\nname = \"B\"\nversion = \"1.0.0\"\npublisher = \"a\"\napi = \"{api}\"\nrequires = [\"uv\"]\n");
+    assert!(absinthe_plugins::manifest::parse(&text("^1.10")).is_ok());
+    assert!(absinthe_plugins::manifest::parse(&text("^1.9")).is_err());
+}

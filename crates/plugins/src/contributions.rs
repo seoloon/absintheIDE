@@ -28,6 +28,8 @@ pub struct Merged {
     pub debuggers: Vec<Debugger>,
     /// `[[stack]]`: what project analysis also looks for.
     pub stacks: Vec<StackDecl>,
+    /// The programs each plugin `requires`.
+    pub requires: Vec<Owned<String>>,
     /// `languages.toml` texts, one per plugin, in merge order.
     pub languages: Vec<Owned<String>>,
     pub problems: Vec<Problem>,
@@ -143,6 +145,7 @@ pub fn merge(active: &[(&Manifest, &Path)]) -> Merged {
     for (m, dir) in active {
         let mut problem = |message: String| out.problems.push(Problem { plugin: m.id.clone(), message });
         let c = &m.contributes;
+        out.requires.extend(m.requires.iter().map(|p| Owned { plugin: m.id.clone(), item: p.clone() }));
         for t in &c.themes {
             match read(dir, &t.tokens).and_then(|text| validate_theme(&serde_json::from_str(&text).map_err(|e| e.to_string())?)) {
                 Ok(tokens) => out.themes.push(Theme { id: format!("{}/{}", m.id, t.id), label: t.label.clone(), kind: t.kind.clone(), tokens }),

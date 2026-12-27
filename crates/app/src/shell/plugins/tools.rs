@@ -105,12 +105,12 @@ pub fn tool_modules(store: &Store) -> Vec<Module> {
 }
 
 /// The archive at `url`: HTTPS all the way, `max` bytes at most.
-async fn fetch_tool(url: &str, max: u64) -> Result<Vec<u8>, String> {
+async fn fetch_tool(url: &str, max: u64, progress: impl FnMut(u64)) -> Result<Vec<u8>, String> {
     let policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() > 5 || attempt.url().scheme() != "https" { attempt.error(tr!("rs.app.plugins.redirect_refused")) } else { attempt.follow() }
     });
     let client = reqwest::Client::builder().redirect(policy).https_only(true).connect_timeout(Duration::from_secs(30)).read_timeout(Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
-    match super::read(client.get(url), max).await? {
+    match super::read_with(client.get(url), max, progress).await? {
         (200, body) => Ok(body),
         (status, _) => Err(tr!("rs.app.plugins.answer", url = url, status = status)),
     }
@@ -122,6 +122,15 @@ fn pick(open: &[(u64, &Path)], window: Option<u64>, root: Option<&Path>) -> Opti
     let asked = window.filter(|id| open.iter().any(|(w, _)| w == id));
     let holding = || open.iter().filter(|(_, p)| root.is_some_and(|r| r.starts_with(p))).max_by_key(|(id, p)| (p.components().count(), std::cmp::Reverse(*id))).map(|(id, _)| *id);
     asked.or_else(holding).or_else(|| open.iter().map(|(id, _)| *id).min())
+}
+
+/// Takes a download off the list when its installation ends, however it ends.
+struct Download<'a>(&'a Shell, (String, String));
+
+impl Drop for Download<'_> {
+    fn drop(&mut self) {
+        self.0.set_download(&self.1, None);
+    }
 }
 
 impl Shell {
@@ -212,11 +221,47 @@ impl Shell {
         let source = decl.platforms.get(platform()).ok_or_else(unusable)?;
         let (url, size) = (source.url.clone().ok_or_else(unusable)?, source.size.unwrap_or_default());
         // Called from a blocking thread of the runtime.
-        let archive = self.rt.handle().block_on(fetch_tool(&url, size))?;
+        let key = (plugin.to_string(), decl.id.clone());
+        let mut percent = 0;
+        self.set_download(&key, Some((0, size)));
+        let archive = self.rt.handle().block_on(fetch_tool(&url, size, |done| {
+            // The windows are redrawn once a percent, not at each chunk.
+            let now = done * 100 / size.max(1);
+            if now != percent {
+                percent = now;
+                self.set_download(&key, Some((done, size)));
+            }
+        }));
+        // Shown until the tool is in place (unpacking takes its time too).
+        let _shown = Download(self, key);
+        let archive = archive?;
         // Taken back while the card or the download were open: nothing is put in place.
         self.usable_tool(plugin, &decl.id, root).ok_or_else(unusable)?;
         let staged = self.plugin_store().tools().prepare(plugin, decl, &archive)?;
         self.replacing_tool(&format!("tool:{plugin}/{}", decl.id), || staged.commit().map(drop))
+    }
+
+    fn set_download(&self, key: &(String, String), at: Option<(u64, u64)>) {
+        {
+            let mut all = self.plugins.downloads.lock().unwrap();
+            match at {
+                Some(at) => all.insert(key.clone(), at),
+                None => all.remove(key),
+            };
+        }
+        self.plugins.download_listeners.lock().unwrap().retain(|l| l.unbounded_send(()).is_ok());
+    }
+
+    /// The tools being downloaded: plugin, tool, bytes read and expected.
+    pub(crate) fn downloads(&self) -> Vec<(String, String, u64, u64)> {
+        self.plugins.downloads.lock().unwrap().iter().map(|((p, t), (done, total))| (p.clone(), t.clone(), *done, *total)).collect()
+    }
+
+    /// Wakes at each step of `downloads`.
+    pub(crate) fn downloads_changed(&self) -> futures::channel::mpsc::UnboundedReceiver<()> {
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        self.plugins.download_listeners.lock().unwrap().push(tx);
+        rx
     }
 
     /// « Uninstall » of « Modules »: what runs it stops, and nothing asks for it again before the user does.
