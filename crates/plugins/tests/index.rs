@@ -49,6 +49,13 @@ fn updates_dependencies_and_revocations_come_from_the_index() {
     store.set_origin("a.top", Some("https://a.example/index.json".into())).unwrap();
     assert!(all.updates(&store.list(), "https://b.example/index.json").is_empty(), "another index does not take it over");
     let updates = all.updates(&store.list(), "https://a.example/index.json");
+
+    // Replaced from another index, then rolled back: the old version is the first index's again.
+    store.install(&new, &["network:x.example".into()], &[]).unwrap();
+    store.set_origin("a.top", Some("https://b.example/index.json".into())).unwrap();
+    store.rollback("a.top").unwrap();
+    assert!(all.updates(&store.list(), "https://b.example/index.json").is_empty());
+    assert_eq!(all.updates(&store.list(), "https://a.example/index.json").len(), 1);
     assert_eq!((updates[0].to.as_str(), updates[0].new_permissions.as_slice()), ("1.1.0", ["network:x.example".to_string()].as_slice()));
 
     all.plugins.iter_mut().find(|p| p.id == "a.top").unwrap().versions.iter_mut().for_each(|v| v.revoked = Some("unsafe".into()));

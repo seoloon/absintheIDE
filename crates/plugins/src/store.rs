@@ -31,6 +31,8 @@ struct State {
     folder: Option<PathBuf>,
     /// Where it came from: an index's URL, `git:<url>`; none for a file or a folder.
     origin: Option<String>,
+    /// `origin` of `previous`: a rollback brings it back with the version.
+    previous_origin: Option<String>,
     revoked: Option<String>,
     /// Projects it is off for.
     disabled_in: BTreeSet<String>,
@@ -335,6 +337,8 @@ impl Store {
         let (granted, refused): (Vec<String>, Vec<String>) = plan.new_permissions.iter().cloned().partition(|p| accepted.contains(p));
         state.granted.extend(granted);
         state.refused.extend(refused);
+        // The origin is the replaced package's: the caller says where this one is from (`set_origin`).
+        let replaced = state.origin.take();
         if source.is_dir() {
             state.folder = Some(source.to_path_buf());
             state.previous = None;
@@ -355,6 +359,7 @@ impl Store {
                     let _ = std::fs::remove_dir_all(self.root.join(&plan.id).join(older));
                 }
                 state.previous = Some(state.version.clone());
+                state.previous_origin = replaced;
             }
             state.folder = None;
         }
@@ -418,6 +423,7 @@ impl Store {
         self.change(id, |s| {
             let previous = s.previous.take().ok_or(tr!("rs.plugins.store.no_previous_version"))?;
             s.version = previous;
+            s.origin = s.previous_origin.take();
             s.revoked = None;
             Ok(())
         })
