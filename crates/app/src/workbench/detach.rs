@@ -3,7 +3,7 @@
 //! (as a restored layout builds it): an editor finds its document in the core (unsaved text included), a terminal keeps
 //! its shell.
 use absinthe_core::ids::TermId;
-use gpui_kit::component::dock::{DockPlacement, Panel, PanelBuildContext, PanelId, PanelRegistry, PanelState, TabGroupContext};
+use gpui_kit::component::dock::{group_of, DockPlacement, Panel, PanelBuildContext, PanelId, PanelRegistry, PanelState, TabGroupContext};
 use gpui_kit::*;
 
 use super::{Benches, Restoring, Workbench};
@@ -25,21 +25,39 @@ impl Global for MovingTerm {}
 
 /// The project's other windows, with their place (« Fenêtre 2 »).
 pub fn other_windows(window: &Window, cx: &App) -> Vec<(AnyWindowHandle, usize)> {
-    let me = window.window_handle();
     let Some(wb) = super::of_window(window, cx).upgrade() else { return Vec::new() };
-    let root = wb.read(cx).project.root.clone();
+    others(&wb.read(cx).project.root, window.window_handle(), cx)
+}
+
+/// `other_windows` for the window's own workbench, which cannot be read while it is updated.
+fn others(root: &std::path::Path, me: AnyWindowHandle, cx: &App) -> Vec<(AnyWindowHandle, usize)> {
     let Some(benches) = cx.try_global::<Benches>() else { return Vec::new() };
     let mut out: Vec<_> = benches
         .0
         .iter()
         .filter(|(h, _)| **h != me)
-        .filter_map(|(h, w)| w.upgrade().filter(|w| w.read(cx).project.root == root).map(|w| (*h, w.read(cx).window_place(cx).0)))
+        .filter_map(|(h, w)| w.upgrade().filter(|w| w.read(cx).project.root.as_path() == root).map(|w| (*h, w.read(cx).window_place(cx).0)))
         .collect();
     out.sort_by_key(|(_, n)| *n);
     out
 }
 
 impl Workbench {
+    /// A tab let go outside this window: to the project's window under the pointer, else to a new one.
+    pub(super) fn tear_out(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.dragged.take() else { return };
+        if Bounds::new(Point::default(), window.viewport_size()).contains(&e.position) {
+            return;
+        }
+        let Some(group) = group_of(id, cx) else { return };
+        if !group.panels().iter().any(|p| p.panel_id(cx) == id && p.closable(cx)) {
+            return;
+        }
+        let on_screen = window.bounds().origin + e.position;
+        let to = others(&self.project.root, window.window_handle(), cx).into_iter().map(|(h, _)| h).find(|h| h.update(cx, |_, w, _| w.bounds().contains(&on_screen)).unwrap_or(false));
+        self.send_to_window(&group, id, to, window, cx);
+    }
+
     /// Takes the tab `id` out of `group` and shows it in `to` (a window of this project), or in a new window.
     pub(crate) fn send_to_window(&mut self, group: &TabGroupContext, id: PanelId, to: Option<AnyWindowHandle>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(panel) = group.panels().iter().find(|p| p.panel_id(cx) == id).cloned() else { return };
@@ -50,7 +68,8 @@ impl Workbench {
         }
         let term = view.downcast::<TerminalPanel>().ok().map(|t| t.update(cx, |t, _| t.release()));
         let moved = Moved { state: panel.dump(cx), term };
-        group.close(id, window, cx);
+        // Not `group.close`: it refuses a region's last tab, which would then be in both windows.
+        self.area.update(cx, |a, cx| a.remove_panel_id(id, window, cx));
         match to.and_then(|h| cx.try_global::<Benches>()?.0.get(&h).cloned().map(|w| (h, w))) {
             Some((handle, wb)) => {
                 cx.defer(move |cx| {

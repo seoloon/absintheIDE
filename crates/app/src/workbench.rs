@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
+use gpui_kit::component::dock::{register_panel, BasePanel, BasePanelView, DockArea, DockAreaState, DockEvent, DockPlacement, DragPanel, LoneDrag, DockSkin, Panel, PanelEvent, PanelHandle, PanelId, PanelInfo};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit::*;
 
@@ -471,6 +471,8 @@ pub struct Workbench {
     plugins: plugins::WindowPlugins,
     /// The plugins' state the profile was read with: a change of theirs reads it again.
     stack_generation: u64,
+    /// The tab being dragged, if one is (`tear_out`).
+    dragged: Option<PanelId>,
     /// Opened for a moved tab: its layout is not the project's to save.
     moved_window: bool,
 }
@@ -632,7 +634,7 @@ impl Workbench {
             })
         });
         let stack_generation = project.shell().plugins_generation();
-        let mut this = Self { project, area, editors, open_file, problems, search, explorer, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), stack_generation, git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh, inbox: Default::default() };
+        let mut this = Self { project, area, editors, open_file, problems, search, explorer, output, git_panel, deps_panel, docker_panel, history_panel, profile, git_ready: false, git_root: None, git_running: 0, git_done: 0, git_failure: None, git: None, branches: Vec::new(), git_reading: false, git_stale: false, _watch: (watching, following), counts: (0, 0), _counting: counting, focus, restricted, dismissed: false, crash: crate::logs::last_crash(), saving: None, _layout: layout, memory, _memory: polling, place, chosen: None, started: Vec::new(), task_tabs: HashMap::new(), runs: Vec::new(), debug, debug_panel, debug_console, _debug: debug_subs, agents, agent_slots, _agents: agents_subs, diffs, media, leaving: false, palette: None, palette_return: None, _palette: None, plugins, moved_window: moved.is_some(), stack_generation, dragged: None, git_cancel: Default::default(), git_missing: None, ssh_hosts: Vec::new(), _ssh: ssh, inbox: Default::default() };
         if let Some(moved) = moved {
             this.adopt(moved, window, cx);
         }
@@ -2021,6 +2023,11 @@ impl Render for Workbench {
             .on_action(cx.listener(|this, _: &ShowDb, window, cx| this.toggle_db(window, cx)))
             .on_action(cx.listener(|this, _: &CargoBuild, window, cx| this.run_cargo("build", window, cx)))
             .on_action(cx.listener(|this, _: &AskAgent, window, cx| this.ask_agent(window, cx)))
+            // A tab dragged out of the window leaves it.
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragPanel>, _, cx| this.dragged = Some(e.drag(cx).panel())))
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<LoneDrag>, _, cx| this.dragged = Some(e.drag(cx).0)))
+            .capture_any_mouse_up(cx.listener(|this, e: &MouseUpEvent, window, cx| this.tear_out(e, window, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::tear_out))
             // The tool bar arranges while Shift is held.
             .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {

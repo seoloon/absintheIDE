@@ -32,6 +32,12 @@ thread_local! {
     pub(crate) static GROUPS: std::cell::RefCell<std::collections::HashMap<PanelId, WeakEntity<TabGroup>>> = Default::default();
 }
 
+/// The group the panel `panel` sits in: a drag only carries the panel's id.
+pub fn group_of(panel: PanelId, cx: &App) -> Option<gpui_base::dock::TabGroupContext> {
+    let group = GROUPS.with(|g| g.borrow().get(&panel).cloned())?.upgrade()?;
+    Some(group.read(cx).context(cx))
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelStyle {
     /// Display the TabBar when there are multiple tabs, otherwise display the simple title.

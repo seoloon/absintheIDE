@@ -41,6 +41,7 @@ Every command of the IDE is in the palette, with its shortcut beside it.
 Every panel is a tab, and nothing is locked in place:
 
 - drag a tab to another group, or to the edge of one to split it;
+- drag a tab out of the window: it goes to a new one, or to the window of the project you drop it on;
 - right-click it and choose *Detach to a new window*, or *Send to window…* when another one is open;
 - *Maximize panel* hides the others, *Restore panel* brings them back.
 

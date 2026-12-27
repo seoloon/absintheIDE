@@ -199,6 +199,16 @@ fn tab_drag(group: &TabGroupContext, ix: usize, cx: &App) -> Option<DragPanel> {
         .flatten()
 }
 
+/// The drag of a tab that is alone in its region: no drop of the dock takes it, only a window's edge lets it out.
+pub struct LoneDrag(pub PanelId);
+
+fn lone_drag<E: gpui::StatefulInteractiveElement>(tab: E, id: PanelId, panel: Arc<dyn gpui_base::dock::PanelView>) -> E {
+    tab.on_drag(LoneDrag(id), move |_, _, _, cx| {
+        cx.stop_propagation();
+        cx.new(|_| DragPanelPreview { panel: panel.clone() })
+    })
+}
+
 /// Makes `header` (the own header of a panel that declines the title bar) the handle to drag the panel `panel` (its entity)
 /// by, as a tab would be: the whole dock layout stays free. Nothing happens for a panel not in a group yet.
 pub fn header_drag<E: gpui::StatefulInteractiveElement>(header: E, panel: gpui::EntityId, cx: &App) -> E {
@@ -447,6 +457,7 @@ impl TabGroupSkin {
         let handle = PanelHandle::of(panel);
         let title_style = handle.and_then(|handle| handle.title_style(cx));
         let drag = tab_drag(group, ix, cx);
+        let lone = drag.is_none().then(|| panel.panel_id(cx));
 
         h_flex()
             .id("tab-title")
@@ -492,7 +503,8 @@ impl TabGroupSkin {
                                 })
                             }
                         })
-                    }),
+                    })
+                    .when_some(lone, |this, id| lone_drag(this, id, panel.clone())),
             )
             .children(handle.and_then(|handle| handle.title_suffix(window, cx)))
             .child(
@@ -591,6 +603,7 @@ impl TabGroupSkin {
                         let panel = &group.panels()[ix];
                         let handle = PanelHandle::of(panel);
                         let drag = tab_drag(group, ix, cx);
+                        let lone = drag.is_none().then(|| panel.panel_id(cx));
 
                         Tab::new()
                             .ix(ix)
@@ -717,6 +730,7 @@ impl TabGroupSkin {
                                         }
                                     })
                                 })
+                                .when_some(lone, |this, id| lone_drag(this, id, panel.clone()))
                                 .when(droppable, |this| {
                                     this.drag_over::<DragPanel>(|this, _, _, cx| {
                                         this.rounded_s(px(0.), cx)
