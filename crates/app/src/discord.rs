@@ -92,7 +92,12 @@ impl<T: Read + Write> Pipe for T {}
 fn connect() -> io::Result<Box<dyn Pipe>> {
     for n in 0..10 {
         #[cfg(windows)]
-        let opened = std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{n}"));
+        let opened = {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            // Anyone may have made a pipe of this name: its server learns who we are, and cannot act as us
+            // (SECURITY_IDENTIFICATION).
+            std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(0x0001_0000).open(format!(r"\\.\pipe\discord-ipc-{n}"))
+        };
         #[cfg(unix)]
         let opened = {
             let dir = std::env::var_os("XDG_RUNTIME_DIR").or_else(|| std::env::var_os("TMPDIR")).unwrap_or_else(|| "/tmp".into());

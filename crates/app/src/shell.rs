@@ -669,6 +669,13 @@ pub struct GitState {
     pub commit: Option<(String, i64)>,
 }
 
+/// UNC, device and NT paths (`\\host`, `//host`, `\\?\UNC`, `\??\`).
+fn is_network_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    let sep = |i: usize| matches!(b.get(i), Some(b'/' | b'\\'));
+    (sep(0) && sep(1)) || path.starts_with(r"\??\")
+}
+
 /// The checked-out branch of the repository holding `root`, from `.git/HEAD` (a worktree's `.git` file points to its
 /// own folder). Runs no program.
 fn head_branch(root: &Path) -> Option<String> {
@@ -678,7 +685,12 @@ fn head_branch(root: &Path) -> Option<String> {
         let git_dir = if dot.is_dir() {
             dot
         } else if let Ok(text) = std::fs::read_to_string(&dot) {
-            d.join(text.strip_prefix("gitdir:")?.trim())
+            let to = text.strip_prefix("gitdir:")?.trim();
+            // This runs before any trust question, and only reading a network path sends the user's credentials there.
+            if is_network_path(to) {
+                return None;
+            }
+            d.join(to)
         } else {
             dir = d.parent();
             continue;
@@ -1518,5 +1530,18 @@ mod tests {
         std::fs::write(&file, "changed elsewhere\n").unwrap();
         assert!(!wait(project.save(doc.id)).unwrap().unwrap(), "refused: the file changed meanwhile");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere\n");
+    }
+}
+
+#[cfg(test)]
+mod git_pointer_tests {
+    #[test]
+    fn a_git_file_cannot_point_to_the_network() {
+        for p in [r"\\host\share", "//host/share", r"\/host", r"\\?\UNC\host\x", r"\??\UNC\host\x"] {
+            assert!(super::is_network_path(p), "{p}");
+        }
+        for p in ["../main/.git/worktrees/a", r"D:\repo\.git", "/home/me/repo/.git"] {
+            assert!(!super::is_network_path(p), "{p}");
+        }
     }
 }
