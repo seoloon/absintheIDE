@@ -177,7 +177,9 @@ pub enum Node {
         items: Vec<Node>,
     },
     /// Free drawing, from its top left corner. `pointer`: `pointer` events tell where the user presses, drags and releases.
-    Canvas { id: String, width: f32, height: f32, shapes: Vec<Shape>, #[serde(default, skip_serializing_if = "is_false")] pointer: bool },
+    /// `zoom` (1.11): it fills the space left, the wheel zooms about the cursor and a drag moves the drawing, which
+    /// starts fitted; `width` and `height` are the drawing's own, and `pointer` then only sends `up` for a click.
+    Canvas { id: String, width: f32, height: f32, shapes: Vec<Shape>, #[serde(default, skip_serializing_if = "is_false")] pointer: bool, #[serde(default, skip_serializing_if = "is_false")] zoom: bool },
     Row { items: Vec<Node> },
     Column { items: Vec<Node> },
     /// Content floating under `trigger`, a button: its click opens and closes it, without a `click` event. `open`, here

@@ -166,7 +166,7 @@ pub fn split(id: impl Into<String>, items: impl IntoIterator<Item = Node>) -> No
     Node::Split { id: id.into(), vertical: false, sizes: Vec::new(), items: items.into_iter().collect() }
 }
 pub fn canvas(id: impl Into<String>, width: f32, height: f32, shapes: impl IntoIterator<Item = Shape>) -> Node {
-    Node::Canvas { id: id.into(), width, height, shapes: shapes.into_iter().collect(), pointer: false }
+    Node::Canvas { id: id.into(), width, height, shapes: shapes.into_iter().collect(), pointer: false, zoom: false }
 }
 pub fn row(items: impl IntoIterator<Item = Node>) -> Node {
     Node::Row { items: items.into_iter().collect() }
@@ -437,6 +437,13 @@ impl Node {
     pub fn pointer(mut self) -> Self {
         if let Node::Canvas { pointer, .. } = &mut self {
             *pointer = true;
+        }
+        self
+    }
+    /// A canvas the user zooms and moves (API 1.11).
+    pub fn zoomable(mut self) -> Self {
+        if let Node::Canvas { zoom, .. } = &mut self {
+            *zoom = true;
         }
         self
     }

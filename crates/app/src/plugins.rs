@@ -15,6 +15,7 @@ mod code;
 mod draw;
 mod float;
 mod panel;
+mod zoom;
 pub(crate) use draw::{markdown, open_link};
 pub(crate) use panel::picture;
 pub use panel::PluginPanel;

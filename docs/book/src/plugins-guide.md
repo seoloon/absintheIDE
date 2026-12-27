@@ -1026,7 +1026,9 @@ The view itself takes a `style` too (by default a scrolling column, 16 px of pad
 A `canvas` (`width`, `height`, `shapes`) draws from its top left corner: `rect` (`x`, `y`, `w`, `h`, `color`,
 `radius`), `circle` (`x`, `y`, `r`, `color`), `path` (`points`, `color`, `width`, `closed` to fill) and `text` (`x`,
 `y`, `text`, `color`, `size`). With `pointer: true` it sends `pointer` events: `item` is `down`, `move` (while pressed)
-or `up`, with `x` and `y`.
+or `up`, with `x` and `y`. With `zoom: true` (`api = "^1.11"`) it takes the space left in the view, the wheel zooms
+about the cursor and a drag moves the drawing, which starts fitted; `pointer` then only sends `up` for a click, in the
+drawing's own coordinates. Give the view `overflow: "hidden"` so that it does not scroll.
 
 ### Partial updates
 

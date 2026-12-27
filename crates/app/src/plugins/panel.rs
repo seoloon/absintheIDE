@@ -113,6 +113,10 @@ pub struct PluginPanel {
     pub(super) shown: BTreeMap<String, String>,
     /// Where each canvas was last painted: what `pointer` events count from.
     pub(super) canvases: HashMap<String, Rc<Cell<Bounds<Pixels>>>>,
+    /// Where each canvas with `zoom` is looked at.
+    pub(super) zooms: HashMap<String, Rc<Cell<super::zoom::Zoom>>>,
+    /// The drag under way on one of them.
+    pub(super) drags: Rc<Cell<Option<(Point<Pixels>, f32)>>>,
     /// The view's pictures, decoded once, by the hash of their data.
     pub(super) images: HashMap<u64, (Arc<Image>, u64)>,
     /// Each tree's shown rows, made with the view.
@@ -292,6 +296,8 @@ impl PluginPanel {
             watched: HashSet::new(),
             shown: BTreeMap::new(),
             canvases: HashMap::new(),
+            zooms: HashMap::new(),
+            drags: Default::default(),
             images: HashMap::new(),
             trees: HashMap::new(),
             scrolls: HashMap::new(),
@@ -471,6 +477,7 @@ impl PluginPanel {
             }
             Node::Canvas { id, .. } => {
                 self.canvases.entry(id.clone()).or_default();
+                self.zooms.entry(id.clone()).or_default();
             }
             // Where its button is: a press there is not « outside ».
             Node::Popover { id, .. } => {

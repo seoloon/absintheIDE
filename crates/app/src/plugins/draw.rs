@@ -26,6 +26,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::panel::{hash, Field, PluginPanel};
+use super::zoom::Zoom;
 use crate::ui::dialog;
 use crate::ui::menu::{self, Entry};
 use crate::ui::{button, rule_h, segment, segmented, Variant};
@@ -551,7 +552,7 @@ impl PluginPanel {
                     .collect();
                 div().w_full().flex_1().min_h(px(200.)).child(group.children(panels)).into_any_element()
             }
-            Node::Canvas { id, width, height, shapes, pointer } => self.canvas(id, size(px(*width), px(*height)), shapes, *pointer, cx),
+            Node::Canvas { id, width, height, shapes, pointer, zoom } => self.canvas(id, size(px(*width), px(*height)), shapes, (*pointer, *zoom), cx),
             Node::Row { items } => h_flex().w_full().flex_wrap().items_center().gap(px(6.)).children(self.nodes(items, path, true, cx)).into_any_element(),
             Node::Column { items } => v_flex().when(in_row, |d| d.flex_1().min_w_0()).gap_2().children(self.nodes(items, path, false, cx)).into_any_element(),
             Node::Chart { kind, labels, series, height, description } => super::chart::chart(*kind, labels, series, *height, description.as_deref(), key, |name| color(name, cx), cx)
@@ -938,8 +939,11 @@ impl PluginPanel {
     }
 
     /// The shapes painted, the texts laid over them.
-    fn canvas(&self, id: &str, extent: Size<Pixels>, shapes: &[Shape], pointer: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn canvas(&self, id: &str, extent: Size<Pixels>, shapes: &[Shape], (pointer, zoom): (bool, bool), cx: &mut Context<Self>) -> AnyElement {
         let bounds: Rc<Cell<Bounds<Pixels>>> = self.canvases.get(id).cloned().unwrap_or_default();
+        let view: Option<Rc<Cell<Zoom>>> = self.zooms.get(id).filter(|_| zoom).cloned();
+        let at = view.as_ref().map_or_else(Zoom::default, |v| v.get());
+        let k = at.scale();
         let painted: Vec<(Shape, Hsla)> = shapes
             .iter()
             .filter_map(|s| {
@@ -950,22 +954,33 @@ impl PluginPanel {
         let texts: Vec<Div> = painted
             .iter()
             .filter_map(|(s, c)| match s {
-                Shape::Text { x, y, text, size, .. } => Some(div().absolute().left(px(*x)).top(px(*y)).whitespace_nowrap().text_color(*c).text_size(px(size.unwrap_or(12.).clamp(6., 96.))).child(text.clone())),
+                Shape::Text { x, y, text, size, .. } => Some(div().absolute().left(px(at.x + x * k)).top(px(at.y + y * k)).whitespace_nowrap().text_color(*c).text_size(px(size.unwrap_or(12.).clamp(6., 96.) * k)).child(text.clone())),
                 _ => None,
             })
             .collect();
         let seen = bounds.clone();
+        let fitting = view.clone();
         let drawing = gpui_kit::canvas(
-            move |b, _, _| seen.set(b),
+            move |b, window, _| {
+                seen.set(b);
+                // Its texts are placed before the size is known: fitted here, drawn again.
+                let Some(view) = &fitting else { return };
+                let drawn = (f32::from(extent.width), f32::from(extent.height));
+                if view.get().fitted != drawn {
+                    view.set(Zoom::fit(drawn, (f32::from(b.size.width), f32::from(b.size.height))));
+                    window.request_animation_frame();
+                }
+            },
             move |b, _, window, _| {
-                let p = |x: f32, y: f32| b.origin + point(px(x), px(y));
+                let p = |x: f32, y: f32| b.origin + point(px(at.x + x * k), px(at.y + y * k));
+                let length = |v: f32| px(v * k);
                 for (shape, tint) in &painted {
                     match shape {
-                        Shape::Rect { x, y, w, h, radius, .. } => window.paint_quad(fill(Bounds::new(p(*x, *y), size(px(*w), px(*h))), *tint).corner_radii(px(*radius))),
-                        Shape::Circle { x, y, r, .. } => window.paint_quad(fill(Bounds::new(p(x - r, y - r), size(px(2. * r), px(2. * r))), *tint).corner_radii(px(*r))),
+                        Shape::Rect { x, y, w, h, radius, .. } => window.paint_quad(fill(Bounds::new(p(*x, *y), size(length(*w), length(*h))), *tint).corner_radii(length(*radius))),
+                        Shape::Circle { x, y, r, .. } => window.paint_quad(fill(Bounds::new(p(x - r, y - r), size(length(2. * r), length(2. * r))), *tint).corner_radii(length(*r))),
                         Shape::Path { points, width, closed, .. } => {
                             let Some(((x, y), rest)) = points.split_first() else { continue };
-                            let mut path = if *closed { PathBuilder::fill() } else { PathBuilder::stroke(px(width.unwrap_or(1.))) };
+                            let mut path = if *closed { PathBuilder::fill() } else { PathBuilder::stroke(length(width.unwrap_or(1.))) };
                             path.move_to(p(*x, *y));
                             rest.iter().for_each(|(x, y)| path.line_to(p(*x, *y)));
                             if let Ok(path) = path.build() {
@@ -978,8 +993,42 @@ impl PluginPanel {
             },
         )
         .size_full();
-        let mut frame = div().id(SharedString::from(format!("plugin-canvas-{id}"))).relative().flex_shrink_0().w(extent.width).h(extent.height).overflow_hidden().child(drawing).children(texts);
-        if pointer {
+        let mut frame = div().id(SharedString::from(format!("plugin-canvas-{id}"))).relative().overflow_hidden().child(drawing).children(texts);
+        frame = if zoom { frame.w_full().flex_1().min_h(px(300.)) } else { frame.flex_shrink_0().w(extent.width).h(extent.height) };
+        if let Some(view) = view {
+            // Where the drag was last seen, and how far it went: a press that barely moved is a click.
+            let drag: Rc<Cell<Option<(Point<Pixels>, f32)>>> = self.drags.clone();
+            let (wheeled, wheel_bounds) = (view.clone(), bounds.clone());
+            let (pressed, moved, released) = (drag.clone(), drag.clone(), drag);
+            let (panned, clicked, click_bounds, name) = (view.clone(), view, bounds, id.to_string());
+            frame = frame
+                .cursor_grab()
+                .on_scroll(cx.listener(move |_, e: &ScrollEvent, _, cx| {
+                    let from = e.position - wheel_bounds.get().origin;
+                    let turned = f32::from(e.delta.pixel_delta(px(16.)).y);
+                    wheeled.set(wheeled.get().wheel(turned, (f32::from(from.x), f32::from(from.y))));
+                    cx.stop_propagation();
+                    cx.notify();
+                }))
+                .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, _| pressed.set(Some((e.position, 0.))))
+                .on_mouse_move(cx.listener(move |_, e: &MouseMoveEvent, _, cx| {
+                    let Some((last, far)) = moved.get().filter(|_| e.pressed_button == Some(MouseButton::Left)) else { return };
+                    let step = e.position - last;
+                    let (x, y) = (f32::from(step.x), f32::from(step.y));
+                    moved.set(Some((e.position, far + x.abs() + y.abs())));
+                    panned.set(panned.get().pan(x, y));
+                    cx.notify();
+                }))
+                .on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| {
+                    let click = released.take().is_some_and(|(_, far)| far < 4.);
+                    if click && pointer {
+                        let from = e.position - click_bounds.get().origin;
+                        let mut event = Event::new("pointer", name.clone()).item("up");
+                        event.at = Some(clicked.get().drawing((f32::from(from.x), f32::from(from.y))));
+                        this.send(event, window, cx);
+                    }
+                }));
+        } else if pointer {
             let send = |name: &'static str| {
                 let (id, bounds) = (id.to_string(), bounds.clone());
                 move |this: &mut Self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>| {
