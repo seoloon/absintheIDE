@@ -103,8 +103,7 @@ impl PreviewPanel {
     /// An SVG's picture from the text now (an invalid one draws nothing: the fallback says so).
     fn draw(&mut self) {
         if is_svg(&self.path) {
-            // A refused one stays a picture, empty: the fallback says so.
-            self.picture = Some(Arc::new(crate::media::svg_image(self.text.as_bytes().to_vec()).unwrap_or_else(|| Image::from_bytes(ImageFormat::Svg, Vec::new()))));
+            self.picture = Some(Arc::new(Image::from_bytes(ImageFormat::Svg, self.text.as_bytes().to_vec())));
         }
     }
 

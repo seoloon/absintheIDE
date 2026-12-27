@@ -2,7 +2,6 @@
 //! QOI…; an `.icns` by its largest PNG), never larger than it is (an SVG fills the tab and can be opened as text); a video
 //! is opened with the system's player.
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use absinthe_i18n::tr;
@@ -22,20 +21,6 @@ pub enum Kind {
 
 pub fn is_svg(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
-}
-
-/// An SVG of the project as a picture; `None` when it cannot be read or links to a file: GPUI would open it, and a
-/// network path (`\\host\share`) sends the user's Windows credentials there. Embedded (`data:`) pictures are kept.
-pub fn svg_image(bytes: Vec<u8>) -> Option<Image> {
-    let linked = Arc::new(AtomicBool::new(false));
-    let mut options = usvg::Options::default();
-    let seen = linked.clone();
-    options.image_href_resolver.resolve_string = Box::new(move |_, _| {
-        seen.store(true, Ordering::Relaxed);
-        None
-    });
-    usvg::Tree::from_data(&bytes, &options).ok()?;
-    (!linked.load(Ordering::Relaxed)).then(|| Image::from_bytes(ImageFormat::Svg, bytes))
 }
 
 /// What a file is shown as, by its extension; `None`: text, in an editor.
@@ -107,7 +92,7 @@ impl MediaPanel {
                 let icns = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("icns")).then(|| std::fs::read(&path).ok()).flatten();
                 let icns = icns.and_then(|b| icns_png(&b).map(|png| Image::from_bytes(ImageFormat::Png, png.to_vec())));
                 // By content, not by path: GPUI would keep showing an SVG as it was before an edit.
-                let svg = is_svg(&path).then(|| std::fs::read(&path).ok()).flatten().and_then(svg_image);
+                let svg = is_svg(&path).then(|| std::fs::read(&path).ok()).flatten().map(|b| Image::from_bytes(ImageFormat::Svg, b));
                 (size, icns.or(svg).map(Arc::new))
             })
         };
@@ -181,7 +166,7 @@ impl Render for MediaPanel {
             Kind::Picture => {
                 let source: ImageSource = match &self.read {
                     Some(image) => image.clone().into(),
-                    // Never an SVG by path: GPUI would follow its links, and keep it as it was before an edit.
+                    // Never an SVG by path: GPUI would keep it as it was before an edit.
                     None if svg => {
                         let text = if self.size.is_some() { tr!("rs.app.media.cannot_show") } else { "" };
                         return v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(header).child(div().p_6().text_size(px(13.)).text_color(muted).child(text)).into_any_element();
@@ -210,17 +195,10 @@ impl Render for MediaPanel {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it brings GPUI's own `test` attribute.
-    use super::{icns_png, svg_image};
-
-    #[test]
-    fn an_svg_that_links_to_a_file_is_not_drawn() {
-        let svg = |inside: &str| svg_image(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{inside}</svg>"#).into_bytes()).is_some();
-        assert!(svg(r#"<rect width="5" height="5"/>"#));
-        assert!(svg(r#"<image width="5" height="5" href="data:image/png;base64,iVBORw0KGgo="/>"#));
-        assert!(!svg(r#"<image width="5" height="5" href="\\host\share\a.png"/>"#));
-        assert!(!svg(r#"<image width="5" height="5" href="&#92;&#92;host&#92;a.png"/>"#));
-        assert!(!svg(r#"<filter id="f"><feImage href="//host/a.png"/></filter><rect width="5" height="5" filter="url(#f)"/>"#));
-    }
+    use super::icns_png;
+    use base64::Engine as _;
+    use gpui_kit::{Image, ImageFormat, SvgRenderer};
+    use std::sync::Arc;
 
     #[test]
     fn an_icns_gives_its_largest_png() {
@@ -233,5 +211,22 @@ mod tests {
         // Cut short, or not an icns: nothing.
         assert_eq!(icns_png(&file[..20]), None);
         assert_eq!(icns_png(b"\x89PNG\r\n\x1a\n"), None);
+    }
+
+    /// The renderer (third_party/gpui-pre) reads no file an SVG links to, not even from a text's filter.
+    #[test]
+    fn an_svg_opens_no_linked_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let red = dir.path().join("red.png");
+        image::RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 255])).save(&red).unwrap();
+        let blank = |href: String| {
+            let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image width="10" height="10" href="{href}"/></svg>"#);
+            let drawn = Image::from_bytes(ImageFormat::Svg, svg.into_bytes()).to_image_data(SvgRenderer::new(Arc::new(()))).unwrap();
+            drawn.as_bytes(0).unwrap().iter().all(|&b| b == 0)
+        };
+        assert!(blank(red.display().to_string()));
+        // The same picture embedded is drawn: the check above does not pass for want of drawing.
+        let data = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&red).unwrap());
+        assert!(!blank(format!("data:image/png;base64,{data}")));
     }
 }

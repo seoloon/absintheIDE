@@ -19,6 +19,8 @@
 - **`gpui-component` est copié dans le dépôt** (`third_party/gpui-component`, Apache-2.0) avec nos correctifs : habillage des
   onglets, gouttière, barres de défilement, demande avant de fermer un onglet. Le mettre à jour, c'est reprendre ces
   correctifs (`git log -- third_party`). `gpui-kit` vient de crates.io, version épinglée.
+  `gpui-pre` (GPUI) est copié pour un seul correctif (`svg_renderer.rs`) : un SVG n'ouvre aucun fichier lié, un chemin
+  réseau y enverrait les identifiants Windows.
   `gpui-base` est copié aussi (`third_party/gpui-base`) pour un seul correctif : 4 px entre deux panneaux d'un même découpage
   (`resizable/panel.rs`).
 - **Panneaux de plugins :** plus de page web. Un panneau est une vue décrite en JSON, dessinée par l'IDE (ADR 0010, API
