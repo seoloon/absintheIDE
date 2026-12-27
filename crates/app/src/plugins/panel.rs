@@ -384,7 +384,10 @@ impl PluginPanel {
         }
         let values = event_values(&event, &self.view.items, &self.shown, &self.values, &self.secrets);
         let gesture = event.gesture();
-        let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&values, &context), event.by_user());
+        // The file the user is on, for `active-document` and `selection`.
+        let editor = cx.try_global::<crate::workbench::group::LastFile>().and_then(|l| l.0.get(&window.window_handle())?.upgrade());
+        let (file, selection) = editor.map(|e| (Some(e.read(cx).path().to_path_buf()), e.read(cx).selection(cx))).unwrap_or_default();
+        let asking = self.project.plugin_panel_message(self.window_id, self.plugin.clone(), self.panel.clone(), event.json(&values, &context), event.by_user(), file, selection);
         cx.spawn_in(window, async move |this, cx| {
             let answer = asking.await;
             this.update_in(cx, |this, window, cx| {

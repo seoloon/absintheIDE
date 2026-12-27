@@ -345,8 +345,8 @@ impl Workbench {
 
     /// The last editor focused: a panel, the palette or a menu may have the focus now.
     fn last_editor(&self, window: &Window, cx: &App) -> Option<Entity<crate::editor::EditorPanel>> {
-        let last = cx.try_global::<super::group::LastEditor>().and_then(|l| l.0.get(&window.window_handle()).cloned());
-        last.filter(|p| self.area.read(cx).panel(p.panel_id(cx)).is_some()).and_then(|p| p.view().downcast::<crate::editor::EditorPanel>().ok())
+        let last = cx.try_global::<super::group::LastFile>().and_then(|l| l.0.get(&window.window_handle())?.upgrade());
+        last.filter(|e| self.area.read(cx).panel(PanelId::from(e.entity_id())).is_some())
     }
 
     /// The palette's or a shortcut's command `id`.

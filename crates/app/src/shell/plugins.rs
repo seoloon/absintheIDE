@@ -1310,8 +1310,9 @@ impl Project {
     }
 
     /// A message to the plugin's code for one of its panels (`plugin_panel_message`): its answer, if any.
-    pub fn plugin_panel_message(&self, window: u64, plugin: String, panel: String, message: String, by_user: bool) -> impl std::future::Future<Output = Option<Result<Option<String>, String>>> + use<> {
+    pub fn plugin_panel_message(&self, window: u64, plugin: String, panel: String, message: String, by_user: bool, file: Option<PathBuf>, selection: Option<String>) -> impl std::future::Future<Output = Option<Result<Option<String>, String>>> + use<> {
         let this = self.clone();
+        let file = relative(&self.root, file.as_deref());
         self.shell.spawn(async move {
             if message.len() > 1 << 20 {
                 return Err(tr!("rs.app.plugins.message_too_large").into());
@@ -1322,7 +1323,7 @@ impl Project {
                 if !shell.plugin_store().list().iter().any(|i| i.manifest.id == plugin && i.manifest.wasm.is_some()) {
                     return Ok(None);
                 }
-                shell.with_plugin(&this, window, &plugin, Context::default(), |p| p.panel_message(&panel, &message, by_user))
+                shell.with_plugin(&this, window, &plugin, Context { file, selection }, |p| p.panel_message(&panel, &message, by_user))
             })
             .await
             .map_err(|e| e.to_string())?

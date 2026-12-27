@@ -32,6 +32,12 @@ pub struct LastEditor(pub std::collections::HashMap<AnyWindowHandle, std::sync::
 
 impl Global for LastEditor {}
 
+/// Each window's last active *editor*: unlike `LastEditor`, a plugin panel or a terminal does not replace it.
+#[derive(Default)]
+pub struct LastFile(pub std::collections::HashMap<AnyWindowHandle, WeakEntity<crate::editor::EditorPanel>>);
+
+impl Global for LastFile {}
+
 /// Each group's active tab as last drawn, to see an editor become active (its status replaces the shown one).
 #[derive(Default)]
 struct Shown(std::collections::HashMap<(AnyWindowHandle, gpui_kit::component::dock::NodeId), gpui_kit::component::dock::PanelId>);
@@ -75,6 +81,9 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
     // shortcut: a restored layout's groups are all new: the last drawn is taken as the active one; keep the saved active group if it matters.
     let became = before != Some(id);
     if became || active.focus_handle(cx).contains_focused(window, cx) {
+        if let Ok(editor) = active.view().downcast::<crate::editor::EditorPanel>() {
+            cx.default_global::<LastFile>().0.insert(window.window_handle(), editor.downgrade());
+        }
         let old = cx.default_global::<LastEditor>().0.insert(window.window_handle(), active.clone());
         // The status bar was drawn before the groups: drawn again with the new tab.
         if old.is_none_or(|o| o.panel_id(cx) != id) {
