@@ -58,7 +58,7 @@ fn run(rx: mpsc::Receiver<Shown>) {
             (pipe, sent) = (None, None);
             continue;
         };
-        if pipe.is_some() && shown == sent {
+        if pipe.is_some() && !due(shown == sent, tried) {
             continue;
         }
         // Discord takes five updates per 20 s.
@@ -83,6 +83,11 @@ fn run(rx: mpsc::Receiver<Shown>) {
             Err(e) => tracing::debug!("présence Discord : {e}"),
         }
     }
+}
+
+/// A change is sent; the same again once a minute, which is how a Discord restarted since is noticed.
+fn due(unchanged: bool, sent_at: Option<Instant>) -> bool {
+    !unchanged || sent_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(60))
 }
 
 trait Pipe: Read + Write {}
@@ -132,6 +137,14 @@ fn exchange(pipe: &mut (impl Read + Write + ?Sized), op: u32, body: &serde_json:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_same_presence_is_sent_again_after_a_minute() {
+        use std::time::{Duration, Instant};
+        assert!(super::due(false, Some(Instant::now())));
+        assert!(!super::due(true, Some(Instant::now())));
+        assert!(Instant::now().checked_sub(Duration::from_secs(61)).is_none_or(|t| super::due(true, Some(t))));
+    }
+
     #[test]
     fn a_frame_is_opcode_length_and_json() {
         let f = super::frame(1, &serde_json::json!({ "a": 1 }));
