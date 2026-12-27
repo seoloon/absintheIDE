@@ -16,6 +16,20 @@ use crate::conflicts::{self, Conflicts, Keep};
 use crate::servers::{Servers, SharedDoc};
 use crate::shell::Project;
 
+/// The group of « Formater à l'enregistrement » a file belongs to (`settings::general`).
+fn format_group(path: &Path) -> Option<&'static str> {
+    Some(match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "rs" => "rust",
+        "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" => "typescript",
+        "css" | "scss" | "less" => "css",
+        "html" | "htm" => "html",
+        "json" | "jsonc" | "json5" => "json",
+        "toml" => "toml",
+        "slint" => "slint",
+        _ => return None,
+    })
+}
+
 actions!(editor, [Save, ToggleComment, FormatDocument, RenameSymbol, FindReferences, ToggleBreakpoint, SlintPreview, SignatureHelp]);
 
 /// The width of the gutter's icons column: 0.8 of the 21 px row (gpui-base): a 16 px breakpoints column.
@@ -537,7 +551,8 @@ impl EditorPanel {
             this.update_in(cx, |this, window, cx| {
                 // A file changed on disk meanwhile waits for the banner's answer.
                 if this.dirty && !this.conflict {
-                    this.save(&Save, window, cx);
+                    // Not formatted: the code would move under the cursor while typing.
+                    this.write(window, cx);
                 }
             })
             .ok();
@@ -726,7 +741,21 @@ impl EditorPanel {
         });
     }
 
+    /// Ctrl+S: formats first when « Formater à l'enregistrement » has the file's language, then writes.
     fn save(&mut self, _: &Save, window: &mut Window, cx: &mut Context<Self>) {
+        let on = crate::settings::current(self.project.shell(), cx).format_on_save;
+        if !format_group(&self.path).is_some_and(|group| on.iter().any(|g| g == group)) {
+            return self.write(window, cx);
+        }
+        let formatting = self.formatting(window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            formatting.await;
+            this.update_in(cx, |this, window, cx| this.write(window, cx)).ok();
+        })
+        .detach();
+    }
+
+    fn write(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let saving = self.save_now(cx);
         let path = self.path.clone();
         cx.spawn_in(window, async move |_, cx| {
@@ -829,13 +858,17 @@ impl EditorPanel {
         Some((doc, params, text, offset))
     }
 
-    /// Maj+Alt+F: the server's formatting of the whole file, unless the text changed meanwhile.
+    /// Maj+Alt+F: the formatting of the whole file (`Project::format`), unless the text changed meanwhile.
     // shortcut: a server's failure is not said, until editors have a report line.
     fn format(&mut self, _: &FormatDocument, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((doc, mut params, text, _)) = self.ask_params(cx) else { return };
+        self.formatting(window, cx).detach();
+    }
+
+    fn formatting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+        let Some((doc, mut params, text, _)) = self.ask_params(cx) else { return Task::ready(()) };
         params["options"] = serde_json::json!({ "tabSize": 2, "insertSpaces": true });
         params.as_object_mut().map(|p| p.remove("position"));
-        let asked = self.project.ask(doc, "textDocument/formatting", params);
+        let asked = self.project.format(doc, &self.path, text.clone(), params);
         cx.spawn_in(window, async move |this, cx| {
             let edits: Vec<lsp_types::TextEdit> = asked.await.into_iter().find_map(|a| serde_json::from_value(a).ok()).unwrap_or_default();
             this.update_in(cx, |this, window, cx| {
@@ -845,7 +878,6 @@ impl EditorPanel {
             })
             .ok();
         })
-        .detach();
     }
 
     /// F2: the new name asked, the server's edit counted and confirmed, then applied to every file.

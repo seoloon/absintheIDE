@@ -31,7 +31,9 @@ About two hundred other languages are coloured without a server. You can add a s
 files*, or install a plugin, which can also bring a grammar, snippets, a file icon, indentation and a debugger for a
 language (*Plugin development guide*).
 
-*Settings › General › Editor* turns inlay hints on or off. *Format document* formats with the file's language server.
+*Settings › General › Editor* turns inlay hints on or off and chooses the languages formatted on `Ctrl+S` (`⌘S`);
+automatic saves leave your text as you typed it. *Format document* formats on demand. Both use the project's Prettier
+when the project is trusted and has a Prettier configuration, else the file's language server.
 
 ## Problems
 

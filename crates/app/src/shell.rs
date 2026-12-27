@@ -907,6 +907,32 @@ impl Project {
         .map(|a| a.unwrap_or_default())
     }
 
+    /// The formatting of `path` (its document's text: `text`), answered as `ask` does: by the project's Prettier when it
+    /// is configured (a trusted project only), else by the file's language server.
+    pub fn format(&self, doc: DocId, path: &Path, text: String, params: Value) -> impl std::future::Future<Output = Vec<Value>> + use<> {
+        let server = self.ask(doc, "textDocument/formatting", params);
+        let (root, path, trusted, shell) = (self.root.clone(), path.to_path_buf(), self.is_trusted(), self.shell.clone());
+        let prettier = self.shell.spawn(async move {
+            let (r, p) = (root.clone(), path.clone());
+            let script = tokio::task::spawn_blocking(move || absinthe_lsp::prettier::find(&r, &p, trusted)).await.ok()??;
+            let node = shell.dirs.node().or_else(|| absinthe_project::detect::which("node"));
+            // A Prettier that fails (a syntax error) changes nothing: the server would format it another way.
+            Some(match run_prettier(node, &script, &root, &path, &text).await {
+                Ok(new) => vec![Value::Array(absinthe_lsp::prettier::edits(&text, &new))],
+                Err(e) => {
+                    tracing::warn!("Prettier : {e}");
+                    Vec::new()
+                }
+            })
+        });
+        async move {
+            match prettier.await.flatten() {
+                Some(answers) => answers,
+                None => server.await,
+            }
+        }
+    }
+
     /// The palette's « @ »: `workspace/symbol` of every server running for the project, merged (2 s at most each, none
     /// started for it).
     pub fn workspace_symbols(&self, query: String) -> impl std::future::Future<Output = Vec<absinthe_lsp::symbols::Symbol>> + use<> {
@@ -1455,6 +1481,43 @@ impl Project {
             }
             Ok(true)
         })
+    }
+}
+
+/// `node <script> --stdin-filepath <file>`: the formatted text.
+async fn run_prettier(node: Option<PathBuf>, script: &Path, root: &Path, file: &Path, text: &str) -> Result<String, String> {
+    use tokio::io::AsyncWriteExt as _;
+    let mut command = absinthe_core::process::command(&node.ok_or("node: not found")?);
+    command.arg(script).arg("--stdin-filepath").arg(file).current_dir(root);
+    command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let mut stdin = child.stdin.take().ok_or("no stdin")?;
+    let run = async move {
+        // Written while the output is read: a long file fills both pipes.
+        let write = async move { stdin.write_all(text.as_bytes()).await };
+        let (_, out) = tokio::join!(write, child.wait_with_output());
+        out.map_err(|e| e.to_string())
+    };
+    let out = tokio::time::timeout(std::time::Duration::from_secs(10), run).await.map_err(|_| "no answer in 10 s".to_string())??;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    String::from_utf8(out.stdout).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod prettier_tests {
+    #[test]
+    fn the_projects_prettier_formats_what_it_reads() {
+        let Some(node) = absinthe_project::detect::which("node") else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("fake.cjs");
+        std::fs::write(&script, "process.stdout.write(require('fs').readFileSync(0, 'utf8').toUpperCase())").unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        // Larger than a pipe's buffer.
+        let text = "a\n".repeat(100_000);
+        let out = rt.block_on(super::run_prettier(Some(node), &script, dir.path(), &dir.path().join("a.ts"), &text));
+        assert_eq!(out, Ok("A\n".repeat(100_000)));
     }
 }
 
