@@ -2,6 +2,7 @@
 //! QOI…; an `.icns` by its largest PNG), never larger than it is (an SVG fills the tab and can be opened as text); a video
 //! is opened with the system's player.
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use absinthe_i18n::tr;
@@ -21,6 +22,20 @@ pub enum Kind {
 
 pub fn is_svg(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
+/// An SVG of the project as a picture; `None` when it cannot be read or links to a file: GPUI would open it, and a
+/// network path (`\\host\share`) sends the user's Windows credentials there. Embedded (`data:`) pictures are kept.
+pub fn svg_image(bytes: Vec<u8>) -> Option<Image> {
+    let linked = Arc::new(AtomicBool::new(false));
+    let mut options = usvg::Options::default();
+    let seen = linked.clone();
+    options.image_href_resolver.resolve_string = Box::new(move |_, _| {
+        seen.store(true, Ordering::Relaxed);
+        None
+    });
+    usvg::Tree::from_data(&bytes, &options).ok()?;
+    (!linked.load(Ordering::Relaxed)).then(|| Image::from_bytes(ImageFormat::Svg, bytes))
 }
 
 /// What a file is shown as, by its extension; `None`: text, in an editor.
@@ -92,7 +107,7 @@ impl MediaPanel {
                 let icns = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("icns")).then(|| std::fs::read(&path).ok()).flatten();
                 let icns = icns.and_then(|b| icns_png(&b).map(|png| Image::from_bytes(ImageFormat::Png, png.to_vec())));
                 // By content, not by path: GPUI would keep showing an SVG as it was before an edit.
-                let svg = is_svg(&path).then(|| std::fs::read(&path).ok()).flatten().map(|b| Image::from_bytes(ImageFormat::Svg, b));
+                let svg = is_svg(&path).then(|| std::fs::read(&path).ok()).flatten().and_then(svg_image);
                 (size, icns.or(svg).map(Arc::new))
             })
         };
@@ -166,8 +181,11 @@ impl Render for MediaPanel {
             Kind::Picture => {
                 let source: ImageSource = match &self.read {
                     Some(image) => image.clone().into(),
-                    // Still being read: not by path, which GPUI would cache.
-                    None if svg => return v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(header).into_any_element(),
+                    // Never an SVG by path: GPUI would follow its links, and keep it as it was before an edit.
+                    None if svg => {
+                        let text = if self.size.is_some() { tr!("rs.app.media.cannot_show") } else { "" };
+                        return v_flex().size_full().bg(theme.background).track_focus(&self.focus).child(header).child(div().p_6().text_size(px(13.)).text_color(muted).child(text)).into_any_element();
+                    }
                     None => self.path.clone().into(),
                 };
                 img(source)
@@ -192,7 +210,17 @@ impl Render for MediaPanel {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: it brings GPUI's own `test` attribute.
-    use super::icns_png;
+    use super::{icns_png, svg_image};
+
+    #[test]
+    fn an_svg_that_links_to_a_file_is_not_drawn() {
+        let svg = |inside: &str| svg_image(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{inside}</svg>"#).into_bytes()).is_some();
+        assert!(svg(r#"<rect width="5" height="5"/>"#));
+        assert!(svg(r#"<image width="5" height="5" href="data:image/png;base64,iVBORw0KGgo="/>"#));
+        assert!(!svg(r#"<image width="5" height="5" href="\\host\share\a.png"/>"#));
+        assert!(!svg(r#"<image width="5" height="5" href="&#92;&#92;host&#92;a.png"/>"#));
+        assert!(!svg(r#"<filter id="f"><feImage href="//host/a.png"/></filter><rect width="5" height="5" filter="url(#f)"/>"#));
+    }
 
     #[test]
     fn an_icns_gives_its_largest_png() {
