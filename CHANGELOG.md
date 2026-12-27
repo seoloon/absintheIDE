@@ -1,5 +1,26 @@
 # Journal des modifications
 
+## 0.3.0-beta.1 — 2026-12-27
+
+- fix: formatage à l'enregistrement (Ctrl+S) et Prettier du projet, rebranchés
+- docs: guide à jour avec les dernières fonctions, formatage à l'enregistrement et Prettier retirés tant qu'ils ne sont pas branchés
+- chore: Cargo.lock de l'exemple notes-panel à jour
+- feat(plugins): insert-text écrit au curseur du dernier éditeur, API 1.11
+- fix: le moteur SVG n'ouvre aucun fichier lié
+- fix: un SVG qui pointe vers un fichier lié n'est pas dessiné
+- feat: les SVG s'ouvrent en image, « Ouvrir en texte » pour les modifier
+- fix: coins carrés des panneaux, choix de la fenêtre pour un projet récent
+- feat(plugins): canvas zoomable et déplaçable, API 1.11
+- feat: mémoire par projet, arrêt des serveurs des projets en arrière-plan
+- fix: pointeur .git vers le réseau refusé, pipe Discord sans impersonation
+- feat: dashboard des projets, sauvegarde automatique, présence Discord, requires
+- fix: repères et identifiants de script des stacks, sous-menus en double
+- docs(plugins): stack Lua et [[stack]]
+- feat(app): la stack des extensions dans l'accueil et l'explorateur
+- feat(plugins): contribution [[stack]], API 1.9
+- feat(project): détecter les stacks déclarées
+- docs: design et plan de la stack par extensions
+
 ## 0.2.0-beta.6 — 2026-12-25
 
 - chore: lint propre (clippy -D warnings)
