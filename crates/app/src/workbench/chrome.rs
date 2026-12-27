@@ -551,12 +551,17 @@ impl Workbench {
                     // One line a part: its name on the left, its size on the right; then a muted line. Read as it is drawn, so
                     // the tooltip follows the polling while shown.
                     .tip_with(ui::Side::Top, move |_, cx| {
-                        let parts = shared.borrow().as_ref().map(|m| m.parts.clone()).unwrap_or_default();
+                        let (parts, projects, common) = shared.borrow().as_ref().map(|m| (m.parts.clone(), m.projects.clone(), m.shared)).unwrap_or_default();
                         let row = |name: String, mb: u64| h_flex().w_full().gap_6().justify_between().child(name).child(div().font_family("JetBrains Mono").child(absinthe_i18n::tr!("statusBar.mb", mb = mb).to_string()));
                         let budget = u64::from(shell.store.load_settings().lsp_memory_mb);
                         v_flex()
                             .min_w(px(200.))
                             .children(parts.into_iter().map(|(name, mb)| row(name, mb)))
+                            .when(!projects.is_empty(), |s| {
+                                s.child(div().mt_2().text_color(cx.theme().muted_foreground).child(absinthe_i18n::tr!("rs.app.memory.by_project")))
+                                    .children(projects.into_iter().map(|(name, mb)| row(name, mb)))
+                                    .child(row(absinthe_i18n::tr!("rs.app.memory.shared").to_string(), common))
+                            })
                             .when(budget > 0, |s| s.child(div().mt_1().child(absinthe_i18n::tr!("rs.app.memory.servers_of_budget", used = gb(shell.server_memory_mb()), budget = gb(budget)))))
                             .child(div().mt_1().text_color(cx.theme().muted_foreground).child(absinthe_i18n::tr!("statusBar.private_memory_of_the_application")))
                             .into_any_element()

@@ -36,6 +36,7 @@ mod outside;
 pub mod update;
 mod watch;
 mod memory;
+mod background;
 pub(crate) mod governor;
 pub mod plugins;
 pub use watch::{is_dep_file, is_manifest, Watching};
@@ -225,6 +226,8 @@ pub struct Shell {
     updates: update::Updates,
     /// The language servers' memory budget (`governor.rs`), read every 3 s.
     memory: Mutex<governor::Governor>,
+    /// Which projects are in the background, and their stopped servers (`background.rs`).
+    background: Mutex<background::Background>,
     /// Language servers that come from plugins (`HostLauncher`).
     plugin_servers: Arc<std::collections::BTreeMap<String, String>>,
 }
@@ -247,6 +250,7 @@ async fn govern(shell: std::sync::Weak<Shell>) {
         if step.brake.is_some() {
             me.apply_to_servers(&settings);
         }
+        me.stop_background_servers(settings.lsp_background_minutes).await;
     }
 }
 
@@ -350,7 +354,7 @@ impl Shell {
         let lsp = Lsp::new(registry, fs.clone(), events.clone(), Arc::new(HostLauncher { local: LocalLauncher { dirs: dirs.clone() }, data: data_dir.clone(), plugin_servers: plugin_servers.clone(), shell: launcher_shell.clone() }), Arc::new(NoEdits), trusted);
         let dap = absinthe_dap::Dap::new(events.clone(), Arc::new(LocalLauncher { dirs: dirs.clone() }));
         let (service, legacy) = secrets_service();
-        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default(), memory: Mutex::default(), plugin_servers });
+        let shell = Arc::new(Self { rt, fs, written, hosts, trust, store, terminals, tasks: Arc::default(), events, lsp, dirs, doc_servers: Mutex::new(HashMap::new()), app: Mutex::new(App::default()), dap, breakpoints: Mutex::default(), agents: std::sync::OnceLock::new(), db: db::Dbs::default(), cargo: cargo::CargoJobs::default(), ssh: ssh::Ssh::default(), plugins: plugins::Plugins::default(), secrets: Arc::new(crate::secrets::Secrets::system(service, legacy)), watches: Default::default(), updates: Default::default(), memory: Mutex::default(), background: Mutex::default(), plugin_servers });
         let _ = launcher_shell.set(Arc::downgrade(&shell));
         shell.apply_to_servers(&shell.store.load_settings());
         shell.rt.spawn(govern(Arc::downgrade(&shell)));
@@ -705,6 +709,29 @@ fn head_branch(root: &Path) -> Option<String> {
 }
 
 impl Shell {
+    /// The processes started for a project (terminals, language servers, agents), by process id: the project's name.
+    /// What they start counts with them. Reads the disk (agents' canonical paths): off the interface.
+    pub fn process_owners(&self) -> HashMap<u32, String> {
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let open: Vec<(WorkspaceId, PathBuf, String)> = self.app.lock().unwrap().workspaces().map(|w| (w.id, w.root.clone(), w.name.clone())).collect();
+        // The innermost open project holding `root`.
+        let holding = |root: &Path| open.iter().filter(|(_, r, _)| root.starts_with(r)).max_by_key(|(_, r, _)| r.as_os_str().len()).map(|(.., n)| n.clone());
+        let mut out = HashMap::new();
+        for (ws, pid) in self.terminals.processes() {
+            out.extend(open.iter().find(|(id, ..)| *id == ws).map(|(.., n)| (pid, n.clone())));
+        }
+        for (key, pid) in self.lsp.processes() {
+            out.extend(holding(&key.root).map(|n| (pid, n)));
+        }
+        if let Some(agents) = self.agents.get() {
+            for (project, pid) in agents.manager().processes() {
+                let project = real(&project);
+                out.extend(open.iter().find(|(_, r, _)| real(r) == project).map(|(.., n)| (pid, n.clone())));
+            }
+        }
+        out
+    }
+
     /// A local project's repository for the home. Git itself only runs on a trusted project (a repository's config can
     /// name programs), and never fetches.
     pub fn git_overview(self: &Arc<Self>, root: PathBuf) -> impl std::future::Future<Output = Option<GitInfo>> + Send + use<> {

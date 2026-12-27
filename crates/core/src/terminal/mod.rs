@@ -423,6 +423,11 @@ impl Terminals {
         self.map.lock().unwrap().iter().filter(|(_, t)| t.ws == ws).map(|(id, _)| *id).collect()
     }
 
+    /// Each terminal's project and shell process (memory by project).
+    pub fn processes(&self) -> Vec<(WorkspaceId, u32)> {
+        self.map.lock().unwrap().values().filter_map(|t| Some((t.ws, t.child.lock().unwrap().process_id()?))).collect()
+    }
+
     /// Those of `ids` whose shell is running a command: closing would stop it (`runs_command`). One process-table
     /// refresh for all of them. Blocking (tens of ms): call from a blocking task.
     pub fn running_children(&self, ids: &[TermId]) -> Vec<TermId> {

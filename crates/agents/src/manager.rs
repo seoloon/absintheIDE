@@ -488,6 +488,14 @@ impl SessionManager {
         Ok(())
     }
 
+    /// Each agent process and its project (memory by project); an ended session's id is in no process tree.
+    pub fn processes(&self) -> Vec<(PathBuf, u32)> {
+        self.inner.sessions.lock().unwrap().values().filter_map(|s| {
+            let i = s.info.lock().unwrap();
+            Some((i.project.clone(), i.pid?))
+        }).collect()
+    }
+
     /// The project lost its trust: its sessions stop (their copies stay).
     pub async fn stop_project(&self, root: &Path, reason: &str) {
         let root = canonical(root);

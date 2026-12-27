@@ -31,6 +31,10 @@ fn private_bytes(_pid: u32) -> Option<u64> {
 pub struct AppMemory {
     pub total: u64,
     pub parts: Vec<(String, u64)>,
+    /// The same memory by project, largest first; empty when no process belongs to one.
+    pub projects: Vec<(String, u64)>,
+    /// What belongs to no project: the IDE itself and what all of them share.
+    pub shared: u64,
 }
 
 /// The group a direct child of the IDE, and everything it started, is counted in:
@@ -93,8 +97,27 @@ pub fn trees_memory(roots: &[u32]) -> Vec<u64> {
         .collect()
 }
 
+fn add(all: &mut Vec<(String, u64)>, name: &str, bytes: u64) {
+    match all.iter_mut().find(|(n, _)| n == name) {
+        Some(g) => g.1 += bytes,
+        None => all.push((name.to_string(), bytes)),
+    }
+}
+
+/// The project each process counts for: its own (`owners`), else its parent's. `tree`: (process, parent), parents first.
+fn projects_of<'a>(tree: &[(u32, Option<u32>)], owners: &'a std::collections::HashMap<u32, String>) -> Vec<Option<&'a str>> {
+    let mut known = std::collections::HashMap::new();
+    tree.iter()
+        .map(|&(pid, parent)| {
+            let owner = owners.get(&pid).map(String::as_str).or_else(|| known.get(&parent?).copied().flatten());
+            known.insert(pid, owner);
+            owner
+        })
+        .collect()
+}
+
 /// Private memory of the app and every process it started (shells, servers). Blocking.
-pub fn app_memory() -> Result<AppMemory, String> {
+pub fn app_memory(owners: &std::collections::HashMap<u32, String>) -> Result<AppMemory, String> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
         let mut guard = SYSTEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.is_none() {
@@ -105,16 +128,33 @@ pub fn app_memory() -> Result<AppMemory, String> {
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
         let (tree, head) = tree_of(sys, Pid::from_u32(std::process::id()));
         sys.refresh_processes_specifics(ProcessesToUpdate::Some(&tree), false, ProcessRefreshKind::nothing().with_memory().with_cmd(UpdateKind::OnlyIfNotSet));
+        let parents: Vec<(u32, Option<u32>)> = tree.iter().map(|&pid| (pid.as_u32(), sys.process(pid).and_then(|p| p.parent()).map(Pid::as_u32))).collect();
         let mut groups: Vec<(String, u64)> = Vec::new();
-        for (pid, &h) in tree.iter().zip(&head) {
+        let mut projects: Vec<(String, u64)> = Vec::new();
+        for ((pid, &h), project) in tree.iter().zip(&head).zip(projects_of(&parents, owners)) {
             let Some(bytes) = private_bytes(pid.as_u32()).or_else(|| sys.process(*pid).map(|p| p.memory())) else { continue };
             let name = if h == 0 { "IDE".to_string() } else { sys.process(tree[h]).map_or_else(|| "?".into(), |p| group_of(&p.name().to_string_lossy(), p.cmd())) };
-            match groups.iter_mut().find(|(n, _)| *n == name) {
-                Some(g) => g.1 += bytes,
-                None => groups.push((name, bytes)),
+            add(&mut groups, &name, bytes);
+            if let Some(project) = project {
+                add(&mut projects, project, bytes);
             }
         }
         let total = groups.iter().map(|g| g.1).sum::<u64>() / (1024 * 1024);
-        groups.sort_by_key(|g| std::cmp::Reverse(g.1));
-        Ok(AppMemory { total, parts: groups.into_iter().map(|(n, b)| (n, b / (1024 * 1024))).collect() })
+        let mb = |mut all: Vec<(String, u64)>| {
+            all.sort_by_key(|g| std::cmp::Reverse(g.1));
+            all.into_iter().map(|(n, b)| (n, b / (1024 * 1024))).collect::<Vec<_>>()
+        };
+        let projects = mb(projects);
+        let shared = total.saturating_sub(projects.iter().map(|p| p.1).sum());
+        Ok(AppMemory { total, parts: mb(groups), projects, shared })
+}
+
+#[cfg(test)]
+mod project_tests {
+    #[test]
+    fn a_process_counts_for_its_project_and_so_do_its_children() {
+        let owners = [(2, "a".to_string())].into();
+        let tree = [(1, None), (2, Some(1)), (3, Some(2)), (4, Some(1))];
+        assert_eq!(super::projects_of(&tree, &owners), [None, Some("a"), Some("a"), None]);
+    }
 }

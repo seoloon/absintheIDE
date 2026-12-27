@@ -479,6 +479,10 @@ impl Render for General {
 
         let fallback = self.shells.first().map(|x| x.path.clone()).unwrap_or_default();
         let shell_now = s.terminal_shell.clone().unwrap_or_else(|| fallback.clone());
+        let background = segmented(cx).children([0u32, 5, 10, 30].map(|m| {
+            let label = if m == 0 { absinthe_i18n::tr!("rs.app.memory.never").to_string() } else { absinthe_i18n::tr!("rs.app.memory.minutes", count = m).to_string() };
+            segment(SharedString::from(format!("background-{m}")), label, s.lsp_background_minutes == m, cx).on_click(cx.listener(move |this, _, _, cx| this.set(|s| s.lsp_background_minutes = m, cx)))
+        }));
         let shells = segmented(cx).children(self.shells.iter().enumerate().map(|(n, x)| {
             let (path, fallback) = (x.path.clone(), fallback.clone());
             segment(SharedString::from(format!("shell-{n}")), x.label.clone(), x.path == shell_now, cx)
@@ -531,6 +535,7 @@ impl Render for General {
                 cx,
             ))
             .child(row(absinthe_i18n::tr!("rs.app.memory.ceiling"), Some(absinthe_i18n::tr!("rs.app.memory.ceiling_hint").into()), ceiling, false, cx))
+            .child(row(absinthe_i18n::tr!("rs.app.memory.background"), Some(absinthe_i18n::tr!("rs.app.memory.background_hint").into()), background, true, cx))
             .child(section(absinthe_i18n::tr!("settingsForm.format_on_save"), false, cx))
             .children(format_rows)
             .child(section("Git", false, cx))

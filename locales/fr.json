@@ -2323,5 +2323,11 @@
   "rs.app.home.remove_many_title": "Retirer {count} projets de la liste ?",
   "rs.app.home.remove_many_body": "Les dossiers sur le disque ne sont pas touchés.",
   "rs.app.home.changed_one": "{count} modification",
-  "rs.app.home.changed_other": "{count} modifications"
+  "rs.app.home.changed_other": "{count} modifications",
+  "rs.app.memory.by_project": "Par projet",
+  "rs.app.memory.shared": "Commun (IDE et reste)",
+  "rs.app.memory.background": "Arrêter les serveurs des projets en arrière-plan",
+  "rs.app.memory.background_hint": "Le projet utilisé en dernier garde ses serveurs. Ils repartent quand vous revenez sur les autres.",
+  "rs.app.memory.never": "Jamais",
+  "rs.app.memory.minutes": "{count} min"
 }

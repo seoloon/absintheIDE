@@ -2323,5 +2323,11 @@
   "rs.app.home.remove_many_title": "Remove {count} from the list?",
   "rs.app.home.remove_many_body": "The folders on disk are not touched.",
   "rs.app.home.changed_one": "{count} change",
-  "rs.app.home.changed_other": "{count} changes"
+  "rs.app.home.changed_other": "{count} changes",
+  "rs.app.memory.by_project": "By project",
+  "rs.app.memory.shared": "Shared (IDE and the rest)",
+  "rs.app.memory.background": "Stop the servers of background projects",
+  "rs.app.memory.background_hint": "The project used last keeps its servers. They start again when you come back to the others.",
+  "rs.app.memory.never": "Never",
+  "rs.app.memory.minutes": "{count} min"
 }

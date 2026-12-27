@@ -506,6 +506,14 @@ impl Workbench {
     /// A window opened for a tab moved out of another one (`detach`): that tab alone, and the project's saved layout
     /// left as the other windows keep it.
     pub fn with(project: Project, moved: Option<detach::Moved>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Its language servers run while it is in front, or for a while after (`shell/background.rs`).
+        project.shell().project_in_front(&project.root);
+        cx.observe_window_activation(window, |w, window, _| {
+            if window.is_window_active() {
+                w.project.shell().project_in_front(&w.project.root);
+            }
+        })
+        .detach();
         // A single panel shows its tab too.
         let (area, skin) = DockSkin::dock_area("main", Some(1), window, cx);
         skin.set_panel_style(gpui_kit::component::dock::PanelStyle::TabBar, cx);
@@ -586,8 +594,10 @@ impl Workbench {
         // The status bar's memory, every 3 s.
         let memory = Rc::new(RefCell::new(None));
         let shared = memory.clone();
+        let shell = project.shell().clone();
         let polling = cx.spawn(async move |this, cx| loop {
-            let memory = cx.background_executor().spawn(async { crate::status::app_memory().ok() }).await;
+            let shell = shell.clone();
+            let memory = cx.background_executor().spawn(async move { crate::status::app_memory(&shell.process_owners()).ok() }).await;
             let alive = this
                 .update(cx, |_, cx| {
                     *shared.borrow_mut() = memory;
