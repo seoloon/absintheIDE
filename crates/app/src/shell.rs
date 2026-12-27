@@ -908,13 +908,22 @@ impl Project {
     }
 
     /// The formatting of `path` (its document's text: `text`), answered as `ask` does: by the project's Prettier when it
-    /// is configured (a trusted project only), else by the file's language server.
+    /// is configured (a trusted project only, on this computer), else by the file's language server.
     pub fn format(&self, doc: DocId, path: &Path, text: String, params: Value) -> impl std::future::Future<Output = Vec<Value>> + use<> {
         let server = self.ask(doc, "textDocument/formatting", params);
         let (root, path, trusted, shell) = (self.root.clone(), path.to_path_buf(), self.is_trusted(), self.shell.clone());
         let prettier = self.shell.spawn(async move {
-            let (r, p) = (root.clone(), path.clone());
-            let script = tokio::task::spawn_blocking(move || absinthe_lsp::prettier::find(&r, &p, trusted)).await.ok()??;
+            // A host's `/@ssh/…` path would be read, and run, on this disk.
+            if split_virtual(&root).is_some() {
+                return None;
+            }
+            let (r, p, s) = (root.clone(), path.clone(), shell.clone());
+            let script = tokio::task::spawn_blocking(move || {
+                let script = absinthe_lsp::prettier::find(&r, &p, trusted)?;
+                really_trusted(&s.trust.lock().unwrap(), &script, &p).then_some(script)
+            })
+            .await
+            .ok()??;
             let node = shell.dirs.node().or_else(|| absinthe_project::detect::which("node"));
             // A Prettier that fails (a syntax error) changes nothing: the server would format it another way.
             Some(match run_prettier(node, &script, &root, &path, &text).await {
@@ -1484,6 +1493,13 @@ impl Project {
     }
 }
 
+/// Whether the Prettier found may run: a link in a trusted project can lead anywhere, so what runs (`script`) and the
+/// folder whose configuration it loads (`file`'s) must be trusted where they really are. Reads the disk.
+fn really_trusted(trust: &absinthe_core::trust::Trust, script: &Path, file: &Path) -> bool {
+    use absinthe_core::trust::canonical;
+    trust.is_trusted(&canonical(script)) && file.parent().is_some_and(|d| trust.is_trusted(&canonical(d)))
+}
+
 /// `node <script> --stdin-filepath <file>`: the formatted text.
 async fn run_prettier(node: Option<PathBuf>, script: &Path, root: &Path, file: &Path, text: &str) -> Result<String, String> {
     use tokio::io::AsyncWriteExt as _;
@@ -1499,14 +1515,36 @@ async fn run_prettier(node: Option<PathBuf>, script: &Path, root: &Path, file: &
         out.map_err(|e| e.to_string())
     };
     let out = tokio::time::timeout(std::time::Duration::from_secs(10), run).await.map_err(|_| "no answer in 10 s".to_string())??;
+    // Not its error output: it quotes the file, which must not reach the logs.
     if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        return Err(out.status.to_string());
     }
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod prettier_tests {
+    #[test]
+    fn a_link_out_of_the_trusted_folder_does_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, outside) = (dir.path().join("project"), dir.path().join("outside"));
+        for d in [&project, &outside] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join("prettier.cjs"), "").unwrap();
+        }
+        let link = project.join("link");
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap().status.success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let mut trust = absinthe_core::trust::Trust::default();
+        trust.grant(&project);
+        let inside = project.join("prettier.cjs");
+        assert!(super::really_trusted(&trust, &inside, &project.join("a.ts")));
+        assert!(!super::really_trusted(&trust, &link.join("prettier.cjs"), &project.join("a.ts")));
+        assert!(!super::really_trusted(&trust, &inside, &link.join("a.ts")));
+    }
+
     #[test]
     fn the_projects_prettier_formats_what_it_reads() {
         let Some(node) = absinthe_project::detect::which("node") else { return };
