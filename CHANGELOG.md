@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 0.3.0-beta.2 — 2026-12-27
+
+- feat(app): un onglet glissé hors de la fenêtre part dans une autre ; détacher un onglet seul ne le copie plus
+- fix(app): la présence Discord revient après un redémarrage de Discord
+- fix(plugins): un retour à la version précédente rend aussi son catalogue d'origine
+- feat(app): réglages par catégories avec icônes et recherche, libellés plus clairs
+- fix(app): .git masqué, raccourcis dans la zone centrale vide, ombres et coins sous un thème d'extension
+- fix(plugins): une mise à jour ne vient que du catalogue d'où l'extension a été installée
+- feat(app): catalogue d'extensions et « Tout mettre à jour », réglages en modale, actions de l'accueil dans la barre de titre, séparateurs de la barre d'outils
+- fix(plugins): la sélection d'un fichier hors du projet n'est plus donnée aux extensions
+- fix(plugins): l'insertion depuis un panneau va dans le dernier fichier édité
+
 ## 0.3.0-beta.1 — 2026-12-27
 
 - fix: formatage à l'enregistrement (Ctrl+S) et Prettier du projet, rebranchés
