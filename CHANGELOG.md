@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 0.3.0-beta.3 — 2026-12-28
+
+- feat(app): nouvel écran d'accueil (design jet 03)
+- test(terminal): un PowerShell 7 du Microsoft Store n'est pas le bash de WSL
+- docs(design): jet 03, nouvel écran d'accueil
+- docs(plugins): conception et plan du module webview des plugins
+- feat(app): dispositions enregistrables, page Thèmes, Git Bash, images de l'aperçu Markdown ; un projet fermé libère sa mémoire
+
 ## 0.3.0-beta.2 — 2026-12-27
 
 - feat(app): un onglet glissé hors de la fenêtre part dans une autre ; détacher un onglet seul ne le copie plus
