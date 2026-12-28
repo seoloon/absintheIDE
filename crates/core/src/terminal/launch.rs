@@ -268,7 +268,9 @@ mod tests {
         let list = shells();
         assert_eq!(Path::new(&list[0].path), super::super::default_shell_path());
         assert!(list[1..].iter().all(|s| Path::new(&s.path).is_file()), "{list:?}");
-        assert!(list.iter().all(|s| !s.path.to_lowercase().contains("windowsapps")), "never WSL's bash: {list:?}");
+        // The Store's aliases hold WSL's `bash.exe`, but also a legitimate PowerShell 7.
+        let wsl = |p: &str| p.to_lowercase().ends_with("bash.exe") && (p.to_lowercase().contains("windowsapps") || p.to_lowercase().contains("system32"));
+        assert!(!list.iter().any(|s| wsl(&s.path)), "never WSL's bash: {list:?}");
     }
 
     #[test]
