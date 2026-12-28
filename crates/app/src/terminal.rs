@@ -122,8 +122,8 @@ pub fn open_terminals(cx: &App) -> Vec<(TermId, String)> {
 
 impl TerminalPanel {
     /// Starts a shell in `cwd` (a folder of the project) and shows it.
-    pub fn open(project: &Project, cwd: &std::path::Path, cx: &mut App) -> Result<Entity<Self>, String> {
-        let (id, title) = project.spawn_shell(cwd)?;
+    pub fn open(project: &Project, cwd: &std::path::Path, program: Option<&std::path::Path>, cx: &mut App) -> Result<Entity<Self>, String> {
+        let (id, title) = project.spawn_shell(cwd, program)?;
         Ok(cx.new(|cx| {
             let mut panel = Self::attach(project, id, cx);
             panel.title = title;
@@ -134,7 +134,8 @@ impl TerminalPanel {
     /// A new terminal in `cwd` where `line` is typed once the shell waits for input (`type_when_ready`): the
     /// dependency managers' and the tools' commands, run where the user sees them. `typed` gets its id once it is.
     pub fn open_typed(project: &Project, cwd: &std::path::Path, line: String, typed: Option<std::sync::mpsc::SyncSender<TermId>>, cx: &mut App) -> Result<Entity<Self>, String> {
-        let (id, title) = project.spawn_shell(cwd)?;
+        // The lines typed are written for the default shell, whatever the user's.
+        let (id, title) = project.spawn_shell(cwd, Some(&absinthe_core::terminal::default_shell_path()))?;
         let typing = project.shell().terminals.clone();
         // Runs on the shell's runtime whether or not its result is awaited.
         drop(project.shell().spawn(async move {

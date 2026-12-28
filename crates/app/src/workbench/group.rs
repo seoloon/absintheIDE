@@ -108,6 +108,26 @@ fn actions(group: &TabGroupContext, window: &mut Window, cx: &mut App) -> Div {
                 button("new-terminal", IconName::Plus, tr!("groupActions.new_terminal").into(), Some(crate::keymap::label("newTerminal")), false, cx)
                     .on_click(|_, window, cx| window.dispatch_action(Box::new(super::NewTerminal), cx)),
             )
+            // Another shell than the settings': PowerShell, Git Bash… (a remote project has its host's only).
+            .child({
+                let wb = super::of_window(window, cx);
+                let trigger = button("new-terminal-shell", IconName::ChevronDown, tr!("groupActions.new_terminal").into(), None, false, cx);
+                menu::dropdown(trigger, true, move |_, _| {
+                    absinthe_core::terminal::launch::shells()
+                        .into_iter()
+                        .map(|shell| {
+                            let wb = wb.clone();
+                            Entry::item(shell.label, move |window, cx| {
+                                drop(wb.update(cx, |w, cx| {
+                                    let root = w.project.root.clone();
+                                    w.terminal_with(&root, Some(std::path::Path::new(&shell.path)), window, cx);
+                                }))
+                            })
+                            .icon(IconName::SquareTerminal)
+                        })
+                        .collect()
+                })
+            })
             .child(detach)
             .child(button("maximize", chevron, label.into(), None, false, cx).on_click(move |_, window, cx| g.toggle_zoom(window, cx)));
     }

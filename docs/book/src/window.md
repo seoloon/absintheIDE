@@ -46,7 +46,9 @@ Every panel is a tab, and nothing is locked in place:
 - *Maximize panel* hides the others, *Restore panel* brings them back.
 
 Each project keeps its layout. *Reset layout*, in the palette, goes back to the default one. The **Code** and **Agents**
-layouts, in the title bar, switch between your editors and the agents' conversations.
+layouts, in the title bar, switch between your editors and the agents' conversations; each comes back as you left it
+(choose the current one again for its default). A layout holds the tool panels, their sides and sizes, never your files
+or terminals. From the same menu, save your own, delete it, or export it to a file that someone else can import.
 
 ## Windows
 

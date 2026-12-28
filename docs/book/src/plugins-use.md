@@ -2,8 +2,9 @@
 
 Open *Settings › Plugins* (`Ctrl+Shift+X`, `Cmd+Shift+X` on macOS).
 
-The page has two tabs, *Installed* and *Browse and update*, each with a search and two lists: **Plugins**, and
-**Themes** (a plugin that brings colours and nothing else), shown as cards: click one to open its page.
+A theme (a package that brings colours and nothing else) has its own page, *Settings › Themes*; everything else is
+here. Both pages have two tabs, *Installed* and *Browse and update*, each with a search and cards: click one to open
+its page.
 
 *Update all* installs every waiting update after a single question, with the new permissions they ask for.
 
@@ -45,7 +46,7 @@ dialog or a popover, and the arrows move through a menu.
   the **previous version**.
 - A plugin that crashed or ran too long is stopped; *Re-enable* starts it again.
 - A version withdrawn by its index is turned off, with the reason shown.
-- The theme in use is chosen above the list of themes. New languages, with their colours, icons, indentation
+- The theme in use is chosen at the top of *Settings › Themes*. New languages, with their colours, icons, indentation
   and snippets, apply at the next start.
 - A plugin's shortcuts are listed under it; move or disable them in `keybindings.json` (`"plugin.<command>"`).
 

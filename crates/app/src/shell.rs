@@ -577,6 +577,20 @@ impl Shell {
         done
     }
 
+    /// The documents of a project with no window left: closed in their servers, then dropped from memory.
+    fn close_documents(&self, ws: WorkspaceId) {
+        let mut app = self.app.lock().unwrap();
+        let Some(docs) = app.workspace_mut(ws).map(|w| &mut w.docs) else { return };
+        let mut servers = self.doc_servers.lock().unwrap();
+        let open: Vec<(DocId, PathBuf)> = docs.iter().map(|d| (d.id, d.path.clone())).collect();
+        for (id, path) in open {
+            for key in servers.remove(&(ws, id)).into_iter().flatten() {
+                self.lsp.close(&key, &path);
+            }
+            docs.close(id);
+        }
+    }
+
     /// Every running server (`id@root`) and its state.
     pub fn server_states(&self) -> Vec<(String, absinthe_core::events::LspState)> {
         self.events.servers.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect()
@@ -1332,11 +1346,17 @@ impl Project {
         async move { reading.await.unwrap_or_else(|| Err("cancelled".into())) }
     }
 
-    /// A new shell in `cwd` (a folder of the project), and the tab's name when it is not the default shell's: on a
-    /// remote project, the host's login shell (`ssh alias`).
-    pub fn spawn_shell(&self, cwd: &Path) -> Result<(TermId, Option<String>), String> {
+    /// A new shell in `cwd` (a folder of the project), and the tab's name when it is not the default shell's: `program`,
+    /// else « Réglages › Terminal »'s; on a remote project, the host's login shell (`ssh alias`).
+    pub fn spawn_shell(&self, cwd: &Path, program: Option<&Path>) -> Result<(TermId, Option<String>), String> {
         let terminals = &self.shell.terminals;
-        let Some((alias, posix)) = split_virtual(cwd) else { return Ok((terminals.spawn(self.workspace, None, true, cwd, 80, 24)?, None)) };
+        let Some((alias, posix)) = split_virtual(cwd) else {
+            let settings = self.shell.store.load_settings();
+            let program = program.map(PathBuf::from).or_else(|| settings.terminal_shell.map(PathBuf::from)).unwrap_or_else(absinthe_core::terminal::default_shell_path);
+            let id = terminals.spawn(self.workspace, Some(&program), settings.shell_integration, cwd, 80, 24)?;
+            let title = (program != absinthe_core::terminal::default_shell_path()).then(|| absinthe_core::terminal::shell_name(&program));
+            return Ok((id, title));
+        };
         let conn = absinthe_remote::host::connection(&alias).ok_or_else(|| absinthe_i18n::tr!("rs.app.terminals.the_host_is_not_connected", alias = alias.as_str()))?;
         let env = terminals.env_of(self.workspace);
         // shortcut: the window waits for the host to open the channel (one round trip); open the
@@ -1633,7 +1653,21 @@ mod tests {
         // The host is not connected: its files and shells fail, nothing falls back to this machine.
         assert_eq!(wait(project.read_dir(&root)).unwrap().unwrap_err().kind(), std::io::ErrorKind::NotConnected);
         assert!(wait(shell.remote_root("ssh://vps/srv/app".into())).is_err());
-        assert!(project.spawn_shell(&root).is_err());
+        assert!(project.spawn_shell(&root, None).is_err());
+    }
+
+    #[test]
+    fn the_last_window_closes_the_projects_documents() {
+        let (dir, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(dir.path().join("a.txt"), "a\n").unwrap();
+        let shell = Shell::new(data.path().to_path_buf());
+        let project = shell.open_project(dir.path().to_path_buf());
+        let (first, second) = (project.watch().0, project.watch().0);
+        let doc = wait(project.open_doc(dir.path().join("a.txt"))).unwrap().unwrap();
+        drop(first);
+        assert!(project.doc_snapshot(doc.id).is_some(), "a window is left");
+        drop(second);
+        assert!(project.doc_snapshot(doc.id).is_none());
     }
 
     #[test]

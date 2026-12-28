@@ -115,66 +115,18 @@ impl Workbench {
         alive(&self.agent_slots.conversation, self, cx).and_then(|(_, e)| e.upgrade()).is_some_and(|e| e.read(cx).shown)
     }
 
-    /// The layout the window is in: « Agents » while the sessions column is open.
-    pub(super) fn agents_layout_on(&self, cx: &App) -> bool {
+    pub(super) fn agents_sessions_open(&self, cx: &App) -> bool {
         alive(&self.agent_slots.sessions, self, cx).is_some()
     }
 
-    /// « Disposition › Agents » (jet-01 Agents): the side panels make room (the activity bar brings them back), then
-    /// sessions (300) | conversation | session settings (280).
+    /// « Disposition › Agents ».
     pub(crate) fn agents_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let shown = self.explorer.borrow().clone();
-        if let Some((_, e)) = shown {
-            self.close_panel(e, window, cx);
-        }
-        let shown = self.search.borrow().clone();
-        if let Some((_, e)) = shown {
-            self.close_panel(e, window, cx);
-        }
-        let shown = self.git_panel.borrow().clone();
-        if let Some((_, e)) = shown {
-            self.close_panel(e, window, cx);
-        }
-        let shown = self.deps_panel.borrow().clone();
-        if let Some((_, e)) = shown {
-            self.close_panel(e, window, cx);
-        }
-        let shown = self.debug_panel.borrow().clone();
-        if let Some((_, e)) = shown {
-            self.close_panel(e, window, cx);
-        }
-        self.show_agents(Pane::Sessions, window, cx);
-        self.show_agents(Pane::Conversation, window, cx);
-        let conversation = alive(&self.agent_slots.conversation, self, cx).map(|(id, _)| id);
-        if alive(&self.agent_slots.settings, self, cx).is_none() {
-            self.show_agents(Pane::Settings, window, cx);
-            let id = alive(&self.agent_slots.settings, self, cx).map(|(id, _)| id);
-            // The settings column to the right of the conversation.
-            if let (Some(conv), Some(id)) = (conversation, id) {
-                let node = self.area.read(cx).layout(DockPlacement::Right).and_then(|t| t.find_panel_node(conv));
-                if let Some(node) = node {
-                    // 280 px; the conversation keeps the rest of the column.
-                    let target = gpui_kit::component::dock::InsertTarget::Split { node, placement: gpui_kit::component::Placement::Right, size: Some(px(280.)) };
-                    self.area.update(cx, |a, cx| a.move_panel(id, target, window, cx));
-                }
-            }
-        }
-        // The conversation takes what the columns leave, the editors keeping a strip.
-        let width = f32::from(window.viewport_size().width);
-        self.area.update(cx, |a, cx| {
-            a.set_dock_size(DockPlacement::Left, px(300.), window, cx);
-            a.set_dock_size(DockPlacement::Right, px((width - 580. - 160.).max(480.) + 280.), window, cx);
-        });
+        self.switch_layout(super::layouts::AGENTS, window, cx);
     }
 
-    /// « Disposition › Code »: the sessions and settings columns closed.
+    /// « Disposition › Code ».
     pub(crate) fn code_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, e)) = alive(&self.agent_slots.sessions, self, cx) {
-            self.close_panel(e, window, cx);
-        }
-        if let Some((_, e)) = alive(&self.agent_slots.settings, self, cx) {
-            self.close_panel(e, window, cx);
-        }
+        self.switch_layout(super::layouts::CODE, window, cx);
     }
 
     /// The activity bar's tooltip and badge: requests waiting (amber), then files to review.

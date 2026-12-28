@@ -2,6 +2,8 @@
 # de ~/.bashrc, qu'il lit d'abord ; aucun fichier de l'utilisateur n'est modifié.
 # The terminal's secret (B and E marks carry it), kept from the commands this shell runs.
 __absinthe_nonce=$ABSINTHE_NONCE; unset ABSINTHE_NONCE
+# Git Bash: what its login shell sets up (PATH, the prompt with the branch), staying in the folder asked for.
+if [[ $OSTYPE == msys ]]; then CHERE_INVOKING=1; . /etc/profile; fi
 if [ -r ~/.bashrc ]; then . ~/.bashrc; fi
 
 # \, ; and control characters as \xHH: the IDE decodes them, it never runs them.

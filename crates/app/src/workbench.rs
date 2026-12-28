@@ -36,6 +36,7 @@ mod chrome;
 mod deps_panel;
 pub mod diff_panel;
 mod history_panel;
+mod layouts;
 mod pull_request;
 mod remotes;
 pub use history_panel::bind_keys as history_bind_keys;
@@ -371,7 +372,7 @@ pub fn init(cx: &mut App) {
         if let Some((id, title)) = cx.try_global::<detach::MovingTerm>().and_then(|m| m.0.clone()) {
             return handle(TerminalPanel::adopt(&project, id, title, cx));
         }
-        match TerminalPanel::open(&project, &project.root, cx) {
+        match TerminalPanel::open(&project, &project.root, None, cx) {
             Ok(panel) => handle(panel),
             Err(e) => handle(cx.new(|cx| Notice(e.into(), cx.focus_handle()))),
         }
@@ -785,8 +786,13 @@ impl Workbench {
 
     /// A new terminal in `dir` (« Ouvrir un terminal ici » of the explorer).
     pub(crate) fn terminal_in(&mut self, dir: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.terminal_with(dir, None, window, cx);
+    }
+
+    /// The same in `program` (a shell of `launch::shells`); `None`: « Réglages › Terminal »'s.
+    pub(crate) fn terminal_with(&mut self, dir: &Path, program: Option<&Path>, window: &mut Window, cx: &mut Context<Self>) {
         let project = self.project.clone();
-        match TerminalPanel::open(&project, dir, cx) {
+        match TerminalPanel::open(&project, dir, program, cx) {
             Ok(panel) => {
                 let focus = panel.read(cx).focus_handle(cx);
                 add(&self.area, panel, DockPlacement::Bottom, Some(px(BOTTOM_HEIGHT)), window, cx);
@@ -1808,9 +1814,8 @@ impl Workbench {
     pub(super) fn close_window(&mut self, home: bool, window: &mut Window, cx: &mut Context<Self>) {
         let dirty = self.unsaved(cx);
         let shell = self.project.shell().clone();
-        // The project's agent sessions in a turn stop with its last window (« Agent : <titre> »).
+        // The project's agent sessions stop with its last window (`Watching`); those in a turn are named.
         let mut running = if windows_of(&self.project.root, cx) <= 1 { self.project.agents_running() } else { Vec::new() };
-        let stopping = (!running.is_empty()).then(|| self.project.clone());
         // Its Cargo run ends with its last window too (`cargo::stop_project`).
         let cargo = if windows_of(&self.project.root, cx) <= 1 { self.project.cargo_running() } else { None };
         let cargo_stop = cargo.is_some().then(|| self.project.clone());
@@ -1818,9 +1823,6 @@ impl Workbench {
         // Its temporary test databases go with the project's last window (`remove_temporary`).
         let last = (windows_of(&self.project.root, cx) <= 1).then(|| self.project.clone());
         let leave = move |window: &mut Window, cx: &mut App| {
-            if let Some(p) = &stopping {
-                drop(p.agents_stop_project());
-            }
             if let Some(p) = &last {
                 p.db_remove_temporary();
             }
@@ -1863,6 +1865,7 @@ impl Workbench {
 
     /// The project's menu: open a project, recent projects, close.
     fn reset_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.forget_layout_state();
         self.area.update(cx, |a, cx| {
             for at in [DockPlacement::Left, DockPlacement::Right, DockPlacement::Bottom] {
                 a.remove_dock(at, window, cx);

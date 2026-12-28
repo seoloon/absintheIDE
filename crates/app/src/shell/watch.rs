@@ -60,6 +60,13 @@ impl Drop for Watching {
             all.remove(&self.workspace);
             drop(all);
             self.shell.dap.stop_project(self.workspace);
+            // A server keeps running while a document of its is open: without this, a closed project stays in memory.
+            self.shell.close_documents(self.workspace);
+            // Idle agent sessions too: only those in a turn are asked about.
+            if let Some(agents) = self.shell.agents.get() {
+                let (manager, root) = (agents.manager(), self.root.clone());
+                drop(self.shell.spawn(async move { manager.stop_project(&root, absinthe_i18n::tr!("rs.app.agents.project_closed")).await }));
+            }
             self.shell.terminals.forget_history(self.workspace);
             self.shell.plugins_project_closed(&self.root);
             let (shell, root) = (self.shell.clone(), self.root.clone());

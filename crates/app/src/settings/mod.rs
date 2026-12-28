@@ -37,6 +37,8 @@ pub enum Tab {
     Git,
     Terminal,
     Plugins,
+    /// The same page as « Plugins », on the packages that only colour (`Manifest::is_theme`).
+    Themes,
     Modules,
     Agents,
     Mcp,
@@ -48,7 +50,7 @@ pub enum Tab {
 impl Tab {
     /// The list, under its headings.
     const GROUPS: [&'static [Tab]; 4] =
-        [&[Tab::General, Tab::Editor, Tab::Keys], &[Tab::Languages, Tab::Git, Tab::Terminal], &[Tab::Plugins, Tab::Modules, Tab::Agents, Tab::Mcp], &[Tab::Security, Tab::Updates, Tab::Data]];
+        [&[Tab::General, Tab::Editor, Tab::Keys], &[Tab::Languages, Tab::Git, Tab::Terminal], &[Tab::Plugins, Tab::Themes, Tab::Modules, Tab::Agents, Tab::Mcp], &[Tab::Security, Tab::Updates, Tab::Data]];
 
     fn group(n: usize) -> &'static str {
         match n {
@@ -69,6 +71,7 @@ impl Tab {
             Tab::Git => "Git",
             Tab::Terminal => "Terminal",
             Tab::Plugins => "Plugins",
+            Tab::Themes => absinthe_i18n::tr!("rs.app.plugins.themes"),
             Tab::Modules => "Modules",
             Tab::Agents => "Agents",
             Tab::Mcp => "MCP",
@@ -87,6 +90,7 @@ impl Tab {
             Tab::Git => IconName::GitBranch,
             Tab::Terminal => IconName::SquareTerminal,
             Tab::Plugins => IconName::Package,
+            Tab::Themes => IconName::Palette,
             Tab::Modules => IconName::Boxes,
             Tab::Agents => IconName::Sparkles,
             Tab::Mcp => IconName::Plug,
@@ -108,6 +112,7 @@ impl Tab {
                 format!("{} {titles}", absinthe_i18n::tr!("rs.app.settings.words_keys"))
             }
             Tab::Plugins => absinthe_i18n::tr!("rs.app.settings.words_plugins").into(),
+            Tab::Themes => absinthe_i18n::tr!("rs.app.settings.words_themes").into(),
             Tab::Modules => absinthe_i18n::tr!("rs.app.settings.words_modules").into(),
             Tab::Agents => absinthe_i18n::tr!("rs.app.settings.words_agents").into(),
             Tab::Mcp => absinthe_i18n::tr!("rs.app.settings.words_mcp").into(),
@@ -209,6 +214,7 @@ impl SettingsTabs {
         cx.observe(&general, |_, _, cx| cx.notify()).detach();
         cx.observe(&keys, |_, _, cx| cx.notify()).detach();
         cx.observe(&modules, |_, _, cx| cx.notify()).detach();
+        plugins.update(cx, |p, cx| p.show_kind(tab == Tab::Themes, cx));
         cx.observe(&plugins, |_, _, cx| cx.notify()).detach();
         cx.observe(&mcp, |_, _, cx| cx.notify()).detach();
         cx.observe(&security, |_, _, cx| cx.notify()).detach();
@@ -236,6 +242,9 @@ impl SettingsTabs {
     /// `askSettingsTab`: a command asked for this page.
     pub fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
+        if matches!(tab, Tab::Plugins | Tab::Themes) {
+            self.plugins.update(cx, |p, cx| p.show_kind(tab == Tab::Themes, cx));
+        }
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.sync(cx);
     }
@@ -320,7 +329,7 @@ impl Render for SettingsTabs {
             t if t.general() => self.general.clone().into_any_element(),
             Tab::Keys => self.keys.clone().into_any_element(),
             Tab::Modules => self.modules.clone().into_any_element(),
-            Tab::Plugins => self.plugins.clone().into_any_element(),
+            Tab::Plugins | Tab::Themes => self.plugins.clone().into_any_element(),
             Tab::Agents => {
                 let shell = self.shell.clone();
                 self.agents

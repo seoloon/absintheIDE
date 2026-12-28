@@ -1,7 +1,7 @@
 //! The window's frame around the dock: the title row, the
 //! activity bar and the status bar.
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit::component::{h_flex, ActiveTheme as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -283,7 +283,7 @@ impl Workbench {
                 .id("palette-field")
                 .h(px(40.))
                 .items_center()
-                .map(|s| if palette_open { s.w_full().min_w_0().max_w(px(460.)).gap(px(10.)).pl(px(14.)).pr_2() } else { s.w(px(40.)).justify_center() })
+                .map(|s| if palette_open { s.w_full().min_w_0().gap(px(10.)).pl(px(14.)).pr_2() } else { s.w(px(40.)).justify_center() })
                 .rounded(px(12.))
                 .border_1()
                 .border_color(theme.border)
@@ -311,19 +311,13 @@ impl Workbench {
                     .tip(Side::Bottom, absinthe_i18n::tr!("titleRow.layout_code_the_editors_or"), None::<&str>)
                     .child(icon(IconName::LayoutPanelLeft, 14.).flex_shrink_0())
                     .when(width >= px(1180.), |s| {
-                        s.child(div().whitespace_nowrap().child(format!("{} {}", absinthe_i18n::tr!("titleRow.layout_2"), if self.agents_layout_on(cx) { "Agents" } else { "Code" })))
+                        s.child(div().whitespace_nowrap().max_w(px(220.)).truncate().child(format!("{} {}", absinthe_i18n::tr!("titleRow.layout_2"), self.layout_name(cx))))
                             .child(icon(IconName::ChevronDown, 14.).flex_shrink_0())
                     }),
                 true,
                 {
-                    let (a, b) = (cx.weak_entity(), cx.weak_entity());
-                    move |_, _| {
-                        let (a, b) = (a.clone(), b.clone());
-                        vec![
-                            Entry::item("Code", move |window, cx| drop(a.update(cx, |w, cx| w.code_layout(window, cx)))).icon(IconName::LayoutPanelLeft),
-                            Entry::item("Agents", move |window, cx| drop(b.update(cx, |w, cx| w.agents_layout(window, cx)))).icon(IconName::Sparkles),
-                        ]
-                    }
+                    let this = cx.weak_entity();
+                    move |_, cx| this.upgrade().map(|w| w.read(cx).layout_items(&this, cx)).unwrap_or_default()
                 },
             ))
             .child(
@@ -545,43 +539,39 @@ impl Workbench {
                 let shared = self.memory.clone();
                 let shell = self.project.shell().clone();
                 let notice = shell.server_memory_notice();
-                let gb = |mb: u64| absinthe_i18n::tr!("rs.app.memory.gb", value = crate::settings::decimal((mb as f64 / 102.4).round() / 10.));
                 let trigger = button("status-memory")
                     .when(notice.is_some(), |b| b.text_color(t.accent_2))
-                    // One line a part: its name on the left, its size on the right; then a muted line. Read as it is drawn, so
-                    // the tooltip follows the polling while shown.
-                    .tip_with(ui::Side::Top, move |_, cx| {
-                        let (parts, projects, common) = shared.borrow().as_ref().map(|m| (m.parts.clone(), m.projects.clone(), m.shared)).unwrap_or_default();
-                        let row = |name: String, mb: u64| h_flex().w_full().gap_6().justify_between().child(name).child(div().font_family("JetBrains Mono").child(absinthe_i18n::tr!("statusBar.mb", mb = mb).to_string()));
-                        let budget = u64::from(shell.store.load_settings().lsp_memory_mb);
-                        v_flex()
-                            .min_w(px(200.))
-                            .children(parts.into_iter().map(|(name, mb)| row(name, mb)))
-                            .when(!projects.is_empty(), |s| {
-                                s.child(div().mt_2().text_color(cx.theme().muted_foreground).child(absinthe_i18n::tr!("rs.app.memory.by_project")))
-                                    .children(projects.into_iter().map(|(name, mb)| row(name, mb)))
-                                    .child(row(absinthe_i18n::tr!("rs.app.memory.shared").to_string(), common))
-                            })
-                            .when(budget > 0, |s| s.child(div().mt_1().child(absinthe_i18n::tr!("rs.app.memory.servers_of_budget", used = gb(shell.server_memory_mb()), budget = gb(budget)))))
-                            .child(div().mt_1().text_color(cx.theme().muted_foreground).child(absinthe_i18n::tr!("statusBar.private_memory_of_the_application")))
-                            .into_any_element()
-                    })
+                    .tip(Side::Top, absinthe_i18n::tr!("statusBar.private_memory_of_the_application"), None::<&str>)
                     .child(icon(IconName::Cpu, 14.))
                     .child(format!("{} {}", m.total, absinthe_i18n::tr!("statusBar.mb_2")));
-                // Past the budget with `cargo check` already slowed: the user chooses, nothing restarts by itself.
-                let Some(notice) = notice else { return trigger.into_any_element() };
                 let this = cx.weak_entity();
                 let project = self.project.clone();
-                menu::dropdown(trigger, false, move |_, _| {
-                    let key = notice.biggest.to_string();
-                    let project = project.clone();
-                    let this = this.clone();
-                    vec![
-                        Entry::item(absinthe_i18n::tr!("rs.app.memory.restart_server", server = notice.biggest.server.as_str()), move |_, _| project.restart_server(&key)).icon(IconName::RotateCw),
-                        Entry::item(absinthe_i18n::tr!("rs.app.memory.raise_budget"), move |window, cx| drop(this.update(cx, |w, cx| w.show_settings(crate::settings::Tab::Languages, window, cx)))).icon(IconName::Settings2),
-                    ]
+                // A menu, not a tooltip: it opens on the click, at once, and stays.
+                menu::dropdown(trigger, true, move |_, _| {
+                    let gb = |mb: u64| absinthe_i18n::tr!("rs.app.memory.gb", value = crate::settings::decimal((mb as f64 / 102.4).round() / 10.));
+                    let row = |name: String, mb: u64| Entry::stat(name, absinthe_i18n::tr!("statusBar.mb", mb = mb).to_string());
+                    let (parts, projects, common) = shared.borrow().as_ref().map(|m| (m.parts.clone(), m.projects.clone(), m.shared)).unwrap_or_default();
+                    let mut items: Vec<Entry> = parts.into_iter().map(|(name, mb)| row(name, mb)).collect();
+                    if !projects.is_empty() {
+                        items.push(Entry::Separator);
+                        items.push(Entry::label(absinthe_i18n::tr!("rs.app.memory.by_project")));
+                        items.extend(projects.into_iter().map(|(name, mb)| row(name, mb)));
+                        items.push(row(absinthe_i18n::tr!("rs.app.memory.shared").to_string(), common));
+                    }
+                    let budget = u64::from(shell.store.load_settings().lsp_memory_mb);
+                    if budget > 0 {
+                        items.push(Entry::Separator);
+                        items.push(Entry::label(absinthe_i18n::tr!("rs.app.memory.servers_of_budget", used = gb(shell.server_memory_mb()), budget = gb(budget))));
+                    }
+                    // Past the budget with `cargo check` already slowed: the user chooses, nothing restarts by itself.
+                    if let Some(notice) = &notice {
+                        let (key, project, this) = (notice.biggest.to_string(), project.clone(), this.clone());
+                        items.push(Entry::Separator);
+                        items.push(Entry::item(absinthe_i18n::tr!("rs.app.memory.restart_server", server = notice.biggest.server.as_str()), move |_, _| project.restart_server(&key)).icon(IconName::RotateCw));
+                        items.push(Entry::item(absinthe_i18n::tr!("rs.app.memory.raise_budget"), move |window, cx| drop(this.update(cx, |w, cx| w.show_settings(crate::settings::Tab::Languages, window, cx)))).icon(IconName::Settings2));
+                    }
+                    items
                 })
-                .into_any_element()
             }))
     }
 }

@@ -889,8 +889,14 @@ impl BasePanel for PluginPanel {
 }
 
 impl Panel for PluginPanel {
-    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.title.clone()
+    fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let merged = self.project.shell().plugins_merged(Some(&self.project.root));
+        let icon = merged.panels.iter().find(|p| p.plugin == self.plugin && p.item.id == self.panel).and_then(|p| p.item.icon.as_ref()).and_then(|icon| match icon.ends_with(".svg") {
+            true => merged.panel_icons.get(&format!("{}/{}", self.plugin, self.panel)).map(|svg| SharedString::from(crate::plugins::panel_icon(svg))),
+            false => crate::icons::tabler(icon).map(|_| format!("tabler/{icon}.svg").into()),
+        });
+        let muted = cx.theme().muted_foreground;
+        gpui_kit::component::h_flex().gap_2().min_w_0().children(icon.map(|path| svg().path(path).size(px(14.)).flex_shrink_0().text_color(muted))).child(div().truncate().child(self.title.clone()))
     }
 
     fn title_bar(&self, _: &App) -> bool {

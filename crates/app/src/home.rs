@@ -42,6 +42,14 @@ fn initials(name: &str) -> String {
     s.to_uppercase()
 }
 
+/// The picture a project shows itself with, from the usual places; the first found. Reads the disk.
+fn project_icon(root: &std::path::Path) -> Option<PathBuf> {
+    const DIRS: [&str; 10] = ["", ".idea", "public", "static", "assets", "resources", "src-tauri/icons", "crates/app/icons", "app", "src/app"];
+    const NAMES: [&str; 8] = ["icon.svg", "icon.png", "128x128.png", "logo.svg", "logo.png", "favicon.svg", "favicon.png", "favicon.ico"];
+    // shortcut: a fixed list, not a walk of the tree (a monorepo's apps are missed); read a manifest's icon when asked.
+    DIRS.iter().flat_map(|d| NAMES.iter().map(move |n| root.join(d).join(n))).find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= 2 << 20))
+}
+
 /// `when`: « ce matin », « aujourd'hui », « hier », the weekday within a week, else the day and month.
 fn when(opened_at: u64) -> String {
     use jiff::{tz::TimeZone, Timestamp};
@@ -78,6 +86,8 @@ pub struct Home {
     selected: Option<String>,
     /// Each project's first two technologies (`overview.stack`).
     stacks: HashMap<String, Vec<String>>,
+    /// Each local project's own icon, when it has one.
+    icons: HashMap<String, PathBuf>,
     found: Option<Found>,
     detecting: Option<Task<()>>,
     new_window: bool,
@@ -121,6 +131,7 @@ impl Home {
             recent,
             filter,
             stacks: HashMap::new(),
+            icons: HashMap::new(),
             found: None,
             detecting: None,
             new_window: false,
@@ -141,20 +152,24 @@ impl Home {
     fn read_stacks(&mut self, cx: &mut Context<Self>) {
         let (shell, paths) = (self.shell.clone(), self.recent.iter().map(|r| r.path.clone()).collect::<Vec<_>>());
         let reading = self.shell.spawn(async move {
-            let mut out = HashMap::new();
+            let (mut out, mut icons) = (HashMap::new(), HashMap::new());
             for path in paths {
                 let root = PathBuf::from(&path);
                 if root.is_dir() {
+                    if let Some(icon) = project_icon(&root) {
+                        icons.insert(path.clone(), icon);
+                    }
                     let p = shell.detect_profile(root).await;
                     out.insert(path, p.technologies.into_iter().filter(|t| t.id != "compose").take(2).map(|t| t.label).collect());
                 }
             }
-            out
+            (out, icons)
         });
         cx.spawn(async move |this, cx| {
-            if let Some(stacks) = reading.await {
+            if let Some((stacks, icons)) = reading.await {
                 this.update(cx, |this, cx| {
                     this.stacks = stacks;
+                    this.icons = icons;
                     cx.notify();
                 })
                 .ok();
@@ -536,7 +551,14 @@ impl Home {
                     .bg(t.surface_raised)
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(initials(&r.name)),
+                    .map(|s| match self.icons.get(&r.path) {
+                        // One that does not decode leaves the initials.
+                        Some(file) => {
+                            let name = initials(&r.name);
+                            s.child(img(file.clone()).size(px(22.)).object_fit(ObjectFit::Contain).with_fallback(move || div().child(name.clone()).into_any_element()))
+                        }
+                        None => s.child(initials(&r.name)),
+                    }),
             )
             .child(
                 v_flex()

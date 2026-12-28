@@ -26,6 +26,8 @@ pub struct Plugins {
     /// The window's project: « Actif dans ce projet » (none on the home).
     root: Option<PathBuf>,
     browse: bool,
+    /// « Thèmes » rather than « Plugins ».
+    themes: bool,
     list: Vec<PluginInfo>,
     catalogue: Option<Browse>,
     indexes: Vec<IndexSource>,
@@ -99,7 +101,7 @@ impl Plugins {
             Ok(i) => (i, None),
             Err(e) => (Vec::new(), Some(e)),
         };
-        let mut this = Self { shell, root, browse: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, updating: false, at: None, journal: None, open: None, logos: HashMap::new(), sources: false, search, index_url, index_key, fields: Vec::new(), _subs: subs };
+        let mut this = Self { shell, root, browse: false, themes: false, list: Vec::new(), catalogue: None, indexes, error, busy: false, updating: false, at: None, journal: None, open: None, logos: HashMap::new(), sources: false, search, index_url, index_key, fields: Vec::new(), _subs: subs };
         this.load();
         this
     }
@@ -278,6 +280,14 @@ impl Plugins {
         })
         .detach();
         cx.notify();
+    }
+
+    /// The page of one kind or the other; a plugin's own page does not follow.
+    pub(super) fn show_kind(&mut self, themes: bool, cx: &mut Context<Self>) {
+        if self.themes != themes {
+            (self.themes, self.open, self.journal) = (themes, None, None);
+            cx.notify();
+        }
     }
 
     pub(super) fn show_tab(&mut self, browse: bool, cx: &mut Context<Self>) {
@@ -774,21 +784,21 @@ impl Plugins {
         let merged = self.shell.plugins_merged(self.root.as_deref());
         let (_, key_problems) = crate::plugins::bindings(&merged, &crate::plugins::user_keybindings(self.shell.store.data_dir()));
         let list = std::mem::take(&mut self.list);
-        let (mut plugins, mut colors) = (Vec::new(), Vec::new());
-        for (n, p) in list.iter().enumerate().filter(|(_, p)| matches(query, [&p.name, &p.description, &p.id])) {
+        let mut cards = Vec::new();
+        let installed = list.iter().filter(|p| p.theme == self.themes).count();
+        for (n, p) in list.iter().enumerate().filter(|(_, p)| p.theme == self.themes && matches(query, [&p.name, &p.description, &p.id])) {
             let (id, enabled) = (p.id.clone(), !p.enabled);
             let toggle = switch(SharedString::from(format!("pl-on-{id}")), p.enabled, cx).on_click(cx.listener(move |this, _, _, cx| this.change(Change::Enable { id: id.clone(), enabled }, cx).detach()));
             let detail = format!("{} · {}", p.version, badge(p));
             let issues = self.issues(p, &merged, &key_problems);
-            let into = if p.theme { &mut colors } else { &mut plugins };
-            into.push(self.card(n, p.logo.as_ref(), &p.name, &p.publisher, detail, &p.description, p.full, issues, Open::Installed(p.id.clone()), toggle.into_any_element(), cx));
+            cards.push(self.card(n, p.logo.as_ref(), &p.name, &p.publisher, detail, &p.description, p.full, issues, Open::Installed(p.id.clone()), toggle.into_any_element(), cx));
         }
         self.list = list;
-        let nothing = plugins.is_empty() && colors.is_empty();
+        let nothing = cards.is_empty();
         let themes: Vec<(String, String)> = merged.themes.iter().map(|t| (t.id.clone(), t.label.clone())).collect();
         let chosen = crate::settings::current(&self.shell, cx).plugin_theme;
         let theme_label = chosen.as_ref().and_then(|c| themes.iter().find(|t| t.0 == *c)).map_or_else(|| tr!("pluginsPanel.none").to_string(), |t| t.1.clone());
-        let chooser = (!themes.is_empty()).then(|| {
+        let chooser = (self.themes && !themes.is_empty()).then(|| {
             let shell = self.shell.clone();
             let items = move |_: &mut Window, _: &mut App| {
                 let pick = |id: Option<String>, label: String| {
@@ -804,12 +814,14 @@ impl Plugins {
             let trigger = select("pl-theme", theme_label, cx);
             h_flex().pb_2().items_center().gap_3().text_size(px(13.)).child(tr!("pluginsPanel.plugin_theme")).child(menu::dropdown(trigger, false, items))
         });
+        let (none, heading) = if self.themes { (tr!("rs.app.plugins.no_theme"), tr!("rs.app.plugins.themes")) } else { (tr!("pluginsPanel.no_plugin_installed"), tr!("rs.app.plugins.plugins")) };
         v_flex()
-            .when(self.list.is_empty(), |s| s.child(note(tr!("pluginsPanel.no_plugin_installed"), cx)))
-            .when(nothing && !self.list.is_empty(), |s| s.child(note(tr!("rs.app.plugins.no_result"), cx)))
-            .when(!plugins.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.plugins"), true, cx)).child(grid(plugins)).child(note(tr!("pluginsPanel.added_languages_take_effect_at"), cx).pt_2()))
-            // The chooser stays with the themes, whatever the search hides.
-            .when(!colors.is_empty() || chooser.is_some(), |s| s.child(super::section(tr!("rs.app.plugins.themes"), false, cx)).children(chooser).child(grid(colors)))
+            // A theme a plugin brings along is chosen here too.
+            .children(chooser)
+            .when(installed == 0, |s| s.child(note(none, cx)))
+            .when(nothing && installed > 0, |s| s.child(note(tr!("rs.app.plugins.no_result"), cx)))
+            .when(!nothing, |s| s.child(super::section(heading, true, cx)).child(grid(cards)))
+            .when(!nothing && !self.themes, |s| s.child(note(tr!("pluginsPanel.added_languages_take_effect_at"), cx).pt_2()))
     }
 
     fn catalogues(&mut self, query: &str, cx: &mut Context<Self>) -> Div {
@@ -817,8 +829,8 @@ impl Plugins {
         let (url, key) = (self.index_url.read(cx).value().trim().to_string(), self.index_key.read(cx).value().trim().to_string());
         let incomplete = url.is_empty() || key.is_empty();
         let catalogue = self.catalogue.take();
-        let (mut plugins, mut colors) = (Vec::new(), Vec::new());
-        for (k, e) in catalogue.iter().flat_map(|b| &b.entries).enumerate().filter(|(_, e)| matches(query, [&e.name, &e.description, &e.id])) {
+        let mut cards = Vec::new();
+        for (k, e) in catalogue.iter().flat_map(|b| &b.entries).enumerate().filter(|(_, e)| e.theme == self.themes && matches(query, [&e.name, &e.description, &e.id])) {
             let update = catalogue.as_ref().and_then(|b| b.updates.iter().find(|(i, u)| *i == e.index && u.id == e.id)).map(|(_, u)| u);
             let issues: Vec<String> = update.filter(|u| !u.new_permissions.is_empty()).map(|_| tr!("pluginsPanel.asks_for_a_new_permission").to_string()).into_iter().collect();
             let full = e.permissions.iter().any(|g| g == "full");
@@ -827,11 +839,11 @@ impl Plugins {
                 None => e.version.clone(),
             };
             let action = self.install_button(k, e, update.is_some(), cx);
-            let into = if e.theme { &mut colors } else { &mut plugins };
-            into.push(self.card(k, e.logo.as_ref(), &e.name, &e.publisher, detail, &e.description, full, issues, Open::Store(e.index.clone(), e.id.clone()), action, cx));
+            cards.push(self.card(k, e.logo.as_ref(), &e.name, &e.publisher, detail, &e.description, full, issues, Open::Store(e.index.clone(), e.id.clone()), action, cx));
         }
         self.catalogue = catalogue;
-        let nothing = plugins.is_empty() && colors.is_empty();
+        let nothing = cards.is_empty();
+        let heading = if self.themes { tr!("rs.app.plugins.themes") } else { tr!("rs.app.plugins.plugins") };
         let catalogue = self.catalogue.as_ref();
         let sources = self.sources || self.indexes.is_empty();
         let chevron = if sources { IconName::ChevronDown } else { IconName::ChevronRight };
@@ -840,8 +852,7 @@ impl Plugins {
             .when(self.busy && catalogue.is_none(), |s| s.child(note(tr!("pluginsPanel.working"), cx)))
             .children(catalogue.into_iter().flat_map(|b| b.errors.iter().map(|e| danger(e.clone(), cx))))
             .when(nothing && catalogue.is_some_and(|b| !b.entries.is_empty()), |s| s.child(note(tr!("rs.app.plugins.no_result"), cx)))
-            .when(!plugins.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.plugins"), true, cx)).child(grid(plugins)))
-            .when(!colors.is_empty(), |s| s.child(super::section(tr!("rs.app.plugins.themes"), false, cx)).child(grid(colors)))
+            .when(!nothing, |s| s.child(super::section(heading, true, cx)).child(grid(cards)))
             .child(
                 h_flex()
                     .id("pl-sources")
@@ -935,7 +946,7 @@ impl Plugins {
                 .when(self.busy, |b| b.opacity(0.5))
                 .on_click(cx.listener(|this, _, window, cx| this.install_all(this.updatable(), true, window, cx)))
         });
-        let installed = format!("{} ({})", tr!("pluginsPanel.installed"), self.list.len());
+        let installed = format!("{} ({})", tr!("pluginsPanel.installed"), self.list.iter().filter(|p| p.theme == self.themes).count());
         let mut browse = tr!("pluginsPanel.browse_and_update").to_string();
         if updates > 0 {
             browse = format!("{browse} ● {updates}");

@@ -34,6 +34,8 @@ pub enum Entry {
     Item { icon: Option<IconName>, svg: Option<SharedString>, label: SharedString, shortcut: Option<SharedString>, disabled: bool, danger: bool, run: Action },
     Check { label: SharedString, checked: bool, disabled: bool, run: Action },
     Label(SharedString),
+    /// A read-only line: its name on the left, its value on the right.
+    Stat(SharedString, SharedString),
     Separator,
     Submenu { icon: Option<IconName>, label: SharedString, items: Vec<Entry> },
 }
@@ -49,6 +51,10 @@ impl Entry {
 
     pub fn label(text: impl Into<SharedString>) -> Self {
         Entry::Label(text.into())
+    }
+
+    pub fn stat(name: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
+        Entry::Stat(name.into(), value.into())
     }
 
     pub fn submenu(label: impl Into<SharedString>, icon: Option<IconName>, items: Vec<Entry>) -> Self {
@@ -260,6 +266,7 @@ impl Menu {
                 };
                 match entry {
                     Entry::Separator => div().my_1().h(px(1.)).bg(theme.border).into_any_element(),
+                    Entry::Stat(name, value) => h_flex().px_3().py(px(2.)).gap_6().justify_between().text_size(px(12.)).line_height(px(18.)).child(div().min_w_0().truncate().child(name.clone())).child(div().flex_shrink_0().font_family("JetBrains Mono").child(value.clone())).into_any_element(),
                     Entry::Label(text) => div().px_3().pb_1().pt(px(6.)).text_size(px(12.)).line_height(px(16.)).text_color(theme.muted_foreground).child(text.clone()).into_any_element(),
                     Entry::Item { icon: i, svg: path, label, shortcut, disabled, danger, .. } => {
                         let entry = entry.clone();

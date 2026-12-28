@@ -207,8 +207,8 @@ mod tests {
         let dir = Path::new("/data/shell");
         let args = argv(&shell_command(Path::new("/bin/bash"), ShellKind::Bash, true, dir));
         assert_eq!(args, ["/bin/bash".to_string(), "--init-file".into(), dir.join("absinthe.bash").to_string_lossy().into_owned()]);
-        let code: Vec<&str> = BASH.lines().filter(|l| !l.starts_with('#')).take(2).collect();
-        assert_eq!(code, ["__absinthe_nonce=$ABSINTHE_NONCE; unset ABSINTHE_NONCE", "if [ -r ~/.bashrc ]; then . ~/.bashrc; fi"], "the user's ~/.bashrc first (the nonce hidden from it)");
+        let code: Vec<&str> = BASH.lines().filter(|l| !l.starts_with('#')).take(3).collect();
+        assert_eq!(code, ["__absinthe_nonce=$ABSINTHE_NONCE; unset ABSINTHE_NONCE", "if [[ $OSTYPE == msys ]]; then CHERE_INVOKING=1; . /etc/profile; fi", "if [ -r ~/.bashrc ]; then . ~/.bashrc; fi"], "the user's ~/.bashrc first (the nonce hidden from it)");
         assert_eq!(argv(&shell_command(Path::new("/bin/bash"), ShellKind::Bash, false, dir)), ["/bin/bash"]);
         assert_eq!(ShellKind::of(Path::new("C:/Program Files/Git/bin/bash.exe")), ShellKind::Bash);
     }

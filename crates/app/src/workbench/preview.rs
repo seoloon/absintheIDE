@@ -1,5 +1,6 @@
 //! « Aperçu »: the rendered Markdown, or the drawn SVG, of an editor, in a group to its right, following its edits live
 //! (even unsaved). Ctrl+Maj+V, the group's eye and the palette.
+use std::net::IpAddr;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -148,6 +149,117 @@ impl PreviewPanel {
     }
 }
 
+/// Where the preview takes the picture `uri` names: beside the document (`/`: from the project's root, as on GitHub),
+/// or on the web. Only this view loads from the web: the app has no HTTP client, so no other Markdown can.
+fn picture(uri: &str, dir: &Path, root: &Path, remote: bool) -> ImageSource {
+    if uri.starts_with("https://") || uri.starts_with("http://") {
+        let url = SharedString::from(uri.to_string());
+        return ImageSource::Custom(Arc::new(move |window, cx| {
+            if !remote {
+                return Some(Err(ImageCacheError::Asset("restricted".into())));
+            }
+            match window.use_asset::<RemoteImage>(&url, cx)? {
+                Some(image) => image.use_render_image(window, cx).map(Ok),
+                None => Some(Err(ImageCacheError::Asset(url.clone()))),
+            }
+        }));
+    }
+    if uri.starts_with("data:") {
+        return ImageSource::Custom(Arc::new(|_, _| None));
+    }
+    match local_picture(uri, dir, root) {
+        Some(file) => ImageSource::from(file),
+        None => ImageSource::Custom(Arc::new(|_, _| None)),
+    }
+}
+
+/// The file a relative address names. Never a network share or a drive: opening `\\host\share` would send the user's
+/// Windows credentials to whoever wrote the document.
+fn local_picture(uri: &str, dir: &Path, root: &Path) -> Option<PathBuf> {
+    let path = percent_decode(uri.split(['#', '?']).next().unwrap_or_default());
+    let (base, rest) = match path.starts_with(['/', '\\']) {
+        true => (root, path.trim_start_matches(['/', '\\'])),
+        false => (dir, path.as_str()),
+    };
+    let relative = !rest.contains(':') && !Path::new(rest).components().any(|c| matches!(c, std::path::Component::Prefix(_) | std::path::Component::RootDir));
+    relative.then(|| base.join(rest))
+}
+
+/// A picture of the web, once per address.
+struct RemoteImage;
+
+impl Asset for RemoteImage {
+    type Source = SharedString;
+    type Output = Option<Arc<Image>>;
+
+    fn load(url: SharedString, cx: &mut App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+        // The app's runtime, the same for every window.
+        // shortcut: fetched once per run and kept, a failure too; a cache that expires if documents' pictures change often.
+        let fetching = cx.global::<Restoring>().project.shell().spawn(fetch(url));
+        async move { fetching.await.flatten() }
+    }
+}
+
+/// An address of the internet: a document must not make the IDE call this machine or its network.
+fn public(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(a) => {
+            let [first, second, ..] = a.octets();
+            !(a.is_loopback() || a.is_private() || a.is_link_local() || a.is_broadcast() || a.is_multicast() || first == 0 || (first == 100 && second & 0xc0 == 64))
+        }
+        IpAddr::V6(a) => !(a.is_loopback() || a.is_unspecified() || a.is_multicast() || a.is_unique_local() || a.is_unicast_link_local()),
+    }
+}
+
+/// Not an address written out as a private one; a name is checked once resolved (`PublicOnly`).
+fn reachable(url: &reqwest::Url) -> bool {
+    matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| h.trim_matches(['[', ']']).parse().map_or(true, public))
+}
+
+/// Resolves a name to its public addresses only, the ones then connected to.
+struct PublicOnly;
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let found: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.filter(|a| public(a.ip())).collect();
+            if found.is_empty() {
+                return Err("not a public address".into());
+            }
+            Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// 10 MB and 15 s at most.
+async fn fetch(url: SharedString) -> Option<Arc<Image>> {
+    let url = reqwest::Url::parse(&url).ok().filter(reachable)?;
+    let redirects = reqwest::redirect::Policy::custom(|a| if a.previous().len() < 5 && reachable(a.url()) { a.follow() } else { a.stop() });
+    // shortcut: behind an HTTP proxy, the proxy resolves the names; check there if that network matters.
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).user_agent("Absinthe").redirect(redirects).dns_resolver(Arc::new(PublicOnly)).build().ok()?;
+    let mut response = client.get(url).send().await.ok()?.error_for_status().ok()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > 10 << 20 {
+            return None;
+        }
+    }
+    Some(Arc::new(Image::from_bytes(format_of(&bytes), bytes)))
+}
+
+/// By its first bytes; what is none of the pictures is read as SVG (a badge).
+fn format_of(bytes: &[u8]) -> ImageFormat {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => ImageFormat::Png,
+        [0xFF, 0xD8, ..] => ImageFormat::Jpeg,
+        [b'G', b'I', b'F', b'8', ..] => ImageFormat::Gif,
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => ImageFormat::Webp,
+        [b'B', b'M', ..] => ImageFormat::Bmp,
+        _ => ImageFormat::Svg,
+    }
+}
+
 /// `decodeURIComponent` for the `%XX` of a link's path (an invalid sequence stays as it is).
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -237,7 +349,12 @@ impl Render for PreviewPanel {
             })
             .with_code_block(StyleRefinement::default().rounded(px(8.)).border_1().border_color(theme.border).bg(t.surface_raised).p_3())
             .with_blockquote_style(StyleRefinement::default().border_color(theme.primary));
+        // A restricted project loads nothing from the network: a picture's address says who opened the file.
+        let remote = self.wb.upgrade().is_some_and(|w| !w.read(cx).restricted);
+        let base = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let root = self.wb.upgrade().map(|w| w.read(cx).project.root.clone()).unwrap_or_default();
         let doc = TextView::markdown(SharedString::from(format!("preview-{}", self.path.display())), self.text.clone())
+            .image_source(move |uri| picture(uri, &base, &root, remote))
             .style(style)
             .selectable(true)
             .on_link_click(move |href, _, window, cx| PreviewPanel::follow(wb.clone(), dir.clone(), href, window, cx))
@@ -257,6 +374,34 @@ impl Render for PreviewPanel {
 #[cfg(test)]
 mod tests {
     use super::percent_decode;
+
+    #[test]
+    fn a_picture_is_never_taken_from_a_network_share() {
+        let (dir, root) = (super::Path::new("p/docs"), super::Path::new("p"));
+        let at = |uri| super::local_picture(uri, dir, root);
+        assert_eq!(at("img/a%20b.png?raw=true"), Some(dir.join("img/a b.png")));
+        for uri in ["/logo.png", "///logo.png"] {
+            assert_eq!(at(uri), Some(root.join("logo.png")));
+        }
+        assert_eq!(at("%5C%5Chost%5Cshare%5Ca.png"), Some(root.join("host\\share\\a.png")));
+        assert_eq!(at("file://host/a.png"), None);
+        assert_eq!(at("C:/a.png"), None);
+    }
+
+    #[test]
+    fn a_picture_is_never_fetched_from_this_network() {
+        let ok = |u: &str| super::reachable(&reqwest::Url::parse(u).unwrap());
+        for url in ["http://127.0.0.1/a", "http://0x7f.1/a", "http://192.168.1.1/a", "http://169.254.169.254/a", "http://[::1]/a", "http://[::ffff:10.0.0.1]/a", "file:///a"] {
+            assert!(!ok(url), "{url}");
+        }
+        assert!(ok("https://img.shields.io/a.svg") && ok("http://1.1.1.1/a"));
+    }
+
+    #[test]
+    fn a_picture_is_known_by_its_first_bytes() {
+        assert_eq!(super::format_of(b"\x89PNG\r\n"), super::ImageFormat::Png);
+        assert_eq!(super::format_of(b"<svg xmlns"), super::ImageFormat::Svg);
+    }
 
     #[test]
     fn link_paths_are_decoded() {
