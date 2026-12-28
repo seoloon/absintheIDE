@@ -41,7 +41,6 @@ mod pull_request;
 mod remotes;
 pub use history_panel::bind_keys as history_bind_keys;
 pub(crate) mod docker_panel;
-pub(crate) use docker_panel::env as docker_env;
 mod git_panel;
 pub mod group;
 pub mod tab_menu;
@@ -1500,6 +1499,22 @@ impl Workbench {
             Some((_, e)) if e.upgrade().is_some_and(|e| e.read(cx).shown) => self.close_panel(e, window, cx),
             _ => self.show_history(None, window, cx),
         }
+    }
+
+    /// The home's script buttons: the window has just opened, its tasks may not be read yet.
+    pub(crate) fn run_task_when_read(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.profile.read(cx).is_some() {
+            return self.run_task(Some(id), window, cx);
+        }
+        let mut id = Some(id);
+        cx.observe_in(&self.profile.clone(), window, move |w, profile, window, cx| {
+            if profile.read(cx).is_some()
+                && let Some(id) = id.take()
+            {
+                w.run_task(Some(id), window, cx);
+            }
+        })
+        .detach();
     }
 
     /// ▶ (`Maj+F10`, the palette): the task `id`, else the chosen one, in a new terminal at the bottom. Already running:

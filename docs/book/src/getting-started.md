@@ -26,15 +26,17 @@ Git is used for everything about repositories. If it is missing, the Git panel o
 
 ## The home screen
 
-Without a project, Absinthe shows all your recent projects. Each line gives the branch, the changes waiting, the commits
-to push or pull, the technologies found and when you last opened it. Opening a folder, cloning a repository,
-connecting over SSH and the settings are at the top, beside the window controls. A project you have not trusted shows its branch
-only.
+Without a project, Absinthe shows all your recent projects, a column per folder, sorted by name. A line only shows what
+is unusual: a branch other than `main`, agent work to review, changed files, commits to push or pull. The panel above
+describes the highlighted project (the last opened one at first): its stack, its Git state, its scripts and the commits
+of the last four weeks; *Next up* lists what waits for you. A project you have not trusted shows its branch only.
 
-- The field above the list filters by name, path, folder or branch.
-- Tick several projects to put them in a new folder, move them to another one or take them off the list. The folders on
-  disk are never touched.
-- Select a project to see what was detected in it and its last commit, then open it in this window or a new one.
+- **Click** a project to open it. `Shift`+click or `Ctrl+Enter` opens it in a new window; right-click for the rest.
+- The field at the top finds a project by name, folder, branch or technology. It also takes a Git URL to clone, a path
+  to open or `ssh host` to connect.
+- The arrows move the highlight, `Enter` opens it, `Escape` clears, `Delete` (field empty) takes it off the list.
+- `Ctrl`+click several projects to move them to a folder or take them off the list. You can also drag a line onto
+  another column. The folders on disk are never touched.
 
 ## Restricted mode
 

@@ -147,6 +147,17 @@ impl Store {
         self.write_recent(&v)
     }
 
+    /// Adds projects never opened after the others (« Add all my repositories »); one already listed stays as it is.
+    pub fn add_recent(&self, new: Vec<RecentProject>) -> io::Result<()> {
+        let mut v = self.load_recent();
+        for p in new {
+            if !v.iter().any(|r| r.path == p.path) {
+                v.push(p);
+            }
+        }
+        self.write_recent(&v)
+    }
+
     pub fn set_recent_folder(&self, paths: &[String], folder: Option<String>) -> io::Result<()> {
         let folder = folder.map(|f| f.trim().to_string()).filter(|f| !f.is_empty());
         let mut v = self.load_recent();
@@ -169,6 +180,16 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn added_projects_go_last_and_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let p = |path: &str, opened_at| RecentProject { path: path.into(), name: path.into(), opened_at, folder: None };
+        store.push_recent(p("/a", 1)).unwrap();
+        store.add_recent(vec![p("/a", 0), p("/b", 0), p("/b", 0)]).unwrap();
+        assert_eq!(store.load_recent().iter().map(|r| (r.path.as_str(), r.opened_at)).collect::<Vec<_>>(), [("/a", 1), ("/b", 0)]);
+    }
 
     #[test]
     fn forget_recent_removes_only_that_path() {

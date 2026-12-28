@@ -53,9 +53,9 @@ pub struct CloneDialog {
 
 impl CloneDialog {
     /// `done` gets the new folder, the dialog closed.
-    pub fn open(shell: Arc<Shell>, done: impl Fn(PathBuf, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) {
+    pub fn open(shell: Arc<Shell>, address: &str, done: impl Fn(PathBuf, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) {
         let view = cx.new(|cx| {
-            let url = cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/…"));
+            let url = cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/…").default_value(address.to_string()));
             let parent = cx.new(|cx| InputState::new(window, cx));
             cx.observe(&url, |_, _, cx| cx.notify()).detach();
             cx.observe(&parent, |_, _, cx| cx.notify()).detach();
@@ -179,9 +179,9 @@ pub struct SshDialog {
 
 impl SshDialog {
     /// `done` gets the `ssh://alias/path` address to open, the host connected and the dialog closed.
-    pub fn open(shell: Arc<Shell>, done: impl Fn(String, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) {
+    pub fn open(shell: Arc<Shell>, host: &str, done: impl Fn(String, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) {
         let view = cx.new(|cx| {
-            let alias = cx.new(|cx| InputState::new(window, cx).placeholder("vps"));
+            let alias = cx.new(|cx| InputState::new(window, cx).placeholder("vps").default_value(host.to_string()));
             let path = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("sshDialog.path_example")));
             cx.observe(&alias, |_, _, cx| cx.notify()).detach();
             cx.observe(&path, |_, _, cx| cx.notify()).detach();

@@ -28,7 +28,7 @@ use std::collections::HashMap;
 mod debug;
 pub use debug::{project_path, DebugStart, LaunchState};
 mod agents;
-pub use agents::{mcp_project_scope, AgentEvent, AgentsError, Answer};
+pub use agents::{mcp_project_scope, specs as agent_specs_of, AgentEvent, AgentsError, Answer};
 pub mod db;
 mod cargo;
 mod ssh;
@@ -673,12 +673,14 @@ impl Shell {
 }
 
 /// What the home shows of a project's repository.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct GitInfo {
     pub branch: String,
     /// `None` in restricted mode or without git: only the branch is read.
     pub state: Option<GitState>,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct GitState {
     pub changed: usize,
     pub ahead: u32,
@@ -746,20 +748,35 @@ impl Shell {
         out
     }
 
+    /// Whether the project may run its own code; `false` is restricted mode.
+    pub fn is_trusted(&self, root: &Path) -> bool {
+        self.trust.lock().unwrap().is_trusted(root)
+    }
+
+    /// Git itself only runs on a trusted project: a repository's config can name programs.
+    async fn trusted_repo(&self, root: &Path) -> Option<absinthe_git::Repo> {
+        if !self.is_trusted(root) {
+            return None;
+        }
+        let user = self.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
+        let found = absinthe_git::locate::find_git(user.as_deref(), &self.store.data_dir().join("servers")).await.ok()?;
+        absinthe_git::Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program }), root).await.ok()?
+    }
+
+    /// When each commit of the last four weeks was made, for the home's activity.
+    pub fn git_commit_times(self: &Arc<Self>, root: PathBuf) -> impl std::future::Future<Output = Option<Vec<i64>>> + Send + use<> {
+        let shell = self.clone();
+        async move { shell.trusted_repo(&root).await?.commit_times(29).await.ok() }
+    }
+
     /// A local project's repository for the home. Git itself only runs on a trusted project (a repository's config can
     /// name programs), and never fetches.
     pub fn git_overview(self: &Arc<Self>, root: PathBuf) -> impl std::future::Future<Output = Option<GitInfo>> + Send + use<> {
         let shell = self.clone();
         async move {
             let branch = head_branch(&root)?;
-            let trusted = shell.trust.lock().unwrap().is_trusted(&root);
             let state = async {
-                if !trusted {
-                    return None;
-                }
-                let user = shell.store.load_settings().git_path.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
-                let found = absinthe_git::locate::find_git(user.as_deref(), &shell.store.data_dir().join("servers")).await.ok()?;
-                let repo = absinthe_git::Repo::discover(Arc::new(absinthe_git::LocalGit { program: found.program }), &root).await.ok()??;
+                let repo = shell.trusted_repo(&root).await?;
                 let status = repo.summary().await.ok()?;
                 let log = repo.log(absinthe_git::log::LogQuery { skip: 0, limit: 1, all: false, path: None }).await.ok().unwrap_or_default();
                 Some(GitState { changed: status.entries.len(), ahead: status.ahead, behind: status.behind, commit: log.into_iter().next().map(|c| (c.subject, c.time)) })

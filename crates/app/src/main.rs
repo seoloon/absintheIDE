@@ -190,7 +190,6 @@ pub fn bind_all(cx: &mut gpui_kit::App) {
     workbench::history_bind_keys(cx);
     workbench::bind_keys(cx);
     palette::bind_keys(cx);
-    home::bind_keys(cx);
     ui::menu::bind_keys(cx);
     ui::dialog::bind_keys(cx);
     ui::modal::bind_keys(cx);

@@ -160,6 +160,13 @@ impl Repo {
         Err(crate::repo::failed(&args(true), &out))
     }
 
+    /// The Unix times of HEAD's commits of the last `days` days.
+    pub async fn commit_times(&self, days: u32) -> Result<Vec<i64>, GitError> {
+        let since = format!("--since={days}.days.ago");
+        let out = self.read(&["log", "--no-show-signature", "--format=%at", &since]).await?;
+        Ok(String::from_utf8_lossy(&out).lines().filter_map(|l| l.trim().parse().ok()).collect())
+    }
+
     /// The message body and changed files of `oid` (a merge: against its first parent).
     pub async fn show(&self, oid: &str) -> Result<CommitDetail, GitError> {
         let args = ["show", "-z", "--numstat", "--no-show-signature", "--diff-merges=first-parent", "--format=%b%x00", "--end-of-options", oid];
