@@ -1,0 +1,81 @@
+{
+  "jet": 3,
+  "date": "2026-12-28",
+  "canvas": "https://claude.ai/artifact/NegGynQeXog335XBCf5mXq",
+  "canvas_page": "home",
+  "replaces": [
+    {
+      "jet": 1,
+      "screen": "Welcome"
+    }
+  ],
+  "code": "crates/app/src/home.rs",
+  "screens": [
+    {
+      "id": "home",
+      "title": "Home",
+      "interactive_html": "screens/home.html",
+      "size": [
+        1280,
+        720
+      ],
+      "states": [
+        {
+          "id": "home",
+          "title": "Rest",
+          "png": "screens/home.png"
+        },
+        {
+          "id": "home-hover",
+          "title": "Pointer resting on a row",
+          "png": "screens/home-hover.png"
+        },
+        {
+          "id": "home-menu",
+          "title": "Context menu",
+          "png": "screens/home-menu.png"
+        },
+        {
+          "id": "home-search",
+          "title": "Searching",
+          "png": "screens/home-search.png"
+        },
+        {
+          "id": "home-clone",
+          "title": "Pasted Git URL",
+          "png": "screens/home-clone.png"
+        },
+        {
+          "id": "home-select",
+          "title": "Several selected",
+          "png": "screens/home-select.png"
+        },
+        {
+          "id": "home-first-run",
+          "title": "First run",
+          "png": "screens/home-first-run.png"
+        },
+        {
+          "id": "home-light",
+          "title": "Light theme",
+          "png": "screens/home-light.png"
+        },
+        {
+          "id": "home-narrow",
+          "title": "860 px window",
+          "png": "screens/home-narrow.png"
+        }
+      ]
+    }
+  ],
+  "source": [
+    "source/Home-Clone.dc.html",
+    "source/Home-FirstRun.dc.html",
+    "source/Home-Light.dc.html",
+    "source/Home-Narrow.dc.html",
+    "source/Home-Search.dc.html",
+    "source/Home-Select.dc.html",
+    "source/Home.dc.html",
+    "source/canvas.json"
+  ]
+}

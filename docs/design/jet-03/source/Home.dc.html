@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Absinthe — Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000}
+a{color:var(--accent)}a:hover{color:var(--text)}
+@property --lx{syntax:"<percentage>";inherits:true;initial-value:12%}
+@property --ly{syntax:"<percentage>";inherits:true;initial-value:60%}
+.h-dark{--bg:#000;--surface:#0a0a0a;--raised:#141414;--hover:#161616;--border:#1f1f1f;--line:#2c2c2e;--text:#f5f5f5;--muted:#8e8e93;--warn:#fbbf24;--danger:#f87171;--on:#000;--dot:15%;--k-o:#fb923c;--k-b:#7dd3fc;--k-y:#f5d77a;--k-v:#c4a7ff}
+.h-light{--bg:#fafafa;--surface:#fff;--raised:#f4f5f6;--hover:#f3f4f6;--border:#e5e7eb;--line:#d5d8de;--text:#111;--muted:#6b7280;--warn:#a34a06;--danger:#dc2626;--on:#fff;--dot:14%;--k-o:#b4430b;--k-b:#0369a1;--k-y:#8a5a00;--k-v:#6d28d9}
+.h-dark,.h-light{font-family:Sora,ui-sans-serif,system-ui,sans-serif;font-size:13px;line-height:18px;color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased}
+.h-dark *,.h-light *{box-sizing:border-box}
+.h-dark :where(button),.h-light :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.h-dark :focus-visible,.h-light :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.h-dots{position:absolute;inset:0;background-image:radial-gradient(circle,color-mix(in srgb,var(--text) var(--dot),transparent) 1.3px,transparent 1.6px);background-size:24px 24px;background-position:center}
+.h-lit{--dot:42%;-webkit-mask-image:radial-gradient(circle 330px at var(--lx) var(--ly),#000,transparent);mask-image:radial-gradient(circle 330px at var(--lx) var(--ly),#000,transparent);transition:--lx .32s cubic-bezier(.76,0,.24,1),--ly .32s cubic-bezier(.76,0,.24,1)}
+.h-i{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.h-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.h-cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.h-isl{display:flex;align-items:center;height:40px;background:var(--surface);border:1px solid var(--border);border-radius:12px;flex-shrink:0}
+.h-search:focus-within{border-color:var(--accent)}
+.h-search input{flex:1;min-width:0;height:38px;border:0;outline:0;background:none;color:var(--text);font:inherit;font-size:13.5px}
+.h-dark .h-search input:focus-visible,.h-light .h-search input:focus-visible{outline:0}
+.h-search input::placeholder{color:var(--muted);opacity:1}
+.h-key,.h-hints kbd{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1;color:var(--muted);background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:3px 5px}
+.h-act{display:flex;align-items:center;gap:7px;height:28px;padding:0 9px;border-radius:8px;font-size:12.5px;white-space:nowrap}
+.h-act:hover,.h-win:hover{background:var(--hover)}
+.h-win{display:flex;align-items:center;justify-content:center;width:44px;height:38px;color:var(--muted)}
+.h-panel{background:var(--surface);border:1px solid var(--border);border-radius:14px}
+.h-top{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.h-hero{grid-column:span 3;height:158px;padding:18px 20px 16px;display:flex;gap:32px}
+.h-next{padding:8px 6px 6px;display:flex;flex-direction:column}
+.h-h2{margin:0;display:flex;align-items:center;font-size:12.5px;font-weight:600}
+.h-nrow{display:flex;align-items:center;gap:10px;height:28px;padding:0 10px;border-radius:8px;font-size:12.5px;width:100%}
+.h-nrow:hover{background:var(--hover)}
+.h-tile-l{width:42px;height:42px;border-radius:11px;background:var(--raised);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:600;flex-shrink:0}
+.h-branch{display:inline-flex;align-items:center;gap:5px;min-width:0;height:22px;padding:0 8px;border-radius:7px;border:1px solid var(--line);font-size:11.5px;color:var(--text)}
+.h-go{display:inline-flex;align-items:center;gap:10px;height:32px;padding:0 8px 0 14px;border-radius:9px;background:var(--accent);color:var(--on);font-weight:600;font-size:12.5px;white-space:nowrap;flex-shrink:0}
+.h-go:hover{background:color-mix(in srgb,var(--accent) 86%,var(--text))}
+.h-go-k{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:1;padding:3px 5px;border-radius:5px;background:color-mix(in srgb,var(--on) 14%,transparent)}
+.h-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--raised);font-size:12.5px;font-weight:500;white-space:nowrap;flex-shrink:0;color:var(--text)}
+.h-btn:hover{background:var(--hover);border-color:var(--muted)}
+.h-sq{width:32px;padding:0}
+.h-sm{height:26px;padding:0 9px;font-size:11.5px;border-radius:7px}
+.h-ghost{background:none;border-color:transparent;color:var(--muted)}
+.h-sep{width:1px;height:18px;background:var(--line);margin:0 6px;flex-shrink:0}
+.h-runs{display:flex;gap:2px;min-width:0;overflow:hidden;height:32px;align-items:center;flex-wrap:wrap}
+.h-run{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 9px;border-radius:9px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;white-space:nowrap;color:var(--muted)}
+.h-run:hover{background:var(--hover);color:var(--accent)}
+.h-act4{width:246px;flex-shrink:0;display:flex;flex-direction:column;justify-content:flex-end;gap:12px}
+.h-slots{display:flex;justify-content:space-between;align-items:flex-end;padding:0 8px}
+.h-slots i{display:block;width:4px;height:62px;border-radius:2px;transform:skewX(-14deg)}
+.h-board{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(max(250px,calc((100% - 24px)/4)),1fr));gap:8px;align-items:start;align-content:start;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.h-col{padding:4px 5px 5px;transition:border-color .15s}
+.h-fold{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 9px;border-radius:8px;font-size:12.5px;font-weight:600}
+.h-fold .h-i{color:var(--muted)}
+.h-row{position:relative;border-radius:9px;border:1px solid transparent}
+.h-row:hover{background:var(--hover)}
+.h-main{display:flex;align-items:center;gap:7px;width:100%;height:30px;padding:0 9px 0 4px;border-radius:9px}
+.h-kind{width:28px;text-align:center;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;line-height:1;font-weight:500;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.h-tick{width:20px;height:20px;margin:0 4px;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.h-tick{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.h-name{font-weight:500;flex:0 1 auto}
+.h-old .h-name{color:var(--muted)}.h-old .h-kind{opacity:.72}
+.h-br{flex:1 100 0;min-width:0;font-size:11.5px;color:var(--muted)}
+.h-st{display:flex;align-items:center;gap:8px;color:var(--warn);font-size:11.5px;font-weight:500;flex-shrink:0}
+.h-n{display:inline-flex;align-items:center;gap:3px}
+.h-dot{width:5px;height:5px;border-radius:9px;background:currentColor;margin-right:1px}
+.h-more{position:absolute;right:3px;top:3px;width:26px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;color:var(--muted);background:var(--hover);opacity:0}
+.h-more:hover{color:var(--text)}
+.h-row:hover .h-more,.h-more:focus-visible,.h-open .h-more{opacity:1}
+.h-row:hover .h-st,.h-open .h-st{visibility:hidden}
+.h-hi,.h-hi:hover{background:var(--accent-m);border-color:color-mix(in srgb,var(--accent) 38%,transparent)}
+.h-hi .h-more{background:var(--accent-m)}
+.h-hi .h-name{color:var(--text)}.h-hi .h-kind{opacity:1}
+.h-off{opacity:.24}
+.h-menu{position:absolute;right:2px;z-index:30;width:220px;padding:5px;border-radius:12px;background:var(--raised);border:1px solid var(--line);box-shadow:0 16px 40px -10px rgba(0,0,0,.6)}
+.h-menu button{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 9px;border-radius:7px;font-size:12.5px}
+.h-menu button:hover{background:var(--accent-m)}
+.h-hints{display:flex;gap:18px;white-space:nowrap}
+.h-hints span{display:inline-flex;align-items:center;gap:3px}
+.h-hints kbd{margin-right:2px}
+.h-first{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.h-start{display:grid;grid-template-columns:20px 1fr;column-gap:14px;row-gap:3px;padding:18px;border-radius:14px;background:var(--surface);border:1px solid var(--border)}
+.h-start:hover{border-color:var(--muted)}
+.h-start-t{font-size:14px;font-weight:600}
+.h-start-d{grid-column:2;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.h-foot{background:var(--bg);margin:0 -12px;padding:0 18px 2px;height:32px;flex-shrink:0;display:flex;align-items:center;gap:14px;font-size:11.5px;color:var(--muted)}
+@container (max-width:1080px){.h-act4{display:none}.h-hero{grid-column:1/-1}.h-next{display:none}}
+@container (max-width:920px){.h-act span,.h-word{display:none}.h-act{padding:0 7px}.h-hints span:nth-child(n+4){display:none}}
+@media (prefers-reduced-motion:reduce){.h-lit,.h-col{transition:none}}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="--accent: {{accent}}; --accent-m: {{accentMuted}}; position: relative; width: 100%; height: 100vh; min-height: 480px; overflow: hidden; container-type: inline-size">
+  <div class="h-dots" aria-hidden="true"></div>
+  <div class="h-dots h-lit" aria-hidden="true" style="--lx: {{lightX}}; --ly: {{lightY}}"></div>
+
+  <div style="position: relative; height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 0">
+
+    <header style="display: flex; align-items: center; gap: 8px; height: 40px; flex-shrink: 0">
+      <div class="h-isl" style="padding: 0 14px 0 10px; gap: 8px">
+        <svg viewBox="0 0 64 64" style="width: 24px; height: 24px; flex-shrink: 0; " role="img" aria-label="Absinthe"><defs><mask id="k1"><rect width="64" height="64" fill="#fff"/><path d="M44.6 7h3.6l-2.6 10.6H42Z" fill="#000"/></mask></defs><rect x="6" y="11" width="52" height="28" rx="14" fill="none" stroke="var(--text)" stroke-width="5" mask="url(#k1)"/><path d="M21.5 31.5 24.5 18.5M30.5 31.5 33.5 18.5M39.5 31.5 42.5 18.5" fill="none" stroke="var(--text)" stroke-width="5" stroke-linecap="round"/><path d="M32 42.5c-3.4 4.4-6.2 7.6-6.2 10.6a6.2 6.2 0 0 0 12.4 0c0-3-2.8-6.2-6.2-10.6Z" fill="var(--accent)"/></svg>
+        <svg class="h-word" viewBox="0 -12 426.3 112" style="height: 21px; width: 80px" role="img" aria-label="absinthe"><path d="M40.8 97V80.9H38.5V63Q38.5 58.3 36.2 56Q33.9 53.7 29.1 53.7Q26.6 53.7 23.1 53.8Q19.6 53.9 16.1 54Q12.5 54.2 9.7 54.4V42.6Q12 42.4 14.9 42.2Q17.8 42 20.9 42Q23.9 41.9 26.6 41.9Q35 41.9 40.5 44.1Q46.1 46.3 49 51Q51.8 55.7 51.8 63.3V97ZM23.3 98.4Q17.4 98.4 13 96.3Q8.5 94.2 6 90.3Q3.6 86.4 3.6 80.9Q3.6 74.9 6.5 71.1Q9.5 67.3 14.9 65.4Q20.2 63.5 27.4 63.5H40V71.8H27.2Q22.4 71.8 19.9 74.2Q17.3 76.5 17.3 80.2Q17.3 83.9 19.9 86.2Q22.4 88.5 27.2 88.5Q30.1 88.5 32.5 87.5Q35 86.4 36.7 83.8Q38.3 81.3 38.5 76.9L41.9 80.8Q41.4 86.5 39.2 90.4Q36.9 94.3 33 96.3Q29 98.4 23.3 98.4Z M95.1 98.8Q88.4 98.8 83.3 95.9Q78.2 93.1 75.3 87.6Q72.4 82.1 72.1 74.3H74.2V97H63.2V24H77.1V60.5L73.4 66.2Q73.8 57.8 76.8 52.2Q79.7 46.6 84.7 43.8Q89.7 41 96 41Q101.6 41 106.2 43.1Q110.8 45.2 114.1 48.9Q117.4 52.7 119.2 57.7Q120.9 62.7 120.9 68.6V70.7Q120.9 76.6 119.1 81.7Q117.3 86.8 113.9 90.7Q110.5 94.5 105.8 96.7Q101 98.8 95.1 98.8ZM92 87.1Q96.5 87.1 99.9 84.8Q103.2 82.6 105.1 78.7Q107 74.8 107 69.7Q107 64.5 105.1 60.7Q103.2 56.9 99.9 54.8Q96.5 52.7 92 52.7Q87.9 52.7 84.5 54.5Q81 56.3 78.8 59.8Q76.7 63.3 76.7 68.2V72.2Q76.7 76.9 78.9 80.2Q81.1 83.5 84.6 85.3Q88.1 87.1 92 87.1Z M149.3 98.7Q138.1 98.7 131.8 94Q125.4 89.2 125.1 80.8H137.6Q137.9 83.6 140.7 85.9Q143.5 88.2 149.5 88.2Q154.5 88.2 157.5 86.4Q160.4 84.6 160.4 81.5Q160.4 78.8 158.2 77.2Q155.9 75.6 150.5 75.1L145.7 74.6Q136.6 73.6 131.7 69.4Q126.8 65.2 126.8 58.2Q126.8 52.6 129.6 48.8Q132.4 45 137.4 43Q142.3 41.1 148.7 41.1Q158.7 41.1 164.9 45.5Q171.1 49.9 171.4 58.4H158.9Q158.7 55.6 156.1 53.6Q153.5 51.6 148.6 51.6Q144.2 51.6 141.8 53.3Q139.4 55 139.4 57.7Q139.4 60.3 141.4 61.7Q143.3 63.1 147.7 63.6L152.5 64.1Q162.1 65.1 167.6 69.4Q173 73.7 173 81Q173 86.4 170.1 90.3Q167.1 94.3 161.8 96.5Q156.5 98.7 149.3 98.7Z M183.6 97V42.7H197.5V97ZM176 53.1V42.7H197.5V53.1Z M210 97V42.7H221V66H220Q220 57.7 222.2 52.1Q224.4 46.6 228.8 43.8Q233.1 41 239.6 41H240.2Q249.9 41 254.9 47.2Q259.9 53.5 259.9 65.9V97H246V64.7Q246 59.7 243.2 56.6Q240.3 53.5 235.3 53.5Q230.2 53.5 227.1 56.6Q223.9 59.8 223.9 65.1V97Z M294.9 97.7Q287.4 97.7 282.6 95.8Q277.7 93.8 275.3 89.2Q272.9 84.5 272.9 76.6L273 27.4H286L285.9 77.5Q285.9 81.5 288.1 83.7Q290.2 85.8 294.2 85.8H302.7V97.7ZM264.3 52.9V42.7H302.7V52.9Z M310.9 97V24H324.8V66.6H322.4Q322.4 58.4 324.5 52.7Q326.6 47 330.8 44Q334.9 41 341.3 41H341.9Q351.2 41 356 47.4Q360.8 53.8 360.8 66V97H346.9V64.7Q346.9 59.5 344 56.5Q341 53.5 336.2 53.5Q331.1 53.5 328 56.8Q324.8 60.2 324.8 65.6V97Z M396.5 98.9Q389.5 98.9 384.3 96.5Q379 94.1 375.6 90Q372.1 86 370.4 81Q368.6 76 368.6 70.8V68.9Q368.6 63.5 370.4 58.5Q372.1 53.4 375.6 49.5Q379 45.5 384.1 43.1Q389.2 40.8 395.9 40.8Q404.7 40.8 410.7 44.6Q416.6 48.5 419.6 54.8Q422.6 61 422.6 68.2V73.2H374.5V64.7H413.9L409.6 68.9Q409.6 63.7 408.1 60Q406.6 56.3 403.6 54.3Q400.5 52.3 395.9 52.3Q391.3 52.3 388.1 54.4Q384.9 56.5 383.3 60.5Q381.6 64.4 381.6 69.9Q381.6 75 383.2 79Q384.8 82.9 388.1 85.2Q391.4 87.4 396.5 87.4Q401.6 87.4 404.8 85.3Q408 83.3 408.9 80.3H421.7Q420.5 85.9 417.1 90.1Q413.7 94.3 408.5 96.6Q403.2 98.9 396.5 98.9Z" fill="var(--text)"/><path d="M186.8 16.6L192.6 22.4A8.2 8.2 0 1 1 180.9 22.4Z" fill="var(--accent)"/></svg>
+      </div>
+      <div class="h-isl h-search" style="flex: 1; min-width: 0; padding: 0 8px 0 14px; gap: 10px">
+        <svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--muted)"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4-4"/></svg>
+        <label for="home-q" class="h-sr">Find a project, or paste a Git URL, a path or an SSH host</label>
+        <input id="home-q" autocomplete="off" spellcheck="false" placeholder="Find a project, or paste a Git URL, a path or an SSH host" value="{{q}}" onChange="{{type}}" onKeyDown="{{keys}}">
+        <sc-if value="{{hasQuery}}" hint-placeholder-val="{{ false }}"><button class="h-key" onClick="{{clear}}" aria-label="Clear the search">Esc</button></sc-if>
+      </div>
+      <nav class="h-isl" aria-label="Actions" style="padding: 0 6px; gap: 2px">
+        <button class="h-act" title="Open a folder (Ctrl+O)" onClick="{{doFolder}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="color: var(--accent)"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.2 10H20a2 2 0 0 1 1.9 2.5l-1.5 6a2 2 0 0 1-2 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.7.9l.8 1.2a2 2 0 0 0 1.7.9H18a2 2 0 0 1 2 2v2"/></svg><span>Open folder</span></button>
+        <button class="h-act" title="Clone a repository" onClick="{{doClone}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span>Clone</span></button>
+        <button class="h-act" title="Connect over SSH" onClick="{{doSsh}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6.5 6.5h.01M6.5 17.5h.01"/></svg><span>SSH</span></button>
+        <button class="h-act" title="Settings (Ctrl+,)" aria-label="Settings" onClick="{{doSettings}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-9M14 17H4"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button>
+      </nav>
+      <div class="h-isl" style="padding: 0; overflow: hidden">
+        <button class="h-win" aria-label="Minimise"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button class="h-win" aria-label="Maximise"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 13px; height: 13px"><rect x="4" y="4" width="16" height="16" rx="2"/></svg></button>
+        <button class="h-win" aria-label="Close"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+    </header>
+
+    <sc-if value="{{firstRun}}" hint-placeholder-val="{{ false }}">
+      <main style="flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto">
+        <div style="width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 24px; padding: 24px 0">
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <h1 style="margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -.025em">Open your first project</h1>
+            <p style="margin: 0; font-size: 14px; line-height: 1.6; color: var(--muted)">Drop a folder anywhere in this window, or start from one of these.</p>
+          </div>
+          <div class="h-first">
+            <button class="h-start" onClick="{{doFolder}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px; color: var(--accent)"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.2 10H20a2 2 0 0 1 1.9 2.5l-1.5 6a2 2 0 0 1-2 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.7.9l.8 1.2a2 2 0 0 0 1.7.9H18a2 2 0 0 1 2 2v2"/></svg><span class="h-start-t">Open a folder</span><span class="h-start-d">Any folder on this computer.</span></button>
+            <button class="h-start" onClick="{{doMany}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg><span class="h-start-t">Add all my repositories</span><span class="h-start-d">Pick a parent folder. Every Git repository inside becomes a project.</span></button>
+            <button class="h-start" onClick="{{doClone}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span class="h-start-t">Clone a repository</span><span class="h-start-d">Or paste its URL in the field above.</span></button>
+            <button class="h-start" onClick="{{doSsh}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px"><rect x="2.5" y="3" width="19" height="7" rx="2"/><rect x="2.5" y="14" width="19" height="7" rx="2"/><path d="M6.5 6.5h.01M6.5 17.5h.01"/></svg><span class="h-start-t">Connect over SSH</span><span class="h-start-d">Edit and run on another machine.</span></button>
+          </div>
+        </div>
+      </main>
+    </sc-if>
+
+    <sc-if value="{{hasProjects}}" hint-placeholder-val="{{ true }}">
+      <section class="h-top" style="flex-shrink: 0" aria-label="Pick up where you left off">
+        <div class="h-panel h-hero" aria-live="polite">
+          <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between">
+            <div style="display: flex; align-items: center; gap: 14px; min-width: 0">
+              <span class="h-tile-l">
+                <sc-if value="{{hero.mark}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 64 64" style="width: 28px; height: 28px; flex-shrink: 0; " role="img" aria-label="Absinthe"><defs><mask id="k2"><rect width="64" height="64" fill="#fff"/><path d="M44.6 7h3.6l-2.6 10.6H42Z" fill="#000"/></mask></defs><rect x="6" y="11" width="52" height="28" rx="14" fill="none" stroke="var(--text)" stroke-width="4.5" mask="url(#k2)"/><path d="M21.5 31.5 24.5 18.5M30.5 31.5 33.5 18.5M39.5 31.5 42.5 18.5" fill="none" stroke="var(--text)" stroke-width="4.5" stroke-linecap="round"/><path d="M32 42.5c-3.4 4.4-6.2 7.6-6.2 10.6a6.2 6.2 0 0 0 12.4 0c0-3-2.8-6.2-6.2-10.6Z" fill="var(--accent)"/></svg></sc-if>
+                <sc-if value="{{hero.letter}}" hint-placeholder-val="{{ false }}"><span>{{hero.letter}}</span></sc-if>
+                <sc-if value="{{hero.icon}}" hint-placeholder-val="{{ false }}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 20px; height: 20px; color: var(--accent)"><path d="{{hero.icon}}"/></svg></sc-if>
+              </span>
+              <div style="min-width: 0; display: flex; flex-direction: column; gap: 3px">
+                <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+                  <h1 class="h-cut" style="margin: 0; font-size: 21px; line-height: 1.2; font-weight: 600; letter-spacing: -.02em">{{hero.title}}</h1>
+                  <sc-if value="{{hero.branch}}" hint-placeholder-val="{{ true }}"><span class="h-branch"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M18 10.5a6 6 0 0 1-6 6H8.5"/></svg><span class="h-cut">{{hero.branch}}</span></span></sc-if>
+                </div>
+                <span class="h-cut" style="font-size: 12px; color: var(--muted)"><span class="h-mono" style="font-size: 11.5px">{{hero.path}}</span>{{hero.stack}}</span>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 14px; min-width: 0; font-size: 12.5px; color: var(--muted)">
+              <sc-for list="{{hero.facts}}" as="f" hint-placeholder-count="2"><span style="flex-shrink: 0; color: {{f.color}}">{{f.text}}</span></sc-for>
+              <span class="h-cut" style="min-width: 0">{{hero.last}}</span><span style="flex-shrink: 0; margin-left: -4px">{{hero.when}}</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px; min-width: 0">
+              <button class="h-go" onClick="{{hero.go}}">{{hero.verb}}<span class="h-go-k" aria-hidden="true">↵</span></button>
+              <sc-if value="{{hero.second}}" hint-placeholder-val="{{ true }}"><button class="h-btn" onClick="{{hero.goNew}}">{{hero.second}}</button></sc-if>
+              <sc-if value="{{hero.isProject}}" hint-placeholder-val="{{ true }}"><button class="h-btn h-sq" aria-label="Open a terminal here" title="Open a terminal here" onClick="{{hero.term}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 17 6-6-6-6M12 19h7"/></svg></button></sc-if>
+              <div class="h-runs" style="margin-left: 8px">
+                <sc-for list="{{hero.runs}}" as="r" hint-placeholder-count="3"><button class="h-run" onClick="{{r.go}}" title="{{r.tip}}"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 10px; height: 10px; fill: currentColor; flex-shrink: 0"><path d="M6 3.5v17l14-8.5Z"/></svg>{{r.name}}</button></sc-for>
+              </div>
+            </div>
+          </div>
+          <sc-if value="{{hero.isProject}}" hint-placeholder-val="{{ true }}">
+            <div class="h-act4" role="img" aria-label="{{hero.actLabel}}">
+              <div class="h-slots" aria-hidden="true"><sc-for list="{{hero.slots}}" as="s" hint-placeholder-count="28"><i style="background: {{s}}"></i></sc-for></div>
+              <div style="display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted)"><span>Last 4 weeks</span><span>{{hero.commits}}</span></div>
+            </div>
+          </sc-if>
+        </div>
+        <div class="h-panel h-next">
+          <h2 class="h-h2" style="padding: 0 10px; height: 28px">Next up</h2>
+          <sc-for list="{{next}}" as="n" hint-placeholder-count="4">
+            <button class="h-nrow" onClick="{{n.open}}"><span class="h-cut" style="font-weight: 500; flex-shrink: 0; max-width: 130px">{{n.name}}</span><span class="h-cut" style="flex: 1; text-align: right; font-size: 11.5px; color: {{n.color}}">{{n.why}}</span></button>
+          </sc-for>
+        </div>
+      </section>
+
+      <main class="h-board">
+        <sc-for list="{{columns}}" as="c" hint-placeholder-count="4">
+          <section class="h-panel h-col" style="{{c.style}}" aria-label="{{c.name}}" onDragOver="{{c.over}}" onDrop="{{c.drop}}">
+            <button class="h-fold" onClick="{{c.toggle}}" aria-expanded="{{c.open}}"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 13px; height: 13px; transform: {{c.turn}}"><path d="m6 9 6 6 6-6"/></svg><span class="h-cut">{{c.name}}</span><span style="font-weight: 400; color: var(--muted)">{{c.count}}</span></button>
+            <sc-for list="{{c.rows}}" as="p" hint-placeholder-count="8">
+              <div class="{{p.cls}}" draggable="true" onDragStart="{{p.drag}}" onMouseEnter="{{p.enter}}" onMouseLeave="{{p.leave}}" onContextMenu="{{p.menu}}">
+                <button class="h-main" onClick="{{p.open}}" title="{{p.tip}}">
+                  <sc-if value="{{p.picked}}" hint-placeholder-val="{{ false }}"><span class="h-tick" style="background: var(--accent); color: var(--on)"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 13px; height: 13px; stroke-width: 3"><path d="M20 6 9 17l-5-5"/></svg></span></sc-if>
+                  <sc-if value="{{p.mark}}" hint-placeholder-val="{{ false }}"><span class="h-kind"><svg viewBox="0 0 64 64" style="width: 18px; height: 18px; flex-shrink: 0; " role="img" aria-label="Absinthe"><defs><mask id="k3"><rect width="64" height="64" fill="#fff"/><path d="M44.6 7h3.6l-2.6 10.6H42Z" fill="#000"/></mask></defs><rect x="6" y="11" width="52" height="28" rx="14" fill="none" stroke="var(--text)" stroke-width="5.5" mask="url(#k3)"/><path d="M21.5 31.5 24.5 18.5M30.5 31.5 33.5 18.5M39.5 31.5 42.5 18.5" fill="none" stroke="var(--text)" stroke-width="5.5" stroke-linecap="round"/><path d="M32 42.5c-3.4 4.4-6.2 7.6-6.2 10.6a6.2 6.2 0 0 0 12.4 0c0-3-2.8-6.2-6.2-10.6Z" fill="var(--accent)"/></svg></span></sc-if>
+                  <sc-if value="{{p.kind}}" hint-placeholder-val="{{ true }}"><span class="h-kind" style="color: {{p.tint}}" aria-hidden="true">{{p.kind}}</span></sc-if>
+                  <span class="h-cut h-name">{{p.name}}</span>
+                  <span class="h-cut h-br">{{p.branch}}</span>
+                  <span class="h-st">
+                    <sc-if value="{{p.review}}" hint-placeholder-val="{{ false }}"><svg class="h-i" viewBox="0 0 24 24" role="img" aria-label="Agent work to review" style="width: 13px; height: 13px"><path d="M12 3.5 13.9 9 19.5 11l-5.6 2L12 18.5 10.1 13 4.5 11l5.6-2Z"/></svg></sc-if>
+                    <sc-if value="{{p.ch}}" hint-placeholder-val="{{ false }}"><span class="h-n"><i class="h-dot"></i>{{p.ch}}</span></sc-if>
+                    <sc-if value="{{p.up}}" hint-placeholder-val="{{ false }}"><span class="h-n"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 11px; height: 11px; stroke-width: 2.4"><path d="m5 12 7-7 7 7M12 19V5"/></svg>{{p.up}}</span></sc-if>
+                    <sc-if value="{{p.down}}" hint-placeholder-val="{{ false }}"><span class="h-n"><svg class="h-i" viewBox="0 0 24 24" aria-hidden="true" style="width: 11px; height: 11px; stroke-width: 2.4"><path d="m19 12-7 7-7-7M12 5v14"/></svg>{{p.down}}</span></sc-if>
+                  </span>
+                </button>
+                <button class="h-more" aria-label="{{p.moreLabel}}" onClick="{{p.menu}}"><svg viewBox="0 0 24 24" aria-hidden="true" style="width: 15px; height: 15px; fill: currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+                <sc-if value="{{p.menuOpen}}" hint-placeholder-val="{{ false }}">
+                  <div class="h-menu" role="menu" style="{{p.menuPos}}">
+                    <sc-for list="{{p.items}}" as="m" hint-placeholder-count="5"><button role="menuitem" onClick="{{m.go}}" style="color: {{m.color}}"><span style="flex: 1">{{m.name}}</span><span style="color: var(--muted); font-size: 11.5px">{{m.key}}</span></button></sc-for>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </section>
+        </sc-for>
+      </main>
+    </sc-if>
+
+    <footer class="h-foot">
+      <sc-if value="{{picking}}" hint-placeholder-val="{{ false }}">
+        <span style="color: var(--text); font-weight: 500">{{pickedLabel}}</span>
+        <div style="display: flex; align-items: center; gap: 4px"><span style="padding-right: 4px">Move to</span><sc-for list="{{targets}}" as="t" hint-placeholder-count="4"><button class="h-btn h-sm" onClick="{{t.go}}">{{t.name}}</button></sc-for></div>
+        <button class="h-btn h-sm" onClick="{{forgetPicked}}">Remove from the list</button>
+        <button class="h-btn h-sm h-ghost" onClick="{{clearPicked}}">Cancel</button>
+      </sc-if>
+      <sc-if value="{{showHints}}" hint-placeholder-val="{{ true }}">
+        <div class="h-hints"><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd>Move</span><span><kbd>↵</kbd>Open</span><span><kbd>Ctrl</kbd><kbd>↵</kbd>New window</span><span><kbd>Ctrl</kbd>click to select several</span></div>
+      </sc-if>
+      <span style="flex: 1"></span>
+      <span class="h-cut" role="status" style="color: var(--accent)">{{msg}}</span>
+      <span style="white-space: nowrap">0.3.0-beta.2 · by Seoloon</span>
+    </footer>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["Dark","Light"],"default":"Dark","section":"Appearance"},"accentColor":{"editor":"color","options":["#b4e061","#38d49b","#38bdf8","#f5f5f5"],"default":"#b4e061","section":"Appearance"},"firstRun":{"editor":"boolean","default":false,"section":"State"},"query":{"editor":null,"default":""},"picked":{"editor":null,"default":""},"menuFor":{"editor":null,"default":""},"$preview":{"width":1280,"height":720}}'>
+const MAIN = ['main', 'master'];
+const FOLDERS = ['Absinthe', 'CORESYS', 'Side projects', 'No folder'];
+// name, folder, path, branch, changed files, to push, to pull, stack, last commit, when, age (0 today, 1 this week, 2 older), scripts
+const P = [
+  ['AbsintheIDE', 0, 'D:\\DEV\\AbsintheIDE', 'main', 2, 1, 0, 'Rust · Tauri 2 · PowerShell', 'feat(app): savable layouts, Themes page, Git Bash', 'this morning', 0, ['tauri dev', 'tauri build', 'pnpm test', 'pnpm lint']],
+  ['absinthe-plugins', 0, 'D:\\DEV\\absinthe-plugins', 'main', 0, 0, 0, 'Rust · PowerShell', 'chore: publish the catalogue', 'this morning', 0, ['cargo build', 'cargo test']],
+  ['absinthe-website', 0, 'D:\\DEV\\absinthe-website', 'master', 0, 0, 0, 'Next.js · React', 'feat: plugin pages', 'yesterday', 1, ['pnpm dev', 'pnpm build']],
+  ['_TEST-ZONE', 0, 'D:\\DEV\\_TEST-ZONE', '', 0, 0, 0, 'Lua · Python', '', '14 Dec', 2, []],
+  ['core', 1, 'D:\\DEV\\CORE-TOOLS\\core', 'main', 0, 0, 0, 'Rust · Tauri', 'fix: licence refresh on start', 'yesterday', 1, ['tauri dev', 'tauri build']],
+  ['core-api', 1, 'D:\\DEV\\CORE-TOOLS\\core-api', 'feat/api-centrale', 0, 0, 0, 'Rust', 'feat: one endpoint for every app', 'yesterday', 1, ['cargo run', 'cargo test']],
+  ['core-website', 1, 'D:\\DEV\\CORE-TOOLS\\core-website', 'master', 2, 0, 2, 'Next.js · React', 'feat: roadmap page', 'this morning', 0, ['pnpm dev', 'pnpm build', 'pnpm lint']],
+  ['crayon', 1, 'D:\\DEV\\CORE-TOOLS\\crayon', 'main', 0, 0, 0, 'Rust · Tauri', 'fix: brush cursor size', '19 Dec', 2, ['tauri dev', 'tauri build']],
+  ['cscl-ui', 1, 'D:\\DEV\\CORE-TOOLS\\cscl-ui', 'v2', 0, 0, 0, 'React · Tailwind', 'chore: release 2.1.0', '12 Dec', 2, ['pnpm showroom', 'pnpm check', 'pnpm build']],
+  ['drift', 1, 'D:\\DEV\\CORE-TOOLS\\drift', 'main', 0, 0, 0, 'Rust · Tauri', 'feat: board templates', '20 Dec', 2, ['tauri dev', 'tauri build']],
+  ['drift-online', 1, 'D:\\DEV\\CORE-TOOLS\\drift-online', 'main', 0, 0, 0, 'Rust · Next.js', 'feat: shared cursors', 'Saturday', 1, ['pnpm dev', 'cargo run'], 3],
+  ['planwise', 1, 'D:\\DEV\\CORE-TOOLS\\planwise', 'main', 0, 0, 0, 'Rust · Tauri', 'fix: timer keeps running when hidden', '9 Dec', 2, ['tauri dev', 'tauri build']],
+  ['sldr', 1, 'D:\\DEV\\CORE-TOOLS\\sldr', 'main', 0, 0, 0, 'Rust · Tauri', 'feat: Resolve bridge', 'Friday', 1, ['tauri dev', 'tauri build']],
+  ['sldr-premiere', 1, 'D:\\DEV\\CORE-TOOLS\\sldr-premiere', 'main', 0, 0, 0, 'TypeScript', 'fix: panel height', '3 Dec', 2, ['pnpm dev', 'pnpm build']],
+  ['spir', 1, 'D:\\DEV\\CORE-TOOLS\\spir', 'feat/luts', 5, 0, 0, 'Rust · Tauri', 'wip: LUT preview', '19 Dec', 2, ['tauri dev', 'tauri build']],
+  ['status-page', 1, 'D:\\DEV\\CORE-TOOLS\\status-page', 'main', 0, 0, 0, 'CSS', 'style: match the website', '28 Nov', 2, []],
+  ['3sh', 2, 'D:\\DEV\\SIDE\\3sh', 'main', 0, 0, 0, 'Next.js · React', 'feat: project cards', '21 Nov', 2, ['pnpm dev', 'pnpm build']],
+  ['discify', 2, 'D:\\DEV\\SIDE\\discify', 'main', 0, 2, 0, 'Rust · Tauri', 'feat: widget presets', '25 Nov', 2, ['tauri dev', 'tauri build']],
+  ['flick', 2, 'D:\\DEV\\SIDE\\flick', 'main', 0, 0, 0, 'Rust · Tauri', 'feat: Plex libraries', 'yesterday', 1, ['tauri dev', 'tauri build', 'pnpm test']],
+  ['flick-server', 2, 'D:\\DEV\\SIDE\\flick-server', 'main', 0, 0, 0, 'Rust · Docker', 'fix: transcode queue', 'yesterday', 1, ['cargo run', 'cargo test']],
+  ['my-rogue-story', 2, 'D:\\DEV\\SIDE\\my-rogue-story', 'main', 0, 0, 0, 'Next.js · React', 'feat: merchant room', '13 Nov', 2, ['pnpm dev', 'pnpm build']],
+  ['neutralfin', 2, 'D:\\DEV\\SIDE\\neutralfin', 'main', 0, 0, 0, 'CSS', 'fix: hero gradient', '25 Aug', 2, []],
+  ['seoloon_work', 2, 'D:\\DEV\\SIDE\\seoloon_work', 'redesign', 0, 0, 0, 'Next.js · Bun', 'feat: pegboard section', '5 Dec', 2, ['bun dev', 'bun run build']],
+  ['trash-ton-pote', 2, 'D:\\DEV\\SIDE\\trash-ton-pote', 'main', 0, 0, 0, 'Next.js · React', 'feat: rooms', '21 Nov', 2, ['pnpm dev', 'pnpm build']],
+  ['advent-2026', 3, 'D:\\DEV\\advent-2026', 'main', 1, 0, 0, 'Rust', 'day 24', '24 Dec', 1, ['cargo run', 'cargo test']],
+  ['apocalypsmp', 3, 'ssh://vps/srv/apocalypsmp', '', 0, 0, 0, 'Java', '', '30 Nov', 2, []],
+  ['blender-scripts', 3, 'D:\\DEV\\blender-scripts', 'main', 0, 0, 0, 'Python', 'add: chase camera', '15 Nov', 2, []],
+  ['dotfiles', 3, 'D:\\DEV\\dotfiles', 'main', 0, 0, 0, 'PowerShell', 'pwsh prompt', '2 Dec', 2, []],
+  ['gpui-playground', 3, 'D:\\DEV\\gpui-playground', 'main', 0, 0, 0, 'Rust', 'try: cached views', '17 Dec', 2, ['cargo run']],
+  ['resolve-scripts', 3, 'D:\\DEV\\resolve-scripts', 'main', 0, 0, 0, 'Lua · Python', 'add: marker export', '23 Dec', 1, []],
+  ['sample-manager', 3, 'D:\\DEV\\sample-manager', 'main', 0, 0, 0, 'Rust · Tauri', 'feat: waveform cache', '3 Sep', 2, ['tauri dev']],
+  ['seoflix', 3, 'ssh://vps/srv/seoflix', 'main', 0, 0, 0, 'Docker', 'compose: update images', '7 Oct', 2, ['docker compose up']],
+  ['stream-overlay', 3, 'D:\\DEV\\stream-overlay', 'main', 0, 0, 0, 'HTML · CSS', 'winter scene', '22 Dec', 1, []],
+  ['vps', 3, 'ssh://vps/srv', '', 0, 0, 0, 'Docker', '', 'Friday', 1, []]
+].map((a, i) => ({ i, name: a[0], folder: FOLDERS[a[1]], path: a[2], branch: a[3], ch: a[4], up: a[5], down: a[6], stack: a[7], commit: a[8], when: a[9], age: a[10], scripts: a[11], review: a[12] || 0 }));
+
+const CLONE = 'M12 4v11M7 11l5 5 5-5M4 20h16';
+const FOLDER = 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z';
+const HOST = 'M4.5 3h15a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM4.5 14h15a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2ZM6.5 6.5h.01M6.5 17.5h.01';
+const NONE = 'M18.5 11a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0M20.5 20.5l-4-4';
+
+function initials(n) { const w = n.split(/[\s._-]+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[1][0] : n.slice(0, 2)).toUpperCase(); }
+function plural(n, one, other) { return n + ' ' + (n === 1 ? one : other); }
+
+// 28 days, the last one today. Sample data: a repeatable draw per project.
+function days(p) {
+  if (!p.commit) return Array(28).fill(0);
+  let s = (p.i + 3) * 7919;
+  const r = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  return Array.from({ length: 28 }, (_, d) => {
+    const ago = 27 - d, quiet = p.age === 0 ? 0 : p.age === 1 ? 1 : 8;
+    if (ago < quiet) return 0;
+    const n = r() < (p.age === 0 ? 0.72 : p.age === 1 ? 0.45 : 0.22) ? 1 + Math.floor(r() * 5) : 0;
+    return ago === quiet ? Math.max(n, 2) : n;
+  });
+}
+
+// 0: no match; higher is closer (name start, name, letters in order, then branch, folder, stack).
+function score(p, folder, q) {
+  const n = p.name.toLowerCase();
+  if (n.startsWith(q)) return 5;
+  if (n.includes(q)) return 4;
+  if (p.branch.toLowerCase().includes(q) || folder.toLowerCase().includes(q) || p.stack.toLowerCase().includes(q)) return 2;
+  let k = 0;
+  for (const c of n) if (c === q[k]) k++;
+  return q.length > 1 && k === q.length ? 3 : 0;
+}
+
+// The badge of the main technology, as in the Explorer. A project with its own icon shows that instead.
+const KINDS = [['Next.js', 'tsx', 'b'], ['TypeScript', 'ts', 'b'], ['React', 'tsx', 'b'], ['Rust', 'rs', 'o'], ['Lua', 'lua', 'v'], ['Python', 'py', 'y'], ['PowerShell', 'ps1', 'b'], ['Java', 'java', 'o'], ['HTML', 'html', 'o'], ['CSS', 'css', 'v'], ['Docker', 'yml', 'y']];
+function kind(p) { const main = p.stack.split(' · ')[0]; return KINDS.find((k) => k[0] === main) || ['', '··', 'b']; }
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { q: null, hi: null, picked: null, closed: [], menu: undefined, msg: '', moved: {}, gone: [] };
+  }
+  componentWillUnmount() { clearTimeout(this.rest); clearTimeout(this.said); }
+
+  say(msg) {
+    clearTimeout(this.said);
+    this.setState({ msg: msg, menu: null });
+    this.said = setTimeout(() => this.setState({ msg: '' }), 2600);
+  }
+
+  renderVals() {
+    const st = this.state, props = this.props;
+    const light = (props.theme ?? 'Dark') === 'Light';
+    const a = props.accentColor ?? '#b4e061';
+    const q = st.q ?? props.query ?? '';
+    const picked = st.picked ?? String(props.picked ?? '').split(',').filter(Boolean);
+    const menu = st.menu === undefined ? (props.menuFor || null) : st.menu;
+    const text = q.trim().toLowerCase();
+    const firstRun = props.firstRun === true || props.firstRun === 'true';
+
+    // What was typed: a Git URL, a path, a host, or words to find a project by.
+    const isUrl = /^(https?:\/\/|git@|git:\/\/)/i.test(text), isSsh = /^ssh(:\/\/|\s)/i.test(text), isPath = /^([a-z]:[\\/]|~|\/|\\\\)/i.test(text);
+    const intent = isUrl || isSsh || isPath;
+
+    const all = P.filter((p) => !st.gone.includes(p.name)).map((p) => ({ ...p, folder: st.moved[p.name] ?? p.folder }));
+    const names = [...FOLDERS.slice(0, 3), ...Object.values(st.moved).filter((f, i, l) => !FOLDERS.includes(f) && l.indexOf(f) === i), 'No folder'];
+    const hit = (p) => (text && !intent ? score(p, p.folder, text) : 1);
+    const cols = names.map((n) => ({ name: n, list: all.filter((p) => p.folder === n) })).filter((c) => c.list.length);
+    const isOpen = (c) => !!text || !st.closed.includes(c.name);
+    const matches = all.filter((p) => hit(p) > 0);
+    const best = matches.reduce((b, p) => (!b || hit(p) > hit(b) ? p : b), null);
+    const chosen = all.find((p) => p.name === st.hi && hit(p) > 0);
+    const hi = intent ? null : chosen ?? (text ? best : all[0]);
+
+    const open = (p, fresh) => this.say('Opening ' + p.name + (fresh ? ' in a new window' : ''));
+    const pick = (n) => this.setState({ picked: picked.includes(n) ? picked.filter((x) => x !== n) : [...picked, n], menu: null });
+    const move = (list, f) => this.setState({ moved: { ...st.moved, ...Object.fromEntries(list.map((n) => [n, f])) }, picked: [], menu: null });
+
+    const step = (dx, dy) => {
+      if (!hi) return;
+      if (text) {
+        const order = cols.flatMap((c) => c.list).filter((p) => hit(p) > 0);
+        const at = order.findIndex((p) => p.name === hi.name);
+        return this.setState({ hi: order[(at + dy + dx + order.length) % order.length].name });
+      }
+      const shown = cols.filter(isOpen);
+      if (!shown.length) return;
+      let x = shown.findIndex((c) => c.list.some((p) => p.name === hi.name));
+      const y = x < 0 ? 0 : shown[x].list.findIndex((p) => p.name === hi.name);
+      x = Math.min(shown.length - 1, Math.max(0, x + dx));
+      const list = shown[x].list;
+      this.setState({ hi: list[Math.min(list.length - 1, Math.max(0, y + dy))].name });
+    };
+
+    const slug = q.trim().replace(/\.git$/i, '').split(/[\\/:\s]/).filter(Boolean).pop() || '';
+    const level = (n, today) => n === 0 ? 'var(--line)' : today ? 'var(--accent)' : 'color-mix(in srgb, var(--text) ' + (n === 1 ? 45 : n < 4 ? 68 : 95) + '%, var(--surface))';
+    let hero;
+    if (hi) {
+      const d = days(hi), total = d.reduce((s, n) => s + n, 0);
+      const facts = [];
+      if (hi.review) facts.push({ text: 'Claude Code: ' + plural(hi.review, 'file', 'files') + ' to review', color: 'var(--warn)' });
+      if (hi.ch) facts.push({ text: plural(hi.ch, 'file changed', 'files changed'), color: 'var(--warn)' });
+      if (hi.up) facts.push({ text: plural(hi.up, 'commit', 'commits') + ' to push', color: 'var(--warn)' });
+      if (hi.down) facts.push({ text: plural(hi.down, 'commit', 'commits') + ' to pull', color: 'var(--warn)' });
+      hero = {
+        title: hi.name, branch: hi.branch, path: hi.path, stack: '  ·  ' + hi.stack,
+        mark: hi.name === 'AbsintheIDE', letter: hi.name === 'AbsintheIDE' ? '' : initials(hi.name), icon: '',
+        facts: facts, last: hi.commit || 'Last opened', when: hi.when,
+        verb: 'Open', second: 'New window', isProject: true,
+        go: () => open(hi, false), goNew: () => open(hi, true), term: () => this.say('Terminal in ' + hi.path),
+        runs: hi.scripts.slice(0, 4).map((n) => ({ name: n, tip: 'Open ' + hi.name + ' and run ' + n, go: () => this.say('Opening ' + hi.name + ', running ' + n) })),
+        slots: d.map((n, i) => level(n, i === 27)), commits: total ? plural(total, 'commit', 'commits') : 'No commits', actLabel: plural(total, 'commit', 'commits') + ' in the last 4 weeks'
+      };
+    } else {
+      const host = q.trim().replace(/^ssh(:\/\/|\s+)/i, '');
+      const t = isUrl ? { title: 'Clone ' + slug, path: q.trim(), last: 'Into D:\\DEV\\' + slug, verb: 'Clone and open', second: 'Choose a folder…', icon: CLONE }
+        : isSsh ? { title: 'Connect to ' + (host || '…'), path: q.trim(), last: 'Then pick a folder on that machine', verb: 'Connect', second: '', icon: HOST }
+        : isPath ? { title: 'Open ' + (slug || 'this folder'), path: q.trim(), last: 'Not in your projects yet: it will be added', verb: 'Open', second: 'New window', icon: FOLDER }
+        : { title: 'No project named “' + q.trim() + '”', path: 'Looked in names, folders, branches and stacks', last: 'It may be a folder you have not opened yet', verb: 'Open a folder…', second: 'Clone…', icon: NONE };
+      hero = { ...t, when: '', branch: '', stack: '', mark: false, letter: '', facts: [], isProject: false, runs: [], slots: [], commits: '', actLabel: '', go: () => this.say(t.verb.replace('…', '') + ': ' + (slug || 'choose')), goNew: () => this.say(t.second.replace('…', '')) };
+    }
+
+    const by = (n) => all.find((p) => p.name === n);
+    const next = [
+      ['drift-online', 'Claude Code: 3 files to review', 1], ['core-website', '2 commits to pull', 1],
+      ['absinthe-plugins', 'this morning', 0], ['core-api', 'feat/api-centrale', 0]
+    ].filter((n) => by(n[0])).map((n) => ({ name: n[0], why: n[1], color: n[2] ? 'var(--warn)' : 'var(--muted)', open: () => open(by(n[0]), false) }));
+
+    const columns = cols.map((c, ci) => {
+      const shown = isOpen(c);
+      return {
+        name: c.name, count: c.list.length, open: shown, turn: shown ? 'none' : 'rotate(-90deg)',
+        style: st.over === c.name ? 'border-color: var(--accent)' : 'border-color: var(--border)',
+        toggle: () => this.setState({ closed: st.closed.includes(c.name) ? st.closed.filter((n) => n !== c.name) : [...st.closed, c.name] }),
+        over: (e) => { e.preventDefault(); if (st.over !== c.name) this.setState({ over: c.name }); },
+        drop: (e) => { e.preventDefault(); this.setState({ over: null }); if (this.dragged) move(picked.includes(this.dragged) ? picked : [this.dragged], c.name); this.dragged = null; },
+        rows: !shown ? [] : c.list.map((p, i) => {
+          const on = hi && hi.name === p.name, isPicked = picked.includes(p.name), menuOpen = menu === p.name;
+          return {
+            name: p.name, mark: !isPicked && p.name === 'AbsintheIDE', kind: isPicked || p.name === 'AbsintheIDE' ? '' : kind(p)[1], tint: 'var(--k-' + kind(p)[2] + ')', branch: MAIN.includes(p.branch) ? '' : p.branch, ch: p.ch, up: p.up, down: p.down, review: p.review,
+            picked: isPicked, menuOpen: menuOpen,
+            cls: 'h-row' + (on ? ' h-hi' : '') + (p.age === 2 ? ' h-old' : '') + (hit(p) ? '' : ' h-off') + (menuOpen ? ' h-open' : ''),
+            tip: p.path, moreLabel: 'Actions for ' + p.name,
+            menuPos: i > 6 ? 'bottom: 30px' : 'top: 30px',
+            open: (e) => { if (e.ctrlKey || e.metaKey) return pick(p.name); if (picked.length) return pick(p.name); open(p, e.shiftKey); },
+            // The panel above follows the pointer only once it rests, so crossing rows on the way up changes nothing.
+            enter: () => { clearTimeout(this.rest); this.rest = setTimeout(() => this.setState({ hi: p.name }), 180); },
+            leave: () => clearTimeout(this.rest),
+            drag: (e) => { this.dragged = p.name; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.path); },
+            menu: (e) => { e.preventDefault(); this.setState({ menu: menuOpen ? null : p.name, hi: p.name }); },
+            items: !menuOpen ? [] : [
+              { name: 'Open in a new window', key: 'Ctrl ↵', color: 'inherit', go: () => open(p, true) },
+              { name: 'Open a terminal here', key: '', color: 'inherit', go: () => this.say('Terminal in ' + p.path) },
+              { name: 'Show in Explorer', key: '', color: 'inherit', go: () => this.say(p.path) },
+              { name: 'Select', key: 'Ctrl click', color: 'inherit', go: () => pick(p.name) },
+              { name: 'Remove from the list', key: 'Del', color: 'var(--danger)', go: () => this.setState({ gone: [...st.gone, p.name], menu: null }) }
+            ]
+          };
+        })
+      };
+    });
+
+    const at = Math.max(0, cols.findIndex((c) => hi && c.list.some((p) => p.name === hi.name)));
+    return {
+      themeClass: light ? 'h-light' : 'h-dark',
+      accent: light ? 'color-mix(in oklab, ' + a + ' 52%, #000)' : a,
+      accentMuted: light ? 'color-mix(in oklab, ' + a + ' 26%, #fff)' : 'color-mix(in oklab, ' + a + ' 16%, #0a0a0a)',
+      lightX: (12.5 + Math.min(3, at) * 25) + '%', lightY: firstRun ? '30%' : '82%',
+      q: q, hasQuery: !!q, firstRun: firstRun, hasProjects: !firstRun,
+      type: (e) => this.setState({ q: e.target.value, hi: null, menu: null }),
+      clear: () => this.setState({ q: '', hi: null }),
+      keys: (e) => {
+        const k = e.key;
+        if (k === 'ArrowDown') step(0, 1); else if (k === 'ArrowUp') step(0, -1);
+        else if (k === 'ArrowRight' && !q) step(1, 0); else if (k === 'ArrowLeft' && !q) step(-1, 0);
+        else if (k === 'Enter') { if (e.ctrlKey || e.metaKey) hero.goNew(); else hero.go(); }
+        else if (k === 'Escape') this.setState(menu ? { menu: null } : picked.length ? { picked: [] } : { q: '', hi: null });
+        else return;
+        e.preventDefault();
+      },
+      doFolder: () => this.say('Choose a folder'), doMany: () => this.say('Choose the parent folder'), doClone: () => this.say('Clone a repository'), doSsh: () => this.say('Connect over SSH'), doSettings: () => this.say('Settings'),
+      hero: hero, next: next, columns: columns,
+      picking: picked.length > 0, showHints: picked.length === 0 && !firstRun, pickedLabel: picked.length + ' selected',
+      targets: [...names.filter((n) => n !== 'No folder'), 'New folder…'].map((n) => ({ name: n, go: () => move(picked, n === 'New folder…' ? 'New folder' : n) })),
+      forgetPicked: () => this.setState({ gone: [...st.gone, ...picked], picked: [] }), clearPicked: () => this.setState({ picked: [] }),
+      msg: st.msg
+    };
+  }
+}
+</script>
+</body>
+</html>

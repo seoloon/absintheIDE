@@ -6,6 +6,7 @@ Références visuelles de l'IDE et de sa marque, produites par jets successifs d
 |---|---|---|---|
 | [jet-01](jet-01/README.md) | 2026-12-02 | Interface (6 écrans) et identité de marque complète | https://claude.ai/artifact/NegGynQeXog335XBCf5mXq |
 | [jet-02](jet-02/README.md) | 2026-12-06 | Images des installateurs : NSIS, MSI (BMP) et fond du DMG macOS (PNG) | https://claude.ai/artifact/NegGynQeXog335XBCf5mXq |
+| [jet-03](jet-03/README.md) | 2026-12-28 | Accueil : nouvel écran (remplace Welcome du jet 01), maquette manipulable | https://claude.ai/artifact/NegGynQeXog335XBCf5mXq |
 
 ## Conventions
 
